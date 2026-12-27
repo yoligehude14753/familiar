@@ -286,6 +286,9 @@ GATED_ELSEWHERE = {
     "artifact.delete": "进回收站，且要用户本人 confirmed",
     "artifact.unshare": "收回，方向安全",
     "workflow.run": "工作流内的每个有后果步骤各自走自己的审批",
+    "annual_report.generate": "仅用户本轮明确要求才触发，只读本机记录并在工作区产出年报 HTML 产物，不改用户文件、不出网",
+    "annual_report.reangle": "同 annual_report.generate：仅用户要求时换个视角重出年报，复用已落盘 census，只改工作区年报产物",
+    "annual_report.restyle": "同 annual_report.reangle（旧参数入口折成视角）：只重出年报产物，不改用户文件、不出网",
 }
 
 

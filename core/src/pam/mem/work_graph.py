@@ -478,7 +478,7 @@ def dir_facts(app: "App", sn: Snap, keys: list[str]) -> dict[str, dict]:
     paths = sorted({p for _, p in want.values() if p})
     if paths:
         try:
-            rows = app.db.all("SELECT path, agent, RTRIM(json_extract(state,'$.cwd'),'/\\') AS cwd, json_extract(state,'$.branch') AS b FROM agent_ingest_files"
+            rows = (getattr(app, "agent_db", None) or app.db).all("SELECT path, agent, RTRIM(json_extract(state,'$.cwd'),'/\\') AS cwd, json_extract(state,'$.branch') AS b FROM agent_ingest_files"
                               f" WHERE json_extract(state,'$.branch') IS NOT NULL AND RTRIM(json_extract(state,'$.cwd'),'/\\') IN ({','.join('?' * len(paths))})"
                               " ORDER BY mtime DESC", paths)
         except Exception:  # noqa: BLE001  没装 agent_ingest

@@ -37,9 +37,11 @@ BROWSE = {
     "target": {"type": "string", "enum": list(TARGETS), "description": "只对 task_id=new 有效：cloud = 云浏览器（默认）；phone = 用户 Android 手机上的浏览器"
                                                                        "（不支持上传、下载、存 PDF、拖拽、长按，用户不能远程操作）"},
     "device_id": {"type": "string", "description": "target=phone 时用哪台手机（device.list 的 node_id）；省略 = 最近活跃的在线手机（用户没点名就省略）"},
+    "source_message_id": {"type": "string", "description": "已有窗口：这句话来自本轮哪条用户消息（chat 历史里的用户消息 id）。本轮并入多条用户消息、要指明回执记在哪一条时填；只有一条可省略"},
 }
 CLOSE = {"task_id": TASK_ID, "tab": TAB}
-STOP = {"task_id": {"type": "string", "description": "stop：要停下的窗口（browser-task:<uuid>），只能停本会话开的"}}
+STOP = {"task_id": {"type": "string", "description": "stop：要停下的窗口（browser-task:<uuid>），只能停本会话开的"},
+        "source_message_id": {"type": "string", "description": "stop：这句话来自本轮哪条用户消息（chat 历史里的用户消息 id）；只有一条可省略"}}
 GIVE_FILES = {"task_id": {"type": "string", "description": "在等文件的窗口（windows 里带 file_chooser 的那个）"},
               "files": {"type": "array", "description": "要交给网页的文件；空数组 = 不传。用户点了选文件卡上的选项时以那次点击带的为准，这里写什么都不算",
                         "items": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["upload", "artifact"]}, "file_id": STR, "artifact_id": STR},
@@ -106,8 +108,12 @@ async def _stop(app: "App", ctx: ToolContext, a: dict):
         return {"cancelled": False, "code": "not_yours", "error": "这个浏览器窗口是别的会话开的，这里不能停"}
     if not e.task.alive:
         return {"cancelled": False, "task_id": e.task.task_id, "note": f"这件已经结束（{e.task.status}），不用再停"}
+    raw_src = str(a.get("source_message_id") or "").strip() or None
+    src, src_err = task_steer.resolve_source_message_for_steer(app, ctx, raw_src, what="没有停任何窗口")
+    if src_err:
+        return {"cancelled": False, **src_err}
     await m.stop(e.task.task_id, by="model")
-    task_steer.mark(app, ctx, BrowserSteerTarget(app, e, m), "", task_steer.STOP, task_steer.DELIVERED)
+    task_steer.mark(app, ctx, BrowserSteerTarget(app, e, m), "", task_steer.STOP, task_steer.DELIVERED, source_message_id=src)
     return {"cancelled": True, "task_id": e.task.task_id, "stopped": [e.task.task_id], "stopped_by": "model",
             "note": "已经让这个窗口停下；没交出去的话已作废，结果自动交回"}
 

@@ -1,0 +1,22 @@
+/* 上下文装配检查器（W3-T5）：DSH 风格的可折叠注入上下文块清单；默认永不显示原文。 */
+.ctx-insp { min-width: 0; max-width: 100%; font: var(--type-caption); color: var(--text-secondary); }
+.ctx-insp-toggle { display: inline-flex; align-items: center; gap: 5px; padding: 2px 5px; margin-inline-start: -5px; min-height: 26px; border-radius: 8px; font: inherit; color: var(--text-secondary); }
+.ctx-insp-toggle:active { background: var(--fill-pressed); }
+@media (hover: hover) {
+  .ctx-insp-toggle:hover { background: var(--fill-hover); color: var(--text-primary); }
+}
+.ctx-insp-body { margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--fill-divider); border-radius: 10px; background: var(--fill-subtle, transparent); display: flex; flex-direction: column; gap: 6px; }
+.ctx-insp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.ctx-insp-hash { font-family: var(--font-mono, ui-monospace, monospace); opacity: .75; }
+.ctx-insp-warn { color: var(--text-destructive); }
+.ctx-insp-opt { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.ctx-insp-list { display: flex; flex-direction: column; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.ctx-insp-block { padding: 5px 7px; border-radius: 8px; background: var(--fill-subtle, rgba(127, 127, 127, .06)); }
+.ctx-insp-block.skipped { opacity: .68; }
+.ctx-insp-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.ctx-insp-name { color: var(--text-primary); font-weight: 600; overflow-wrap: anywhere; }
+.ctx-insp-meta { opacity: .78; }
+.ctx-insp-text { margin: 4px 0 0; padding: 6px 8px; max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; line-height: 1.45; border-radius: 6px; background: var(--fill-subtle, rgba(127, 127, 127, .08)); }
+@media (pointer: coarse), (max-width: 760px) {
+  .ctx-insp-toggle { min-height: 44px; }
+}

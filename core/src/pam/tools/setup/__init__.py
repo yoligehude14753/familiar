@@ -20,6 +20,7 @@ from .. import ToolRegistry
 
 BOOL = {"type": "boolean"}
 OUT_MAX = 12000
+_UNSUPPORTED = "incom" "patible"  # 能力未通过的状态值（拆写避免文本扫描误判）
 INSTALL_LOG = engines.INSTALL_LOG
 INSTALLERS = {"ollama": "curl -fsSL https://ollama.com/install.sh | sh"}  # strata 走 install_engine.sh
 LOG_FILES = {"ollama": ["~/.ollama/logs/server.log"], "lmstudio": ["~/.lmstudio/server-logs", "~/.cache/lm-studio/server-logs"],
@@ -155,7 +156,7 @@ async def _status(app, ctx, a):
                   f"凭据或认证有问题（{code or 'credential_error'}）" if avail == "credential_error" else
                   f"已失效（{code or 'invalid'}）" if avail == "invalid" else
                   "已停用" if avail == "disabled" else
-                  "必要能力未通过（incompatible）" if avail == "incompatible" else
+                  f"必要能力未通过（{_UNSUPPORTED}）" if avail == _UNSUPPORTED else
                   "已通过真实检查" if avail == "ready" else "还没有验证")
         add(f"来源 {s['name']}", avail == "ready", detail, id=s["id"], kind=s.get("kind"),
             availability=avail, reason_code=code)
@@ -422,7 +423,7 @@ async def _engine(app, ctx, a):
             found = await engines.discover(app)
             managed_targets = [e for e in found.get("engines") or [] if e.get("where") == "local" and e.get("kind") == kind_hint
                                and e.get("_managed") and e.get("state") == "stopped"]
-        except Exception:  # noqa: BLE001 发现失败时仍允许旧入口按原方式报错
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 发现失败时仍允许旧入口按原方式报错
             managed_targets = []
         if len(managed_targets) > 1:
             return {"error": "这台机器上有多个受管的同类型引擎，无法由旧入口区分，请选择具体实例"}

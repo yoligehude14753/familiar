@@ -7,6 +7,7 @@ import { t as tr } from '../lib/i18n'
 import type { ToolCall } from '../lib/types'
 import { hostOf, webStep } from '../lib/webSteps'
 import { collapsedLine, publicTarget, stepAction, stepOutcome, stepState, toolsOf, type TraceItem } from '../lib/trace'
+import { ContextInspector } from './ContextInspector'
 import './trace.css'
 
 export function StatusLine({ text }: { text: string }) {
@@ -16,15 +17,32 @@ export function StatusLine({ text }: { text: string }) {
 /** 没收到 turn.status 时，沿用工具活动表，不直接使用可能含参数的标签。 */
 export const stepLabel = (t: ToolCall) => /^(?:cron|tasks)\b/.test(t.name) ? stepAction(t) : toolActivity(t.name)
 
-export function Process({ items, live, status, end }: { items: TraceItem[]; live: boolean; status?: string | null; end?: 'interrupted' | 'failed' | null }) {
+export function Process({ items, live, status, end, sid, mid }: { items: TraceItem[]; live: boolean; status?: string | null; end?: 'interrupted' | 'failed' | null; sid?: string; mid?: string | null }) {
   const [open, setOpen] = useState(false)
   const id = useId()
   const tools = toolsOf(items)
   const current = live && status
   const label = current || collapsedLine(items, end)
   if (!tools.length) {
-    if (current) return <StatusLine text={current} />
-    return label && !live ? <span className="trace trace-duration">{label}</span> : null
+    if (current) return (
+      <div className="trace">
+        <StatusLine text={current} />
+        <ContextInspector sessionId={sid} messageId={mid} />
+      </div>
+    )
+    if (label && !live) return (
+      <div className="trace">
+        <span className="trace-duration">{label}</span>
+        <ContextInspector sessionId={sid} messageId={mid} />
+      </div>
+    )
+    if (status) return (
+      <div className="trace">
+        <StatusLine text={status} />
+        <ContextInspector sessionId={sid} messageId={mid} />
+      </div>
+    )
+    return (sid || mid) && !live ? <div className="trace"><ContextInspector sessionId={sid} messageId={mid} /></div> : null
   }
   return (
     <div className={'trace' + (open ? ' open' : '')}>
@@ -34,9 +52,12 @@ export function Process({ items, live, status, end }: { items: TraceItem[]; live
         </span>}
         <Icon name={open ? 'expand' : 'chev'} size={16} />
       </button>
-      {open && <ol id={id} className="trace-list">
-        {tools.map(t => <Step key={t.tool_call_id} tool={t} />)}
-      </ol>}
+      {open && <>
+        <ol id={id} className="trace-list">
+          {tools.map(t => <Step key={t.tool_call_id} tool={t} />)}
+        </ol>
+        <ContextInspector sessionId={sid} messageId={mid} />
+      </>}
     </div>
   )
 }

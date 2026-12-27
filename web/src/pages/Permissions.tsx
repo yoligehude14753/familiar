@@ -3,7 +3,8 @@
 // 「被屏蔽的文件夹」（SP-24，照 Muse Blocked folders）：即使开了完全磁盘访问也不碰，存在原生，老版本壳不显示；判断在 macos BlockedPaths.swift。
 // 三档和授权状态都在原生（bridge.ts permissions.*），Core 断线照常显示、照常能改；记住的选择走 Core grants.list / grants.revoke。
 // 「这件事里不再问」（T-188）：还在做的事里的临时授权，走 grants.task.list / grants.revoke；没有时整段不显示。
-// 「无限制模式」（edition.get / edition.set）从已下线的管理页搬到这里（D7）：它管的就是「谁替你过验证、开系统授权」，归「数据与权限」。
+// 「无限模式」单一开关（edition.get / edition.set，订阅 edition.updated 与 orchestration.updated）：同时管跨设备 / 跨 Agent 自主编排、
+// 网页人机验证与手机系统授权；保留付费防火墙，绝不悄悄消耗付费 API key。
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { go, useCore, useEvents, useQuery } from '../lib/core'
 import { Icon } from '../components/Icon'
@@ -18,6 +19,7 @@ import { stamp } from '../lib/format'
 import { phoneGrantText } from '../lib/approvalOptions'
 import { taskGrantDetail, taskGrantTitle, type TaskGrant } from '../lib/taskGrants'
 import { ExecModeSwitch } from '../components/ExecModeSwitch'
+import { orchestrationSummary } from '../lib/orchestration'
 
 const POLICY: [PermPolicy, string][] = [['ask', t('每次询问')], ['allow', t('始终允许')], ['deny', t('始终拒绝')]]
 
@@ -49,12 +51,12 @@ const NEED_HINT: Record<string, string> = {
 /** 设置 › 权限：本机能力开关、系统授权、被屏蔽的文件夹与记住的选择。
  *  Agent 执行模式（read_only | workspace | full）只决定 Agent 读写本机文件与跑命令的自主范围。 */
 export function Permissions() {
-  // 无限制模式在所有端都有（网页/桌面/手机同一份 Core 契约），所以放在外层：本机能力那几段各有各的空态，这一行照常在最底下
+  // 无限模式在所有端都有（网页/桌面/手机同一份 Core 契约），所以放在外层：本机能力那几段各有各的空态，这一行照常在最底下
   return (
     <div className="stack perm">
       <PermissionsBody />
       <ExecModeSwitch settings />
-      <UnrestrictedModeRow />
+      <UnrestrictedRow />
     </div>
   )
 }
@@ -340,11 +342,12 @@ function TaskGrants() {
   )
 }
 
-// ---- 无限制模式（edition.get / edition.set，proto/CONTRACT.md；从已下线的管理页搬来，D7）：默认关 = 正式版行为；
-// 打开 = 原日常版行为（过验证专家自动过人机验证、Android 可替你开系统授权）。打开前先确认，关掉直接生效；Core 太旧（没有这个方法）时整行不显示
+// ---- 无限模式（edition.get / edition.set，proto/CONTRACT.md）：edition.unrestricted 与 orchestration.unlimited 统一成同一个开关，
+// 用 edition.set 读写（v0.6.3 Core 与当前 Core 都支持），同时订阅 edition.updated / orchestration.updated。
+// 打开前先确认，关掉直接生效；Core 没有 edition.get 时整行不显示。
 type EditionState = { unrestricted: boolean; overridden: boolean }
 
-function UnrestrictedModeRow() {
+export function UnrestrictedRow() {
   const core = useCore()
   const [edition, setEdition] = useState<EditionState | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -352,16 +355,24 @@ function UnrestrictedModeRow() {
   useEffect(() => {
     core.request<EditionState>('edition.get', {}).then(setEdition, () => setEdition(null))
   }, [core])
-  useEvents(['edition.updated'], (event) => {
-    const payload = event.payload as EditionState | undefined
-    if (payload && typeof payload.unrestricted === 'boolean') setEdition(payload)
+  useEvents(['edition.updated', 'orchestration.updated'], (event) => {
+    const payload = event.payload as { unrestricted?: unknown; unlimited?: unknown; overridden?: unknown } | undefined
+    if (!payload) return
+    let next: boolean
+    if (typeof payload.unrestricted === 'boolean') next = payload.unrestricted
+    else if (typeof payload.unlimited === 'boolean') next = payload.unlimited
+    else return
+    setEdition((prev) => ({
+      unrestricted: next,
+      overridden: typeof payload.overridden === 'boolean' ? payload.overridden : (prev?.overridden ?? false),
+    }))
   })
   if (!edition) return null
   const apply = async (enabled: boolean) => {
     setConfirming(false); setSaving(true)
     try {
       setEdition(await core.request<EditionState>('edition.set', { unrestricted: enabled }))
-      toast(enabled ? t('已开启无限制模式') : t('已回到默认模式'), { tone: 'ok' })
+      toast(enabled ? t('已开启无限模式') : t('已关闭无限模式'), { tone: 'ok' })
     } catch (error) {
       toast(userMessage(error), { tone: 'bad' })
     } finally {
@@ -371,23 +382,25 @@ function UnrestrictedModeRow() {
   return (
     <>
       <section>
-        <h2 className="t-section">{t('无限制模式')}</h2>
+        <h2 className="t-section">{t('无限模式')}</h2>
         <div className="list-rows sq set-group">
           <div className="set-row sna-row">
             <span className="grow">
-              <span className="t-body">{t('无限制模式')}</span>
-              <span className="t-caption sna-desc">{t('开启后 Familiar 会自己处理网页人机验证，并在手机上替你打开系统授权。默认关闭，人机验证和系统授权都由你自己来')}</span>
+              <span className="t-body">{t('无限模式')}</span>
+              <span className="t-caption sna-desc">{orchestrationSummary({ unlimited: edition.unrestricted, overridden: edition.overridden }, t)}</span>
             </span>
-            <Switch on={edition.unrestricted} label={t('无限制模式')} disabled={saving} onChange={(next) => { if (next) setConfirming(true); else void apply(false) }} />
+            <Switch on={edition.unrestricted} label={t('无限模式')} disabled={saving} onChange={(next) => { if (next) setConfirming(true); else void apply(false) }} />
           </div>
         </div>
       </section>
       {confirming && (
-        <Dialog title={t('开启无限制模式？')} onClose={() => setConfirming(false)}>
-          <p className="t-body" style={{ margin: '0 0 16px' }}>{t('Familiar 会自己过网页上的人机验证，并在手机配对后替你打开无障碍等系统授权。随时可以在这里关掉。')}</p>
+        <Dialog title={t('开启无限模式？')} onClose={() => setConfirming(false)}>
+          <p className="t-body" style={{ margin: '0 0 16px' }}>
+            {t('开启后，Familiar 可以在本机免费模型、已配对设备和外部 Agent 之间自主编排（跨设备 / 跨 Agent），并自动处理网页人机验证、在手机上替你打开无障碍等系统授权。绝不会悄悄消耗你的付费 API key：付费 API 授权、设备授权和并发上限都保持不变。随时可以在这里关掉。')}
+          </p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn" onClick={() => setConfirming(false)}>{t('取消')}</button>
-            <button className="btn danger" onClick={() => void apply(true)}>{t('开启')}</button>
+            <button className="btn primary" onClick={() => void apply(true)}>{t('开启')}</button>
           </div>
         </Dialog>
       )}

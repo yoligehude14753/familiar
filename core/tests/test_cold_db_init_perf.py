@@ -59,11 +59,13 @@ class Commits:
     ② `auto`：显式事务之外执行的写语句——autocommit 下每条就是一笔自动提交（修复前 executescript 与 _migrate 就是这个形态）。
     两路都统计，断言的是 `total`；`wal_frames` 再从库文件层面独立核一遍（见 _wal_commits）。"""
 
-    def __init__(self) -> None:
+    def __init__(self, target_name: str = "pam.db") -> None:
+        self.target_name = target_name
         self.explicit = 0
         self.auto = 0
         self.statements = 0
-        self.in_tx = False
+        self._in_tx: dict[int, bool] = {}
+        self.by_db: dict[str, list[int]] = {}  # db_name -> [explicit, auto]
         self._real_connect = sqlite3.connect
 
     def install(self, monkeypatch) -> "Commits":
@@ -73,10 +75,11 @@ class Commits:
         def connect(*a, **k):
             path = a[0] if a else k.get("database")
 
-            class Traced(sqlite3.Connection):  # 每条连接一个类：路径在回调外就固定下来
+            class Traced(sqlite3.Connection):  # 每条连接按连接号独立记事务态，避免外库 COMMIT 冲掉主库 ColdInit 的事务态
                 def __init__(self, *args, **kw):
                     super().__init__(*args, **kw)
-                    self.set_trace_callback(lambda s: counter.on_statement(path, s))
+                    cid = id(self)
+                    self.set_trace_callback(lambda s: counter.on_statement(path, s, cid))
 
             k.setdefault("factory", Traced)
             return real(*a, **k)
@@ -84,22 +87,35 @@ class Commits:
         monkeypatch.setattr(sqlite3, "connect", connect)
         return self
 
-    def on_statement(self, path, sql: str) -> None:
+    def on_statement(self, path, sql: str, cid: int = 0) -> None:
         text = sql.strip()
         if not text:
             return
-        self.statements += 1
+        db_name = Path(str(path)).name if path else ""
+        is_target = not self.target_name or db_name == self.target_name
+        if is_target:
+            self.statements += 1
+        bucket = self.by_db.setdefault(db_name, [0, 0])
+        in_tx = self._in_tx.get(cid, False)
         head = text.split(None, 1)[0].lower().rstrip(";")
         if head == "begin":
-            self.in_tx = True
+            self._in_tx[cid] = True
         elif head in ("commit", "end"):
-            if self.in_tx:
-                self.in_tx = False
-                self.explicit += 1
+            if in_tx:
+                self._in_tx[cid] = False
+                bucket[0] += 1
+                if is_target:
+                    self.explicit += 1
         elif head == "rollback":
-            self.in_tx = False
-        elif not self.in_tx and _is_write(text):
-            self.auto += 1
+            self._in_tx[cid] = False
+        elif not in_tx and _is_write(text):
+            bucket[1] += 1
+            if is_target:
+                self.auto += 1
+
+    def commits_for(self, db_name: str) -> int:
+        ex, au = self.by_db.get(db_name, [0, 0])
+        return ex + au
 
     @property
     def total(self) -> int:
@@ -148,6 +164,7 @@ def test_cold_app_open_commits_at_most_three(tmp_path, monkeypatch):
         assert counter.total >= 1
         assert wal_commits <= 3, f"WAL 里数到 {wal_commits} 次提交（{wal_frames} 帧），上限 3 次"
         assert wal_commits == counter.total, f"两路证据对不上：语句口径 {counter.total} 笔 / WAL 口径 {wal_commits} 笔"
+        assert counter.commits_for("agent_sessions.db") <= 1, f"外库冷建落盘过多：{counter.commits_for('agent_sessions.db')}"
         # 建的是真库：表 / 索引 / 全文索引 / 版本号都在
         assert app.db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert len(app.db.table_defs()) > 100
@@ -165,6 +182,7 @@ def test_second_open_is_not_a_cold_build(tmp_path, monkeypatch):
     app = _cold_open(data_dir)
     try:
         assert counter.total <= 3, f"再开一次落盘提交 {counter.total} 笔（显式 {counter.explicit} + autocommit {counter.auto}）"
+        assert counter.commits_for("agent_sessions.db") == 0, f"外库再开不应有写提交：{counter.commits_for('agent_sessions.db')}"
         assert app.db.conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         assert app.db.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='messages'")
     finally:

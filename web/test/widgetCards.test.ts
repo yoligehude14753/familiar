@@ -10,14 +10,16 @@ import { AnnualReader } from '../src/components/AnnualReader'
 import { ANNUAL_REPORT_SHARE_TEXT } from '../src/lib/annualReportShare'
 import { CoreError } from '../src/lib/client'
 
-test('年报只渲染一张海报和五个章节，分享与全屏入口保留', () => {
+test('年报只渲染一张海报和六个章节，分享与全屏入口保留', () => {
   const html = '<head></head><div id="deck">annual-report-screen</div>'
   const card = renderToStaticMarkup(createElement(AnnualReader, { title: '2026', html, share() {} }))
   assert.match(card, /annual-reader-host/)
   assert.equal(card.match(/<iframe/g)?.length, 1)
-  assert.equal(card.match(/class="annual-stop"/g)?.length, 5)
+  assert.equal(card.match(/class="annual-stop"/g)?.length, 6)
   assert.equal(card.match(/aria-current="page"/g)?.length, 1)
-  for (const label of ['上一页', '下一页', '分享年报', '全屏查看', '年报章节']) assert.ok(card.includes(label))
+  for (const label of ['上一页', '下一页', '分享年报', '全屏查看', '年报章节', '1/6 · 年度账单',
+    '年度账单', '年度搭档', '时间节律', '年度人格', '年度硬件', '岁末来信']) assert.ok(card.includes(label), label)
+  assert.ok(card.includes('aria-label="6 · 岁末来信"'))
   assert.doesNotMatch(card + ANNUAL_REPORT_SHARE_TEXT, /书桌|书签|估算|示例|仅供参考|不完整账单|estimated|example|pam\.annualReport\.edition/i)
 })
 

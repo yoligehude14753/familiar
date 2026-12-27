@@ -9,7 +9,7 @@
 // 这里只剩一件事留在原生：node_taken 的「换一个设备标识重试」。
 // Core 拒绝 node_taken 时并没有消费配对令牌，换掉 node_id 后同一条加入链接还能用一次；页面经桥
 // `firstopen.rotate` 调到这里（web 自己改 localStorage 的 node_id 对壳无效，桥里还有 deviceIdOwnedByShell 判据）。
-// 换身份仍然只有这一处和 AppState.useOwnFamiliar 两处（macos/scripts/test_local_binding.sh 静态核对）。
+// 换身份仍然只有这一处和被移除后成功切到本机两处（macos/scripts/test_local_binding.sh 静态核对）。
 import Foundation
 
 enum FirstOpenView {

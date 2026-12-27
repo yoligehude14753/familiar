@@ -31,8 +31,8 @@ def census(**mutations) -> dict:
         "language": "zh", "generated_at": "2026-12-16T12:00:00+08:00", "empty": False,
         "scan": {"agents": ["codex"], "files": 40, "sessions": 40, "bytes": 900_000,
                  "elapsed_ms": 120, "estimated_sessions": 0, "estimated_share": 0.0},
-        "tokens": {"input": 1_800_000, "cached_input": 100_000, "cache_write": 50_000,
-                   "output": 50_000, "total": 2_000_000, "input_ratio": 0.9,
+        "tokens": {"input": 450_000, "cached_input": 900_000, "cache_write": 450_000,
+                   "output": 200_000, "total": 2_000_000, "input_ratio": 0.9,
                    "output_ratio": 0.1, "cache_hit_ratio": 0.5, "new_input_ratio": 0.9},
         "cost": {"usd": 12.5, "cache_savings_usd": 0.0, "currency": "USD", "by_model": []},
         "sessions": {"human": 30, "spawned": 10, "total": 40, "with_usage": 40, "estimated": 0},
@@ -99,7 +99,7 @@ DROP = {
     "models": {"models": []},
     "streak": {"activity__streak_days": 0},
     "night_share": {"activity__night_share": 0.0},
-    "cache_hit": {"tokens__cache_hit_ratio": 0.0},
+    "cache_hit": {"tokens__cached_input": 0, "tokens__total": 1_100_000, "tokens__cache_hit_ratio": 0.0},
 }
 
 

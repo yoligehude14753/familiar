@@ -35,7 +35,7 @@ id = "U03"
 name = "存储底座"
 layer = 0
 modules = [
-    "store", "store.db", "store.db_maint", "store.db_salvage", "store.admission", "store.events", "store.ledger", "store.retention", "store.proposal_store", "store.session_tags", "store.stream_v2", "store.tables", "store.workspace",
+    "store", "store.db", "store.db_maint", "store.db_salvage", "store.agent_sessions", "store.admission", "store.events", "store.ledger", "store.retention", "store.proposal_store", "store.session_tags", "store.stream_v2", "store.tables", "store.workspace",
 ]
 
 [[unit]]
@@ -52,7 +52,7 @@ name = "LLM 管理器"
 layer = 1
 modules = [
     "model", "model.compute_kind", "model.concurrency", "model.context_budget", "model.context_fit", "model.engine_probe", "model.engine_win", "model.engines", "model.inline_calls", "model.kind_call", "model.llm", "model.llm_json",
-    "model.llm_kinds", "model.model_config", "model.model_errors", "model.model_gate", "model.model_profile", "model.model_sources", "model.providers", "model.registry", "model.reasoning", "model.recovery", "model.runtime_health", "model.segments", "model.share_receive", "model.share_relay", "model.system_fold", "model.thinking", "model.tokens", "model.vision_route",
+    "model.llm_kinds", "model.model_config", "model.model_errors", "model.model_gate", "model.model_profile", "model.model_sources", "model.providers", "model.registry", "model.reasoning", "model.recovery", "model.resource_lease_store", "model.resource_lease_peer", "model.runtime_health", "model.segments", "model.share_receive", "model.share_relay", "model.system_fold", "model.thinking", "model.tokens", "model.vision_route",
 ]
 
 [[unit]]
@@ -97,8 +97,8 @@ id = "U10"
 name = "记忆与遗忘"
 layer = 2
 modules = [
-    "mem", "mem.about_you", "mem.agents_proposals", "mem.alignment", "mem.memory_commit", "mem.diary", "mem.forget", "mem.forget_block", "mem.forget_run", "mem.heavy_workers", "mem.history_loop", "mem.last_step", "mem.memory", "mem.memory_files", "mem.memory_guard",
-    "mem.memory_infer", "mem.memory_ops", "mem.memory_portrait", "mem.memory_review", "mem.memory_source", "mem.memory_vectors", "mem.people_graph", "mem.portrait_loop", "mem.quiet_moment",
+    "mem", "mem.about_you", "mem.agents_proposals", "mem.alignment", "mem.memory_commit", "mem.diary", "mem.forget", "mem.forget_block", "mem.heavy_workers", "mem.history_loop", "mem.last_step", "mem.memory", "mem.memory_files", "mem.memory_guard",
+    "mem.memory_infer", "mem.memory_ops", "mem.memory_portrait", "mem.memory_review", "mem.memory_source", "mem.people_graph", "mem.portrait_loop", "mem.quiet_moment",
     "mem.relationships", "mem.studying", "mem.work_graph", "mem.memory_provenance", "mem.privacy_scope"
 ]
 
@@ -107,8 +107,8 @@ id = "U11"
 name = "摄入"
 layer = 2
 modules = [
-    "agent_ingest", "agent_ingest.inject", "agent_ingest.obs", "agent_ingest.parse", "agent_ingest.policy", "agent_ingest.remote", "agent_ingest.scanner",
-    "agent_ingest.sources", "agent_ingest.sqlite_child", "agent_ingest.toolchain", "ingest.agent_recent", "ingest.device_data", "ingest.inbox", "ingest",
+    "agent_ingest", "agent_ingest.aggregate", "agent_ingest.inject", "agent_ingest.local_worker", "agent_ingest.obs", "agent_ingest.parse", "agent_ingest.policy", "agent_ingest.remote", "agent_ingest.scanner",
+    "agent_ingest.sources", "agent_ingest.sqlite_child", "agent_ingest.toolchain", "mem.forget_run", "ingest.agent_recent", "ingest.device_data", "ingest.inbox", "ingest",
     "ingest.android", "ingest.file_origin", "ingest.history", "ingest.hygiene", "ingest.images", "ingest.imports", "ingest.media_text", "ingest.recognition",
     "ingest.parsers", "ingest.parsers.agent_session", "ingest.parsers.ai_export", "ingest.parsers.browser", "ingest.parsers.files",
     "ingest.parsers._common", "ingest.parsers.mail", "ingest.parsers.messages", "ingest.parsers.pim", "ingest.rollup", "ingest.rpc", "ingest.screen", "ingest.summarize",
@@ -130,7 +130,7 @@ id = "U13"
 name = "回合主循环"
 layer = 2
 modules = [
-    "turn", "turn.agent", "turn.brief", "turn.consent", "turn.context_window", "turn.honest", "turn.loopguard", "turn.session_loop", "turn.option_agent", "turn.option_shape", "turn.outcome", "turn.overflow_retry", "turn.reactions", "turn.reply", "turn.reply_prefs", "turn.reply_tools", "turn.compaction_summary", "turn.turn_compaction", "turn.turn_guards", "turn.turn_prompt", "turn.turn_queue", "turn.turn_recovery", "turn.turn_registry", "turn.turn_stream", "turn.turn_tools", "turn.venue", "turn.vet",
+    "turn", "turn.agent", "turn.brief", "turn.consent", "turn.context_assembler", "turn.context_window", "turn.honest", "turn.loopguard", "turn.session_loop", "turn.option_agent", "turn.option_shape", "turn.outcome", "turn.overflow_retry", "turn.reactions", "turn.reply", "turn.reply_prefs", "turn.reply_tools", "turn.compaction_summary", "turn.turn_compaction", "turn.turn_guards", "turn.turn_prompt", "turn.turn_queue", "turn.turn_recovery", "turn.turn_registry", "turn.turn_stream", "turn.turn_tools", "turn.venue", "turn.vet",
     # 项目旁聊的工具绑定（唯一入口）：无 Group 版里整段跳过，是「pam.project.* 在 PAM_GROUP=0 的构建里一条 import 都不发生」的保证点之一。
     "turn.project_binding",
     "turn.approval_reply", "turn.evidence", "turn.fact_targets", "turn.grounding",
@@ -157,7 +157,8 @@ modules = [
     "tools.connectors", "tools.mcp", "tools.skills", "tools.computer", "tools.web", "tools.web.tool", "tools.calendar", "tools.computer.clipboard", "tools.computer.tool", "tools.connectors.connectors", "tools.contacts", "tools.date", "tools.hooks", "tools.mail",
     "tools.mcp.mcp_catalog", "tools.mcp.mcp_client", "tools.mcp.mcp_oauth", "mcp_tools", "tools.message", "misc_tools", "tools.outward", "tools.web.search_providers", "tools.web.search_providers.base",
     "tools.web.search_providers.bing", "tools.web.search_providers.brave", "tools.web.search_providers.exa", "tools.web.search_providers.grok", "tools.web.search_providers.registry", "tools.web.search_providers.relevance", "tools.web.search_providers.searxng", "tools.web.search_providers.tavily", "tools.setup", "tools.skills.skill_audit",
-    "tools.skills.skills", "tools.subagent.subagents", "tools.aliases", "tools.unknown", "tools", "tools._common", "tools._schema", "tools._shell_gate", "tools.artifact", "tools.avatar",
+    "tools.skills.skills", "tools.subagent.subagents", "tools.subagent.agent_worker_runtime", "tools.subagent.agent_worker_client",
+    "tools.aliases", "tools.unknown", "tools", "tools._common", "tools._schema", "tools._shell_gate", "tools.artifact", "tools.avatar",
     "tools.catalog", "tools.chat", "tools.context", "tools.context.media", "tools.cron", "tools.device", "tools.exec", "tools.exec.local", "tools.feed", "tools.feedback",
     "tools.file", "tools.file.local", "tools.file.node", "tools.forget", "tools.goal", "tools.idea", "tools.memory", "tools.permissions",
     "tools.proactivity", "tools.reply", "tools.subagent", "tools.tool_search", "tools.trash", "tools.widget", "tools.widget._letter_fit", "tools.feishu", "tools.connectors.lark_auth", "tools.web.backend", "tools.web.steps",
@@ -251,7 +252,7 @@ layer = 3
 modules = [
     "entry", "app", "entry.tool_assembly", "entry.approvals_rpc", "entry.artifacts_rpc", "entry.auth_http", "entry.chat_rpc", "cli", "cli_local", "cli_muse", "cli_setup", "entry.entry_parts", "entry.feed_rpc", "entry.files_http", "entry.http_compress",
     "entry.gateway", "entry.gateway_bulk", "entry.gateway_conn", "entry.gateway_edge", "entry.goals_rpc", "entry.http_common", "entry.http_status", "entry.ideas_rpc", "entry.ingest_http", "entry.lan_listener", "entry.layer_wiring", "entry.modules_rpc", "entry.muse_rpc", "entry.network_rpc", "entry.nodes_rpc", "entry.release_http", "entry.rpc", "entry.runs_rpc",
-    "entry.runtime_rpc", "entry.shared_http", "entry.status_rpc", "entry.tasks_rpc",
+    "entry.runtime_rpc", "entry.participant_http", "entry.resource_lease_http", "entry.shared_http", "entry.status_rpc", "entry.tasks_rpc", "entry.agent_workers",
     "entry.app_wiring", "entry.test_sandbox",
 ]
 
@@ -266,7 +267,7 @@ modules = [
     "group_core.visibility", "group_core.response_fields", "group_core.dto",
     "team.directory",
     "group_core.schemas.project", "group_core.schemas.iteration", "group_core.schemas.review", "group_core.schemas.bundle",
-    "team", "team.store", "team.invite", "team.rpc", "identity.principal",
+    "team", "team.store", "team.invite", "team.participant", "team.rpc", "identity.principal",
     "project", "project.service", "project.policy", "project.rpc", "project.fence", "project.chat",
     "project.deliverables",
     "iteration", "iteration.ledger", "iteration.renderer",
@@ -304,10 +305,11 @@ modules = [
     "annual_report", "annual_report.types", "annual_report.pricing", "annual_report.billing", "annual_report.localization", "annual_report.usage_parsers",
     "annual_report.channels", "annual_report.privacy", "annual_report.census", "annual_report.archetypes",
     "annual_report.badges", "annual_report.brand_marks", "annual_report.semantics", "annual_report.themes", "annual_report.angles",
+    "annual_report.persona_v3", "annual_report.hardware_v3",
     "annual_report.llm",
-    "annual_report.narrative", "annual_report.render", "annual_report.rpc",
-    # v4.2 新增的四个内聚模块：Familiar 自身台账 / 记忆与护栏 / 登录推卡 / 增量解析缓存
-    "annual_report.familiar_context", "annual_report.proactive", "annual_report.scan_cache",
+    "annual_report.narrative", "annual_report.render", "annual_report.rpc", "annual_report.runner",
+    # v4.2 新增的内聚模块：Familiar 自身台账 / 记忆与护栏 / 插件边界 / 增量解析缓存
+    "annual_report.familiar_context", "annual_report.plugin", "annual_report.scan_cache",
     "annual_report.parsers", "annual_report.parsers.common", "annual_report.parsers.claude",
     "annual_report.parsers.codex", "annual_report.parsers.antigravity", "annual_report.parsers.dsh",
     "annual_report.parsers.gemini", "annual_report.parsers.sqlite", "annual_report.parsers.jsonl_generic",

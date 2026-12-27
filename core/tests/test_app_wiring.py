@@ -60,13 +60,14 @@ def test_construct_does_not_seed_or_migrate(tmp_path):
 
 
 def test_annual_report_does_not_install_an_automatic_chat_invitation(app, monkeypatch):
-    from pam.annual_report import proactive
+    import importlib.util
 
-    scheduled = []
-    monkeypatch.setattr(proactive, "_schedule", lambda host, delay, reason: scheduled.append((host, reason)))
-    app.bus.emit(proactive.DEVICES_UPDATED, {"change": "connected"})
-    app.bus.emit(proactive.AGENTS_SESSION_ENDED, {})
-    assert scheduled == []
+    assert importlib.util.find_spec("pam.annual_report.proactive") is None
+    before = app.db.one("SELECT COUNT(*) AS n FROM proactive_exits WHERE origin LIKE 'annual_report:%'")["n"]
+    app.bus.emit("devices.updated", {"change": "connected"})
+    app.bus.emit("agents.session_ended", {})
+    after = app.db.one("SELECT COUNT(*) AS n FROM proactive_exits WHERE origin LIKE 'annual_report:%'")["n"]
+    assert after == before
 
 
 def test_roster_follows_self_relay_state(app):
@@ -154,7 +155,8 @@ def test_tool_registry_unchanged(app):
 
 
 SCHEMA_ROWS = {"session_log_control"}  # 建表脚本自带的单行开关，缺了会话变更记录会悄悄停掉
-MIGRATION_MARKER_KEYS = ("migration.single_content.v1", "tasks.continuations.v1", "media_results.error_done_requeued")  # 一次性迁移的「已处理」标记：空库上也要写，不是用户数据
+MIGRATION_MARKER_KEYS = ("migration.single_content.v1", "tasks.continuations.v1", "tasks.automation_migration.v1",
+                         "media_results.error_done_requeued")  # 一次性迁移的「已处理」标记：空库上也要写，不是用户数据
 
 
 def _user_rows(db) -> dict[str, int]:
@@ -200,7 +202,13 @@ def _row_writes(monkeypatch, build) -> int:
 
     monkeypatch.setattr(sqlite3, "connect", spy)
     build()
-    return sum(c.total_changes for c in conns)
+    total = 0
+    for c in conns:
+        try:
+            total += c.total_changes
+        except sqlite3.ProgrammingError:  # 库文件切换迁移会先关再开连接；关闭后的连接读不到计数
+            continue
+    return total
 
 
 def _blocks() -> tuple[list[list[ast.stmt]], dict[str, int]]:

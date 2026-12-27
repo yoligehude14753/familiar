@@ -135,9 +135,13 @@ async def route_hybrid(app: "App", params: dict, sid: str, conn: Any, rpc: Any) 
 
 
 def own_turn(meta: dict | None) -> bool:
-    """需要独立记录执行结果的主动卡、点子必须单独开轮。"""
+    """需要独立记录执行结果的主动卡、点子、首屏直接动作必须单独开轮。"""
     m = meta or {}
-    return bool(m.get("proactive_item") or m.get("idea_anchor"))
+    if m.get("proactive_item") or m.get("idea_anchor") or isinstance(m.get("direct_action"), dict):
+        return True
+    from . import first_screen
+
+    return first_screen.direct_action_of(meta=None, run=m) is not None
 
 
 
@@ -161,14 +165,19 @@ def _enqueue(app: "App", sid: str, text: str, meta: dict, quote: str | None, cmi
     delivering = ag.delivering(sid)
     busy_here = (ag.busy(sid) and not delivering) or ag.queue.draining()
     delivery, steer_ack = ("queue" if busy_here else "start"), None
-    if (run or {}).get("annual_report_trigger") and (busy_here or delivering):
+    # 普通排队（queue/start/interrupt）绝不带 steer 目标；只有这下面确认是可见用户回合的 steer 分支才写 steer/steer_turn。
+    run = {k: v for k, v in (run or {}).items() if k not in ("steer", "steer_turn")}
+    from . import first_screen
+
+    direct_action = first_screen.direct_action_of(run, meta)
+    if direct_action and (busy_here or delivering):
         delivery = "queue"  # 专用触发独立开轮，不能作为补充输入并入正在执行的任务。
     elif busy_here:  # 忙时再发话：排队 / 并进这一轮 / 立即发送
         pick = busy_mode or ag.queue.busy_send_pref()
         approval_click = bool((((meta.get("input") or {}).get("ref")) or {}).get("approval_id"))  # 点审批卡：审批决定已经落库
         if pick != "interrupt" and app.sentinel.pending_for(sid):  # 这个会话有待批的卡（不论谁在等）：他的话（打字或点卡）要马上到主模型，并入当前这一轮，不排在后面（M65）
             pick = "steer"
-        if pick == "steer" and own_turn(meta) and not approval_click:  # 主动卡、点子需要单独记录结果：照排队
+        if pick == "steer" and (direct_action or own_turn(meta)) and not approval_click:  # 主动卡、点子、直接动作需要单独记录结果：照排队
             pick = "queue"
             steer_ack = {"state": "rejected"} if busy_mode == "steer" else None
         if pick == "steer":

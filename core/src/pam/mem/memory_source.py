@@ -31,7 +31,6 @@ from ..store import tables as tb
 from ..store.db import dumps, new_id, now
 from ..store.events import MEMORY_UPDATED
 from . import memory_commit as mc
-from .forget_run import row_text
 from ..turn.honest import EVIDENCE_TOOLS, RECALL_PREFIX, _content
 
 log = logging.getLogger("pam.memory_source")
@@ -50,6 +49,7 @@ _INPUT_SKIP = ('"runtime"', '"reaction_note"', '"compaction"')  # 轮中途插�
 _SELF = re.compile(r"助手|助理|Familiar|(?<![A-Za-z])mili(?![A-Za-z])|(?<![其])我(?:已|已经|帮|给|为|替|把|在|刚|补|改|做|写|发|查|跑|撤|打开|生成)|为(?:你|用户|他|她)|assistant|\bI (?:have|did|ran|wrote|made|sent|opened)", re.I)
 _SUBJECT = re.compile(r"助手|助理|Familiar|(?<![A-Za-z])mili(?![A-Za-z])|用户|他|她|你|我|the user|user|assistant", re.I)
 _PUNCT = re.compile(r"[\s\W_]+", re.U)
+_WIRE_HEAD = re.compile(r"^\[u[0-9a-f]{6}\]\s*(?:\[[^\]]+\]\s*)?\n")  # 发给模型时加的 [u……] [时间] 头（库里正文没有）
 
 
 # ---------- 状态机（块 3）：memory_claims.status 的唯一迁移入口 ----------
@@ -339,7 +339,9 @@ def _find_user(rows: list[dict], quote: str, text: str) -> dict | None:
     """给了 quote 就只认 quote 出现在他的某句话里（quoted_in；引的是工具输出时不能靠字面重合蹭成他的话）；
     没给 quote 才看正文和他最近几句的重合度——正文在说 Familiar 的结果时这条不走（他的话撑不起 Familiar 的结果）。"""
     if (quote or "").strip():
-        return next((r for r in rows if quoted_in(quote, r["content"])), None)
+        # 本地模型常把 Core 在 wire 上加的 [u……] [时间] 头一起抄进 quote；那是展示装饰，不是他的话。
+        raw = _WIRE_HEAD.sub("", quote, count=1)
+        return next((r for r in rows if quoted_in(raw, r["content"])), None)
     if _SELF.search(text or ""):
         return None
     for r in rows[: pol("evidence.user_recent", 6)]:
@@ -927,10 +929,12 @@ def add_claim(db, vals: dict, c=None) -> bool:
     """插一条结论，列由 vals 给（没给的列取表默认值）。返回 True（写了）。
     provenance（CORE-ARCH-3）：调用方给了就用；没给在这里按来源补一态（mem/memory_provenance.classify）——这是所有写入面
     （聊天 note、抽取、材料、记忆页整份保存、回填）都过的那道口子。about 不是列，只用来分类（抽取那一步给的 self / other）。"""
-    from .memory_provenance import classify
+    from .memory_provenance import classify, normalize_claim_fields
 
     vals = dict(vals)
-    about = vals.pop("about", None)
+    about, topic = normalize_claim_fields(vals.pop("about", None), vals.get("topic"), strict_about=True)
+    if "topic" in vals or topic is not None:
+        vals["topic"] = topic
     if not vals.get("provenance"):
         vals["provenance"] = classify(basis=vals.get("basis"), origin=vals.get("origin"), explicit=vals.get("explicit"),
                                       hypothesis=vals.get("hypothesis"), about=about, observed_at=vals.get("observed_at"))
@@ -940,6 +944,10 @@ def add_claim(db, vals: dict, c=None) -> bool:
 def set_claim(db, claim_id: str, c=None, *, not_status: tuple[str, ...] = (), **cols) -> int:
     """改一条结论的列（confidence / text / origin …）。not_status：当前状态在里面的不动（如已遗忘、已撤回的不再被取代）。返回改到的行数。
     带 status 的调法照样收：拆出来交给 transition（状态只从迁移机过），别的列一起写。"""
+    if "topic" in cols:
+        from .memory_provenance import normalize_claim_fields
+
+        cols["topic"] = normalize_claim_fields(None, cols["topic"])[1]
     if "status" in cols:
         return set_status(db, claim_id, cols.pop("status"), c, not_status=not_status, **cols)
     ks = _cols(cols)
@@ -1034,4 +1042,3 @@ def insert_retracted(app: "App", texts: list[str], source: str, reason: str) -> 
             n += int(add_claim(app.db, {"claim_id": new_id("clm"), "kind": "fact", "text": text, "source": source, "status": "retracted",
                                         "created_at": t, "prev_status": "queued", "retracted_at": t, "retract_reason": reason}, c))
     return n
-

@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+import sqlite3
 from typing import TYPE_CHECKING, Any
 
-from ..base import clock
-from ..store.db import now
+from ..store.db import missing_table, now
 from ..ingest import INGEST_UPDATED
 from ..ingest import pol as ingest_pol
 from ..base import design
@@ -31,7 +32,180 @@ FIRST_SCREEN_EXPIRED = "expired"
 FIRST_SCREEN_CONSUMED_CHANGE = "first_screen_consumed"
 DOING_UNITS = 3  # 「正在为你做的事」卡上最多列几条标题
 FIRST_ASK_MAX = 3  # 新用户首次完成引导后只显示这三条一键首问
-ANNUAL_REPORT_TRIGGER = "annual_report"
+
+# 首屏推荐里的「直接动作」由插件登记（provider 自己决定显隐、校验和执行），首屏只负责生成通用条目。
+# provider 可选方法：
+#   recommendations(app, fs) -> [推荐项]
+#   validate(app, session_id, action, args, prompt) -> bool
+#   execute(...) / classify_proactive_card(row) / validate_proactive_snapshot(snapshot, card, action) ...
+_DIRECT_ACTIONS: dict[str, Any] = {}
+_DIRECT_ACTION_PREFIXES: dict[str, str] = {}
+
+
+def register_direct_action(owner: str, provider: Any) -> None:
+    """登记一个首屏直接动作 / 主动卡直接动作的插件（同名覆盖）。"""
+    _DIRECT_ACTIONS[owner] = provider
+
+
+def reset_direct_actions() -> None:
+    _DIRECT_ACTIONS.clear()
+    _DIRECT_ACTION_PREFIXES.clear()
+
+
+def direct_action_provider(owner: str | None) -> Any | None:
+    return _DIRECT_ACTIONS.get(owner) if owner else None
+
+
+def _provider_hook(provider: Any, name: str, *args: Any, default: Any = None) -> Any:
+    fn = getattr(provider, name, None) if provider is not None else None
+    return fn(*args) if callable(fn) else default
+
+
+def direct_action_of(run: Any = None, meta: Any = None) -> dict | None:  # default-ok: None = 未提供 run；改用 meta / provider 解析
+    """从排队行 run / 消息 meta 里取直接动作描述；承接 provider 投影字段。"""
+    r = run if isinstance(run, dict) else {}
+    m = meta if isinstance(meta, dict) else {}
+    raw = r.get("direct_action") or m.get("direct_action")
+    if isinstance(raw, dict) and raw.get("owner"):
+        return dict(raw)
+    for owner, provider in _DIRECT_ACTIONS.items():
+        got = _provider_hook(provider, "parse_projected_run", r, m, default=None)
+        if isinstance(got, dict) and got.get("owner"):
+            return dict(got)
+        if isinstance(got, dict) and got.get("action"):
+            return {"owner": owner, **got}
+    return None
+
+
+def direct_action_of_turn(ctx_turn: Any) -> dict | None:
+    """这一轮上下文里有没有直接动作：入口直接触发 / 主动卡认领都要走插件执行器。"""
+    t = ctx_turn if isinstance(ctx_turn, dict) else {}
+    raw = t.get("direct_action")
+    if isinstance(raw, dict) and raw.get("owner"):
+        return raw
+    pc = t.get("proactive")
+    if isinstance(pc, dict) and isinstance(pc.get("direct_action"), dict) and pc["direct_action"].get("owner"):
+        return pc["direct_action"]
+    return None
+
+
+def direct_action_of_kwargs(kwargs: dict) -> dict | None:
+    """旧调用方直接把投影字段当关键字参数传进来时，也交给 provider 还原成通用动作。"""
+    if not isinstance(kwargs, dict) or not kwargs:
+        return None
+    for owner, provider in _DIRECT_ACTIONS.items():
+        got = _provider_hook(provider, "parse_extra_kwargs", kwargs, default=None)
+        if isinstance(got, dict) and got.get("action"):
+            return {"owner": owner, **got}
+    return None
+
+
+def _provider_id_prefixes(provider: Any, app: Any = None, fs: Any = None) -> tuple[str, ...]:
+    """provider 在 recommendations 里通过 projection.id_prefix 声明的入口前缀。"""
+    try:
+        recs = _provider_hook(provider, "recommendations", app, fs, default=()) or ()
+    except (AttributeError, TypeError, KeyError, ValueError, IndexError):
+        recs = ()
+    out: list[str] = []
+    for rec in recs:
+        if not isinstance(rec, dict):
+            continue
+        projection = rec.get("projection")
+        if not isinstance(projection, dict):
+            continue
+        prefix = projection.get("id_prefix")
+        if isinstance(prefix, str) and prefix and prefix not in out:
+            out.append(prefix)
+    return tuple(out)
+
+
+def direct_action_starter_owner(starter_id: Any, app: Any = None, fs: Any = None) -> str | None:
+    """这个 first_screen_id 是不是某个 provider 的直接动作入口（即使已过期 / 伪造也要拦住，不能降级成普通消息）。"""
+    if not isinstance(starter_id, str) or not starter_id:
+        return None
+    for prefix, owner in _DIRECT_ACTION_PREFIXES.items():
+        if owner in _DIRECT_ACTIONS and starter_id.startswith(prefix) and len(starter_id) > len(prefix):
+            return owner
+    for owner, provider in _DIRECT_ACTIONS.items():
+        if _provider_hook(provider, "owns_starter_id", starter_id, default=False):
+            return owner
+        for prefix in _provider_id_prefixes(provider, app, fs):
+            if starter_id.startswith(prefix) and len(starter_id) > len(prefix):
+                return owner
+    if starter_id.startswith("fs_action_"):
+        rest = starter_id[len("fs_action_"):]
+        for owner in _DIRECT_ACTIONS:
+            if rest.startswith(owner + "_"):
+                return owner
+    return None
+
+
+def projected_queue_fields(run: Any) -> dict:
+    """排队列表里给旧客户端保留的 provider 投影字段（例如专用触发的标记）。"""
+    action = direct_action_of(run)
+    if not action:
+        return {}
+    provider = direct_action_provider(action.get("owner"))
+    got = _provider_hook(provider, "queue_fields", action, default={})
+    return dict(got) if isinstance(got, dict) else {}
+
+
+def strip_direct_action(run: Any) -> dict:
+    """编辑排队文本 / 加附件后取消直接动作：去掉通用描述和 provider 的全部旧投影键。"""
+    out = dict(run) if isinstance(run, dict) else {}
+    out.pop("direct_action", None)
+    for provider in _DIRECT_ACTIONS.values():
+        keys = getattr(provider, "run_keys", ()) or ()
+        if callable(keys):
+            keys = keys()
+        for key in keys:
+            out.pop(key, None)
+    return out
+
+
+def run_fields_for(action: dict, app: Any) -> dict:
+    """把通用动作写进排队 run / 上下文时附带的 provider 旧字段投影。"""
+    provider = direct_action_provider(action.get("owner"))
+    projected = _provider_hook(provider, "projection_run", action, app, default={})
+    return {"direct_action": dict(action), **(dict(projected) if isinstance(projected, dict) else {})}
+
+
+def proactive_card_action(row: Any) -> dict | None:
+    """这张主动卡是不是某个 provider 的直接动作卡；是则返回动作描述。"""
+    if not isinstance(row, dict):
+        return None
+    for owner, provider in _DIRECT_ACTIONS.items():
+        got = _provider_hook(provider, "classify_proactive_card", row, default=None)
+        if isinstance(got, dict) and got.get("action"):
+            return {"owner": got.get("owner") or owner, **got}
+    return None
+
+
+def validate_proactive_snapshot(snapshot: Any, card: Any, action: dict) -> dict | None:
+    provider = direct_action_provider(action.get("owner") if isinstance(action, dict) else None)
+    got = _provider_hook(provider, "validate_proactive_snapshot", snapshot, card, action, default=None)
+    return got if isinstance(got, dict) else None
+
+
+def snapshot_direct_owner(snapshot: Any) -> str | None:
+    if not isinstance(snapshot, dict):
+        return None
+    for owner, provider in _DIRECT_ACTIONS.items():
+        if _provider_hook(provider, "looks_like_proactive_snapshot", snapshot, default=False):
+            return owner
+    return None
+
+
+def proactive_snapshot_fields(action: dict) -> dict:
+    provider = direct_action_provider(action.get("owner"))
+    got = _provider_hook(provider, "proactive_snapshot_fields", action, default={})
+    return dict(got) if isinstance(got, dict) else {}
+
+
+def proactive_context_fields(action: dict, attempt_row: dict) -> dict:
+    provider = direct_action_provider(action.get("owner"))
+    got = _provider_hook(provider, "proactive_context_fields", action, attempt_row, default={})
+    return dict(got) if isinstance(got, dict) else {}
 
 
 def starter_expired_error(app: "App", reason: str) -> RpcError:
@@ -125,7 +299,15 @@ class FirstScreen:
         ing = self.app.ingest
         if not ing.on():
             return []
-        counts = {r["source"]: r["n"] for r in self.db.all("SELECT source, COUNT(*) AS n FROM observations GROUP BY source")}
+        counts: dict[str, int] = {r["source"]: r["n"] for r in self.db.all("SELECT source, COUNT(*) AS n FROM observations GROUP BY source")}
+        adb = getattr(self.app, "agent_db", None)
+        if adb is not None:
+            try:
+                for r in adb.all("SELECT source, COUNT(*) AS n FROM agent_observations GROUP BY source"):
+                    counts[r["source"]] = counts.get(r["source"], 0) + int(r["n"])
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
         out = []
         for r in ing.sources():
             n = counts.get(r["source"], 0)
@@ -140,34 +322,128 @@ class FirstScreen:
         return out
 
     # ---------- 推荐 ----------
-    def _sid(self, kind: str, refs: list[str]) -> str:
-        prefix = "fs_annual_" if kind == ANNUAL_REPORT_TRIGGER else "fs_"
-        return prefix + hashlib.sha256(f"{kind}\0{','.join(refs)}".encode()).hexdigest()[:12]
+    @staticmethod
+    def _sid(prefix: str, owner: str, action: str, args: dict, text: str) -> str:
+        payload = f"{owner}\0{action}\0{json.dumps(args, ensure_ascii=False, sort_keys=True)}\0{text}"
+        return prefix + hashlib.sha256(payload.encode()).hexdigest()[:12]
 
-    def ideas(self) -> list[dict]:
-        """新用户首次完成引导后显示三条固定入口，按当前助理名称称呼，不调用模型。"""
+    def _public_item(self, rec: dict, text: str) -> tuple[dict, dict]:
+        owner = str(rec["owner"])
+        action = str(rec["action"])
+        args = dict(rec.get("args") or {})
+        projection = rec.get("projection")
+        if not isinstance(projection, dict):
+            projection = {}
+        prefix = str(projection.get("id_prefix") or f"fs_action_{owner}_")
+        if projection.get("id_prefix"):
+            _DIRECT_ACTION_PREFIXES[prefix] = owner
+        item = {
+            "id": self._sid(prefix, owner, action, args, text),
+            "kind": str(projection.get("kind") or owner),
+            "text": text,
+            "prompt": text,
+            "by": str(projection.get("by") or "trigger"),
+            "sources": [],
+            "source_labels": [],
+            "refs": [],
+        }
+        descriptor = {
+            "owner": owner,
+            "action": action,
+            "args": args,
+            "independent_turn": bool(rec.get("independent_turn", True)),
+            "main_only": bool(rec.get("main_only", False)),
+            "block_attachments": bool(rec.get("block_attachments", rec.get("independent_turn", True))),
+            "block_side": bool(rec.get("block_side", rec.get("independent_turn", True))),
+        }
+        return item, descriptor
+
+    def _recommendations(self) -> list[tuple[dict, dict]]:
         if not onboarding.first_screen_pending(self.app):
             return []
-        year = clock.now_local().year
         name = self.app.persona.identity()["name"]
-        prompts = (
-            (ANNUAL_REPORT_TRIGGER, self._t(f"帮我生成 {year} AI 年报", f"Generate my {year} AI year in review")),
-            ("pick", self._t("我这几天忙了啥，帮我梳理一下", "What have I been busy with these past few days? Help me sort it out.")),
-            ("pick", self._t(f"{name}，你记得我什么？", f"{name}, what do you remember about me?")),
+        out: list[tuple[dict, dict]] = []
+        for owner, provider in _DIRECT_ACTIONS.items():
+            for rec in _provider_hook(provider, "recommendations", self.app, self, default=()) or ():
+                if not isinstance(rec, dict) or not rec.get("action"):
+                    continue
+                rec = {**rec, "main_only": rec.get("main_only", bool(getattr(provider, "main_only", False)))}
+                text = self._t(str(rec.get("text_zh") or rec.get("label_zh") or ""),
+                               str(rec.get("text_en") or rec.get("label_en") or ""))
+                out.append(self._public_item({**rec, "owner": rec.get("owner") or owner}, text))
+        picks = (
+            self._t("我这几天忙了啥，帮我梳理一下", "What have I been busy with these past few days? Help me sort it out."),
+            self._t(f"{name}，你记得我什么？", f"{name}, what do you remember about me?"),
         )
-        return [
-            {"id": self._sid(kind, [str(year), text]), "kind": kind, "text": text, "prompt": text,
-             "by": "trigger" if kind == ANNUAL_REPORT_TRIGGER else "pick",
-             "sources": [], "source_labels": [], "refs": []}
-            for kind, text in prompts[:FIRST_ASK_MAX]
-        ]
+        for text in picks:
+            item = {"id": "fs_" + hashlib.sha256(("pick\0" + text).encode()).hexdigest()[:12], "kind": "pick", "text": text,
+                    "prompt": text, "by": "pick", "sources": [], "source_labels": [], "refs": []}
+            out.append((item, {"owner": "", "action": "", "args": {}, "independent_turn": False, "pick": True}))
+        return out[:FIRST_ASK_MAX]
 
-    def is_annual_report_trigger(self, session_id: str, starter_id: object, prompt: str) -> bool:
-        """校验首屏的专用触发，只允许主聊里当前语言与当前年份的年报入口。"""
-        if session_id != "main" or not isinstance(starter_id, str):
-            return False
-        item = next((x for x in self.ideas() if x["kind"] == ANNUAL_REPORT_TRIGGER), None)
-        return bool(item and item["id"] == starter_id and item["prompt"] == prompt)
+    def ideas(self) -> list[dict]:
+        """新用户首次完成引导后显示三条固定入口，按当前助理名称称呼，不调用模型；插件登记的直接动作排在最前。"""
+        return [item for item, _ in self._recommendations()]
+
+    def resolve_direct_action(self, session_id: str, starter_id: object, prompt: str) -> dict | None:
+        """校验首屏推荐对应的直接动作：id / 文案必须对得上当前推荐，并由 provider 校验会话与动作本身。"""
+        if not isinstance(starter_id, str):
+            return None
+        for item, descriptor in self._recommendations():
+            if item["id"] != starter_id or item["prompt"] != prompt:
+                continue
+            owner = descriptor.get("owner")
+            provider = direct_action_provider(owner)
+            if provider is None:
+                return None
+            ok = _provider_hook(provider, "validate", self.app, session_id, descriptor["action"], descriptor["args"], prompt, default=False)
+            return descriptor if ok else None
+        return None
+
+    def direct_action_reject_reason(self, session_id: str, starter_id: object, prompt: str) -> str:
+        """直接动作拒绝原因（旧客户端按 reason 清入口）。"""
+        if session_id != "main":
+            owner = direct_action_starter_owner(starter_id, self.app, self)
+            provider = direct_action_provider(owner)
+            if getattr(provider, "main_only", True):
+                return "main_chat_only"
+        if not onboarding.first_screen_pending(self.app):
+            return "already_consumed"
+        return "text_or_id_mismatch"
+
+    # 实例上的通用转发（供入口与核心模块调用，不触碰具体 provider 名字）
+    def direct_action_starter_owner(self, starter_id: object) -> str | None:
+        return direct_action_starter_owner(starter_id, self.app, self)
+
+    def direct_action_of(self, run: Any = None, meta: Any = None) -> dict | None:  # default-ok: None = 未提供 run；改用 meta / provider 解析
+        return direct_action_of(run, meta)
+
+    def direct_action_provider(self, owner: str | None) -> Any | None:
+        return direct_action_provider(owner)
+
+    def run_fields_for(self, action: dict, app: Any = None) -> dict:
+        return run_fields_for(action, app or self.app)
+
+    def projected_queue_fields(self, run: Any) -> dict:
+        return projected_queue_fields(run)
+
+    def strip_direct_action(self, run: Any) -> dict:
+        return strip_direct_action(run)
+
+    def proactive_card_action(self, row: Any) -> dict | None:
+        return proactive_card_action(row)
+
+    def validate_proactive_snapshot(self, snapshot: Any, card: Any, action: dict) -> dict | None:
+        return validate_proactive_snapshot(snapshot, card, action)
+
+    def snapshot_direct_owner(self, snapshot: Any) -> str | None:
+        return snapshot_direct_owner(snapshot)
+
+    def proactive_snapshot_fields(self, action: dict) -> dict:
+        return proactive_snapshot_fields(action)
+
+    def proactive_context_fields(self, action: dict, attempt_row: dict) -> dict:
+        return proactive_context_fields(action, attempt_row)
 
     def snapshot(self) -> dict:
         """返回形状和以前一样（旧端还在读 refining、每条推荐的 by / sources / source_labels / refs）：refining 恒为 False，年报 by=trigger、普通推荐 by=pick，均不带引用。"""

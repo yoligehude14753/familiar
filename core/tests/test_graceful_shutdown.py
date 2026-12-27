@@ -195,3 +195,112 @@ def test_quiesce_runs_first_on_stop_and_before_gateway_farewell():
     order = [s.name for s in lifecycle.plan(lifecycle.collect())]
     assert order.index("gateway.farewell") < order.index("shutdown.quiesce")  # 启动序在后 = 停止序在前
     assert order.index("procs.stop") < order.index("shutdown.quiesce")
+
+
+async def test_ws_and_noise_reject_reconnect_during_shutdown(app, tmp_path):
+    """关停开始后（gateway.farewell 发出 bye 期间）：端立刻重连 /v1/ws 或 /v1/noise 必须被 503 拒掉，
+    不能钻进 farewell 与 runner.cleanup 之间的窗口拖满 6s 超时并撞上 db.close。"""
+    stop = asyncio.Event()
+    port = _free_port()
+    server = asyncio.ensure_future(serve(app, ["127.0.0.1"], port, tmp_path, stop))
+    try:
+        base = f"http://127.0.0.1:{port}"
+        async with aiohttp.ClientSession() as http:
+            for _ in range(50):
+                try:
+                    async with http.get(f"{base}/v1/health") as r:
+                        if r.status == 200:
+                            break
+                except OSError:
+                    await asyncio.sleep(0.05)
+            shutdown.begin()
+            for path in ("/v1/ws", "/v1/noise"):
+                async with http.get(f"{base}{path}") as r:
+                    assert r.status == 503
+                    body = await r.json()
+                    assert (body.get("code") or (body.get("error") or {}).get("code")) == "restarting"
+    finally:
+        stop.set()
+        await asyncio.wait_for(server, 10)
+
+
+async def test_stop_all_stops_inflight_feed_stream_harvest_before_db_close(app, monkeypatch):
+    """FeedStream.start_harvest 必须进 job_manager.spawn：stop_all 统一停掉它并收尾 workflow_runs，
+    不能在 db.close 之后才被事件循环取消进而触发 registry._save_async 写已关闭库。"""
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def slow_fetch():
+        entered.set()
+        await release.wait()
+        return [], {}
+
+    monkeypatch.setattr(app.feed_stream, "fetch", slow_fetch)
+    task = app.feed_stream.start_harvest(force=True)
+    assert task is not None
+    await asyncio.wait_for(entered.wait(), 5)
+    assert app.db.one("SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow='feed_stream' AND status='running'")["n"] == 1
+
+    left = await app.job_manager.stop_all(2.0)
+
+    assert left == []
+    assert task.done()
+    assert not app.db.all("SELECT run_id FROM workflow_runs WHERE workflow='feed_stream' AND status='running'")
+    assert not app.job_manager.bg.failures
+
+
+async def test_shutdown_interrupted_scheduled_agent_and_feed_tasks_no_error_traceback(app, monkeypatch, caplog):
+    """关停打断定时 agent 回合（turn.status=interrupted）或 feed.generate（FeedUnavailable cancelled=True）时，
+    应按关停中断（cancelled/interrupted）收尾、不打 ERROR 堆栈、且 agent 任务排 interrupted 续跑而非 failed 重试。"""
+    from pam.feeds.feed import FeedUnavailable
+
+    caplog.set_level(logging.ERROR, logger="pam.tasks")
+    job = app.tasks.create(title="关停测试任务", prompt="检查状态", schedule_key="interval@1h")
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET next_run_at=? WHERE job_id=?", (1.0, job["job_id"]))
+    rid = app.tasks.claim_run(job["job_id"], "scheduled", due_at=1.0)
+    assert rid is not None
+
+    async def fake_turn(*a, **kw):
+        shutdown.begin()
+        return {"status": "interrupted", "text": "", "error": ""}
+
+    monkeypatch.setattr(app.tasks, "_turn", fake_turn)
+    row = await app.tasks.run(rid)
+    assert row["status"] == "cancelled"
+    assert row["reason_code"] == "interrupted"
+    cont = app.db.one("SELECT trigger, status FROM task_runs WHERE root_run_id=? AND run_id!=?", (rid, rid))
+    assert cont is not None and cont["trigger"] == "interrupted" and cont["status"] == "queued"
+
+    app.tasks.ensure_builtin()
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET next_run_at=? WHERE job_id=?", (1.0, "heartbeat-feed-refresh"))
+    fid = app.tasks.claim_run("heartbeat-feed-refresh", "scheduled", due_at=1.0)
+    assert fid is not None
+
+    async def fake_refresh(*a, **kw):
+        raise FeedUnavailable("这一期没写完，稍后再试", cancelled=True)
+
+    monkeypatch.setattr(app.feed, "refresh", fake_refresh)
+    frow = await app.tasks.run(fid)
+    assert frow["status"] == "cancelled"
+    assert frow["reason_code"] == "interrupted"
+    assert [rec for rec in caplog.records if rec.levelno >= logging.ERROR] == []
+
+
+async def test_farewell_marks_shutdown_before_say_bye(app):
+    """gateway.farewell 必须先立 shutdown.begin() 再发 say_bye()，防止客户端收到 bye 立刻重连钻进关停窗口。"""
+    from types import SimpleNamespace
+    from pam.entry.gateway_edge import farewell
+
+    seen = []
+
+    class FakeGw:
+        async def say_bye(self):
+            seen.append(("say_bye", shutdown.stopping()))
+
+        async def close_all(self):
+            seen.append(("close_all", shutdown.stopping()))
+
+    shutdown.reset()
+    await farewell(app, SimpleNamespace(gw=FakeGw()))
+    assert seen == [("say_bye", True), ("close_all", True)]

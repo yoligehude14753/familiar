@@ -158,7 +158,7 @@ function nativeFile(c: CoreClient, file: FileInfo, mode: Then, expectedSha256?: 
   let url = fileSrc(file)
   if (expectedSha256) url += (url.includes('?') ? '&' : '?') + 'sha256=' + encodeURIComponent(expectedSha256)
   const cacheKey = expectedSha256 ? `${fileKey(file)}-${expectedSha256.slice(0, 16)}`.replace(/[^A-Za-z0-9._-]+/g, '_') : fileKey(file)
-  void nativeFetch(c.httpUrl.bind(c), cacheKey, url, file.download_name || fileName(file), mode, btn).then((r) => {
+  void nativeFetch(c.httpUrl.bind(c), cacheKey, url, file.download_name || fileName(file), mode, btn, () => c.httpAuthHeaders()).then((r) => {
     if (r.ok && mode === 'save' && r.path) toast(t('已存到“下载”'), { tone: 'ok', action: { label: t('在 Finder 中显示'), run: () => revealSaved(r.path!) } })
     else if (!r.ok) toast(failText(r.reason ?? 'other', (file.ext || '').toUpperCase()), { tone: 'bad' })
   })

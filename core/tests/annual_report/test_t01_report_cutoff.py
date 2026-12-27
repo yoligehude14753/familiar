@@ -5,7 +5,7 @@
   1) 固定 3 行 → 9 行 Familiar 用量时序：首扫报告值 2,283,510，补入其余 6 行后重扫为 2,321,154，$3.28；
   2) 扫描起点之后、实际读取之前入账的 202 tokens 会被计入（101 + 202 = 303），文案只声称扫描开始；
   3) census 只复用 generated_at 表达扫描开始时间，并附 scan_started_at / final=false 语义；
-  4) 中英文 HTML 五屏、aria 与导出源 SVG 都显示“扫描开始于…”；
+  4) 中英文 HTML 六屏的底部与 aria 标签都显示“扫描开始于…”；
   5) 缺失 generated_at 的旧数据 / 直接 render / RPC 统一保留空值与未知提示，不拿当前时钟冒充；
   6) RPC 核对视图复用同一扫描时钟，不把它与报告落盘时间混为一谈。
 """
@@ -221,18 +221,17 @@ def test_record_written_after_scan_start_but_read_in_scan_counts_and_copy_never_
     assert data["cutoff"]["later_records"] == "not_guaranteed"
 
     zh_expected = "扫描开始于 2026-12-20 16:11:00"
-    screens, labels, svgs = _visible_snapshot(render.render_html(data, {}, lang="zh"))
+    screens, labels = _visible_snapshot(render.render_html(data, {}, lang="zh"))
     measured = data["tokens"]["dimensions"]["total"]["known_sum"]
     assert measured == data["tokens"]["measured_tokens"] == 303
     assert f"Token 消耗量 {measured}" in screens["p1"]
     for key in screens:
         assert zh_expected in screens[key]
         assert zh_expected in labels[key]
-        assert zh_expected in " ".join(re.sub(r"<[^>]+>", " ", svgs[key]).split())
         assert "统计截至" not in screens[key] and "截止" not in labels[key]
 
     en_expected = "Scan started at 2026-12-20 16:11:00"
-    en_screens, en_labels, _ = _visible_snapshot(render.render_html(data, {}, lang="en"))
+    en_screens, en_labels = _visible_snapshot(render.render_html(data, {}, lang="en"))
     assert f"Token usage {measured}" in en_screens["p1"]
     for key in en_screens:
         assert en_expected in en_screens[key]
@@ -249,7 +248,7 @@ def _render_fixture() -> dict:
     return data
 
 
-def _visible_snapshot(html_text: str) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+def _visible_snapshot(html_text: str) -> tuple[dict[str, str], dict[str, str]]:
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
@@ -258,20 +257,16 @@ def _visible_snapshot(html_text: str) -> tuple[dict[str, str], dict[str, str], d
             pytest.skip(f"Chromium unavailable: {exc}")
         page = browser.new_page(viewport={"width": 1280, "height": 900})
         page.set_content(html_text, wait_until="load")
-        page.wait_for_function("document.querySelectorAll('#p1 svg text').length > 0")
+        page.wait_for_function("document.body.dataset.card === '1'")
         screens: dict[str, str] = {}
         labels: dict[str, str] = {}
-        svgs: dict[str, str] = {}
-        for index in range(1, 6):
+        for index in range(1, 7):
             page.evaluate("n => { location.hash = '#p' + n; }", index)
             page.wait_for_function("n => document.body.dataset.card === String(n)", arg=index)
             screens[f"p{index}"] = " ".join((page.locator(f"#p{index}").text_content() or "").split())
             labels[f"p{index}"] = page.locator(f"#p{index}").get_attribute("aria-label") or ""
-            svgs[f"p{index}"] = page.locator(f"#p{index} svg").evaluate(
-                "el => new XMLSerializer().serializeToString(el)"
-            )
         browser.close()
-        return screens, labels, svgs
+        return screens, labels
 
 
 @pytest.mark.parametrize(
@@ -281,8 +276,8 @@ def _visible_snapshot(html_text: str) -> tuple[dict[str, str], dict[str, str], d
         ("en", "Scan started at 2026-12-20 16:11:00"),
     ],
 )
-def test_report_payload_and_all_five_screens_show_honest_scan_start_including_export_svg(lang: str, expected: str):
-    """页面原文、无障碍标签与每屏用于导出 PNG 的 SVG 都出现同一句扫描起点说明。"""
+def test_report_payload_and_all_six_screens_show_honest_scan_start(lang: str, expected: str):
+    """页面原文与无障碍标签在六屏都出现同一句扫描起点说明。"""
     data = _render_fixture()
     before = copy.deepcopy(data)
     html_text = render.render_html(data, {}, lang=lang)
@@ -298,11 +293,10 @@ def test_report_payload_and_all_five_screens_show_honest_scan_start_including_ex
     else:
         assert "扫描开始于 {time}" in html_text
 
-    screens, labels, svgs = _visible_snapshot(html_text)
+    screens, labels = _visible_snapshot(html_text)
     for key in screens:
         assert expected in screens[key], f"{key} 的可见文字缺少扫描起点说明"
         assert expected in labels[key], f"{key} 的无障碍标签缺少扫描起点说明"
-        assert expected in " ".join(re.sub(r"<[^>]+>", " ", svgs[key]).split())
         assert "统计截至" not in screens[key] and "截止" not in labels[key]
 
 
@@ -320,11 +314,10 @@ def test_missing_generated_at_stays_unknown_without_fabricating_render_time(monk
 
     zh_unknown = "扫描开始时间未记录"
     html_text = render.render_html(minimal, {}, lang="zh")
-    screens, labels, svgs = _visible_snapshot(html_text)
+    screens, labels = _visible_snapshot(html_text)
     for key in screens:
         assert zh_unknown not in screens[key]
         assert zh_unknown not in labels[key]
-        assert zh_unknown not in " ".join(re.sub(r"<[^>]+>", " ", svgs[key]).split())
     assert "2026-12-21" not in html_text, "渲染时钟不得被写成扫描开始时间"
 
     # 空态不画五屏，但必须保留 generated_at 键并省略时间，不出现当前钟。

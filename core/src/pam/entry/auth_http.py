@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from aiohttp import web
 
 from ..identity import trust
-from ..identity.auth import AuthError
+from ..identity.auth import PLATFORMS, AuthError
 from .http_common import auth_error, json_body
 
 if TYPE_CHECKING:
@@ -55,8 +55,13 @@ class AuthHttp:
             origin = trust.origin_of(req, self.app)
             local = origin.this_machine()
             # 不做连错限速：凭据是 256 bit 随机（pds_ + token_urlsafe(32)），猜不出来；要防的是刷接口，那走全局限流
-            out = self.app.auth.redeem_device_secret(secret, str(b.get("node_id") or ""), str(b.get("platform") or ""),
-                                                     str(b.get("display_name") or ""), str(b.get("device_family") or ""),
+            # 展示平台 / 设备类型一律以服务端持久化的设备行为准：报文里的 platform 只做形状校验，不参与身份与权限
+            # （以前 self-report platform=macos 就能换到 mac_device 权限，见 P0-5）
+            claimed = str(b.get("platform") or "")
+            if claimed and claimed not in PLATFORMS:
+                raise AuthError("bad_request", f"platform 取 {PLATFORMS}")
+            out = self.app.auth.redeem_device_secret(secret, str(b.get("node_id") or ""), "",
+                                                     str(b.get("display_name") or ""), "",
                                                      local=local, route=origin.route, bound=str(b.get("bound") or ""))
             return with_device_cookie(req, web.json_response(out), out.get("device_secret", ""), secure=req.secure)
         except AuthError as e:

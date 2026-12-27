@@ -18,10 +18,14 @@ log = logging.getLogger("pam.jobs")
 REPORT_KV = "jobs.pools.report"
 
 
-def _limit(key: str, default: int) -> int:
+def _limit(key: str, default: int | None) -> int | None:
     from . import run_center
 
-    return int(run_center.limit(key, default))
+    v = run_center.limit(key, default)
+    try:
+        return int(v) if v is not None else None
+    except (TypeError, ValueError):
+        return default
 
 
 def _resource_usage(app: "App", resource_id: str) -> Any:
@@ -53,7 +57,7 @@ def lim_scheduled_bg(app: "App") -> int | None:
 
 
 def lim_subagent(app: "App") -> int | None:
-    return _limit("runs.subagents", 12)
+    return _limit("runs.subagents", None)
 
 
 def lim_subagent_session(app: "App") -> int | None:
@@ -63,17 +67,17 @@ def lim_subagent_session(app: "App") -> int | None:
 
 
 def lim_workflow(app: "App") -> int | None:
-    return max(1, _limit("runs.workflow_agents", 4))
+    return _limit("runs.workflow_agents", None)
 
 
 def lim_summarize(app: "App") -> int | None:
     s = _summarizer(app)
-    return s.concurrency() if s is not None else max(1, _limit("runs.summarize", 8))
+    return s.concurrency() if s is not None else _limit("runs.summarize", None)
 
 
 def lim_images(app: "App") -> int | None:
-    s = _summarizer(app)
-    return max(1, min(s.concurrency(), _limit("runs.images", 1))) if s is not None else max(1, _limit("runs.images", 1))
+    n = _limit("runs.images", 1)
+    return max(1, n) if n is not None else None
 
 
 def lim_search(app: "App") -> int | None:

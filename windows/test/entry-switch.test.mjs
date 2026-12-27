@@ -284,3 +284,48 @@ test('包内回落也挂起时，第二次超时仍释放切换锁', () => withD
   assert.equal(stops, 2)
   assert.equal(gate.active, null)
 }))
+
+// ---- Wave5 兼容路径：只用 load/log 的调用方 - do not remove ----
+const direct = { base: 'http://192.168.1.7:18820', host_id: 'ovfhx4r6tihnqhrg', core_pub: 'pub', node_id: 'win-fixture', access_token: 'a', refresh_token: 'r' }
+const relay = { ...direct, base: `https://relay.example/h/${direct.host_id}` }
+function recorded() {
+  const calls = []
+  return {
+    calls,
+    load: async (url) => { calls.push(['load', url]); return true },
+    log: () => {},
+  }
+}
+
+for (const session of [direct, relay]) {
+  test(`${session.base} 首启只重载包内页面，窗口不参与退休本机核`, async () => {
+    const deps = recorded()
+    assert.deepEqual(await switchToJoinedCore(session, deps), { ok: true })
+    assert.deepEqual(deps.calls, [['load', FIRST_OPEN_URL]])
+  })
+  test(`${session.base} 包内页失败保留本机核，再点重试才能切换`, async () => {
+    const deps = recorded()
+    for (const load of [async () => false, async () => { throw Error('load') }]) {
+      assert.deepEqual(await switchToJoinedCore(session, { ...deps, load }), { ok: false, reason: 'load' })
+      assert.deepEqual(deps.calls, [])
+    }
+    assert.equal((await switchToJoinedCore(session, deps)).ok, true)
+    assert.deepEqual(deps.calls, [['load', FIRST_OPEN_URL]])
+  })
+}
+
+test('运行中切主机由 Web 保留现场，不重载页面', async () => {
+  const deps = recorded()
+  assert.deepEqual(await switchToJoinedCore(direct, deps, false), { ok: true })
+  assert.deepEqual(deps.calls, [])
+})
+
+test('脏会话不切换、不退休，缺主机身份的旧直连只重载页面', async () => {
+  const deps = recorded()
+  for (const bad of [null, {}, { ...direct, base: 'file:///x' }, { ...direct, access_token: '' }, { ...relay, core_pub: '' }]) {
+    assert.deepEqual(await switchToJoinedCore(bad, deps), { ok: false, reason: 'invalid_session' })
+  }
+  assert.deepEqual(deps.calls, [])
+  assert.equal((await switchToJoinedCore({ ...direct, host_id: undefined }, deps)).ok, true)
+  assert.deepEqual(deps.calls, [['load', FIRST_OPEN_URL]])
+})

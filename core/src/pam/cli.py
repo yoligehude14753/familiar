@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import queue
+import sqlite3
 import sys
 import threading
 import time
@@ -83,7 +84,7 @@ async def stream_turn(app: App, coro, sid: str) -> dict:
             await asyncio.sleep(TICK_S)
             try:
                 app.soul.tick()
-            except Exception:  # noqa: BLE001
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError):
                 pass
 
     from . import cli_local
@@ -633,7 +634,7 @@ class _LogListener(QueueListener):
         self.worker_id = threading.get_ident()
         try:
             self.redact.filter(record)  # 异常栈也只遮盖一次，然后再分发给所有输出
-        except Exception as exc:  # 自定义脱敏器失败时不输出原文，监听线程继续处理下一条
+        except Exception as exc:  # noqa: BLE001  自定义脱敏器失败时不输出原文，监听线程继续处理下一条
             record.msg = f"[日志遮盖出错（{type(exc).__name__}），原文已省略]"
             record.args = record.exc_info = record.exc_text = record.stack_info = None
         super().handle(record)

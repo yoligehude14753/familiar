@@ -17,7 +17,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FirstOpen, OwnMachineRunner, OwnMachineSetup, OwnMachineSetupView, agentDeployPrompt, clipStateOf, computeWelcomeLine, copyAgentDeployPrompt, looksLikeApiKey, stashForShell, type OwnPhase } from '../src/components/FirstOpen'
+import { FirstOpen, finishShellFirstOpen, OwnMachineRunner, OwnMachineSetup, OwnMachineSetupView, agentDeployPrompt, clipStateOf, computeWelcomeLine, copyAgentDeployPrompt, looksLikeApiKey, stashForShell, type OwnPhase } from '../src/components/FirstOpen'
 import { installCommand, join } from '../src/lib/ownMachine'
 
 /** node 的 navigator.userAgent 只有 getter：整块换掉一个可写的替身，渲染完再换回来 */
@@ -47,6 +47,38 @@ test('桌面首屏：1+N 标题 + 一句人话同位语，零常驻输入框（�
   assert.ok(!html.includes('<input'), '零常驻输入框：一进来一个输入框都不画（点开次按钮才出）')
   assert.ok(!text.includes('扫码加入'), '桌面不是手机：不给扫码主按钮')
   assert.ok(!text.includes('相册'), '相册只在扫码取景层里，不在首屏')
+})
+
+test('桌面壳不带本机 Core 时可以连接已有主机，不出现扫码或安装本机按钮', () => {
+  const g = globalThis as any
+  const { webkit, __PAM_NATIVE__ } = g
+  try {
+    g.webkit = { messageHandlers: { pam: { postMessage() {} } } }
+    for (const platform of ['macos', 'windows', 'linux']) {
+      g.__PAM_NATIVE__ = { platform, firstOpen: true, capabilities: [] }
+      const text = textOf(render('Mozilla/5.0 (X11; Linux x86_64)'))
+      assert.match(text, /连接我已有的 Agent Computer/)
+      assert.doesNotMatch(text, /扫码加入|将这台电脑设为我的 Agent Computer/)
+    }
+  } finally { Object.assign(g, { webkit, __PAM_NATIVE__ }) }
+})
+
+test('壳拒绝完成首启时能重试，桥无响应也能退出，重试不重复兑换', async () => {
+  const g = globalThis as any
+  const { webkit, __PAM_NATIVE__ } = g
+  const sent: string[] = []
+  let reply: () => Promise<unknown> = async () => ({ ok: false, error: 'no_session' })
+  try {
+    g.__PAM_NATIVE__ = { platform: 'windows', firstOpen: true }
+    g.webkit = { messageHandlers: { pam: { postMessage(m: { type: string }) { sent.push(m.type); return reply() } } } }
+    await new Promise<void>((failed) => finishShellFirstOpen(failed))
+    reply = async () => ({ ok: true })
+    const cancel = finishShellFirstOpen(() => assert.fail('换页后旧回调不应再显示错误'))
+    cancel()
+    reply = () => new Promise(() => {})
+    await new Promise<void>((failed) => finishShellFirstOpen(failed, 5))
+    assert.deepEqual(sent, ['firstopen.done', 'firstopen.done', 'firstopen.done'])
+  } finally { Object.assign(g, { webkit, __PAM_NATIVE__ }) }
 })
 
 test('手机首屏：只有 [扫码加入] + 一行「粘贴加入链接」，同样零常驻输入框', () => {

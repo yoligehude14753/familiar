@@ -516,14 +516,17 @@ class DesktopHybrid:
                 if ctx.turn.get("input_id") or ctx.turn.get("steered_ids"):
                     await self.flush_sessions()
                 # 只有这里发送 tools.call；任何异常/重启之后都只允许 tools.resume。
+                wire = ctx.to_wire()
+                wire["owner_epoch"] = owner["epoch"]
+                wire["message_id"] = message_id or None
+                wire["result_message_id"] = mid
+                if isinstance(wire.get("provenance"), dict) and not wire["provenance"].get("message_id"):
+                    wire["provenance"]["message_id"] = message_id or None
+                # 对端仍读顶层 input_id / steered_ids（新核从 provenance 读同一份事实）。
+                wire["input_id"] = ctx.turn.get("input_id")
+                wire["steered_ids"] = list(ctx.turn.get("steered_ids") or [])[:20]
                 response = await self.link.request("tools.call", {"rc_id": rc, "tool_call_id": call_id, "name": tool.name, "args": args,
-                           "args_sha256": digest(args), "ctx": {"session_id": ctx.session_id, "owner_epoch": owner["epoch"], "audience": ctx.audience,
-                           "depth": ctx.depth, "turn_id": ctx.turn_id, "message_id": message_id or None, "result_message_id": mid,
-                           # 这次委托实际有效的工具范围（原则 23）：远端只能按它收窄，缺了不是「不限」。ALLOW_ALL 显式写成 "all"
-                           "allow": "all" if ctx.allow is ALLOW_ALL else sorted(ctx.allow),
-                           # 发起方原样带上（原则 23）：定时任务、主动、后台的回合到了云端照样按后台规则判审批，不当成当面聊天
-                           "input_id": ctx.turn.get("input_id"), "steered_ids": list(ctx.turn.get("steered_ids") or [])[:20],
-                           "origin": ctx.origin, "job_id": ctx.job_id, "goal_id": ctx.goal_id, "idea_id": ctx.idea_id}})
+                           "args_sha256": digest(args), "ctx": wire})
                 with self.db.write() as c:
                     c.execute("UPDATE pending_remote_calls SET accepted_term=COALESCE(accepted_term,?) WHERE rc_id=?", (response.get("term", self.link.term), rc))
             except RemoteError as e:

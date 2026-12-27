@@ -235,6 +235,94 @@ def test_usage_id_collision_does_not_poison_push(app):
     assert app.db.one("SELECT COUNT(*) n FROM usage WHERE id=5 AND session_id IS NULL")["n"] == 1  # 云端原来那行不动
 
 
+def test_reclaim_restores_cursor_per_origin_from_applied_receipts(app):
+    owners = SessionOwners(app)
+    sid = app.session_store.new_session()
+    first = owners.claim("mac-local", sid)
+    assert first["epoch"] == 1 and first["uploaded_upto"] == 0
+    a_row = entry(900, "messages", message(sid, "msg_a_900", "A 的 900"))
+    assert owners.push("mac-local", sid, first["epoch"], [a_row])["applied"] == 1
+    assert owners.get(sid)["uploaded_upto"] == 900
+    assert owners.release("mac-local", sid, first["epoch"], 900)["owner"] == "cloud"
+
+    b_claim = owners.claim("other-local", sid)
+    assert b_claim["owner"] == "other-local" and b_claim["uploaded_upto"] == 0
+    b_row = entry(1, "messages", message(sid, "msg_b_1", "B 的 1"))
+    assert owners.push("other-local", sid, b_claim["epoch"], [b_row])["applied"] == 1
+    replay = owners.push("other-local", sid, b_claim["epoch"], [b_row])
+    assert replay["applied"] == 0 and replay["skipped"] == 1
+    assert owners.release("other-local", sid, b_claim["epoch"], 1)["owner"] == "cloud"
+
+    a_again = owners.claim("mac-local", sid)
+    assert a_again["owner"] == "mac-local" and a_again["uploaded_upto"] == 900
+    stale = owners.push("mac-local", sid, a_again["epoch"], [entry(899, "messages", message(sid, "msg_a_899", "旧未见 899"))])
+    assert stale["error"] == {"code": "bad_request", "message": "out_of_order"}
+    assert not app.db.one("SELECT 1 FROM messages WHERE message_id='msg_a_899'")
+    fresh = owners.push("mac-local", sid, a_again["epoch"], [entry(901, "messages", message(sid, "msg_a_901", "新 901"))])
+    assert fresh["applied"] == 1 and fresh["uploaded_upto"] == 901
+
+
+def test_push_repairs_polluted_cursor_from_applied_receipts(app):
+    """旧版 B 已认领时继承了 A 的游标 900，但 B 自身没有 applied 回执：push 在 out_of_order 分支按真实回执复核并在事务内纠偏，真实已确认的旧未见序号仍拒收，失败批次回滚。"""
+    owners = SessionOwners(app)
+    sid = app.session_store.new_session()
+    with app.db.write() as c:  # 手动还原旧版遗留状态：B 已认领、游标被 A=900 污染，但没有任何 B 的 applied 回执
+        c.execute("INSERT INTO session_owner(session_id,owner,epoch,lease_until,uploaded_upto) VALUES(?,?,?,?,?)",
+                  (sid, "other-local", 1, time.time() + 60, 900))
+    assert owners.get(sid)["owner"] == "other-local" and owners.get(sid)["uploaded_upto"] == 900
+    assert not app.db.one("SELECT 1 FROM session_push_receipts WHERE origin_core='other-local' AND session_id=?", (sid,))
+    first = owners.push("other-local", sid, 1, [entry(1, "messages", message(sid, "msg_b_1", "B 的 1"))])
+    assert "error" not in first and first["applied"] == 1 and first["uploaded_upto"] == 1 and first["ack_upto"] == 1
+    assert owners.get(sid)["uploaded_upto"] == 1
+    assert app.db.one("SELECT COUNT(*) n FROM messages WHERE message_id='msg_b_1'")["n"] == 1
+    assert owners.push("other-local", sid, 1, [entry(5, "messages", message(sid, "msg_b_5", "B 的 5"))])["applied"] == 1
+    stale = owners.push("other-local", sid, 1, [entry(3, "messages", message(sid, "msg_b_3", "旧未见 3"))])
+    assert stale["error"] == {"code": "bad_request", "message": "out_of_order"}
+    assert not app.db.one("SELECT 1 FROM messages WHERE message_id='msg_b_3'")
+    assert not app.db.one("SELECT 1 FROM session_push_receipts WHERE origin_core='other-local' AND session_id=? AND lseq=3", (sid,))
+    assert owners.get(sid)["uploaded_upto"] == 5
+
+    rollback_sid = app.session_store.new_session()
+    with app.db.write() as c:
+        c.execute("INSERT INTO session_owner(session_id,owner,epoch,lease_until,uploaded_upto) VALUES(?,?,?,?,?)",
+                  (rollback_sid, "other-local", 1, time.time() + 60, 900))
+    failed = owners.push("other-local", rollback_sid, 1, [
+        entry(1, "messages", message(rollback_sid, "msg_rb_1", "纠偏后失败批次的第一行")),
+        entry(2, "kv", {"key": "owner.passphrase", "value": "no"}),
+    ])
+    assert failed["error"]["code"] == "bad_request"
+    assert owners.get(rollback_sid)["uploaded_upto"] == 900
+    assert not app.db.one("SELECT 1 FROM messages WHERE message_id='msg_rb_1'")
+    assert not app.db.one("SELECT 1 FROM session_push_receipts WHERE origin_core='other-local' AND session_id=?", (rollback_sid,))
+
+
+def test_expiry_takeover_and_late_conflict_do_not_advance_new_owner_cursor(app):
+    owners = SessionOwners(app)
+    sid = app.session_store.new_session()
+    a_claim = owners.claim("mac-local", sid)
+    assert owners.push("mac-local", sid, a_claim["epoch"], [entry(1, "messages", message(sid, "msg_a_applied", "A 先上送"))])["applied"] == 1
+    with app.db.write() as c:
+        c.execute("UPDATE session_owner SET lease_until=0 WHERE session_id=?", (sid,))
+    expired = owners.expire()
+    assert expired[0]["epoch"] == a_claim["epoch"] + 1
+
+    b_claim = owners.claim("other-local", sid)
+    assert b_claim["owner"] == "other-local" and b_claim["uploaded_upto"] == 0
+    assert owners.push("other-local", sid, b_claim["epoch"], [entry(1, "messages", message(sid, "msg_b_applied", "B 上送"))])["applied"] == 1
+    assert owners.get(sid)["uploaded_upto"] == 1
+
+    late = owners.push("mac-local", sid, a_claim["epoch"], [entry(2, "messages", message(sid, "msg_a_late", "A 迟到"))])
+    assert late["owner_changed"] and late["conflicts"] == 1 and late["ack_upto"] == 2
+    owner_row = owners.get(sid)
+    assert owner_row["owner"] == "other-local" and owner_row["epoch"] == b_claim["epoch"]
+    assert owner_row["uploaded_upto"] == 1
+    assert app.db.one("SELECT outcome FROM session_push_receipts WHERE origin_core='mac-local' AND session_id=? AND lseq=2", (sid,))["outcome"] == "conflict"
+
+    assert owners.push("other-local", sid, b_claim["epoch"], [entry(2, "messages", message(sid, "msg_b_2", "B 继续"))])["applied"] == 1
+    assert owners.release("other-local", sid, b_claim["epoch"], 2)["owner"] == "cloud"
+    a_again = owners.claim("mac-local", sid)
+    assert a_again["uploaded_upto"] == 1  # 冲突的 lseq=2 不算进度，只按 applied 回执恢复
+
 def test_append_only_usage_ignores_incoming_local_id_and_rejects_non_append(app):
     owners = SessionOwners(app)
     owner = owners.claim("mac-local", "ses_ap", create=True)

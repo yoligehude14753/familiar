@@ -279,9 +279,45 @@ class Search:
         self._art[rel] = (mt, body)
         return body
 
+    def _memory_claim_ids(self, terms: list[str]) -> set[str]:
+        """记忆 claim 候选：优先 memory_fts（与 Memory.search 同一 v3 trigram/bigram 投影，直接复用 _fts_query）；
+        pre-v3 老库（memory_fts 还没有 topic/bigrams 列）或索引里还没灌入 claim 行时，退回 memory_claims 的 SQL LIKE 粗筛。
+        候选只是粗筛，最终按正文 + 原话的 hits_all 精确判。"""
+        from ..mem.memory import _FTS_V3_COLS, FTS_ROLE_CLAIM, _fts_columns_db
+        from ..mem.memory_files import HIDDEN_STATUS
+
+        cols = _fts_columns_db(self.db)
+        mem = getattr(self.app, "memory", None)
+        if mem is not None and set(_FTS_V3_COLS) <= cols and self.db.one(
+                "SELECT 1 AS x FROM memory_fts WHERE kind=? LIMIT 1", (FTS_ROLE_CLAIM,)) is not None:
+            long_terms = [x for x in terms if len(x) >= 3]
+            short = [x for x in terms if len(x) < 3]
+            long_match = ""
+            if long_terms:
+                quoted = " OR ".join('"' + x.replace('"', '""') + '"' for x in long_terms)
+                long_match = f"{{text topic}} : ({quoted})"
+            rows = mem._fts_query(long_match or None, short, " AND kind='claim'", True, long_terms)
+            return {ref for ref, r in rows.items() if r.get("kind") == FTS_ROLE_CLAIM}
+        conds, args = [], []
+        for x in terms:
+            vs = variants(x)
+            conds.append("(" + " OR ".join(["text LIKE ? ESCAPE '\\'"] * len(vs) + ["quote LIKE ? ESCAPE '\\'"] * len(vs)) + ")")
+            args += [f"%{_esc_like(v)}%" for v in vs] * 2
+        rows = self.db.all(f"SELECT claim_id FROM memory_claims WHERE status NOT IN ({','.join('?' * len(HIDDEN_STATUS))})"
+                           f" AND text!='' AND {' AND '.join(conds)}", [*HIDDEN_STATUS, *args])
+        return {r["claim_id"] for r in rows}
+
+    def _has_memory_claims(self) -> bool:
+        """有没有可见 claim（没有 claim 的老工作区才退回 MEMORY.md 按行）。"""
+        from ..mem.memory_files import HIDDEN_STATUS
+
+        return self.db.one(f"SELECT 1 AS x FROM memory_claims WHERE status NOT IN ({','.join('?' * len(HIDDEN_STATUS))})"
+                           " AND text!='' LIMIT 1", HIDDEN_STATUS) is not None
+
     def _memory(self, terms):
         """和记忆页同一份数据（记忆页拿 q 预填后在这些里面过滤，点进去不会落空）：
         关于你（USER.md）→ 五节条目（memory.page 的 claims；没有 claims 的老工作区退回 MEMORY.md 按行）→ 人物/圈子（名字、摘要、页面正文）。
+        claims 先经 memory_fts 粗筛出候选、只渲染候选（不再整表读 memory_claims 后在 Python 里全扫）；
         都去掉 # 标题行和注释再匹配，节标题不算命中。"""
         from ..mem.memory import REMEMBERED
         from ..mem.memory_files import page_items, snapshot
@@ -291,19 +327,24 @@ class Search:
         prof = "\n".join(_lines(user["content"])) if user["updated_at"] else ""
         if prof and hits_all(prof, terms):
             out.append({"type": "memory", "id": "USER.md", "title": "", "snippet": self._snip(prof, terms), "ts": user["updated_at"], "source": "profile"})
-        claims = [it for items in page_items(self.app, short=False).values() for it in items]
+        cand = self._memory_claim_ids(terms)
+        claims = [it for items in page_items(self.app, short=False, claim_ids=cand).values() for it in items] if cand else []
         if claims:
-            st = {r["claim_id"]: r["status"] for r in self.db.all("SELECT claim_id, status FROM memory_claims")}
-            for it in claims:
-                text = f"{it['text']}\n{it['quote']}" if it["quote"] else it["text"]
-                if hits_all(text, terms):
-                    # 摘录用记忆页上给他看的那句（display：换过人称、去了内部记号，边界只露标签、工资体检的数字折着），不用写给模型的原文；边界不带原话
-                    shown = it["display"] or it["text"]
-                    body = shown if it["kind"] == "boundary" or hits_all(it["text"], terms) or not any(x in norm(it["quote"]) for x in terms) \
-                        else f"{shown} · {it['quote']}"
-                    out.append({"type": "memory", "id": it["claim_id"], "title": "", "snippet": self._snip(body, terms), "ts": it["at"],
-                                "source": "long_term" if st.get(it["claim_id"]) in REMEMBERED else "pending"})  # 核对过的都算长期记忆，不分在不在常用页
-        else:
+            hits = [it for it in claims if hits_all(f"{it['text']}\n{it['quote']}" if it["quote"] else it["text"], terms)]
+            st: dict[str, str] = {}
+            ids = [it["claim_id"] for it in hits]
+            for k in range(0, len(ids), 500):
+                part = ids[k:k + 500]
+                st.update({r["claim_id"]: r["status"] for r in self.db.all(
+                    f"SELECT claim_id, status FROM memory_claims WHERE claim_id IN ({','.join('?' * len(part))})", part)})
+            for it in hits:
+                # 摘录用记忆页上给他看的那句（display：换过人称、去了内部记号，边界只露标签、工资体检的数字折着），不用写给模型的原文；边界不带原话
+                shown = it["display"] or it["text"]
+                body = shown if it["kind"] == "boundary" or hits_all(it["text"], terms) or not any(x in norm(it["quote"]) for x in terms) \
+                    else f"{shown} · {it['quote']}"
+                out.append({"type": "memory", "id": it["claim_id"], "title": "", "snippet": self._snip(body, terms), "ts": it["at"],
+                            "source": "long_term" if st.get(it["claim_id"]) in REMEMBERED else "pending"})  # 核对过的都算长期记忆，不分在不在常用页
+        elif not self._has_memory_claims():
             for n, ln in _numbered(self.ws_read("MEMORY.md")):
                 if hits_all(ln, terms):
                     out.append({"type": "memory", "id": f"MEMORY.md#{n}", "title": "", "snippet": self._snip(ln, terms), "ts": None, "source": "long_term"})

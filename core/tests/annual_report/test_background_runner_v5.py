@@ -6,6 +6,7 @@ import multiprocessing
 import sqlite3
 import threading
 import time
+from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -188,6 +189,8 @@ def test_runner_slow_detaches_to_background_dedups_and_pushes_card(tmp_path, mon
         return _fake_ok_result()
 
     monkeypatch.setattr(rpc, "generate", slow_generate)
+    fixed_now = datetime(2026, 12, 31, 12, 0, 0)
+    monkeypatch.setattr(tool_mod.clock, "now_local", lambda *a, **k: fixed_now)
     ctx1 = SimpleNamespace(session_id="ses_slow", turn={})
     ctx2 = SimpleNamespace(session_id="ses_slow", turn={})
 
@@ -218,16 +221,11 @@ def test_runner_slow_detaches_to_background_dedups_and_pushes_card(tmp_path, mon
     assert runner._JOBS == {}
 
 
-def test_runner_integrates_with_delegated_bar_view_and_stop(tmp_path, monkeypatch):
+def test_runner_integrates_with_delegated_bar_view_and_stop(tmp_path, monkeypatch, app):
     """转后台后立即出现在「交办的事」任务条，支持 chat.delegated.view 看进度，并支持 runs.stop 单停且不再推卡。"""
     from pam.jobs import delegated
 
-    class _FakeDb:
-        def one(self, *a, **k):
-            return None
-
-        def all(self, *a, **k):
-            return []
+    db = app.db
 
     class _FakeBus:
         def __init__(self):
@@ -244,7 +242,7 @@ def test_runner_integrates_with_delegated_bar_view_and_stop(tmp_path, monkeypatc
             self.emitted.append(sid)
 
     app = _fake_chat_app(tmp_path)
-    app.db = _FakeDb()
+    app.db = db
     app.bus = _FakeBus()
     app.agent = _FakeAgent()
     bg = jobs_bg.Bg(None)
@@ -304,3 +302,251 @@ def test_runner_integrates_with_delegated_bar_view_and_stop(tmp_path, monkeypatc
     asyncio.run(scenario())
     assert app.session_store.posted == [], "用户主动停止后不应再推送结果或失败卡"
     assert runner._JOBS == {}
+
+
+def _iso_ok_result(app: SimpleNamespace, idx: int, language: str) -> dict:
+    title = "2026 Year in Review" if language == "en" else "2026 年度总结"
+    file_pid = f"file_iso_{idx}"
+    wgt_pid = f"wgt_iso_{idx}"
+    aid = f"art_iso_{idx}"
+    app.presentations.cards[file_pid] = {
+        "presentation_id": file_pid, "kind": "file", "session_id": None, "message_id": None,
+        "data": {"artifact_id": aid},
+    }
+    app.presentations.cards[wgt_pid] = {
+        "presentation_id": wgt_pid, "kind": "html_widget", "session_id": None, "message_id": None,
+        "data": {"artifact_id": aid, "html": "<html>ok</html>"},
+    }
+    return {
+        "ok": True,
+        "year": 2026,
+        "language": language,
+        "title": title,
+        "artifact_id": aid,
+        "presentation_id": file_pid,
+        "embed_token": f"[[card:{file_pid}]]",
+        "preview": {"presentation_id": wgt_pid, "embed_token": f"[[card:{wgt_pid}]]"},
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ({"language": "zh"}, {"language": "en"}),
+        ({"language": "zh", "force": False}, {"language": "zh", "force": True}),
+        (
+            {"language": "zh", "exclude": {"session_id": "s1", "user_mid": "m1", "captured_at": 10.0}},
+            {"language": "zh", "exclude": {"session_id": "s1", "user_mid": "m1", "captured_at": 11.0}},
+        ),
+        (
+            {"language": "zh", "exclude": {"session_id": "s1", "user_mid": "m1", "captured_at": 10.0}},
+            {"language": "zh", "exclude": {"session_id": "s1", "user_mid": "m2", "captured_at": 10.0}},
+        ),
+    ],
+    ids=["lang", "force", "exclude_captured_at", "exclude_user_mid"],
+)
+def test_runner_job_key_distinguishes_lang_force_and_exclude(tmp_path, monkeypatch, first, second):
+    app = _fake_chat_app(tmp_path)
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    monkeypatch.setattr(runner, "_JOB_TASKS", {})
+    monkeypatch.setattr(runner, "_RECENT_JOBS", {})
+    monkeypatch.setattr(runner, "INLINE_WAIT_S", 0)
+    release = threading.Event()
+    lock = threading.Lock()
+    calls: list[dict] = []
+
+    def blocked_generate(app_, **kw):
+        with lock:
+            calls.append(dict(kw))
+        release.wait(10)
+        return {"ok": False, "error": "blocked"}
+
+    monkeypatch.setattr(rpc, "generate", blocked_generate)
+    ctx = SimpleNamespace(session_id="ses_key", turn={})
+
+    async def scenario():
+        try:
+            r1 = await runner.run_generate(
+                app, ctx, force=bool(first.get("force", False)),
+                language=first.get("language"), exclude=first.get("exclude"))
+            r2 = await runner.run_generate(
+                app, ctx, force=bool(second.get("force", False)),
+                language=second.get("language"), exclude=second.get("exclude"))
+            assert r1[0] is False and r2[0] is False
+            assert r1[1]["job_id"] != r2[1]["job_id"]
+            for _ in range(100):
+                if len(calls) == 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert len(calls) == 2
+        finally:
+            release.set()
+            for _ in range(200):
+                if runner._JOBS == {} and runner._JOB_TASKS == {}:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.02)
+
+    asyncio.run(scenario())
+
+
+def test_runner_reordered_exclude_dict_reuses_single_job(tmp_path, monkeypatch):
+    app = _fake_chat_app(tmp_path)
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    monkeypatch.setattr(runner, "_JOB_TASKS", {})
+    monkeypatch.setattr(runner, "_RECENT_JOBS", {})
+    monkeypatch.setattr(runner, "INLINE_WAIT_S", 0)
+    release = threading.Event()
+    lock = threading.Lock()
+    calls: list[dict] = []
+
+    def blocked_generate(app_, **kw):
+        with lock:
+            calls.append(dict(kw))
+        release.wait(10)
+        return {"ok": False, "error": "blocked"}
+
+    monkeypatch.setattr(rpc, "generate", blocked_generate)
+    ctx = SimpleNamespace(session_id="ses_same", turn={})
+    ex1 = {"session_id": "s1", "user_mid": "m1", "captured_at": 123.0}
+    ex2 = {"captured_at": 123.0, "session_id": "s1", "user_mid": "m1"}
+
+    async def scenario():
+        try:
+            first = await runner.run_generate(app, ctx, force=True, language="en", exclude=ex1)
+            second = await runner.run_generate(app, ctx, force=True, language="en", exclude=ex2)
+            assert first[0] is False and second[0] is False
+            assert first[1]["job_id"] == second[1]["job_id"]
+            assert second[1]["already_running"] is True
+            for _ in range(100):
+                if calls:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.02)
+            assert len(calls) == 1
+            assert len(runner._JOBS) == 1
+            key = next(iter(runner._JOBS))
+            assert len(key) == 7
+            assert key[0] == rpc._data_dir_key(app)
+            assert key[2] == "en" and key[3] is True
+        finally:
+            release.set()
+            for _ in range(200):
+                if runner._JOBS == {} and runner._JOB_TASKS == {}:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.02)
+
+    asyncio.run(scenario())
+
+
+def test_runner_passes_resolved_lang_and_frozen_exclude_to_job(tmp_path, monkeypatch):
+    app = _fake_chat_app(tmp_path)
+    app.cfg.language = "en"
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    monkeypatch.setattr(runner, "_JOB_TASKS", {})
+    monkeypatch.setattr(runner, "_RECENT_JOBS", {})
+    monkeypatch.setattr(runner, "INLINE_WAIT_S", 0)
+    release = threading.Event()
+    lock = threading.Lock()
+    calls: list[dict] = []
+
+    def blocked_generate(app_, **kw):
+        with lock:
+            calls.append({
+                "language": kw.get("language"),
+                "exclude": rpc._clone_value(kw.get("exclude")),
+            })
+        release.wait(10)
+        return {"ok": False, "error": "blocked"}
+
+    monkeypatch.setattr(rpc, "generate", blocked_generate)
+    boundary = {"session_id": "s1", "user_mid": "m1", "captured_at": 123.0}
+    ctx = SimpleNamespace(session_id="ses_freeze", turn={})
+
+    async def scenario():
+        try:
+            inline, payload = await runner.run_generate(
+                app, ctx, force=False, language=None, exclude=boundary)
+            boundary["user_mid"] = "mutated"
+            boundary["captured_at"] = 999.0
+            for _ in range(100):
+                if calls:
+                    break
+                await asyncio.sleep(0.01)
+            assert inline is False and payload["background"] is True
+            assert len(calls) == 1
+            assert calls[0]["language"] == "en"
+            assert calls[0]["exclude"] == {"session_id": "s1", "user_mid": "m1", "captured_at": 123.0}
+        finally:
+            release.set()
+            for _ in range(200):
+                if runner._JOBS == {} and runner._JOB_TASKS == {}:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.02)
+
+    asyncio.run(scenario())
+
+
+def test_runner_background_push_isolated_per_session(tmp_path, monkeypatch):
+    app = _fake_chat_app(tmp_path)
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    monkeypatch.setattr(runner, "_JOBS", {})
+    monkeypatch.setattr(runner, "_JOB_TASKS", {})
+    monkeypatch.setattr(runner, "_RECENT_JOBS", {})
+    monkeypatch.setattr(runner, "INLINE_WAIT_S", 0)
+    release = threading.Event()
+    lock = threading.Lock()
+    calls: list[dict] = []
+
+    def blocked_generate(app_, *, force=False, language=None, exclude=None):
+        with lock:
+            idx = len(calls)
+            calls.append({"force": force, "language": language, "exclude": rpc._clone_value(exclude)})
+        release.wait(10)
+        return _iso_ok_result(app_, idx, language or "zh")
+
+    monkeypatch.setattr(rpc, "generate", blocked_generate)
+    ctx_zh = SimpleNamespace(session_id="ses_zh", turn={})
+    ctx_en = SimpleNamespace(session_id="ses_en", turn={})
+    ex_zh = {"session_id": "ses_zh", "user_mid": "m1", "captured_at": 10.0}
+    ex_en = {"session_id": "ses_en", "user_mid": "m2", "captured_at": 10.0}
+
+    async def scenario():
+        first = await runner.run_generate(app, ctx_zh, force=False, language="zh", exclude=ex_zh)
+        second = await runner.run_generate(app, ctx_en, force=False, language="en", exclude=ex_en)
+        try:
+            assert first[0] is False and second[0] is False
+            assert first[1]["job_id"] != second[1]["job_id"]
+            for _ in range(100):
+                if len(calls) == 2:
+                    break
+                await asyncio.sleep(0.01)
+            assert len(calls) == 2
+            release.set()
+            for _ in range(300):
+                if len(app.session_store.posted) == 2 and runner._JOBS == {}:
+                    break
+                await asyncio.sleep(0.01)
+            posts = {sid: text for sid, text, _meta in app.session_store.posted}
+            assert set(posts) == {"ses_zh", "ses_en"}
+            assert "2026 年度总结" in posts["ses_zh"]
+            assert "Year in Review" in posts["ses_en"]
+            assert {sid for _pids, sid, _mid in app.presentations.attached} == {"ses_zh", "ses_en"}
+        finally:
+            release.set()
+            for _ in range(300):
+                if runner._JOBS == {} and runner._JOB_TASKS == {}:
+                    break
+                await asyncio.sleep(0.01)
+            await asyncio.sleep(0.1)
+
+    asyncio.run(scenario())

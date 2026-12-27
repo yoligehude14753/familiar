@@ -48,7 +48,11 @@ class FakeApp:
             self.ws = ws
 
 
-MAC = {"node_id": "mac-1", "platform": "macos", "online": True}
+ALL_CMDS = [{"name": c} for c in (
+    "computer.screenshot", "computer.click", "computer.move", "computer.drag", "computer.scroll", "computer.type",
+    "computer.key", "computer.window.list", "computer.window.focus", "computer.read_screen", "computer.find_element",
+)]
+MAC = {"node_id": "mac-1", "platform": "macos", "online": True, "commands": ALL_CMDS}
 
 
 async def call(app, fake, args):
@@ -93,8 +97,9 @@ async def test_missing_params_not_sent(app, args):
 
 
 async def test_device_id_selection(app):
-    nodes = [MAC, {"node_id": "mac-2", "platform": "macos", "online": True}, {"node_id": "pix", "platform": "android", "online": True},
-             {"node_id": "mac-off", "platform": "macos", "online": False}]
+    nodes = [MAC, {"node_id": "mac-2", "platform": "macos", "online": True, "commands": ALL_CMDS},
+             {"node_id": "pix", "platform": "android", "online": True},
+             {"node_id": "mac-off", "platform": "macos", "online": False, "commands": ALL_CMDS}]
     fake = FakeApp(nodes)
     await call(app, fake, {"action": "windows", "device_id": "mac-2"})
     assert fake.nodes.calls[-1][0] == "mac-2"
@@ -107,7 +112,7 @@ async def test_device_id_selection(app):
 async def test_no_online_macos_node(app):
     fake = FakeApp([{**MAC, "online": False}, {"node_id": "fake-1", "platform": "macos", "online": True} | {"platform": "fake"}])
     out = await call(app, fake, {"action": "click", "x": 1, "y": 2})
-    assert "error" in out and "Mac都不在线" in out["error"]
+    assert "error" in out and "电脑都不在线" in out["error"]
     assert fake.nodes.calls == []
 
 

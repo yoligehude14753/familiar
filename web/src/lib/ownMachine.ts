@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import type { CoreClient, ConnInfo } from './client'
 import { sha256 } from '@noble/hashes/sha2.js'
-import { nodeId, saveSession, saveCustomEntry, type CustomEntry, type StoredSession } from './bridge'
+import { nodeId, persistSession, SessionSaveError, type CustomEntry, type StoredSession } from './bridge'
 import { BUILT_RELAY_URL, relayJoinToken, relayUrl, siteUrl } from './endpoints'
 import { EDGE_CORE_URL, PUBLIC_CORE_URL, urlKind, deviceFamily, displayName, platform } from './client'
 import { helloTimeoutFor } from './net'
@@ -77,6 +77,7 @@ export async function verifyHostId(hostId: string, corePub: string): Promise<voi
 /** 加入码 / 等上线 / 第一次登录失败时给人看的说明：按真实原因说，不笼统说「检查网络」。
  *  每个终态码一句能照着做的话（P0-2）；只有真·瞬态（timeout / closed / bad_reply）才让人重试网络。 */
 export function setupErrorText(e: unknown): string {
+  if (e instanceof SessionSaveError) return e.message
   if (e instanceof ClaimError) {
     if (e.code === 'unauthorized') return t('机器已经上线，但一次性登录凭据不对或已用过。重新生成安装命令，在那台机器上再运行一次。')
     if (e.code === 'node_taken') return t('这台电脑的旧登录还占着这台 Familiar，点「换一个设备标识重试」')
@@ -108,12 +109,13 @@ export function orderRoster(entry: string, coreId: string, roster: RosterItem[])
   return [head, ...others, ...factory].map((r, i) => ({ ...r, priority: i }))
 }
 
-/** 新机器第一次登录：成功后会话已存（saveSession），online.claim 被清空；失败抛 ClaimError，claim 留着可以重试 */
-export async function claimLogin(online: OnlineInfo, opts: { socket?: SocketFactory; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<void> {
+/** 新机器第一次登录：会话和入口一起保存，确认后才发布新主机。保存失败不重兑一次性 claim。 */
+export async function claimLogin(online: OnlineInfo, opts: { socket?: SocketFactory; timeoutMs?: number; signal?: AbortSignal } = {}): Promise<CustomEntry> {
   if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const { host_id, core_pub, relay_url } = online
   if (!host_id || !core_pub || !online.claim || !/^https?:\/\//.test(relay_url ?? '')) throw new ClaimError('bad_input')
   await verifyHostId(host_id, core_pub)
+  if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const base = relayEntry(relay_url, host_id)
   const url = base.replace(/^http/, 'ws') + '/v1/noise'
   const open: SocketFactory = opts.socket ?? ((u, pin) => new NoiseSocket(u, pin))
@@ -143,9 +145,13 @@ export async function claimLogin(online: OnlineInfo, opts: { socket?: SocketFact
       }
       if (f?.type !== 'hello_ok') return
       const a = f.auth
-      if (typeof a?.access_token !== 'string' || typeof a?.refresh_token !== 'string') { finish(new ClaimError('bad_reply')); return }
-      // Core 自报的公钥 / host_id 和配对时的不一样：不存
-      if ((a.core_pub && a.core_pub !== core_pub) || (a.host_id && a.host_id !== host_id)) { finish(new ClaimError('host_mismatch')); return }
+      if (typeof a?.access_token !== 'string' || !a.access_token || typeof a?.refresh_token !== 'string' || !a.refresh_token) {
+        finish(new ClaimError('bad_reply')); return
+      }
+      if (f.host_id !== host_id || (f.core_pub !== undefined && f.core_pub !== core_pub)
+        || a.core_pub !== core_pub || a.host_id !== host_id) {
+        finish(new ClaimError('host_mismatch')); return
+      }
       finish(null, { auth: a as LoginResult, coreId: String(f.core_id ?? '') })
       try { ws.close() } catch { /* 已关 */ } // 这条只用来拿令牌，CoreClient 之后用 access_token 重新连
     }
@@ -157,9 +163,13 @@ export async function claimLogin(online: OnlineInfo, opts: { socket?: SocketFact
     ...auth, core_pub, host_id, base, node_id, saved_at: Date.now(),
     expires_in: Number(auth.expires_in) || 0, roster: orderRoster(base, coreId, auth.roster ?? []),
   }
-  saveSession(s)
+  const entry: CustomEntry = { url: base, host_id, core_pub, saved_at: s.saved_at }
+  // 同一轮里 hello_ok 可能先于取消到达。提交前再检查一次，提交后以写入回执为准。
+  if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  await persistSession(s, entry)
   if (coreId) localStorage.setItem('pam.lastcore', coreId)
   online.claim = '' // 用过就作废，内存里也别留
+  return entry
 }
 
 export type Mark = 'done' | 'bad' | 'run' | 'todo' | 'skip' | 'ok' | 'unknown'
@@ -250,16 +260,16 @@ export async function adopt(hostId: string | undefined, pubkey: string | undefin
   if (!online || online.core_pub !== pubkey || online.relay_url !== relay) throw new ClaimError('bad_input')
   const deadline = Date.now() + 60_000
   while (true) {
-    try { await claimLogin(online, opts); break } catch (e) {
+    try {
+      const entry = await claimLogin(online, opts)
+      pending.delete(hostId); claims.clear(); forgetJoin()
+      return entry
+    } catch (e) {
       if (opts.signal?.aborted || !retryableClaim(e) || Date.now() >= deadline) throw e
       // /wait 在 register 就返回；Core 的长连接可能还没启动。
       await new Promise(resolve => setTimeout(resolve, 2000))
     }
   }
-  const entry: CustomEntry = { url: relayEntry(relay, hostId), host_id: hostId, core_pub: pubkey, saved_at: Date.now() }
-  await saveCustomEntry(entry)
-  pending.delete(hostId); claims.clear(); forgetJoin()
-  return entry
 }
 
 /** 分流页「用我自己的服务器」等机器上线到登录的结局（FirstOpen OwnMachineSetup 照它切页面）：
@@ -401,7 +411,7 @@ export type CarryTarget =
   /** 首次加入：一次性 claim 还在这份内存里，同一次页面里还能重来一遍 */
   { k: 'adopt'; host_id: string; core_pub: string }
   /** 已经有会话（贴加入链接 / 地址直连接过一次）：按 base 认目标，重建的是「拿已存的会话当场用上」 */
-  | { k: 'session'; url: string }
+  | { k: 'session'; url: string; host_id?: string }
 export interface CarryState {
   /** 正在做哪一步（null = 没在跑） */
   step: MoveStep | null

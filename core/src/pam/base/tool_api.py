@@ -30,6 +30,12 @@ class ToolAccess(Enum):
 ALLOW_ALL = ToolAccess.ALL
 NO_TURN = None  # 没有回合的内部调用，不授予回合许可
 
+# 跨设备 / 混合执行线上可携带的 ToolContext 字段（wire envelope 的唯一清单）。
+# turn 里的用户正文、工具回包、沙箱对象一律不上线；只带权限决策需要的字段与 provenance。
+PORTABLE_FIELDS = ("session_id", "owner_epoch", "origin", "audience", "depth", "turn_id", "allow", "unattended",
+                   "job_id", "goal_id", "idea_id")
+_ORIGIN_RE = re.compile(r"[a-z_]{1,32}")
+
 
 AUDIENCES = ("chat", "side", "subagent", "worker", "delivery")
 ALL = frozenset(AUDIENCES)
@@ -64,6 +70,8 @@ class ToolContext:
     # 路径级沙箱（tools/sandbox.py:ExecutionSandbox，Group §2.2 抽象 4 / T-104）：非空时由工具调度层统一按它判工具与路径
     # （tools/__init__.py:sandbox_why，唯一判定点）；None = 不限制，0.6.1 行为零变化。工具实现里不碰它。
     sandbox: Any = None
+    # session ownership fence（混合执行里本机/云端会话的 epoch）；与 worker attempt/fence、ResourceLease 分开。
+    owner_epoch: int | None = None  # default-ok: None = 本机普通上下文没有混合会话 epoch（远端重建时从 wire / 库行取）
 
     @classmethod
     def from_parent(cls, parent: "ToolContext", **overrides) -> "ToolContext":
@@ -77,7 +85,92 @@ class ToolContext:
             acceptance_rules=overrides.pop("acceptance_rules", list(parent.acceptance_rules or [])),
             unattended=overrides.pop("unattended", parent.unattended),
             sandbox=overrides.pop("sandbox", parent.sandbox),
+            owner_epoch=overrides.pop("owner_epoch", parent.owner_epoch),
             **overrides
+        )
+
+    # ---------- portable wire envelope（本地 / 远端同一份） ----------
+    @staticmethod
+    def _wire_allow(value: Any) -> "frozenset | ToolAccess":
+        if value == "all" or value is ALLOW_ALL:
+            return ALLOW_ALL
+        if isinstance(value, (list, tuple)) and value and all(isinstance(x, str) and 0 < len(x) <= 120 for x in value):
+            return frozenset(value)
+        raise ValueError("ToolContext.allow 必填：'all' 或非空的字符串数组")
+
+    @staticmethod
+    def _wire_id(value: Any) -> str | None:
+        return value if isinstance(value, str) and 0 < len(value) <= 80 else None
+
+    def to_wire(self) -> dict:
+        """跨设备/远端可携带的 ToolContext envelope：不含用户正文、工具结果或沙箱对象。"""
+        allow: Any = "all" if self.allow is ALLOW_ALL or self.allow == "all" else sorted(str(x) for x in self.allow)
+        turn = self.turn if isinstance(self.turn, dict) else {}
+        steered = [x for x in (turn.get("steered_ids") or []) if isinstance(x, str) and 0 < len(x) <= 80][:20]
+        return {
+            "session_id": self.session_id,
+            "owner_epoch": self.owner_epoch,
+            "origin": self.origin,
+            "audience": self.audience,
+            "depth": self.depth,
+            "turn_id": self.turn_id,
+            "job_id": self.job_id,
+            "goal_id": self.goal_id,
+            "idea_id": self.idea_id,
+            "allow": allow,
+            "unattended": bool(self.unattended),
+            "provenance": {
+                "message_id": self._wire_id(turn.get("message_id")),
+                "input_id": self._wire_id(turn.get("input_id")),
+                "steered_ids": steered,
+                "source_session": self._wire_id(turn.get("source_session")),
+            },
+        }
+
+    @classmethod
+    def from_wire(cls, data: dict, *, session_id: str | None = None) -> "ToolContext":  # default-ok: 不传时读 wire envelope 的 session_id 并强制校验非空
+        """从 wire envelope 重建上下文：allow 必填；turn 只重建 provenance 字段，不吞整份 turn / 用户正文。"""
+        if not isinstance(data, dict):
+            raise ValueError("ToolContext.from_wire 需要对象")
+        allow = cls._wire_allow(data.get("allow"))
+        sid = session_id if session_id is not None else data.get("session_id")
+        if not isinstance(sid, str) or not sid:
+            raise ValueError("ToolContext.from_wire 需要 session_id")
+        origin = data.get("origin")
+        origin = origin if isinstance(origin, str) and _ORIGIN_RE.fullmatch(origin) else "chat"
+        audience = data.get("audience")
+        audience = audience if isinstance(audience, str) and audience in AUDIENCES else "chat"
+        depth = data.get("depth")
+        depth = depth if isinstance(depth, int) and not isinstance(depth, bool) and 0 <= depth <= 2 else 0
+        owner_epoch = data.get("owner_epoch")
+        owner_epoch = owner_epoch if isinstance(owner_epoch, int) and not isinstance(owner_epoch, bool) else None
+        prov = data.get("provenance") if isinstance(data.get("provenance"), dict) else {}
+        raw_input = prov.get("input_id") if prov.get("input_id") is not None else data.get("input_id")
+        input_id = cls._wire_id(raw_input)
+        raw_steered = prov.get("steered_ids") if prov.get("steered_ids") is not None else data.get("steered_ids")
+        steered = [x for x in (raw_steered or []) if isinstance(x, str) and 0 < len(x) <= 80][:20] if isinstance(raw_steered, (list, tuple)) else []
+        raw_source = prov.get("source_session") if prov.get("source_session") is not None else data.get("source_session")
+        source_session = cls._wire_id(raw_source)
+        turn: dict = {}
+        if input_id:
+            turn["input_id"] = input_id
+        if steered:
+            turn["steered_ids"] = [x for x in steered if x != input_id]
+        if source_session:
+            turn["source_session"] = source_session
+        return cls(
+            session_id=sid,
+            origin=origin,
+            audience=audience,
+            depth=depth,
+            turn_id=data.get("turn_id") if isinstance(data.get("turn_id"), str) else None,
+            turn=turn,
+            allow=allow,
+            unattended=data.get("unattended") is True,
+            owner_epoch=owner_epoch,
+            job_id=cls._wire_id(data.get("job_id")),
+            goal_id=cls._wire_id(data.get("goal_id")),
+            idea_id=cls._wire_id(data.get("idea_id")),
         )
 
 

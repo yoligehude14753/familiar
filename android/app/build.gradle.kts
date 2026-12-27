@@ -190,11 +190,63 @@ val syncMiliAssets = tasks.register<Sync>("syncMiliAssets") {
     into(layout.buildDirectory.dir("generated/miliAssets"))
 }
 
+// Option A：把统一 React 页面（web/dist，Vite 产物）按渠道 stage 进 Android assets，WebView 经 WebViewAssetLoader
+// 从 https://appassets.androidplatform.net/index.html 加载。cn/gov 用中文 dist，global 用 dist-en；-PpamGroup=false 时
+// 用 Vite 的 *-nogroup 产物。CI 里若未构建 web（目录不存在）则跳过（不拦纯 Kotlin 单测）；目录存在但缺
+// index.html / version.json 视为构建错误，避免把半截 Web 产物打进包。
+fun webDistName(channel: String): String {
+    val base = if (channel == "global") "web/dist-en" else "web/dist"
+    return if (pamGroup) base else "$base-nogroup"
+}
+fun registerWebAssetSync(channel: String): TaskProvider<Sync> {
+    val distDir = File(pamRepoRoot, webDistName(channel))
+    val outDir = layout.buildDirectory.dir("generated/webAssets/${if (channel == "global") "global" else "cn"}")
+    return tasks.register<Sync>("syncWebAssets${channel.replaceFirstChar { it.uppercase() }}") {
+        group = "build"
+        description = "Stage ${webDistName(channel)} into Android WebView assets (${if (channel == "global") "global" else "cn"})"
+        onlyIf {
+            if (!distDir.isDirectory) {
+                outDir.get().asFile.deleteRecursively()
+                logger.lifecycle("syncWebAssets: ${distDir.path} 不存在，跳过（CI 未构建 web 时允许；WebShell 将无内置页面）")
+                false
+            } else {
+                require(File(distDir, "index.html").isFile) { "web 产物缺少 index.html：${distDir.path}" }
+                require(File(distDir, "version.json").isFile) { "web 产物缺少 version.json：${distDir.path}" }
+                true
+            }
+        }
+        from(distDir) {
+            exclude("**/.DS_Store")
+            exclude("**/*.map")
+        }
+        into(outDir)
+    }
+}
+val syncWebAssetsCn = registerWebAssetSync("cn")
+val syncWebAssetsGlobal = registerWebAssetSync("global")
+val syncWebAssetsGov = tasks.register("syncWebAssetsGov") {
+    group = "build"
+    description = "Alias for staging web/dist (gov shares cn assets)"
+    dependsOn(syncWebAssetsCn)
+}
+val syncWebAssets = tasks.register("syncWebAssets") {
+    group = "build"
+    description = "Stage web/dist (cn/gov) and web/dist-en (global) into Android WebView assets"
+    dependsOn(syncWebAssetsCn, syncWebAssetsGlobal)
+}
+
 android {
     namespace = "dev.yoli.pam"
     compileSdk = 36
     sourceSets.getByName("main").assets.srcDir(syncMiliAssets)
-    tasks.matching { it.name == "preBuild" }.configureEach { dependsOn(syncMiliAssets) }
+    // 只给对应渠道的 pre*Build 挂自己的 dist（global 用 dist-en，cn/gov 用 dist），不互相校验/污染
+    tasks.matching { it.name.startsWith("pre") && it.name.endsWith("Build") }.configureEach {
+        val n = name
+        if (n != "preBuild") {
+            if (n.contains("Global", ignoreCase = true)) dependsOn(syncMiliAssets, syncWebAssetsGlobal)
+            else dependsOn(syncMiliAssets, syncWebAssetsCn)
+        }
+    }
 
     defaultConfig {
         applicationId = pamAndroidBaseId
@@ -286,6 +338,13 @@ android {
             manifestPlaceholders["siteHost"] = v["site_host"] ?: "gov.invalid"
             buildConfigField("String", "OTA_CHANNEL", "\"${v["ota_channel"] ?: "gov"}\"")
         }
+    }
+
+    // 渠道各自的 WebView 资源根（syncWebAssets* 产物）；cn/gov 共用中文 dist，global 用英文 dist
+    sourceSets {
+        getByName("cn").assets.srcDir(layout.buildDirectory.dir("generated/webAssets/cn"))
+        getByName("global").assets.srcDir(layout.buildDirectory.dir("generated/webAssets/global"))
+        getByName("gov").assets.srcDir(layout.buildDirectory.dir("generated/webAssets/cn"))
     }
 
     // 正式版 / 日常版已合并为同一个包：WRITE_SECURE_SETTINGS 在 main 清单里始终声明，两套授权引导文案都在 main / global 的 res 里，

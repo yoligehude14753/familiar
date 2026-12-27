@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
 from ..store.db import new_id, now, storage_failure
+from ..store import tables
 
 if TYPE_CHECKING:
     from ..store.db import DB
@@ -72,6 +73,7 @@ class _Slot:
     state: dict | None  # 正在跑的回合的 state；messages.delete 判 streaming 用
     visible: bool | None  # 是否点亮工作状态（ORIGIN_SPECS 的 visible / 投递回合不亮）；None = 没登记，调用方按会话类型算
     run: dict | None  # {origin, tier, started_at, turn_id}：runs.status 列出来（tier 见 pam.model_gate）；turn_id 给权限页判「这件事」还在不在
+    start_seq: int | None = None  # claim 那一刻会话最大的 session_seq：开轮后新写的行都 > 它；finish 据此算已完成回合水位
 
 
 class TurnRegistry:
@@ -133,7 +135,7 @@ class TurnRegistry:
         return set(self._stoppable)
 
     # ---------- 账本（turns 表；写不进去不挡回合，但一律记下来） ----------
-    def _ledger(self, turn_id: str, sql: str, args: tuple) -> bool:
+    def _ledger(self, turn_id: str, sql: str, args: tuple, extra: list[tuple[str, tuple]] | None = None) -> bool:
         """turns 账本写一次，返回是否落库成功。账本是观测面、不是回合的前置条件（F2）：
         库只读 / 磁盘满时只记 warning 并降级到内存账本，回合照跑、收尾照推 turn_done（带存储原因）——
         以前这里只认 OSError / ValueError 这一串，sqlite3.OperationalError 直接冒出 _ledger，
@@ -145,6 +147,8 @@ class TurnRegistry:
         try:
             with self.db.write() as c:
                 c.execute(sql, args)
+                for extra_sql, extra_args in extra or ():
+                    c.execute(extra_sql, extra_args)
         except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # best-effort: 账本是观测面，存储故障只降级不改回合结论（非存储错误下面照样抛）
             if storage_failure(e) is None:
                 raise
@@ -177,6 +181,18 @@ class TurnRegistry:
             del self._mem[next(iter(self._mem))]
 
     # ---------- 占住 / 登记 / 交还 ----------
+    def _seq_watermark(self, sid: str) -> int | None:
+        """会话当前最大的 session_seq（没有该列 / 没有库时返回 None）。"""
+        if self.db is None or "session_seq" not in tables.columns_of(self.db, "messages"):
+            return None
+        try:
+            row = self.db.one("SELECT COALESCE(MAX(session_seq),0) AS m FROM messages WHERE session_id=?", (sid,))
+        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:
+            if storage_failure(e) is None:
+                raise
+            return None
+        return int(row["m"] or 0) if row else 0
+
     def claim(self, sid: str, run_id: str, *, origin: str = "chat", input_message_id: str | None = None) -> TurnHandle | Busy:
         """占住会话给这次运行：同一时刻的下一次 claim 拿到 Busy、不会顶掉它。
         一次构造完整的不可变句柄（turn_id / cancel_event 都在这里定下），并当场写 turns 的初始行：从这一刻起停止与恢复都有据可查。"""
@@ -184,7 +200,8 @@ class TurnRegistry:
         if slot is not None:
             return Busy(sid, slot.handle.run_id)
         handle = TurnHandle(turn_id=new_id("turn"), session_id=sid, run_id=run_id, origin=origin)
-        self._slots[sid] = _Slot(handle, task=None, input_message_id=input_message_id, state=None, visible=None, run=None)
+        self._slots[sid] = _Slot(handle, task=None, input_message_id=input_message_id, state=None, visible=None, run=None,
+                                 start_seq=self._seq_watermark(sid))
         self._ledger(handle.turn_id,
                      "INSERT INTO turns(turn_id,session_id,run_id,input_message_id,origin,status,created_at) VALUES(?,?,?,?,?,'claimed',?)",
                      (handle.turn_id, sid, run_id, input_message_id, origin, now()))
@@ -197,12 +214,29 @@ class TurnRegistry:
         slot = self._slots.get(handle.session_id)
         if slot is None or slot.handle != handle:
             return False
-        slot.task, slot.input_message_id, slot.state, slot.visible, slot.run = task, input_message_id, state, visible, run
+        bound_input = input_message_id if input_message_id is not None else slot.input_message_id
+        slot.task, slot.input_message_id, slot.state, slot.visible, slot.run = task, bound_input, state, visible, run
         self._ledger(handle.turn_id,
                      "UPDATE turns SET status='running', input_message_id=COALESCE(?,input_message_id), origin=? "
                      "WHERE turn_id=? AND status IN ('claimed','running')",
-                     (input_message_id, (run or {}).get("origin") or handle.origin, handle.turn_id))
+                     (bound_input, (run or {}).get("origin") or handle.origin, handle.turn_id))
         self._changed(handle.session_id)
+        return True
+
+    def bind_input(self, sid: str, tid: str | None, input_message_id: str | None) -> bool:
+        """把开轮后才拿到 / 新建的输入消息绑到当前回合（agent.py 在 _save_input 得到 uid 后调用）。
+        直接 run_turn(input_message_id=None) 时 claim/bind 还没有 mid；补上后 turns 账本、running_input 与 finish 的
+        已完成回合水位都能按这条输入（message_id / reply_to）认这一轮；过期回合 / 空参数返回 False。"""
+        if not tid or not input_message_id:
+            return False
+        slot = self._slots.get(sid)
+        if slot is None or slot.handle.turn_id != tid:
+            return False
+        if slot.input_message_id == input_message_id:
+            return True
+        slot.input_message_id = input_message_id
+        self._ledger(tid, "UPDATE turns SET input_message_id=? WHERE turn_id=? AND status IN ('claimed','running')",
+                     (input_message_id, tid))
         return True
 
     def finish(self, handle: TurnHandle, outcome: str) -> bool:
@@ -212,9 +246,49 @@ class TurnRegistry:
         slot = self._slots.get(handle.session_id)
         if slot is None or slot.handle != handle:
             return False
+        input_message_id, start_seq = slot.input_message_id, slot.start_seq
         del self._slots[handle.session_id]
+        extra: list[tuple[str, tuple]] = []
+        if self.db is not None:
+            ses_cols = tables.columns_of(self.db, "sessions")
+            msg_cols = tables.columns_of(self.db, "messages")
+            if "settled_turn_seq" in ses_cols and "session_seq" in msg_cols:
+                # 同一笔账本写事务里把已完成回合的最高消息序号记成可安全压缩水位（claim/bind 绝不回落）：
+                # 既认本轮输入链（message_id / reply_to），也认 claim 之后新写的所有行——工具结果、隐藏说明、并入的
+                # 用户消息、停止汇报、direct run_turn 新建的输入都没有 reply_to，仍要算进这一轮；排着没轮到的
+                # hybrid_inputs.status='queued' 不算（等它开轮时再 reallocate 到队尾）。
+                conds: list[str] = []
+                cond_args: list[object] = []
+                if input_message_id:
+                    conds.append("(m.message_id=? OR m.reply_to=?)")
+                    cond_args.extend([input_message_id, input_message_id])
+                    # 同一条输入之后、没有 reply_to 的尾部行（工具结果 / 停止汇报 / 隐藏说明 / 并入的用户消息）也属于这一轮；
+                    # 只在消息序号大于本轮输入的位置纳入，旧历史无输入行时子查询为 NULL 不会误纳入。
+                    conds.append(
+                        "(m.session_seq > (SELECT session_seq FROM messages WHERE message_id=?) AND ("
+                        "m.role IN ('tool','assistant') OR CASE WHEN json_valid(m.meta) THEN ("
+                        "COALESCE(json_extract(m.meta,'$.hidden'),0)=1 OR json_extract(m.meta,'$.steer') IS NOT NULL"
+                        ") ELSE 0 END))"
+                    )
+                    cond_args.append(input_message_id)
+                if start_seq is not None:
+                    conds.append("m.session_seq > ?")
+                    cond_args.append(int(start_seq))
+                if conds:
+                    where = f"m.session_id=? AND ({' OR '.join(conds)})"
+                    qargs: list[object] = [handle.session_id, *cond_args]
+                    if tables.columns_of(self.db, "hybrid_inputs"):
+                        where += (" AND NOT EXISTS (SELECT 1 FROM hybrid_inputs h "
+                                  "WHERE h.message_id=m.message_id AND h.status='queued')")
+                    qargs.append(handle.session_id)
+                    extra.append((
+                        "UPDATE sessions SET settled_turn_seq = MAX(COALESCE(settled_turn_seq,0), COALESCE(("
+                        f"SELECT MAX(m.session_seq) FROM messages m WHERE {where}"
+                        "),0)) WHERE session_id=?",
+                        tuple(qargs),
+                    ))
         self._ledger(handle.turn_id, "UPDATE turns SET status=?, settled_at=? WHERE turn_id=? AND settled_at IS NULL",
-                     (outcome, now(), handle.turn_id))
+                     (outcome, now(), handle.turn_id), extra=extra)
         log.debug("回合交还 session=%s run=%s outcome=%s", handle.session_id, handle.run_id, outcome)
         if slot.task is not None:  # 只占过、没登记过任务的（排队开轮时发现没有排着的）不曾记过账，也不必销账
             self._changed(handle.session_id)

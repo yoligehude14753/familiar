@@ -32,14 +32,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         URLProtocol.registerClass(SslipURLProtocol.self)   // URLSession.shared 发往 *.sslip.io 的请求本地解析 IP、绕过 fake-IP（SslipDns.swift）
         URLProtocol.registerClass(TunnelURLProtocol.self)  // URLSession.shared 发往这台 Core 的数据请求走 Noise（Tunnel.swift）；后注册先匹配，Noise 隧道优先
         Task { @MainActor in await Notifier.shared.requestOnLaunch() }  // 首次 / 升级后首次打开申请一次通知授权（NotifyAuth）
-        Store.syncBlockedFolders()  // 本机核跑命令的沙箱按这份屏蔽清单拒读写
+        MainActor.assumeIsolated {
+            _ = AppState.shared  // 恢复绑定后才决定是否维护本机服务
+            if Store.boundLocal { Store.syncBlockedFolders() }
+        }
         Task { @MainActor in
             AppState.shared.start()
             await Updater.shared.check(auto: true)  // OTA：启动时后台查一次（auto：连不上不改状态，关于页不会挂着「检查失败」）
         }
         // 更新后第一次打开：本机核换成这一版的代码；曾绑定本机核（boundLocal / mac-solo）但 plist 丢了时，先确定性自愈登录项再换代码
         Task { @MainActor in await SoloCore.renewIfStale() }
-        MainActor.assumeIsolated { KeepAwake.shared.start() }  // 这台在跑本机核：登记一次登录项（不让睡眠由本机核自己持有，run_core.sh）
+        MainActor.assumeIsolated { if Store.boundLocal { KeepAwake.shared.start() } }  // 这台在跑本机核：登记一次登录项（不让睡眠由本机核自己持有，run_core.sh）
         if atLogin {  // 登录时拉起：SwiftUI 已把主窗口建出来，关掉它，App 留在菜单栏（点菜单栏「打开」/ Dock 图标再建）
             DispatchQueue.main.async { MainActor.assumeIsolated { Shell.mainWindow?.close() } }
         } else {
@@ -63,7 +66,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidBecomeActive(_ n: Notification) {  // OTA：每次回到前台查一次（auto：用户没点、不该把「连不上」写成失败）
         Task { @MainActor in await Updater.shared.check(auto: true) }
-        Task { @MainActor in await SoloCore.renewIfStale() }  // 启动时本机核没在服务（还在起）就没换，回前台再看
+        Task { @MainActor in if ShellBinding.current.allowsRecovery(in: SoloCore.dataURL) { await SoloCore.renewIfStale() } }  // 启动时本机核没在服务（还在起）就没换，回前台再看
     }
 
     func application(_ app: NSApplication, open urls: [URL]) {

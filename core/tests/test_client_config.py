@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import pytest
+
 from pam.chat import avatar
 from pam.conf import client_config
 from pam.base import design
 from pam.mesh.tunnel import DENY
 
-TUN = {"tunnel": {"deny": list(DENY)}, "edition": {"unrestricted": True}}  # 隧道排除名单永远随下发（取 tunnel.DENY）；无限制模式取 edition.toml（夹具打开）
+TUN = {"tunnel": {"deny": list(DENY)}, "edition": {"unrestricted": True}, "orchestration": {"unlimited": True}}  # 永远随下发：tunnel.DENY、无限模式（夹具打开，edition 与 orchestration 是同一个开关）
 from pam.store.events import CONFIG_UPDATED
 from test_gateway import client, connect, login  # noqa: F401  （client 是夹具）
 
@@ -102,3 +104,22 @@ def test_tunnel_deny_is_core_deny_and_override_ignored(app):
     assert "/v1/health" in DENY and "/v1/ha/" not in DENY and "/v1/replicate" not in DENY
     _write(app, '[tunnel]\ndeny = ["/v1/files"]\n')
     assert client_config.snapshot()["values"] == {**TUN, "media": BULK}
+
+
+@pytest.mark.real_edition
+def test_orchestration_always_downlinked_and_follows_single_switch(app):
+    """orchestration.unlimited 永远下发，与 edition.unrestricted 是同一个开关；client.toml / orchestration.toml 都不影响它。"""
+    from pam.conf import edition
+
+    _write(app, '[orchestration]\nunlimited = true\n[edition]\nunrestricted = false\n')
+    assert client_config.snapshot()["values"]["orchestration"] == {"unlimited": False}
+    assert client_config.snapshot()["values"]["edition"] == {"unrestricted": False}
+    edition.set_unrestricted(True)
+    assert client_config.snapshot()["values"]["edition"] == {"unrestricted": True}
+    assert client_config.snapshot()["values"]["orchestration"] == {"unlimited": True}
+    edition.set_orchestration_unlimited(False)
+    snap = client_config.snapshot()["values"]
+    assert snap["orchestration"] == {"unlimited": False} and snap["edition"] == {"unrestricted": False}
+    edition.set_orchestration_unlimited(True)
+    snap = client_config.snapshot()["values"]
+    assert snap["orchestration"] == {"unlimited": True} and snap["edition"] == {"unrestricted": True}

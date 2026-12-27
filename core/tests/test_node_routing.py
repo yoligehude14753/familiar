@@ -243,7 +243,7 @@ async def test_node_tools_all_offline_report_error_status(app):
     """设备全部离线：返回体是错误，工具调用状态也必须是 error（端上工具卡 / step 显示失败），不是 ok。"""
     seen: list = []
     two_phones(app, seen, new_online=False)
-    app.nodes.register("mac-1", "MacBook", "macos", [{"name": "computer.click"}])
+    app.nodes.register("mac-1", "MacBook", "macos", [{"name": "computer.click"}, {"name": "computer.window.list"}])
     app.modules.set("phone", True)
     st, r = await status(app, "device.invoke", node_id=OLD, command="browser.open", params={})
     assert st == "error" and "不在线" in r["error"] and r["online"] is False and r["devices"]  # 说明字段照旧给模型

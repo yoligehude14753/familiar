@@ -35,7 +35,7 @@ test('on follows the real Run entries, not a flag: the app entry present and not
 test('turning it off removes both Run entries; turning it on registers both again', () => {
   const f = fakeRun(both())
   let marked = 0
-  const li = new LoginItem(f.api, EXE, KEEPER, () => true, () => { marked++ })
+  const li = new LoginItem(f.api, EXE, KEEPER, () => true, () => { marked++ }, { platform: 'win32' })
   assert.deepEqual(li.get(), { hosting: true, on: true })
   assert.deepEqual(li.set(false), { ok: true, hosting: true, on: false })
   assert.equal(f.run.size, 0, 'nothing is left to start at login, keeper included')
@@ -56,7 +56,7 @@ test('not hosting (only connected to someone else’s server, or an unpackaged d
 
 test('a registry error is reported as not ok instead of throwing into the page', () => {
   const f = fakeRun(both())
-  const li = new LoginItem({ ...f.api, set: () => { throw new Error('denied') } }, EXE, KEEPER, () => true)
+  const li = new LoginItem({ ...f.api, set: () => { throw new Error('denied') } }, EXE, KEEPER, () => true, undefined, { platform: 'win32' })
   assert.equal(li.set(false).ok, false)
 })
 
@@ -90,7 +90,7 @@ test('real shape end to end: switch reads on, turns off, comes back on', () => {
       else run.delete(name)
     },
   }
-  const li = new LoginItem(api, SUNNY_EXE, KEEPER, () => true)
+  const li = new LoginItem(api, SUNNY_EXE, KEEPER, () => true, undefined, { platform: 'win32' })
   assert.deepEqual(li.get(), { hosting: true, on: true })
   assert.deepEqual(li.set(false), { ok: true, hosting: true, on: false })
   assert.equal(run.size, 0)

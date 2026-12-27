@@ -96,13 +96,43 @@ def _pos_int(n: Any) -> int | None:
     return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
 
 
-async def engine_facts(http: httpx.AsyncClient, base: str, headers: dict) -> dict:
+def _min_ctx(*vals: Any) -> int | None:
+    xs = [int(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0]
+    return min(xs) if xs else None
+
+
+def _is_sglang_info(sinfo: Any) -> bool:
+    """SGLang /get_server_info 的强身份字段；只有 context_length 不足以认成 SGLang。"""
+    return isinstance(sinfo, dict) and any(k in sinfo for k in ("model_path", "tokenizer_path", "max_running_requests"))
+
+
+def _models_ctx(models_payload: Any, wire_model: str | None = None) -> int | None:  # default-ok: None = 未指定目标模型，只在只返回一个模型时采用其上下文
+    rows = [d for d in (models_payload.get("data") or []) if isinstance(d, dict)] if isinstance(models_payload, dict) else []
+    if not rows:
+        return None
+    if wire_model:
+        hit = [d for d in rows if d.get("id") == wire_model]
+        rows = hit or (rows if len(rows) == 1 else [])
+    elif len(rows) != 1:
+        return None
+    vals: list[int] = []
+    for d in rows:
+        n = (d.get("meta") or {}).get("n_ctx") if isinstance(d.get("meta"), dict) else None
+        n = n or d.get("max_model_len") or d.get("context_length") or d.get("max_context_length")
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            vals.append(int(n))
+    return min(vals) if vals else None
+
+
+async def engine_facts(http: httpx.AsyncClient, base: str, headers: dict, wire_model: str | None = None) -> dict:  # default-ok: None = 未指定 wire 模型名，读取时不挑模型
     """引擎自报的事实（同步来源时读一次，pam.model_sources）。只读、短超时，读不到的项为 None：
     slots：同时开了几路。Strata 取 /v1/status 的 concurrency.serving（= 启动参数 --parallel；显存不够时比 requested 少，所以取 serving），
       Strata 的 /slots 是会话前缀缓存的槽位，不当并行路数读；llama.cpp 取 /props 的 total_slots（= -np）。vLLM、Ollama 等不报。
     gpus：引擎跑在哪几张显卡上（Strata /v1/status machine.gpu.name，多卡用「 + 」连起来），给最佳并发按显存带宽估（model_gate.best_estimate）。"""
     root = re.sub(r"/v1/?$", "", base.rstrip("/"))
     out: dict = {"slots": None, "gpus": None, "ctx": None}
+    models_payload = await _fetch(http, headers, base.rstrip("/") + "/models")
+    model_ctx = _models_ctx(models_payload, wire_model)
     health = await _fetch(http, headers, root + "/health")
     if isinstance(health, dict) and health.get("service") == "strata":
         st = await _fetch(http, headers, root + "/v1/status")
@@ -114,12 +144,20 @@ async def engine_facts(http: httpx.AsyncClient, base: str, headers: dict) -> dic
             out["gpus"] = name.strip() if isinstance(name, str) and name.strip() else None
             context = st.get("context")
             out["ctx"] = _pos_int(context.get("native")) if isinstance(context, dict) else None  # 单个请求的窗口（每路各自一份，见 docs/design/context-budget.md §4）
+        out["ctx"] = _min_ctx(out["ctx"], model_ctx)
         return out
     props = await _fetch(http, headers, root + "/props")
     if isinstance(props, dict) and "default_generation_settings" in props:
         out["slots"] = _pos_int(props.get("total_slots"))
         settings = props.get("default_generation_settings")
         out["ctx"] = _pos_int(settings.get("n_ctx")) if isinstance(settings, dict) else None  # llama.cpp：这里的 n_ctx 已是每路的（总 -c 按 -np 均分后）
+    else:
+        # SGLang：/get_server_info 报 context_length / max_running_requests（不报就是 None，不猜）
+        sinfo = await _fetch(http, headers, root + "/get_server_info")
+        if _is_sglang_info(sinfo):
+            out["slots"] = _pos_int(sinfo.get("max_running_requests"))
+            out["ctx"] = _pos_int(sinfo.get("context_length"))
+    out["ctx"] = _min_ctx(out["ctx"], model_ctx)
     return out
 
 
@@ -147,24 +185,33 @@ async def engine_info(p: Probe) -> dict:
         st = (d.get("status") or {}).get("value") if isinstance(d.get("status"), dict) else None
         if st:
             info["loaded"] = st == "loaded"
-        if d.get("owned_by") == "vllm" or "max_model_len" in d:
+        owner = str(d.get("owned_by") or "").lower()
+        if owner == "sglang":
+            info["kind"] = "sglang"
+        elif owner == "vllm" or "max_model_len" in d:
             info["kind"] = "vllm"
     if not p.local:
         return info
-    props, health, slots, ps = await asyncio.gather(_get(p, p.root + "/props"), _get(p, p.root + "/health"),
-                                                     _get(p, p.root + "/slots"), _get(p, p.root + "/api/ps"))
+    props, health, slots, ps, sinfo = await asyncio.gather(_get(p, p.root + "/props"), _get(p, p.root + "/health"),
+                                                           _get(p, p.root + "/slots"), _get(p, p.root + "/api/ps"),
+                                                           _get(p, p.root + "/get_server_info"))
     if isinstance(health, dict) and health.get("service") == "strata":
         info["kind"] = "strata"
         info["loaded"] = health.get("loaded", info["loaded"])
-        info["n_ctx"] = info["n_ctx"] or health.get("max_context")
+        info["n_ctx"] = _min_ctx(info.get("n_ctx"), health.get("max_context"))
         act = await _get(p, p.base.rstrip("/") + "/status")  # Strata 的 /slots 看不到在跑的请求，/v1/status 的 activity 才是准的
         if isinstance(act, dict) and isinstance((act.get("activity") or {}).get("in_flight"), int):
             info["busy_api"] = "strata"
     elif isinstance(props, dict) and "default_generation_settings" in props:
         info["kind"] = "llama.cpp"
+    # 显式身份（owned_by / Strata health / llama.cpp props）优先级更高；SGLang 只能认强身份字段，
+    # 不能因为有 context_length 就把 vLLM / Strata / llama.cpp 改判成 SGLang。
+    if _is_sglang_info(sinfo) and info["kind"] in ("unknown", "sglang"):
+        info["kind"] = "sglang"
+        info["n_ctx"] = _min_ctx(info.get("n_ctx"), sinfo.get("context_length"))
     if isinstance(props, dict):
         gs = props.get("default_generation_settings") or {}
-        info["n_ctx"] = info["n_ctx"] or gs.get("n_ctx")
+        info["n_ctx"] = _min_ctx(info.get("n_ctx"), gs.get("n_ctx"))
         npred = (gs.get("params") or {}).get("n_predict", gs.get("n_predict"))
         info["n_predict"] = int(npred) if isinstance(npred, int) and npred > 0 else None
         if "is_sleeping" in props:
@@ -180,7 +227,7 @@ async def engine_info(p: Probe) -> dict:
         info["ollama"] = {"loaded": row is not None, "expires_at": (row or {}).get("expires_at")}
         info["loaded"] = row is not None
         if row and row.get("context_length"):
-            info["n_ctx"] = info["n_ctx"] or row["context_length"]
+            info["n_ctx"] = _min_ctx(info.get("n_ctx"), row["context_length"])
     return info
 
 
@@ -339,12 +386,12 @@ async def idle_unload(p: Probe) -> dict:
             return _judge_cold(p.first_ms, limit, f"Ollama 闲置后会卸载模型；本次第一次请求 {first}（之后 {warm}），像是刚重新加载", extra)
         return check("idle_unload", "pass", f"Ollama 闲置后会卸载模型（这个模型{('到 ' + until + ' 卸载') if until else '现在已卸载'}）；本次第一次请求 {first}，"
                                             f"点「完整测试」会先卸载再实测冷启动", **extra)
-    name = {"strata": "Strata", "vllm": "vLLM", "llama.cpp": "llama.cpp"}.get(kind, "引擎")
+    name = {"strata": "Strata", "vllm": "vLLM", "sglang": "SGLang", "llama.cpp": "llama.cpp"}.get(kind, "引擎")
     if p.info.get("sleeping") is not None:
         if cold:
             return _judge_cold(p.first_ms, limit, f"{name} 开了闲置休眠；本次第一次请求 {first}（之后 {warm}），像是刚从休眠里加载", extra)
         return check("idle_unload", "pass", f"{name} 开了闲置休眠（现在{'在休眠' if p.info['sleeping'] else '醒着'}）；本次第一次请求 {first}，在 Familiar 等首字的 {limit:.0f} s 之内", **extra)
-    if kind in ("strata", "vllm", "llama.cpp"):
+    if kind in ("strata", "vllm", "sglang", "llama.cpp"):
         return check("idle_unload", "pass", f"{name} 常驻显存、不做闲置卸载，闲置后第一次请求不用重新加载；本次第一次请求 {first}（之后 {warm}）", **extra)
     if cold:
         return _judge_cold(p.first_ms, limit, f"没读到引擎的加载状态；本次第一次请求 {first}（之后 {warm}），像是刚加载", extra)

@@ -18,6 +18,7 @@ from pam.base.tool_api import ToolContext
 from pam.entry.rpc import Rpc
 from pam.ingest import agent_recent
 from pam.ingest.agent_recent import agent_sessions
+from pam.store.agent_sessions import AgentSessionsDB
 from pam.store.db import DB, now
 from test_agent_recent import add, msgs
 from test_history_loop import add_session, answer, hist, spin  # noqa: F401  hist 是 fixture
@@ -36,6 +37,7 @@ class Probe:
         self.sqls: list[str] = []
         self.lag = 0.0
         real = DB._fetch
+        areal = AgentSessionsDB._fetch
 
         def slow(c, sql, args, one):
             if any(t in sql for t in BIG):
@@ -45,7 +47,16 @@ class Probe:
                 time.sleep(QUERY_S)
             return real(c, sql, args, one)
 
+        def aslow(self_, sql, args, one):
+            if any(t in sql for t in BIG):
+                self.sqls.append(sql)
+                if threading.get_ident() == self.loop_tid:
+                    self.on_loop.append(sql[:90])
+                time.sleep(QUERY_S)
+            return areal(self_, sql, args, one)
+
         monkeypatch.setattr(DB, "_fetch", staticmethod(slow))
+        monkeypatch.setattr(AgentSessionsDB, "_fetch", aslow)
 
     async def watch(self, stop: asyncio.Event) -> None:
         last = time.monotonic()

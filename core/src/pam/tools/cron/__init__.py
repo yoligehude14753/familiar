@@ -2,16 +2,19 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 from ...base import design, locale as i18n
 from ...works.builders import tool_cron_artifact_action
-from ...store.db import now
+from ...store.db import new_id, now
 from ...tasking.tasks import DONE
 from ...base.tool_api import ALL, Action, action_tool
 from .. import ToolRegistry
 from .._schema import INT, RULES, STR
+
+log = logging.getLogger("pam.tools.cron")
 
 if TYPE_CHECKING:
     from ...app import App
@@ -84,6 +87,8 @@ async def cron_add(app, ctx, a):
     from ...base import schedule as sch
 
     a = {**a, "schedule_key": sch.normalize(a["schedule_key"])}
+    # 排程先校验：写错时不建目标（也不建 goals/<slug>/ 工作文件），照旧把 ScheduleError 抛给上层
+    sch.validate(a["schedule_key"])
     try:
         until = cron_until(app, a.get("until"))
     except ValueError as e:
@@ -99,25 +104,46 @@ async def cron_add(app, ctx, a):
         return {**r, "schedule_key": t["schedule_key"], "next_run_at": _iso_ts(app, t["next_run_at"]), "done_when": t["done_when"],
                 "until": _iso_ts(app, t["until_at"]), "delivers_to": "主聊天"}
     goal = _new_goal(app, spec) if spec else None
+    job_id = new_id("job")
+    created_job_id = job_id
+
+    def _rollback_new() -> None:
+        """建目标之后的任一步失败：撤掉刚建的定时任务与目标，不留半截孤儿。"""
+        if created_job_id:
+            try:
+                if app.db.one("SELECT 1 AS x FROM tasks WHERE job_id=?", (created_job_id,)):
+                    app.tasks.delete(created_job_id)
+            except Exception:  # 清理失败不掩盖原始错误
+                log.exception("定时任务回滚：删除刚建的任务 %s 失败", created_job_id)
+        if goal:
+            try:
+                app.goals.discard_new(goal["goal_id"])
+            except Exception:
+                log.exception("定时任务回滚：撤销刚建的目标 %s 失败", goal["goal_id"])
+
     try:
         t = app.tasks.create(a["title"], a["prompt"], a["schedule_key"], goal_id=(goal or {}).get("goal_id") or a.get("goal_id") or ctx.goal_id,
                              acceptance_rules=a.get("acceptance_rules"), done_when=a.get("done_when"), until_at=until, object_key=a.get("object_key"),
-                             created_by="user", remind=a.get("reminder"))
-    except sch.ScheduleError:  # 排程写错：照旧抛给上层（它自己会变成一句人话的错误回执），不走下面的回滚分支
+                             created_by="user", remind=a.get("reminder"), job_id=job_id)
+        created_job_id = t["job_id"]
+        app.tasks.set_state(created_job_id, session_id=ctx.session_id, touch=False)
+        delivers = "主聊天" if ctx.session_id == app.session_store.main_session_id() else "这个对话（归档或删除后改发主聊天）"
+        out = {"job_id": t["job_id"], "title": t["title"], "schedule_key": t["schedule_key"], "next_run_at": when(app, t["next_run_at"]), "goal_id": t["goal_id"],
+               "delivers_to": delivers, "reminder": t["remind"] or "none"}
+        if goal:  # 一起建的：两样都落地了才这么回（有 goal_id 才能说「记成目标了」）
+            out["goal"] = {**goal, "tasks": len(app.tasks.list(goal_id=goal["goal_id"]))}
+        if t["done_when"] or t["until_at"]:
+            out.update(done_when=t["done_when"], until=_iso_ts(app, t["until_at"]))
+        return out
+    except sch.ScheduleError:  # 排程写错：照旧抛给上层（它自己会变成一句人话的错误回执），但刚建的目标要一起撤掉
+        _rollback_new()
         raise
     except ValueError as e:  # 任务没建成：刚建的目标一起撤掉，不留一条没人跟的目标
-        if goal:
-            app.goals.delete(goal["goal_id"])
+        _rollback_new()
         return {"error": str(e)}
-    app.tasks.set_state(t["job_id"], session_id=ctx.session_id, touch=False)
-    delivers = "主聊天" if ctx.session_id == app.session_store.main_session_id() else "这个对话（归档或删除后改发主聊天）"
-    out = {"job_id": t["job_id"], "title": t["title"], "schedule_key": t["schedule_key"], "next_run_at": when(app, t["next_run_at"]), "goal_id": t["goal_id"],
-           "delivers_to": delivers, "reminder": t["remind"] or "none"}
-    if goal:  # 一起建的：两样都落地了才这么回（有 goal_id 才能说「记成目标了」）
-        out["goal"] = {**goal, "tasks": len(app.tasks.list(goal_id=goal["goal_id"]))}
-    if t["done_when"] or t["until_at"]:
-        out.update(done_when=t["done_when"], until=_iso_ts(app, t["until_at"]))
-    return out
+    except BaseException:  # 其它任何失败（DB / 状态写入 / 取消 / 退出等）：先补偿回滚，再把原始错误抛给上层
+        _rollback_new()
+        raise
 
 
 def when(app, ts: float | None) -> str | None:

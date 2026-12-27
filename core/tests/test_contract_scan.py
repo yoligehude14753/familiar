@@ -343,12 +343,13 @@ def _table_diff(expected: dict, actual: dict, what: str) -> list[str]:
 
 
 def test_group_read_response_fields_match_live_handlers():
-    """18 个读接口：合法响应的顶层键 = 冻结表（后端改了任何一个键，这条先红）。"""
+    """19 个读接口：合法响应的顶层键 = 冻结表（后端改了任何一个键，这条先红）。"""
     _table, derived, kind, _codes = _group_tables()
     reads = {name: keys for name, keys in derived.items() if kind[name] == "read"}
-    assert len(reads) == 18, f"group 读接口应有 18 个（45 个 group RPC 里的读那半边；WP-02 下线了 projects.acl.list），现在是 {len(reads)}：{sorted(reads)}"
-    # 44 → 45：`member.join`（`familiar://invite#<token>` 的兑换口，D-W12-002）。45 = 44 + 这一条，读半边仍是 18。
-    assert len(derived) == 45, f"group RPC 应从注册表导出 45 个（WP-02 下线三条 + 新增 member.join），现在是 {len(derived)}"
+    assert len(reads) == 19, f"group 读接口应有 19 个（47 个 group RPC 里的读那半边；WP-02 下线了 projects.acl.list），现在是 {len(reads)}：{sorted(reads)}"
+    # 44 → 45：`member.join`（`familiar://invite#<token>` 的兑换口，D-W12-002）。
+    # 45 → 47：项目级 DSH Worker 授权的 get / set 两条方法。
+    assert len(derived) == 47, f"group RPC 应从注册表导出 47 个（WP-02 下线三条 + 新增 member.join 与 Worker 授权），现在是 {len(derived)}"
     bad = _table_diff(rf.READ_RESPONSE_FIELDS, reads, "response_fields.READ_RESPONSE_FIELDS")
     assert not bad, (
         "读接口的响应体字段和冻结表对不上（改接口就重新生成 response_fields 的冻结表："
@@ -357,11 +358,11 @@ def test_group_read_response_fields_match_live_handlers():
 
 
 def test_group_write_response_fields_and_error_codes_match_live_handlers():
-    """27 个写接口：最小返回体 + handler 内直接抛的错误码，都要和冻结表一致。"""
+    """28 个写接口：最小返回体 + handler 内直接抛的错误码，都要和冻结表一致。"""
     _table, derived, kind, codes = _group_tables()
     writes = {name: keys for name, keys in derived.items() if kind[name] == "write"}
-    # 26 → 27：`member.join`（邀请兑换口）。
-    assert len(writes) == 27, f"group 写接口应有 27 个（WP-02 下线两条 + 新增 member.join），现在是 {len(writes)}：{sorted(writes)}"
+    # 26 → 27：`member.join`（邀请兑换口）。27 → 28：项目级 DSH Worker 授权的 set。
+    assert len(writes) == 28, f"group 写接口应有 28 个（WP-02 下线两条 + 新增 member.join 与 Worker 授权），现在是 {len(writes)}：{sorted(writes)}"
     bad = _table_diff(rf.WRITE_RESPONSE_FIELDS, writes, "response_fields.WRITE_RESPONSE_FIELDS")
     bad += _table_diff(rf.WRITE_ERROR_CODES, codes, "response_fields.WRITE_ERROR_CODES")
     assert not bad, "写接口的最小返回体 / 错误码和冻结表对不上：\n" + "\n".join(bad)

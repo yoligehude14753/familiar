@@ -54,9 +54,10 @@ def count_calls(monkeypatch, gate, quota) -> dict:
         calls["gate_release"] += 1
         return real_gate_release(key)
 
-    async def acquire(*a, **k):
-        calls["acquire"] += 1
-        return await real_acquire(*a, **k)
+    async def acquire(resource_id: str, run_id: str):
+        if resource_id == "scheduled":
+            calls["acquire"] += 1
+        return await real_acquire(resource_id, run_id)
 
     monkeypatch.setattr(gate, "admit", admit)
     monkeypatch.setattr(gate, "release", gate_release)
@@ -175,10 +176,17 @@ async def test_second_starter_is_only_a_joiner(app, monkeypatch):
     task = make_task(app)
     rid = claim_scheduled(app, task)
     owner = asyncio.create_task(Scheduler(app, app.db, app.cfg)._run(rid))
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(entered.wait(), 5)
     assert app.tasks.run_tasks.get(rid) is owner
-    joiner = asyncio.create_task(app.tasks.run(rid))
-    await asyncio.sleep(0.05)
+    real_run, joined = app.tasks.run, asyncio.Event()
+
+    async def join_run(run_id: str):
+        joined.set()
+        return await real_run(run_id)
+
+    joiner = asyncio.create_task(join_run(rid))
+    await asyncio.wait_for(joined.wait(), 5)
+    assert not joiner.done()
     assert calls["admit"] == 1 and calls["acquire"] == 1  # 只有 owner 取票
     held = gate.tickets.get(f"sched:{task['job_id']}")
     assert held is not None and held.state == "held"

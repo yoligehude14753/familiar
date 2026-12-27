@@ -203,8 +203,10 @@ def routes(app, bg, gw) -> "list[Route]":
 
     async def devices_list(p: dict, conn) -> dict:
         """设备页（A4:settings-devices §8.3）：只读 devices 表 + 在线连接；假节点、内部登录、已移除的不在表里或被过滤。"""
+        from ..mesh.nodes import public_nodes_of
+
         online = gw.online_nodes() if gw else {}
-        perms = {n["node_id"]: n.get("permissions") or {} for n in app.nodes.list()}
+        perms = {n["node_id"]: n.get("permissions") or {} for n in public_nodes_of(app.nodes)}
         latest = app_latest.latest(app.cfg.data_dir)
         out = []
         for d in app.auth.devices():

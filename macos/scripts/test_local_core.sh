@@ -1,30 +1,75 @@
 #!/bin/bash
-# 隔离验证首装等待、身份、进度、重复请求与改选入口，使用真实首装任务和模拟健康回复。
+# 隔离验证首装、改选入口与换机交接，使用真实的安装任务、会话应用和绑定更新逻辑。
 # 运行 bash macos/scripts/test_local_core.sh，需要 macOS Command Line Tools，不访问真实安装或 launchd。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(mktemp -d "${TMPDIR:-/tmp}/pam-test-local-core.XXXXXX")
 trap 'rm -rf "$out"' EXIT
+mkdir -p "$out/home"
+export HOME="$out/home" CFFIXED_USER_HOME="$out/home" TMPDIR="$out/home/"
 src=Sources/PamMac
 # 只取首装流程。外部进程、网络、文件和界面均由替身提供。
 {
 cat <<'SWIFT'
 import Foundation
 import Combine
+import CryptoKit
 struct Health { let coreID: String; let serving: Bool }
-struct AuthResult { let hostID: String; let refresh: String }
-enum Store { static var boundHost = "remote" }
-enum Binding { static func mismatch(bound: String, got: String) -> Bool { bound != got } }
-enum Keychain { static var clears = 0; static func clearSession() { clears += 1 } }
-enum CoreError: LocalizedError {
-    case bad(String)
-    var errorDescription: String? { if case .bad(let text) = self { return text }; return nil }
+SWIFT
+sed -n '/^struct RosterEntry:/,/^}$/p; /^struct CoreTopology {/,/^}$/p' "$src/DesktopCore.swift"
+sed -n '/^struct AuthResult {/,/^}$/p; /^enum CoreError:/,/^}$/p' "$src/CoreClient.swift"
+sed -n '/^struct AdoptedMachine:/,/^}$/p; /^enum OwnMachineEntry {/p; /^    static func accepts(/,/^    }$/p; /^    static let soloHostID/p' "$src/OwnMachineEntry.swift"
+echo '}'
+sed -n '/^enum Binding {/,/^}$/p' "$src/LocalBinding.swift"
+echo 'enum RelayPairing {'
+sed -n '/^    static func verifyHostId(/,/^}$/p' "$src/RelayPairing.swift"
+sed -n '/^struct ShellBinding:/,/^    var nodeID:/p; /^    static func usable(/,/^    }$/p; /^    private static let lock =/,/^    static var current:/p; /^    static func update(/,/^    }$/p' "$src/ShellBinding.swift"
+cat <<'SWIFT'
 }
+let remote = "https://a.example.org", oldHost = "aaaaaaaaaaaaaaaa", localHost = "bbbbbbbbbbbbbbbb"
+enum Store {
+    typealias CustomEntry = ShellBinding.CustomEntry
+    static var nodeID = "old-node"
+    static func newNodeID() -> String { "new-node" }
+    static func rotateNodeID(to id: String) { nodeID = id }
+    static var boundHost: String { ShellBinding.current.boundHost }
+    static var boundLocal: Bool { ShellBinding.current.boundLocal }
+    static var corePub: String { ShellBinding.current.corePub }
+    static let localURL = SoloCore.url, customID = "custom", firstOpenPending = false
+    static let bootstrap = [String](), roster = [RosterEntry]()
+}
+enum SecretSession {
+    static var saved = Data(), token: String?
+    static func commitBinding(_ data: Data, refresh: String?, secret: String?, replace: Bool) -> Bool {
+        CoreHTTP.steps.append("save")
+        guard CoreHTTP.failure != "save" else { return false }
+        saved = data; token = refresh
+        return true
+    }
+}
+enum Keychain { static func flush() {} }
+enum LocalAuth { static func isLocalCore(_ url: String) -> Bool { url == SoloCore.url } }
+struct KeepAwake { static let shared = KeepAwake(); func start() {} }
 func L(_ key: String, _ args: CVarArg...) -> String { String(format: key, arguments: args) }
 enum CoreHTTP {
-    static func parseAuth(_ s: [String: Any]) throws -> AuthResult {
-        guard let token = s["refresh_token"] as? String else { throw CoreError.bad("invalid") }
-        return AuthResult(hostID: "remote", refresh: token)
+SWIFT
+sed -n '/^    static func parseAuth(/,/^    }$/p' "$src/CoreClient.swift"
+cat <<'SWIFT'
+    static var failure = "", steps = [String](), candidate = ""
+    static func login(_ url: String, nodeID: String, bound: String) async throws -> AuthResult {
+        precondition(url == SoloCore.url && bound != oldHost && Store.nodeID == "old-node")
+        steps.append("login")
+        candidate = nodeID
+        if failure == "login" { throw CoreError.bad("login") }
+        return AuthResult(access: "local-access", refresh: "local-refresh", expiresIn: 900,
+                          roster: [], ownerID: "owner", corePub: "local-pub", hostID: localHost)
+    }
+    static func verifyLocalSession(_ auth: AuthResult, url: String, nodeID: String) async throws {
+        precondition(nodeID == candidate && Store.nodeID == "old-node" && auth.access == "local-access")
+        steps.append("hello")
+        if failure == "hello" { throw CoreError.wrongCore("foreign") }
+        if failure == "timeout" { throw URLError(.timedOut) }
+        if failure == "cancel" { withUnsafeCurrentTask { $0?.cancel() } } // 模拟取消后才到的成功回包
     }
     static var replies = [Health?]()
     static var calls = 0
@@ -49,23 +94,32 @@ SWIFT
 sed -n '/^    private static func waitReady(timeout:/,$p' "$src/LocalCore.swift"
 cat <<'SWIFT'
 @MainActor final class AppState {
-    var firstRun = true, ownMachineSetup = false, adoptions = 0
+    var firstRun = true, ownMachineSetup = false, choosingHost = false
     var removed = false, reverify = false, wrongCore = false, corePub = "old"
-    var failures = 0, appliedAtMs = 100, refreshToken: String? = "initial"
-    var backoff: Task<Void, Never>?
-    var resets = 0, switches = 0
-    func resetThisMac() { resets += 1; firstRun = true; reverify = false }
-    func useOwnFamiliar() { switches += 1; firstRun = true; removed = false }
-    func apply(_ auth: AuthResult, rebind: Bool) -> Bool {
-        refreshToken = auth.refresh; removed = false; reverify = false; return true
+    var appliedAtMs = 100, refreshToken: String? = "initial", accessToken: String? = "old-access"
+    var refreshTask: Task<Void, Never>?, activeURL: String? = remote, loginBase: String?, loginIssue: String?
+    var entryInvite = false, firstOpenNotice: String?, httpRefreshUnreachable = false
+    var ownerID = "", expiresIn = 0, sessionVersion = 0, adoptions = 0, requeued = false
+    init() {
+        Store.nodeID = "old-node"
+        precondition(ShellBinding.update(refresh: "initial", replace: true) {
+            $0 = ShellBinding(boundHost: oldHost, corePub: "old", coreURL: remote, nodeID: Store.nodeID)
+        })
+        CoreHTTP.steps = []
     }
-    func adoptSoloCore(url: String) { adoptions += 1; completeFirstRun() }
-    func startConnection() {}
+    func normalized(_ roster: [RosterEntry], from source: String, switching: Bool) -> [RosterEntry] { roster }
+    func refresh() async -> Bool { fatalError("unexpected refresh") }
+    func retireStrayLocalCores() { fatalError("unexpected retirement") }
+    func requeueShareCode() { requeued = true }
+    func closePreviousConnection() { CoreHTTP.steps.append("close") }
+    func startConnection() {
+        CoreHTTP.steps.append("start")
+        if Store.boundLocal && activeURL == SoloCore.url { adoptions += 1 }
+    }
     var client: Client?
-    struct Client { func close() {} }
-    final class ShellModel { static let shared = ShellModel(); var coverNow = false, loading = false }
+    struct Client { func close() {}; func updateAccessToken(_ token: String) {} }
 SWIFT
-sed -n '/^    func adoptWebSession(/,/^    }$/p; /^    nonisolated static func shouldAdoptWebSession(/,/^    }$/p; /^    func completeFirstRun() {/,/^    }$/p; /^    @MainActor private var installingLocal:/,/^    }$/p' "$src/AppState.swift"
+sed -n '/^    private func apply(/,/^    }$/p; /^    func adoptSoloCore(/,/^    }$/p; /^    func adoptWebSession(/,/^    }$/p; /^    nonisolated static func shouldAdoptWebSession(/,/^    }$/p; /^    func completeFirstRun() {/,/^    }$/p; /^    @MainActor private var installingLocal:/,/^    }$/p' "$src/AppState.swift"
 cat <<'SWIFT'
 }
 @main struct Tests {
@@ -101,31 +155,64 @@ cat <<'SWIFT'
         for removed in [false, true] {
             let gate = AppState()
             gate.firstRun = false; gate.removed = removed; gate.reverify = !removed
-            let before = Keychain.clears
             CoreHTTP.replies = [Health(coreID: "other-core", serving: true)]
             do { _ = try await gate.installLocalCore(); fatalError("foreign identity") }
             catch { precondition(error.localizedDescription.contains("other-core")) }
-            precondition(gate.showsFirstOpen && gate.resets + gate.switches == 0)
-            precondition(gate.corePub == "old" && Keychain.clears == before)
+            precondition(gate.showsFirstOpen && CoreHTTP.steps.isEmpty)
+            precondition(gate.corePub == "old" && gate.adoptions == 0)
+            let original = ShellBinding.current, saved = SecretSession.saved
+            for failure in ["login", "hello", "timeout", "cancel", "save"] {
+                CoreHTTP.steps = []
+                CoreHTTP.failure = failure
+                CoreHTTP.replies = [ready]
+                do { _ = try await gate.installLocalCore(); fatalError("accepted \(failure)") }
+                catch CoreError.bad(let reason) {
+                    precondition((failure == "login" && reason == "login") || (failure == "save" && reason == "无法保存登录信息"))
+                } catch CoreError.wrongCore { precondition(failure == "hello") }
+                catch is CancellationError { precondition(failure == "cancel") }
+                catch let e as URLError { precondition(failure == "timeout" && e.code == .timedOut) }
+                let expected = failure == "login" ? ["login"] : failure == "save" ? ["login", "hello", "save"] : ["login", "hello"]
+                precondition(CoreHTTP.steps == expected && !gate.localCoreInstalling)
+                precondition(gate.localCoreProgress?["state"] as? String == (failure == "cancel" ? nil : "failed"))
+                precondition(gate.removed == removed && gate.reverify == !removed && !gate.requeued)
+                precondition(gate.activeURL == remote && gate.accessToken == "old-access" && gate.refreshToken == "initial")
+                precondition(Store.nodeID == "old-node" && ShellBinding.current == original)
+                precondition(SecretSession.saved == saved && SecretSession.token == "initial")
+            }
+            CoreHTTP.failure = ""
+            CoreHTTP.steps = []
             CoreHTTP.replies = [ready]
             _ = try await gate.installLocalCore()
-            precondition(!gate.showsFirstOpen && gate.adoptions == 1 && gate.corePub.isEmpty)
-            precondition(gate.resets == (removed ? 0 : 1) && gate.switches == (removed ? 1 : 0))
-            precondition(Keychain.clears == before + 1)
+            precondition(!gate.showsFirstOpen && gate.adoptions == 1)
+            precondition(CoreHTTP.steps == ["login", "hello", "save", "close", "start"])
+            precondition(Store.nodeID == (removed ? "new-node" : "old-node") && gate.requeued == removed)
+            let committed = try JSONDecoder().decode(ShellBinding.self, from: SecretSession.saved)
+            precondition(committed.nodeID == Store.nodeID && committed.boundLocal && committed.boundHost == localHost)
+            precondition(committed.adopted?.hostId == SoloIdentity.nodeID && committed.adopted?.lastOkURL == SoloCore.url)
+            precondition(gate.activeURL == SoloCore.url && gate.refreshToken == "local-refresh" && SecretSession.token == gate.refreshToken)
             let count = SoloCore.installs
             do { _ = try await gate.installLocalCore(); fatalError("installed outside entry screen") }
             catch is CancellationError {}
             precondition(SoloCore.installs == count)
         }
-        print("PASS reverify and removed preserve old binding until verified success, reject normal page")
+        print("PASS login, hello, timeout, cancellation and write failures preserve A; success commits before closing A")
+        let hint = AppState()
+        hint.firstRun = false
+        do { try await hint.adoptSoloCore(url: SoloCore.url, host: "cccccccccccccccc"); fatalError("accepted mismatched hint") }
+        catch CoreError.wrongCore {}
+        precondition(CoreHTTP.steps == ["login"] && hint.activeURL == remote && Store.boundHost == oldHost)
+        print("PASS stale version hint rejected before handshake or save")
         let join = AppState()
         let calls = CoreHTTP.calls
         CoreHTTP.replies = [nil, ready]
         let installing = Task { try await join.installLocalCore() }
         while CoreHTTP.calls == calls { await Task.yield() }
-        join.adoptWebSession(["refresh_token": "stale", "saved_at": 99])
+        var session: [String: Any] = ["access_token": "joined-access", "base": remote, "host_id": oldHost,
+                                      "refresh_token": "stale", "saved_at": 99]
+        precondition(!join.adoptWebSession(session))
         precondition(join.refreshToken == "initial" && join.localCoreInstalling)
-        join.adoptWebSession(["refresh_token": "joined", "saved_at": 101])
+        session["refresh_token"] = "joined"; session["saved_at"] = 101
+        precondition(join.adoptWebSession(session))
         do { _ = try await installing.value; fatalError("local adoption after successful join") }
         catch is CancellationError {}
         precondition(join.refreshToken == "joined" && join.firstRun && join.adoptions == 0)

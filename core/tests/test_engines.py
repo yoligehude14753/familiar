@@ -160,7 +160,8 @@ async def test_adopt_registers_without_asking_and_never_duplicates(fleet, app):
     e = await fleet(FakeEngine("ollama", ["qwen2.5:7b"]))
     r = await app.rpc_call("models.adopt", {"base_url": e.url})
     assert r["saved"] and r["model"] == "qwen2.5:7b" and r["name"] == "Ollama" and r["usable"] is True
-    assert [c["id"] for c in r["checks"]] == ["reply", "tools", "json_schema", "vision"]  # 模型测试多一项看图（T-064）
+    # 运行中本地引擎接入：只跑 reply -> tools；json_schema / vision 提交后后台补测（不阻塞接入）
+    assert [c["id"] for c in r["checks"]] == ["reply", "tools"]
     again = await app.rpc_call("models.adopt", {"base_url": f"http://localhost:{e.port}/v1"})  # 同一个引擎的另一种写法
     assert again["saved"] and again["id"] == r["id"] and len(user_sources(app)) == 1
     d = await app.rpc_call("models.discover", {})
@@ -298,7 +299,9 @@ async def test_auto_trigger_is_opt_in_and_throttled(fleet, app, monkeypatch):
     assert started == [1]
     engines._state(app)["kicked"] -= engines.KICK_EVERY + 1
     await app.rpc_call("models.list", {})
-    assert started == [1]
+    assert started == [1, 1]  # CONTRACT.md:565：usable:false 时 models.list 会顺手触发一次（过 30 s 节流）
+    engines.kick(app)  # 刚触发过，节流中
+    assert started == [1, 1]
     engines.kick(app)  # 没有可用来源、过了节流：再跑
     assert started == [1, 1]
     app.cfg.engine_autosetup = False
@@ -740,3 +743,45 @@ async def test_marker_dirs_are_normalized_and_deduplicated(tmp_path, monkeypatch
     keys = [__import__("os").path.normcase(__import__("os").path.realpath(str(d))) for d in dirs]
     assert len(keys) == len(set(keys))
     assert str(tmp_path / "same") in [str(d) for d in dirs]
+
+
+def test_user_source_view_distinguishes_local_vs_lan_where(tmp_path):
+    cfg = load_config(tmp_path / "pam")
+    app = App(cfg, llm_factory=LLMClient)
+    ms = app.model_sources
+    d = ms._load()
+    d["items"] = [
+        {"id": "sloc", "name": "Strata", "base_url": "http://127.0.0.1:18099/v1", "model": "qwen3", "rev": 1},
+        {"id": "slan", "name": "vLLM LAN", "base_url": "http://192.168.199.141:8000/v1", "model": "mistral", "rev": 1},
+        {"id": "scld", "name": "OpenAI", "base_url": "https://api.openai.com/v1", "model": "gpt-4o", "rev": 1},
+    ]
+    d["order"] = ["sloc", "slan", "scld"]
+    ms.db.kv_set("models.sources", json.dumps(d))
+    ms._raw = None
+    ms.sync(force=True)
+    by = {r["id"]: r for r in ms.view(refresh=False)["sources"]}
+    assert by["sloc"]["where"] == "local" and by["sloc"]["local"] is True
+    assert by["slan"]["where"] == "lan" and by["slan"]["local"] is True
+    assert by["scld"]["where"] == "cloud" and by["scld"]["local"] is False
+
+
+async def test_stopped_ollama_note_has_no_sglang_mem_fraction_flag(tmp_path, monkeypatch):
+    assert "--mem-fraction-static" not in engines.START_FAIL_NEXT
+    monkeypatch.setattr(engines, "PORTS", ())
+    monkeypatch.setattr(engines, "lan_hosts", lambda: [])
+    async def fake_script():
+        return {
+            "engines": [{"kind": "ollama", "state": "stopped", "start_cmd": "docker start ollama-test", "base_url": "http://127.0.0.1:11434/v1"}],
+            "resources": {"gpus": [{"name": "Test GPU", "vram_gb": 16, "free_gb": 8.5}]},
+        }
+    monkeypatch.setattr(engines, "_script", fake_script)
+    cfg = load_config(tmp_path / "pam")
+    app = App(cfg, llm_factory=LLMClient)
+    try:
+        res = await engines.discover(app)
+        row = next(e for e in res["engines"] if e.get("kind") == "ollama")
+        assert "--mem-fraction-static" not in str(row.get("note") or "")
+        assert "暂未测到模型显存占用" in str(row.get("note") or "")
+    finally:
+        await app.llm.aclose()
+        await app.close()

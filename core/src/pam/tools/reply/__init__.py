@@ -19,9 +19,8 @@ TODO_STATUS = ("pending", "in_progress", "blocked", "completed", "cancelled")
 OPEN_TODO = ("pending", "in_progress")  # 能推进的项；blocked 不算（全都卡住时允许没有 in_progress）
 
 # ctx.turn 上的通用标记：这一轮已经把成品（卡片 / 网页 / 文件卡）交出去了。
-# 键名的唯一口径在 `tools/annual_report.DELIVERABLE_DELIVERED`（那里打标记），这里**只对字符串值、不 import**：
-# 出选项是回复层的事，不该为了读一个标记就把年报模块拉进 import 期，也不该留一条「年报专用 if」——
-# 判据是「交没交成品」，别的产物类工具打同一个键就自动生效。
+# 键名的唯一口径就在这里：产物 / 交付类工具往 ctx.turn 打同一个键，判据是「交没交成品」，
+# 出选项是回复层的事，不该为了读一个标记把具体交付模块拉进 import 期。
 DELIVERABLE_DELIVERED = "deliverable_delivered"
 
 

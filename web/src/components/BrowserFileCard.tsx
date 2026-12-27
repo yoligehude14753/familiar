@@ -22,7 +22,18 @@ export function BrowserFileCard({ bt }: { bt: BrowserTaskRecord }) {
   const [busy, setBusy] = useState(false)
   const [up, setUp] = useState<UpState | null>(null)
   const dev = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (!v) { setList(null); setUp(null); setBusy(false) } }, [!v]) // eslint-disable-line react-hooks/exhaustive-deps
+  const upRef = useRef<UpState | null>(null)
+  upRef.current = up
+  const upAbort = useRef<AbortController | null>(null)
+  const stopUp = (ids?: (string | undefined)[]) => {
+    upAbort.current?.abort(); upAbort.current = null
+    if (ids?.length) void cancelUploads(c, ids)
+  }
+  useEffect(() => {
+    if (!v) { stopUp(upRef.current?.ids); setList(null); setUp(null); setBusy(false) }
+    return undefined
+  }, [!v]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { upAbort.current?.abort(); if (upRef.current?.ids.length) void cancelUploads(c, upRef.current.ids) }, [c])
   if (!v) return null
 
   const submit = async (source: FileSource | null, files: PickFile[]) => {
@@ -38,9 +49,15 @@ export function BrowserFileCard({ bt }: { bt: BrowserTaskRecord }) {
   }
   const sendDevice = async (st: UpState) => {
     setBusy(true)
-    const r = await runUploads(c, st, setUp, { sessionId: bt.session_id })
+    upAbort.current?.abort()
+    const ac = new AbortController()
+    upAbort.current = ac
+    const r = await runUploads(c, st, setUp, { sessionId: bt.session_id, signal: ac.signal })
+    if (upAbort.current === ac) upAbort.current = null
+    if (r === 'cancelled') { setBusy(false); return }
     if (r !== 'ok') { setBusy(false); return toast(r === 'too_large' ? tooLargeNote() : uploadFailNote(), { tone: 'bad' }) }
     setBusy(false)
+    if (ac.signal.aborted) return
     await submit('device', st.done.map((file_id) => ({ kind: 'upload' as const, file_id: file_id! })))
     setUp(null)
   }
@@ -65,7 +82,7 @@ export function BrowserFileCard({ bt }: { bt: BrowserTaskRecord }) {
         onChange={(ev) => { const l = Array.from(ev.currentTarget.files || []); ev.currentTarget.value = ''; if (l.length) sendDevice(newUp(l)) }} />
       <div className="bt-filecard-actions">
         {v.options.map((o) => <button key={o.source} className={`btn sm ${list?.source === o.source ? 'primary' : ''}`} disabled={busy && !up?.failed} onClick={() => choose(o.source)}>{o.label}</button>)}
-        {v.cancel && <button className="btn sm" disabled={busy && !up?.failed} onClick={() => { if (up) cancelUploads(c, up.ids); setUp(null); submit(null, []) }}>{v.cancel.label}</button>}
+        {v.cancel && <button className="btn sm" disabled={busy && !up?.failed} onClick={() => { if (up) stopUp(up.ids); setUp(null); submit(null, []) }}>{v.cancel.label}</button>}
       </div>
       {up && !up.failed && <progress className="bt-filecard-progress" value={up.progress} max={1} />}
       {list && (

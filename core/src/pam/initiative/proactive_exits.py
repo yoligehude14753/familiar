@@ -890,25 +890,31 @@ class ProactiveExits:
 
     # ---------- 展示版本：卡的身份 = item_id + card_revision，执行内容 = 这一版的 action_snapshot ----------
     @staticmethod
-    def _annual_report_year(r: dict) -> int | None:
-        """只有年度模块发出的生成邀请可以直接执行。打开已有产物不在此列。"""
-        if r.get("kind") != "annual_report" or r.get("exit") != "suggest" or r.get("button_action") != "go" or r.get("artifact_id"):
-            return None
-        year = loads_obj(r.get("payload"), {}).get("year")
-        if type(year) is int and 1000 <= year <= 9999 and r.get("origin") == f"annual_report:{year}":
-            return year
-        return None
+    def _direct_card_action(r: dict) -> dict | None:
+        from ..chat import first_screen
+
+        return first_screen.proactive_card_action(r)
+
+    def is_direct_action(self, iid: str) -> bool:
+        """这张卡是不是某个 provider 的直接动作卡（认领后不进主模型，交给 provider 执行）。"""
+        r = self.db.one("SELECT * FROM proactive_exits WHERE item_id=?", (iid,))
+        return bool(r and self._direct_card_action(dict(r)) is not None)
 
     @classmethod
     def build_snapshot(cls, r: dict) -> dict:
         """服务端按卡上现在的事实组一版可见快照：端上展示的、执行时交给模型的都取自这里（instruction 即卡上的 do）。"""
+        from ..chat import first_screen
+
         payload = loads_obj(r.get("payload"), {})
-        year = cls._annual_report_year(r)
-        return {"action": r["button_action"], "instruction": r["do"], "button_label": r["button_label"], "seen": r["seen"],
+        action = cls._direct_card_action(dict(r))
+        snap = {"action": r["button_action"], "instruction": r["do"], "button_label": r["button_label"], "seen": r["seen"],
                 "did": r["did"], "topic": r["topic"], "exit": r["exit"],
                 "actor": str(payload.get("actor") or ""), "conversation": str(payload.get("conversation") or ""),
-                **({"annual_report_year": year} if year is not None else {}),
                 **{key: r.get(key) for key in ("work_id", "goal_id", "job_id", "artifact_id")}}
+        if action is not None:
+            snap["direct_action"] = action
+            snap.update(first_screen.proactive_snapshot_fields(action))
+        return snap
 
     @staticmethod
     def _shown_snapshot(r: dict) -> dict | None:
@@ -919,19 +925,19 @@ class ProactiveExits:
 
     @classmethod
     def _claim_snapshot(cls, r: dict) -> dict | None:
-        """点击和口头同意共用。先前已展示的年度邀请在认领时从同版服务端字段补齐年份。"""
+        """点击和口头同意共用：直接动作卡由 provider 校验展示快照并补齐通用动作描述。"""
+        from ..chat import first_screen
+
         shown = cls._shown_snapshot(r)
         if not shown:
             return None
-        if r.get("kind") != "annual_report":
-            return None if "annual_report_year" in shown else shown
-        year = cls._annual_report_year(r)
-        shown_year = shown.get("annual_report_year", year)
-        if (year is None or type(shown_year) is not int or shown_year != year
-                or shown.get("exit") != "suggest" or shown.get("action") != "go" or shown.get("artifact_id")
-                or not r["button_label"].strip() or shown.get("button_label") != r["button_label"]):
+        action = cls._direct_card_action(dict(r))
+        if action is None:
+            return None if first_screen.snapshot_direct_owner(shown) else shown
+        validated = first_screen.validate_proactive_snapshot(shown, dict(r), action)
+        if validated is None:
             return None
-        return {**shown, "annual_report_year": year}
+        return validated
 
     def attempt_snapshot(self, attempt_id: str | None) -> dict | None:
         """这次执行认领时冻结的快照（执行侧只读它）。"""
@@ -1042,20 +1048,20 @@ class ProactiveExits:
     def _set_run(self, iid: str, state: str, note: str | None = None, refs: dict | None = None, *, attempt_id: str | None = None,
                  starting: bool = False) -> bool:
         with self.db.write() as c:
-            card = c.execute("SELECT active_attempt_id, kind, status, card_revision FROM proactive_exits WHERE item_id=?", (iid,)).fetchone()
+            card = c.execute("SELECT * FROM proactive_exits WHERE item_id=?", (iid,)).fetchone()
             if not card or (attempt_id is not None and card["active_attempt_id"] != attempt_id):
                 return False
             evidence = dumps(refs) if refs is not None else None
             if active := card["active_attempt_id"]:
-                # 年报开轮会直接生成文件，同一认领只准从排队转入运行一次。后续进度仍可更新。
-                annual_start = starting and card["kind"] == "annual_report"
-                if annual_start and card["status"] != "acted":
+                # 直接动作卡开轮会直接执行，同一认领只准从排队转入运行一次。后续进度仍可更新。
+                direct_start = starting and self._direct_card_action(dict(card)) is not None
+                if direct_start and card["status"] != "acted":
                     return False
                 updated = c.execute(
                     "UPDATE proactive_action_attempts SET state=?, refs=COALESCE(?, refs), updated_at=?"
                     " WHERE attempt_id=? AND item_id=? AND state IN ('queued','running')"
                     " AND (?=0 OR (state='queued' AND card_revision=?))",
-                    (state, evidence, now(), active, iid, int(annual_start), card["card_revision"]))
+                    (state, evidence, now(), active, iid, int(direct_start), card["card_revision"]))
                 if not updated.rowcount:
                     return False
             c.execute("UPDATE proactive_exits SET run_state=?, run_note=?, run_refs=COALESCE(?,run_refs) WHERE item_id=?",
@@ -1079,27 +1085,45 @@ class ProactiveExits:
     def confirm_context(self, iid: str, attempt_id: str) -> dict | None:
         """这一轮做的是哪张卡：sentinel 拿 text 比对要发出去的内容（卡上写了的才算他确认过）。
         卡行只校验认领是否有效，执行内容只取冻结的快照。said 是他批准的做法和按钮字（手机任务选 App 当作他说的话）。"""
+        from ..chat import first_screen
+
         attempt_row = self.db.one(
-            "SELECT a.snapshot, a.message_id, a.card_revision, a.via, e.kind FROM proactive_action_attempts a"
+            "SELECT a.snapshot, a.message_id, a.card_revision, a.via, e.item_id, e.kind, e.exit, e.button_action,"
+            " e.button_label, e.artifact_id, e.origin, e.payload, e.card_revision AS exit_revision, e.status AS exit_status"
+            " FROM proactive_action_attempts a"
             " JOIN proactive_exits e ON e.item_id=a.item_id AND e.active_attempt_id=a.attempt_id"
-            " WHERE a.attempt_id=? AND a.item_id=? AND a.state IN ('queued','running') AND e.status='acted'"
-            " AND (e.kind!='annual_report' OR e.card_revision=a.card_revision)", (attempt_id, iid))
+            " WHERE a.attempt_id=? AND a.item_id=? AND a.state IN ('queued','running') AND e.status='acted'",
+            (attempt_id, iid))
         if not attempt_row:
             return None
         snap = loads_obj(attempt_row["snapshot"], {})
-        annual = {}
-        if attempt_row["kind"] == "annual_report":
-            year = snap.get("annual_report_year")
-            if (type(year) is not int or not 1000 <= year <= 9999 or snap.get("item_id") != iid
-                    or snap.get("card_revision") != attempt_row["card_revision"] or snap.get("exit") != "suggest"
-                    or snap.get("action") != "go" or snap.get("artifact_id") or attempt_row["via"] not in ("click", "chat")
-                    or not attempt_row["message_id"].strip()):
+        card = {"item_id": attempt_row["item_id"], "kind": attempt_row["kind"], "exit": attempt_row["exit"],
+                "button_action": attempt_row["button_action"], "button_label": attempt_row["button_label"],
+                "artifact_id": attempt_row["artifact_id"], "origin": attempt_row["origin"],
+                "payload": attempt_row["payload"], "card_revision": attempt_row["exit_revision"],
+                "status": attempt_row["exit_status"]}
+        action = first_screen.proactive_card_action(card)
+        owner = first_screen.snapshot_direct_owner(snap)
+        direct: dict = {}
+        if action is not None:
+            validated = first_screen.validate_proactive_snapshot(snap, card, action)
+            if (validated is None or snap.get("item_id") != iid
+                    or snap.get("card_revision") != attempt_row["card_revision"]
+                    or attempt_row["exit_revision"] != attempt_row["card_revision"]
+                    or attempt_row["via"] not in ("click", "chat")
+                    or not str(attempt_row["message_id"] or "").strip()):
                 return None
-            annual = {"annual_report_year": year, "annual_report_message_id": attempt_row["message_id"]}
-        elif "annual_report_year" in snap:
+            validated_action = validated.get("direct_action") or action
+            validated_action = {**validated_action, "message_id": attempt_row["message_id"]}
+            direct["direct_action"] = validated_action
+            direct.update(first_screen.proactive_context_fields(validated_action,
+                                                                {"message_id": attempt_row["message_id"],
+                                                                 "via": attempt_row["via"],
+                                                                 "card_revision": attempt_row["card_revision"]}))
+        elif owner is not None:
             return None
         who = " ".join(str(snap.get(k) or "") for k in ("actor", "conversation") if snap.get(k))
-        return {"item_id": iid, "attempt_id": attempt_id, **annual,
+        return {"item_id": iid, "attempt_id": attempt_id, **direct,
                 "text": "\n".join(x for x in (snap.get("seen"), snap.get("did"), snap.get("instruction"), who) if x),
                 "said": "\n".join(x for x in (snap.get("instruction"), snap.get("button_label")) if x)}
 

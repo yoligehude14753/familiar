@@ -20,7 +20,7 @@ def test_scanner_discovers_secrets_once_per_accepted_batch(app, monkeypatch, tmp
     discover = app.redactor._files
 
     def counted():
-        if app.db.in_write():
+        if app.agent_db.in_write() or app.db.in_write():
             calls.append(1)
         return discover()
 
@@ -37,7 +37,7 @@ def test_scanner_discovers_secrets_once_per_accepted_batch(app, monkeypatch, tmp
         result = scan.commit_chunk(BY_ID['claude'], path, cp, rows, nxt)
         assert result.committed and result.added == 3
         assert len(calls) == i
-        stored = app.db.all('SELECT o.raw_ref,o.entities,b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id')
+        stored = app.agent_db.all('SELECT o.raw_ref,o.entities,b.text FROM agent_observations o JOIN agent_observation_bodies b ON b.obs_id=o.id')
         assert len(stored) == 3 * i
         for row in stored:
             assert secret not in str(row) and '12345678' not in row['text'] and 'Xy7!q' not in row['text']
@@ -69,7 +69,7 @@ def test_session_path_mask_never_restored_or_sent_to_model(app, monkeypatch, cas
                                              obs._session_meta('claude', st, path, None))]
         result = scan.commit_chunk(BY_ID['claude'], path, cp, rows, {**cp, 'offset': cp['offset'] + 1, 'state': st})
         assert result.committed and result.added == len(rows)
-        return app.db.all("SELECT entities,raw_ref FROM observations WHERE source='agent.claude_code'")
+        return app.agent_db.all("SELECT entities,raw_ref FROM agent_observations WHERE source='agent.claude_code'")
 
     rows = commit(1)
     if case == 'late_file':

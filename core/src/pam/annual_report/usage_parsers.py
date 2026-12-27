@@ -52,7 +52,7 @@ def _row_field(row: Any, key: str) -> tuple[bool, Any]:
 def familiar_usage(row: Any) -> tuple[Usage, UsageEvidence] | None:
     """Familiar `pam.db.usage` 一行 → ``(Usage, UsageEvidence)``；不抛、不猜、不把 NULL 当上报。
 
-    持久层 ``prompt_tokens`` 保存源里原值（OpenAI/DeepSeek 兼容口径下含缓存读），
+    持久层 ``prompt_tokens`` 保存源里原值（OpenAI/DeepSeek 通用口径下含缓存读），
     ``cached_input_tokens`` 与 ``usage_details_json`` 由模型回包的唯一捕获出口写入。
     ``usage_details_json`` 的口径：``schema=pam.usage-details/1``，
     ``cache_in_input=True`` 表示 prompt 含读；``reported`` 是已上报维，

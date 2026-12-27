@@ -4,7 +4,8 @@
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { findJoinLink, parseJoinLink, joinUsed, joinWithLink, isTerminalJoin, isRelayUrl, joinTried, relayRoute, JoinError, shareEntry, takeHashJoinLink, TERMINAL_JOIN_CODES, PROBE_FAILED, type JoinSocketFactory } from '../src/lib/join'
+import { findJoinLink, parseJoinLink, joinUsed, joinWithLink, isTerminalJoin, isRelayUrl, joinTried, relayRoute, JoinCancelled, JoinError, shareEntry, takeHashJoinLink, TERMINAL_JOIN_CODES, PROBE_FAILED, type JoinSocketFactory } from '../src/lib/join'
+import { SessionSaveError, customEntry, loadSession } from '../src/lib/bridge'
 import { displayName, plantDeviceCookie, PLANT_COOKIE_TIMEOUT_MS } from '../src/lib/client'
 import type { ClaimSocket } from '../src/lib/ownMachine'
 import { HISTORIC_PREFIXES } from '../src/lib/codes.generated'
@@ -18,15 +19,17 @@ const b64u = (s: string | Uint8Array) => Buffer.from(s).toString('base64').repla
 const pub = b64u(Uint8Array.from({ length: 32 }, (_, i) => i))
 const link = (o: unknown) => JOIN_PREFIX + b64u(JSON.stringify(o))
 /** H5 写法：https://<入口>#join=<b64u>（Core devices.pairing.create 回的 web_link，中继地址 <relay>/h/<host_id>#join= 也走这条） */
-const webLink = (o: unknown, base = 'https://relay.example/h/aaaaaaaaaaaaaaaa') => base + '#join=' + b64u(JSON.stringify(o))
-const good = link({ v: 1, t: 'ppt_abc', r: [{ url: 'https://relay.example/h/aaaaaaaaaaaaaaaa', kind: 'relay' }, { url: 'http://192.168.1.2:18810/', kind: 'lan' }], k: pub, h: 'h1' })
+const webLink = (o: unknown, base = 'https://relay.example/h/mmg42klgyqzwneis') => base + '#join=' + b64u(JSON.stringify(o))
+const host = 'mmg42klgyqzwneis' // 与上面的 32 字节测试公钥配套
+const ok = { type: 'hello_ok', host_id: host, auth: { host_id: host, core_pub: pub, access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }
+const good = link({ v: 1, t: 'ppt_abc', r: [{ url: 'https://relay.example/h/mmg42klgyqzwneis', kind: 'relay' }, { url: 'http://192.168.1.2:18810/', kind: 'lan' }], k: pub, h: host })
 
 test('解析合法链接：令牌、名册顺序、公钥', () => {
   const j = parseJoinLink(good)!
   assert.equal(j.token, 'ppt_abc')
   assert.equal(j.corePub, pub)
-  assert.equal(j.hostId, 'h1')
-  assert.deepEqual(j.roster.map((r) => r.url), ['https://relay.example/h/aaaaaaaaaaaaaaaa', 'http://192.168.1.2:18810'])
+  assert.equal(j.hostId, host)
+  assert.deepEqual(j.roster.map((r) => r.url), ['https://relay.example/h/mmg42klgyqzwneis', 'http://192.168.1.2:18810'])
 })
 
 test('从一段文字里找出链接', () => {
@@ -72,7 +75,7 @@ test('shareEntry：「使用朋友分享的算力」里贴设备加入链接被�
   assert.equal(shareEntry(`电脑上复制的：${good} 点开就行`), 'device-join-link')
   assert.equal(shareEntry(good.replace(JOIN_PREFIX, 'familiar://join/#')), 'device-join-link')
   assert.equal(shareEntry('familiar-gov://join#' + b64u(JSON.stringify({ v: 1, t: 'x', r: [{ url: 'https://a' }], k: pub }))), 'device-join-link')
-  for (const other of ['FAMILIAR-E8NV-PH5G-R4XP-2HH6', OLD_CODE, 'http://192.168.1.5:18810', 'https://relay.example/h/aaaaaaaaaaaaaaaa', '', null]) {
+  for (const other of ['FAMILIAR-E8NV-PH5G-R4XP-2HH6', OLD_CODE, 'http://192.168.1.5:18810', 'https://relay.example/h/mmg42klgyqzwneis', '', null]) {
     assert.equal(shareEntry(other), 'other', String(other))
   }
 })
@@ -95,7 +98,7 @@ function sockets(reply: (s: Fake) => void) {
   }
   return { opened, factory }
 }
-const notices = () => ({ relay: 'wss://relay.example/h/aaaaaaaaaaaaaaaa/v1/noise', lan: 'ws://192.168.1.2:18810/v1/noise' })
+const notices = () => ({ relay: 'wss://relay.example/h/mmg42klgyqzwneis/v1/noise', lan: 'ws://192.168.1.2:18810/v1/noise' })
 /** 阶段 1（并发探 health）在这里一律探不通：直接退回按名册原序握手，老用例量的还是原来那套顺序语义 */
 const OFF = { probe: async () => false, plantCookie: false }
 
@@ -125,7 +128,7 @@ test('joinWithLink：连不上（1006）才换下一条地址——第 2 条成�
   const { opened, factory } = sockets((s) => {
     n += 1
     if (n === 1) { s.onclose?.({ code: 1006 }); return }
-    s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) })
+    s.onmessage?.({ data: JSON.stringify(ok) })
   })
   const s = await joinWithLink(good, factory, OFF)
   assert.deepEqual(opened.map((x) => x.url), [notices().relay, notices().lan])
@@ -146,7 +149,7 @@ test('joinWithLink：第 1 条回 too_many（白名单外）→ 继续连第 2 �
       s.onclose?.({ code: 4401 }) // Core 发完错误帧就 4401 关：闭码也不能把这条抬成终态
       return
     }
-    s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) })
+    s.onmessage?.({ data: JSON.stringify(ok) })
   })
   const s = await joinWithLink(good, factory, OFF)
   assert.deepEqual(opened.map((x) => x.url), [notices().relay, notices().lan], 'too_many 只说明这条入口不可用：第 2 条（局域网）要照试')
@@ -175,7 +178,7 @@ test('joinWithLink：unauthorized 仍在白名单里——还是终态（令牌�
 })
 
 test('H5 写法 https://…#join=<b64u> 与 familiar://join#… 解析出同一份内容', () => {
-  const payload = { v: 1, t: 'ppt_web', r: [{ url: 'https://relay.example/h/aaaaaaaaaaaaaaaa', kind: 'relay' }], k: pub, h: 'h7' }
+  const payload = { v: 1, t: 'ppt_web', r: [{ url: 'https://relay.example/h/mmg42klgyqzwneis', kind: 'relay' }], k: pub, h: 'h7' }
   const web = webLink(payload)
   const j = parseJoinLink(web)!
   assert.equal(j.token, 'ppt_web')
@@ -191,25 +194,25 @@ test('H5 写法 https://…#join=<b64u> 与 familiar://join#… 解析出同一�
 test('H5 写法：算力链接（/s#…）不会被当成加入链接，缺载荷的 #join= 也不算', () => {
   assert.equal(parseJoinLink('https://familiar.yoliyoli.uk/s#FAMILIAR-AAAA-BBBB-CCCC-DDDD'), null)
   assert.equal(findJoinLink('https://familiar.yoliyoli.uk/s#FAMILIAR-AAAA-BBBB-CCCC-DDDD'), null)
-  assert.equal(parseJoinLink('https://relay.example/h/aaaaaaaaaaaaaaaa#join='), null)
-  assert.equal(parseJoinLink('https://relay.example/h/aaaaaaaaaaaaaaaa#join=!!!'), null)
+  assert.equal(parseJoinLink('https://relay.example/h/mmg42klgyqzwneis#join='), null)
+  assert.equal(parseJoinLink('https://relay.example/h/mmg42klgyqzwneis#join=!!!'), null)
 })
 
 test('地址栏的 #join= 取出来就擦掉：令牌不留在地址栏、历史和后端日志里', () => {
   const g = globalThis as any
-  const payload = { v: 1, t: 'ppt_hash', r: [{ url: 'https://relay.example/h/aaaaaaaaaaaaaaaa', kind: 'relay' }], k: pub, h: 'h8' }
+  const payload = { v: 1, t: 'ppt_hash', r: [{ url: 'https://relay.example/h/mmg42klgyqzwneis', kind: 'relay' }], k: pub, h: 'h8' }
   const token = b64u(JSON.stringify(payload))
   const seen: string[] = []
   const real = g.location
-  g.location = { origin: 'https://relay.example', pathname: '/h/aaaaaaaaaaaaaaaa', search: '', hash: '#join=' + token }
+  g.location = { origin: 'https://relay.example', pathname: '/h/mmg42klgyqzwneis', search: '', hash: '#join=' + token }
   g.history = { replaceState: (_a: unknown, _b: string, url: string) => { seen.push(url) } }
   try {
     const got = takeHashJoinLink()
-    assert.equal(got, 'https://relay.example/h/aaaaaaaaaaaaaaaa#join=' + token)
-    assert.deepEqual(seen, ['/h/aaaaaaaaaaaaaaaa'], '替换成不带 hash 的地址')
+    assert.equal(got, 'https://relay.example/h/mmg42klgyqzwneis#join=' + token)
+    assert.deepEqual(seen, ['/h/mmg42klgyqzwneis'], '替换成不带 hash 的地址')
     assert.equal(parseJoinLink(got)!.token, 'ppt_hash', '取出来的就是能直接加入的链接')
     // 没有 #join= 的地址：什么都不动
-    g.location = { origin: 'https://relay.example', pathname: '/h/aaaaaaaaaaaaaaaa', search: '', hash: '#/chat' }
+    g.location = { origin: 'https://relay.example', pathname: '/h/mmg42klgyqzwneis', search: '', hash: '#/chat' }
     assert.equal(takeHashJoinLink(), null)
     assert.equal(seen.length, 1, '没命中就不 replaceState')
   } finally { g.location = real }
@@ -219,9 +222,9 @@ test('地址栏的 #join= 取出来就擦掉：令牌不留在地址栏、历史
 // 名册里中继排在前、局域网排在后；4G 上中继先通，同 Wi-Fi 下局域网 20 ms 就赢。
 
 test('中继入口的形态认得出来（<relay>/h/<host_id>）：plantDeviceCookie / 选路都靠它', () => {
-  assert.equal(isRelayUrl('https://relay.example/h/aaaaaaaaaaaaaaaa'), true)
-  assert.equal(isRelayUrl('https://relay.example/h/aaaaaaaaaaaaaaaa/'), true)
-  assert.equal(isRelayUrl('wss://relay.example/h/aaaaaaaaaaaaaaaa/v1/noise'), true)
+  assert.equal(isRelayUrl('https://relay.example/h/mmg42klgyqzwneis'), true)
+  assert.equal(isRelayUrl('https://relay.example/h/mmg42klgyqzwneis/'), true)
+  assert.equal(isRelayUrl('wss://relay.example/h/mmg42klgyqzwneis/v1/noise'), true)
   assert.equal(isRelayUrl('http://192.168.1.2:18810'), false)
   assert.equal(isRelayUrl('https://familiar.example.com'), false)
   assert.equal(isRelayUrl('不是地址'), false, '解析不了就当中继以外，不抛错')
@@ -232,12 +235,12 @@ test('中继入口的形态认得出来（<relay>/h/<host_id>）：plantDeviceCo
 test('阶段 1 并发探全部入口，阶段 2 只对胜出的那条握手：只发一次 hello，另一条完全不碰', async () => {
   localStorage.removeItem('pam.session')
   const probed: string[] = []
-  const { opened, factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) }))
+  const { opened, factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify(ok) }))
   const s = await joinWithLink(good, factory, {
     probe: async (url) => { probed.push(url); return url.includes('192.168.1.2') },
     plantCookie: false,
   })
-  assert.deepEqual(probed.sort(), ['http://192.168.1.2:18810', 'https://relay.example/h/aaaaaaaaaaaaaaaa'], '名册里两条入口都探过一次')
+  assert.deepEqual(probed.sort(), ['http://192.168.1.2:18810', 'https://relay.example/h/mmg42klgyqzwneis'], '名册里两条入口都探过一次')
   assert.deepEqual(opened.map((x) => x.url), [notices().lan], '只有胜出的局域网线路开了 Noise 连接')
   assert.equal(s.base, 'http://192.168.1.2:18810')
 })
@@ -252,7 +255,7 @@ test('胜出线路失败（非终态网络错）才顺延次优：两条 hello �
     if (n === 1) { s.onclose?.({ code: 1006 }); return }
     const parsed = JSON.parse(helloSent[helloSent.length - 1])
     assert.equal(parsed.pairing_token, 'ppt_abc')
-    s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) })
+    s.onmessage?.({ data: JSON.stringify(ok) })
   })
   const helloSent: string[] = []
   const watched: JoinSocketFactory = (url, pin) => {
@@ -281,9 +284,9 @@ test('经中继加入、局域网入口探不通：一次 HTTP 都不打（不�
   const calls: string[] = []
   g.fetch = async (u: string) => { calls.push(String(u)); return new Response('{}', { status: 404 }) }
   try {
-    const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, device_secret: 'pds_1' } }) }))
+    const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ ...ok, auth: { ...ok.auth, device_secret: 'pds_1' } }) }))
     const s = await joinWithLink(good, factory, { probe: async (url) => url.includes('relay.example') })
-    assert.equal(s.base, 'https://relay.example/h/aaaaaaaaaaaaaaaa')
+    assert.equal(s.base, 'https://relay.example/h/mmg42klgyqzwneis')
     assert.deepEqual(calls, [], '中继自己没有 /v1/auth/device（必 404），局域网那条阶段 1 就没探通——两条都不该打')
   } finally { g.fetch = realFetch }
 })
@@ -297,10 +300,10 @@ test('经中继加入、局域网入口探通了（探通但握手不通才顺�
   try {
     const { opened, factory } = sockets((s) => {
       if (s.url.includes('192.168.1.2')) { s.onclose?.({ code: 1006 }); return } // 局域网探得通、握手不通
-      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, device_secret: 'pds_1' } }) })
+      s.onmessage?.({ data: JSON.stringify({ ...ok, auth: { ...ok.auth, device_secret: 'pds_1' } }) })
     })
     const s = await joinWithLink(good, factory, { probe: async () => true })
-    assert.equal(s.base, 'https://relay.example/h/aaaaaaaaaaaaaaaa', '最后是中继这条握上的')
+    assert.equal(s.base, 'https://relay.example/h/mmg42klgyqzwneis', '最后是中继这条握上的')
     assert.deepEqual(opened.map((x) => x.url), [notices().lan, notices().relay], '局域网先试、断了才顺延中继')
     assert.deepEqual(calls, ['http://192.168.1.2:18810/v1/auth/device'], '探通的非中继入口补种一次；中继上绝不 POST')
   } finally { g.fetch = realFetch }
@@ -362,12 +365,12 @@ test('补种 3 s 上限：对端一直不回就静默跳过，加入照样返回
   try {
     const { factory } = sockets((s) => {
       if (s.url.includes('192.168.1.2')) { s.onclose?.({ code: 1006 }); return } // 局域网探通、握手不通，补种就打在它身上
-      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, device_secret: 'pds_1' } }) })
+      s.onmessage?.({ data: JSON.stringify({ ...ok, auth: { ...ok.auth, device_secret: 'pds_1' } }) })
     })
     const t0 = Date.now()
     const s = await joinWithLink(good, factory, { probe: async () => true })
     const ms = Date.now() - t0
-    assert.equal(s.base, 'https://relay.example/h/aaaaaaaaaaaaaaaa')
+    assert.equal(s.base, 'https://relay.example/h/mmg42klgyqzwneis')
     assert.deepEqual(calls, ['http://192.168.1.2:18810/v1/auth/device'])
     assert.ok(ms < 6_000, `超时后必须放行（实测 ${ms} ms）`)
   } finally { g.fetch = realFetch }
@@ -375,15 +378,15 @@ test('补种 3 s 上限：对端一直不回就静默跳过，加入照样返回
 
 test('名册里只有中继：没有可补种的入口，一次 HTTP 都不打，照样加入成功', async () => {
   localStorage.removeItem('pam.session')
-  const relayOnly = link({ v: 1, t: 'ppt_relay', r: [{ url: 'https://relay.example/h/aaaaaaaaaaaaaaaa', kind: 'relay' }], k: pub, h: 'h1' })
+  const relayOnly = link({ v: 1, t: 'ppt_relay', r: [{ url: 'https://relay.example/h/mmg42klgyqzwneis', kind: 'relay' }], k: pub, h: host })
   const g = globalThis as any
   const realFetch = g.fetch
   const calls: string[] = []
   g.fetch = async (u: string) => { calls.push(String(u)); return new Response('{}', { status: 404 }) }
   try {
-    const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, device_secret: 'pds_1' } }) }))
+    const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ ...ok, auth: { ...ok.auth, device_secret: 'pds_1' } }) }))
     const s = await joinWithLink(relayOnly, factory, { probe: async (url) => url.includes('relay.example') })
-    assert.equal(s.base, 'https://relay.example/h/aaaaaaaaaaaaaaaa')
+    assert.equal(s.base, 'https://relay.example/h/mmg42klgyqzwneis')
     assert.deepEqual(calls, [], '绝不在中继 URL 上 POST')
   } finally { g.fetch = realFetch }
 })
@@ -395,7 +398,7 @@ test('局域网入口照样种 cookie（它不是中继）', async () => {
   const calls: string[] = []
   g.fetch = async (u: string) => { calls.push(String(u)); return new Response('{}', { status: 200 }) }
   try {
-    const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, device_secret: 'pds_1' } }) }))
+    const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ ...ok, auth: { ...ok.auth, device_secret: 'pds_1' } }) }))
     await joinWithLink(good, factory, { probe: async (url) => url.includes('192.168.1.2') })
     assert.deepEqual(calls, ['http://192.168.1.2:18810/v1/auth/device'])
   } finally { g.fetch = realFetch }
@@ -408,7 +411,7 @@ test('全部不通：JoinError 带 tried 逐条诊断（哪条入口、卡在哪
     assert.ok(e instanceof JoinError)
     assert.equal(e.code, 'unreachable')
     assert.deepEqual(joinTried(e).map((x) => [x.url, x.kind, x.reason]), [
-      ['https://relay.example/h/aaaaaaaaaaaaaaaa', 'relay', 'unreachable'],
+      ['https://relay.example/h/mmg42klgyqzwneis', 'relay', 'unreachable'],
       ['http://192.168.1.2:18810', 'lan', 'unreachable'],
     ], '按名册原序列出每条入口和它的原因')
     return true
@@ -424,10 +427,118 @@ test('终态失败也带 tried：没轮到试的入口标成 health_unreachable 
   await assert.rejects(joinWithLink(good, factory, { probe: async (url) => url.includes('192.168.1.2'), plantCookie: false }), (e: any) => {
     assert.ok(e instanceof JoinError && e.code === 'rejected' && e.coreCode === 'unauthorized')
     assert.deepEqual(joinTried(e).map((x) => [x.url, x.reason]), [
-      ['https://relay.example/h/aaaaaaaaaaaaaaaa', PROBE_FAILED],
+      ['https://relay.example/h/mmg42klgyqzwneis', PROBE_FAILED],
       ['http://192.168.1.2:18810', 'unauthorized'],
     ])
     return true
   })
   assert.equal(opened.length, 1, '终态立刻停手，不再往下试')
+})
+
+test('加入链接、握手身份和公钥必须一致，收到不完整的 hello_ok 不再换线路兑换', async () => {
+  const old = JSON.stringify({ host_id: 'old', base: 'https://old.example' })
+  localStorage.setItem('pam.session', old)
+  localStorage.removeItem('pam.join.used')
+  const badLink = link({ v: 1, t: 'ppt_bad', r: [{ url: 'https://other.example' }], k: pub, h: 'aaaaaaaaaaaaaaaa' })
+  const unused = sockets(() => assert.fail('链接的公钥和主机身份冲突，不得发出配对令牌'))
+  await assert.rejects(joinWithLink(badLink, unused.factory, OFF), (e: JoinError) => e.code === 'wrong_core')
+  assert.equal(unused.opened.length, 0)
+  for (const frame of [
+    { ...ok, host_id: 'other' }, { ...ok, host_id: undefined }, { ...ok, core_pub: 'other' },
+    { ...ok, auth: { ...ok.auth, host_id: 'other' } }, { ...ok, auth: { ...ok.auth, core_pub: 'other' } },
+    { ...ok, auth: { ...ok.auth, host_id: undefined } }, { ...ok, auth: { ...ok.auth, core_pub: undefined } },
+    { ...ok, auth: { ...ok.auth, access_token: '' } }, { ...ok, auth: { ...ok.auth, refresh_token: '' } },
+  ]) {
+    const { opened, factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify(frame) }))
+    const expected = frame.auth.access_token && frame.auth.refresh_token ? 'wrong_core' : 'rejected'
+    await assert.rejects(joinWithLink(good, factory, OFF), (e: JoinError) => e.code === expected)
+    assert.equal(opened.length, 1)
+    assert.equal(localStorage.getItem('pam.session'), old)
+    assert.equal(joinUsed(good), false)
+  }
+})
+
+test('加入已取消时不发配对令牌，握手回包后取消也不替换旧绑定', async () => {
+  const old = JSON.stringify({ host_id: 'old', base: 'https://old.example' })
+  localStorage.setItem('pam.session', old)
+  localStorage.removeItem('pam.join.used')
+  for (const beforeSend of [true, false]) {
+    let wanted = true
+    let sent = 0
+    const { opened, factory } = sockets((s) => {
+      sent++
+      wanted = false
+      s.onmessage?.({ data: JSON.stringify(ok) })
+    })
+    await assert.rejects(joinWithLink(good, (url, pin) => {
+      if (beforeSend) wanted = false
+      return factory(url, pin)
+    }, { ...OFF, stillWanted: () => wanted }), JoinCancelled)
+    assert.equal(sent, beforeSend ? 0 : 1)
+    assert.equal(opened.length, 1)
+    assert.equal(localStorage.getItem('pam.session'), old)
+    assert.equal(joinUsed(good), false)
+  }
+})
+
+test('换机等原生整笔回执才发布，拒写时原会话、入口和链接状态不变且不重复兑换', async () => {
+  const g = globalThis as any
+  const old = { host_id: 'old', base: 'https://old.example' }
+  const prior = g.webkit
+  const previous = g.__PAM_NATIVE__
+  const messages: any[] = []
+  const { opened, factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify(ok) }))
+  localStorage.removeItem('pam.join.used')
+  g.__PAM_NATIVE__ = { platform: 'macos', session_pending: false }
+  g.pamNative.setSession(old)
+  try {
+    for (const accepted of [false, true]) {
+      let ack!: (reply: { ok: boolean }) => void
+      const writing = new Promise<void>((started) => {
+        g.webkit = { messageHandlers: { pam: { postMessage(m: any) {
+          if (m.type === 'ready') return
+          messages.push(m)
+          return new Promise((resolve) => { ack = resolve; started() })
+        } } } }
+      })
+      const joining = joinWithLink(good, factory, accepted ? OFF : { ...OFF, customEntry: true })
+      await writing
+      assert.equal(await loadSession(), old)
+      assert.equal(customEntry(), null)
+      assert.equal(joinUsed(good), false)
+      const message = messages.at(-1)
+      ack({ ok: accepted })
+      if (!accepted) {
+        await assert.rejects(joining, SessionSaveError)
+        assert.equal(await loadSession(), old)
+        assert.equal(customEntry(), null)
+        assert.equal(joinUsed(good), false)
+      } else {
+        const result = await joining
+        assert.equal((await loadSession())?.host_id, host)
+        assert.equal(customEntry()?.url, result.base)
+        assert.equal(joinUsed(good), true)
+      }
+      assert.equal(message.type, 'session.save')
+      assert.deepEqual(message.session.custom_entry, { url: message.session.base, host_id: host, core_pub: pub, saved_at: message.session.saved_at })
+    }
+    assert.equal(opened.length, 2, '两次用户操作各兑换一遍')
+    assert.equal(messages.length, 2, '每次只写一笔，不能在第二次写入口时才发现失败')
+  } finally { g.webkit = prior; g.__PAM_NATIVE__ = previous; g.pamNative.setSession(null) }
+})
+
+test('浏览器首次配对不新增自选入口，已有绑定时热加入会替换旧入口和凭据', async () => {
+  for (const key of ['pam.session', 'pam.custom_entry', 'pam.device_secret']) localStorage.removeItem(key)
+  const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ ...ok, auth: { ...ok.auth, device_secret: 'pds_next' } }) }))
+  await joinWithLink(good, factory, OFF)
+  assert.equal(customEntry(), null)
+  assert.equal(localStorage.getItem('pam.device_secret'), 'pds_next')
+  localStorage.setItem('pam.session', JSON.stringify({ host_id: 'old', base: 'https://old.example' }))
+  localStorage.setItem('pam.custom_entry', JSON.stringify({ host_id: 'old', url: 'https://old.example' }))
+  localStorage.setItem('pam.device_secret', 'pds_old')
+  const joined = await joinWithLink(good, factory, OFF)
+  assert.equal((await loadSession())?.host_id, host)
+  assert.equal(customEntry()?.url, joined.base)
+  assert.equal(customEntry()?.host_id, host)
+  assert.equal(localStorage.getItem('pam.device_secret'), 'pds_next')
 })

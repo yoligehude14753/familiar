@@ -1,7 +1,7 @@
 // 加入的唯一入口：扫码、粘贴、手填、深链预填后点「连接」都只能经这里发起 joinWithLink（lib/join.ts）。
 // 它持有「本次加入」的状态（idle → joining → done / failed）：同一时间只跑一个，joining / done 时再来的请求直接忽略，failed 后可以重试；
 // 页面卸掉（dispose）后到达的结果丢掉不回调；扫码取景这类子来源用 openScope() 拿一个作用域，关掉作用域后它那边迟到的异步结果（读剪贴板等）不能再发起加入。
-// 注意：hello 发出去之后 Core 可能已经收下令牌并存好会话（joinWithLink 内部 saveSession），丢掉的只是页面回调，不是撤销配对。
+// 页面离开后停止提交候选会话。已送达 Core 的一次性加入码可能已被消费。
 import { useEffect, useRef, useState } from 'react'
 import { findJoinLink, joinWithLink, parseJoinLink } from './join'
 import type { StoredSession } from './bridge'
@@ -41,9 +41,9 @@ export class JoinController {
   request(link: string): boolean {
     if (!this.active || this.currentPhase === 'joining' || this.currentPhase === 'done') return false
     const requestGeneration = this.generation
-    const runJoin = this.options.join ?? joinWithLink
     this.setPhase('joining')
     const isCurrent = () => this.active && this.generation === requestGeneration
+    const runJoin = this.options.join ?? ((value: string) => joinWithLink(value, undefined, { stillWanted: isCurrent }))
     void Promise.resolve().then(() => runJoin(link)).then(
       (session) => {
         if (!isCurrent()) return

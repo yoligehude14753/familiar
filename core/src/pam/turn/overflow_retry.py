@@ -1,7 +1,7 @@
 """上下文超长兜底与助手消息用量（设计稿 docs/design/context-budget.md §5.2、§8.2）。
 
-聊天类调用撞「上下文超长」时 llm 直接抛 LLMError(kind="context")：本回合强制压缩一次再重试一次，
-仍超长就把原错误交给回合原有的失败处理。每个回合最多兜底一次，避免压缩→超长→压缩的循环。
+服务商拒绝上下文或本地完整请求放不下时，共用每回合一次的压缩机会。
+本地拒发的请求只有在历史确实压缩后才能重新组装。
 """
 from __future__ import annotations
 
@@ -14,8 +14,19 @@ from ..model.llm import LLMError
 OVERFLOW_RETRIED_KEY = "overflow_retried"
 
 
+def _overflow_kind(error: BaseException) -> str | None:
+    if not isinstance(error, LLMError):
+        return None
+    if error.kind in ("context", "too_long"):
+        return error.kind
+    inner = getattr(error, "inner", None)
+    if error.kind == "paid_fallback_needs_ok" and isinstance(inner, LLMError) and inner.kind in ("context", "too_long"):
+        return inner.kind
+    return None
+
+
 def is_context_overflow(error: BaseException) -> bool:
-    return isinstance(error, LLMError) and error.kind == "context"
+    return _overflow_kind(error) is not None
 
 
 async def call_with_overflow_retry(step_call: Callable[[], Awaitable[Any]], compact: Callable[[], Awaitable[Any]], *,
@@ -29,18 +40,20 @@ async def call_with_overflow_retry(step_call: Callable[[], Awaitable[Any]], comp
     try:
         return await step_call()
     except LLMError as error:
-        if not is_context_overflow(error) or state.get(OVERFLOW_RETRIED_KEY):
+        if not is_context_overflow(error) or state.get(OVERFLOW_RETRIED_KEY) or (state.get("_cur") or {}).get("text"):
             raise
         state[OVERFLOW_RETRIED_KEY] = True
         original_error = error
     try:
-        await compact()
+        changed = await compact()
     except Exception as compaction_error:  # —— 压缩自身失败不改变「这轮超长」的结论
         raise original_error from compaction_error
+    if changed is False or (_overflow_kind(original_error) == "too_long" and changed is not True):
+        raise original_error
     try:
         return await step_call()
     except LLMError as retry_error:
-        if is_context_overflow(retry_error):
+        if _overflow_kind(retry_error) == _overflow_kind(original_error):
             raise original_error from retry_error
         raise
 

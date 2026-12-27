@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import copy
-import hashlib
 import json
 import logging
 import mimetypes
@@ -660,9 +659,11 @@ class Inspiration:
                 code, message = "connection_required", "服务状态检查通过" if ok else "服务配置或连通状态尚未确认"
             elif kind == "device":
                 cap = p.get("capability")
-                for node in self.app.nodes.list():
+                from ..mesh.nodes import public_nodes_of
+
+                for node in public_nodes_of(self.app.nodes):
                     commands = [c.get("name") if isinstance(c, dict) else c for c in node.get("commands", [])]
-                    if cap and node.get("online") and node.get("platform") != "fake" and (
+                    if cap and node.get("online") and (
                             cap == node.get("platform") or cap in commands or cap in node.get("capabilities", [])):
                         ok = True
                         break

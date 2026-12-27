@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import re
-import subprocess
 from decimal import Decimal
 from pathlib import Path
 
@@ -428,10 +427,9 @@ def test_real_panel_zero_letter_fallback(real_census: dict) -> None:
 def test_rendered_html_letter_fallback_is_statically_unreachable(real_census: dict) -> None:
     """产物 HTML 里字母兜底不可达的静态证据：唯一调用点 + payload 覆盖全部上榜 brand_id。"""
     html = render.render_html(real_census, {}, lang="zh", theme="auto")
-    # 全模板只有一处产字母图：`hit.art || c03LetterArt(item)`（定义处 + 这一处 = 2 次出现）。
-    assert html.count("c03LetterArt(") == 2
-    assert "hit.art || c03LetterArt(item)" in html
-    assert "LETTER_FALLBACK" in html, "字母兜底的唯一调用点丢了标记注释，后面没人能静态定位它"
+    # 全模板只有一处产字母图：brandLookup 末尾的 `esc(brandLetter(item))`（定义处 + 这一处 = 2 次出现）。
+    assert html.count("brandLetter(") == 2
+    assert "esc(brandLetter(item))" in html
     # payload 驱动：产物里每一个上榜 brand_id 都能在注入表里查到带 art 的标。
     body = re.search(
         r'<script\b[^>]*\bid="' + re.escape(render.DATA_ID) + r'"[^>]*>(?P<body>.*?)</script>',
@@ -475,65 +473,57 @@ def test_template_reads_injected_brand_table(real_census: dict) -> None:
     assert brands["model"]["anthropic"]["art"] != brands["agent"]["claude_code"]["art"]
 
 
-def test_template_match_order_is_exact_then_legacy_then_letter() -> None:
-    """匹配顺序写死在源码里且不许换：精确 brand_id → 旧正则 → `unknown` → 字母兜底。"""
-    resolve = _section("function brandResolve(kind, item)", "// 字母兜底：")
+def test_template_match_order_is_exact_then_unknown_then_letter() -> None:
+    """v3 匹配顺序：精确 brand_id → 该侧 `unknown` 中性标 → 字母兜底；不许按名字模糊匹配。"""
+    lookup = _section("function brandLookup(kind, item)", "function markHTML(kind, item, sizeClass)")
     order = [
-        resolve.index("brandExact(table, item)"),
-        resolve.index("LEGACY_MODEL_ROUTES : LEGACY_AGENT_ROUTES, c03Probe(item)"),
-        resolve.index("table.unknown && table.unknown.art"),
+        lookup.index("item.brand_id"),
+        lookup.index("table[key]"),
+        lookup.index("table.unknown"),
+        lookup.index("esc(brandLetter(item))"),
     ]
-    assert order == sorted(order), "查表顺序被打乱了（精确 → 旧正则 → unknown）"
-    assert TEMPLATE.index("hit.art || c03LetterArt(item)") > TEMPLATE.index("function brandResolve(")
-    # 第 1 步只认 brand_id：不许在 brandExact 里偷看 name / id（那是第 2 步的活）。
-    exact = _section("function brandExact(table, item)", "function c03Route(")
-    for leak in ("item.name", "item.id", "item.model", "c03Norm"):
-        assert leak not in exact, f"brandExact 里混进了名字匹配：{leak}"
-    assert "item.brand_id" in exact
-    # 旧正则表必须自带「只为老产物兼容 / 新产物 100% 走精确查表」的交待。
-    assert "只为老产物兼容" in TEMPLATE
-    assert "新产物 100% 走精确查表" in TEMPLATE
+    assert order == sorted(order), "查表顺序被打乱了（精确 → unknown → 字母兜底）"
+    # 精确查表之后只能退到该侧 unknown，不能拿行名 / 显示名去猜别的品牌。
+    assert "probe.indexOf" not in lookup, "brandLookup 仍在按 label 模糊猜品牌"
+    assert "JSON.stringify(item" not in lookup, "brandLookup 仍在拿整行名字做匹配"
+    assert "item.name" not in lookup.split("esc(brandLetter(item))")[0], \
+        "精确查表阶段混进了显示名匹配"
 
 
 def test_template_entries_never_cross() -> None:
     """两个入口各查各的表，不许互相转调；图标底板也按侧区分圆形 / 方块。"""
-    assert "function agentIcon(item, x, y, size, round) { return iconOf('agent'" in TEMPLATE
-    assert "function modelIcon(item, x, y, size, round) { return iconOf('model'" in TEMPLATE
-    assert "typeof agentIcon === 'function'" not in TEMPLATE, "入口上还留着防御性的死分支"
-    assert "typeof modelIcon === 'function'" not in TEMPLATE
+    assert 'setLogoElement(el("p2-agent-logo"), "agent", topAgent)' in TEMPLATE
+    assert 'setLogoElement(el("p2-model-logo"), "model", topModel)' in TEMPLATE
+    assert 'markHTML("agent", ag)' in TEMPLATE
+    assert 'markHTML("model", md)' in TEMPLATE
+    for dead in ("agentIcon", "modelIcon", "brandResolve", "brandExact", "c03LetterArt"):
+        assert dead not in TEMPLATE, f"旧模板入口/兜底名还在：{dead}"
     # 分侧只经 brandSide(kind) 一处；没有任何地方直接写死读某一侧。
-    resolve = _section("function brandResolve(kind, item)", "// 字母兜底：")
-    assert "brandSide(kind)" in resolve
+    lookup = _section("function brandLookup(kind, item)", "function markHTML(kind, item, sizeClass)")
+    assert "brandSide(kind)" in lookup
     assert "BRAND_TABLE.agent" not in TEMPLATE and "BRAND_TABLE.model" not in TEMPLATE
-    # Agent 列表格 / 模型列表格各自只接自己的入口。
-    assert "round ? modelMark(item" in TEMPLATE
-    assert ": agentMark(item" in TEMPLATE
+    # 两个包装入口本身也只把 kind 原样传给 brandLookup，不偷偷换另一侧。
+    assert "function markHTML(kind, item, sizeClass)" in TEMPLATE
+    assert "function setLogoElement(target, kind, item)" in TEMPLATE
+    wrappers = _section("function markHTML(kind, item, sizeClass)", "// ---------- P1 年度账单 ----------")
+    assert wrappers.count("brandLookup(kind, item)") == 2
+    assert 'brandLookup("' not in wrappers
 
 
 def test_template_empty_guide_uses_wordmark_not_brand_lookup() -> None:
     """空盘引导画自家字标（currentColor 同心圆），不查 brand 表、也就不可能落成字母。"""
     assert "brandIcon(" not in TEMPLATE
-    guide = _section("const wordmark =", "const empty = html(")
-    assert "currentColor" in guide
-    assert "BRAND_TABLE" not in guide and "agentIcon" not in guide and "modelIcon" not in guide
+    mark = _section("function wordmark()", "function decorate()")
+    assert "currentColor" in mark
+    assert "BRAND_TABLE" not in mark and "brandLookup" not in mark and "brandLetter" not in mark
+    guide = _section("if (CEN.empty || !Object.keys(CEN).length) {", "} else {")
+    assert "wordmark()" in guide
+    assert "brandLookup" not in guide and "markHTML" not in guide and "brandLetter" not in guide
 
 
-def test_legacy_wake_routes() -> None:
-    cases = {
-        "workbuddy": "workbuddy", "Work Buddy": "workbuddy", "grok_bot": "grok_bot",
-        "Grok Bot": "grok_bot", "grok-bot": "grok_bot", "Grok Build": "grok",
-        "omp": "omp", "ompi": "omp", "Oh My Pi": "omp", "oh-my-pi": "omp", "Pi": "pi",
-        "ZCode": "zcode", "craft_agents": "craft_agents", "Craft Agents": "craft_agents",
-        "craft": "craft_agents", "kilo": "kilo", "Kilo Code": "kilo", "mimo_code": "mimo_code",
-        "MiMo Code": "mimo_code", "mimo": "mimo_code", "compiler": "", "kilogram": "",
-    }
-    routes = TEMPLATE[TEMPLATE.index("var LEGACY_AGENT_ROUTES"):TEMPLATE.index("var LEGACY_MODEL_ROUTES")]
-    route = TEMPLATE[TEMPLATE.index("function c03Route"):TEMPLATE.index("function brandResolve")]
-    script = f"""
-        const text = String;
-        {routes}
-        {route}
-        const result = {json.dumps(list(cases))}.map(name => c03Route(LEGACY_AGENT_ROUTES, name));
-        console.log(JSON.stringify(result));
-    """
-    assert json.loads(subprocess.check_output(["node", "-e", script])) == list(cases.values())
+def test_v3_template_has_no_legacy_route_tables() -> None:
+    """v3 模板不再内嵌旧正则路由表；Wake 里的 agent 仍由数据层闭集统一映射到自己的标。"""
+    for dead in ("LEGACY_AGENT_ROUTES", "LEGACY_MODEL_ROUTES", "function c03Route", "function c03Norm"):
+        assert dead not in TEMPLATE, f"旧正则路由还留在模板里：{dead}"
+    for agent_id in ("workbuddy", "grok_bot", "omp", "zcode", "craft_agents", "kilo", "mimo_code", "pi"):
+        assert brand_marks.has_mark("agent", agent_id), f"Wake agent 缺标：{agent_id}"

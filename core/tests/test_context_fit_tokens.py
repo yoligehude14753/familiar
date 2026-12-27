@@ -76,3 +76,128 @@ def test_pinned_never_dropped_and_overflow_reported_in_tokens():
     kept, dropped, over = context_fit.fit(rows, 1000, pinned={"u"})
     assert [r["message_id"] for r in kept] == ["u", "a"] and dropped == []
     assert over == context_fit.size(kept) - 1000 and over > 5000
+
+
+def _reference_fit(rows, limit, *, fixed=0, pinned=None, measure=None, tools_only=False):
+    """改动前的 fit 算法，作为默认 measure 的逐项结果参考。"""
+    count = measure or (lambda kept, dropped: context_fit.size(kept) + fixed)
+    total = count(rows, [])
+    if total <= limit:
+        return rows, [], 0
+    pinned = pinned or set()
+    groups = context_fit._groups(rows)
+    drop = set()
+    for g in groups[:-1]:
+        if total <= limit:
+            break
+        if tools_only and not any(rows[i].get("tool_calls") for i in g):
+            continue
+        if any(rows[i].get("message_id") in pinned for i in g):
+            continue
+        drop.update(g)
+        total = count([r for i, r in enumerate(rows) if i not in drop], [r for i, r in enumerate(rows) if i in drop])
+    dropped = [r for i, r in enumerate(rows) if i in drop]
+    kept = [r for i, r in enumerate(rows) if i not in drop]
+    return kept, dropped, max(total - limit, 0)
+
+
+def _assert_fit_matches_reference_and_estimates_rows_once(monkeypatch, rows, limit, **kwargs):
+    expected = _reference_fit(rows, limit, **kwargs)
+    real_row_tokens = context_fit._row_tokens
+    estimated = []
+
+    def counted(row):
+        estimated.append(row)
+        return real_row_tokens(row)
+
+    monkeypatch.setattr(context_fit, "_row_tokens", counted)
+    actual = context_fit.fit(rows, limit, **kwargs)
+    assert actual == expected
+    assert [id(row) for row in estimated] == [id(row) for row in rows]
+    return actual
+
+
+def test_fit_long_tool_group_and_out_of_order_results_linear_and_matches_reference(monkeypatch):
+    calls = [_call(f"c{i}") for i in range(8)]
+    rows = [_row("old", "user", "旧" * 400), _row("a1", "assistant", "", calls)]
+    for i in range(7, -1, -1):  # 工具回包乱序到达，仍归在同一个原子组
+        rows.append(_row(f"t{i}", "tool", f"结果{i}" * 500, tool_call_id=f"c{i}"))
+    rows.extend([_row("mid", "assistant", "中间" * 300), _row("u", "user", "本轮"),
+                 _row("last", "assistant", "尾")])
+    limit = context_fit.size([rows[-2], rows[-1]]) + 20
+    kept, dropped, over = _assert_fit_matches_reference_and_estimates_rows_once(
+        monkeypatch, rows, limit, pinned={"u"})
+    dropped_ids = [r["message_id"] for r in dropped]
+    assert [r["message_id"] for r in kept] == ["u", "last"] and over == 0
+    assert dropped_ids == ["old", "a1"] + [f"t{i}" for i in range(7, -1, -1)] + ["mid"]
+
+
+def test_fit_pinned_rows_and_fixed_cost_linear_and_matches_reference(monkeypatch):
+    rows = [_row("keep", "user", "保留" * 300), _row("a", "assistant", "删掉" * 400),
+            _row("u", "user", "本轮"), _row("last", "assistant", "尾")]
+    fixed = 321
+    limit = context_fit.size([rows[0], rows[2], rows[3]]) + fixed + 10
+    kept, dropped, over = _assert_fit_matches_reference_and_estimates_rows_once(
+        monkeypatch, rows, limit, fixed=fixed, pinned={"keep", "u"})
+    assert [r["message_id"] for r in kept] == ["keep", "u", "last"]
+    assert [r["message_id"] for r in dropped] == ["a"] and over == 0
+
+
+def test_fit_zero_budget_drops_all_deletable_groups_and_matches_reference(monkeypatch):
+    rows = [_row("old", "user", "旧" * 100),
+            _row("a", "assistant", "", [_call("c1"), _call("c2")]),
+            _row("t2", "tool", "二" * 50, tool_call_id="c2"),
+            _row("t1", "tool", "一" * 50, tool_call_id="c1"),
+            _row("u", "user", "本轮"), _row("last", "assistant", "尾")]
+    kept, dropped, over = _assert_fit_matches_reference_and_estimates_rows_once(
+        monkeypatch, rows, 0, pinned={"u"})
+    assert [r["message_id"] for r in kept] == ["u", "last"]
+    assert [r["message_id"] for r in dropped] == ["old", "a", "t2", "t1"]
+    assert over == context_fit.size(kept) and over > 0
+
+
+def test_fit_all_rows_fit_returns_original_object_and_matches_reference(monkeypatch):
+    rows = [_row("u", "user", "本轮" * 100), _row("a", "assistant", "好" * 100)]
+    fixed = 40
+    limit = context_fit.size(rows) + fixed
+    kept, dropped, over = _assert_fit_matches_reference_and_estimates_rows_once(
+        monkeypatch, rows, limit, fixed=fixed, pinned={"u"})
+    assert kept is rows and dropped == [] and over == 0
+
+
+def test_fit_tools_only_matches_reference_and_last_group_kept(monkeypatch):
+    rows = [_row("old", "user", "旧" * 400),
+            _row("a", "assistant", "", [_call("c1")]),
+            _row("t", "tool", "结果" * 400, tool_call_id="c1"),
+            _row("last", "assistant", "尾" * 200)]
+    limit = context_fit.size([rows[0], rows[-1]]) + 20
+    kept, dropped, over = _assert_fit_matches_reference_and_estimates_rows_once(
+        monkeypatch, rows, limit, tools_only=True)
+    assert [r["message_id"] for r in kept] == ["old", "last"]  # 非工具组不删，最后一组不删
+    assert [r["message_id"] for r in dropped] == ["a", "t"] and over == 0
+
+
+def test_custom_measure_call_sequence_unchanged():
+    rows = [_row("old", "user", "旧" * 200),
+            _row("a", "assistant", "", [_call("c1")]),
+            _row("t", "tool", "结果" * 200, tool_call_id="c1"),
+            _row("u", "user", "本轮"), _row("last", "assistant", "尾")]
+    fixed = 7
+    limit = context_fit.size([rows[-2], rows[-1]]) + fixed + 10
+
+    def make_measure(log):
+        def measure(kept, dropped):
+            log.append(([r["message_id"] for r in kept], [r["message_id"] for r in dropped]))
+            return context_fit.size(kept) + fixed
+
+        return measure
+
+    reference_log = []
+    expected = _reference_fit(rows, limit, fixed=fixed, pinned={"u"},
+                              measure=make_measure(reference_log))
+    actual_log = []
+    actual = context_fit.fit(rows, limit, fixed=fixed, pinned={"u"},
+                             measure=make_measure(actual_log))
+    assert actual == expected
+    assert actual_log == reference_log
+    assert actual_log[0] == ([r["message_id"] for r in rows], []) and len(actual_log) == 3

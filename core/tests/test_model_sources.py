@@ -156,7 +156,7 @@ async def test_failed_test_explains_error_keeps_raw_in_detail_and_saves_nothing(
     # 工具调用不通也算不通过；json_schema 不通只记下来、改用工具交结构化结果
     server.mode["b"] = "notools"
     r = await add(mapp, server, "b", KEY_B)
-    assert r["saved"] is False and r["checks"][1]["ok"] is False and r["error_kind"] == "unsupported" and "工具" in r["error"]
+    assert r["saved"] is False and r["checks"][1]["ok"] is False and r["error_kind"] == "tools_unsupported" and "工具" in r["error"]
     server.mode["c"] = "nojson"
     r = await add(mapp, server, "c", KEY_B)
     assert r["saved"] and r["structured"] == "tool" and r["checks"][2]["ok"] is False

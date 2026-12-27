@@ -106,6 +106,10 @@ def test_mac_device_cap_is_the_old_desktop_rpc_check():
     """desktop.* 的旧判断是 conn.platform == "macos" 且不是公网入口；mac_device 能力逐格给同样的结论。"""
     local = trust.conn_origin("192.168.1.9", False, "lan")
     public = trust.conn_origin("1.2.3.4", True, "edge")
-    for platform, origin, want in (("macos", local, True), ("macos", public, False), ("android", local, False), ("windows", local, False), ("core", local, False)):
+    for platform, origin, want in (("macos", local, True), ("macos", public, False), ("android", local, False),
+                                   ("windows", local, False), ("linux", local, False), ("core", local, False)):
         assert trust.allows({"platform": platform}, "mac_device", origin=origin) is want, (platform, origin.via)
     assert trust.allows(None, "mac_device", origin=local) is False
+    for platform in ("windows", "linux"):
+        assert trust.allows({"platform": platform}, "owner_device") is True
+        assert trust.allows({"platform": platform, "node_id": "desktop-node"}, "owner_device") is True

@@ -286,6 +286,7 @@ def guarded(fn: Callable[..., Any], source, path: Path, *, year: int, tz: tzinfo
         result = fn(source, Path(path), year=year, tz=tz, **kw)
     except PARSE_ERRORS:
         log.debug("annual_report 解析失败 source=%s path=%s", getattr(source, "id", "?"), path, exc_info=True)
+        common.record_parse_error()
         return []
     return as_sessions(result)
 

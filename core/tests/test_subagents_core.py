@@ -142,7 +142,7 @@ async def test_spawn_depth_limit_at_max(app, fake_llm):
     from pam.base.tool_api import ToolContext
     design._state["subagent"] = pol
     ctx = ToolContext(session_id="main", depth=2, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    r = await s.spawn(ctx, "测试任务", agent_type="general")
+    r = await s.spawn(ctx, "测试任务", agent_type="general", target_node_id=None)
     assert r.get("error") and "嵌套" in r["error"]
 
 
@@ -153,7 +153,7 @@ async def test_spawn_depth_zero_allowed(app, fake_llm):
     from pam.base.tool_api import ToolContext
     design._state["subagent"] = {"max_depth": 2}
     ctx = ToolContext(session_id="main", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    r = await s.spawn(ctx, "测试任务", agent_type="general")
+    r = await s.spawn(ctx, "测试任务", agent_type="general", target_node_id=None)
     # 应返回 agent_id（不是 error）
     assert "error" not in r
     assert "agent_id" in r or "session_id" in r
@@ -167,7 +167,7 @@ async def test_spawn_creates_session(app, fake_llm):
     design._state["subagent"] = {"max_depth": 2}
     s = mk(app, Subagents)
     ctx = ToolContext(session_id="main", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    r = await s.spawn(ctx, "研究量子计算最新进展", agent_type="researcher")
+    r = await s.spawn(ctx, "研究量子计算最新进展", agent_type="researcher", target_node_id=None)
     assert "error" not in r
     sid = r.get("session_id") or r.get("agent_id")
     assert sid is not None

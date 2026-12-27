@@ -159,7 +159,7 @@ HARD: dict[str, dict] = {
 }
 # 键随用户填的名字变（模型名、角色名、模块编号），只查段在不在
 FREE = {"providers", "models", "model_options", "structured_output", "image_limits", "modules", "features",
-        "free_compute", "compute_share", "hybrid"}
+        "free_compute", "compute_share", "hybrid", "resource_lease"}
 # 整段取消的功能：配置里还写着时点名说明，不当拼写错误
 REMOVED_SECTIONS = {"channels": "消息频道已移除，删掉 config.toml 里的 [channels] 这一段"}
 # 已移除的键：配置里还写着就警告一次并忽略，说明怎么改（不自动替用户改文件；也不拒绝启动——升级后的用户没有办法先改配置）
@@ -277,6 +277,8 @@ def _validate(raw: dict, default: dict, env) -> dict:
                 warn(f"config.toml [modules] {mid} 不是已登记的功能模块，已忽略（pam/modules/REGISTRY.toml 列出全部编号）")
     if isinstance(out.get("providers"), list):
         provs = []
+        resource_limits: dict[str, int] = {}
+        seen_names: dict[str, dict] = {}
         for i, p in enumerate(out["providers"]):
             if not isinstance(p, dict) or not isinstance(p.get("base_url"), str) or not p["base_url"].startswith(("http://", "https://")):
                 name = p.get("name") if isinstance(p, dict) else None
@@ -286,6 +288,25 @@ def _validate(raw: dict, default: dict, env) -> dict:
             if "concurrency" in p and (why := num(1, 64, integer=True)(p["concurrency"])):
                 warn(f"config.toml [[providers]] {p.get('name') or i} concurrency = {p['concurrency']!r} 写错了，应为 {why}；已按算力类别的默认名额运行")
                 p.pop("concurrency")
+            name = str(p.get("name") or f"p{i}")
+            where = f"config.toml 第 {i + 1} 个 [[providers]]（{name or '没写 name'}）"
+            explicit = "resource_id" in p or "max_inflight" in p
+            if explicit:
+                if "resource_id" not in p or "max_inflight" not in p:
+                    missing = "resource_id" if "resource_id" not in p else "max_inflight"
+                    raise ConfigError(f"配置写错了：{where} 的 resource_id 与 max_inflight 必须全写或全不写（缺少 {missing}）。改好后重新启动。")
+                rid, limit = p["resource_id"], p["max_inflight"]
+                if not isinstance(rid, str) or not rid or rid != rid.strip():
+                    raise ConfigError(f"配置写错了：{where} 的 resource_id = {rid!r}，应为非空且无前后空格的字符串。改好后重新启动。")
+                if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 64:
+                    raise ConfigError(f"配置写错了：{where} 的 max_inflight = {limit!r}，应为 1–64 之间的整数。改好后重新启动。")
+                if rid in resource_limits and resource_limits[rid] != limit:
+                    raise ConfigError(f"配置写错了：{where} 的 resource_id = {rid!r} 写 max_inflight = {limit!r}，"
+                                      f"与同一资源的 {resource_limits[rid]!r} 不一致；同一 resource_id 的所有别名必须写相同的上限。改好后重新启动。")
+                resource_limits[rid] = limit
+            prev = seen_names.setdefault(name, p)
+            if (explicit or "resource_id" in prev) and p != prev:
+                raise ConfigError(f"配置写错了：{where} 的名称 {name!r} 重复，且显式资源配置与同名条目冲突。改好后重新启动。")
             provs.append(p)
         out["providers"] = provs
     _check_env(env, default)

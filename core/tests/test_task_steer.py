@@ -2,7 +2,7 @@
 # 要转给任务就调现成工具（phone.use reply / stop、browser browse 带 task_id / browser stop），话不是给任务的就当普通聊天；不再有单独的小模型分拣。
 #   - 转成功：触发这一轮的用户消息记 meta.steer = {target:{kind,id}, as, state}，任务取走时变 delivered，发 chat.steer.updated；
 #   - 任务被停：没交出去的话作废（cancelled），之后不会被当成下一件开出来；
-#   - 清单里最近发起的排最前、标默认对象。
+#   - 清单按发起时间倒序；多件在途时要求指明任务 id，不猜默认对象。
 # 跑：uv run pytest tests/test_task_steer.py
 from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin
 
@@ -34,7 +34,6 @@ def on(app, monkeypatch):
     app.modules.set("phone", True)
     phone_use.RUNS.clear()
     phone_card._STEERED.clear()
-    task_steer._LEDGER.clear()
 
     async def no_phone(*a, **k):  # 假任务没有真手机：停任务时不发命令
         return None
@@ -118,7 +117,7 @@ async def test_phone_reply_by_main_model_marks_queued_then_delivered(on, fake_ll
     run = mk(sid)
     seen = script(fake_llm, tool("phone.use", action="reply", run_id="prun_steer", text="点商品名进详情，别点查看物流"))
     res = await talk(on, sid, "点商品名进详情，别点查看物流")
-    assert "手机任务 prun_steer" in seen[0] and "没指明对象时的默认对象" in seen[0]  # 主模型这一轮的上下文里有在途任务清单
+    assert "手机任务 prun_steer" in seen[0] and "默认对象" not in seen[0]  # 主模型这一轮的上下文里有在途任务清单（不再有默认对象）
     assert all(c.get("kind") != "phone.steer" for c in fake_llm.calls) and "phone.steer" not in lk.BUILTIN  # 没有分拣模型的调用
     dump = json.dumps([(m["role"], m["content"][:200], m.get("tool_calls")) for m in on.session_store.history(sid)], ensure_ascii=False, default=str)
     assert run.inbox.steers == ["点商品名进详情，别点查看物流"], dump
@@ -152,18 +151,20 @@ async def test_browser_browse_goes_into_steer_queue_then_delivered(on):
     out = await btools._browse(on, ctx, {"task_id": e.task.task_id, "task": "再看一下含早餐的"})
     assert out["queued"] == 1 and out["steer"]["state"] == "queued"
     assert steer_of(on, mid) == {"target": {"kind": "browser", "id": "browser-task:b1"}, "as": "steer", "state": "queued"}
-    e.task.on_delivered(["再看一下含早餐的"])  # 浏览器 agent 取走这一句
+    e.task.on_delivered([mid])  # 浏览器 agent 取走这一句，回执按来源消息 id
     assert steer_of(on, mid)["state"] == "delivered" and states(on, mid) == ["queued", "delivered"]
 
 
-async def test_two_tasks_latest_started_is_first_and_default(on):
+async def test_two_tasks_latest_started_is_first_and_no_default(on):
     sid = on.session_store.new_session("side", title="并行")
     mk(sid, started_ago=100)
     e = mk_browser(on, sid)
     ts = task_steer.targets(on, sid)
     assert [(t.kind, t.id) for t in ts] == [("browser", e.task.task_id), ("phone", "prun_steer")]
     lines = task_steer.context_text(on, sid).splitlines()
-    assert "浏览器任务" in lines[0] and "默认对象" in lines[0] and "默认对象" not in lines[1] and "手机任务" in lines[1]
+    assert "浏览器任务" in lines[0] and "手机任务" in lines[1]
+    text = "\n".join(lines)
+    assert "默认对象" not in text and "请指明任务 id" in text  # 多件在途：明确要求指明，不再有默认对象
     assert task_steer.context_text(on, on.session_store.new_session("side", title="别的")) == ""  # 没有在途任务：块不拼
 
 
@@ -189,7 +190,7 @@ async def test_phone_stop_by_model_cancels_unsent_steers(on, fake_llm):
     assert out["cancelled"] is True and run.stopped_by == "model"
     assert steer_of(on, m1)["state"] == "cancelled" and phone_card.steered(run)[0]["state"] == "cancelled"
     assert steer_of(on, m2) == {"target": {"kind": "phone", "id": "prun_steer"}, "as": "stop", "state": "delivered"}
-    assert run.inbox.steers == [] and not task_steer._LEDGER
+    assert run.inbox.steers == [] and not run.inbox.steer_sources
     assert phone_use._view(run, on).get("steered_from_chat") is None  # 作废的话不再说成「已送进任务」
 
 
@@ -229,7 +230,7 @@ async def test_not_user_driven_turn_does_not_mark(on):
     ctx = ToolContext(session_id=sid, audience="delivery", origin="handoff", turn_id=NO_TURN, allow=ALLOW_ALL)
     ctx.turn["input_id"] = mid
     await phone_use._use(on, ctx, {"action": "reply", "run_id": "prun_steer", "text": "接着做"})
-    assert steer_of(on, mid) is None and not task_steer._LEDGER
+    assert steer_of(on, mid) is None
 
 
 async def test_input_text_makes_no_message_and_no_model_call(on, fake_llm, monkeypatch):
@@ -270,7 +271,7 @@ async def test_browser_run_finishing_with_a_steer_still_queued_cancels_it(on):
     assert steer_of(on, mid)["state"] == "queued" and len(e.task.steer_queue) == 1
     get_manager(on)._finish(e, None, {"status": "completed", "summary": "查好了"}, "succeeded")  # 这一次跑完，指令还没被取走
     assert steer_of(on, mid)["state"] == "cancelled" and states(on, mid) == ["queued", "cancelled"]
-    assert e.task.steer_queue == [] and not task_steer._LEDGER
+    assert e.task.steer_queue == []
 
 
 async def test_restart_settles_task_steers_that_nobody_can_take_any_more(on):
@@ -280,7 +281,6 @@ async def test_restart_settles_task_steers_that_nobody_can_take_any_more(on):
     def row(kind, state):
         return on.session_store.add_message(sid, "user", "话", meta={"origin": "chat", "steer": {"target": {"kind": kind, "id": "x1"}, "as": "steer", "state": state}})
     ph, br, tn, done = row("phone", "queued"), row("browser", "queued"), row("turn", "queued"), row("phone", "delivered")
-    task_steer._LEDGER.clear()
     assert task_steer.settle_orphans(on) == 2
     assert [steer_of(on, m)["state"] for m in (ph, br, tn, done)] == ["cancelled", "cancelled", "queued", "delivered"]
     assert states(on, ph) == ["cancelled"]

@@ -157,8 +157,14 @@ async def test_click_reference_is_fact_in_model_context(app, fake_llm):
     fake_llm.push('好')
     await user_input.run(app, 'main', '好了', via='click', ref={'phone': {'run_id': 'phone_123'}, 'action': 'done'})
     msgs = fake_llm.calls[-1]['messages']
-    assert any(m['role'] == 'system' and 'ref.phone' in str(m['content']) for m in msgs)
+    # shared/input_actions 放本轮 <turn-context>（而非静态 system），点卡与普通打字保持 system 前缀缓存一致
+    assert any('<turn-context>' in str(m['content']) and 'ref.phone' in str(m['content']) for m in msgs)
     assert any(m['role'] == 'user' and 'Input source:' in str(m['content']) and 'phone_123' in str(m['content']) for m in msgs)
+    fake_llm.push('收到')
+    await user_input.run(app, 'main', '你好', via='typed')
+    typed_msgs = fake_llm.calls[-1]['messages']
+    assert [m['content'] for m in msgs if m['role'] == 'system'] == [m['content'] for m in typed_msgs if m['role'] == 'system']
+    assert not any('ref.phone' in str(m['content']) for m in typed_msgs)
 
 
 def test_no_second_message_content_path_outside_migration():

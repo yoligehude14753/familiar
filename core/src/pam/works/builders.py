@@ -1842,7 +1842,8 @@ async def tool_export(app, ctx, a):
     if not row:
         return {"error": "没有这个产物（artifact.list 查 artifact_id）"}
     try:
-        r = await app.artifacts.export(row["artifact_id"], str(a.get("to") or "original").lower())
+        r = await app.artifacts.export(row["artifact_id"], str(a.get("to") or "original").lower(),
+                                       include_full_letter=bool(a.get("include_full_letter") is True))
     except BuildError as e:
         return {"error": str(e)}
     except ValueError as e:
@@ -1897,7 +1898,7 @@ async def tool_list_actions(app, ctx, a):
     return {"artifact_id": row["artifact_id"], "actions": _actions(app, row)}
 
 
-async def export_pdf(app, row: dict, out: Path) -> None:
+async def export_pdf(app, row: dict, out: Path, *, include_full_letter: bool = False) -> None:
     """docx 有生成时的 Markdown 就照它出 PDF（和 create_file 的 pdf 版式一样）；其余 office 文件按预览页打印，pptx 一页一张 16:9。"""
     from .office_preview import preview_html
 
@@ -1909,7 +1910,13 @@ async def export_pdf(app, row: dict, out: Path) -> None:
     elif ext in (".md", ".markdown"):
         await print_pdf(app, pdf_html({"content": src.read_text(errors="replace", encoding="utf-8"), "title": row["title"]}), out)
     elif ext in (".html", ".htm"):
-        await print_pdf(app, src.read_text(errors="replace", encoding="utf-8"), out)
+        exporter = getattr(getattr(app, "artifacts", None), "export_bytes", None)
+        if callable(exporter):
+            data = exporter(row, include_full_letter=include_full_letter)
+            html = data.decode("utf-8", "replace")
+        else:
+            html = src.read_text(errors="replace", encoding="utf-8")
+        await print_pdf(app, html, out)
     elif ext == ".pptx":
         import asyncio
 
@@ -1937,7 +1944,7 @@ async def tool_invoke_action(app, ctx, a):
         rel = free_rel(app, "outputs", file_name(row["title"], "pdf"))
         out = app.ws.path(rel)
         try:
-            await export_pdf(app, row, out)
+            await export_pdf(app, row, out, include_full_letter=bool(a.get("include_full_letter") is True))
         except BuildError as e:
             out.unlink(missing_ok=True)
             return {"error": str(e)}

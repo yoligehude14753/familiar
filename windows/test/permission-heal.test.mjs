@@ -1,7 +1,7 @@
 // W5：Windows `.pam-solo` 权限自愈 + Core 因权限秒退时透出真实错误。
 // 覆盖：① 权限错误日志分类（中英文 / WinError 5 / Access is denied / EACCES）；
 // ② 自愈触发时机（启动前轻量探测 / 从 Core 退出日志认出权限错）与防无限重试（每个实例最多自动修一次）；
-// ③ 权限失败落盘并经 local-core 状态透出到 splash 提示；④ installer.nsh 只对已存在的数据目录补当前用户 ACL。
+// ③ 权限失败落盘并经 local-core 状态透出原生权限提示；④ installer.nsh 只对已存在的数据目录补当前用户 ACL。
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -15,7 +15,6 @@ import {
   dataDirBlockedPaths, healDataDirPermissions, paths, setInstallLang,
 } from '../dist/local-core.js'
 import { Keeper, RESTART_GAP_MS } from '../dist/core-keeper.js'
-import { splashHtml } from '../dist/splash.js'
 
 test('① classifyCoreExitError: recognizes PermissionError / WinError 5 / 拒绝访问 / Access is denied / EACCES, not other failures', () => {
   setInstallLang('zh')
@@ -371,29 +370,6 @@ test('③ waitFailed: a permission error in Core logs becomes an InstallError ki
   assert.equal(steps.at(-1).kind, 'permission')
 }))
 
-test('③ splash: a permission notice replaces the generic retry line in both languages and stays a local page', () => {
-  const zhNotice = classifyCoreExitError('PermissionError: [WinError 5] 拒绝访问').notice
-  const zh = splashHtml({ locale: 'zh', retrying: true, notice: zhNotice })
-  assert.ok(zh.includes(zhNotice))
-  assert.ok(zh.includes('本机数据目录权限异常'))
-  assert.ok(zh.includes('WinError 5'))
-  assert.ok(zh.includes('.pam-solo'))
-  assert.ok(!zh.includes('暂时连不上 Familiar，正在重试…'), 'no longer only loops the generic retry sentence')
-  assert.ok(zh.includes('role="alert"'))
-  assert.ok(!/<script|https?:\/\//i.test(zh), 'still a self-contained local page')
-
-  const enNotice = classifyCoreExitError('Access is denied', '.pam-solo', 'en').notice
-  const en = splashHtml({ locale: 'en', retrying: true, notice: enNotice })
-  assert.ok(en.includes(enNotice) && en.includes('permission problem'))
-  assert.ok(en.includes('Fix the permissions of .pam-solo as a normal user or reinstall Familiar'))
-  assert.ok(!en.includes('Can\u2019t reach Familiar right now. Retrying…'))
-
-  // 没有 notice 时保持原来的重试文案（不破坏旧行为）
-  assert.ok(splashHtml({ locale: 'zh', retrying: true }).includes('暂时连不上 Familiar，正在重试…'))
-  // notice 只在重试页显示；普通启动底不显示
-  assert.ok(!splashHtml({ locale: 'zh', notice: zhNotice }).includes(zhNotice))
-})
-
 test('④ installer.nsh: data-dir ACL is only added when %USERPROFILE%\\<data dir> already exists, using icacls /T /C, logged, never deleting data', () => {
   const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8')
   const install = nsh.slice(nsh.indexOf('!macro customInstall\n'), nsh.indexOf('!macro customUnWelcomePage'))
@@ -443,9 +419,10 @@ SectionEnd
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('③ main.ts wiring: local core load failures pass localCore.failureNotice(uiLocale()) into the splash notice', () => {
+test('③ 本机核权限失败只提示一次修复建议，不切走包内 Web', () => {
   const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8')
-  assert.match(main, /const notice = sameOrigin\(url, SOLO_URL\) \? localCore\.failureNotice\(uiLocale\(\)\) : null/)
-  assert.match(main, /splashUrl\(\{ locale: uiLocale\(\), retrying: true, escape, \.\.\.\(notice \? \{ notice \} : \{\}\) \}\)/)
-  assert.match(main, /route: 本机 Familiar 没能起来/)
+  const start = main.slice(main.indexOf('function startBoundCore()'), main.indexOf('let loading ='))
+  assert.match(start, /const notice = localCore\.failureNotice\(uiLocale\(\)\)/)
+  assert.match(start, /dialog\.showMessageBox\(win, \{ type: 'warning', message: notice \}\)/)
+  assert.doesNotMatch(start, /loadURL|splashUrl/)
 })

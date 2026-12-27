@@ -41,6 +41,7 @@ SCHEMA = [
   reason TEXT NOT NULL DEFAULT '', page TEXT NOT NULL DEFAULT '', extra TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL, updated_at REAL NOT NULL)""",
 ]
 KV_OBS, KV_MSG, KV_REDO = "people_graph.obs_rowid", "people_graph.msg_rowid", "people_graph.redo"
+KV_OBS_AGENT = "people_graph.agent_obs_rowid"
 CONTACT_KINDS = ("call", "sms", "chat", "other")  # 算「来往」的几类；通讯录里有、他自己提到另算
 _VISIBLE = (f"role='user' AND COALESCE({jsonx.sql_meta('meta', '$.hidden')},0)=0 AND COALESCE({jsonx.sql_meta('meta', '$.origin')},'chat') IN ('chat','todo')")
 
@@ -70,36 +71,61 @@ def _bump(app: "App") -> None:
 
 # ---------- 按人计数 ----------
 def count_obs(app: "App", limit: int) -> int:
-    """从上次数到的地方接着读一批观察，把里面出现的人名记进 people_seen。返回读了几行（少于 limit = 读到头了）。"""
-    cur = int(app.db.kv_get(KV_OBS) or 0)
-    rows = app.db.all("SELECT rowid AS rid, kind, observed_at, entities FROM observations WHERE rowid>? ORDER BY rowid LIMIT ?", (cur, limit))
-    if not rows:
-        return 0
+    """从上次数到的地方接着读一批观察（pam.db 的 observations + agent_sessions.db 的 agent_observations），
+    把里面出现的人名记进 people_seen。返回读了几行（少于 limit = 读到头了）。"""
     mn = int(pol("writer.touched_min_name_len", 2))
     agg: dict[tuple[str, str, str], list[float]] = {}
-    for r in rows:
-        if '"person"' not in (r["entities"] or ""):
-            continue
+    total = 0
+    cursors = [(app.db, "observations", KV_OBS)]
+    adb = getattr(app, "agent_db", None)
+    if adb is not None:
+        cursors.append((adb, "agent_observations", KV_OBS_AGENT))
+    updates: list[tuple[str, str]] = []
+    for dbx, table, key in cursors:
+        rem = limit - total
+        if rem <= 0:
+            break
+        if table == "agent_observations":
+            cur = int(app.db.kv_get(KV_OBS_AGENT) or 0)
+        else:
+            cur = int(app.db.kv_get(KV_OBS) or 0)
         try:
-            ents = [e for e in json.loads(r["entities"]) if isinstance(e, dict)]
-        except ValueError:
+            rows = dbx.all(f"SELECT rowid AS rid, kind, observed_at, entities FROM {table} WHERE rowid>? ORDER BY rowid LIMIT ?", (cur, rem))
+        except sqlite3.OperationalError as e:
+            if not missing_table(e):
+                raise
             continue
-        chat = next((str(e.get("value") or "") for e in ents if e.get("type") == "chat"), "")
-        kind = r["kind"] if r["kind"] in ("call", "sms", "contact") else ("chat" if chat else "other")
-        for p in {key(e.get("value")) for e in ents if e.get("type") == "person"}:
-            if len(p) < mn:
+        if not rows:
+            continue
+        total += len(rows)
+        updates.append((key, str(rows[-1]["rid"])))
+        for r in rows:
+            if '"person"' not in (r["entities"] or ""):
                 continue
-            place = re.sub(r"\s+", " ", chat).strip()[:60] if kind == "chat" and key(chat) != p else ""
-            a = agg.setdefault((p, kind, place), [0, 0.0])
-            a[0] += 1
-            a[1] = max(a[1], float(r["observed_at"] or 0))
+            try:
+                ents = [e for e in json.loads(r["entities"]) if isinstance(e, dict)]
+            except ValueError:
+                continue
+            chat = next((str(e.get("value") or "") for e in ents if e.get("type") == "chat"), "")
+            kind = r["kind"] if r["kind"] in ("call", "sms", "contact") else ("chat" if chat else "other")
+            for p in {key(e.get("value")) for e in ents if e.get("type") == "person"}:
+                if len(p) < mn:
+                    continue
+                place = re.sub(r"\s+", " ", chat).strip()[:60] if kind == "chat" and key(chat) != p else ""
+                a = agg.setdefault((p, kind, place), [0, 0.0])
+                a[0] += 1
+                a[1] = max(a[1], float(r["observed_at"] or 0))
+    if not total:
+        return 0
     with app.db.write() as c:
-        c.executemany("INSERT INTO people_seen(name,kind,place,n,last_at) VALUES(?,?,?,?,?) ON CONFLICT(name,kind,place) DO UPDATE SET n=n+excluded.n,"
-                      " last_at=MAX(COALESCE(last_at,0), excluded.last_at)", [(p, k, pl, int(v[0]), v[1]) for (p, k, pl), v in agg.items()])
-        app.db.kv_set(KV_OBS, str(rows[-1]["rid"]))
+        if agg:
+            c.executemany("INSERT INTO people_seen(name,kind,place,n,last_at) VALUES(?,?,?,?,?) ON CONFLICT(name,kind,place) DO UPDATE SET n=n+excluded.n,"
+                          " last_at=MAX(COALESCE(last_at,0), excluded.last_at)", [(p, k, pl, int(v[0]), v[1]) for (p, k, pl), v in agg.items()])
+        for key, val in updates:
+            app.db.kv_set_tx(c, key, val)
     if agg:
         _bump(app)
-    return len(rows)
+    return total
 
 
 def count_said(app: "App", names: dict[str, set[str]], limit: int) -> int:
@@ -141,6 +167,7 @@ def recount(app: "App") -> None:
         with app.db.write() as c:
             c.execute("DELETE FROM people_seen")
             app.db.kv_del(KV_OBS)
+            app.db.kv_del(KV_OBS_AGENT)
             app.db.kv_del(KV_MSG)
     except sqlite3.OperationalError as e:
         # 只有「表还没建」算没东西要清；清不掉时往上抛，删数据那一步报失败，计数不会继续按已删的数据显示

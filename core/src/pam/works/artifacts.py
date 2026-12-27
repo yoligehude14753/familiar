@@ -9,14 +9,15 @@ import sqlite3
 import asyncio
 import base64
 import json
+import logging
 import mimetypes
 import os
 import re
 import zipfile
 from html import unescape
 from pathlib import Path
-from typing import TYPE_CHECKING
-from urllib.parse import urlencode, urlsplit
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from ..base import jsonx
 from ..chat import user_text
@@ -29,6 +30,8 @@ if TYPE_CHECKING:
     from ..store.events import EventBus
     from ..store.workspace import Workspace
     from ..store.db import DB
+
+log = logging.getLogger("pam.works.artifacts")
 
 EXT = {"markdown": "md", "md": "md", "text": "txt", "csv": "csv", "json": "json", "html": "html", "code": "txt"}
 # artifact.create 的 ext（AP-22）：kind=code 按代码语言落后缀；不认识的语言才退回 .txt
@@ -165,16 +168,38 @@ def download_name(name: str) -> str:
 
 
 SHARE_OF, SHARE_TOKEN, TRASHED_AT = "artifacts.share:", "artifacts.share_token:", "artifacts.trashed_at:"  # kv：产物 -> 分享 token、token -> 产物、移进回收站的时间
-ANNUAL_SHARE_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{24}")
-ANNUAL_VIEW_MAX_BYTES = 2 * 1024 * 1024
-ANNUAL_VIEWER_PAGE = "/annual-report-viewer.html"  # 网页版多页构建产物：没公网入口、只有中继时朋友打开的年报页
-ANNUAL_VIEW_OWNER = "annual_report"  # 只有年报发出去的 HTML 能走访客读取通道（meta.delivery_owner），普通产物不行
+GUEST_TOKEN_RE = re.compile(r"[A-Za-z0-9_-]{24}")
+GUEST_VIEW_MAX_BYTES = 2 * 1024 * 1024
 SHARE_EXPIRES = "artifacts.share_expires:"  # kv：产物 -> 分享链接到期时间（秒）；只对 config.toml [permissions] share_link_ttl_days > 0 时新建的链接写，旧链接没有这个键 = 不过期
 SHARED_AT = "artifacts.shared_at:"  # kv：产物 -> 开始分享的时间（设置 › 数据控制「分享出去的链接」按它排）
-STALE_ANNUAL_SHARE = "这张年报卡片来自旧版本，请打开最新报告后再分享"
-STALE_ANNUAL_SHARE_EN = "This annual-report card is from an older version. Open the latest report before sharing."
 TRASH_DAYS = 30
 TEXT_LIMIT = 1 << 20  # artifacts.get 文本上限 1 MiB（自定）
+
+# 产物交付方 / 访客查看通道的插件登记：这里只认通用 owner，具体能力（哪些产物能走访客读取、分享页地址、
+# 卡片旧字段、版本绑定规则等）由插件在装配时登记进来；普通 HTML 只有登记了 owner hook 才能走访客通道。
+_DELIVERY_OWNERS: dict[str, Any] = {}
+
+
+def register_delivery_owner(owner: str, hooks: Any) -> None:
+    """登记一个交付归属的 owner hooks（同名覆盖）。"""
+    _DELIVERY_OWNERS[owner] = hooks
+
+
+def reset_delivery_owners() -> None:
+    _DELIVERY_OWNERS.clear()
+
+
+def delivery_owner_hooks(owner: str | None) -> Any | None:
+    return _DELIVERY_OWNERS.get(owner) if owner else None
+
+
+def delivery_owner_items() -> list[tuple[str, Any]]:
+    return list(_DELIVERY_OWNERS.items())
+
+
+def _hook(hooks: Any, name: str, *args: Any, default: Any = None) -> Any:
+    fn = getattr(hooks, name, None) if hooks is not None else None
+    return fn(*args) if callable(fn) else default
 
 
 def relay_origin(url: str) -> str:
@@ -196,7 +221,7 @@ def relay_origin(url: str) -> str:
     return f"https://{host}{f':{port}' if port and port != 443 else ''}"
 
 
-from ..base.textread import decode as decode_text  # noqa: E402  端上预览和模型读文件同一套编码回落
+from ..base.textread import decode as decode_text  # noqa: E402  端上预览和模型读文件同一套编码处理
 
 
 class UploadNotArtifact(ValueError):
@@ -478,7 +503,8 @@ class Artifacts:
                           (aid, title, kind, rel, session_id, now(), file_sha256(self.ws.path(rel)),
                            self._origin_meta(session_id, delivery_owner, title=title)))
             self.bus.emit(ARTIFACTS_UPDATED, {"artifact_id": aid, "change": "created"})
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.Error):
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError,
+                sqlite3.DatabaseError, sqlite3.InterfaceError):
             # 首次写入后登记/插入/提交事件失败：刚写的工作区文件不能留下成孤儿 HTML（删除后重建同一路径规则）。
             if deferred_added and isinstance(defer_version, list) and defer_version and defer_version[-1][1] == [rel]:
                 defer_version.pop()
@@ -561,10 +587,9 @@ class Artifacts:
         meta = {"goal_id": o["goal_id"]} if "goal_id" in o else {"source_session_id": o["session_id"]} if o else {}
         if delivery_owner:
             meta["delivery_owner"] = delivery_owner
-            if delivery_owner == ANNUAL_VIEW_OWNER:
-                meta["title_source"] = "auto"
-                if title:
-                    meta["auto_title"] = title
+            extra = _hook(delivery_owner_hooks(delivery_owner), "initial_meta", title, default=None)
+            if isinstance(extra, dict):
+                meta.update(extra)
         return dumps(meta) if meta else None
 
     @staticmethod
@@ -704,33 +729,48 @@ class Artifacts:
         return d
 
     def sync_generated_update(self, artifact_id: str, *, title: str, language: str | None = None,
-                              year: int | None = None, sha256: str | None = None) -> dict | None:
+                              year: int | None = None, sha256: str | None = None,
+                              delivery_owner: str | None = None) -> dict | None:  # default-ok: None = 不覆盖已有归属（普通产物无 owner）
         """原地重发自动生成产物后同步库行：自动标题随语言更新，用户主动改名保留；同时记录内容版本。
 
         返回 None 表示产物已不在（用户删除优先）。这里的读写都在调用方（rpc）的发布锁与写事务里；
-        title_source/renamed 是兼容迁移判据：旧数据 set_title 已写 renamed=true，新数据两者都写。"""
+        title_source/renamed 是迁移判据：早期记录 set_title 已写 renamed=true，新数据两者都写。"""
         with self.db.write() as c:
             row = c.execute("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (artifact_id,)).fetchone()
             if not row:
                 return None
             row = dict(row)
             meta = self._meta(row)
+            if delivery_owner:
+                meta["delivery_owner"] = delivery_owner
+            owner = meta.get("delivery_owner")
+            hooks = delivery_owner_hooks(owner)
             user_named = meta.get("renamed") is True or meta.get("title_source") == "user"
             stored_title = str(row["title"] or "") if user_named else title
             version = int(meta.get("report_version") or 0) + 1
-            meta.update({
-                "delivery_owner": meta.get("delivery_owner") or ANNUAL_VIEW_OWNER,
+            updates = {
                 "title_source": "user" if user_named else "auto",
                 "auto_title": title,
                 "report_version": version,
                 "report_sha256": sha256,
-            })
+            }
             if user_named:
                 meta["renamed"] = True
             if language:
-                meta["report_language"] = language
+                updates["report_language"] = language
             if year:
-                meta["report_year"] = int(year)
+                updates["report_year"] = int(year)
+            fn = getattr(hooks, "auto_title", None) if hooks is not None else None
+            if callable(fn):
+                got = fn(meta, title, language=language, year=year, sha256=sha256, user_named=user_named,
+                         row_title=str(row["title"] or ""))
+                if isinstance(got, tuple) and len(got) >= 2:
+                    stored_title = str(got[0])
+                    if isinstance(got[1], int):
+                        version = got[1]
+                    if len(got) > 2 and isinstance(got[2], dict):
+                        updates.update(got[2])
+            meta.update(updates)
             c.execute("UPDATE artifacts SET title=?, sha256=?, meta=? WHERE artifact_id=? AND deleted=0",
                       (stored_title, sha256, dumps(meta), artifact_id))
             return {"title": stored_title, "sha256": sha256, "report_version": version, "meta": meta}
@@ -776,12 +816,17 @@ class Artifacts:
     def _carded(self, aid: str, sid: str, since: float) -> bool:
         """这一轮里这个产物已经有文件卡 / 简报卡：本会话的、另一个可见会话的（并发的旁聊）、定时任务的（结果发进主聊天时带过去），
         或后台管线建的（session 为空，例如夜间学习的简报信，由主动推送决定怎么发）。子 agent 会话里的卡不算（用户看不到）。"""
+        in_bundle = (
+            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(p.data) AND "
+            "json_type(p.data, '$.artifact_ids')='array' THEN p.data END, '$.artifact_ids') "
+            "WHERE json_each.value=?)"
+        )
         return bool(self.db.one(
             "SELECT 1 AS x FROM presentations p LEFT JOIN sessions s ON s.session_id=p.session_id WHERE p.created_at>=? "
-            "AND p.data LIKE ? AND (p.kind IN ('file','letter','image') "
-            "OR (p.kind='html_widget' AND (p.data LIKE '%\"annual_report\": true%' OR p.data LIKE '%\"annual_report\":true%'))) "
+            f"AND ({jsonx.sql_meta('p.data', '$.artifact_id')}=? OR {in_bundle}) "
+            "AND p.kind IN ('file','letter','image','html_widget') "
             "AND (p.session_id=? OR p.session_id IS NULL OR s.kind IN ('main','side','feed','idea','goal','task')) LIMIT 1",
-            (since, f'%"{aid}"%', sid)))
+            (since, aid, aid, sid)))
 
     def collect(self, session_id: str, since: float, written: set[str] | frozenset = frozenset()) -> list[dict]:
         """回复结束时：since 之后新写出的文件登记成产物，并在本会话建 file 卡（未绑定，随后由 presentations.bind 挂到这条回复）。
@@ -863,14 +908,17 @@ class Artifacts:
             tok = toks.get(a["artifact_id"])
             share_url = self.share_url(tok) if tok else None
             sha = self._content_sha(a) or a.get("sha256")
-            annual = self._is_annual_view(a["artifact_id"], a)
-            meta = self._meta(a) if annual else {}
+            owner, hooks = self._guest_view_owner(a["artifact_id"], a)
+            meta = self._meta(a) if owner else {}
+            card_fields = _hook(hooks, "list_fields", meta, default=None) if owner else {}
+            if card_fields is None:
+                card_fields = _hook(hooks, "card_meta", meta, default={}) if owner else {}
             out.append({"artifact_id": a["artifact_id"], "title": self.shown_title(a), "kind": a["kind"], "created_at": created,
                         "updated_at": info["mtime"] or created, "pinned": bool(a["pinned"]), "_pinned_at": a.get("pinned_at") or 0,
                         "type": type_of(a["kind"], self.ws.path(a["path"]), info["mime"], info["mtime"]),
                         "preview": self.preview(a), "shared": bool(tok),
                         **({"sha256": sha} if sha else {}),
-                        **({"annual_report": True, "version": meta.get("report_version"), "artifact_version": meta.get("report_version")} if annual else {}),
+                        **(dict(card_fields) if isinstance(card_fields, dict) else {}),
                         **({"share_url": share_url} if share_url else {}),
                         "available": bool(share_url), "copyable": bool(share_url),
                         "visitor_url": share_url,
@@ -935,17 +983,45 @@ class Artifacts:
         except (OSError, ValueError, TypeError):
             return None
 
+    def _guest_view_owner(self, artifact_id: str, row: dict | None = None) -> tuple[str | None, Any]:
+        """这个产物能不能走访客只读通道：只认登记了 owner hook 且 hook 认可归属的产物；普通 HTML 不行。"""
+        a = row or self.db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (artifact_id,))
+        if not a:
+            return None, None
+        meta = self._meta(a)
+        owner = meta.get("delivery_owner")
+        hooks = delivery_owner_hooks(owner)
+        if not hooks or not _hook(hooks, "can_guest_view", a, meta, default=False):
+            return None, None
+        return owner, hooks
+
+    def guest_view_owner(self, artifact_id: str, row: dict | None = None) -> tuple[str | None, Any]:
+        return self._guest_view_owner(artifact_id, row)
+
+    def guest_view_for_mode(self, mode: Any) -> dict | None:
+        """按访客协议 mode 找登记的 owner（返回 owner / hooks / token 正则 / 最大字节数）。"""
+        if not isinstance(mode, str) or not mode:
+            return None
+        for owner, hooks in _DELIVERY_OWNERS.items():
+            if _hook(hooks, "viewer_mode", default=None) != mode:
+                continue
+            return {"owner": owner, "hooks": hooks,
+                    "token_re": getattr(hooks, "token_re", GUEST_TOKEN_RE),
+                    "max_bytes": _hook(hooks, "max_bytes", default=GUEST_VIEW_MAX_BYTES)}
+        return None
+
     def _share_version_mismatch(self, row: dict, current_sha: str | None, *, presentation_id: str | None,
                                 expected_sha256: str | None, require_version_binding: bool = False) -> bool:
-        """年报旧卡/指定版本分享前核对当前实际文件；普通产物与旧调用保持兼容。"""
-        if not self._is_annual_view(row["artifact_id"], row):
+        """按 owner hook 核对版本绑定的分享；普通产物只做显式哈希核对。"""
+        owner, hooks = self._guest_view_owner(row["artifact_id"], row)
+        if not owner:
             if expected_sha256 is not None:
                 expected = str(expected_sha256 or "").strip().lower()
                 if not expected or not current_sha or expected != current_sha:
                     return True
             return False
         meta = self._meta(row)
-        versioned = meta.get("report_version") is not None or bool(meta.get("report_sha256"))
+        versioned = bool(_hook(hooks, "is_version_bound", meta, default=False))
         if require_version_binding and versioned and presentation_id is None and expected_sha256 is None:
             return True
         if presentation_id is not None:
@@ -958,7 +1034,7 @@ class Artifacts:
                 data = json.loads(p.get("data") or "{}")
             except (TypeError, ValueError):
                 return True
-            if not isinstance(data, dict) or data.get("annual_report") is not True or data.get("artifact_id") != row["artifact_id"]:
+            if not isinstance(data, dict) or not _hook(hooks, "card_matches", data, row["artifact_id"], default=data.get("artifact_id") == row["artifact_id"]):
                 return True
             stored = str(data.get("artifact_sha256") or "").strip().lower()
             if not stored or not current_sha or stored != current_sha:
@@ -980,8 +1056,8 @@ class Artifacts:
         link=True（端上「转发」、模型的 artifact.share）：另给只读分享链接 share_url = /v1/shared/<token>（能力地址，拿到就能看，unshare 撤销；同一产物重复分享给同一个 token）。
         share_url 给别人用，地址按 share_base（不含局域网，允许公网时先用公网入口）。没要 link 但已经分享过的，也带上 shared / share_url，菜单据此显示「已分享 · 停止分享」。
         没有对外地址（base 为空）时按 projects.py 的写法不拼：不给 url / path / share_url，不建分享 token（不置 shared），回 {ok: False, error: "no_public_base", message}。
-        唯一例外是年报（meta.delivery_owner=annual_report、kind=html）：这台机器没公网入口但中继活跃时，share_url 换成网页版查看地址
-        <PAM_SITE_URL>/annual-report-viewer.html#relay=&host_id=&core_pub=&token=（见 annual_view_url），token 照常建，端上「转发」拿到的就是这条。"""
+        登记的访客查看 owner（meta.delivery_owner + hook）：这台机器没公网入口但中继活跃时，share_url 换成网页版查看地址
+        （见 guest_view_url），token 照常建，端上「转发」拿到的就是这条。"""
         row = self._live(artifact_id)
         current_sha = self._content_sha(row)
         tok = self._live_token(artifact_id)
@@ -990,7 +1066,8 @@ class Artifacts:
                                         require_version_binding=require_version_binding):
             from ..base import locale as i18n
 
-            message = STALE_ANNUAL_SHARE_EN if i18n.effective(self.app) == "en" else STALE_ANNUAL_SHARE
+            owner, hooks = self._guest_view_owner(artifact_id, row)
+            message = _hook(hooks, "share_conflict_message", i18n.effective(self.app), default="") if owner else ""
             return {"ok": False, "error": "stale", "code": "stale", "stale": True, "conflict": True,
                     "message": message, "artifact_id": artifact_id,
                     **({"presentation_id": presentation_id} if isinstance(presentation_id, str) and presentation_id else {}),
@@ -999,8 +1076,9 @@ class Artifacts:
                     **({"expected_sha256": str(expected_sha256).strip().lower()} if expected_sha256 is not None else {}),
                     **({"artifact_sha256": current_sha} if current_sha else {})}
         base = self.app.access.open_base(prefer_public=public)
-        annual = self._is_annual_view(artifact_id, row)
-        if not base and not (annual and self._relay_view()):  # 空 base 拼出来的只是相对路径：谁拿去都打不开，别生成、别置 shared
+        owner, hooks = self._guest_view_owner(artifact_id, row)
+        guest = bool(owner)
+        if not base and not (guest and self._relay_view()):  # 空 base 拼出来的只是相对路径：谁拿去都打不开，别生成、别置 shared
             return {"ok": False, "error": "no_public_base", "message": self.NO_PUBLIC_BASE,
                     "artifact_id": artifact_id, "shared": bool(tok),
                     "available": False, "copyable": False, "visitor_url": None,
@@ -1020,16 +1098,18 @@ class Artifacts:
             if days > 0:
                 self.db.kv_set(SHARE_EXPIRES + artifact_id, str(now() + days * 86400))
             self.bus.emit(ARTIFACTS_UPDATED, {"artifact_id": artifact_id, "change": "shared"})
+        view_field = "viewer_url"
         if tok:
-            view = self.annual_view_url(artifact_id) if annual else None  # 年报的网页地址：有公网入口就是普通分享链接，只有中继就是查看器页
+            view = self.guest_view_url(artifact_id) if guest else None  # 访客网页地址：有公网入口就是普通分享链接，只有中继就是查看器页
             share = self.share_url(tok) if base else None
+            view_field = _hook(hooks, "share_view_field", default="viewer_url") if guest else "viewer_url"
             if view:
-                out["annual_view_url"] = view
+                out[str(view_field)] = view
             if share:
                 out.update(share_url=share, share_path=f"/v1/shared/{tok}", shared=True)
             elif view:  # 只有中继：这条网页地址本身就是给朋友的分享链接
                 out.update(share_url=view, shared=True)
-        visitor_url = out.get("share_url") or out.get("annual_view_url") or None
+        visitor_url = out.get("share_url") or (out.get(str(view_field)) if tok and guest else None) or None
         available = bool(out.get("url") or visitor_url)
         out.update(ok=available, available=available, copyable=available,
                    visitor_url=visitor_url, app_url_available=bool(out.get("url")))
@@ -1041,13 +1121,8 @@ class Artifacts:
         """这个产物现在有没有分享链接（给工具的审批判断用，不用调用方去读 kv）。"""
         return self._live_token(artifact_id) is not None
 
-    def _is_annual_view(self, artifact_id: str, row: dict | None = None) -> bool:
-        """这个产物能不能走年报访客通道：还在的 html 产物，且登记时记的 delivery_owner 是 annual_report。"""
-        a = row or self.db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (artifact_id,))
-        return bool(a) and a.get("kind") == "html" and self._meta(a).get("delivery_owner") == ANNUAL_VIEW_OWNER
-
     def _relay_view(self) -> tuple[str, str] | None:
-        """年报网页地址的两个来源：(站点地址, 中继 origin)。没公网入口、中继活跃、站点地址与中继地址都认得出来时才有值。
+        """访客网页地址的两个来源：(站点地址, 中继 origin)。没公网入口、中继活跃、站点地址与中继地址都认得出来时才有值。
         站点地址的唯一来源是 familiar.env 的 PAM_SITE_URL（默认值见配置表）；中继只认 cfg.relay_active。"""
         cfg = self.app.cfg
         if self.app.access.mode() == "lan" or not cfg.relay_active:  # 只局域网 / 有 https 公网入口时不提供 relay 访客页
@@ -1056,13 +1131,14 @@ class Artifacts:
         relay = relay_origin(cfg.relay_url)
         return (site, relay) if site.startswith("https://") and relay else None
 
-    def annual_view_url(self, artifact_id: str) -> str | None:
-        """年报在浏览器里打开一次的地址（给朋友用，不装 Familiar 也能看）。
+    def guest_view_url(self, artifact_id: str) -> str | None:
+        """登记了访客查看 hook 的产物在浏览器里打开一次的地址（给朋友用，不装 Familiar 也能看）。
         有公网入口：普通只读分享链接 <公网入口>/v1/shared/<token>；
-        没公网入口但中继活跃：<PAM_SITE_URL>/annual-report-viewer.html#relay=<中继 origin>&host_id=&core_pub=&token=
+        没公网入口但中继活跃：<PAM_SITE_URL>/<viewer_page>#<provider fragment>
         （relay 只放 origin，查看器自己拼 wss://<relay host>/h/<host_id>/v1/noise；fragment 不进请求行和 referer）。
-        产物不在了（deleted=1/2）、不是年报 html、token 撤销或过期 → None。"""
-        if not self._is_annual_view(artifact_id):
+        产物不在了（deleted=1/2）、不是登记的访客产物、token 撤销或过期 → None。"""
+        owner, hooks = self._guest_view_owner(artifact_id)
+        if not owner:
             return None
         tok = self._live_token(artifact_id)
         if not tok:
@@ -1074,9 +1150,11 @@ class Artifacts:
         if not relay_view:
             return None
         site, relay = relay_view
-        frag = urlencode({"relay": relay, "host_id": self.app.keys.host_id,
-                          "core_pub": self.app.keys.pub_b64, "token": tok})
-        return f"{site}{ANNUAL_VIEWER_PAGE}#{frag}"
+        page = _hook(hooks, "viewer_page", default=None)
+        frag = _hook(hooks, "viewer_fragment", tok, default=None)
+        if not page or not frag:
+            return None
+        return f"{site}{page}#{frag}"
 
     def _live_token(self, artifact_id: str) -> str | None:
         """这个产物现在还有效的分享 token；到期的当场撤销（发 unshared）并返回 None。
@@ -1105,8 +1183,9 @@ class Artifacts:
         row = self.db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (aid,))
         if not row:
             return None
-        if self._is_annual_view(row["artifact_id"], row):
-            if viewer := self.annual_view_url(row["artifact_id"]):
+        owner, _ = self._guest_view_owner(row["artifact_id"], row)
+        if owner:
+            if viewer := self.guest_view_url(row["artifact_id"]):
                 return viewer
         base = self.share_base() if token else ""
         return f"{base}/v1/shared/{token}" if base else None
@@ -1142,7 +1221,7 @@ class Artifacts:
     def shares(self) -> list[dict]:
         """分享出去的只读链接（设置 › 数据控制）：还在的产物，最近分享的在前。每项 artifact_id、title、kind、type、share_url、shared_at（秒）。
         没有对外地址时（纯本机核）不给 share_url：不拼 /v1/shared/<tok> 这种裸路径，这行照样列着，用户还能「停止分享」。
-        例外仍是年报：中继活跃时给网页版查看地址（annual_view_url）。"""
+        登记了访客查看的产物在中继活跃时给网页版查看地址。"""
         toks = {aid: tok for aid in self._share_tokens() if (tok := self._live_token(aid))}
         if not toks:
             return []
@@ -1165,32 +1244,54 @@ class Artifacts:
             return None
         return self.db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (aid,))
 
-    def shared_annual_html(self, token: str) -> bytes | None:
-        """只为 Noise 年报访客返回一份有效的自包含 HTML。普通产物分享不能经此路径读取。"""
-        if not isinstance(token, str) or not ANNUAL_SHARE_TOKEN_RE.fullmatch(token):
+    def shared_guest_html(self, token: str) -> bytes | None:
+        """只访客通道返回一份有效的自包含 HTML：产物必须属于登记的访客 owner，正文交给 owner hook 处理。"""
+        row = self.shared(token) if isinstance(token, str) else None
+        if not row:
             return None
-        row = self.shared(token)
-        if not row or not self._is_annual_view(row["artifact_id"], row):
+        owner, hooks = self._guest_view_owner(row["artifact_id"], row)
+        if not owner:
             return None
+        token_re = getattr(hooks, "token_re", GUEST_TOKEN_RE)
+        if not token_re.fullmatch(token):
+            return None
+        max_bytes = _hook(hooks, "max_bytes", default=GUEST_VIEW_MAX_BYTES)
         path = self.ws.path(row["path"])
         try:
-            if not path.is_file() or path.stat().st_size > ANNUAL_VIEW_MAX_BYTES:
+            if not path.is_file() or path.stat().st_size > max_bytes:
                 return None
             body = path.read_bytes()
         except OSError:
             return None
-        if not body or len(body) > ANNUAL_VIEW_MAX_BYTES:
+        if not body or len(body) > max_bytes:
             return None
         # Sharing, expiry or deletion can change while the file is being read.
         latest = self.shared(token)
         if (not latest or latest["artifact_id"] != row["artifact_id"] or latest["path"] != row["path"]
-                or not self._is_annual_view(latest["artifact_id"], latest)):
+                or self._guest_view_owner(latest["artifact_id"], latest)[0] != owner):
             return None
-        return body
+        shared = _hook(hooks, "guest_html", body, default=None)
+        if not isinstance(shared, (bytes, bytearray)) or not shared or len(shared) > max_bytes:
+            return None
+        return bytes(shared)
 
-    async def export(self, artifact_id: str, to: str = "original") -> dict:
+    def export_bytes(self, row: dict, *, include_full_letter: bool = False) -> bytes:
+        """导出 / PDF 打印用正文：登记的交付 owner 产物默认经 guest_html 隐藏私密正文，普通产物原样读文件。"""
+        raw = self.ws.path(row["path"]).read_bytes()
+        if include_full_letter:
+            return raw
+        owner, hooks = self._guest_view_owner(str(row.get("artifact_id") or ""), row)
+        if not owner:
+            return raw
+        hidden = _hook(hooks, "guest_html", raw, default=None)
+        if not isinstance(hidden, (bytes, bytearray)) or not hidden:
+            raise ValueError("导出失败：这个产物需要隐藏完整长信，但重新渲染失败")
+        return bytes(hidden)
+
+    async def export(self, artifact_id: str, to: str = "original", *, include_full_letter: bool = False) -> dict:
         """导出成要下载的文件：pdf（office / markdown / html 另存 outputs/<标题>.pdf；本身是 PDF 给原文件）、zip（网页整站或单个文件打包成 outputs/<标题>.zip）、
-        original（原文件）。返回 {path, format, new, kind}；new=False 是原文件本身。格式不支持抛 ValueError，渲染失败抛 builders.BuildError。"""
+        original（原文件）。返回 {path, format, new, kind}；new=False 是原文件本身。格式不支持抛 ValueError，渲染失败抛 builders.BuildError。
+        pdf / zip 默认经 owner guest hook 隐藏私密长信（显式 include_full_letter=True 才保留原文），避免导出件再被当普通产物分享时泄露。"""
         from .builders import SITES_DIR, export_pdf, file_name, free_rel, site_token, site_zip
 
         a = self._live(artifact_id)
@@ -1208,7 +1309,7 @@ class Artifacts:
             rel = free_rel(self.app, "outputs", file_name(a["title"], "pdf"))
             out = self.ws.path(rel)
             try:
-                await export_pdf(self.app, a, out)
+                await export_pdf(self.app, a, out, include_full_letter=include_full_letter)
             except BaseException:
                 out.unlink(missing_ok=True)
                 raise
@@ -1222,8 +1323,9 @@ class Artifacts:
                 data = site_zip(self.ws.path(f"{SITES_DIR}/{tok}"))
             else:
                 buf = io.BytesIO()
+                payload = self.export_bytes(a, include_full_letter=include_full_letter)
                 with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-                    z.write(src, download_name(src.name))
+                    z.writestr(download_name(src.name), payload)
                 data = buf.getvalue()
             rel = free_rel(self.app, "outputs", file_name(a["title"], "zip"))
             out = self.ws.path(rel)
@@ -1311,6 +1413,7 @@ class Artifacts:
             if self._can_purge_path(a):
                 try:
                     do_purge(self.app, a)   # 清理生成的文件（网页整站、outputs/ 等）
-                except Exception:  # noqa: BLE001  既有异常边界，吞错数量由 ratchet_swallow 限制
+                except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
+                        UnicodeError, LookupError, ArithmeticError):  # 既有异常边界，吞错数量由 ratchet_swallow 限制
                     pass
         return len(expired)

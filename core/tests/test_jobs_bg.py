@@ -467,3 +467,29 @@ async def test_health_runtime_part_reports_bg_counts(app):
     assert merged["bg"] == {"loops": 0, "tasks": 1, "threads": 0, "failed": 0}
     t.cancel()
     await asyncio.gather(t, return_exceptions=True)
+
+
+async def test_stop_all_drains_task_spawned_during_cancellation(jm):
+    """关停取消 pass-1 任务时，若其收尾回调又通过 bg.spawn 起了新任务，stop_all 必须在返回前把新任务也一并取消收齐。"""
+    child_cancelled = asyncio.Event()
+
+    async def child():
+        try:
+            await asyncio.sleep(999)
+        except asyncio.CancelledError:
+            child_cancelled.set()
+            raise
+
+    async def parent():
+        try:
+            await asyncio.sleep(999)
+        except asyncio.CancelledError:
+            jm.spawn(child(), name="spawned_in_cancel")
+            raise
+
+    jm.spawn(parent(), name="parent_task")
+    await asyncio.sleep(0)
+    left = await jm.stop_all(2.0)
+    assert left == []
+    assert child_cancelled.is_set()
+    assert "spawned_in_cancel" not in jm.bg.names("task")

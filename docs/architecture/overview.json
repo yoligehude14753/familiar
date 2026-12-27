@@ -2,12 +2,65 @@
   "schema_version": 1,
   "diagram_type": "architecture",
   "meta": {
-    "title": "Familiar 团队项目 · 任务、交付与检视",
+    "title": "Familiar · 长会话、任务恢复与项目交付",
     "output": "docs/architecture/overview.html",
     "quality_profile": "showcase",
+    "locale": "zh-CN",
+    "views": [
+      {
+        "id": "context",
+        "label": "长会话与交接",
+        "focus": [
+          "peer",
+          "handoff",
+          "history",
+          "restart",
+          "turn",
+          "request",
+          "capacity",
+          "scheduled"
+        ],
+        "note": "请求超限时只整理本轮输入之前的历史。同一会话的前台正在等整理时，已排队的整理也能按交办档申请名额。其他后台整理仍要让路。"
+      },
+      {
+        "id": "actions",
+        "label": "工具与年报恢复",
+        "focus": [
+          "turn",
+          "tools",
+          "action",
+          "annual",
+          "accepted",
+          "redeliver",
+          "interrupted",
+          "delivery"
+        ],
+        "note": "记录受理后才返回后台状态。启动时，待送成品通过复核再补发。只有受理记录时提示中断。损坏的动作记录会保留，避免自动重发。"
+      },
+      {
+        "id": "projects",
+        "label": "团队项目与分享",
+        "focus": [
+          "turn",
+          "tools",
+          "start",
+          "bind",
+          "execute",
+          "collect",
+          "versions",
+          "check",
+          "jobs",
+          "timeline",
+          "guest",
+          "publish",
+          "queue"
+        ],
+        "note": "项目旁聊复用会话执行入口。成功写入经检查后采集为版本，检视、分享与导出分别读取项目记录。"
+      }
+    ],
     "repository": {
       "url": "https://gitee.com/yoligehude/Familiar147.git",
-      "revision": "86633f838deab7c6c13a7da6c3942a003e59226f",
+      "revision": "8f5dc24002a3c6445cc9828503413ca24e11fb56",
       "link_mode": "local-only"
     }
   },
@@ -15,6 +68,471 @@
     "mode": "auto"
   },
   "components": [
+    {
+      "id": "turn",
+      "type": "backend",
+      "label": "会话回合",
+      "sublabel": "检查历史与本轮输入",
+      "explanation": "回合开始先检查压缩条件，再按需请求模型或调用工具。请求超限时，压缩只处理本轮输入之前的历史。若找不到本轮起点，保留原历史。压缩成功后重新组装请求，结清原先的空消息流。年报专用入口可直接发起生成。",
+      "sources": [
+        {
+          "path": "core/src/pam/turn/agent.py",
+          "line": 1113,
+          "end_line": 1168
+        },
+        {
+          "path": "core/src/pam/turn/session_loop.py",
+          "line": 111,
+          "end_line": 174
+        },
+        {
+          "path": "core/src/pam/turn/turn_compaction.py",
+          "line": 177,
+          "end_line": 246
+        }
+      ],
+      "pos": [
+        570,
+        167
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "history",
+      "type": "database",
+      "label": "会话消息",
+      "sublabel": "同一快照内按游标翻页",
+      "explanation": "一次压缩按时间和行号分页读取同一份未压缩历史，再排除尚未轮到的消息。聊天历史查询在同一快照中核对清空分界和可见窗口，避免并发写入让前后两次读取错位。",
+      "sources": [
+        {
+          "path": "core/src/pam/turn/turn_compaction.py",
+          "line": 78,
+          "end_line": 97
+        },
+        {
+          "path": "core/src/pam/chat/session_store.py",
+          "line": 244,
+          "end_line": 279
+        },
+        {
+          "path": "core/src/pam/entry/chat_rpc.py",
+          "line": 572,
+          "end_line": 584
+        }
+      ],
+      "pos": [
+        570,
+        35
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "handoff",
+      "type": "backend",
+      "label": "跨设备接手",
+      "sublabel": "按来源与会话恢复进度",
+      "explanation": "设备换手时按本来源已经应用的最大序号恢复上传进度。同一序号再次上送时核对内容摘要。过期租约的迟到数据另行处理。",
+      "sources": [
+        {
+          "path": "core/src/pam/hybrid/sessions.py",
+          "line": 224,
+          "end_line": 228
+        },
+        {
+          "path": "core/src/pam/hybrid/sessions.py",
+          "line": 283,
+          "end_line": 293
+        },
+        {
+          "path": "core/src/pam/hybrid/sessions.py",
+          "line": 328,
+          "end_line": 378
+        }
+      ],
+      "pos": [
+        303,
+        35
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "peer",
+      "type": "external",
+      "label": "配对设备",
+      "sublabel": "混合执行模式",
+      "explanation": "只有获准的对端 Core 可以发起认领、续约、交还和消息上送。",
+      "sources": [
+        {
+          "path": "core/src/pam/hybrid/__init__.py",
+          "line": 962,
+          "end_line": 980
+        }
+      ],
+      "pos": [
+        36,
+        35
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "restart",
+      "type": "backend",
+      "label": "回合恢复",
+      "sublabel": "发现写入先询问",
+      "explanation": "对可恢复的中断会话，按时间和行号回查本轮工具调用。跳过排队的输入，已执行写入或动作结果不明确时先询问用户。",
+      "sources": [
+        {
+          "path": "core/src/pam/turn/turn_recovery.py",
+          "line": 89,
+          "end_line": 101
+        },
+        {
+          "path": "core/src/pam/turn/turn_recovery.py",
+          "line": 160,
+          "end_line": 240
+        },
+        {
+          "path": "core/src/pam/turn/turn_recovery.py",
+          "line": 337,
+          "end_line": 361
+        }
+      ],
+      "pos": [
+        837,
+        35
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "request",
+      "type": "backend",
+      "label": "模型请求",
+      "sublabel": "按完整请求核算预算",
+      "explanation": "发出前按消息、工具定义和其他请求字段合计用量，预留输出空间。整组移除可省略的工具往来后仍超限，或服务商拒绝上下文时，每回合最多整理一次。已输出正文时不从头重发。流中已有内容却没有结束标记或结束原因，按协议错误处理。",
+      "sources": [
+        {
+          "path": "core/src/pam/model/llm.py",
+          "line": 2381,
+          "end_line": 2409
+        },
+        {
+          "path": "core/src/pam/turn/overflow_retry.py",
+          "line": 17,
+          "end_line": 47
+        },
+        {
+          "path": "core/src/pam/model/llm.py",
+          "line": 2552,
+          "end_line": 2558
+        }
+      ],
+      "pos": [
+        837,
+        167
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "capacity",
+      "type": "security",
+      "label": "资源并发上限",
+      "sublabel": "同会话等待时调整排队",
+      "explanation": "同一 Core 内，绑定同一物理资源的模型来源共享并发上限。前台等待本会话的压缩时，记忆整理和摘要按交办档排队，包括已经在排队的调用。等待解除后恢复闲时档。其他会话的后台整理仍然让路，模型来源始终按闲时规则筛选。",
+      "sources": [
+        {
+          "path": "core/src/pam/model/model_gate.py",
+          "line": 174,
+          "end_line": 182
+        },
+        {
+          "path": "core/src/pam/model/model_gate.py",
+          "line": 614,
+          "end_line": 627
+        },
+        {
+          "path": "core/src/pam/model/model_gate.py",
+          "line": 1081,
+          "end_line": 1115
+        }
+      ],
+      "pos": [
+        1104,
+        167
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "scheduled",
+      "type": "backend",
+      "label": "定时任务准入",
+      "sublabel": "久等任务可借自有引擎余位",
+      "explanation": "前台请求优先。普通定时任务排队达到阈值后，队首任务可申请自有多席引擎的空位。实际调用前再查额度，保留前台席位。前台或交办仍在排队、已有后台调用时，不能借位。",
+      "sources": [
+        {
+          "path": "core/src/pam/jobs/admission.py",
+          "line": 350,
+          "end_line": 364
+        },
+        {
+          "path": "core/src/pam/jobs/admission.py",
+          "line": 556,
+          "end_line": 589
+        },
+        {
+          "path": "core/src/pam/model/model_gate.py",
+          "line": 854,
+          "end_line": 900
+        }
+      ],
+      "pos": [
+        1104,
+        35
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "tools",
+      "type": "backend",
+      "label": "工具执行",
+      "sublabel": "检查策略与审批结果",
+      "explanation": "普通模型工具请求和年报专用入口都交给执行器。定时任务中受跟踪的发送或付款以批准后的参数登记。",
+      "sources": [
+        {
+          "path": "core/src/pam/turn/session_loop.py",
+          "line": 242,
+          "end_line": 257
+        },
+        {
+          "path": "core/src/pam/turn/turn_tools.py",
+          "line": 351,
+          "end_line": 370
+        },
+        {
+          "path": "core/src/pam/turn/turn_tools.py",
+          "line": 616,
+          "end_line": 659
+        }
+      ],
+      "pos": [
+        570,
+        299
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "action",
+      "type": "database",
+      "label": "对外动作记录",
+      "sublabel": "保留未决和损坏记录",
+      "explanation": "按任务链、工具和批准后的参数核对记录，再在同一事务登记准备执行的动作。记录损坏或结果未确认时保留原记录并要求核对，不能自动重发。定期清理只删除已经结算且过期的有效记录。",
+      "sources": [
+        {
+          "path": "core/src/pam/jobs/run_ledger.py",
+          "line": 76,
+          "end_line": 130
+        },
+        {
+          "path": "core/src/pam/jobs/run_ledger.py",
+          "line": 163,
+          "end_line": 195
+        },
+        {
+          "path": "core/src/pam/turn/turn_tools.py",
+          "line": 625,
+          "end_line": 633
+        }
+      ],
+      "pos": [
+        303,
+        299
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "annual",
+      "type": "backend",
+      "label": "后台年报",
+      "sublabel": "按已确认进度续时",
+      "explanation": "聊天工具先短等，生成尚未完成时为订阅会话记录受理状态。解析仅保留有限批次，按顺序确认。只有新的批次或生成步骤完成才延长等待。",
+      "sources": [
+        {
+          "path": "core/src/pam/tools/annual_report/__init__.py",
+          "line": 128,
+          "end_line": 148
+        },
+        {
+          "path": "core/src/pam/annual_report/census.py",
+          "line": 610,
+          "end_line": 650
+        },
+        {
+          "path": "core/src/pam/annual_report/rpc.py",
+          "line": 3272,
+          "end_line": 3317
+        }
+      ],
+      "pos": [
+        837,
+        299
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "accepted",
+      "type": "database",
+      "label": "年报受理与待送",
+      "sublabel": "发布事务内登记待送",
+      "pos": [
+        1104,
+        299
+      ],
+      "size": [
+        151,
+        66
+      ],
+      "explanation": "向聊天返回后台状态前，按任务和会话保存受理记录。生成方发布成品时，在同一事务登记待送引用并移除受理记录。与其他请求共用生成结果的等待者，在拿到成品后补登记。",
+      "sources": [
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 94,
+          "end_line": 141
+        },
+        {
+          "path": "core/src/pam/annual_report/rpc.py",
+          "line": 2678,
+          "end_line": 2712
+        },
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 592,
+          "end_line": 607
+        }
+      ]
+    },
+    {
+      "id": "interrupted",
+      "type": "frontend",
+      "label": "会话中断提示",
+      "sublabel": "不自动重跑模型",
+      "pos": [
+        1104,
+        563
+      ],
+      "size": [
+        151,
+        66
+      ],
+      "explanation": "只有受理记录，缺少在运行的任务、待送成品及成功回执时，向仍有效的会话说明生成中断。已经归档或清空的会话不再接收该提示。",
+      "sources": [
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 144,
+          "end_line": 160
+        },
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 230,
+          "end_line": 240
+        }
+      ]
+    },
+    {
+      "id": "delivery",
+      "type": "database",
+      "label": "年报交付",
+      "sublabel": "消息、卡片与回执同事务",
+      "explanation": "成功交付按任务和会话去重。消息、卡片绑定、持久事件和成功回执在同一事务内完成。已有回执只核查归属，交付失败时保留待送记录。",
+      "sources": [
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 499,
+          "end_line": 547
+        },
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 640,
+          "end_line": 658
+        },
+        {
+          "path": "core/src/pam/store/events.py",
+          "line": 329,
+          "end_line": 338
+        }
+      ],
+      "pos": [
+        837,
+        431
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
+    {
+      "id": "redeliver",
+      "type": "backend",
+      "label": "启动核查",
+      "sublabel": "按受理和待送状态恢复",
+      "explanation": "启动后检查受理记录和待送记录。待送成品需要核对当前授权、报告版本、文件摘要及会话状态。有成功回执时只核验，不再发卡。暂时无法核对时保留记录。",
+      "sources": [
+        {
+          "path": "core/src/pam/entry/app_wiring.py",
+          "line": 141,
+          "end_line": 145
+        },
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 163,
+          "end_line": 227
+        },
+        {
+          "path": "core/src/pam/annual_report/runner.py",
+          "line": 230,
+          "end_line": 251
+        }
+      ],
+      "pos": [
+        1104,
+        431
+      ],
+      "size": [
+        151,
+        66
+      ]
+    },
     {
       "id": "start",
       "type": "frontend",
@@ -28,14 +546,23 @@
         },
         {
           "path": "web/src/pages/ProjectHome.tsx",
-          "line": 207,
-          "end_line": 236
+          "line": 220,
+          "end_line": 235
         },
         {
           "path": "web/src/pages/IterationDetail.tsx",
-          "line": 264,
-          "end_line": 293
+          "line": 393,
+          "end_line": 407
         }
+      ],
+      "explanation": "用户可以从首页提出项目任务，也可以确认派生项目和模型后重跑。",
+      "pos": [
+        36,
+        167
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -46,42 +573,59 @@
       "sources": [
         {
           "path": "core/src/pam/entry/chat_rpc.py",
-          "line": 172,
-          "end_line": 190
+          "line": 223,
+          "end_line": 244
         },
         {
           "path": "core/src/pam/entry/chat_rpc.py",
-          "line": 213,
-          "end_line": 231
+          "line": 280,
+          "end_line": 299
         },
         {
           "path": "core/src/pam/project/chat.py",
           "line": 27,
           "end_line": 52
         }
+      ],
+      "explanation": "项目模块开启后，主机检查成员身份、写权限和项目目录。项目被冻结时应切换到派生项目。",
+      "pos": [
+        303,
+        167
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
       "id": "execute",
       "type": "backend",
-      "label": "模型执行",
-      "sublabel": "仅在选定项目内读写文件",
+      "label": "项目文件工具",
+      "sublabel": "仅在所选项目内读写",
       "sources": [
         {
           "path": "core/src/pam/project/chat.py",
           "line": 65,
-          "end_line": 115
+          "end_line": 139
         },
         {
           "path": "core/src/pam/turn/turn_tools.py",
-          "line": 644,
-          "end_line": 652
+          "line": 645,
+          "end_line": 658
         },
         {
           "path": "core/src/pam/turn/agent.py",
-          "line": 827,
-          "end_line": 842
+          "line": 859,
+          "end_line": 872
         }
+      ],
+      "pos": [
+        570,
+        431
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -97,14 +641,22 @@
         },
         {
           "path": "core/src/pam/iteration/pipeline.py",
-          "line": 1073,
-          "end_line": 1107
+          "line": 1103,
+          "end_line": 1115
         },
         {
           "path": "core/src/pam/iteration/pipeline.py",
-          "line": 1135,
+          "line": 1144,
           "end_line": 1156
         }
+      ],
+      "pos": [
+        570,
+        563
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -115,19 +667,28 @@
       "sources": [
         {
           "path": "core/src/pam/iteration/pipeline.py",
-          "line": 52,
-          "end_line": 59
+          "line": 56,
+          "end_line": 60
         },
         {
           "path": "core/src/pam/iteration/pipeline.py",
-          "line": 743,
-          "end_line": 764
+          "line": 748,
+          "end_line": 767
         },
         {
           "path": "core/src/pam/iteration/ledger.py",
           "line": 213,
           "end_line": 229
         }
+      ],
+      "explanation": "项目版本在采集完成后追加。检视结果独立保存，检视失败或取消不会产生新版本。",
+      "pos": [
+        570,
+        695
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -138,19 +699,27 @@
       "sources": [
         {
           "path": "core/src/pam/review/rpc.py",
-          "line": 223,
-          "end_line": 226
+          "line": 279,
+          "end_line": 283
         },
         {
           "path": "core/src/pam/review/rpc.py",
-          "line": 510,
-          "end_line": 553
+          "line": 797,
+          "end_line": 841
         },
         {
           "path": "core/src/pam/review/rpc.py",
-          "line": 576,
-          "end_line": 623
+          "line": 629,
+          "end_line": 642
         }
+      ],
+      "pos": [
+        837,
+        695
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -161,19 +730,27 @@
       "sources": [
         {
           "path": "core/src/pam/review/job_store.py",
+          "line": 1,
+          "end_line": 7
+        },
+        {
+          "path": "core/src/pam/review/job_store.py",
           "line": 289,
           "end_line": 303
         },
         {
           "path": "core/src/pam/review/job_store.py",
           "line": 364,
-          "end_line": 388
-        },
-        {
-          "path": "core/src/pam/review/job_store.py",
-          "line": 409,
-          "end_line": 427
+          "end_line": 392
         }
+      ],
+      "pos": [
+        837,
+        827
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -184,19 +761,27 @@
       "sources": [
         {
           "path": "core/src/pam/iteration/rpc.py",
-          "line": 37,
+          "line": 38,
           "end_line": 41
         },
         {
           "path": "core/src/pam/iteration/rpc.py",
-          "line": 95,
-          "end_line": 107
+          "line": 84,
+          "end_line": 96
         },
         {
           "path": "core/src/pam/iteration/pipeline.py",
-          "line": 974,
-          "end_line": 987
+          "line": 983,
+          "end_line": 996
         }
+      ],
+      "pos": [
+        570,
+        827
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -206,20 +791,28 @@
       "sublabel": "链接有效且项目允许分享",
       "sources": [
         {
-          "path": "core/src/pam/share_sync/rpc.py",
-          "line": 85,
-          "end_line": 115
-        },
-        {
           "path": "core/src/pam/entry/shared_http.py",
           "line": 99,
           "end_line": 129
         },
         {
+          "path": "core/src/pam/entry/shared_http.py",
+          "line": 163,
+          "end_line": 173
+        },
+        {
           "path": "core/src/pam/project/deliverables.py",
-          "line": 43,
-          "end_line": 70
+          "line": 45,
+          "end_line": 55
         }
+      ],
+      "pos": [
+        303,
+        563
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -230,19 +823,27 @@
       "sources": [
         {
           "path": "core/src/pam/share_sync/rpc.py",
-          "line": 169,
-          "end_line": 188
+          "line": 185,
+          "end_line": 209
         },
         {
           "path": "core/src/pam/share_sync/bundle.py",
-          "line": 125,
-          "end_line": 165
+          "line": 157,
+          "end_line": 195
         },
         {
           "path": "core/src/pam/share_sync/bundle.py",
-          "line": 217,
-          "end_line": 225
+          "line": 290,
+          "end_line": 298
         }
+      ],
+      "pos": [
+        303,
+        695
+      ],
+      "size": [
+        151,
+        66
       ]
     },
     {
@@ -253,26 +854,126 @@
       "sources": [
         {
           "path": "core/src/pam/share_sync/rpc.py",
-          "line": 195,
-          "end_line": 214
+          "line": 210,
+          "end_line": 231
         }
+      ],
+      "explanation": "入队表示同步包已准备好。是否实际传输成功需要另看接收端回执。",
+      "pos": [
+        36,
+        695
+      ],
+      "size": [
+        151,
+        66
       ]
     }
   ],
   "connections": [
+    {
+      "id": "restart-turn",
+      "from": "restart",
+      "to": "turn",
+      "label": "可自动继续",
+      "variant": "dashed"
+    },
+    {
+      "id": "peer-handoff",
+      "from": "peer",
+      "to": "handoff",
+      "label": "认领与上送",
+      "variant": "security"
+    },
+    {
+      "id": "handoff-history",
+      "from": "handoff",
+      "to": "history",
+      "label": "应用有效变更",
+      "variant": "default"
+    },
+    {
+      "id": "turn-history",
+      "from": "turn",
+      "to": "history",
+      "label": "读取压缩输入",
+      "variant": "default"
+    },
+    {
+      "id": "turn-request",
+      "from": "turn",
+      "to": "request",
+      "label": "需要推理",
+      "variant": "emphasis"
+    },
+    {
+      "id": "request-capacity",
+      "from": "request",
+      "to": "capacity",
+      "label": "申请名额",
+      "variant": "security"
+    },
+    {
+      "id": "scheduled-capacity",
+      "from": "scheduled",
+      "to": "capacity",
+      "label": "核对可借名额",
+      "variant": "dashed"
+    },
+    {
+      "id": "turn-tools",
+      "from": "turn",
+      "to": "tools",
+      "label": "调用工具",
+      "variant": "emphasis"
+    },
+    {
+      "id": "tools-action",
+      "from": "tools",
+      "to": "action",
+      "label": "定时发送或付款",
+      "variant": "security"
+    },
+    {
+      "id": "tools-annual",
+      "from": "tools",
+      "to": "annual",
+      "label": "生成请求",
+      "variant": "default"
+    },
+    {
+      "id": "annual-delivery",
+      "from": "annual",
+      "to": "delivery",
+      "label": "成功后按会话送达",
+      "variant": "dashed"
+    },
+    {
+      "id": "redeliver-delivery",
+      "from": "redeliver",
+      "to": "delivery",
+      "label": "待送且复核通过",
+      "variant": "dashed"
+    },
+    {
+      "id": "bind-turn",
+      "from": "bind",
+      "to": "turn",
+      "label": "授权通过",
+      "variant": "security"
+    },
+    {
+      "id": "tools-execute",
+      "from": "tools",
+      "to": "execute",
+      "label": "项目文件操作",
+      "variant": "default"
+    },
     {
       "id": "start-bind",
       "from": "start",
       "to": "bind",
       "label": "指定项目",
       "variant": "emphasis"
-    },
-    {
-      "id": "bind-execute",
-      "from": "bind",
-      "to": "execute",
-      "label": "授权通过",
-      "variant": "security"
     },
     {
       "id": "execute-collect",
@@ -285,7 +986,7 @@
       "id": "collect-versions",
       "from": "collect",
       "to": "versions",
-      "label": "追加版本",
+      "label": "筛查通过后入账",
       "variant": "emphasis"
     },
     {
@@ -330,31 +1031,51 @@
       "to": "queue",
       "label": "打包成功",
       "variant": "dashed"
+    },
+    {
+      "id": "annual-accepted",
+      "from": "annual",
+      "to": "accepted",
+      "label": "受理后转待送",
+      "variant": "emphasis"
+    },
+    {
+      "id": "redeliver-accepted",
+      "from": "redeliver",
+      "to": "accepted",
+      "label": "读取状态"
+    },
+    {
+      "id": "redeliver-interrupted",
+      "from": "redeliver",
+      "to": "interrupted",
+      "label": "仅受理且任务已中断",
+      "variant": "dashed"
     }
   ],
   "cards": [
     {
       "dot": "cyan",
-      "title": "任务如何归属",
+      "title": "长会话如何接续",
       "items": [
-        "创建旁聊时提交项目编号。重跑前先确认派生项目和所用模型。",
-        "执行时复核成员身份和项目写权限。原项目冻结后需切换到新项目。"
+        "整包超限时，只压缩本轮输入之前的历史。换设备按来源恢复进度，重启后核对当前回合。",
+        "同一会话的前台等压缩时，整理按交办档排队。单个 Core 共享资源上限，定时任务借位仍须留出前台名额。"
       ]
     },
     {
       "dot": "emerald",
-      "title": "版本和检视分开记录",
+      "title": "如何避免重复执行",
       "items": [
-        "只读回合不触发项目写入采集。采集有独立的完成时点。",
-        "检视失败或取消不会增加版本。时间线读取最近一次已完成的结论。"
+        "发送或付款按批准参数登记。损坏或未决的动作记录保留待核对，不自动重发。",
+        "后台年报先记录受理，成品发布时登记待送。启动时按状态复核补发或提示中断。"
       ]
     },
     {
       "dot": "amber",
-      "title": "分享与交付边界",
+      "title": "团队项目的边界",
       "items": [
-        "只读链接按访问范围返回项目内容。导出副本的脱敏规则不适用于在线链接。",
-        "同步回执只说明已打包和入队。图中路径据源码整理，尚未做运行验收。"
+        "只读回合不采集版本，时间线只汇合已经完成的检视。",
+        "访客只读链接受分享权限限制。同步入队后仍需确认传输结果。"
       ]
     }
   ]

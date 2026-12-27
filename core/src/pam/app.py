@@ -6,6 +6,7 @@ import logging
 
 from . import edition
 from .base import assemble, lifecycle
+from .base.outcome import best_effort
 from .entry.app_wiring import build_agent, wire
 from .mcp_tools import McpState
 from .chat.persona import Persona
@@ -15,7 +16,7 @@ from .mem.alignment import Alignment
 from .tools.connectors.connectors import Connectors
 from .conf.config import Config, load_config
 from .store import retention
-from .store.db import DB, new_id
+from .store.db import new_id
 from .store.events import EventBus
 from .feeds.feed import Feed
 from .mem.forget import Forget
@@ -24,6 +25,7 @@ from .feeds.ideas import Ideas
 from .model.llm import LLMClient
 from .mem.memory import Memory
 from .mesh.nodes import Nodes
+from .entry.agent_workers import AgentWorkers
 from .chat.presentations import Presentations
 from .turn.reactions import Reactions
 from .runtime.procs import Procs
@@ -58,6 +60,7 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         from .store import db_salvage
 
         self.db, self.salvaged = db_salvage.open_db(cfg.db_path)  # 库坏了：挪开坏文件、新建、把读得出的行抢救过去（db_salvage.py）
+        self.agent_db, self.agent_salvaged = db_salvage.open_agent_db(cfg.agent_db_path)  # 其他 AI 工具会话拆库（agent_sessions.db）
         # 冷初始化事务：下面整段装配（二十来个模块各自 ensure 建表）+ wire(self) 合成一笔，最后一行 done() 才 COMMIT。
         # 原来这些各自是一笔：Windows（NTFS + Defender）每笔 COMMIT 0.5–2.5 s，冷启 STEP:db-init 86 s（db.ColdInit）。
         # 事务的开 / 合只能落在赋值语句上：__init__ 的语句形状被 core/tests/test_app_wiring.py 钉死（只许给 self 赋值 / import / 一次 wire(self)）。
@@ -101,9 +104,11 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         self.forget = self._mk(Forget)  # 遗忘（B:memory-design）
         self.presentations = self._mk(Presentations)
         self.reactions = self._mk(Reactions)  # 表情回应与引用（B:react-core）
+        self.redactor = self._mk(Redactor)  # S-PV-10：已知密钥值遮盖（policies/safety.toml [secrets]）；排队迁移改写正文前要先用它遮一遍
         self.agent = build_agent(self)
         self.persona = self._mk(Persona)
         self.soul = self._mk(Soul)  # soul 状态引擎：观察事件总线发 soul.state（pam.soul）
+        self.agent_workers = self._mk(AgentWorkers)  # Agent Computer durable queue：Core 子任务 producer 与认证 worker RPC 共用 SQLite 协议
         self.subagents = self._mk(Subagents)
         from .ingest.inbox import Inbox
 
@@ -153,7 +158,6 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         from .runtime.env import RuntimeEnv
 
         self.runtime_env = self._mk(RuntimeEnv)  # 运行环境管理（docs/design/runtime-environment.md）：登记、对账、池子；开关全在 runtime.toml，默认关
-        self.redactor = self._mk(Redactor)  # S-PV-10：已知密钥值遮盖（policies/safety.toml [secrets]）
         from .compute_share import free_compute
         from .model.model_sources import ModelSources
         from .chat.persona import user_call_name
@@ -277,6 +281,10 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
             if db is not None:
                 db.cold_init_abort()
                 db.close()
+            adb = getattr(app, "agent_db", None)
+            if adb is not None:
+                with best_effort("初始化失败收尾时关闭 agent_sessions.db 失败不掩盖原始异常", log):
+                    adb.close()
             raise
         rolled = None
         if recover:  # 上次恢复 / 重置换库到一半被杀：先回到之前，再照常初始化（data_controls.py「换库后失败 / 被杀」）
@@ -286,11 +294,20 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         app.init(recover=recover)
         if rolled:
             data_controls._rollback_note(app, rolled[0], rolled[1], "Familiar 中途停了")
+        if app.agent_salvaged is not None:
+            from .store import db_salvage as _ds
+
+            _ds.record_agent_salvage(app, app.agent_salvaged)
         if app.salvaged is not None:
             from .datalife import data_controls
             from .store import db_salvage
 
             db_salvage.announce(app, app.salvaged, data_controls.list_backups)
+        elif app.agent_salvaged is not None:
+            from .datalife import data_controls
+            from .store import db_salvage
+
+            db_salvage.announce(app, app.agent_salvaged, data_controls.list_backups)
         return app
 
     def _assemble_enterprise(self) -> tuple[str, ...]:
@@ -403,3 +420,16 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
 
         admission.GATE.reset()  # 关掉的进程不该把「资源正在被替换」的门留给同一个进程里的下一个 App
         await self._aclose_probes()  # 关停过程里服务还会调一次 sync（每次模型调用前都调），可能又起了探测：再收一次，别把它留在正要关的循环里
+        db = getattr(self, "db", None)
+        if db is not None:
+            with best_effort("关停时关闭 pam.db 失败不影响其余收尾", log):
+                db.close()
+        diary = getattr(self, "diary", None)
+        diary_close = getattr(diary, "close", None)
+        if callable(diary_close):
+            with best_effort("关停时关闭 diary.db 失败不影响其余收尾", log):
+                diary_close()
+        adb = getattr(self, "agent_db", None)
+        if adb is not None:
+            with best_effort("关停时关闭 agent_sessions.db 失败不影响其余收尾", log):
+                adb.close()

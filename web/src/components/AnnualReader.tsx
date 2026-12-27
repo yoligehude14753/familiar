@@ -1,11 +1,13 @@
 import { useMemo, useRef, useState, type PointerEvent } from 'react'
-import { t as tr } from '../lib/i18n'
+import { lang, t as tr } from '../lib/i18n'
 import { WIDGET_SANDBOX } from '../lib/widgetCards'
 import { Icon } from './Icon'
 import { Dialog } from './ui'
 import './annual-reader.css'
 
-const chapters = [tr('账单@@年报'), tr('搭档@@年报'), tr('节奏'), tr('人格@@年报'), tr('洞察@@年报')]
+const chapters = lang === 'en'
+  ? ['Bill', 'Team', 'Pace', 'Type', 'Hardware', 'Letter']
+  : ['年度账单', '年度搭档', '时间节律', '年度人格', '年度硬件', '岁末来信']
 const posterStyle = `<style id="annual-reader-host">
 html body #deck{width:100vw;height:100vh;transform:none}
 #deck .slide{border-radius:0;box-shadow:none;transition:none}
@@ -64,7 +66,7 @@ export function AnnualReader({ title, html, share }: { title: string; html: stri
   }
   const shareButton = <button type="button" className="annual-send" aria-label={tr('分享年报')} onClick={share}>
     <Icon name="share" size={16}/>{tr('分享')}</button>
-  const position = `${page} / ${chapters.length} · ${chapters[page - 1]}`
+  const position = `${page}/${chapters.length} · ${chapters[page - 1]}`
   const body = <>
     <div className="annual-paper" data-turnable={interactive} data-autofocus={expanded && interactive || undefined} role="group" tabIndex={interactive ? 0 : undefined}
       aria-label={interactive ? position : title} onPointerDown={event => {
@@ -94,10 +96,19 @@ export function AnnualReader({ title, html, share }: { title: string; html: stri
   </>
   return <section className="annual-reader" aria-label={title} onKeyDown={event => {
     if (!interactive || event.altKey || event.ctrlKey || event.metaKey) return
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    event.stopPropagation()
-    turn(page + (event.key === 'ArrowLeft' ? -1 : 1))
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault()
+      event.stopPropagation()
+      turn(page + (event.key === 'ArrowLeft' ? -1 : 1))
+      return
+    }
+    if (/^[1-9]$/.test(event.key)) {
+      const screen = Number(event.key)
+      if (screen > chapters.length) return
+      event.preventDefault()
+      event.stopPropagation()
+      turn(screen)
+    }
   }}>
     <div className="annual-head">
       <strong>{title}</strong>{shareButton}

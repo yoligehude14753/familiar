@@ -1,0 +1,6 @@
+# 跨设备 / 跨 Agent 自主编排开关：与 policies/edition.toml 的 unrestricted 是同一个「无限模式」开关（默认关）。
+# 持久状态只由 policies/edition.toml 的 unrestricted 决定；orchestration.unlimited 的读取与写入都映射到 edition.unrestricted，
+# 本文件只保留包内默认键与说明，运行时覆盖文件 <data_dir>/design/policies/orchestration.toml 不再被读取。
+# 打开无限模式后允许自动跨设备 / 跨 Agent 选择执行器；付费策略、并发上限与设备授权不变，
+# 付费防火墙（paid_fallback / bg_paid）严格保留，绝不静默消耗付费 API key。
+unlimited = false

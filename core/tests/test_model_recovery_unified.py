@@ -1,6 +1,7 @@
 """RC6 Core 统一来源健康、定向自检与原生恢复回归。"""
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -8,8 +9,39 @@ import pytest
 
 from pam.model import engines
 from test_model_sources import KEY_A, KEY_B, add, make_app, server, mapp  # noqa: F401
+from conftest import bg_tasks
 
 PLATFORM = "platform"
+
+
+async def settle_recover(app, r: dict, timeout: float = 15.0) -> dict:
+    """等待异步 models.recover 操作到达终态，并整理成原同步调用同形的结果。"""
+    from pam.model import recovery
+
+    if not isinstance(r, dict) or r.get("state") != "running":
+        return r
+    op_id = r.get("operation_id")
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        op = recovery._current_op(app)
+        if isinstance(op, dict) and op.get("operation_id") == op_id and op.get("state") != "running":
+            ready = op.get("state") == "ready"
+            out = {**r, "ok": ready, "state": op.get("state"), "stage": op.get("stage"),
+                   "source_id": op.get("source_id"), "operation_id": op_id,
+                   "recovery": recovery._public_op(app, op), "order_rev": recovery._revision(app)}
+            if not ready and op.get("reason_code"):
+                out["reason_code"] = op["reason_code"]
+            if op.get("error"):
+                out["error"] = op["error"]
+            if op.get("choices"):
+                out["choices"] = op["choices"]
+            if isinstance(op.get("test"), dict):
+                out["test"] = op["test"]
+            if op.get("source_id"):
+                out["id"] = op["source_id"]
+            return out
+        await asyncio.sleep(0.01)
+    raise AssertionError(f"恢复操作 {op_id} 在 {timeout}s 内没有到达终态")
 
 
 @pytest.fixture(autouse=True)
@@ -110,7 +142,7 @@ async def test_recover_verify_enables_pins_and_sets_recovery(server, tmp_path):
         await app.rpc_call("models.order", {"order": [a, b, PLATFORM], "disabled": [a, PLATFORM]})
         server.mode["a"] = "ok"
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
         assert r["ok"] and r["state"] == "ready" and r["source_id"] == a and r["test"]["ok"]
         v = app.model_sources.view(refresh=False)
         assert v["sources"][0]["id"] == a and next(s for s in v["sources"] if s["id"] == a)["enabled"]
@@ -604,7 +636,7 @@ async def test_recover_failed_verify_terminal_not_deleted_by_inspect(server, tmp
         await rpc.call("models.order", {"order": [a, b, PLATFORM], "disabled": [a, PLATFORM]})
         rev = app.model_sources.view(refresh=False)["order_rev"]
         server.mode["a"] = "down"
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
         assert r["ok"] is False and r["state"] == "failed" and r["stage"] == "verifying" and r["reason_code"] == "upstream"
         op_id = r["operation_id"]
         v = app.model_sources.view(refresh=False)
@@ -632,17 +664,20 @@ async def test_recover_verify_config_changed_during_retest(server, tmp_path, mon
         started, release = asyncio.Event(), asyncio.Event()
         orig = app.model_sources.retest
 
-        async def slow_retest(sid, level="quick", *, target=None, persist=True):
+        async def slow_retest(sid, level="quick", *, target=None, persist=True, only_checks=None):
             started.set()
             await release.wait()
-            return await orig(sid, level=level, target=target, persist=persist)
+            if only_checks is None:
+                return await orig(sid, level=level, target=target, persist=persist)
+            return await orig(sid, level=level, target=target, persist=persist, only_checks=only_checks)
         monkeypatch.setattr(app.model_sources, "retest", slow_retest)
-        task = asyncio.create_task(app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
+        r0 = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        assert r0["ok"] and r0["state"] == "running" and r0["operation_id"]
         await asyncio.wait_for(started.wait(), 5)
         # 等待期间用户把顺序改成 b 在前：旧操作最终必须 config_changed，不覆盖用户后续选择
         await rpc.call("models.order", {"order": [b, a, PLATFORM], "disabled": [PLATFORM]})
         release.set()
-        r = await asyncio.wait_for(task, 5)
+        r = await settle_recover(app, r0, timeout=5)
         assert r["ok"] is False and r["state"] == "failed" and r["reason_code"] == "config_changed"
         saved = app.model_sources._load()
         assert saved["order"][:2] == [b, a] and a not in saved["disabled"]
@@ -664,13 +699,16 @@ async def test_recover_verify_busy_and_duplicate_operation(server, tmp_path, mon
         calls = []
         orig = app.model_sources.retest
 
-        async def slow_retest(sid, level="quick", *, target=None, persist=True):
+        async def slow_retest(sid, level="quick", *, target=None, persist=True, only_checks=None):
             calls.append(sid)
             started.set()
             await release.wait()
-            return await orig(sid, level=level, target=target, persist=persist)
+            if only_checks is None:
+                return await orig(sid, level=level, target=target, persist=persist)
+            return await orig(sid, level=level, target=target, persist=persist, only_checks=only_checks)
         monkeypatch.setattr(app.model_sources, "retest", slow_retest)
-        first = asyncio.create_task(app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
+        first = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        assert first["ok"] and first["state"] == "running"
         await asyncio.wait_for(started.wait(), 5)
         op_id = app.model_sources.view(refresh=False)["recovery"].get("operation_id")
         # 同一动作、同一目标、同一版本重复点击：返回现有 operation_id，不启动第二份验证
@@ -681,8 +719,8 @@ async def test_recover_verify_busy_and_duplicate_operation(server, tmp_path, mon
         assert other["ok"] is False and other["reason_code"] == "busy" and other["operation_id"] == op_id
         assert calls == [a] and app.model_sources.view(refresh=False)["recovery"]["operation_id"] == op_id
         release.set()
-        res = await asyncio.wait_for(first, 5)
-        assert res["ok"] and res["state"] == "ready" and res["operation_id"] == op_id and calls == [a]
+        res = await settle_recover(app, first, timeout=5)
+        assert res["ok"] and res["state"] == "ready" and res["operation_id"] == op_id and calls and calls[0] == a
     finally:
         await app.llm.aclose()
         await app.close()
@@ -700,28 +738,26 @@ async def test_recover_verify_timeout_and_rpc_cancel_publish_terminal(server, tm
         await rpc.call("models.order", {"order": [a, PLATFORM], "disabled": [PLATFORM]})
         orig = app.model_sources.retest
 
-        async def slow_retest(sid, level="quick", *, target=None, persist=True):
+        async def slow_retest(sid, level="quick", *, target=None, persist=True, only_checks=None):
             await asyncio.sleep(2)
-            return await orig(sid, level=level, target=target, persist=persist)
+            if only_checks is None:
+                return await orig(sid, level=level, target=target, persist=persist)
+            return await orig(sid, level=level, target=target, persist=persist, only_checks=only_checks)
         monkeypatch.setattr(app.model_sources, "retest", slow_retest)
         # 内部统一预算到点：发布 verify_timeout 终态并返回失败响应
         monkeypatch.setattr(recovery, "RECOVER_BUDGET_S", 0.05)
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
         assert r["ok"] is False and r["state"] == "failed" and r["reason_code"] == "verify_timeout"
         assert app.model_sources.view(refresh=False)["recovery"]["state"] == "failed"
-        # 外层 RPC 超时取消内部协程：先按归属发布终态，再让网关按 timeout 处理
+        # 外层 RPC 不再挂住等待验证：受理即返回 running，验证预算到点由 Core 发布终态
         monkeypatch.setattr(recovery, "RECOVER_BUDGET_S", 110.0)
-        import pam.entry.rpc as rpc_mod
-        monkeypatch.setattr(rpc_mod.limits, "route_limits", lambda route: (0.05, 0))
+        monkeypatch.setattr(recovery, "RECOVER_BUDGET_S", 0.05)
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        with pytest.raises(RpcError) as ei:
-            await rpc.call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
-        assert ei.value.code == "timeout"
-        await asyncio.sleep(0.01)
-        rec = app.model_sources.view(refresh=False)["recovery"]
-        assert rec["state"] in ("cancelled", "failed") and rec["state"] != "running"
-        assert rec.get("operation_id")
+        r2 = await rpc.call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        assert r2["ok"] and r2["state"] == "running" and r2["operation_id"]
+        done = await settle_recover(app, r2)
+        assert done["state"] == "failed" and done["reason_code"] == "verify_timeout"
     finally:
         await app.llm.aclose()
         await app.close()
@@ -764,7 +800,14 @@ async def test_watch_start_config_changed_during_wait_terminal_and_new_operation
         found = await engines.discover(app)
         engine_id = next(e["engine_id"] for e in found["engines"] if e.get("port") == port)
         watchers = []
-        monkeypatch.setattr(engines.bg, "spawn", lambda coro, **kw: watchers.append(coro))
+        real_spawn = engines.bg.spawn
+
+        def capture_spawn(coro, **kw):
+            if kw.get("name") == "engines.watch_start":
+                watchers.append(coro)
+                return None
+            return real_spawn(coro, **kw)
+        monkeypatch.setattr(engines.bg, "spawn", capture_spawn)
         spawned = []
 
         async def fake_start(argv, **kw):
@@ -795,7 +838,7 @@ async def test_watch_start_config_changed_during_wait_terminal_and_new_operation
         assert not engines._state(app).get("starting")
         # 失败后可以立即发起新操作，并且不被旧 watcher 清理
         server_rev = app.model_sources.view(refresh=False)["order_rev"]
-        r2 = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": "a", "rev": server_rev})
+        r2 = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": "a", "rev": server_rev}))
         assert r2["ok"] and r2["state"] == "ready" and r2["operation_id"] != op_id
     finally:
         if fake is not None:
@@ -952,6 +995,11 @@ async def test_recover_platform_updates_only_target_provider_health(tmp_path, mo
             assert app.llm.provider_health("pa", alias)["state"] == "healthy"
             # 不能用 _mark_source_healthy("platform") 把另一台 Provider 也标成成功
             assert app.llm.provider_health("pb", alias)["state"] != "healthy"
+            # 平台后台 json_schema/vision 能力补测只打目标 A；等它收尾后再清请求计数，避免和前台聊天混在一起
+            pending = [t for t in bg_tasks("model_sources.") if not t.done()]
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
+            assert b.calls == []
             # 默认前台聊天命中刚才选择的 A（即使配置顺序 A 在前、B 也在）
             a.calls.clear()
             b.calls.clear()
@@ -1045,7 +1093,6 @@ async def test_inspect_running_engine_choices_are_precise_verify_targets(tmp_pat
 
     monkeypatch.setattr(engines, "SCRIPT", None)
     monkeypatch.setattr(engines, "lan_hosts", lambda: [])
-    monkeypatch.setattr(engines.bg, "spawn", lambda coro, **kw: coro.close())
     fake = await FakeEngine("strata", ["chat-model"]).start()
     monkeypatch.setattr(engines, "PORTS", (("strata", fake.port),))
     app = make_app(tmp_path / "pam")
@@ -1081,7 +1128,6 @@ async def test_recover_verify_engine_id_model_single_commit_pins(tmp_path, monke
 
     monkeypatch.setattr(engines, "SCRIPT", None)
     monkeypatch.setattr(engines, "lan_hosts", lambda: [])
-    monkeypatch.setattr(engines.bg, "spawn", lambda coro, **kw: coro.close())
     fake = await FakeEngine("strata", ["chat-model"]).start()
     monkeypatch.setattr(engines, "PORTS", (("strata", fake.port),))
     app = make_app(tmp_path / "pam")
@@ -1098,7 +1144,7 @@ async def test_recover_verify_engine_id_model_single_commit_pins(tmp_path, monke
         async def no_regular_commit(prepared, who="models.set"):
             raise AssertionError("verify_and_use 不应调用普通来源提交")
         monkeypatch.setattr(app.model_sources, "commit_source", no_regular_commit)
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "model": ch["model"], "rev": ch["revision"]})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "model": ch["model"], "rev": ch["revision"]}))
         assert r["ok"] and r["state"] == "ready" and r["source_id"] and r["stage"] == "done"
         assert r["recovery"]["version"] == 2 and r["recovery"]["single_commit"] is True and r["recovery"]["precise_targets"] is True
         v = app.model_sources.view(refresh=False)
@@ -1111,7 +1157,7 @@ async def test_recover_verify_engine_id_model_single_commit_pins(tmp_path, monke
         assert v["order_rev"] > rev and v["recovery"]["operation_id"] == r["operation_id"]
         # 已登记后再次仅用 engine_id + model 验证：复用同一来源、不重复新增/重排
         rev2 = v["order_rev"]
-        r2 = await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "model": "chat-model", "rev": rev2})
+        r2 = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "model": "chat-model", "rev": rev2}))
         assert r2["ok"] and r2["state"] == "ready" and r2["source_id"] == r["source_id"]
         assert app.model_sources.view(refresh=False)["order_rev"] == rev2
         assert len([x for x in app.model_sources._load()["items"] if x["id"] == r["source_id"]]) == 1
@@ -1159,6 +1205,34 @@ async def test_models_adopt_route_passes_and_validates_engine_id(tmp_path, monke
 
 # ---------- Codex 第一轮复审 R01 / R02 ----------
 
+def _reserve_stopped_port() -> tuple[int, socket.socket | None]:
+    """分配一个当前未监听的本机端口。Linux 持未 listen 的绑定套接字防止并行 worker 抢占同端口；
+    macOS/Windows 避开系统临时端口段并立刻关闭，避免 connect 触发 SYN 超时。"""
+    import os
+    import socket
+    import sys
+
+    if sys.platform.startswith("linux"):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1], s
+    base = 21000 + (os.getpid() % 700) * 10
+    for off in range(100):
+        cand = 21000 + ((base - 21000 + off) % 7900)
+        s = socket.socket()
+        try:
+            s.bind(("127.0.0.1", cand))
+            s.close()
+            return cand, None
+        except OSError:
+            s.close()
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port, None
+
+
 def _stopped_strata_marker(tmp_path, port: int, model: str = "model-a"):
     d = tmp_path / "Strata"
     bindir = d / "terminal" / "current" / "bin"
@@ -1182,12 +1256,8 @@ async def _fast_start_watchers(monkeypatch):
 
 async def test_start_handoff_exception_and_cancel_leave_terminal_operation(tmp_path, monkeypatch):
     from pam.model import recovery
-    import socket
 
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port, hold = _reserve_stopped_port()
     d = _stopped_strata_marker(tmp_path, port)
     monkeypatch.setenv("STRATA_DATA_DIR", str(d))
     monkeypatch.setattr(engines, "PORTS", ())
@@ -1228,6 +1298,8 @@ async def test_start_handoff_exception_and_cancel_leave_terminal_operation(tmp_p
         r3 = await app.rpc_call("models.recover", {"action": "start_and_use", "engine_id": engine_id, "rev": rev})
         assert r3["ok"] and r3["state"] == "running" and r3["operation_id"] not in (r["operation_id"], rec["operation_id"])
     finally:
+        if hold is not None:
+            hold.close()
         await app.llm.aclose()
         await app.close()
 
@@ -1296,14 +1368,14 @@ async def test_commit_transaction_exception_terminal_and_recoverable(server, tmp
             raise RuntimeError("disk write failed")
         monkeypatch.setattr(app.db, "kv_set_tx", boom)
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
         assert r["ok"] is False and r["state"] == "failed" and r["reason_code"] == "save_failed"
         rec = app.model_sources.view(refresh=False)["recovery"]
         assert rec["operation_id"] == r["operation_id"] and rec["state"] == "failed"
         assert app.model_sources._load() == before  # 未提交任何半成品配置
         monkeypatch.setattr(app.db, "kv_set_tx", orig)
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        r2 = await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev})
+        r2 = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
         assert r2["ok"] and r2["state"] == "ready" and r2["operation_id"] != r["operation_id"]
     finally:
         await app.llm.aclose()
@@ -1312,12 +1384,8 @@ async def test_commit_transaction_exception_terminal_and_recoverable(server, tmp
 
 async def test_watch_start_explicit_model_survives_async_start(tmp_path, monkeypatch):
     from test_engines import FakeEngine
-    import socket
 
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port, hold = _reserve_stopped_port()
     d = _stopped_strata_marker(tmp_path, port, model="model-a")
     monkeypatch.setenv("STRATA_DATA_DIR", str(d))
     monkeypatch.setattr(engines, "PORTS", ())
@@ -1329,7 +1397,14 @@ async def test_watch_start_explicit_model_survives_async_start(tmp_path, monkeyp
         found = await engines.discover(app)
         engine_id = next(e["engine_id"] for e in found["engines"] if e.get("port") == port)
         watchers = []
-        monkeypatch.setattr(engines.bg, "spawn", lambda coro, **kw: watchers.append(coro))
+        real_spawn = engines.bg.spawn
+
+        def capture_spawn(coro, **kw):
+            if kw.get("name") == "engines.watch_start":
+                watchers.append(coro)
+                return None
+            return real_spawn(coro, **kw)
+        monkeypatch.setattr(engines.bg, "spawn", capture_spawn)
         async def fake_start(argv, **kw):
             return SimpleNamespace(pid=4242, returncode=None)
         monkeypatch.setattr(engines.subproc, "start", fake_start)
@@ -1338,6 +1413,8 @@ async def test_watch_start_explicit_model_survives_async_start(tmp_path, monkeyp
                                                   "model": "model-a", "rev": rev})
         assert r["ok"] and r["state"] == "running"
         # 真实引擎公布顺序为 B,A；必须仍选择用户指定的 A（第二候选）
+        if hold is not None:
+            hold.close()
         fake = await FakeEngine("strata", ["model-b", "model-a"]).start(port)
         await _fast_start_watchers(monkeypatch)
         await asyncio.wait_for(watchers[0], 10)
@@ -1349,6 +1426,8 @@ async def test_watch_start_explicit_model_survives_async_start(tmp_path, monkeyp
         await app.llm.chat([{"role": "user", "content": "hi"}], role="chat")
         assert "model-a" in fake.calls and "model-b" not in fake.calls
     finally:
+        if hold is not None:
+            hold.close()
         if fake is not None:
             await fake.runner.cleanup()
         await app.llm.aclose()
@@ -1357,12 +1436,8 @@ async def test_watch_start_explicit_model_survives_async_start(tmp_path, monkeyp
 
 async def test_watch_start_explicit_model_missing_fails_not_fallback(tmp_path, monkeypatch):
     from test_engines import FakeEngine
-    import socket
 
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port, hold = _reserve_stopped_port()
     d = _stopped_strata_marker(tmp_path, port, model="model-a")
     monkeypatch.setenv("STRATA_DATA_DIR", str(d))
     monkeypatch.setattr(engines, "PORTS", ())
@@ -1382,6 +1457,8 @@ async def test_watch_start_explicit_model_missing_fails_not_fallback(tmp_path, m
         r = await app.rpc_call("models.recover", {"action": "start_and_use", "engine_id": engine_id,
                                                   "model": "model-a", "rev": rev})
         assert r["ok"] and r["state"] == "running"
+        if hold is not None:
+            hold.close()
         fake = await FakeEngine("strata", ["model-b"]).start(port)  # 指定 A 不存在，只有 B
         await _fast_start_watchers(monkeypatch)
         await asyncio.wait_for(watchers[0], 10)
@@ -1391,6 +1468,8 @@ async def test_watch_start_explicit_model_missing_fails_not_fallback(tmp_path, m
         assert not [x for x in app.model_sources._load()["items"] if x.get("model") == "model-b"]
         assert not fake.calls  # 没有把 B 当作成功目标去跑普通聊天验证
     finally:
+        if hold is not None:
+            hold.close()
         if fake is not None:
             await fake.runner.cleanup()
         await app.llm.aclose()
@@ -1402,12 +1481,8 @@ async def test_watch_start_explicit_model_missing_fails_not_fallback(tmp_path, m
 @pytest.mark.parametrize("models", [["model-b", "model-a"], ["model-a", "model-b"]])
 async def test_watch_start_without_explicit_model_multi_candidates_requires_choice(tmp_path, monkeypatch, models):
     from test_engines import FakeEngine
-    import socket
 
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port, hold = _reserve_stopped_port()
     d = _stopped_strata_marker(tmp_path, port, model=models[0])
     monkeypatch.setenv("STRATA_DATA_DIR", str(d))
     monkeypatch.setattr(engines, "PORTS", ())
@@ -1426,6 +1501,8 @@ async def test_watch_start_without_explicit_model_multi_candidates_requires_choi
         rev = app.model_sources.view(refresh=False)["order_rev"]
         r = await app.rpc_call("models.recover", {"action": "start_and_use", "engine_id": engine_id, "rev": rev})
         assert r["ok"] and r["state"] == "running"
+        if hold is not None:
+            hold.close()
         fake = await FakeEngine("strata", models).start(port)
         await _fast_start_watchers(monkeypatch)
         await asyncio.wait_for(watchers[0], 10)
@@ -1435,6 +1512,8 @@ async def test_watch_start_without_explicit_model_multi_candidates_requires_choi
         assert not [x for x in app.model_sources._load()["items"] if x.get("model") in models]
         assert not fake.calls  # 没有把任何探测首候选拿去跑普通聊天验证
     finally:
+        if hold is not None:
+            hold.close()
         if fake is not None:
             await fake.runner.cleanup()
         await app.llm.aclose()
@@ -1446,7 +1525,6 @@ async def test_verify_engine_route_without_model_multi_candidates_requires_choic
 
     monkeypatch.setattr(engines, "SCRIPT", None)
     monkeypatch.setattr(engines, "lan_hosts", lambda: [])
-    monkeypatch.setattr(engines.bg, "spawn", lambda coro, **kw: coro.close())
     fake = await FakeEngine("strata", ["model-b", "model-a"]).start()
     monkeypatch.setattr(engines, "PORTS", (("strata", fake.port),))
     app = make_app(tmp_path / "pam")
@@ -1454,7 +1532,7 @@ async def test_verify_engine_route_without_model_multi_candidates_requires_choic
         found = await app.rpc_call("models.discover", {})
         eid = next(e["engine_id"] for e in found["engines"] if e.get("port") == fake.port)
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "rev": rev})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "rev": rev}))
         assert r["ok"] is False and r["state"] == "failed" and r["reason_code"] == "ambiguous_target"
         assert sorted(c["model"] for c in (r.get("choices") or [])) == ["model-a", "model-b"]
         assert not [x for x in app.model_sources._load()["items"] if x.get("model") in ("model-a", "model-b")]
@@ -1470,7 +1548,6 @@ async def test_verify_engine_route_without_model_single_candidate_still_uses_it(
 
     monkeypatch.setattr(engines, "SCRIPT", None)
     monkeypatch.setattr(engines, "lan_hosts", lambda: [])
-    monkeypatch.setattr(engines.bg, "spawn", lambda coro, **kw: coro.close())
     fake = await FakeEngine("strata", ["only-model"]).start()
     monkeypatch.setattr(engines, "PORTS", (("strata", fake.port),))
     app = make_app(tmp_path / "pam")
@@ -1478,7 +1555,7 @@ async def test_verify_engine_route_without_model_single_candidate_still_uses_it(
         found = await app.rpc_call("models.discover", {})
         eid = next(e["engine_id"] for e in found["engines"] if e.get("port") == fake.port)
         rev = app.model_sources.view(refresh=False)["order_rev"]
-        r = await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "rev": rev})
+        r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "engine_id": eid, "rev": rev}))
         assert r["ok"] and r["state"] == "ready"
         item = next(x for x in app.model_sources._load()["items"] if x.get("model") == "only-model")
         assert item["model"] == "only-model"
@@ -1489,12 +1566,7 @@ async def test_verify_engine_route_without_model_single_candidate_still_uses_it(
 
 
 async def test_starting_engine_request_reuse_compares_model_and_version(server, tmp_path, monkeypatch):
-    import socket
-
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port, hold = _reserve_stopped_port()
     d = _stopped_strata_marker(tmp_path, port, model="model-a")
     monkeypatch.setenv("STRATA_DATA_DIR", str(d))
     monkeypatch.setattr(engines, "PORTS", ())
@@ -1539,6 +1611,8 @@ async def test_starting_engine_request_reuse_compares_model_and_version(server, 
         rec2 = app.model_sources.view(refresh=False)["recovery"]
         assert rec2["state"] == "running" and rec2["operation_id"] == r1["operation_id"]
     finally:
+        if hold is not None:
+            hold.close()
         for w in watchers:
             w.close()
         await app.llm.aclose()
@@ -1547,12 +1621,8 @@ async def test_starting_engine_request_reuse_compares_model_and_version(server, 
 
 async def test_starting_engine_conflict_request_does_not_steal_original_watcher_result(tmp_path, monkeypatch):
     from test_engines import FakeEngine
-    import socket
 
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
+    port, hold = _reserve_stopped_port()
     d = _stopped_strata_marker(tmp_path, port, model="model-a")
     monkeypatch.setenv("STRATA_DATA_DIR", str(d))
     monkeypatch.setattr(engines, "PORTS", ())
@@ -1580,6 +1650,8 @@ async def test_starting_engine_conflict_request_does_not_steal_original_watcher_
         assert rec["state"] == "running" and rec["operation_id"] == r_a["operation_id"]
 
         # 原 watcher 真正执行到 ready，只保存 A，普通聊天只命中 A
+        if hold is not None:
+            hold.close()
         fake = await FakeEngine("strata", ["model-b", "model-a"]).start(port)
         await _fast_start_watchers(monkeypatch)
         await asyncio.wait_for(watchers[0], 10)
@@ -1591,6 +1663,8 @@ async def test_starting_engine_conflict_request_does_not_steal_original_watcher_
         await app.llm.chat([{"role": "user", "content": "hi"}], role="chat")
         assert fake.calls == ["model-a"]
     finally:
+        if hold is not None:
+            hold.close()
         if fake is not None:
             await fake.runner.cleanup()
         for w in watchers:

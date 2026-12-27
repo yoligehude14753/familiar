@@ -182,9 +182,10 @@ async def test_seeds_world_history_window_and_order(app, monkeypatch, tmp_path):
     hits = app.db.all("SELECT rowid FROM messages_fts WHERE messages_fts MATCH '牛奶要买'")
     assert hits, "messages 的 FTS 触发器没跟上：灌进来的消息搜不到"
 
-    # memory_fts 是独立内容的 fts5（没有触发器）：只灌 memory_claims 不会让它可检索，seed 自己按产品口径重建
-    assert r["counts"]["memory_fts"] == 2, f"两条真实主张都要进索引：{r['counts']}"
-    assert _count(app, "memory_fts") == 2
+    # memory_fts 是独立内容的 fts5（没有触发器）：只灌 memory_claims 不会让它可检索，seed 自己按产品口径重建；
+    # 单一投影覆盖所有可检索 claim（含旧说法）+ 保留的 memory_items（整理过的也进）：2 条主张 + 1 条历史 item。
+    assert r["counts"]["memory_fts"] == 3, f"两条主张和保留的观察条目都要进同一索引：{r['counts']}"
+    assert _count(app, "memory_fts") == 3
     mem_hits = app.db.all("SELECT ref FROM memory_fts WHERE memory_fts MATCH '无糖豆浆'")
     assert [h["ref"] for h in mem_hits] == ["cl_real_2"], f"灌回来的主张要能被记忆检索查到：{mem_hits}"
 
@@ -238,12 +239,12 @@ async def test_frozen_seed_filters_future_knowledge_but_keeps_plans(app, monkeyp
     assert app.db.one("SELECT next_run_at FROM tasks WHERE job_id='job_1'")["next_run_at"] == t + DAY
     assert _count(app, "memory_evidence") == _count(app, "memory_changes") == 1
     assert _count(app, "memory_items") == 2
-    assert {r["ref"] for r in app.db.all("SELECT ref FROM memory_fts")} == {"cl_real_1", "cl_real_2", "item_edge"}
+    assert {r["ref"] for r in app.db.all("SELECT ref FROM memory_fts")} == {"cl_real_1", "cl_real_2", "item_old", "item_edge"}
 
     await rpc(app).call("test.reset_case", {"clear_world": True}, None)
     assert _count(app, "memory_items") == _count(app, "memory_fts") == 0
     reloaded = await rpc(app).call("test.world_seed", {"path": str(snap)}, None)
-    assert reloaded["counts"]["memory_items"] == 2 and reloaded["counts"]["memory_fts"] == 3
+    assert reloaded["counts"]["memory_items"] == 2 and reloaded["counts"]["memory_fts"] == 4
 
 
 async def test_second_call_inserts_nothing(app, monkeypatch, tmp_path):

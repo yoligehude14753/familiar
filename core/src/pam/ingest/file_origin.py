@@ -10,7 +10,9 @@
 from __future__ import annotations
 
 import re
+import sqlite3
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from ..base import design
@@ -221,7 +223,36 @@ def for_refs(db, refs: Any, tz, *, en: bool = False) -> str:
     ids = [i.strip() for i in ids if i and i.strip()][:8]
     if not ids:
         return ""
-    for r in db.all(f"SELECT o.id, o.kind, o.observed_at, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))}) ORDER BY o.observed_at", tuple(ids)):
+    marks = ",".join("?" * len(ids))
+    rows: list[dict] = []
+    try:
+        rows.extend(db.all(
+            f"SELECT o.id, o.kind, o.observed_at, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id "
+            f"WHERE o.id IN ({marks}) ORDER BY o.observed_at", tuple(ids)))
+    except sqlite3.OperationalError as e:
+        if "no such table" not in str(e).lower():
+            raise
+    # agent.* 的观察拆在 agent_sessions.db：按同一个出处 id 再查外库（pam.db 的兄弟文件），不丢文件时间行
+    path = getattr(db, "path", None)
+    if path is not None:
+        agent_path = Path(path).parent / "agent_sessions.db"
+        if agent_path.is_file() and agent_path.resolve() != Path(path).resolve():
+            try:
+                ac = sqlite3.connect(f"file:{agent_path}?mode=ro", uri=True)
+                try:
+                    ac.row_factory = sqlite3.Row
+                    rows.extend(dict(r) for r in ac.execute(
+                        f"SELECT o.id, o.kind, o.observed_at, b.text FROM agent_observations o "
+                        f"JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({marks}) ORDER BY o.observed_at", tuple(ids)))
+                finally:
+                    ac.close()
+            except sqlite3.OperationalError as e:
+                if "no such table" not in str(e).lower():
+                    raise
+            except sqlite3.DatabaseError:
+                pass
+    rows.sort(key=lambda r: r.get("observed_at") or 0)
+    for r in rows:
         if is_file(r) and (line := describe(r, tz, en=en)):
             return line
     return ""

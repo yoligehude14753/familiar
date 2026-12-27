@@ -16,6 +16,7 @@ from ...base.tool_api import Action, action_tool
 from ...chat.presentations import card_id
 from .. import ToolRegistry, err
 from .._schema import STR
+from ..reply import DELIVERABLE_DELIVERED
 
 if TYPE_CHECKING:
     from ...app import App
@@ -23,12 +24,7 @@ if TYPE_CHECKING:
 
 CHAT = frozenset({"chat", "side"})  # 聊天与旁聊，与 artifact 工具同一个叫法；主动产出 / 子任务不经这里
 
-# ctx.turn 上的标记：这一轮已经把成品（卡片 / 网页 / 文件卡）交出去了，回复里不再摆选项（用户 12-17）。
-# 键名故意是**通用的**（不叫 no_options / annual_report）：判据是「交没交成品」，不是「是不是年报」——
-# 别的产物类工具打同一个键就自动复用这条拒绝，tools/reply 也只认这个键、不认是哪个工具交的。
-DELIVERABLE_DELIVERED = "deliverable_delivered"
-# 保留别名（值不变）：老代码 / 既有测试仍按 NO_OPTIONS 读这个键，语义已经是「成品已交付」。
-NO_OPTIONS = DELIVERABLE_DELIVERED
+# ctx.turn 上的通用交付标记由 tools/reply 定义，这里直接复用同一个键，不再自带副本或旧别名。
 
 log = logging.getLogger(__name__)
 
@@ -72,24 +68,29 @@ def _mark_control_input(app: "App", ctx: "ToolContext", action: str) -> dict[str
     return {"session_id": session_id, "user_mid": user_mid, "captured_at": clock.now_local().timestamp()}
 
 
-def attach_card(ctx: "ToolContext", r: dict) -> dict:
-    """聊天只挂一张可翻阅的年报。预览不可用时才挂文件卡。
+def attach_card(ctx: "ToolContext", r: dict, *, presentation_id: str | None = None,  # default-ok: None = 直接调用未显式选卡时从返回体里选预览卡 / 文件卡
+                embed_token: str | None = None) -> dict:  # default-ok: None = 同上；_deliver_report 会显式传 runner 选好的卡 / token
+    """聊天只挂一张可翻阅的年报。优先复用 runner.prepare_delivery_card() 选好的卡 / token；
+    只有直接调用（未传选中卡）时才从返回体里选预览卡 / 文件卡。
 
     工具返回体给模型看的顶层原有引用也必须指向同一张选中卡。RPC
     自身仍保留原文件卡引用，服务既有客户端；这里仅生成供模型继续写回复的副本，
     避免模型照抄顶层旧 token 时把文件卡和预览卡同时绑到一条消息。
     """
-    preview = r.get("preview")
-    use_preview = bool(
-        isinstance(preview, dict)
-        and (preview.get("presentation_id") or card_id(preview.get("embed_token")))
-    )
-    if use_preview:
-        card = preview
+    if presentation_id is not None or embed_token is not None:
+        pid = presentation_id or card_id(embed_token)
+        tok = embed_token
+        top_pid = r.get("presentation_id") or card_id(r.get("embed_token"))
+        use_preview = bool(pid and pid != top_pid)
     else:
-        card = r
-    tok = card.get("embed_token")
-    pid = card.get("presentation_id") or card_id(tok)
+        preview = r.get("preview")
+        use_preview = bool(
+            isinstance(preview, dict)
+            and (preview.get("presentation_id") or card_id(preview.get("embed_token")))
+        )
+        card = preview if use_preview else r
+        tok = card.get("embed_token")
+        pid = card.get("presentation_id") or card_id(tok)
     if pid:
         ids = ctx.turn.setdefault("attach_ids", [])
         if pid not in ids:
@@ -108,10 +109,10 @@ def _deliver_report(app: "App", ctx: "ToolContext", result: dict) -> dict:
         return result
     from ...annual_report.runner import prepare_delivery_card
 
-    prepared, pid, _ = prepare_delivery_card(app, str(getattr(ctx, "session_id", "") or ""), result)
+    prepared, pid, tok = prepare_delivery_card(app, str(getattr(ctx, "session_id", "") or ""), result)
     if not pid:
         return prepared
-    return attach_card(ctx, prepared)
+    return attach_card(ctx, prepared, presentation_id=pid, embed_token=tok)
 
 
 async def annual_usage(app: "App", ctx: "ToolContext", a: dict) -> dict:
@@ -206,7 +207,7 @@ def annual_report_tool():
 
     账单口径：`billing` 是唯一账单视图；顶层 `tokens_total` / `cost_usd` 只在总额完整时给数，
     不完整或未计价时为 null。已知小计与是否已计价看 `billing.total` / `billing.cost`，不把已知小计当完整总额。"""
-    A = lambda h, p, r, d: Action(h, p, r, d, audiences=CHAT)  # noqa: E731  # 仅在用户对话里可用
+    A = lambda h, p, r, d, **kw: Action(h, p, r, d, audiences=CHAT, **kw)  # noqa: E731  # 仅在用户对话里可用
     return action_tool(
         "annual_report",
         "查今年的 AI 用量、费用估算或记录范围用 usage。查看已有报告用 latest。"
@@ -216,7 +217,7 @@ def annual_report_tool():
         "不要按目录名去 HTML 里搜字。"
         " 账单口径：tokens_total / cost_usd 只在总额完整时给数，不完整或未计价时为 null；"
         "已知小计、是否已计价与说明看 billing.total / billing.cost / billing.note，不把已知小计当完整总额。"
-        " 扫描口径：报告标注扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"
+        " 扫描口径：报告标注扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"  # annual-words: ignore 工具核对口径字段名（T-01 契约）
         "它不是按该时刻严格截取的全量或全年最终实时值，之后新记录的用量不会自动补进这份报告，"
         "引用数字时保留扫描开始时间，只有用户明确要求更新数据才重扫。"
         " 写作口径：用户说「导出 Word」「写个摘要」「发给人看」时，衍生文案沿用同一套词（写 Session 或「对话」），"
@@ -224,7 +225,7 @@ def annual_report_tool():
         {
             "usage": A(annual_usage, {}, [],
                        "按当前读取权限重新统计本机今年的用量与工具覆盖范围。只读，无需先生成报告。"
-                       "区分实测、估算和未计量。不能据此认定其他设备、共用账号中的个人归属、实际扣费或合同价。"),
+                       "区分实测、估算和未计量。不能据此认定其他设备、共用账号中的个人归属、实际扣费或合同价。", read_only=True),
             "generate": Action(annual_generate, {"force": {"type": "boolean"},
                                                  "language": {"type": "string", "enum": ["zh", "en"],
                                                               "description": "仅当用户明确指定成品语言时传入，默认省略，不询问。"}},
@@ -232,21 +233,21 @@ def annual_report_tool():
                                    "默认严禁传 force=true（全量重扫可能耗时数分钟）；除非用户本轮明确要求重扫或更新到最新数据才传 force=true。"
                                    "仅重查数字用 usage。若返回 background=true 表示已转入独立后台生成，完成后系统会自动把卡片发到当前对话，"
                                    "如实告知用户耐心等待即可，不要报错、不要重试或重复调用 generate。"
-                                   "报告与导出的图片都标出扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"
+                                   "报告与导出的图片都标出扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"  # annual-words: ignore 工具核对口径字段名（T-01 契约）
                                    "它不是按该时刻严格截断的全年最终实时值。"
                                    "返回里带 writing_rules：用户接着说「导出 Word」「写摘要」时，衍生文案照这套词写。",
                                audiences=CHAT, side_effect=True),
             "reangle": A(annual_reangle, {"angle": STR}, [],
                          "只换第 5 屏那个收官视角，重出叙事与网页（不重扫盘、不换盘面）。angle：diagnosis（诊断）/ roast（吐槽）/"
-                             "hype（吹爆）/ magazine（杂志）；不传就自动换下一个视角。用户说「换个视角」「再换一个说法」时用它。"),
+                             "hype（吹爆）/ magazine（杂志）；不传就自动换下一个视角。用户说「换个视角」「再换一个说法」时用它。", side_effect=True),
             "restyle": A(annual_restyle, {"style": STR}, ["style"],
                          "换个视角重出同一份（旧参数名 style，对齐老调用）：值可以传上面四个视角名，也可以传旧的风格名，"
-                         "数字和事实一律不动，不重扫盘。"),
+                         "数字和事实一律不动，不重扫盘。", side_effect=True),
             "latest": A(annual_latest, {}, [],
                         "上次那份年终总结的标题、头条、视角、几个总量数字和产物 id（只读，不扫盘、不重新渲染）。没生成过时回空态。"
                         "回包里同样带 verify、census_digest（数字取自落盘盘面）与 billing（唯一账单视图）；"
                         "tokens_total / cost_usd 不完整或未计价为 null，已知小计与计价状态以 billing 为准，别按目录名去 HTML 里搜。"
-                        "回包里也带 writing_rules：接着要「导出 Word」「写摘要」时，衍生文案照这套词写。"),
+                        "回包里也带 writing_rules：接着要「导出 Word」「写摘要」时，衍生文案照这套词写。", read_only=True),
         },
         summary="只读查询今年 AI 用量和覆盖范围，制作或查看 5 屏年终总结、切换视角",
         read_only=("usage", "latest"), approval="never", timeout_s=900.0)

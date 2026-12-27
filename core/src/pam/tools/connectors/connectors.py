@@ -79,6 +79,7 @@ class Connectors:
         self.cfg = cfg
         self.ws = ws
         self._disconnected: set[str] = set()
+        self._config_cache: tuple[tuple, dict] | None = None
 
     @property
     def root(self) -> Path:
@@ -99,10 +100,20 @@ class Connectors:
         return out
 
     def config(self) -> dict:
+        p = self.config_path
         try:
-            return tomllib.loads(self.config_path.read_text(encoding="utf-8"))
-        except (OSError, tomllib.TOMLDecodeError):
+            st = p.stat()
+        except OSError:
             return {}
+        key = (str(p), st.st_mtime_ns, st.st_size)
+        if self._config_cache is not None and self._config_cache[0] == key:
+            return self._config_cache[1]
+        try:
+            data = tomllib.loads(p.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            data = {}
+        self._config_cache = (key, data)
+        return data
 
     def configured(self, cid: str, keys: list[str] | None = None) -> bool:
         """只看配置是否填了（不联网）：config_keys 每项有值，password_file 指向的文件存在（不读内容）。真实连通性由 CLI 的 status 查。"""

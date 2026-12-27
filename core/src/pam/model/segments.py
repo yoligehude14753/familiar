@@ -89,4 +89,3 @@ async def run_segments(segments: list[list[str]], run_one: Callable[[list[str], 
     if len(results) == 1 or merge is None:
         return results[-1]
     return await merge(results)
-

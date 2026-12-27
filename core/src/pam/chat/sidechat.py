@@ -21,7 +21,7 @@ LISTED_KINDS = ("side", "feed", "goal")  # 旁聊列表里的会话种类：普�
 ORIGIN_KINDS = ("test", "probe", "dev")
 
 _QUOTE = re.compile(r"\A(?:[ \t]*>[^\n]*\n)+\s*")
-_MD = re.compile(r"[*_`~#]+|!?\[([^\]]*)\]\([^)]*\)")
+_MD = re.compile(r"[*`~#]+|(?<![A-Za-z0-9])_+|_+(?![A-Za-z0-9])|!?\[([^\]]*)\]\([^)]*\)")
 _END = re.compile(r"[。！？!?…\n]|\.(?=\s|$)")
 _TAG = re.compile(r"\A(?:\s*\[[^\[\]\n]{1,16}\])+\s*")  # 开头的方括号系统前缀（[已隐藏]、[已隐去]、[图片] 这类），不进标题（G7-03）；正文中间的方括号照留
 

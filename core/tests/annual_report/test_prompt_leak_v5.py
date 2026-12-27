@@ -6,16 +6,14 @@
 #      semantics 的 `_sample_ok` 也走它）：结构化信号优先（信封标签 / 工具调用壳 / 英文自述模板），
 #      文本兜底只认「第二人称规约口气 + > 40 字」；
 #   2) 挡在**采集端**：prompt_pool / corpus / 凌晨原话 / 项目首句 / 平均字数五个入池一次干净；
-#   3) 用户原话由 `plainQuote()` 只归一空白、按字面保留（`__init__` / `2*3*4` 都不丢字符）；
-#      模型新写文案另走 `plainCopy()`，只脱真正强调标记并避开标识符与算式；
+#   3) v3 模板不做旧式 JS 原话清洗：岁末来信与人格卡只读 Python 侧已清洗/脱敏的字段，
+#      粗体记号在主题素材层统一剥离，`__init__` / `2*3*4` 这类字面字符不动；
 #   4) 正例不许误杀：他的口语里有「你先」「别」「你全都」这类字样，都得留在池子里。
 # 纪律：只造 tmp 盘面，不读真实 $HOME、不联网、不调模型。
 from __future__ import annotations
 
 import json
 import re
-import shutil
-import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -305,58 +303,31 @@ PLAIN_CASES = [
     ("这句里一个星号都没有，逐字不动", "这句里一个星号都没有，逐字不动"),
     ("把 __init__ 里的公式改成 2*3*4", "把 __init__ 里的公式改成 2*3*4"),
 ]
-COPY_CASES = [
-    ("**重点**这段", "重点这段"),
-    ("***三重***强调", "三重强调"),
-    ("**重点**里的 __init__ 和 2*3*4", "重点里的 __init__ 和 2*3*4"),
-    ("2*3*4 和 2**3**4", "2*3*4 和 2**3**4"),
-]
 
 
-def _plain_quote_source() -> str:
-    """从模板里切出 `plainQuote` 函数原文（跑的是卡上真正会执行的那段 JS，不是测试里的复写）。"""
+def test_v3_template_has_no_legacy_quote_helpers_and_reads_letter_from_angles() -> None:
+    """v3 模板删掉了旧 plainQuote / plainCopy / golden_quote 位；P6 只读 angles.letter 并逐段转义。"""
     source = render.TEMPLATE_PATH.read_text(encoding="utf-8")
-    start = source.index("  function plainQuote(v) {")
-    end = source.index("\n  }\n", start) + len("\n  }\n")
-    return source[start:end]
+    for dead in ("function plainQuote(v) {", "function plainCopy(v) {", "plainQuote(",
+                 "plainCopy(", "p5SanitizeLetter", "page.golden_quote", "golden_quote"):
+        assert dead not in source, f"旧模板原话清洗/金句位还留在模板里：{dead}"
+    # P6 岁末来信只从 angles.letter（回落 narrative.p5.letter）取全文，渲染时全部转义。
+    assert "ANG.letter" in source
+    assert 'get(NARR, "p5.letter"' in source
+    assert "esc(preview)" in source
+    assert "esc(salutation)" in source and "esc(signoff)" in source
+    assert "esc(part)" in source
 
 
-def _plain_copy_source() -> str:
-    """从模板里切出 `plainCopy` 函数原文（只给模型新写文案脱强调标记）。"""
-    source = render.TEMPLATE_PATH.read_text(encoding="utf-8")
-    start = source.index("  function plainCopy(v) {")
-    end = source.index("\n  }\n", start) + len("\n  }\n")
-    return source[start:end]
-
-
-def test_plain_quote_is_defined_once_and_used_at_quote_exits() -> None:
-    """原话 / 模型文案处理只写一份：p3、p4 出口都调 plainQuote / plainCopy；P5 改走 letter 正文。"""
-    source = render.TEMPLATE_PATH.read_text(encoding="utf-8")
-    assert source.count("function plainQuote(v) {") == 1
-    assert "plainQuote(value)" in source
-    assert "plainQuote(p.text)" in source
-    # P5 岁末短来信没有旧金句位：模板优先读 page.letter / angles.letter / narrative.p5.letter
-    assert "plainQuote(page.golden_quote)" not in source
-    assert "page.letter" in source and "p5SanitizeLetter" in source
-    # p4 的「最后一道闸」不再拿裸 `**` 当丢弃条件（那样他的粗体句会被整条丢光）
-    gate = next(line for line in source.splitlines() if "最后一道闸" in line or "markdown 星号**已经**" in line)
-    assert "\\*\\*" not in gate
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="模板星号剥离跑的是真 JS，本机没有 node")
-def test_plain_quote_keeps_literals_and_plain_copy_strips_safe_marks() -> None:
-    """用户原话逐字保留；模型文案只剥真强调标记，不改 `__init__` / 算式。"""
-    node = shutil.which("node")
-    script = (_plain_quote_source()
-              + "\n" + _plain_copy_source()
-              + "\nconst cases = " + json.dumps([text for text, _ in PLAIN_CASES], ensure_ascii=False) + ";"
-              + "\nconst copies = " + json.dumps([text for text, _ in COPY_CASES], ensure_ascii=False) + ";"
-              + "\nconsole.log(JSON.stringify({quotes: cases.map(plainQuote), copies: copies.map(plainCopy)}));")
-    done = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30, check=False)
-    assert done.returncode == 0, done.stderr
-    got = json.loads(done.stdout)
-    assert got["quotes"] == [want for _, want in PLAIN_CASES]
-    assert got["copies"] == [want for _, want in COPY_CASES]
+def test_quote_sanitizer_keeps_literals_and_strips_bold_marks() -> None:
+    """v3 的强调记号在素材层统一剥掉；标识符与算式里的字面字符不动。"""
+    for raw, want in PLAIN_CASES:
+        if raw.startswith("*"):
+            assert themes._strip_bold(raw) == raw.replace("**", "")
+        else:
+            assert themes._strip_bold(raw) == want
+    for literal in ("__init__", "2*3*4", "*a* __b__"):
+        assert privacy.clean(literal) == literal
 
 
 # ---------------------------------------------------------------- 端到端：3 条模板 + 3 条真话 → 渲染

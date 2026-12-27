@@ -7,7 +7,7 @@
 #     折成一个美元数。现在 `default: null`：查不到价 = **没算**（`priced=false` / `cost=None`），
 #     它不进 `cost.by_model`，也不许借别的模型的价补位。`as_of` 保留，产物照旧标注快照日期。
 #   C 交付标记：判据从「是不是年报」变成「这一轮交没交成品」。tools/annual_report 往 ctx.turn 打
-#     `deliverable_delivered`（`NO_OPTIONS` 留作别名），tools/reply 只对**字符串键**、不再 import
+#     `deliverable_delivered`，tools/reply 只对**字符串键**、不再 import
 #     annual_report —— 别的产物类工具打同一个键就自动复用这条拒绝。
 #
 # 纪律：真模板 / 真价目 / 真策略文件；宿主的卡片表与一轮的 ctx 是假的（不碰真库、不碰真 $HOME）。
@@ -187,18 +187,17 @@ def test_reply_no_longer_imports_the_annual_report_module() -> None:
 
     assert "annual_report" not in code, "tools/reply 又绑回年报模块了：标记应当是通用的"
     # 键名只有一个值：reply 里的字面量与 annual_report 打的那个键必须相等（防两份字符串漂开）
-    assert reply.DELIVERABLE_DELIVERED == annual_tools.DELIVERABLE_DELIVERED == annual_tools.NO_OPTIONS
+    assert reply.DELIVERABLE_DELIVERED == annual_tools.DELIVERABLE_DELIVERED
     assert annual_tools.DELIVERABLE_DELIVERED == "deliverable_delivered"
 
 
 def test_attach_card_stamps_the_generic_marker() -> None:
-    """挂了产物 → 打通用的 `deliverable_delivered`（旧的 NO_OPTIONS 只是它的别名）。"""
+    """挂了产物 → 打通用的 `deliverable_delivered`。"""
     ctx = FakeCtx()
 
     annual_tools.attach_card(ctx, {"embed_token": "[[widget:wgt_abc123456789]]"})
 
     assert ctx.turn[annual_tools.DELIVERABLE_DELIVERED] is True
-    assert ctx.turn[annual_tools.NO_OPTIONS] is True  # 同一个键，别名读得到
     assert "no_options" not in ctx.turn, "旧键名不许再落库"
 
 

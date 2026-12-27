@@ -60,6 +60,7 @@ DOMAINS: tuple[tuple[str, str], ...] = (
     # Familiar Group 五个域模块（群组计划 §3.4）：各自的 routes(app) 里先判 app.modules.enabled(id)，关着就不登记；
     # 登记在这里 = 打开模块后方法可用，关掉后由框架的 owns.rpc 拦截回 module_disabled（数据原样保留）。
     ("team.rpc", ""), ("project.rpc", ""), ("iteration.rpc", ""), ("review.rpc", ""), ("share_sync.rpc", ""),
+    ("entry.agent_workers", ""),
 )
 WRAPPED_DOMAINS = ("bots", "groups")
 

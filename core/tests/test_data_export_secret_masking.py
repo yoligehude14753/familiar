@@ -269,3 +269,31 @@ def test_backup_zip_and_dir_are_private(app):
     z = app.cfg.data_dir / "backups" / f"{b['backup_id']}.zip"
     assert stat.S_IMODE(os.stat(z).st_mode) == 0o600
     assert stat.S_IMODE(os.stat(z.parent).st_mode) & 0o077 == 0
+
+
+def test_json_secret_regex_no_redos_on_sha256_meta():
+    """messages.meta stores 64-char SHA-256 hex digests alongside keys containing 'token'/'key':
+    _JSON_SECRET must run in linear O(N) time (< 0.1s) while masking real JSON secrets."""
+    import time
+    from pam.datalife import data_controls as dc
+
+    meta_blob = (
+        '{"system_prefix_sha256": "716bc573935607bd7bb00490fd8fe2267f34a4634363569f281434d20e01d5f2", '
+        '"other_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", '
+        '"key": "not_a_secret_value_1234", '
+        '"client_secret": "real_secret_value_9999", '
+        '"api_key": "apikey_real_value_8888", '
+        '"my-access.token": "tok_real_value_7777"}'
+    )
+    t0 = time.monotonic()
+    out = dc._JSON_SECRET.sub(
+        lambda m: m.group(0) if m.group(3).startswith("SECRET_") else m.group(1) + m.group(2) + "[MASK]" + m.group(4),
+        meta_blob,
+    )
+    dt = time.monotonic() - t0
+    assert dt < 0.1, f"_JSON_SECRET took {dt:.3f}s (possible ReDoS)"
+    assert "716bc573935607bd7bb00490fd8fe2267f34a4634363569f281434d20e01d5f2" in out
+    assert '"key": "not_a_secret_value_1234"' in out
+    assert "real_secret_value_9999" not in out
+    assert "apikey_real_value_8888" not in out
+    assert "tok_real_value_7777" not in out

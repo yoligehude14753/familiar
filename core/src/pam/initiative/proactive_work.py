@@ -15,6 +15,7 @@ import contextvars
 import json
 import logging
 import re
+import sqlite3
 import zipfile
 from datetime import date
 from pathlib import Path
@@ -23,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from ..works import builders
 from ..works.artifacts import file_sha256, is_text
 from ..base import design, locale as i18n
+from ..base.outcome import best_effort
 from ..base.jsonx import sql_meta
 from .. import prompts
 from ..guard import safety
@@ -204,6 +206,10 @@ class ProactiveWork:
         self._retry: asyncio.Task | None = None
         self._retry_due = 0.0
         self._booted = False
+        try:
+            self._maybe_queued = self._has_queued()
+        except (sqlite3.OperationalError, AttributeError):
+            self._maybe_queued = False
         app.bus.observe(self._on_event)
 
     # ---------- 入队 ----------
@@ -216,6 +222,7 @@ class ProactiveWork:
         """App.init 里调：把 _execute 登记成工作单的执行器（它会把现存 queued 的再派一次）。"""
         self._retire_discovery_goal()
         self.triggers.register_executor(self._execute)
+        self._maybe_queued = self._has_queued()
 
     def enqueue(self, trigger: dict, claim_ids: list[str], brief: dict | str) -> dict:
         trigger, brief = self._norm_trigger(trigger), self._norm_brief(brief)
@@ -270,6 +277,7 @@ class ProactiveWork:
             self._set(wid, FAILED, error=str(e)[:500], reason_code=R_INVALID, finished_at=now())
             return
         self._set(wid, None, trigger=dumps(trigger), claims=dumps({"claims": found, "missing": missing}))
+        self._maybe_queued = True
         self.pump()
 
     # 工作单表的唯一写口（执行器自己的列：状态、开工 / 收工时间、运行号、尝试次数、产物、结果）；触发表和事件跟着工作单走，交给 Triggers.work_changed
@@ -299,6 +307,8 @@ class ProactiveWork:
             args.append(("" if v is None else v) if k in self._TEXT_NOT_NULL else v)
         with self.db.write() as c:
             c.execute(f"UPDATE proactive_work SET {', '.join(sets)} WHERE work_id=?", (*args, wid))
+        if status == QUEUED:
+            self._maybe_queued = True
         if status and status != prev:
             self.triggers.work_changed(wid, status, prev, error=cols.get("error"))
             if status in (FAILED, CANCELLED) and prev in OPEN:  # 多步计划里的一步没做成：不管从哪条路走到这（报错、取消排队、关模块、重启中断），计划都要知道，只在这一处通知
@@ -525,6 +535,7 @@ class ProactiveWork:
                 self._workers.pop(n, None)
         # 空队列不用同步模型来源。
         if not self._has_queued():
+            self._maybe_queued = False
             return 0
         before = self.active()
         k = max(1, self.capacity())
@@ -569,7 +580,10 @@ class ProactiveWork:
                 queued = await self.db.control_read(self._has_queued)
                 self._retry = None  # 前台还忙时 pump 要能再排下一次
                 if queued:
+                    self._maybe_queued = True
                     self.pump()  # 准入和登记仍由事件循环串行处理，重查当下队列
+                else:
+                    self._maybe_queued = False
             except ControlReadBusy:
                 self._retry = None
                 self._later(float(pol("resume_delay_seconds", 5)))
@@ -578,13 +592,19 @@ class ProactiveWork:
 
     def _on_event(self, ev: dict) -> None:
         """前台回合结束：排着的接着开（pump 自己再查一次前台）。进程起来后的第一个事件也排一次：上次留在队里的不用等下一个回合。"""
-        if ev.get("event") != DELTA_TURN_DONE and self._booted:
+        name = ev.get("event")
+        if name == "proactive.work_queued":
+            self._maybe_queued = True
+            return
+        if name != DELTA_TURN_DONE and self._booted:
             return
         try:
             asyncio.get_running_loop()
         except RuntimeError:
             return
         self._booted = True
+        if not self._maybe_queued:
+            return
         self._later(float(pol("resume_delay_seconds", 5)))
 
     async def _guarded(self, wid: str) -> None:
@@ -1341,7 +1361,15 @@ class ProactiveWork:
         row = self.db.one("SELECT refs FROM proactive_triggers WHERE trigger_id=?", (t.get("trigger_id"),)) if t.get("trigger_id") else None
         refs = _loads(row["refs"], []) if row else list(t.get("refs") or [])
         ids = [r[4:] for r in refs if isinstance(r, str) and r.startswith("obs:")][:50]
-        rows = {r["id"]: r for r in self.db.all(f"SELECT o.id, b.text, o.raw_ref FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))})", tuple(ids))} if ids else {}
+        rows = {}
+        if ids:
+            sql = f"SELECT o.id, b.text, o.raw_ref FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))})"
+            rows = {r["id"]: r for r in self.db.all(sql, tuple(ids))}
+            adb = getattr(self.app, "agent_db", None)
+            if adb is not None:
+                with best_effort("从 agent_sessions.db 补素材正文失败时只用主库那部分，不挡素材清单", log):
+                    for r in adb.all(sql.replace("observation_bodies", "agent_observation_bodies").replace("observations", "agent_observations"), tuple(ids)):
+                        rows[r["id"]] = r
         lines = []
         for i in ids:
             if r := rows.get(i):

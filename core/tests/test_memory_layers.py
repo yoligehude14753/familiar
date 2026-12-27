@@ -169,7 +169,8 @@ async def test_spoken_again_goes_back_to_the_merge_queue(app, fake_llm):
 
 async def test_upgrade_reindex_brings_moved_out_entries_back_and_is_reentrant(app):
     """升级前的库：挪出去的条目不在索引里，索引里的条目行带着旧标记。升级后重建索引（启动时就做）自己对齐，做几遍结果都一样；
-    已经删掉 / 被取代 / 过期 / 撤回 / 丢弃的不会被带回来，库里已经没有的条目也不会。"""
+    单一投影保留所有可检索 claim（含被取代 / 过期的旧说法，检索时在 old 档回流），
+    已经删掉 / 撤回 / 丢弃的不会被带回来，库里已经没有的条目也不会。"""
     old = time.time() - 120 * 86400
     add(app, "clm_out1", "他在准备一场半程马拉松", status="demoted", at=old, kind="event")
     add(app, "clm_out2", "他的车是一辆旧的两厢车", status="demoted", at=old, hypothesis=1, origin="file")
@@ -182,7 +183,13 @@ async def test_upgrade_reindex_brings_moved_out_entries_back_and_is_reentrant(ap
     snap = lambda: sorted((r["ref"], r["text"]) for r in app.db.all("SELECT ref, text FROM memory_fts WHERE kind='claim'"))  # noqa: E731
     app.memory.reindex()
     first = snap()
-    assert first == [("clm_out1", "他在准备一场半程马拉松"), ("clm_out2", "他的车是一辆旧的两厢车"), ("clm_wait", "他想把书房改成暗房")]
+    assert first == [
+        ("clm_gone1", "他以前养过一缸孔雀鱼第1缸"),  # superseded
+        ("clm_gone2", "他以前养过一缸孔雀鱼第2缸"),  # expired
+        ("clm_out1", "他在准备一场半程马拉松"),
+        ("clm_out2", "他的车是一辆旧的两厢车"),
+        ("clm_wait", "他想把书房改成暗房"),
+    ]
     app.memory.reindex()
     app.memory.reindex()
     assert snap() == first  # 可重入

@@ -170,15 +170,15 @@ class ToolsService:
         row = self.row(origin, rc)
         scope = RemoteScope(self, row)
         token = REMOTE.set(scope)
-        allow, _ = delegated_allow(info)  # 和 call() 同一份判据：只按声明的范围重建上下文，缺了就是空集，不退回 ALLOW_ALL
-        ctx = ToolContext(session_id=row["shadow_id"], origin=_origin(info), audience=info.get("audience", "chat"), depth=info.get("depth", 0), turn_id=info.get("turn_id"),
-                          **{k: v for k in ("job_id", "goal_id", "idea_id") if isinstance(v := info.get(k), str) and 0 < len(v) <= 80}, allow=allow)
-        # 触发这一轮的用户消息在父会话里（影子会话里没有）：source_error / trigger_messages 按 source_session 去查（N07）。
-        ids = [x for x in [info.get("input_id"), *(info.get("steered_ids") or [])] if isinstance(x, str) and 0 < len(x) <= 80][:21]
+        # allow validated again by from_wire (mandatory)  # 和 call() 同一份判据：只按声明的范围重建上下文，缺了就是空集，不退回 ALLOW_ALL
+        ctx = ToolContext.from_wire(info, session_id=row["shadow_id"])
+        if ctx.owner_epoch is None and row.get("owner_epoch") is not None:
+            ctx.owner_epoch = int(row["owner_epoch"])
         ctx.turn["source_session"] = row["session_id"]
-        if isinstance(info.get("input_id"), str) and info["input_id"] in ids:
-            ctx.turn["input_id"] = info["input_id"]
-        ctx.turn["steered_ids"] = [x for x in ids if x != info.get("input_id")]
+        # 触发这一轮的用户消息在父会话里（影子会话里没有）：source_error / trigger_messages 按 source_session 去查（N07）。
+        from ..jobs import origins
+
+        unattended_token = origins.UNATTENDED.set(bool(ctx.unattended))
         try:
             result = await self.executor.exec_tool(row["tool_call_id"], name, args, ctx, "", progress=self.app.agent if ctx.origin != "workflow" else None)
             # 浏览器与后台子任务把回流写到影子会话；这里只等已有任务，不再派一个父 agent。
@@ -196,6 +196,7 @@ class ToolsService:
         except Exception as e:  # noqa: BLE001  既有异常边界，吞错数量由 ratchet_swallow 限制
             self.finish(origin, rc, {"id": row["tool_call_id"], "name": name, "args": {}, "status": "error", "content": f"{type(e).__name__}: {e}"})
         finally:
+            origins.UNATTENDED.reset(unattended_token)
             REMOTE.reset(token)
 
     def resume(self, origin, calls):

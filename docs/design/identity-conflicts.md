@@ -1,5 +1,6 @@
 > **历史对照记录**：本文件逐条对比旧设计稿与代码，写于口令 / 恢复码 / 6 位跨设备确认还存在的时候。
 > 这三套机制已于 2026-12 **物理删除**（见 [identity-system.md](identity-system.md) §9），下文中提到它们的地方只作历史证据，不再代表现状。
+> **现行口径（2026-12-27）**：当前架构与决定边界见 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md) 与 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)；身份现状仍以 [identity-system.md](identity-system.md) 为准。
 
 # 身份与登录：文档矛盾清单
 

@@ -1,6 +1,6 @@
 // FirstRun.swift
-// 首次打开判断辅助：纯静态、无副作用。真正的状态由 AppState.firstRun（@Published Bool）持有。
-// 首次逻辑由 OwnMachineEntry.isFirstRun 决策，这里只提供凭据文件 / UserDefaults 的低层检查。
+// 旧版凭据库的名称和一次性迁移辅助。冷启动由 ShellBinding.restore 统一判定。
+// 测试通过 _testBundleID 隔离旧凭据条目。
 import Foundation
 
 enum FirstRun {

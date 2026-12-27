@@ -218,11 +218,11 @@ async def test_subagent_gets_parent_brief(app, fake_llm):
 
     fake_llm.responder = lambda messages, role, tools: "核对完"
     ctx = ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    plain = await app.subagents.spawn(ctx, "先看路由")  # 还没有理解：任务原样
+    plain = await app.subagents.spawn(ctx, "先看路由", target_node_id=None)  # 还没有理解：任务原样
     await asyncio.wait_for(app.subagents.tasks[plain["agent_id"]], 5)
     assert "整体任务" not in app.session_store.history(plain["session_id"])[0]["content"]
     app.briefs.write("main", BRIEF)
-    r = await app.subagents.spawn(ctx, "查 feed 校验器怎么跑")
+    r = await app.subagents.spawn(ctx, "查 feed 校验器怎么跑", target_node_id=None)
     await asyncio.wait_for(app.subagents.tasks[r["agent_id"]], 5)
     first = app.session_store.history(r["session_id"])[0]["content"]
     assert first.startswith("[子任务]\n查 feed 校验器怎么跑") and "给博客加 RSS 订阅" in first and "不引入新依赖" in first and "最近 20 篇" in first
@@ -250,7 +250,7 @@ async def test_brief_stays_until_delegated_work_returns(app, fake_llm):
     fake_llm.hook = hook
     fake_llm.responder = lambda messages, role, tools: "核对完"
     app.briefs.write("main", BRIEF, input_id="msg_x")
-    r = await app.subagents.spawn(ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "查 feed 校验器怎么跑")
+    r = await app.subagents.spawn(ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "查 feed 校验器怎么跑", target_node_id=None)
     app.briefs.turn_ended("main", ["msg_x"], "done")
     assert app.briefs.get("main")["status"] == "active" and app.briefs.get("main")["delegated"]
     gate.set()
@@ -325,7 +325,7 @@ async def test_revise_interrupts_only_this_round(app, fake_llm):
 
     fake_llm.hook = hook
     fake_llm.responder = lambda messages, role, tools: "好"
-    sub = await app.subagents.spawn(ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "查 feed 校验器怎么跑")
+    sub = await app.subagents.spawn(ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "查 feed 校验器怎么跑", target_node_id=None)
     fake_llm.push(tool_call("brief", action="write", **BRIEF))
     first = asyncio.ensure_future(app.agent.run_turn("做吧", session_id="main"))
     await asyncio.wait_for(gate.wait(), 5)

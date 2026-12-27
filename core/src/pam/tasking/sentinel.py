@@ -381,7 +381,7 @@ def check_rule(rule: dict, args: dict, scope: dict) -> bool:
 # via：card 在审批卡上 / notification 在系统通知上（端上 approval.decide 报）；auto 用户和 Familiar 都没说过、Core 按规矩自动定的；
 # rule 按用户点过的「不再问」（grants）定的；timeout 过期；system Core 自己收掉（任务结束、会话删除、CLI）。
 DECIDED_VIA = ("card", "notification")
-_CLIENT = {"android": "phone", "ios": "phone", "macos": "mac", "windows": "windows", "web": "web", "core": "core"}
+_CLIENT = {"android": "phone", "ios": "phone", "macos": "mac", "windows": "windows", "linux": "linux", "web": "web", "core": "core"}
 
 
 def decider(who: dict | None, via: Any = None, device: str = "") -> dict:
@@ -1014,7 +1014,7 @@ class Sentinel:
                 except asyncio.TimeoutError:
                     pass
                 except asyncio.CancelledError:
-                    if park and shutdown.stopping():  # Core 正在重启：定时任务的卡不作废，留着，下次启动留成「待你批准」（expire_stale）
+                    if shutdown.stopping():  # Core 正在重启：不把待批卡错标成用户停下作废（定时任务卡由 expire_stale 留成待批，其余重启时统一收口）
                         raise
                     # 等待中的回合被停掉（chat.cancel / 删会话）：这张卡已没有等待者，记 timed_out（via=stopped），端上不再显示成可批、写「已作废」
                     self.void(approval_id, "stopped")

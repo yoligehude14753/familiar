@@ -135,6 +135,8 @@ class Seen:
         self.llm_calls = []
         self.clean = []
         self.collect = []
+        self.persona = []
+        self.hardware = []
 
 
 def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=None,
@@ -184,8 +186,8 @@ def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=
         seen.angles_match.append(c)
         return "magazine"
 
-    def angles_build(c, angle, *, call=None, semantic=None, context=None,
-                     themes=None, narrative=None, assistant_name=None):
+    def angles_build(c, angle, *, call=None, semantic=None, context=None, themes=None, narrative=None,
+                     assistant_name="mili"):
         seen.order.append("angles")
         seen.angles_build.append({"census": c, "angle": angle, "call": call, "semantic": semantic,
                                   "context": context, "themes": themes, "narrative": narrative,
@@ -196,6 +198,19 @@ def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=
                 "verdict_title": "这一年你把工具当成了同事",
                 "insights": [{"text": "凌晨四点还在调间距", "evidence": ["activity.latest_night.local_time"]}],
                 "golden_quote": "写完这一版，天才刚亮"}
+
+    def persona_build(c, semantics=None, themes=None, *, call=None, lang="zh"):
+        seen.persona.append({"census": c, "semantics": semantics, "themes": themes,
+                             "call": call, "lang": lang})
+        return {"id": "observed", "matched": False, "name": "", "art": "", "line": "",
+                "copy": "", "facts": [], "evidence": {}, "engine": "llm" if call is not None else "deterministic"}
+
+    def hardware_build(c, semantics=None, themes=None, *, call=None, lang="zh"):
+        seen.hardware.append({"census": c, "semantics": semantics, "themes": themes,
+                              "call": call, "lang": lang})
+        return {"mode": "ideal", "title": "", "lead": "", "panel_title": "", "facts": [],
+                "body": "", "footer_note": "", "evidence": {},
+                "engine": "llm" if call is not None else "deterministic"}
 
     def narrative_build(c, *, angle=None, semantic=None, themes=None, call=None, lang="zh"):
         seen.order.append("narrative")
@@ -245,9 +260,13 @@ def install(monkeypatch, *, llm_on=True, llm_reply='{"ok": 1}', leaks=0, census=
     monkeypatch.setattr(annual_report_pkg, "narrative", SimpleNamespace(build=narrative_build), raising=False)
     monkeypatch.setattr(annual_report_pkg, "render", SimpleNamespace(render_html=render_html), raising=False)
     monkeypatch.setattr(annual_report_pkg, "privacy",
-                        SimpleNamespace(audit=audit, clean=clean,
+                        SimpleNamespace(audit=audit, clean=clean, scrub_text=lambda text: text,
                                         display_census=forbidden("display_census"),
                                         safe_census=forbidden("safe_census")), raising=False)
+    monkeypatch.setattr(annual_report_pkg, "persona_v3",
+                        SimpleNamespace(build_persona=persona_build), raising=False)
+    monkeypatch.setattr(annual_report_pkg, "hardware_v3",
+                        SimpleNamespace(build_hardware=hardware_build), raising=False)
     llm_stub = SimpleNamespace(available=lambda: llm_on, call=llm_call)
     if endpoint_overridden:
         # v4.2 架构 2：宿主内默认走原生 kind_call，只有「用户显式配过这一段的端点」才落回 llm.py。
@@ -304,7 +323,7 @@ def test_generate_defaults_to_the_native_kind_path_inside_the_host(tmp_path, mon
     assert seen.llm_calls == [], "宿主内默认不该落到 llm.py 的独立通道"
     assert [x["call"] is not None for x in seen.semantics + seen.themes + seen.angles_build] == [True] * 3, (
         "三段照样各拿到一个调用器（原生 kind 的那个，不是 llm.py 的）")
-    assert r["ok"] is False and r["reason"] == "llm_unavailable"
+    assert r["ok"] is False and r["reason"] == "provider_error"
     assert r["note"] == rpc.LLM_FAILED_NOTE
     assert r["llm"] == "" and r["artifact_id"] is None and r["presentation_id"] is None
     assert not app.artifacts.creates and not app.presentations.cards
@@ -409,15 +428,10 @@ def test_reangle_switches_to_next_angle_without_rescanning(tmp_path, monkeypatch
     assert app.ws.written["artifacts/art_1.html"].count("data-angle=\"diagnosis\"") == 1
     state = json.loads((tmp_path / "data" / "annual_report" / "state.json").read_text(encoding="utf-8"))
     assert state["angles"]["angle"] == "diagnosis"
-    assert state["angles"].get("insights") and state["angles"].get("golden_quote")
-    # narrative 先跑时只拿轻量 skin/angle；reangle 同样先叙事再 angles，且 angles 拿到落盘 themes 与本次 narrative。
-    stored = state["narrative"]["angle"]
-    assert isinstance(stored, dict) and stored.get("skin") == "diagnosis"
-    assert seen.narrative[-1]["angle"] == {"skin": "diagnosis", "angle": "diagnosis"}
-    assert seen.narrative[-1]["themes"]["themes"][0]["title"] == "Familiar 发版与开源"
-    assert seen.angles_build[-1]["themes"] is seen.narrative[-1]["themes"]
-    assert seen.angles_build[-1]["narrative"] is not None
-    assert seen.order[-4:] == ["narrative", "angles", "render", "audit"]
+    # v3 起叙事先跑（拿轻量 skin），angles 算完再同步进 narrative.p5：字段内容不在这里钉死
+    stored = state["narrative"]["p5"]
+    assert isinstance(stored, dict) and stored.get("angle") == "diagnosis"
+    assert stored.get("insights") and stored.get("golden_quote")
 
 
 def test_reangle_wraps_around_and_accepts_an_explicit_angle(tmp_path, monkeypatch):

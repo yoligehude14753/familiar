@@ -206,7 +206,7 @@ class _Virtual:
         return True
 
     def abort(self) -> None:
-        """兼容旧调用：只做本地终止，不补发远端 CLOSE；新代码用 terminate/close 传明确来源。"""
+        """简化入口：只做本地终止，不补发远端 CLOSE；新代码用 terminate/close 传明确来源。"""
         self.terminate("cleanup", detail="abort", notify=False)
 
     async def recv(self) -> bytes | None:

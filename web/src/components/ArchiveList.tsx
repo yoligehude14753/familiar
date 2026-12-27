@@ -71,7 +71,7 @@ export function ArchiveList({ src, file, onPreview }: { src: ArchiveSrc; file: F
       </div>
       {st.kind === 'loading' && <div className="ap-skel" aria-hidden="true">{[60, 80, 70, 50].map((w, i) => <i key={i} className="skel" style={{ width: w + '%' }} />)}</div>}
       {st.kind === 'bad' && <div className="ap-msg" role="alert"><p className="t-body">{t('这个压缩包打不开，可能已损坏')}</p>
-        <button className="btn sm" onClick={() => download(c.httpUrl.bind(c), file)}>{t('下载')}</button></div>}
+        <button className="btn sm" onClick={() => download(c, file)}>{t('下载')}</button></div>}
       {st.kind === 'error' && <div className="ap-msg" role="alert"><p className="t-body">{t('没加载出来')}</p><button className="btn sm" onClick={() => setN(n + 1)}>{t('重试@@加载')}</button></div>}
       {st.kind === 'ok' && (
         <ul className="fp-list" aria-label={fileName(file)}>
@@ -102,15 +102,15 @@ function MemberRow({ src, r, v }: { src: ArchiveSrc; r: Row; v: number }) {
   const click = () => {
     if (why) { toast(why); return }
     if (canPreview) { openMember(src, e.path, e.size); return }
-    if (nativeFiles()) void fetchFile(c.httpUrl.bind(c), k, d.url!, r.name, 'open')
-    else download(c.httpUrl.bind(c), d)
+    if (nativeFiles()) void fetchFile(c.httpUrl.bind(c), k, d.url!, r.name, 'open', null, () => c.httpAuthHeaders())
+    else download(c, d)
   }
   const right = fs?.state === 'running' ? (fs.percent ? t('正在下载 {0}%', fs.percent) : t('正在下载'))
     : fs?.state === 'failed' ? failText(fs.reason, e.ext.toUpperCase()) : fmtSize(e.size)
   return (
     <li>
       <button className={`fp-row${why ? ' off' : ''}`} style={{ paddingLeft: `min(30%, ${28 + r.depth * 20}px)` }} onClick={click} aria-disabled={!!why || undefined} title={why || r.path}
-        {...(nativeFiles() && !why ? { draggable: true, onDragStart: dragOut(c.httpUrl.bind(c), k, d.url!, r.name) } : {})}>
+        {...(nativeFiles() && !why ? { draggable: true, onDragStart: dragOut(c.httpUrl.bind(c), k, d.url!, r.name, () => c.httpAuthHeaders()) } : {})}>
         <FileBadge ext={e.ext} size={20} /><span className="t-body grow ell">{r.name}</span>
         <span className={`t-caption fp-size${fs?.state === 'failed' ? ' bad' : ''}`}>{right}</span>
       </button>

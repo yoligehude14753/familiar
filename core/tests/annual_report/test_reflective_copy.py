@@ -133,30 +133,37 @@ def test_rendered_activity_headlines():
                         page.set_content(html)
                         target = page
                     target.locator('.slide.active').first.click()
-                    for number in range(2, 6):
+                    for number in range(2, 7):
                         page.keyboard.press('ArrowRight')
                         slide = target.locator(f'.slide.active[data-screen="{number}"]')
                         slide.wait_for(timeout=3000)
+                        if language == 'en':
+                            assert not re.search(r'\b1 (active )?days\b',
+                                                 slide.inner_text())
                         if number == 3:
-                            heatmap = slide.locator('#heatmap')
-                            assert heatmap.locator('rect').count() >= days
-                            label = f'{days} 天活跃' if language == 'zh' else ('1 active day' if sparse else '194 active days')
-                            assert label in heatmap.locator('text').all_text_contents()
+                            heatmap = slide.locator('#p3-heatmap')
+                            assert heatmap.locator('#p3-grid i').count() >= days
+                            label = (f'共 {days} 天' if language == 'zh'
+                                     else ('1 day in total' if sparse else '194 days in total'))
+                            assert heatmap.locator('#p3-days').inner_text() == label
                             if sparse and language == 'en':
-                                assert '1 day present' in slide.inner_text()
-                                assert '1 day' in slide.locator('#day-busiest text').all_text_contents()
-                        if number in (3, 5) and language == 'en':
-                            svg_text = ' '.join(slide.locator('svg text').all_text_contents())
-                            assert not re.search(r'\b1 (active )?days\b', svg_text)
+                                assert '1 day' in heatmap.inner_text()
+                            if sparse and language == 'zh':
+                                assert '共 1 天' in heatmap.inner_text()
                         if number == 4:
+                            title = slide.locator('#p4-title').inner_text()
+                            assert title
+                            assert title not in ('What you were building this year',
+                                                 '今年在折腾什么')
                             assert 'What you were building this year' not in slide.inner_text()
                             assert '今年在折腾什么' not in slide.inner_text()
-                    # P5 改为岁末短来信：letter 正文画在 #p5 的 SVG text 节点里，不再有旧金句标题位。
-                    p5_text = ''.join(slide.locator('svg text').all_text_contents())
-                    joined = ''.join(p5_text.split())
+                    # P6 为岁末来信：预览在 #p6，完整正文在弹窗 #letter-body（均为 HTML DOM）。
+                    p6_text = target.locator('#p6').inner_text()
+                    letter_text = target.locator('#letter-body').inner_text()
+                    joined = ''.join((p6_text + letter_text).split())
                     assert ''.join(task.split()) not in joined
                     if sparse:
-                        assert ('1activeday' if language == 'en' else '1天有记录') in joined
+                        assert ('1activeday' if language == 'en' else '1天照面') in joined
                     else:
                         assert '194' in joined and '51' in joined
                     page.close()

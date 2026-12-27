@@ -33,6 +33,31 @@ SHIM
 { echo "import Foundation"; grep -v -e "^import XCTest" -e "^@testable import PamMac" "$T2"; } >"$OUT/OwnMachineModelTests.swift"
 { echo "import Foundation"; grep -v -e "^import XCTest" -e "^@testable import PamMac" "$T3"; } >"$OUT/EndpointsTests.swift"
 
+# Control-char user rejection before any SSH call
+cat >"$OUT/OwnMachineControlCharTests.swift" <<'SWIFT'
+import Foundation
+
+class OwnMachineControlCharTests: XCTestCase {
+    func testControlCharsInUserRejectedBeforeSSH() async throws {
+        let badUsers = ["u\rname", "u\nname", "u\r\nname", "u\0name"]
+        for u in badUsers {
+            let host = MockHost(), remote = MockRemote()
+            do {
+                _ = try await makeInstaller(host, remote, MockRelay()).start(host: "10.0.0.5", port: 22, user: u, password: "pw")
+                XCTFail("user control chars must be rejected: \(u.debugDescription)")
+            } catch {
+                guard let failure = error as? InstallFailure, case .badInput = failure else {
+                    XCTFail("expected badInput, got \(error)")
+                    continue
+                }
+            }
+            XCTAssertTrue(await remote.calls.isEmpty, "no SSH call for user \(u.debugDescription)")
+            XCTAssertEqual(await host.codes, ["badInput"])
+        }
+    }
+}
+SWIFT
+
 # main：用例名从测试文件里取
 {
   echo 'import Foundation'
@@ -40,6 +65,7 @@ SHIM
   grep -o 'func test[A-Za-z0-9_]*' "$T" | sed 's/func \(.*\)/  ("\1", { try await OwnMachineInstallerTests().\1() }),/'
   grep -o 'func test[A-Za-z0-9_]*' "$T2" | sed 's/func \(.*\)/  ("\1", { try await OwnMachineModelTests().\1() }),/'
   grep -o 'func test[A-Za-z0-9_]*' "$T3" | sed 's/func \(.*\)/  ("\1", { try await EndpointsTests().\1() }),/'
+  grep -o 'func test[A-Za-z0-9_]*' "$OUT/OwnMachineControlCharTests.swift" | sed 's/func \(.*\)/  ("\1", { try await OwnMachineControlCharTests().\1() }),/'
   echo ']'
   cat <<'MAIN'
 let start = Date()
@@ -72,6 +98,7 @@ swiftc -swift-version 5 -module-name PamMac \
   "$OUT/OwnMachineInstallerTests.swift" \
   "$OUT/OwnMachineModelTests.swift" \
   "$OUT/EndpointsTests.swift" \
+  "$OUT/OwnMachineControlCharTests.swift" \
   "$OUT/main.swift"
 
 "$OUT/run"

@@ -396,7 +396,13 @@ def test_whitelist_entries_are_not_rotten():
 
 def test_real_repo_is_clean(tmp_path):
     """本仓库真实树：默认模式必须 rc=0（二进制噪声走只减不增的基线）。"""
-    proc = run_gate(ROOT)
+    # 工作区里尚未提交的已跟踪文件删除会让默认工作区扫描按设计 fail-closed（git ls-files 仍列出该路径）。
+    # 删除已提交后默认模式仍会扫全树；这里在有未提交删除时改扫 HEAD 提交树，避免把「还没 git add -u」
+    # 误报成品牌残留。
+    deleted = subprocess.run(
+        ["git", "ls-files", "--deleted"], cwd=ROOT, capture_output=True, text=True, env=_clean_env(), check=True
+    ).stdout.strip()
+    proc = run_gate(ROOT, "--rev", "HEAD") if deleted else run_gate(ROOT)
     assert proc.returncode == 0, output(proc)
     assert "白名单外 0 处" in proc.stdout
 

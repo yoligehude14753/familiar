@@ -81,6 +81,9 @@ RPC_ACTION: dict[str, Action] = {
     "member.remove": Action.TEAM_ADMIN,
     "projects.list": Action.PROJECT_READ,
     "projects.get": Action.PROJECT_READ,
+    # Worker 设备名单是 Owner Core 本地的项目执行授权，不给项目 write 成员或共享项目访客。
+    "project.worker_nodes.get": Action.PROJECT_ADMIN,
+    "project.worker_nodes.set": Action.PROJECT_ADMIN,
     "projects.create": Action.PROJECT_ADMIN,
     "projects.update": Action.PROJECT_ADMIN,
     "projects.delete": Action.PROJECT_ADMIN,

@@ -611,7 +611,7 @@ def _source_policy(app: Any, rows: list[dict]) -> tuple[Any | None, dict[str, di
         return None, {}
     db = getattr(app, "db", None)
     try:
-        decisions = mod.evaluate_db(db, rows=rows)
+        decisions = mod.evaluate_db(db, rows=rows, sources_db=getattr(app, "agent_db", None))
     except HOST_ERRORS as e:
         if not callable(getattr(db, "kv_get", None)):
             # 仅有只读 all() 的旧式夹具：KV 读不到不等于有策略可读，按旧行退回，让后续 forgotten / blocked 等
@@ -1106,9 +1106,11 @@ def _disabled_devices(app: Any) -> tuple[tuple[str, str], ...]:
         db = getattr(app, "db", None) or app.ingest.db
         if callable(getattr(db, "kv_get", None)):
             raw = db.kv_get(DEVICE_OFF_KV)
-        else:
+        elif callable(getattr(db, "one", None)):
             row = db.one("SELECT value FROM kv WHERE key=?", (DEVICE_OFF_KV,))
             raw = row["value"] if row else None
+        else:
+            return ()
         return device_switches(raw)
     except HOST_ERRORS as exc:
         if _strict():

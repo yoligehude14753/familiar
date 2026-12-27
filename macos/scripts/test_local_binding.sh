@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/pam-test-local-binding.XXXXXX")"; trap 'rm -rf "$OUT"' EXIT
-rm -rf "$OUT"; mkdir -p "$OUT"
+mkdir -p "$OUT/home"
+export HOME="$OUT/home" CFFIXED_USER_HOME="$OUT/home" TMPDIR="$OUT/home/"
 cat >"$OUT/main.swift" <<'MAIN'
 import Foundation
 var fails = 0
@@ -74,7 +75,7 @@ swiftc ${ARGS[@]+"${ARGS[@]}"} -O -o "$OUT/t" $(python3 -I scripts/lib/swift_dep
 # ── 设备身份（P0-3 纠偏）：forgetCore 不换 node_id，只有显式 rotateNodeID 才换 ─────────────────────────
 # 「重置本机设置」（AppState.resetThisMac → Store.forgetCore）的语义是「重置这台 Mac 自己的设置、不碰别的设备」：
 # 重置后用口令 / 加入链接连回同一台 Familiar，Core 认的必须还是原来那台设备，否则 Core 侧新建设备行、旧的 perm.* 与配对全丢、
-# 设备列表出现重复条目。换身份只允许两处：AppState.useOwnFamiliar（换核 / 被移除后换机）与 FirstOpenView 的 node_taken「用新设备标识重试」。
+# 设备列表出现重复条目。换身份只允许两处：被移除后成功切到本机与 FirstOpenView 的 node_taken「用新设备标识重试」。
 # 真跑 Store.swift（UserDefaults 落在本测试可执行的私有域，不碰正式包），再对调用点做静态核对。
 mkdir -p "$OUT/nid"
 cat >"$OUT/nid/main.swift" <<'NODEID'
@@ -82,15 +83,24 @@ import Foundation
 var fails = 0
 func eq<T: Equatable>(_ a: T, _ b: T, _ what: String) { if a != b { fails += 1; print("FAIL \(what)：\(a) != \(b)") } }
 let d = UserDefaults.standard
-for k in ["node_id", "roster", "core_url", "core_pub", "custom_entry", "last_seq", "first_open_pending", "device_removed", "bound_host", "bound_local"] { d.removeObject(forKey: k) }
+let suite = "dev.yoli.pam.tests." + UUID().uuidString
+FirstRun._testBundleID = suite
+KeychainGate.loginKeychainProbe = { false }
+LegacyKeychain.readOne = { _ in fatalError("禁止访问系统凭据") }
 let shape = { (v: String) in v.range(of: "^mac-[0-9a-f]{8}$", options: .regularExpression) != nil }
 
 // 一台连过 Familiar 的 Mac：有身份、绑着那台 Core（还是经本机回环绑的）
 d.set("mac-aaaaaaaa", forKey: "node_id")
 d.set("aaaaaaaaaaaaaaaa", forKey: "bound_host")
 d.set(true, forKey: "bound_local")
-d.set("https://owner.example.com", forKey: "core_url")
-Store.roster = [RosterEntry(core_id: "c1", url: "https://owner.example.com", priority: 0)]
+d.set(AppVariant.current.soloURL, forKey: "core_url")
+eq(ShellBinding.update(refresh: "test-refresh", secret: "test-device", replace: true) { binding in
+    binding.boundHost = "aaaaaaaaaaaaaaaa"
+    binding.boundLocal = true
+    binding.coreURL = AppVariant.current.soloURL
+    binding.nodeID = "mac-aaaaaaaa"
+}, true, "建立真实绑定快照")
+eq(Store.boundLocal && ShellBinding.current.ownsLocalCore, true, "重置前有明确本机授权")
 eq(Store.nodeID, "mac-aaaaaaaa", "重置前用的是已存的身份")
 
 // 重置本机设置：状态清掉、身份不动
@@ -101,8 +111,12 @@ eq(Store.boundHost, "", "forgetCore 清掉绑定")
 eq(Store.boundLocal, false, "forgetCore 清掉本机回环绑定")
 eq(d.string(forKey: "core_url"), nil, "forgetCore 清掉会话地址")
 eq(Store.customEntry, nil, "forgetCore 清掉自选入口")
+eq(ShellBinding.current.base, nil, "清掉快照中的入口")
+eq(ShellBinding.current.ownsLocalCore, false, "不再授权启动本机核")
+let cleared = SecretSession.load(bundleID: suite)
+eq(cleared.isEmpty && cleared.migrated, true, "令牌及设备凭据一起清掉，禁止回迁旧凭据")
 
-// 只有显式轮换才换（useOwnFamiliar / node_taken 重试走这条）
+// 只有显式轮换才换（被移除后成功切到本机 / node_taken 重试走这条）
 let fresh = Store.rotateNodeID()
 eq(fresh, Store.nodeID, "rotateNodeID 返回值和 nodeID 一致")
 eq(fresh != "mac-aaaaaaaa", true, "rotateNodeID 换掉了旧值")
@@ -120,8 +134,8 @@ eq(d.string(forKey: "node_id"), born, "生成的身份立刻落盘")
 print(fails == 0 ? "node_id OK" : "node_id FAILED \(fails)")
 exit(fails == 0 ? 0 : 1)
 NODEID
-swiftc ${ARGS[@]+"${ARGS[@]}"} -O -module-name PamMac -o "$OUT/nid/run" scripts/lib/stubs/StoreDeps.swift $(python3 -I scripts/lib/swift_deps.py --stub scripts/lib/stubs/StoreDeps.swift --stub "$OUT/nid/main.swift" Sources/PamMac/Store.swift) "$OUT/nid/main.swift"
-"$OUT/nid/run"
+swiftc ${ARGS[@]+"${ARGS[@]}"} -O -module-name PamMac -o "$OUT/nid/pam-binding-$(basename "$OUT")" scripts/lib/stubs/StoreDeps.swift $(python3 -I scripts/lib/swift_deps.py --stub scripts/lib/stubs/StoreDeps.swift --stub "$OUT/nid/main.swift" Sources/PamMac/Store.swift) "$OUT/nid/main.swift"
+"$OUT/nid/pam-binding-$(basename "$OUT")"
 
 # 静态核对调用点：去掉行尾注释后，rotateNodeID 的调用只该有 AppState / FirstOpenView 两条，Store 里一条都不该有（定义除外）
 sfails=0
@@ -130,12 +144,12 @@ sbad() { sfails=$((sfails + 1)); printf '  ✗ %s\n' "$1"; }
 calls="$(awk '{ line = $0; sub(/\/\/.*/, "", line); print FILENAME"\t"FNR"\t"line }' \
   Sources/PamMac/Store.swift Sources/PamMac/AppState.swift Sources/PamMac/FirstOpenView.swift | grep 'rotateNodeID' | grep -v 'static func rotateNodeID' || true)"
 [ "$(printf '%s\n' "$calls" | grep -c .)" = "2" ] && sok "rotateNodeID 的调用正好两处" || sbad "rotateNodeID 调用点数量不对：$(printf '%s\n' "$calls" | tr '\n' ' ')"
-printf '%s\n' "$calls" | grep -q 'AppState.swift' && sok "AppState 里显式轮换（useOwnFamiliar）" || sbad "AppState 里没有显式轮换"
+printf '%s\n' "$calls" | grep -q 'AppState.swift' && sok "AppState 里显式采用已提交的候选身份" || sbad "AppState 里没有显式轮换"
 printf '%s\n' "$calls" | grep -q 'FirstOpenView.swift' && sok "FirstOpenView 里显式轮换（node_taken 重试按钮）" || sbad "FirstOpenView 里没有显式轮换"
 printf '%s\n' "$calls" | grep -q 'Store.swift' && sbad "Store 里有额外的 rotateNodeID 调用（forgetCore / nodeID 不该轮换）" || sok "Store 里没有额外调用（forgetCore 不轮换）"
 
 forget_body="$(sed -n '/static func forgetCore()/,/^    }$/p' Sources/PamMac/Store.swift)"
-grep -q 'removeObject' <<<"$forget_body" || sbad "没抓到 forgetCore 函数体（静态核对失效，去改 sed 范围）"
+grep -q 'ShellBinding.reset(' <<<"$forget_body" || sbad "forgetCore 没有重置完整绑定"
 grep -q 'rotateNodeID' <<<"$forget_body" && sbad "forgetCore 里还在调 rotateNodeID" || sok "forgetCore 函数体里没有 rotateNodeID"
 reset_body="$(sed -n '/func resetThisMac()/,/^    }$/p' Sources/PamMac/AppState.swift)"
 grep -q 'Store.forgetCore()' <<<"$reset_body" && sok "resetThisMac 走 forgetCore" || sbad "resetThisMac 没调 forgetCore（静态核对失效）"
@@ -143,8 +157,15 @@ grep -q 'rotateNodeID' <<<"$reset_body" && sbad "resetThisMac 里换了 node_id"
 grep -q 'OwnMachineEntry.clear()' <<<"$reset_body" && sok "resetThisMac 清掉自有机器 / mac-solo 接管记录" || sbad "resetThisMac 没清 OwnMachineEntry"
 grep -q 'Keychain.clearSessionNow()' <<<"$reset_body" && sok "resetThisMac 同步彻底清掉 refresh_token + device_secret" || sbad "resetThisMac 没清 device_secret"
 grep -q 'wrongCore = false' <<<"$reset_body" && sok "resetThisMac 清掉 wrongCore" || sbad "resetThisMac 没清 wrongCore"
-own_body="$(sed -n '/func useOwnFamiliar()/,/^    }$/p' Sources/PamMac/AppState.swift)"
-grep -q 'Store.forgetCore()' <<<"$own_body" && grep -q 'Store.rotateNodeID()' <<<"$own_body" && sok "useOwnFamiliar 清状态 + 显式轮换" || sbad "useOwnFamiliar 缺 forgetCore 或 rotateNodeID"
+own_body="$(sed -n '/func adoptSoloCore(/,/^    }$/p' Sources/PamMac/AppState.swift)"
+apply_body="$(sed -n '/private func apply(/,/^    }$/p' Sources/PamMac/AppState.swift)"
+if grep -q 'wasRemoved ? Store.newNodeID() : Store.nodeID' <<<"$own_body" &&
+   ! grep -q 'resetThisMac()' <<<"$own_body" &&
+   awk '/guard ShellBinding.update/ {save=NR} /Store.rotateNodeID\(to: nodeID\)/ {rotate=NR} END {exit !(save && rotate > save)}' <<<"$apply_body"; then
+  sok "被移除后本机身份仅在换机提交成功后轮换"
+else
+  sbad "本机换机必须保留原绑定并在提交后轮换候选身份"
+fi
 
 if [ "$sfails" -gt 0 ]; then echo "FAILED ${sfails}（设备身份静态核对）"; exit 1; fi
 echo "全部通过（LocalBinding + 设备身份）"

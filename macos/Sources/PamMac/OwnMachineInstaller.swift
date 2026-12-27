@@ -7,7 +7,7 @@
 //       装完 ssh 连接留着给「启动引擎」用：页面 ownmachine.finish 或 30 分钟后释放。
 // 安全：密码和 claim 只走 stdin，不进命令行（ps / 远端 shell 历史看不到）；接入码按 J-xxxxxxxx、引擎地址按 http(s) 校验后再拼进命令。
 // 重试：同一台、inFlightTTL 内沿用上一次的接入码和 claim（只在内存），脚本认出同一次安装直接接上（BG:attached）；否则换新码，脚本停掉旧的、按续装记录接着装。
-// 调用方：OwnMachineModel（原生 SwiftUI 流程，OwnMachineModel.swift）实现 OwnMachineHost 收进度：{step 0…5, state, detectResult?, error?, code?}。
+// 调用方：OwnMachineModel（非 UI 协调层）→ OwnMachineSSHBridge（React 的 ownmachine.ssh.* 桥）实现 OwnMachineHost 收进度：{step 0…5, state, detectResult?, error?, code?}。
 // 进度：脚本输出（stdout、stderr 两路逐行）全交给 InstallProgressParser，用它的 step 事件，这里不自己映射 STEP id；
 //       第 0 步 ssh 连上后推 done，第 5 步等 start done（脚本在 start 步里等 health）和 DETECT_RESULT 都到、中继配对好才推 done。
 import Foundation
@@ -332,10 +332,12 @@ actor OwnMachineInstaller {
     // MARK: 安装
 
     private func run(_ h: String, _ port: Int?, _ user: String?, _ password: String) async throws -> OwnMachinePairing {
+        guard !ControlCharGuard.hasCRorLFOrNul(h) else { throw InstallFailure.badInput(L("服务器地址或端口不对")) }
+        if let rawUser = user { guard !ControlCharGuard.hasCRorLFOrNul(rawUser) else { throw InstallFailure.badInput(L("用户名不对")) } }
         let hostName = h.trimmingCharacters(in: .whitespaces), userName = user?.trimmingCharacters(in: .whitespaces)
         guard !hostName.isEmpty, !hostName.hasPrefix("-"), port.map({ (1...65535).contains($0) }) ?? true else { throw InstallFailure.badInput(L("服务器地址或端口不对")) }
         if let u = userName { guard !u.isEmpty, !u.hasPrefix("-") else { throw InstallFailure.badInput(L("用户名不对")) } }
-        guard !password.contains("\n") else { throw InstallFailure.badInput(L("密码里不能有换行")) }
+        guard !ControlCharGuard.hasCRorLFOrNul(password) else { throw InstallFailure.badInput(L("密码里不能有换行")) }
         let c = SSHConnection(host: hostName, port: port, user: userName, password: password)
 
         // 0. 连接服务器：试连（密钥不通又没填密码 / 密码错 / 不通 / 指纹变了在这里就报）、claim、接入码、上传脚本，都好了推 done

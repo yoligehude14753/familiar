@@ -23,7 +23,7 @@ _STATIC_BAN = ("换工具、换查询、换写法都不会变好", "这件事到
 
 
 def _pair_phone(app) -> None:
-    """配对过一台安卓手机（在不在线都算配对：通道存在性不看在线状态，和 phone_routing 块的判据一致）。"""
+    """配对过一台安卓手机（离线也算配对：能力表按配置给出手机通道，此时是否在线看运行态快照 / 环境事实）。"""
     app.nodes.register("phone1", "他的安卓手机", "android", [])
 
 
@@ -65,6 +65,31 @@ def test_feishu_native_off_phone_use_on_renders_device_fallback(app):
         assert banned not in text, banned
     # 清单里其余领域也走手机通道（原生都没连），笔记这类本来只有手机通道的也照实说手机通道
     assert "- 订单和快递：手机通道" in text
+
+
+def test_offline_paired_phone_is_not_declared_usable(app):
+    """配对了但离线的手机：按配置仍列出手机通道，但绝不说「这一轮能用」；设备事实在运行态快照里是 offline。"""
+    app.modules.set("phone", True)
+    app.modules.set("phone_control", True)
+    _pair_phone(app)
+    assert not app.nodes.online("phone1") or app.nodes.describe("phone1").get("online") is not True
+    m = _chat(app)
+    assert m.channel("feishu") == cap.DEVICE_UI_FALLBACK  # 配置存在（不是权限 / 在线授予）
+    text = m.text()
+    assert "这一轮能用" not in text and "works this turn" not in text
+    assert "手机通道（按配置；此刻在线看运行态快照）" in text and "运行态快照" in text
+    facts = cap.facts_from_app(app, audience="chat")
+    phone = next(d for d in facts.devices if d["id"] == "phone1")
+    assert phone["state"] == "offline"
+    snap = cap.supervisor_snapshot(app, session_id="main")
+    assert next(d for d in snap["devices"] if d["id"] == "phone1")["state"] == "offline"
+    # 在线后运行态快照才变成 online；manifest 文本仍不声称“这一轮能用”，避免破前缀缓存
+    original = app.nodes.list
+    try:
+        app.nodes.list = lambda: [{**n, "online": True} for n in original()]
+        assert next(d for d in cap.facts_from_app(app, audience="chat").devices if d["id"] == "phone1")["state"] == "online"
+    finally:
+        app.nodes.list = original
 
 
 def test_manifest_renders_into_shipped_prompt(app, monkeypatch):
@@ -176,11 +201,29 @@ def test_native_channel_when_account_really_connected(app, monkeypatch):
 
     app.modules.set("accounts", True)  # 邮件 / 日历 / 联系人这一组默认关着（F38），要测直连得先挂上
     assert "mail.use" in app.tools.display_names("chat", 0)
+    app.tools.load_groups(app, "main", ["mail"])  # 懒加载组：这一轮加载后实际 schema 才含 mail.use
     m = _chat(app)
     assert m.channel("mail") == cap.NATIVE_API
     text = m.text()
     line = next(x for x in text.splitlines() if x.startswith("- 邮件："))
     assert "直连" in line
+
+
+def test_manifest_uses_actual_lazy_schemas_not_display_names(app):
+    """mounted 与模型请求同一条 openai_schemas(lazy=True) 路径：懒加载组没加载就不算挂上，加载后才算。"""
+    app.modules.set("accounts", True)
+    cfg_path = app.connectors.config_path
+    pw = app.cfg.data_dir / "imap.secret"
+    pw.write_text("hunter2")
+    cfg_path.write_text(f'[imap_mail]\nhost = "imap.example.com"\nusername = "me@example.com"\npassword_file = "{pw}"\n')
+    assert "mail.use" in app.tools.display_names("chat", 0)
+    before = cap.facts_from_app(app, audience="chat")
+    assert "mail.use" not in before.mounted  # display_names 有，但这一轮懒加载 schema 里没有
+    assert cap.CapabilityManifest.build(before).channel("mail") == cap.UNAVAILABLE
+    app.tools.load_groups(app, "main", ["mail"])
+    after = cap.facts_from_app(app, audience="chat")
+    assert "mail.use" in after.mounted
+    assert cap.CapabilityManifest.build(after).channel("mail") == cap.NATIVE_API
 
 
 def test_verify_catches_a_lying_manifest():

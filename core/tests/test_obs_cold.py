@@ -1,4 +1,4 @@
-# 观察正文冷热分离与升级一次性清空旧观察（docs/design/observation-cold-storage.md）。
+# 观察正文冷热分离：v1 -> v2 升级无损搬到冷表（不删观察 / 计数 / raw 原件），失败换回升级前库（docs/design/observation-cold-storage.md）。
 import sqlite3
 
 import pytest
@@ -43,42 +43,55 @@ def count(db: DB, table: str) -> int:
     return db.one(f"SELECT COUNT(*) AS n FROM {table}")["n"]
 
 
-def test_upgrade_clears_observations_in_one_open(tmp_path):
+def test_upgrade_moves_observations_to_cold_losslessly_in_one_open(tmp_path):
     path = make_v1_library(tmp_path)
     db = DB(path)
     try:
-        assert db.one("PRAGMA user_version")["user_version"] == SCHEMA_VERSION == 2
-        assert count(db, "observations") == 0
+        assert db.one("PRAGMA user_version")["user_version"] == SCHEMA_VERSION == 3
+        assert count(db, "observations") == 1
         assert "text" not in db.table_columns("observations")
-        assert count(db, "observation_bodies") == 0
+        assert count(db, "observation_bodies") == 1
+        assert db.one("SELECT text FROM observation_bodies WHERE obs_id='o1'")["text"] == "旧正文"
         assert (count(db, "sessions"), count(db, "messages"), count(db, "memory_items")) == (1, 1, 1)
         assert db.one("SELECT source_ref FROM memory_items")["source_ref"] == "obs:o1"  # 记忆不动
-        assert db.one("SELECT items_count FROM ingest_sources")["items_count"] == 0
-        assert count(db, "people_seen") == 0 and db.kv_get("people_graph.obs_rowid") is None
-        assert [r["owner"] for r in db.all("SELECT owner FROM media_refs")] == ["upload"]
+        assert db.one("SELECT items_count FROM ingest_sources")["items_count"] == 7
+        assert count(db, "people_seen") == 1 and db.kv_get("people_graph.obs_rowid") == "99"
+        assert sorted(r["owner"] for r in db.all("SELECT owner FROM media_refs")) == ["device", "upload"]
     finally:
         db.close()
-    assert not (tmp_path / "raw" / "mac.fs").exists()
+    assert (tmp_path / "raw" / "mac.fs" / "a.txt").exists()
     assert (tmp_path / "raw" / "chat.uploads" / "f1.media.json").exists()
-    assert list((tmp_path / "backups").glob("pre-upgrade-v1-*.db"))
+    [pre] = list((tmp_path / "backups").glob("pre-upgrade-v1-*.db"))
+    with sqlite3.connect(pre) as backup:
+        assert backup.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert backup.execute("SELECT text FROM observations WHERE id='o1'").fetchone()[0] == "旧正文"
 
 
-def test_upgrade_failure_restores_library(tmp_path, monkeypatch):
+def test_upgrade_failure_in_observations_migration_restores_library(tmp_path, monkeypatch):
+    from pam.store import agent_sessions
+
     path = make_v1_library(tmp_path)
 
-    def boom(self):
+    def boom(c):
+        c.execute("CREATE TABLE IF NOT EXISTS observation_bodies (obs_id TEXT PRIMARY KEY, text TEXT NOT NULL)")
+        c.execute("INSERT INTO observation_bodies(obs_id, text) VALUES('o1','半截迁移')")  # 补了一半
         raise RuntimeError("升级中途出错")
 
-    monkeypatch.setattr(DB, "_reset_observation_counts", boom)
-    with pytest.raises(RuntimeError):
+    monkeypatch.setattr(agent_sessions, "_apply_v3_schema", boom)
+    with pytest.raises(RuntimeError, match="升级中途出错"):
         DB(path)
     c = sqlite3.connect(path)
     try:
         assert c.execute("PRAGMA user_version").fetchone()[0] == 1
         assert c.execute("SELECT text FROM observations").fetchall() == [("旧正文",)]
+        assert not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='observation_bodies'").fetchone()
+        assert c.execute("SELECT items_count FROM ingest_sources WHERE source='mac.fs'").fetchone()[0] == 7
+        assert c.execute("SELECT source_ref FROM memory_items WHERE item_id='i1'").fetchone()[0] == "obs:o1"
     finally:
         c.close()
     assert (tmp_path / "raw" / "mac.fs" / "a.txt").exists()
+    assert (tmp_path / "raw" / "chat.uploads" / "f1.media.json").exists()
+    assert list((tmp_path / "backups").glob("pre-upgrade-v1-*.db"))
 
 
 def test_second_open_does_not_run_upgrade_again(tmp_path):
@@ -89,13 +102,16 @@ def test_second_open_does_not_run_upgrade_again(tmp_path):
         c.execute("INSERT INTO observations(id, source, kind, observed_at, content_hash, created_at) VALUES('o2','mac.fs','k',1,'h2',1)")
         c.execute("INSERT INTO observation_bodies(obs_id, text) VALUES('o2','新正文')")
     db.close()
-    (tmp_path / "raw" / "mac.fs").mkdir(parents=True)
+    (tmp_path / "raw" / "mac.fs").mkdir(parents=True, exist_ok=True)
     (tmp_path / "raw" / "mac.fs" / "b.txt").write_text("新原件")
     db = DB(path)
     try:
-        assert count(db, "observations") == 1 and count(db, "observation_bodies") == 1
+        assert count(db, "observations") == 2 and count(db, "observation_bodies") == 2
+        assert db.one("SELECT text FROM observation_bodies WHERE obs_id='o1'")["text"] == "旧正文"
+        assert db.one("SELECT text FROM observation_bodies WHERE obs_id='o2'")["text"] == "新正文"
     finally:
         db.close()
+    assert (tmp_path / "raw" / "mac.fs" / "a.txt").exists()
     assert (tmp_path / "raw" / "mac.fs" / "b.txt").exists()
 
 

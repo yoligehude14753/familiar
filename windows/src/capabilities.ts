@@ -4,5 +4,16 @@
 export const shellPlatform = (platform: string): 'windows' | 'linux' => (platform === 'linux' ? 'linux' : 'windows')
 
 export function shellCapabilities(localCoreBundled: boolean): string[] {
-  return ['share_code', 'share_check', 'custom_entry', 'update_on_connect', 'mic', 'exec_mode_confirmation', ...(localCoreBundled ? ['local_core', 'own_familiar', 'keep_awake', 'login_item'] : [])]
+  return ['share_code', 'share_check', 'custom_entry', 'update_on_connect', 'mic', 'exec_mode_confirmation',
+    'native_transport', 'node_projects',
+    ...(localCoreBundled ? ['local_core', 'own_familiar', 'keep_awake', 'login_item'] : [])]
 }
+
+/** Contract v1 descriptor injected as window.__PAM_NATIVE__.transport when Electron main owns the native transport. */
+export const nativeTransportDescriptor = () => ({
+  protocol: 1 as const,
+  mode: 'native' as const,
+  auth: ['login', 'device', 'refresh', 'join'] as Array<'login' | 'device' | 'refresh' | 'join'>,
+  relay_tunnel: true,
+  ws_tunnel: true,
+})

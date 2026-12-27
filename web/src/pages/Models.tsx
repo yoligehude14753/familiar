@@ -14,6 +14,8 @@ import { flight } from '../lib/queryFlight'
 import { LIST_PARAMS } from '../lib/sources'
 import { router } from '../lib/router'
 import { Icon } from '../components/Icon'
+import { BrandMark } from '../components/BrandMark'
+import { brandIdForPreset, modelSourceBrand } from '../lib/brandMarks'
 import { Dialog, ErrorState, Menu, Switch, toast } from '../components/ui'
 import { userMessage } from '../lib/errors'
 import { t, lang } from '../lib/i18n'
@@ -24,7 +26,7 @@ import { ShareCard, cardLine } from '../components/ShareCard'
 import { ShareRelayCard } from '../components/ShareRelay'
 import { ADD_TIMEOUT_MS, addFailure, shareFailText } from '../lib/shareFail'
 import { copyNow } from '../lib/clipboard'
-import { PAID_POLICY_LABEL, draftSourceName, filterUpstreamModels, formatModelDraft, freeComputeEntry, parseModelDraft, pickPreset, toggleDraftModel, type FreeCompute, type PaidPolicy, type UpstreamModel } from '../lib/modelSource'
+import { PAID_POLICY_LABEL, draftSourceName, filterUpstreamModels, formatModelDraft, freeComputeEntry, looksLocalBaseUrl, parseMaxInflight, parseModelDraft, pickPreset, toggleDraftModel, type FreeCompute, type PaidPolicy, type UpstreamModel } from '../lib/modelSource'
 import { ASK_TEXT, capLabel, heldLine, todayLine, type BgPaid } from '../lib/bgPaid'
 import { capOptions } from '../lib/goalLoop'
 import { ENGINE_IDS, ENGINE_LABEL, engineMark, type EngineCheckId, type EngineState } from '../lib/engineChecks'
@@ -37,7 +39,8 @@ import {
   recoveryRevision, sourceIsActive, sourceIsPreferred, verifyAndUse as runVerifyAndUse, type ModelRecoveryState, type ModelRecoveryView,
 } from '../lib/modelRecovery'
 import { thinkingRow, visionRow, type ThinkingPref, type VisionPref } from '../lib/modelPrefs'
-import { CONC_TITLE, concDownLine, concMeasuredLine, concOptions, derivedOptions, derivedRows, type Conc, type ConcView } from '../lib/concurrency'
+import { CONC_TITLE, concDownLine, concMeasuredLine, concOptions, derivedOptions, derivedRows, maxInflightOptions, resourceLine, type Conc, type ConcView } from '../lib/concurrency'
+import type { QuotaWindow } from '../lib/quota'
 
 export type Check = { id: 'reply' | 'tools' | 'json_schema' | 'vision' | EngineCheckId; ok: boolean; ms: number; detail?: string; error?: string | null; error_kind?: string | null; error_detail?: string | null; required?: boolean
   state?: EngineState } // state：引擎自检四项才有（lib/engineChecks）
@@ -51,12 +54,16 @@ export type Source = {
   cool_why?: CoolWhy | null; rev?: number // cool_why：这条为什么在冷却（key 不对 / 没权限 / 额度用完 / 限流）；rev：这条的版本，编辑保存时带上
   availability?: string; reason_code?: string | null; health?: string; configured?: boolean; credential_state?: string | null
   retry_at?: number | null; can_test?: boolean; can_tune?: boolean; actions?: string[]; where?: string; local?: boolean
+  /** W2-T4：本地自有来源绑定的稳定物理资源；share / paid 为 null */
+  resource?: { resource_id: string; max_inflight: number; auto?: boolean } | null
+  /** W2-T4：可确认只走本地免费推理（不因 own 或 localhost 就当成免费） */
+  unlimited_eligible?: boolean
 }
 type CoolWhy = 'auth' | 'forbidden' | 'quota' | 'rate'
 export type Preset = { id: string; name: string; name_en?: string; base_url: string; model: string; key_url: string }
 type View = { sources: Source[]; in_use: string | null; presets: Preset[]; share?: { available: boolean; enabled?: boolean; relay?: string; my_id?: string }
   paid_fallback?: { policy: PaidPolicy }; bg_paid?: BgPaid; free_compute?: FreeCompute; usable?: boolean; autosetup?: AutosetupState; concurrency?: ConcView; order_rev?: number }
-  & ModelRecoveryView & { sources: Source[]; chat_state?: string; chat_reason?: string | null; preferred_id?: string | null; last_served_id?: string | null; active_id?: string | null; needs_paid_confirmation?: boolean; recovery?: ModelRecoveryState | null }
+  & ModelRecoveryView & { sources: Source[]; chat_state?: string; chat_reason?: string | null; preferred_id?: string | null; last_served_id?: string | null; active_id?: string | null; needs_paid_confirmation?: boolean; recovery?: ModelRecoveryState | null; quota?: QuotaWindow[] }
 // 预览（add=false）给 pending_id / replaces；share_add 之后补上 id、added
 type Redeem = { ok: true; id?: string; added?: boolean; pending_id?: string; replaces?: string | null; mode: ShareMode | null; label: string; models: string[]; limits: Record<string, number | null>; usage: { today?: number; total?: number }; today_left: number | null; owner_online?: boolean; replaced?: boolean }
   | { ok: false; code: string; error: string }
@@ -230,26 +237,30 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
                     i + 1 < rows.length && { label: t('下移一位'), onSelect: () => move(i, i + 1) },
                   ]} />
                 </div>}
-                <button className="grow dev-text mdl-main" onClick={() => s.kind !== 'platform' && go('settings', { p: 'model', s: s.id })} tabIndex={s.kind === 'platform' ? -1 : 0} aria-disabled={s.kind === 'platform' || undefined}>
-                  <span className="t-body mdl-title">{srcName(s)}
-                    {s.kind === 'share' && <span className="chip">{s.official ? t('官方') : modeLabel(s.mode, t) || t('共享算力')}</span>}
-                    {s.kind === 'user' && s.paid && <span className="chip">{t('付费')}</span>}
-                    {newContract ? <>
-                      {active && <span className="chip ok">{t('正在使用')}</span>}
-                      {preferred && !active && s.enabled !== false && <span className="chip">{t('首选')}</span>}
-                      {s.enabled === false && <span className="chip">{t('已停用')}</span>}
-                      {s.enabled !== false && av !== 'ready' && av !== 'disabled' && statusWord && <span className={`chip${statusTone ? ' ' + statusTone : ''}`}>{statusWord}</span>}
-                      {av === 'ready' && !active && !preferred && <span className="chip ok">{statusWord}</span>}
-                    </> : <>
-                      {active && <span className="chip ok">{t('正在使用')}</span>}
-                      {s.enabled === false && <span className="chip">{t('已停用')}</span>}
-                      {stateChipOld}
-                      {coolingChipOld}
-                      {s.unreadable && <span className="chip bad">{s.kind === 'share' ? t('需重新输入算力链接') : t('需重新填 key')}</span>}
-                    </>}
+                <button className="grow mdl-main" onClick={() => s.kind !== 'platform' && go('settings', { p: 'model', s: s.id })} tabIndex={s.kind === 'platform' ? -1 : 0} aria-disabled={s.kind === 'platform' || undefined}>
+                  <BrandMark kind="model" brandId={modelSourceBrand(s)} size={26} className="mdl-brand" />
+                  <span className="dev-text">
+                    <span className="t-body mdl-title">{srcName(s)}
+                      {s.kind === 'share' && <span className="chip">{s.official ? t('官方') : modeLabel(s.mode, t) || t('共享算力')}</span>}
+                      {s.kind === 'user' && s.paid && <span className="chip">{t('付费')}</span>}
+                      {newContract ? <>
+                        {active && <span className="chip ok">{t('正在使用')}</span>}
+                        {preferred && !active && s.enabled !== false && <span className="chip">{t('首选')}</span>}
+                        {preferred && !active && av === 'ready' && !v.data?.active_id && <span className="chip ok">{t('已就绪')}</span>}
+                        {s.enabled === false && <span className="chip">{t('已停用')}</span>}
+                        {s.enabled !== false && av !== 'ready' && av !== 'disabled' && statusWord && <span className={`chip${statusTone ? ' ' + statusTone : ''}`}>{statusWord}</span>}
+                        {av === 'ready' && !active && !preferred && <span className="chip ok">{statusWord}</span>}
+                      </> : <>
+                        {active && <span className="chip ok">{t('正在使用')}</span>}
+                        {s.enabled === false && <span className="chip">{t('已停用')}</span>}
+                        {stateChipOld}
+                        {coolingChipOld}
+                        {s.unreadable && <span className="chip bad">{s.kind === 'share' ? t('需重新输入算力链接') : t('需重新填 key')}</span>}
+                      </>}
+                    </span>
+                    <span className="t-caption dev-sub">{s.kind === 'platform' ? platformSub(s) : s.kind === 'share' ? shareSub(s) : `${s.model}${s.key_hint ? ` · key ••••${s.key_hint}` : ''}`}</span>
+                    {newContract && av !== 'ready' && av !== 'disabled' && <span className="t-caption dev-muted">{statusWord}</span>}
                   </span>
-                  <span className="t-caption dev-sub">{s.kind === 'platform' ? platformSub(s) : s.kind === 'share' ? shareSub(s) : `${s.model}${s.key_hint ? ` · key ••••${s.key_hint}` : ''}`}</span>
-                  {newContract && av !== 'ready' && av !== 'disabled' && <span className="t-caption dev-muted">{statusWord}</span>}
                 </button>
                 {v.data && <SourceRowActions view={v.data} source={s} localIds={localIds} onChanged={reloadAll} />}
                 <Switch on={s.enabled} label={t('启用 {0}', srcName(s))} onChange={() => toggle(s)} />
@@ -318,6 +329,8 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
   const [url, setUrl] = useState('')
   const [key, setKey] = useState('')
   const [model, setModel] = useState('')
+  const [resourceId, setResourceId] = useState('')
+  const [maxInflight, setMaxInflight] = useState('')
   const [res, setRes] = useState<TestResult | null>(null)
   const [busy, setBusy] = useState<'test' | 'full' | 'save' | 'remove' | 'fetch' | null>(null)
   const [askRemove, setAskRemove] = useState(false)
@@ -334,7 +347,7 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
   const lastApi = useRef('')
   useEffect(() => {
     if (inited || !view) return
-    if (cur) { setPreset(cur.preset || 'custom'); lastApi.current = cur.preset || ''; setName(cur.name); setUrl(cur.base_url || ''); setModel(cur.model); setRes(cur.checks?.length ? { ok: cur.checks.every((x) => x.ok || x.required === false), checks: cur.checks } : null) }
+    if (cur) { setPreset(cur.preset || 'custom'); lastApi.current = cur.preset || ''; setName(cur.name); setUrl(cur.base_url || ''); setModel(cur.model); setResourceId(cur.resource?.resource_id || ''); setMaxInflight(cur.resource && cur.resource.auto === false ? String(cur.resource.max_inflight) : ''); setRes(cur.checks?.length ? { ok: cur.checks.every((x) => x.ok || x.required === false), checks: cur.checks } : null) }
     else if (isNew && (shareOn || code)) setPreset(SHARE)
     else if (isNew) { const p = presets.find((x) => x.id === 'openai') ?? presets[0]; if (p) pick(p) }
     setInited(true)
@@ -369,14 +382,21 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
   const moved = !isNew && !!cur?.has_key && url.trim().replace(/\/+$/, '') !== (cur.base_url || '')
   const hostMoved = moved && !key.trim()
   const modelOk = isNew ? draftCount > 0 : !!model.trim()
-  const ready = !!url.trim() && modelOk && (!(needKey || moved) || !!key.trim())
+  // 本地自有来源才绑定 ModelResource：新建看地址是否本机 / 局域网；已存来源认 Core 给的 resource / local / 非付费标记
+  const localOwn = isNew
+    ? preset !== SHARE && preset !== LOCAL && looksLocalBaseUrl(url)
+    : cur?.kind === 'user' && (!!cur.resource || cur.local === true || cur.paid === false || looksLocalBaseUrl(cur.base_url))
+  const parsedMaxInflight = parseMaxInflight(maxInflight)
+  const resourceIdTrim = resourceId.trim()
+  const maxInflightInvalid = maxInflight.trim() !== '' && parsedMaxInflight == null
+  const ready = !!url.trim() && modelOk && !maxInflightInvalid && (!(needKey || moved) || !!key.trim())
   const [plainAsk, setPlainAsk] = useState<{ msg: string; run: () => void } | null>(null)
   const [bgAsk, setBgAsk] = useState(false) // 只有付费 key、第一次配好：问一次后台也用不用（models.set 回 ask_bg_paid）
   const answerBg = async (on: boolean) => {
     try { await c.request('models.bg_paid.set', { on }) } catch (e) { toast(userMessage(e), { tone: 'bad' }) }
     setBgAsk(false); backFromSource(id)
   }
-  const params = (plain = false, modelId = isNew ? (draftModels[0] ?? '') : model.trim(), sourceName?: string) => ({ ...(isNew ? {} : { id, ...(cur?.rev != null ? { rev: cur.rev } : {}) }), preset, name: sourceName !== undefined ? sourceName : (name.trim() || undefined), base_url: url.trim(), model: modelId, ...(key.trim() ? { key: key.trim() } : {}), ...(plain ? { plain_ok: true } : {}) })
+  const params = (plain = false, modelId = isNew ? (draftModels[0] ?? '') : model.trim(), sourceName?: string) => ({ ...(isNew ? {} : { id, ...(cur?.rev != null ? { rev: cur.rev } : {}) }), preset, name: sourceName !== undefined ? sourceName : (name.trim() || undefined), base_url: url.trim(), model: modelId, ...(key.trim() ? { key: key.trim() } : {}), ...(localOwn && resourceIdTrim ? { resource_id: resourceIdTrim } : {}), ...(localOwn ? { max_inflight: parsedMaxInflight } : {}), ...(plain ? { plain_ok: true } : {}) })
   const fetchUpstream = async (plain = false) => {
     if (!url.trim() || busy || hostMoved) return
     const seq = ++upstreamSeq.current
@@ -540,7 +560,9 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
           }}>
             {shareOn && <button role="radio" disabled={!!busy} tabIndex={tabPreset === SHARE ? 0 : -1} aria-checked={preset === SHARE} className={`mdl-preset ${preset === SHARE ? 'on' : ''}`} onClick={() => { setPreset(SHARE); setRes(null); setBatch(null); resetUpstream() }}>{t('共享算力')}</button>}
             {presets.map((p) => (
-              <button key={p.id} role="radio" disabled={!!busy} tabIndex={tabPreset === p.id ? 0 : -1} aria-checked={preset === p.id} className={`mdl-preset ${preset === p.id ? 'on' : ''}`} onClick={() => pick(p)}>{presetName(p)}</button>
+              <button key={p.id} role="radio" disabled={!!busy} tabIndex={tabPreset === p.id ? 0 : -1} aria-checked={preset === p.id} className={`mdl-preset ${preset === p.id ? 'on' : ''}`} onClick={() => pick(p)}>
+                <BrandMark kind="model" brandId={brandIdForPreset(p.id)} size={18} className="mdl-preset-brand" />{presetName(p)}
+              </button>
             ))}
             {/* WP-2（修 6.2）：API 服务商后面紧接着「本地算力」——用这台机器（或局域网里那台）的显卡跑模型，不花钱也不联网。
                 旧 Core 没有 models.autosetup / engine_plan 这套能力时不画（画了也接不上）。 */}
@@ -615,8 +637,25 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
             </div>
           )}
         </div>
+        {localOwn && (
+          <label className="mdl-field"><span className="t-caption">{t('物理并发上限（可选）')}</span>
+            <input readOnly={!!busy} className="input sq" value={maxInflight} inputMode="numeric"
+              placeholder={cur?.resource?.auto ? t('自动（当前 {0} 个）', cur.resource.max_inflight) : t('自动（跟随模型并发）')}
+              onChange={(e) => setMaxInflight(e.target.value)} />
+            {maxInflightInvalid && <span className="t-caption mdl-models-err" role="alert">{t('填 1 到 64 之间的整数，留空按自动')}</span>}
+          </label>
+        )}
       </div>
       {!isNew && cur && <PrefRows s={cur} />}
+      {!isNew && cur && localOwn && (
+        <div className="list-rows sq set-group">
+          <div className="set-row dev-row">
+            <span className="grow dev-text"><span className="t-body">{t('物理资源')}</span>
+              <span className="t-caption dev-sub">{t('同一张显卡上的多个模型名称共用这个物理资源，并发上限一起算。')}</span></span>
+            <input readOnly={!!busy} className="input sq mdl-resource-id" aria-label={t('物理资源 ID')} title={resourceId} value={resourceId} placeholder={cur.resource?.resource_id || t('物理资源 ID')} onChange={(e) => setResourceId(e.target.value)} style={{ width: 'auto', maxWidth: '55%' }} />
+          </div>
+        </div>
+      )}
       {!isNew && cur?.concurrency && <ConcRows s={cur} v={view?.concurrency?.main === cur.id ? view.concurrency : undefined} />}
       {!multi && (busy === 'test' || busy === 'full' || busy === 'save' || res) && (
         <>
@@ -768,6 +807,7 @@ function ConcRows({ s, v, name }: { s: Source; v?: ConcView; name?: string }) {
   const set = (n: number | null) => put({ concurrency: n })
   const down = concDownLine(k)
   const meas = concMeasuredLine(k)
+  const rowsView: ConcView | undefined = v ? { ...v, total: v.total ?? (k.now > 0 ? k.now : k.set) } : undefined
   return (
     <>
       {name && <h2 className="t-section">{name}</h2>}
@@ -782,7 +822,20 @@ function ConcRows({ s, v, name }: { s: Source; v?: ConcView; name?: string }) {
             {concOptions(k).map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </div>
-        {v && derivedRows(v).map((r) => (
+        {s.resource && (
+          <div className="set-row dev-row">
+            <span className="grow dev-text">
+              <span className="t-body">{t('物理并发上限')}</span>
+              <span className="t-caption dev-sub">{resourceLine(s)}</span>
+            </span>
+            <select className="input sq" style={{ width: 'auto', padding: '2px 8px' }} value={s.resource.auto ? '' : String(s.resource.max_inflight)} disabled={busy} aria-label={t('物理并发上限')}
+              onChange={(x) => void put({ max_inflight: x.target.value === '' ? null : Number(x.target.value) })}>
+              <option value="">{t('自动')}</option>
+              {maxInflightOptions(s.resource.max_inflight).map((n) => <option key={n} value={n}>{n}</option>)}
+            </select>
+          </div>
+        )}
+        {rowsView && derivedRows(rowsView).map((r) => (
           <div key={r.key} className="set-row dev-row">
             <span className="grow dev-text"><span className="t-body">{r.label}</span>{r.fixed && !r.editable && <span className="t-caption dev-sub">{r.sub}</span>}
               {r.fixed && r.editable && <button className="link-btn t-caption mdl-auto" disabled={busy} onClick={(e) => { e.preventDefault(); void put({ [r.key]: null }) }}>{t('改回跟着上面')}</button>}</span>
@@ -790,7 +843,7 @@ function ConcRows({ s, v, name }: { s: Source; v?: ConcView; name?: string }) {
               ? <select className="input sq" style={{ width: 'auto', padding: '2px 8px' }} value={r.n ?? ''} disabled={busy} aria-label={r.label}
                   onChange={(x) => void put({ [r.key]: Number(x.target.value) })}>
                   {r.n == null && <option value="">{r.value}</option>}
-                  {derivedOptions(v, r.n).map((n) => <option key={n} value={n}>{n}</option>)}
+                  {derivedOptions(rowsView, r.n).map((n) => <option key={n} value={n}>{n}</option>)}
                 </select>
               : <span className="t-body">{r.value}</span>}
           </div>
@@ -808,11 +861,14 @@ function AutoFind({ view, onChanged }: { view?: View | null; onChanged?: () => v
   const [found, setFound] = useState<DiscoverResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const recSig = `${view?.recovery?.state || ''}|${view?.recovery?.operation_id || ''}|${view?.recovery?.stage || ''}|${view?.order_rev ?? ''}`
+  const recState = view?.recovery?.state || ''
+  const recSig = `${recState}|${view?.recovery?.operation_id || ''}|${view?.order_rev ?? ''}`
   const lastRecSig = useRef('')
   const hasFound = !!found
   useEffect(() => {
     if (!hasFound) { lastRecSig.current = recSig; return }
+    // 恢复操作阶段推进只刷新 models.list，不反复全量 discover / 扫局域网；终态再刷新引擎列表。
+    if (recState === 'running') { lastRecSig.current = recSig; return }
     if (lastRecSig.current && lastRecSig.current !== recSig) {
       let live = true
       c.request<DiscoverResult>('models.discover', { lan: true }, ENGINE_MS)
@@ -822,7 +878,7 @@ function AutoFind({ view, onChanged }: { view?: View | null; onChanged?: () => v
       return () => { live = false }
     }
     lastRecSig.current = recSig
-  }, [recSig, hasFound, c])
+  }, [recSig, recState, hasFound, c])
   if (!hasEngineSetup(view)) return null
   const reload = () => {
     onChanged?.()
@@ -986,7 +1042,8 @@ function LocalEngine({ onDone, view, onChanged }: { onDone: () => void; view?: V
   const [foundErr, setFoundErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
-  const recSig = `${view?.recovery?.state || ''}|${view?.recovery?.operation_id || ''}|${view?.recovery?.stage || ''}|${view?.order_rev ?? ''}`
+  const recState = view?.recovery?.state || ''
+  const recSig = `${recState}|${view?.recovery?.operation_id || ''}|${view?.order_rev ?? ''}`
   const lastRecSig = useRef('')
   const hasFound = !!found
   useEffect(() => {
@@ -999,6 +1056,7 @@ function LocalEngine({ onDone, view, onChanged }: { onDone: () => void; view?: V
   }, [c, tick])
   useEffect(() => {
     if (!hasFound) { lastRecSig.current = recSig; return }
+    if (recState === 'running') { lastRecSig.current = recSig; return }
     if (lastRecSig.current && lastRecSig.current !== recSig) {
       let live = true
       c.request<DiscoverResult>('models.discover', { lan: true }, ENGINE_MS)
@@ -1008,7 +1066,7 @@ function LocalEngine({ onDone, view, onChanged }: { onDone: () => void; view?: V
       return () => { live = false }
     }
     lastRecSig.current = recSig
-  }, [recSig, hasFound, c])
+  }, [recSig, recState, hasFound, c])
   const find = async () => {
     setBusy(true); setFoundErr('')
     try { setFound(await c.request<DiscoverResult>('models.discover', { lan: true }, ENGINE_MS)) }

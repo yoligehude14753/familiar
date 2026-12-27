@@ -27,7 +27,7 @@ POLICY_KEY = "agent_ingest.read_policy"
 POLICY_VERSION = 1
 
 _RESOLVED = ("resolved", "migrated")
-_LEGACY_UNRESOLVED = ("conflict", "needs_confirmation", "unresolved")
+_UNRESOLVED_STATUSES = ("conflict", "needs_confirmation", "unresolved")
 _BLOCKED = ("blocked",)
 
 
@@ -153,7 +153,7 @@ def _decide(agent: str, canonical_raw: str | None, settings_raw: str | None,
                     "inputs": _mirror_inputs(agent, settings_raw, rows)}
         if canonical_status in _BLOCKED:
             return _blocked(agent, canonical_reason or "policy_blocked", stored_inputs)
-        if canonical_status in _LEGACY_UNRESOLVED:
+        if canonical_status in _UNRESOLVED_STATUSES:
             reason = canonical_reason if canonical_reason and canonical_reason != "needs_confirmation" else "policy_state_unresolved"
             return _blocked(agent, reason, _mirror_inputs(agent, settings_raw, rows))
         return _blocked(agent, "policy_entry_unreadable", stored_inputs)
@@ -217,47 +217,69 @@ def _kv_raw(db: Any, key: str) -> str | None:
     return str(rows[0]["value"]) if rows and isinstance(rows[0], dict) and rows[0].get("value") is not None else None
 
 
-def _ingest_rows(db: Any) -> list[dict]:
-    fn = getattr(db, "all", None)
-    if not callable(fn):
-        return []
+def _source_table(db: Any) -> str:
     try:
-        rows = fn("SELECT source, read_enabled FROM ingest_sources ORDER BY source")
-    except sqlite3.OperationalError as exc:
-        if "no such table" in str(exc).lower():
-            return []
-        raise
-    return [dict(r) for r in (rows or []) if isinstance(r, dict)]
+        have = {r.get("name") for r in (getattr(db, "all", lambda *a, **k: [])("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('ingest_sources','agent_ingest_sources')") or [])}
+        if isinstance(have, set) and "agent_ingest_sources" in have and "ingest_sources" not in have:
+            return "agent_ingest_sources"
+    except (sqlite3.DatabaseError, AttributeError, TypeError):
+        pass
+    return "ingest_sources"
 
 
-def _ingest_rows_for(db: Any, agent: str) -> list[dict]:
+def _ingest_rows(db: Any, sources_db: Any = None) -> list[dict]:
+    out: dict[str, dict] = {}
+    for d in ([db] if sources_db is None or sources_db is db else [db, sources_db]):
+        fn = getattr(d, "all", None)
+        if not callable(fn):
+            continue
+        table = _source_table(d)
+        try:
+            rows = fn(f"SELECT source, read_enabled FROM {table} ORDER BY source")
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc).lower():
+                continue
+            raise
+        for r in rows or []:
+            if isinstance(r, dict) and r.get("source") is not None:
+                out[str(r["source"])] = dict(r)
+    return [out[k] for k in sorted(out)]
+
+
+def _ingest_rows_for(db: Any, agent: str, sources_db: Any = None) -> list[dict]:
     """单 agent 的旧行快照（采集 / 模型输入热路径用，不整表扫）。"""
-    fn = getattr(db, "all", None)
-    if not callable(fn):
-        return []
     wanted = ingest_source_ids(agent)
     marks = ",".join("?" * len(wanted))
-    try:
-        rows = fn(f"SELECT source, read_enabled FROM ingest_sources WHERE source IN ({marks}) ORDER BY source", wanted)
-    except sqlite3.OperationalError as exc:
-        if "no such table" in str(exc).lower():
-            return []
-        raise
-    return [dict(r) for r in (rows or []) if isinstance(r, dict)]
+    out: dict[str, dict] = {}
+    for d in ([db] if sources_db is None or sources_db is db else [db, sources_db]):
+        fn = getattr(d, "all", None)
+        if not callable(fn):
+            continue
+        table = _source_table(d)
+        try:
+            rows = fn(f"SELECT source, read_enabled FROM {table} WHERE source IN ({marks}) ORDER BY source", wanted)
+        except sqlite3.OperationalError as exc:
+            if "no such table" in str(exc).lower():
+                continue
+            raise
+        for r in rows or []:
+            if isinstance(r, dict) and r.get("source") is not None:
+                out[str(r["source"])] = dict(r)
+    return [out[k] for k in sorted(out)]
 
 
-def evaluate_db(db: Any, rows: Iterable[dict] | None = None) -> dict[str, dict[str, Any]]:
-    """纯读取评估（不写库）：供年报 / 设置状态 / 采集运行时共同使用。"""
+def evaluate_db(db: Any, rows: Iterable[dict] | None = None, *, sources_db: Any = None) -> dict[str, dict[str, Any]]:
+    """纯读取评估（不写库）：供年报 / 设置状态 / 采集运行时共同使用。sources_db：agent 源行所在的 agent_sessions.db。"""
     canonical_raw = _kv_raw(db, POLICY_KEY)
     settings_raw = _kv_raw(db, SETTINGS_KEY)
     if rows is None:
-        source_rows = _ingest_rows(db)
+        source_rows = _ingest_rows(db, sources_db)
     else:
         source_rows = list(rows)
         # app.ingest.sources() 把 read_enabled 归一成 bool；异常历史行若原值不是 0/1，年报需用原始值判坏并保守排除，
         # 不能因为上游的 bool(...) 把坏行当成明确授权。
         malformed: dict[str, Any] = {}
-        for raw in _ingest_rows(db):
+        for raw in _ingest_rows(db, sources_db):
             value = raw.get("read_enabled")
             if not isinstance(value, bool) and not (isinstance(value, int) and value in (0, 1)):
                 malformed[str(raw.get("source") or "")] = value
@@ -267,37 +289,37 @@ def evaluate_db(db: Any, rows: Iterable[dict] | None = None) -> dict[str, dict[s
     return evaluate_all(canonical_raw, settings_raw, source_rows)
 
 
-def safe_evaluate_agent(db: Any, agent: str) -> dict[str, Any]:
+def safe_evaluate_agent(db: Any, agent: str, *, sources_db: Any = None) -> dict[str, Any]:
     try:
         canonical_raw = _kv_raw(db, POLICY_KEY)
         settings_raw = _kv_raw(db, SETTINGS_KEY)
-        return _decide(agent, canonical_raw, settings_raw, _ingest_rows_for(db, agent))
+        return _decide(agent, canonical_raw, settings_raw, _ingest_rows_for(db, agent, sources_db))
     except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
         return _blocked(agent, "policy_unreadable")
 
 
-def safe_evaluate_db(db: Any, rows: Iterable[dict] | None = None) -> dict[str, dict[str, Any]]:
+def safe_evaluate_db(db: Any, rows: Iterable[dict] | None = None, *, sources_db: Any = None) -> dict[str, dict[str, Any]]:
     """采集运行时用：读不到就整批 fail-closed，不因策略表损坏放行。"""
     try:
-        return evaluate_db(db, rows)
+        return evaluate_db(db, rows, sources_db=sources_db)
     except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
         return {agent: _blocked(agent, "policy_unreadable") for agent in AGENTS}
 
 
-def public_decision(db: Any, agent: str) -> dict[str, Any]:
-    return _public(safe_evaluate_agent(db, agent))
+def public_decision(db: Any, agent: str, *, sources_db: Any = None) -> dict[str, Any]:
+    return _public(safe_evaluate_agent(db, agent, sources_db=sources_db))
 
 
-def effective_read(db: Any, agent: str) -> bool:
-    return bool(safe_evaluate_agent(db, agent)["read"])
+def effective_read(db: Any, agent: str, *, sources_db: Any = None) -> bool:
+    return bool(safe_evaluate_agent(db, agent, sources_db=sources_db)["read"])
 
 
-def migrate(db: Any) -> int:
-    """把可确定旧配置幂等迁进唯一策略；旧版遗留的未决/冲突条目规范成保守排除的 blocked。
+def migrate(db: Any, *, sources_db: Any = None) -> int:
+    """把可确定配置幂等迁进唯一策略；历史上未决/冲突条目规范成保守排除的 blocked。
     已经是 canonical 且决定未变的条目一个字节都不改。返回实际改动的 agent 数。"""
     canonical_raw = _kv_raw(db, POLICY_KEY)
     settings_raw = _kv_raw(db, SETTINGS_KEY)
-    source_rows = _ingest_rows(db)
+    source_rows = _ingest_rows(db, sources_db)
     doc, problem = _read_policy_doc(canonical_raw)
     if problem:
         return 0  # 保留损坏原文，评估侧 fail-closed；显式设置才会修复
@@ -310,7 +332,7 @@ def migrate(db: Any) -> int:
         existing = agents.get(agent)
         if isinstance(existing, dict):
             old_status = existing.get("status")
-            if old_status in _LEGACY_UNRESOLVED:
+            if old_status in _UNRESOLVED_STATUSES:
                 reason = decision.get("reason") or "policy_state_unresolved"
                 if reason == "needs_confirmation":
                     reason = "policy_state_unresolved"
@@ -372,9 +394,8 @@ def migrate(db: Any) -> int:
 
     if not policy_changed and not row_updates and not settings_dirty:
         return 0
+    _write_source_updates(db, sources_db, row_updates)
     with db.write() as c:
-        for target, sid in row_updates:
-            c.execute("UPDATE ingest_sources SET read_enabled=?, updated_at=? WHERE source=?", (target, time.time(), sid))
         if settings_dirty and settings_doc is not None:
             db.kv_set_tx(c, SETTINGS_KEY, json.dumps(settings_doc, ensure_ascii=False))
         if policy_changed:
@@ -382,7 +403,39 @@ def migrate(db: Any) -> int:
     return policy_changed
 
 
-def set_user_decision(db: Any, agent: str, read: bool, *, sync_enabled: bool | None = None) -> dict[str, Any]:
+def _write_source_updates(db: Any, sources_db: Any, updates: list[tuple[int, str]], sync: list[tuple[int, str]] | None = None,
+                          sync_enabled: int | None = None, touched: list[str] | None = None) -> list[str]:
+    """把 read_enabled（以及可选的 sync_enabled）更新写到 pam.db / agent_sessions.db 对应的来源表；返回碰到的 source 列表。"""
+    stamp = time.time()
+    touched_out: list[str] = []
+    agent_updates = [(t, sid) for t, sid in updates if str(sid).startswith("agent.") or str(sid) in AGENTS or agent_for_source(sid) is not None]
+    family = [(t, sid) for t, sid in updates if (t, sid) not in agent_updates]
+    if agent_updates and sources_db is not None and sources_db is not db:
+        table = _source_table(sources_db)
+        with sources_db.write() as c:
+            for target, sid in agent_updates:
+                if table == "agent_ingest_sources":
+                    rc = c.execute("UPDATE agent_ingest_sources SET read_enabled=?, updated_at=? WHERE source=?", (target, stamp, sid)).rowcount or 0
+                else:
+                    rc = c.execute("UPDATE ingest_sources SET read_enabled=?, updated_at=? WHERE source=?", (target, stamp, sid)).rowcount or 0
+                if rc:
+                    touched_out.append(sid)
+    else:
+        family = updates
+    if family:
+        table = _source_table(db)
+        with db.write() as c:
+            for target, sid in family:
+                if table == "agent_ingest_sources":
+                    rc = c.execute("UPDATE agent_ingest_sources SET read_enabled=?, updated_at=? WHERE source=?", (target, stamp, sid)).rowcount or 0
+                else:
+                    rc = c.execute("UPDATE ingest_sources SET read_enabled=?, updated_at=? WHERE source=?", (target, stamp, sid)).rowcount or 0
+                if rc:
+                    touched_out.append(sid)
+    return touched_out
+
+
+def set_user_decision(db: Any, agent: str, read: bool, *, sync_enabled: bool | None = None, sources_db: Any = None) -> dict[str, Any]:
     """用户经既有设置入口显式纳入 / 排除：一次事务写策略、旧 settings 镜像与所有已有物理 parser 行。
     不新增或删除 ingest_sources 行，不动 cursor / observations / agent_ingest_files。"""
     if agent not in AGENTS:
@@ -410,22 +463,37 @@ def set_user_decision(db: Any, agent: str, read: bool, *, sync_enabled: bool | N
 
     sources = ingest_source_ids(agent)
     placeholders = ",".join("?" * len(sources))
+    stamp = time.time()
+    dbs = [db] if sources_db is None or sources_db is db else [db, sources_db]
+    touched: list[str] = []
+    for dx in dbs:
+        table = _source_table(dx)
+        with dx.write() as c:
+            got = [str(r["source"]) for r in c.execute(
+                f"SELECT source FROM {table} WHERE source IN ({placeholders}) ORDER BY source", sources).fetchall()]
+            if got:
+                marks = ",".join("?" * len(got))
+                if table == "agent_ingest_sources":
+                    if sync_enabled is None:
+                        c.execute(f"UPDATE agent_ingest_sources SET read_enabled=?, updated_at=? WHERE source IN ({marks})",
+                                  (int(read), stamp, *got))
+                    else:
+                        c.execute(f"UPDATE agent_ingest_sources SET read_enabled=?, sync_enabled=?, updated_at=? WHERE source IN ({marks})",
+                                  (int(read), int(sync_enabled), stamp, *got))
+                else:
+                    if sync_enabled is None:
+                        c.execute(f"UPDATE ingest_sources SET read_enabled=?, updated_at=? WHERE source IN ({marks})",
+                                  (int(read), stamp, *got))
+                    else:
+                        c.execute(f"UPDATE ingest_sources SET read_enabled=?, sync_enabled=?, updated_at=? WHERE source IN ({marks})",
+                                  (int(read), int(sync_enabled), stamp, *got))
+                touched += got
+    touched = sorted(set(touched))
+    entry = _entry(read, "resolved", "user_selected",
+                   {"ingest_sources": {sid: read for sid in touched}, "agent_settings": read})
+    agents = dict(doc.get("agents") or {})
+    agents[agent] = entry
     with db.write() as c:
-        touched = [str(r["source"]) for r in c.execute(
-            f"SELECT source FROM ingest_sources WHERE source IN ({placeholders}) ORDER BY source", sources).fetchall()]
-        stamp = time.time()
-        if touched:
-            marks = ",".join("?" * len(touched))
-            if sync_enabled is None:
-                c.execute(f"UPDATE ingest_sources SET read_enabled=?, updated_at=? WHERE source IN ({marks})",
-                          (int(read), stamp, *touched))
-            else:
-                c.execute(f"UPDATE ingest_sources SET read_enabled=?, sync_enabled=?, updated_at=? WHERE source IN ({marks})",
-                          (int(read), int(sync_enabled), stamp, *touched))
-        entry = _entry(read, "resolved", "user_selected",
-                       {"ingest_sources": {sid: read for sid in touched}, "agent_settings": read})
-        agents = dict(doc.get("agents") or {})
-        agents[agent] = entry
         db.kv_set_tx(c, POLICY_KEY, json.dumps({"version": POLICY_VERSION, "agents": agents}, ensure_ascii=False, sort_keys=True))
         db.kv_set_tx(c, SETTINGS_KEY, json.dumps(settings, ensure_ascii=False))
     return {"agent": agent, "read": read, "touched": touched, "changed": True}

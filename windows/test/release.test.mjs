@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
 import { DEV_BUILD_INFO, parseBuildInfo } from '../dist/build-info.js'
-import { FIRST_OPEN_URL, fallbackUrls, startUrl } from '../dist/entry.js'
+import { FIRST_OPEN_URL } from '../dist/entry.js'
+import { bundledPage } from '../dist/entry-route.js'
 import { DOWNLOAD_SITES, INSTALLER_GUID, Updater, isUpdateInstaller, manifestUrl, newerManifest, packageUrl, updateBases } from '../dist/update.js'
 import { notificationAllowed } from '../dist/window-permissions.js'
 import { judge } from '../dist/signature.js'
@@ -25,21 +26,11 @@ test('build info: seeds normalised, junk dropped, missing file means a dev build
   assert.equal(parseBuildInfo({ locale: 'fr' }).locale, 'zh')
 })
 
-test('factory entry: used only when nothing was chosen or saved; without one the first-open page shows', () => {
+test('打包配置中的所有网络地址都不能成为主窗口页面', () => {
   const bootstrap = parseBuildInfo({ bootstrap: SEEDS }).bootstrap
-  assert.equal(startUrl({ bootstrap }), 'https://familiar.yoliyoli.uk/')
-  assert.equal(startUrl({ entry: 'https://mine.example/', bootstrap }), 'https://mine.example/')
-  assert.equal(startUrl({ sessionBase: 'https://old.example', bootstrap }), 'https://old.example/')
-  assert.equal(startUrl({ bootstrap: [] }), FIRST_OPEN_URL)
-})
-
-test('failover: the start entry first, then every factory entry once; dev override and first-open do not rotate', () => {
-  const bootstrap = parseBuildInfo({ bootstrap: SEEDS }).bootstrap
-  assert.deepEqual(fallbackUrls({ bootstrap }), bootstrap)
-  assert.deepEqual(fallbackUrls({ sessionBase: 'https://dead.example/', bootstrap }), ['https://dead.example/', ...bootstrap])
-  assert.deepEqual(fallbackUrls({ entry: SEEDS[1], bootstrap }), [bootstrap[1], bootstrap[0]])
-  assert.deepEqual(fallbackUrls({ env: 'http://127.0.0.1:5173', bootstrap }), ['http://127.0.0.1:5173/'])
-  assert.deepEqual(fallbackUrls({}), [FIRST_OPEN_URL])
+  for (const url of [...bootstrap, 'http://127.0.0.1:5173', 'https://dead.example/']) {
+    assert.equal(bundledPage(url), FIRST_OPEN_URL)
+  }
 })
 
 test('update manifest: asked at a non-relay entry; relay entries have no manifest path; only a usable, newer .exe counts', () => {

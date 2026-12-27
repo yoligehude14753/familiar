@@ -119,7 +119,7 @@ def routes(app) -> "list[Route]":
 
     async def artifacts_remove(p: dict, conn) -> dict:
         """删除产物（置 deleted=1），发 artifacts.updated{change:"removed"}；产物预览页与产物列表共用。和模型的 artifact.delete 效果一样（artifact-builders）：
-        生成工具写的文件一起清掉（网页整站、outputs/ 下的生成文件和它的 spec），别处登记来的文件不动；旧版本在工作区 git 历史里。"""
+        生成工具写的文件一起清掉（网页整站、outputs/ 下的生成文件和它的 spec），别处登记来的文件不动；历史版本在工作区 git 历史里。"""
         from ..works.builders import purge
 
         trust.require_workspace_write(app, conn)  # 平面 B 只读成员 → 403 role_insufficient
@@ -161,8 +161,8 @@ def routes(app) -> "list[Route]":
     async def artifacts_share(p: dict, conn) -> dict:
         """复制链接（artifacts-list D2）：{url, path, shared, share_url?}，url 是应用内路由，不带访问令牌，给自己别的设备用；从公网入口连进来时给公网入口地址。
         link=true（「转发」，DEC-111）：直接生成只读分享链接 share_url 给别人，不另外确认；已经分享过的给同一个。
-        年报必须绑定当前可见版本（presentation_id / expected_sha256 任一或同时）；错、缺、旧版本回 stale 且不签发链接，
-        普通产物/旧调用保持兼容。这台电脑还没有对外地址（纯本机核：名册里只有回环 / 中继）时 no_public_base：
+        年报必须绑定当前可见版本（presentation_id / expected_sha256 任一或同时）；错、缺、过期版本回 stale 且不签发链接，
+        普通产物照常放行。这台电脑还没有对外地址（纯本机核：名册里只有回环 / 中继）时 no_public_base：
         不给裸路径、不置 shared，message 告诉用户去 设置 › 连接 打开通道。"""
         trust.require_workspace_write(app, conn)
         need(p, "artifact_id")

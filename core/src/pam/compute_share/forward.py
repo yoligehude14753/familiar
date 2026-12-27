@@ -171,22 +171,32 @@ class Forwarder:
             except ConnectionError:
                 pass
 
-    async def _wait_slot(self, rid: str, sid: str, cap: int | None, host_cap: int | None, send: Send) -> None:
+    async def _wait_slot(self, rid: str, sid: str, cap: int | None, send: Send) -> None:
         """这份分享的并发或这台电脑分出去的合计满了：排队等空位，不立即回「正忙」（产品定义「满了就排队、显示排在第几」）。
-        排队时给朋友那端发 pam_notice 写排在第几（位次变了再发）；等满 QUEUE_S 还没轮到回 429。"""
-        def full() -> bool:
-            hc = self.svc.borrowed_cap(host_cap)  # 自己没用上的名额朋友可以借（每次重算：自己一有活排队就退回分享名额）
+        排队时给朋友那端发 pam_notice 写排在第几（位次变了再发）；等满 QUEUE_S 还没轮到回 429。
+        host_cap 每轮循环重新读取（有效容量会随分享方负载 / 降档变化），不沿用进入等待前的快照。"""
+        def host_cap() -> int | None:
+            return self.svc.borrowed_cap(self.svc.max_shared_concurrency())  # 每轮重算：容量变了 / 自己一有活排队就退回分享名额
+
+        def full(hc: int | None) -> bool:
             return (cap is not None and self.active.get(sid, 0) >= cap) or (hc is not None and sum(self.active.values()) >= hc)
 
-        if not full() and not self.waiting:
+        hc = host_cap()
+        if hc is not None and hc <= 0:  # 分享方的有效容量掉到 0（单槽留给本机自己 / 降档到 1 且本机在用）：立刻回，不白等一分钟
+            raise Denied(429, HOST_SOLO)
+        if not full(hc) and not self.waiting:
             return
         self.waiting.append(rid)
         t0 = time.monotonic()
         told, deadline, outcome = -1, t0 + QUEUE_S, "gone"  # outcome：ok 轮到了 / busy 排满没轮上 / gone 排着排着被撤了或断了
         try:
             while True:
+                hc = host_cap()
+                if hc is not None and hc <= 0:  # 等的时候有效容量掉成 0：立即快速失败，不再耗完整个排队时限
+                    outcome = "busy"
+                    raise Denied(429, HOST_SOLO)
                 ahead = self.waiting.index(rid)
-                if not full() and ahead == 0:
+                if not full(hc) and ahead == 0:
                     outcome = "ok"
                     return
                 if ahead != told:
@@ -221,10 +231,10 @@ class Forwarder:
             # 朋友自报的档位分享方不照单全收：压到 runs.toml model.share_max_tier（默认第 3 档），朋友不能挤占分享方本机用户的 1、2 档（R-07）
             tier = model_gate.friend_tier(model_gate.tier_of((frame.get("body") or {}).get("pam_tier") if isinstance(frame.get("body"), dict) else None))
             body = clean_body(frame.get("body"))
-            cap, host_cap = share["limits"]["concurrency"], self.svc.max_shared_concurrency()
-            if host_cap == 0:  # 这台机器的模型同时只能处理 1 个：留给分享方自己（pam.concurrency.friends）
+            cap = share["limits"]["concurrency"]
+            if self.svc.max_shared_concurrency() == 0:  # 这台机器的模型同时只能处理 1 个：留给分享方自己（pam.concurrency.friends）
                 raise Denied(429, HOST_SOLO)
-            await self._wait_slot(rid, sid, cap, host_cap, send)
+            await self._wait_slot(rid, sid, cap, send)
             if share["mode"] == "seat" and self.active_member.get(mid, 0) >= 1:
                 raise Denied(429, "这个席位已经有一个请求在跑，请等它结束")
             room = store.room(share)

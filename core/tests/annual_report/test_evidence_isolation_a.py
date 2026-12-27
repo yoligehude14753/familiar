@@ -341,8 +341,8 @@ def test_strict_no_project_with_corpus_asks_theme_model_and_empty_material_skips
 
 
 def test_versions_and_durable_tool_marker():
-    assert not census.census_is_current({"censused_with": 19})
-    assert census.CENSUS_VERSION == 20 and scan_cache.CACHE_SCHEMA == 14
+    assert census.CENSUS_VERSION == 20 and scan_cache.CACHE_SCHEMA == 15
+    assert not census.census_is_current({"censused_with": 18})
     assert not census.census_is_current({"censused_with": 12})
     assert not census.census_is_current({"censused_with": 11})
     seen = []
@@ -489,10 +489,10 @@ def test_theme_stage_invalid_json_repairs_once_and_can_recover():
     assert "这不是 JSON" not in repaired.calls[1][0] and "核心仓" in repaired.calls[1][0]
     assert sink["parse_result"] == "ok" and sink["accepted_slots"] == 2 and sink["fallback_reason"] is None
 
-    still_bad = _StageCall(["这不是 JSON", "仍不是 JSON"], finish_reason="stop")
+    still_bad = _StageCall(["这不是 JSON", "仍不是 JSON", "还是不是 JSON"], finish_reason="stop")
     sink = {}
     out, engine = themes._pick_themes(c, {}, still_bad, diagnostic=sink)
-    assert engine == "offline" and len(still_bad.calls) == 2
+    assert engine == "offline" and len(still_bad.calls) == 3
     assert sink["parse_result"] == "invalid_json" and sink["fallback_reason"] == "invalid_json"
 
 

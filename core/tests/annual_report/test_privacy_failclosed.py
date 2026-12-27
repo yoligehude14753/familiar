@@ -72,7 +72,7 @@ def test_host_context_failure_blocks_generate(tmp_path, monkeypatch, collect, ex
     assert scan_calls == [], "宿主上下文失败时一次扫描都不该发生"
     assert result["ok"] is False
     assert result["business_status"] == "failed"
-    assert result["reason"] == "privacy"
+    assert result["reason"] == "privacy_blocked"
     assert result["note"] == rpc.PRIVACY_BLOCKED_NOTE == "隐私策略读取失败，已停止生成"
     assert (result["artifact_id"], result["presentation_id"], result["embed_token"], result["preview"]) == (
         None, None, None, None)
@@ -106,7 +106,7 @@ def test_host_context_failure_blocks_reangle_without_touching_state(tmp_path, mo
 
     result = rpc.reangle(app)
 
-    assert result["ok"] is False and result["reason"] == "privacy"
+    assert result["ok"] is False and result["reason"] == "privacy_blocked"
     assert result["note"] == rpc.PRIVACY_BLOCKED_NOTE
     assert result["artifact_id"] is None
     assert rpc.state_path(app).read_bytes() == before, "失败时落盘报告一个字节都不动"
@@ -140,7 +140,7 @@ def test_host_context_internal_guard_read_failure_blocks_generate(tmp_path, monk
     result = rpc.generate(app)
 
     assert scan_calls == []
-    assert result["ok"] is False and result["reason"] == "privacy"
+    assert result["ok"] is False and result["reason"] == "privacy_blocked"
     assert result["note"] == rpc.PRIVACY_BLOCKED_NOTE
     expected = {"sources": "sources_unreadable", "blocked-dirs": "blocked_dirs_unreadable",
                 "forgotten": "forgotten_unreadable"}[broken]

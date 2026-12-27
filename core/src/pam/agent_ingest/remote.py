@@ -85,6 +85,7 @@ def _inflate(b64: str) -> bytes:
 class Remote:
     def __init__(self, ai: "AgentIngest"):
         self.ai, self.app, self.db = ai, ai.app, ai.db
+        self.agent_db = getattr(ai, "agent_db", None) or ai.db
         self._scanners: dict[str, Scanner] = {}
         ing = getattr(self.app, "ingest", None)
         if ing is not None and hasattr(ing, "device_hooks"):
@@ -127,7 +128,7 @@ class Remote:
         plat = PLATFORMS.get(dev.get("platform") or "", "mac")
         sc = self._scanners.get(nid)
         if sc is None or sc.plat != plat:
-            sc = Scanner(self.db, lambda rows, _p=dev.get("platform") or "macos", **kw: self.ai.accept(rows, platform=_p, **kw),
+            sc = Scanner(self.agent_db, lambda rows, _p=dev.get("platform") or "macos", **kw: self.ai.accept(rows, platform=_p, **kw),
                          plat=plat, device_id=nid, enabled=self.ai.agent_on, prefix=f"node:{nid}:", batch_masker=self.app.redactor.batch_masker)
             self._scanners[nid] = sc
         return sc
@@ -156,7 +157,7 @@ class Remote:
                 base = _mac_path_alias(base)
             if src.fmt == "sqlite" and p == base:
                 return True
-            if src.fmt != "sqlite" and p.startswith(base + "/") and src.accepts(path):
+            if src.fmt != "sqlite" and p.startswith(base + "/") and src.accepts(path, include_subagents=src.include_subagents):
                 return True
         return False
 
@@ -219,19 +220,30 @@ class Remote:
                 continue
             row = sc._get(sc.prefix + path)
             whole, zst = src.fmt == "json", is_archive(path)  # .jsonl.zst / .jsonl.zstd 同一个判据（与 Core 本机读盘共用）
-            if row and row["size"] == size and abs(row["mtime"] - mtime) < 1e-3:
+            st = (row.get("state") or {}) if row else {}
+            # 老版本升级后已落盘水位可能缺失 usage_rounds（无 usage_ver 且无 usage_rounds）：放回 want 从头补读一次。
+            needs_usage_backfill = bool(
+                row
+                and not row["error"]
+                and not st.get("capped")
+                and src.fmt in ("jsonl", "json")
+                and parse.tracks_usage(src.agent)
+                and not (isinstance(st.get("usage_rounds"), list) and st.get("usage_rounds"))
+                and int(st.get("usage_ver") or 0) < parse.USAGE_VER
+            )
+            if row and row["size"] == size and abs(row["mtime"] - mtime) < 1e-3 and not needs_usage_backfill:
                 # 只有 Core 已提交的这个版本才算完成（eof/capped/读完的水位）；错误和停源不算
-                if zst and (row["state"].get("eof") or row["state"].get("capped") or (row["error"] and row["error"] != "too_large")):
+                if zst and (st.get("eof") or st.get("capped") or (row["error"] and row["error"] != "too_large")):
                     done.append({"source": src.id, "path": path, "offset": row["offset"]})
                     continue
-                if not zst and (row["offset"] >= size or (whole and row["state"].get("eof")) or row["error"]):
+                if not zst and (row["offset"] >= size or (whole and st.get("eof")) or row["error"]):
                     done.append({"source": src.id, "path": path, "offset": row["offset"]})
                     continue
             if zst:
-                if row and row["state"].get("capped"):
+                if row and st.get("capped"):
                     done.append({"source": src.id, "path": path, "offset": row["offset"]})  # 按上限明确跳过，不伪装成已入库
                     continue
-                want.append({"source": src.id, "path": path, "offset": row["offset"] if row and row["error"] != "too_large" else 0})
+                want.append({"source": src.id, "path": path, "offset": 0 if needs_usage_backfill else (row["offset"] if row and row["error"] != "too_large" else 0)})
             elif whole:
                 if size > min(LIMITS["whole_bytes"], scanner_limit("json_max_mb", 32)):
                     if not (row and row["error"] == "too_large" and row["size"] == size):
@@ -239,7 +251,7 @@ class Remote:
                     continue
                 want.append({"source": src.id, "path": path, "whole": True})
             else:
-                want.append({"source": src.id, "path": path, "offset": row["offset"] if row and row["offset"] <= size else 0})
+                want.append({"source": src.id, "path": path, "offset": 0 if needs_usage_backfill else (row["offset"] if row and row["offset"] <= size else 0)})
         return {"want": want, "done": done, "advice": _advice(self.app)}
 
     def _file(self, f: Any, dev: dict) -> tuple[Source | None, str, int, float]:
@@ -376,13 +388,21 @@ class Remote:
         ing = getattr(self.app, "ingest", None)
         if ing is None or not hasattr(ing, "get_source"):
             return
+        from .scanner import bump_data_revision
         from . import source_id
 
-        for r in self.db.all("SELECT DISTINCT agent FROM agent_ingest_files WHERE path LIKE 'node:%'"):
+        removed_any = False
+        for r in self.agent_db.all("SELECT DISTINCT agent FROM agent_ingest_files WHERE path LIKE 'node:%'"):
             row = ing.get_source(source_id(f"agent:{r['agent']}"))
             if row is not None and row["cursor"] is None:
-                with self.db.write() as c:
-                    c.execute("DELETE FROM agent_ingest_files WHERE agent=? AND path LIKE 'node:%'", (r["agent"],))
+                with self.agent_db.write() as c:
+                    removed = c.execute(
+                        "DELETE FROM agent_ingest_files WHERE agent=? AND path LIKE 'node:%'",
+                        (r["agent"],)).rowcount
+                    if removed:
+                        removed_any = True
+        if removed_any:
+            bump_data_revision(self.db)
 
     # ---------- 进度 ----------
     def progress(self, agent: str, nid: str | None = None) -> dict:
@@ -409,11 +429,11 @@ class Remote:
             where = f"agent IN ({','.join('?' * len(agents))})" + (" AND path >= ? AND path < ?" if nid else "")
             node_args = ((f"node:{nid}:", f"node:{nid};") if nid else ())
             args = (*agents, *node_args, *sqlite_ids)
-            for row in self.db.all(f"SELECT agent, {count} AS n, MIN(COALESCE({first_ts}, mtime)) AS oldest "
+            for row in self.agent_db.all(f"SELECT agent, {count} AS n, MIN(COALESCE({first_ts}, mtime)) AS oldest "
                                    f"FROM agent_ingest_files WHERE {where} AND (observations > 0 OR closed = 1) "
                                    f"AND NOT (source_id IN ({marks}) AND path NOT LIKE '%#%') GROUP BY agent", args):
                 out[row["agent"], nid].update(sessions=row["n"], oldest_at=float(row["oldest"]) if row["oldest"] else None)
-            for row in self.db.all(f"SELECT agent, {more} AS more FROM agent_ingest_files WHERE {where} AND path NOT LIKE '%#%' "
+            for row in self.agent_db.all(f"SELECT agent, {more} AS more FROM agent_ingest_files WHERE {where} AND path NOT LIKE '%#%' "
                                    f"AND source_id IN ({marks})", args):
                 item = out[row["agent"], nid]
                 item["reading"] = item["reading"] or bool(row["more"])
@@ -426,7 +446,7 @@ class Remote:
                     totals[src.agent] = totals.get(src.agent, 0) + int(value.get("files") or 0)
             if not any(totals.values()):
                 continue
-            files = {row["agent"]: row["n"] for row in self.db.all(
+            files = {row["agent"]: row["n"] for row in self.agent_db.all(
                 f"SELECT agent, COUNT(*) AS n FROM agent_ingest_files WHERE agent IN ({','.join('?' * len(totals))}) "
                 f"AND path >= ? AND path < ? AND path NOT LIKE '%#%' "
                 f"AND source_id NOT IN ({marks}) GROUP BY agent",

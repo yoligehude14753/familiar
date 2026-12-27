@@ -12,7 +12,7 @@ import type { CoreError } from '../lib/client'
 import { lang, t } from '../lib/i18n'
 import { cancelUploads, newUp, runUploads, type UpState } from '../lib/browserUpload'
 import { copyNow } from '../lib/clipboard'
-import { hasTunnel, openTunnelWs } from '../lib/tunnel'
+import { hasWsTunnel, openTunnelWs } from '../lib/tunnel'
 import { connNote } from '../lib/browserView'
 import { CloudProjectsSection } from '../components/CloudProjects'
 import './browser.css'
@@ -154,7 +154,7 @@ function Viewer({ id, takeover, back }: { id: string; takeover: boolean; back: (
   // tunnel=1：经中继连着时，vnc 页的两条 WebSocket（RPC、画面）交给本页走 Noise 隧道（中继不转普通 WS；HTTP 部分 Service Worker 本来就转进隧道）
   // B8：令牌走 `#fragment`（httpUrl 默认就是），不进查询串——noVNC 页自己 `location.hash` 取（browser/vnc.html 已是 hash 优先），
   // 片段不会被发给服务端，也不会进 Referer / 历史记录 / 代理日志。
-  const [src] = useState(() => c.httpUrl(`/v1/browser/vnc?task=${encodeURIComponent(id)}&embed=1&lang=${lang}${takeover ? '&takeover=1' : ''}${c.viaRelay() && hasTunnel() ? '&tunnel=1' : ''}&host=${encodeURIComponent(location.origin)}`))
+  const [src] = useState(() => c.httpUrl(`/v1/browser/vnc?task=${encodeURIComponent(id)}&embed=1&lang=${lang}${takeover ? '&takeover=1' : ''}${c.viaRelay() && hasWsTunnel() ? '&tunnel=1' : ''}&host=${encodeURIComponent(location.origin)}`))
   const origin = new URL(src).origin
 
   useEffect(() => {
@@ -194,13 +194,31 @@ function Viewer({ id, takeover, back }: { id: string; takeover: boolean; back: (
   const fc = m.control_owner === 'user' ? rec?.file_chooser : null
   const pick = useRef<HTMLInputElement>(null)
   const [up, setUp] = useState<UpState | null>(null)
-  useEffect(() => { if (fc) pick.current?.click(); else setUp(null) }, [!!fc]) // eslint-disable-line react-hooks/exhaustive-deps
+  const upRef = useRef<UpState | null>(null)
+  upRef.current = up
+  const upAbort = useRef<AbortController | null>(null)
+  const stopUp = (ids?: (string | undefined)[]) => {
+    upAbort.current?.abort(); upAbort.current = null
+    if (ids?.length) void cancelUploads(c, ids)
+  }
+  useEffect(() => {
+    if (fc) pick.current?.click()
+    else { stopUp(upRef.current?.ids); setUp(null) }
+    return undefined
+  }, [!!fc]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { upAbort.current?.abort(); if (upRef.current?.ids.length) void cancelUploads(c, upRef.current.ids) }, [c])
   const sendFiles = async (files: File[], prev?: UpState | null) => {
-    if (!files.length) { if (prev) cancelUploads(c, prev.ids); setUp(null); return c.request('browser_task.set_files', { browser_task_id: id, file_ids: [] }).catch(() => {}) }
+    if (!files.length) { if (prev) stopUp(prev.ids); setUp(null); return c.request('browser_task.set_files', { browser_task_id: id, file_ids: [] }).catch(() => {}) }
     const st = prev ?? newUp(files)
-    const r = await runUploads(c, st, setUp)
+    upAbort.current?.abort()
+    const ac = new AbortController()
+    upAbort.current = ac
+    const r = await runUploads(c, st, setUp, { signal: ac.signal })
+    if (upAbort.current === ac) upAbort.current = null
+    if (r === 'cancelled') return
     if (r !== 'ok') return toast(r === 'too_large' ? t('文件太大，单个不能超过 4 GB') : t('没传上去，点一下重试'), { tone: 'bad' })
     try {
+      if (ac.signal.aborted) return
       await c.request('browser_task.set_files', { browser_task_id: id, file_ids: st.done })
       setUp(null)
     } catch { toast(t('没传上去，点一下重试'), { tone: 'bad' }); setUp({ ...st, progress: 1, failed: true }) }

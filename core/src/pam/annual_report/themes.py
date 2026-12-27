@@ -36,7 +36,6 @@
 #     0 编项目名；连 2 条真人原话都凑不出来才输出空（一个字都不编）。
 from __future__ import annotations
 
-import json
 import logging
 import re
 from collections import Counter
@@ -1532,6 +1531,105 @@ def _names_a_project(title: str, rows: list[dict]) -> bool:
     return False
 
 
+_WORD_OR_CJK_LEFT_RE = re.compile(r"([A-Za-z][A-Za-z0-9_-]{1,}|[\u4e00-\u9fff]{1,4})\s*$")
+_WORD_OR_CJK_RIGHT_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_-]{1,}|[\u4e00-\u9fff]{1,4})")
+
+
+def _norm_ws(text: str) -> str:
+    return re.sub(r"\s+", " ", text.casefold()).strip()
+
+
+_VERSION_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])v\d+(?:\.\d+)*(?![A-Za-z0-9])", re.I)
+
+
+def _allowed_theme_digit_corpus(census: dict, rows: list[dict]) -> list[str]:
+    """主题数字核验的真实来源文本（仅项目名与真实原话样本，保留数字与其邻接语义绑定）。"""
+    out: list[str] = []
+
+    def add(value: Any) -> None:
+        if isinstance(value, str) and (_DIGITS.search(value) or _VERSION_TOKEN_RE.search(value)):
+            norm = _norm_ws(value)
+            if norm:
+                out.append(norm)
+
+    for row in rows:
+        add(row.get("title"))
+        for name in row.get("names") or ():
+            add(name)
+        for text in row.get("texts") or ():
+            add(text)
+    for item in _list(census, "projects", "top"):
+        if isinstance(item, dict):
+            add(item.get("name"))
+    for text in _corpus(census):
+        add(text)
+    return out
+
+
+def _theme_digits_supported(text: Any, allowed_texts: list[str]) -> bool:
+    """文案里的独立数字与版本号词元（如 v3/v4）必须带边界与上下文逐字落在真实来源里；产品/屏号标识（Familiar147/P4）不按数字指标拦。"""
+    raw = str(text or "")
+    has_standalone = bool(_DIGITS.search(raw))
+    has_version = bool(_VERSION_TOKEN_RE.search(raw))
+    if not has_standalone and not has_version:
+        return True
+    if not allowed_texts:
+        return False
+    norm = _norm_ws(raw)
+    # 1. 显式版本号（如 v3 / v4.2）：整词必须逐字出现在来源中
+    for vm in _VERSION_TOKEN_RE.finditer(norm):
+        vtok = vm.group(0)
+        vpat = re.compile(r"(?<![a-z0-9])" + re.escape(vtok) + r"(?![a-z0-9])")
+        if not any(vpat.search(src) for src in allowed_texts):
+            return False
+    # 2. 独立数字（如 3 / 12 / 500 / 2026）：右接实义量词/名词时强制右侧对象命中（防止「完成 3 次重试」放行「完成 3 个模块」）；
+    # 仅在版本/编号类前缀（version 3 / 第 3）或无实义右词时允许左侧锚定。
+    _id_head_en = {"version", "ver", "protocol", "phase", "stage", "step", "tier", "level", "api", "http", "tls", "rfc", "part"}
+    _id_head_zh = ("版本", "第", "阶段", "协议")
+    _stop_right_en = {"in", "on", "at", "of", "to", "for", "and", "or", "with", "from", "by", "as", "is", "are", "was", "were", "that", "this"}
+    _stop_right_zh = {"的", "了", "和", "与", "及", "在", "到", "后", "前", "中", "里", "时", "为", "是"}
+    for m in _DIGITS.finditer(norm):
+        token = m.group(0)
+        left_m = _WORD_OR_CJK_LEFT_RE.search(norm[:m.start()])
+        right_m = _WORD_OR_CJK_RIGHT_RE.search(norm[m.end():])
+        tok_pat = r"(?<!\d)" + re.escape(token) + r"(?!\d)"
+        left_pats: list[re.Pattern[str]] = []
+        right_pats: list[re.Pattern[str]] = []
+        left_is_id_head = False
+        if left_m:
+            lw = left_m.group(1)
+            if re.search(r"[\u4e00-\u9fff]", lw):
+                left_is_id_head = any(lw.endswith(h) for h in _id_head_zh)
+                left_pats.append(re.compile(re.escape(lw[-2:]) + r"\s*" + tok_pat))
+            else:
+                left_is_id_head = lw in _id_head_en
+                left_pats.append(re.compile(r"(?<![a-z0-9])" + re.escape(lw) + r"\s+" + tok_pat))
+        right_is_content = False
+        if right_m:
+            rw = right_m.group(1)
+            if re.search(r"[\u4e00-\u9fff]", rw):
+                _self_unit_zh = {"年", "月", "日", "天", "次", "轮", "场", "倍", "点", "时", "分", "秒", "级", "代", "版"}
+                if rw[0] not in _stop_right_zh:
+                    right_is_content = True
+                    if rw[0] in _self_unit_zh:
+                        right_pats.append(re.compile(tok_pat + r"\s*" + re.escape(rw[:1])))
+                    elif len(rw) >= 2 and rw[1] not in _stop_right_zh:
+                        right_pats.append(re.compile(tok_pat + r"\s*" + re.escape(rw[:2])))
+                    else:
+                        right_pats.append(re.compile(tok_pat + r"\s*" + re.escape(rw[:1])))
+            elif rw not in _stop_right_en:
+                right_is_content = True
+                right_pats.append(re.compile(tok_pat + r"\s+" + re.escape(rw) + r"(?![a-z0-9])"))
+        if right_is_content and not left_is_id_head:
+            if not right_pats or not any(pat.search(src) for pat in right_pats for src in allowed_texts):
+                return False
+        else:
+            check_pats = left_pats + right_pats
+            if not check_pats or not any(pat.search(src) for pat in check_pats for src in allowed_texts):
+                return False
+    return True
+
+
 def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -> list[dict] | None:
     """模型输出 → 主题列表：文案做合格性校验；有项目样本时按匹配到的目录重算 share，
     无具名项目样本（corpus_samples 模式）时在合法主题间均分并归一；不够 2 条返回 None 走兜底。"""
@@ -1541,6 +1639,7 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
     rows = _project_rows(census, semantic, language)
     total = _session_total(census, rows)
     corpus_mode = _corpus_mode(census, semantic, language)
+    allowed_digits = _allowed_theme_digit_corpus(census, rows)
     out: list[dict] = []
     seen: set[str] = set()
     for item in items:
@@ -1554,8 +1653,8 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
             continue
         if language == "en" and _CJK.search(title) and not _names_a_project(title, rows):
             continue
-        # 模型自造的数字（Session 数 / 百分比 / 日期）一律不采信：那些数由代码从 census 算
-        if _DIGITS.search(title) or _DIGITS.search(summary):
+        # 模型自造的数字（Session 数 / 百分比 / 日期）一律不采信；只有逐字出现在项目名或原话样本里的数字可保留
+        if not _theme_digits_supported(title, allowed_digits) or not _theme_digits_supported(summary, allowed_digits):
             continue
         key = _dedup_key(title)
         if key in seen:
@@ -1678,9 +1777,47 @@ def _theme_repair_prompt(census: dict, semantic: dict, language: str) -> str:
     )
 
 
+def _theme_semantic_repair_prompt(census: dict, semantic: dict, language: str) -> str:
+    """一次语义修复：保留脱敏素材与结构，要求至少 THEME_MIN 条合格主题且不写无依据数字。"""
+    facts = to_json(_slice(census, semantic, language))
+    year = _int(census, "year")
+    corpus_mode = _corpus_mode(census, semantic, language)
+    if language == "en":
+        shape = ('{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[]}]}'
+                 if corpus_mode else
+                 '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[0]}]}')
+        tail = ("Use projects: []. " if corpus_mode
+                else "Use only project indexes present in the material. ")
+        return (
+            "The previous reply was valid JSON but did not yield enough usable themes. "
+            "Reply now with exactly one complete JSON object only, with no explanation, reasoning, or code fences.\n"
+            "Use only this desensitized theme material:\n"
+            f"{facts}\n"
+            "Required shape: " + shape + "\n"
+            f"Give at least {THEME_MIN} themes (at most {THEME_MAX}). Every title and summary must pass the strict "
+            "fact check: never invent a project, share, or number; any digits must appear verbatim in the project names "
+            "or source samples above, and never write unsupported session counts or percentages. " + tail +
+            "Never invent a project name, number, or share."
+        )
+    shape = ('{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[]}]}'
+             if corpus_mode else
+             '{"year":' + str(year) + ',"themes":[{"title":"...","summary":"...","projects":[0]}]}')
+    tail = "projects 给 []。" if corpus_mode else "只能使用素材里出现的项目 index。"
+    return (
+        "上一次回复的 JSON 可解析，但没有形成足够多的合格主题。现在只返回一个完整、配平的 JSON 对象；"
+        "不要解释、思考过程或代码围栏。\n"
+        "只依据下面这份已脱敏主题素材：\n"
+        f"{facts}\n"
+        "必需结构：" + shape + "\n"
+        f"至少 {THEME_MIN} 条、最多 {THEME_MAX} 条主题。每条标题与摘要都必须通过严格事实校验："
+        "不得虚构项目、占比或数字；出现的任何数字都必须逐字出现在素材里的项目名或原话样本中，"
+        "不要写没有依据的 Session 数或百分比。" + tail + "不得虚构项目名、数字或占比。"
+    )
+
+
 def _run_theme_stage(census: dict, semantic: dict, call: Callable[..., Any] | None,
                      language: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """主题模型阶段：一次正式调用 + 至多一次格式修复；隐私/服务失败一次即停。"""
+    """主题模型阶段：一次正式调用 + 结构失败时至多两次聚焦修复；隐私/服务失败一次即停。"""
     state: dict[str, Any] = {
         "attempted": False, "finish_reason": None, "body_length": 0,
         "parse_result": "not_attempted", "fallback_reason": None,
@@ -1723,14 +1860,16 @@ def _run_theme_stage(census: dict, semantic: dict, call: Callable[..., Any] | No
         return data, reason
 
     data, reason = attempt(prompt(census, semantic), repair=False)
-    if data is None and reason in _THEME_RECOVERABLE:
+    repair_round = 0
+    while data is None and reason in _THEME_RECOVERABLE and repair_round < 2:
+        repair_round += 1
         data, reason = attempt(_theme_repair_prompt(census, semantic, language), repair=True)
     return data, state
 
 
 def _pick_themes(census: dict, semantic: dict, call: Callable[..., Any] | None,
                  language: str = "zh", *, diagnostic: dict[str, Any] | None = None) -> tuple[list[dict], str]:
-    """主题选择：模型阶段（至多一次格式修复）→ 逐条事实拼接 → 不合格走确定性兜底。"""
+    """主题选择：模型阶段（结构失败时至多两次聚焦修复）→ 逐条事实拼接 → 事实拒绝时至多两次语义修复 → 确定性兜底。"""
     sink = diagnostic if isinstance(diagnostic, dict) else {}
     payload, state = _run_theme_stage(census, semantic, call, language)
     sink.update(state)
@@ -1739,9 +1878,53 @@ def _pick_themes(census: dict, semantic: dict, call: Callable[..., Any] | None,
         log.debug("主题归纳没有可用 JSON，退回确定性兜底：%s", state.get("fallback_reason") or "unknown")
         return _fallback(census, semantic, language)
     stitched = _stitch(payload, census, semantic, language)
+    repair_round = 0
+    while (stitched is None and call is not None and state.get("parse_result") == "ok"
+           and repair_round < 2):
+        repair_round += 1
+        try:
+            raw = llm.invoke_stage_call(
+                call, _theme_semantic_repair_prompt(census, semantic, language), retry=True)
+        except _THEME_CALL_ERRORS as exc:
+            state["finish_reason"] = llm.call_finish_reason(call)
+            state["body_length"] = 0
+            state["parse_result"] = "not_attempted"
+            state["fallback_reason"] = "privacy_denied" if llm.is_privacy_error(exc) else "service_error"
+            sink.update(state)
+            payload = None
+            log.warning("主题归纳语义修复调用失败（%s），退回确定性兜底", type(exc).__name__)
+            break
+        state["finish_reason"] = llm.call_finish_reason(call)
+        state["body_length"] = llm.stage_body_length(raw)
+        error_kind = llm.call_error_kind(call) if raw is None else None
+        if error_kind:
+            state["parse_result"] = "not_attempted"
+            state["fallback_reason"] = "privacy_denied" if "privacy" in error_kind.lower() else "service_error"
+            sink.update(state)
+            payload = None
+            log.warning("主题归纳语义修复调用失败（%s），退回确定性兜底", error_kind)
+            break
+        detail = llm.stage_parse_detail(raw, "themes")
+        state["parse_result"] = str(detail.get("parse_result") or "not_attempted")
+        state["fallback_reason"] = detail.get("fallback_reason")
+        if (detail.get("data") is None and state["finish_reason"] == "length"
+                and state["parse_result"] in {"empty_body", "invalid_json"}):
+            state["parse_result"] = "truncated"
+            state["fallback_reason"] = "truncated"
+        sink.update(state)
+        repaired = detail.get("data") if isinstance(detail.get("data"), dict) else None
+        if repaired is None:
+            payload = None
+            break
+        payload = repaired
+        stitched = _stitch(payload, census, semantic, language)
     if stitched is None:
         log.debug("主题归纳输出不合格（条数 / 标题 / summary / 占比），退回确定性兜底")
-        sink["fallback_reason"] = "fact_rejected"
+        if payload is not None and state.get("parse_result") == "ok":
+            sink.update(state)
+            sink["fallback_reason"] = "fact_rejected"
+        else:
+            sink.update(state)
         return _fallback(census, semantic, language)
     sink["accepted_slots"] = len(stitched)
     sink["fallback_reason"] = None

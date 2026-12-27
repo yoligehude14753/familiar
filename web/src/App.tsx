@@ -34,6 +34,7 @@ import * as Lazy from './pages/lazy'
 import { isEnterprise } from './config/edition'
 import { groupEnabled, isGroupPage } from './config/group'
 import { adminRouteOf } from '@enterprise-routes'
+import { ParticipantPage } from './pages/Participant'
 
 // Familiar Group 的 7 个路由（Group 计划 §3.5）：/projects、/p/:pid、/p/:pid/i/:it、/p/:pid/i/:it/review、
 // /p/:pid/s/:sid、/p/:pid/members、/shared/:tok。地址是 #/ 后面的路径段（page 里带 /），集合见 config/group.ts 的 GROUP_ROUTES；
@@ -260,6 +261,33 @@ function Shell() {
     const i = NAV.findIndex((n) => navCurrent(n.page, page, route.q)); if (i < 0) return
     const j = i + (dx < 0 ? 1 : -1); if (j >= 0 && j < NAV.length) nav(NAV[j].page)
   }
+  // 路由和渲染放在同一处。过期书签或旧通知必须给出能点击的出口。
+  function renderPage() {
+    if (adminRoute) return <AdminConsole />
+    switch (page) {
+      case 'chat': return <Chat />
+      case 'participant': return <ParticipantPage />
+      case 'feed': return inSettings(<Lazy.Feed />)
+      case 'ideas': return <Lazy.Ideas />
+      case 'inspiration': return <Lazy.Inspiration />
+      case 'goals': return inSettings(<Lazy.Goals />)
+      case 'artifacts': return inSettings(<Lazy.Artifacts />)
+      case 'diaries': return inSettings(<Lazy.Diaries />)
+      case 'settings': return <Lazy.Settings />
+      case 'memory': return settingsDir === 'memory'
+        ? <SettingsFrame top={![...route.q.keys()].length}><Lazy.Memory /></SettingsFrame> : <Lazy.Memory />
+      case 'admin': return <AdminMoved />
+      case 'search': return <Lazy.Search />
+      case 'archived': return <Lazy.Archived />
+      case 'trash': return <Lazy.Trash />
+      case 'browser': return <Lazy.Browser />
+      case 'workflows':
+      case 'workflow_run': return inSettings(<Lazy.Workflows />)
+      case NEW_GROUP: return <Lazy.NewGroup />
+      default: return (groupEnabled && isGroupPage(page) && <GroupRoutePage page={page} />) ||
+        <PageState kind="info" graceMs={0} title={t('找不到这个页面')} action={t('回到主要聊天')} onAction={() => replaceRoute('chat')} />
+    }
+  }
   return (
     <div className="shell" data-window={isNative() ? undefined : true}>
       <a className="skip" inert={drawer} href="#page" onClick={(e) => { e.preventDefault(); document.getElementById('page')?.focus() }}>{t('跳到主要内容')}</a>
@@ -300,27 +328,7 @@ function Shell() {
                 onAction={() => go('settings', { p: 'developer' })} />
             ) : !(page === 'diaries' ? navOn('diaries') : pageOn(page)) ? <ModuleOff /> : <>
             <Suspense fallback={<LoadingPage />}>
-            {page === 'chat' && <Chat />}
-            {/* 企业版管理页：只有 enterprise 构建的 ADMIN_ROUTES 才可能命中（standard 下 adminRoute 恒 null，这段永远不挂） */}
-            {adminRoute && <AdminConsole />}
-            {page === 'feed' && inSettings(<Lazy.Feed />)}
-            {page === 'ideas' && <Lazy.Ideas />}
-            {page === 'inspiration' && <Lazy.Inspiration />}
-            {page === 'goals' && inSettings(<Lazy.Goals />)}
-            {page === 'artifacts' && inSettings(<Lazy.Artifacts />)}
-            {page === 'diaries' && inSettings(<Lazy.Diaries />)}
-            {page === 'settings' && <Lazy.Settings />}
-            {page === 'memory' && (sessionStorage.getItem('pam.memory.from') === 'settings' ? <SettingsFrame top={![...route.q.keys()].length}><Lazy.Memory /></SettingsFrame> : <Lazy.Memory />)}
-            {/* #/admin 已随 D7 收口下线（功能开关回到 设置 › 关于 › 开发者选项）：别处还有 go('admin', …) 的老入口，落回设置里的开关页，不留白屏 */}
-            {page === 'admin' && <AdminMoved />}
-            {page === 'search' && <Lazy.Search />}
-            {page === 'archived' && <Lazy.Archived />}
-            {page === 'trash' && <Lazy.Trash />}
-            {page === 'browser' && <Lazy.Browser />}
-            {(page === 'workflows' || page === 'workflow_run') && inSettings(<Lazy.Workflows />)}
-            {page === NEW_GROUP && <Lazy.NewGroup />}
-            {/* Group 页面（团队项目那一族）：无团队版下不注册、也不进包（@group-pages 指空壳），这条恒不成立 */}
-            {groupEnabled && isGroupPage(page) && <GroupRoutePage page={page} />}
+              {renderPage()}
             </Suspense>
             </>}
           </div>

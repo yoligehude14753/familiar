@@ -159,7 +159,7 @@ function Body({ g, clipped, onChanged, reload, onLoop }: { g: Detail; clipped: b
       {cards.length > 0 && <section className="gd-sec" aria-labelledby="gd-one"><h2 id="gd-one" className="t-section">{tr('差一步')}</h2><StepCards cards={cards} /><LastStepResult ctl={last} /></section>}
       <LoopSection g={g} onChanged={onChanged} onStart={onLoop} />
 
-      <PlanSection goalId={g.goal_id} wrap={(body) => <section className="gd-sec" aria-labelledby="gd-plan"><h2 id="gd-plan" className="t-section">{tr('自动推进')}</h2>{body}</section>} />
+      <PlanSection goalId={g.goal_id} wrap={(body) => <section className="gd-sec" aria-labelledby="gd-plan"><h2 id="gd-plan" className="t-section">{tr('分步计划')}</h2>{body}</section>} />
       {subs.length > 0 && <section className="gd-sec" aria-labelledby="gd-subs">
         <h2 id="gd-subs" className="t-section">{tr('子目标')}</h2>
         <ul className="goals-rows">

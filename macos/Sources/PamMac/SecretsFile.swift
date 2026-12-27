@@ -41,6 +41,7 @@
 import Darwin
 import Foundation
 import Security
+import LocalAuthentication
 
 // MARK: - 落盘层
 
@@ -201,11 +202,14 @@ enum LegacyKeychain {
     }
 
     static func defaultReadOne(_ service: String) -> Read {
+        let context = LAContext()
+        context.interactionNotAllowed = true  // 冷启动迁移不等待用户授权框
         let q: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecUseAuthenticationContext as String: context,
         ]
         var out: AnyObject?
         let s = SecItemCopyMatching(q as CFDictionary, &out)
@@ -290,7 +294,13 @@ enum SecretSession {
         return migrateLocked(bundleID: bundleID)
     }
 
-    /// 只问「存过刷新令牌没有」（刷新令牌路径用）。没有文件时走那一次迁移。
+    /// 运行中的壳只使用当前文件。文件被移除时，旧系统凭据不能复活上一次登录。
+    static func current() -> Snapshot {
+        lock.lock(); defer { lock.unlock() }
+        return currentLocked(bundleID: "")
+    }
+
+    /// 只问「存过刷新令牌没有」（首启判断 / 刷新令牌路径用）。没有文件时走那一次迁移。
     static func hasToken(bundleID: String) -> Bool { load(bundleID: bundleID).refresh != nil }
 
     /// 有刷新令牌或设备凭据任一 = 有可恢复凭据（启动判定用）：缺刷新令牌时设备凭据还能走契约 2 换新令牌，
@@ -301,6 +311,16 @@ enum SecretSession {
     }
 
     // MARK: 写
+
+    /// 壳绑定与令牌共享同一把锁、同一次 rename。换主机 / 重置时旧设备凭据不得沿用。
+    static func commitBinding(_ data: Data, refresh: String?, secret: String?, replace: Bool) -> Bool {
+        guard let binding = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        lock.lock(); defer { lock.unlock() }
+        var s = replace ? Snapshot(refresh: nil, secret: nil, marker: markerDecided) : currentLocked(bundleID: "")
+        if let refresh { s.refresh = refresh.isEmpty ? nil : refresh }
+        if let secret { s.secret = secret.isEmpty ? nil : secret }
+        return saveLocked(s, binding: binding)
+    }
 
     /// 写刷新令牌（nil = 清掉）。**写路径不迁移**：迁移只发生在「文件还不存在」的读上。
     @discardableResult
@@ -455,10 +475,14 @@ enum SecretSession {
     }
 
     @discardableResult
-    private static func saveLocked(_ s: Snapshot) -> Bool {
+    private static func saveLocked(_ s: Snapshot, binding: [String: Any]? = nil) -> Bool {
         // 走到写盘这一步的凭据都是「有结论」的（用户登录写令牌 / 迁移拿到明确答复 / 登出清空），
         // 所以标记只写新值 2；旧值 1 只可能来自 0.6.1 留下的文件（由 healLocked 升级）。
         var obj: [String: Any] = ["version": 1, markerKey: markerDecided]
+        if let profile = binding ?? (SecretFile.read(fileName)?["binding"] as? [String: Any]) {
+            obj["version"] = 2
+            obj["binding"] = profile
+        }
         if let r = s.refresh { obj["refresh_token"] = r }
         if let d = s.secret { obj["device_secret"] = d }
         guard SecretFile.write(fileName, obj) else { return false }

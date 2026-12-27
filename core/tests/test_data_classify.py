@@ -93,7 +93,7 @@ def test_classes_behave_on_export_reset(app, tmp_path):
 # ---- 数据目录：每一项归一类 ----
 DIR_USER = set(dc.USER_DIRS) | set(dc.USER_FILES)  # 用户内容：不进导出包（raw/ 里仍被引用的原图除外），重置先挪进 reset-trash、做完删
 DIR_WORKSPACE = {"workspace"}  # 工作区：导出（除 SKIP_WS、缓存目录），恢复换，重置清（connectors/、装上的 skills/ 留着）
-DIR_DB = {"pam.db", "diary.db"}  # 加 -wal / -shm；导出快照、恢复换、重置清表
+DIR_DB = {"pam.db", "agent_sessions.db", "diary.db"}  # 加 -wal / -shm；导出快照、恢复换、重置清表
 DIR_CLEARED = {"exports", "cache", "upload-sessions", "logs", "work"}  # 重置清空，不导出（work/out/ 是后台命令的输出文件）
 DIR_MACHINE = {  # 本机的：不导出、恢复不动、重置不删
     "config.toml", "connectors.toml", "mcp_servers.toml", "keys", "secrets", "hybrid-keys", "connector_bin", "connector_cfg",

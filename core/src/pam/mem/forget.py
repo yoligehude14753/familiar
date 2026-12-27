@@ -14,13 +14,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Iterator
 
 from ..base import design, jsonx, locale as i18n
+from ..base.outcome import best_effort
 from . import forget_block, forget_run
 from ..store import tables as tb
 from ..store.db import dumps, new_id, now
 from ..store.events import MEMORY_UPDATED
 from .forget_run import REDACTED_QUERY  # noqa: F401  旧调用方从这里取
 from ..base.textsim import overlap
-from ..store.workspace import GROUPS_INDEX, PEOPLE_INDEX, write_atomic
+from ..store.workspace import write_atomic
 from . import memory_commit as mc
 
 if TYPE_CHECKING:
@@ -107,7 +108,6 @@ from .forget_block import _term_re, term_hit  # noqa: E402,F401  匹配规则只
 # 观察一行拿去 term_hit 的文字（正文在冷表 b，原始引用 / 实体在热表 o），和 f"{text} {raw_ref or ''} {entities or ''}" 逐字相同（text、entities 不会是 NULL）
 OBS_TEXT = "b.text || ' ' || COALESCE(o.raw_ref,'') || ' ' || COALESCE(o.entities,'')"
 OBS_HOT_TEXT = "COALESCE(raw_ref,'') || ' ' || COALESCE(entities,'')"  # 子进程单表扫热表时用（不带表名）
-OBS_JOIN = "observations o JOIN observation_bodies b ON b.obs_id=o.id"
 _ODD_FOLD = ("\u0130", "\u212a")  # lower() 之后变出 ASCII 字母的非 ASCII 字母（İ、开尔文符号）：SQLite 的 lower() 不认，含它们的行一律留下
 
 
@@ -143,35 +143,79 @@ def _obs_select(cols: str) -> str:
     return ", ".join(f"b.{c}" if c == "text" else f"o.{c}" for c in (x.strip() for x in cols.split(",")))
 
 
-def obs_hits(db, cols: str, terms: list[str], app=None, exclude: tuple | list = ()) -> Iterator[dict]:
-    """观察里命中这些说法的行（调用方再逐行 term_hit 也无妨）。正文在冷表 observation_bodies，原始引用和实体在热表：各比各的，按观察 id 合起来取回。
-    给了 app（遗忘计划、预览、整主题遗忘都在记忆线程里调）：比对交给重活入口 forget_scan 在子进程里做（说法在库里 instr 预筛 + term_hit，大表再分段并行），
-    这里只按命中的行号取回——不再在本线程里分批读库、和事件循环抢库锁（实测一次计划卡事件循环 3 s）。表不大 / 没有重活入口时原样在本线程里分批读。"""
-    sel = _obs_select(cols)
-    if app is not None:
-        from . import heavy_workers
+def _has_table(db, name: str) -> bool:
+    try:
+        return bool(db.one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?", (name,)))
+    except (AttributeError, TypeError, ValueError):
+        return False
 
+
+def _obs_rids(app, db, table: str, cols: tuple[str, ...], where: str, spec):
+    """大表命中行号：主库走 heavy_workers.scan_rids（保持原入口），agent 库按同一阈值在它的文件上扫。"""
+    from . import heavy_workers
+
+    if db is getattr(app, "db", None) and table in ("observations", "observation_bodies"):
+        return heavy_workers.scan_rids(app, table, cols, where, spec)
+    top = None
+    with best_effort("大表命中行号探查失败（表不存在 / 测试替身）时退回本线程分批读，不挡遗忘", log):
+        top = db.one(f'SELECT MAX(rowid) AS n FROM "{table}"')
+    if not top or (top["n"] or 0) < heavy_workers.SCAN_MIN_ROWS:
+        return None
+    path = getattr(db, "path", None)
+    if not path:
+        return None
+    key = f"{table}:" + hashlib.sha1(json.dumps([cols, where, spec], ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+    return heavy_workers.heavy_sync(app, "forget_scan", key, heavy_workers.scan_hits, str(path), table, cols, where, spec,
+                                    heavy_workers.scan_workers(), label=f"遗忘扫描 {table}")
+
+
+def _obs_source_hits(db, obs_table: str, body_table: str, cols: str, terms: list[str], app=None, exclude: tuple | list = ()) -> Iterator[dict]:
+    if not (_has_table(db, obs_table) and _has_table(db, body_table)):
+        return
+    sel = _obs_select(cols)
+    join = f"{obs_table} o JOIN {body_table} b ON b.obs_id=o.id"
+    if app is not None:
         spec = (list(terms), tuple(exclude), [], 0.0)
-        body_rids = heavy_workers.scan_rids(app, "observation_bodies", ("text",), terms_where(terms, "text"), spec)
+        body_rids = _obs_rids(app, db, body_table, ("text",), terms_where(terms, "text"), spec)
         if body_rids is not None:  # 两张表一样多行：冷表够大，热表也够大
-            hot_rids = heavy_workers.scan_rids(app, "observations", ("raw_ref", "entities"), terms_where(terms, OBS_HOT_TEXT), spec)
+            hot_rids = _obs_rids(app, db, obs_table, ("raw_ref", "entities"), terms_where(terms, OBS_HOT_TEXT), spec)
             seen: set[str] = set()
-            for where, rids in (("b.rowid", body_rids), ("o.rowid", hot_rids)):
+            parts: list[tuple[str, list[int]]] = [("b.rowid", body_rids)]
+            if hot_rids is not None:
+                parts.append(("o.rowid", hot_rids))
+            for where, rids in parts:
                 for i in range(0, len(rids), 500):
                     part = rids[i:i + 500]
-                    for r in db.all(f"SELECT o.id AS _obs, {sel} FROM {OBS_JOIN} WHERE {where} IN ({','.join('?' * len(part))})", part):
+                    for r in db.all(f"SELECT o.id AS _obs, {sel} FROM {join} WHERE {where} IN ({','.join('?' * len(part))})", part):
                         if r["_obs"] not in seen:
                             seen.add(r["_obs"])
                             yield {k: v for k, v in r.items() if k != "_obs"}
             return
     where, args = maybe_hit_sql(terms)
     cond = " AND " + where[len(" WHERE "):] if where else ""
-    span = db.one("SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM observations") or {}
+    span = db.one(f"SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM {obs_table}") or {}
     if span.get("lo") is None:
         return
     for a in range(span["lo"], span["hi"] + 1, OBS_BATCH):
-        yield from db.all(f"SELECT {sel} FROM {OBS_JOIN} WHERE o.rowid >= ? AND o.rowid < ?{cond}", (a, a + OBS_BATCH, *args))
+        yield from db.all(f"SELECT {sel} FROM {join} WHERE o.rowid >= ? AND o.rowid < ?{cond}", (a, a + OBS_BATCH, *args))
         time.sleep(0.004)  # 真让出一下：库锁不公平，sleep(0) 后本线程马上又拿到，事件循环里等锁的读排不上
+
+
+def obs_hits(db, cols: str, terms: list[str], app=None, exclude: tuple | list = (), agent_db=None) -> Iterator[dict]:
+    """观察里命中这些说法的行（调用方再逐行 term_hit 也无妨）。正文在冷表 observation_bodies，原始引用和实体在热表：各比各的，按观察 id 合起来取回。
+    搜索两处：pam.db 的 observations / observation_bodies，以及 agent_sessions.db 的 agent_observations / agent_observation_bodies（T1 拆库后）。
+    给了 app（遗忘计划、预览、整主题遗忘都在记忆线程里调）：比对交给重活入口 forget_scan 在子进程里做（说法在库里 instr 预筛 + term_hit，大表再分段并行），
+    这里只按命中的行号取回——不再在本线程里分批读库、和事件循环抢库锁（实测一次计划卡事件循环 3 s）。表不大 / 没有重活入口时原样在本线程里分批读。"""
+    if db is None and app is not None:
+        db = getattr(app, "db", None)
+    if db is not None:
+        yield from _obs_source_hits(db, "observations", "observation_bodies", cols, terms, app, exclude)
+    agent = agent_db if agent_db is not None else (getattr(app, "agent_db", None) if app is not None else None)
+    if agent is not None and agent is not db:
+        yield from _obs_source_hits(agent, "agent_observations", "agent_observation_bodies", cols, terms, app, exclude)
+    elif db is not None:
+        # T1 还没合入 / 测试把 agent 表放在主库：同名 agent 表也查（不存在就跳过）
+        yield from _obs_source_hits(db, "agent_observations", "agent_observation_bodies", cols, terms, app, exclude)
 
 
 def covered(line: str, by: str) -> float:
@@ -284,8 +328,12 @@ class Forget:
         # 会话标题 / 摘要也是他的东西被召回的一张脸（聊天列表、侧栏）：清册里 sessions 是 hook，plan 的数也要算上
         sessions = [r["session_id"] for r in self.db.all("SELECT session_id, title, summary FROM sessions")
                     if self._hit(f"{r['title'] or ''} {r['summary'] or ''}", terms)]
+        # 原始观察（pam.db + agent_sessions.db 两处）：整主题遗忘按它删；普通遗忘也把命中的观察列进快照，核验 / 执行同一份
+        obs = [r["id"] for r in obs_hits(self.db, "id, text, raw_ref, entities", terms, self.app, self._exclude)
+               if self._hit(f"{r['text']} {r['raw_ref'] or ''} {r['entities'] or ''}", terms)]
         return {"lines": lines, "claims": claims, "items": items, "summaries": summaries, "messages": msgs, "tool_msgs": tool_msgs, "goals": goals,
-                "tasks": tasks, "ideas": ideas, "portrait": portrait, "promises": promises, "todos": todos, "sessions": sessions}
+                "tasks": tasks, "ideas": ideas, "portrait": portrait, "promises": promises, "todos": todos, "sessions": sessions,
+                "observations": obs}
 
     # ---------- 命中快照（plan / confirm / verified_clean 的同一份） ----------
     def snapshot(self, terms: list[str]) -> dict:
@@ -297,6 +345,7 @@ class Forget:
                 "messages": list(m["messages"]), "tool_msgs": list(m["tool_msgs"]), "sessions": list(m["sessions"]),
                 "goals": list(m["goals"]), "tasks": list(m["tasks"]), "ideas": list(m["ideas"]),
                 "todos": [[sid, i] for sid, i in m["todos"]], "promises": list(m["promises"]), "portrait": bool(m["portrait"]),
+                "observations": list(m.get("observations") or []),
                 "inventory": tb.inventory_digest(), "created_at": now()}
         snap["terms_key"] = _terms_key(terms)
         snap["digest"] = _snap_digest(snap)
@@ -307,7 +356,7 @@ class Forget:
     def _view(snap: dict) -> dict:
         """存回来的快照（JSON 里没有扫描结果对象）→ 执行代码要的形状。"""
         return {**{k: snap.get(k) or [] for k in ("lines", "claims", "items", "summaries", "messages", "tool_msgs", "sessions",
-                                                  "goals", "tasks", "ideas", "promises")},
+                                                  "goals", "tasks", "ideas", "promises", "observations")},
                 "portrait": bool(snap.get("portrait")), "todos": [tuple(x) for x in snap.get("todos") or []]}
 
     def snapshot_of(self, terms: list[str]) -> dict:
@@ -495,6 +544,8 @@ class Forget:
         forget_run.ready(self.db)
         cleared: dict[str, int] = {}
         residues: list[str] = []
+        self._last_errors = []
+        self._last_scope = None
         # 人物页：名字对得上的整页走 relationships.forget（名字哈希进它的遗忘清单，以后不会建回来）
         rs = getattr(self.app, "relationships", None)
         # 只认名字、昵称、slug 和说法完全一样的页（子串会把“李明华”“Joanne”也算进来）；遗忘清单由 relationships 按那页自己的名字记
@@ -527,8 +578,13 @@ class Forget:
             fence |= {req["message_id"]} if req else set()
             fence |= {r["message_id"] for r in self.db.all("SELECT message_id FROM messages WHERE session_id=? AND created_at>=?", (session_id, since))}
         # 3) 数据库里的副本各归各的属主钩子清（清册 tables.py）；这里只点名范围、汇总数。条目按快照点名的删，围栏记下这次的来源消息
+        obs_keys = tuple(snap.get("observations") or [])
         scope = forget_run.make_scope(self.app, terms, chain=chain, fence=fence, people=tuple(people), request_session=session_id,
-                                      keys={"memory_items": tuple(snap.get("items") or [])}, exclude=tuple(self._exclude))
+                                      keys={"memory_items": tuple(snap.get("items") or []), "observations": obs_keys,
+                                            "agent_observations": obs_keys, "observation_bodies": obs_keys,
+                                            "agent_observation_bodies": obs_keys},
+                                      exclude=tuple(self._exclude))
+        self._last_scope = scope
         self._run(cleared, scope)
         self._last_labels = scope.result.get("labels", 0)
         mem = cleared.pop("memory", 0) + scope.result.get("claims", 0) + scope.result.get("items", 0)
@@ -564,19 +620,29 @@ class Forget:
 
             for rel in sorted(claim_files):
                 files_changed(self.app, rel)
+        # 升级前快照按各属主钩子的报告在 _run 里清；文件行 / 画像 / 承诺 / claim 行是这一层删的，
+        # 没进 forget_run.run 的报告层数，所以只要这一层真的删过东西，核验前也要把快照清掉。
+        run_deleted = bool(self._last_tables) or forget_run.deletions_occurred(scope=scope)
+        if not run_deleted and forget_run.deletions_occurred(scope=scope, cleared=cleared, files_deleted=bool(claim_files)):
+            for err in forget_run.drop_upgrade_copies(self.app):
+                self._last_errors.append(err)
         self.bus.emit(MEMORY_UPDATED, {"forgotten": sum(cleared.values())})
         remaining = [LIMIT_HISTORY[self.lang()], CHAT_KEPT[self.lang()]]
         if m["goals"] or m["tasks"] or m["ideas"]:
             remaining.append(FOLLOWUP_NOTE[self.lang()])
-        clean, residues = self._verify(snap, terms, audit_id, residues)  # 同一份快照核验（M-FGT-8）
+        errors = list(self._last_errors or [])
+        clean, residues = self._verify(snap, terms, audit_id, residues)
+        if errors:
+            clean = False
+            residues = sorted(set(residues) | {f"error:{e}" for e in errors})
         forget_run.audit(self.db, "forget", "all", sum(cleared.values()), digest=snap.get("digest") or "", detail={k: v for k, v in cleared.items()},
                          session_id=session_id)
         self.db.kv_set(SNAP_KV + (snap.get("terms_key") or _terms_key(terms)), None)  # 这份快照用过了：下次重新算
         if not cleared:  # 什么都没删到：不能说“忘掉了”，也不能说“核对过没有残留”
-            return {"cleared": [], "deleted": 0, "remaining": remaining, "verified_clean": False, "residue": residues,
+            return {"cleared": [], "deleted": 0, "remaining": remaining, "verified_clean": False, "residue": residues, "errors": errors,
                     "note": "这次一条都没删掉（deleted=0）：照实告诉用户没找到能删的内容，问他具体指哪件事、换个说法再试；不要说已经忘掉或已核对。"}
         return {"cleared": [{"category": self.label(c), "count": n} for c, n in cleared.items()], "deleted": sum(cleared.values()), "remaining": remaining,
-                "verified_clean": clean, "residue": residues,
+                "verified_clean": clean, "residue": residues, "errors": errors,
                 "note": "按 cleared 说清掉了哪几类、各几条（以这里的数为准）、按 remaining 说还剩什么；verified_clean 为 true 才说“忘掉了”。不要复述那件事。"}
 
     # ---------- 墓碑 / 核验 ----------
@@ -591,36 +657,12 @@ class Forget:
                                 detail={"claims": len(chain), "terms": len(terms), "fts": n_fts}, session_id=session_id)
 
     def _verify(self, snap: dict, terms: list[str], audit_id: str, residues: list[str]) -> tuple[bool, list[str]]:
-        """按同一份命中快照核验：快照点到的文件行、条目、结论、摘要、会话标题都清掉了，索引里也没有，
-        补偿队列这次没剩下没清成的。返回 (verified_clean, 残留类别)。
-        文件与索引按说法重扫（清册展开出来的就是这些面），条目 / 结论按快照的 id 查——用户同意删什么，这里就核验什么。"""
+        """按同一份命中快照核验（M-FGT-8）：复用 forget_run.verify_scope 复扫全部用户可见表（含 agent_sessions.db）、
+        快照点名的编号、文件面 / INDEX.md、memory_fts、补偿队列、升级 / 迁移快照；任何表 / 钩子报错也进残留并否定 clean。"""
         bad = list(residues)
-        for cat, rel in [*self._files(), *[(None, x) for x in (PEOPLE_INDEX, GROUPS_INDEX)]]:
-            try:  # 人物 / 圈子页的 INDEX.md 是重渲出来的索引：每轮注入主聊天，也得干净
-                if any(self._hit(ln, terms) for ln in self.ws.read(rel).splitlines() if ln.strip() and not ln.startswith("#")):
-                    bad.append(rel)
-                    break
-            except ValueError:  # 文件已经没了
-                continue
-        for part in forget_run.chunks(sorted(snap.get("claims") or []), 200):
-            rows = self.db.all(f"SELECT claim_id, status, text, quote FROM memory_claims WHERE claim_id IN ({','.join('?' * len(part))})", part)
-            if any(r["status"] != "forgotten" or (r["text"] or "") or (r["quote"] or "") for r in rows):
-                bad.append("memory_claims")
-                break
-        for part in forget_run.chunks(sorted(snap.get("items") or []), 200):
-            if self.db.one(f"SELECT 1 AS x FROM memory_items WHERE item_id IN ({','.join('?' * len(part))})", part):
-                bad.append("memory_items")
-                break
-        if self.db.one("SELECT 1 AS x FROM sessions WHERE " + " OR ".join("instr(lower(COALESCE(title,'') || ' ' || COALESCE(summary,'')), ?) > 0" for _ in terms),
-                       [t for t in terms]):
-            bad.append("sessions")
-        for t in terms:  # 索引里还有（重建写回来的）：墓碑回放没跑到，算残留
-            like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            if self.db.one("SELECT 1 AS x FROM memory_fts WHERE text LIKE ? ESCAPE '\\' LIMIT 1", (like,)):
-                bad.append("memory_fts")
-                break
-        if forget_run.compensations(self.db, claim_id=audit_id):
-            bad.append("compensation")
+        scope = getattr(self, "_last_scope", None) or forget_run.make_scope(self.app, terms, exclude=tuple(getattr(self, "_exclude", ())))
+        bad += forget_run.verify_scope(self.app, scope, snap=snap, audit_id=audit_id)
+        bad += [f"error:{e}" for e in (getattr(self, "_last_errors", None) or [])]
         return not bad, sorted(set(bad))
 
     def retry_compensation(self, job: dict) -> bool:
@@ -661,12 +703,22 @@ class Forget:
         out: dict = {"terms": len(terms), "claims": len(claims), "failed": []}
         if claims:
             scope = forget_run.make_scope(self.app, (), chain=frozenset(claims))
-            if self._replay_step("claims", out, lambda: forget_run.run(self.app, scope)) is not None:
+            reports = self._replay_step("claims", out, lambda: forget_run.run(self.app, scope))
+            if reports is not None:
+                failed_claims = forget_run.failed(reports)
+                if failed_claims:
+                    out["failed"].append("claims")
+                    log.warning("墓碑回放：claims 有 %d 处没清完：%s", len(failed_claims), "; ".join(failed_claims))
                 out["claims_settled"] = scope.result.get("claims", 0)
         if terms:
             got = self._replay_step("terms", out, lambda: self.execute(terms))
             if got is not None:
                 out["deleted"] = got.get("deleted", 0)
+                terms_bad = bool(got.get("errors") or got.get("residue")
+                                 or (got.get("verified_clean") is not True and got.get("deleted", 0) > 0))
+                if terms_bad:
+                    out["failed"].append("terms")
+                    log.warning("墓碑回放：terms 这一步没清干净（errors=%s residue=%s）", got.get("errors"), got.get("residue"))
         fts = self._replay_step("fts", out, lambda: forget_run.replay(self.app))
         if fts is not None:
             out["fts"] = fts
@@ -699,6 +751,7 @@ class Forget:
         layers = forget_run.layers(reports)
         self._last_sweep = layers
         self._last_tables = forget_run.by_table(reports)
+        self._last_errors = list(forget_run.failed(reports))
         for k, n in layers.items():  # 层名现在就是清册里的类别词（旧的层名照样认）
             cat = SWEEP_LABEL.get(k, k if k in LABELS else "background")
             cleared[cat] = cleared.get(cat, 0) + n
@@ -855,8 +908,11 @@ class Forget:
             ev_items = {e.get("item") for e in ev if isinstance(e, dict)}
             if self._hit(f"{r['text']} {r['quote'] or ''}", terms) or src & gone or ev_items & dead_items:
                 claims.append(r["claim_id"])
-        ing_scope = forget_run.make_scope(self.app, (), keys={"observations": tuple(obs), "memory_items": tuple(items)}, exclude=tuple(self._extra_exclude))
-        forget_run.run(self.app, ing_scope)  # 命中的观察（含指纹围栏、只被它们用的原始文件、按人计数重数）由 ingest.forget 删；条目由 memory_source.forget 删
+        ing_scope = forget_run.make_scope(self.app, (), keys={"observations": tuple(obs), "agent_observations": tuple(obs),
+                                                               "observation_bodies": tuple(obs), "agent_observation_bodies": tuple(obs),
+                                                               "memory_items": tuple(items)}, exclude=tuple(self._extra_exclude))
+        ing_reports = forget_run.run(self.app, ing_scope)  # 命中的观察（含指纹围栏、只被它们用的原始文件、按人计数重数）由 ingest.forget 删；条目由 memory_source.forget 删
+        ing_errors = list(forget_run.failed(ing_reports))
         raw_files = ing_scope.result.get("raw_files", 0)
         res = self.execute(terms, session_id=session_id, since=since, claim_ids=claims)  # 步骤记录、主动触发、事件表原文等由 execute 里的清理清单清
         clean = bool(res.get("verified_clean"))
@@ -873,9 +929,12 @@ class Forget:
                                   "pam.initiative.proactive_triggers:forget", "pam.initiative.proactive_exits:forget"),
                   "events": _of("events"), "claim_labels": getattr(self, "_last_labels", 0)}
         # 核验口径和 execute 是同一份（同一份命中快照 + 墓碑回放 + 补偿队列）；这里只再加一条：原始观察里也没有了
-        clean = clean and not any(
+        clean = clean and not ing_errors and not any(
             self._hit(f"{r['text']} {r['raw_ref'] or ''} {r['entities'] or ''}", terms) for r in obs_hits(self.db, "text, raw_ref, entities", terms, self.app, self._exclude))
+        errors = list(dict.fromkeys([*ing_errors, *(res.get("errors") or [])]))
+        residue = set(res.get("residue") or []) | {f"error:{e}" for e in ing_errors}
         return {**res, "deleted": res.get("deleted", 0) + sum(layers.values()), "layers": layers, "verified_clean": clean,
+                "errors": errors, "residue": sorted(residue),
                 "blocked": self.blocked()["terms"] if block else []}
 
     def _migrate_kv(self) -> None:
@@ -998,6 +1057,8 @@ class Forget:
             fence = self._sources(chain) | msgs
             scope = forget_run.make_scope(self.app, (), texts=texts, chain=chain, fence=fence, fence_reason="memory_page")  # 没有说法，按这一行和撤回的条目原文比；条目置遗忘、围栏也由钩子写
             swept = self._run({}, scope)
+            if (removed_diary or claim_files) and not (swept or forget_run.deletions_occurred(scope=scope)):
+                forget_run.drop_upgrade_copies(self.app)
             if chain or removed_diary or fence or swept:
                 ver.record("memory: forget")
         if chain or removed_diary or fence or swept:

@@ -73,10 +73,10 @@ class VoiceService:
             if t - d.closed_at > PRUNE_GRACE_S:
                 self.dictations.pop(k, None)
 
-    def cancel_dictation(self, dictation_id: str, owner: Any) -> None:
+    async def cancel_dictation(self, dictation_id: str, owner: Any) -> None:
         d = self.dictation(dictation_id, owner)
         del self.dictations[d.id]
-        d.stream.close()
+        await d.stream.cancel()
 
     def dictation(self, dictation_id: str, owner: Any) -> Dictation:
         d = self.dictations.get(dictation_id)
@@ -99,8 +99,11 @@ class VoiceService:
         return False
 
     async def close_owner(self, owner: Any) -> None:
-        for k in [k for k, d in self.dictations.items() if d.owner is owner]:
-            self.dictations.pop(k).stream.close()
+        popped = [self.dictations.pop(k) for k in [k for k, d in self.dictations.items() if d.owner is owner]]
+        for d in popped:
+            d.stream.close()
+        for d in popped:
+            await d.stream.cancel()
 
 
 def get_voice(app: "App") -> VoiceService:

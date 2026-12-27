@@ -104,12 +104,35 @@ test('用户离开分流页（中止）：不报错，不存', async () => {
   nothingStored()
 })
 
+test('hello_ok 返回同一轮用户离开，分流页取消且原会话、入口、主机记录都不变', async () => {
+  const j = await begin()
+  const old = JSON.stringify({ host_id: 'A', base: 'https://a.example', custom_entry: { host_id: 'A', url: 'https://a.example' } })
+  localStorage.setItem('pam.session', old)
+  localStorage.setItem('pam.lastcore', 'A')
+  relayWait({ status: 'ready', host_id: HOST, core_pub: PUB })
+  const ac = new AbortController()
+  const socket = (): ClaimSocket => {
+    const s: ClaimSocket = { onopen: null, onmessage: null, onclose: null, close() {}, send() {
+      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'own', host_id: HOST,
+        auth: { host_id: HOST, core_pub: PUB, access_token: 'pat', refresh_token: 'prt', expires_in: 60, roster: [] } }) })
+      ac.abort()
+    } }
+    setTimeout(() => s.onopen?.(), 0)
+    return s
+  }
+  assert.equal(await finishSetup(j, Date.now() + 1000, { relay: RELAY, socket, signal: ac.signal }), null)
+  assert.equal(localStorage.getItem('pam.session'), old)
+  assert.equal(customEntry()?.host_id, 'A')
+  assert.equal(localStorage.getItem('pam.lastcore'), 'A')
+})
+
 test('都顺利：done，入口和会话都存下', async () => {
   const j = await begin()
   relayWait({ status: 'ready', host_id: HOST, core_pub: PUB })
   const socket = (): ClaimSocket => {
     const s: ClaimSocket = { onopen: null, onmessage: null, onclose: null, close() {}, send() {
-      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'own', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, roster: [] } }) })
+      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'own', host_id: HOST,
+        auth: { host_id: HOST, core_pub: PUB, access_token: 'pat', refresh_token: 'prt', expires_in: 60, roster: [] } }) })
     } }
     setTimeout(() => s.onopen?.(), 0)
     return s

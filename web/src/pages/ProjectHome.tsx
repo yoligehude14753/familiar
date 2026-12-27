@@ -21,7 +21,7 @@ import {
   changeOpLabel, flagLabel, groupErrorText, isNoPermission, projectKindLabel,
   roleLabel, verdictLabel, verdictTone, visibilityLabel, GL,
 } from '../lib/groupI18n'
-import { ProjectReviewSettings } from './ProjectSettings'
+import { ProjectReviewSettings, ProjectWorkerSettings } from './ProjectSettings'
 import { ProjectExport } from './ProjectExport'
 import { ProjectShareLinks } from './ProjectShareLinks'
 
@@ -280,6 +280,8 @@ export function ProjectHome({ pid }: { pid: string }) {
   const total = tl.data?.total ?? 0
   const p = pj.data
   const writable = p?.role === 'write' && !p.frozen
+  const me = useQuery<{ me: { member_id: string } }>('member.me', {}, ['modules.updated'], teamOn)
+  const owner = !teamOn || me.data?.me?.member_id === 'mem_owner'
   const sub = p ? [projectKindLabel(p.kind), fmtWhen(p.updated_at ?? items[0]?.at), fmtAgo(p.updated_at ?? items[0]?.at)].filter(Boolean).join(' · ') : null
 
   if (noPerm) {
@@ -362,6 +364,10 @@ export function ProjectHome({ pid }: { pid: string }) {
       {reviewOn && writable && <section>
         <SectionTitle>{t('检视与云端')}</SectionTitle>
         <ProjectReviewSettings pid={pid} />
+      </section>}
+      {writable && owner && <section>
+        <SectionTitle>{t('Agent Worker')}</SectionTitle>
+        <ProjectWorkerSettings pid={pid} />
       </section>}
       {canExport && writable && <ProjectExport pid={pid} />}
       {canExport && writable && <ProjectShareLinks key={pid} pid={pid} restricted={p.visibility === 'restricted'} />}

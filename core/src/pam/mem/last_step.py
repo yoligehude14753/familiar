@@ -522,6 +522,9 @@ async def _project_say_reserved(app: "App", node_id: str, sn: Any, mine: list[di
         goals="\n\n".join(_goal_facts(app, sn, g) for g in shown) + (f"\n\n（另有 {len(mine) - len(shown)} 件没列出）" if len(mine) > len(shown) else ""),
         status=_dir_facts(app, sn, node_id) or "（没有记录）",
         last=f"{fmt(last['at'])}：{last.get('text') or ''}" if last.get("at") else "（还没发过）")
+    from . import privacy_scope
+
+    task = privacy_scope.load(app).sanitize_text(task)  # 直接 chat_json 的输入边界：按当前策略清洗；策略读坏 fail closed
     with model_gate.level(model_gate.IDLE):
         out = await app.background.model_call(lambda: app.llm.chat_json([{"role": "user", "content": task}], role="tasks", kind="goal.last_step"))
     if not isinstance(out, dict):

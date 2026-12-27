@@ -14,12 +14,6 @@ final class ShellModel: ObservableObject {
     static let shared = ShellModel()
     @Published var tabs: [String] = NavTabs.load() ?? []  // 上次页面上报的；没有 = 未知，菜单先不列
     @Published var fallback = false
-    @Published var loading = false  // 前端正在加载、还没加载完（盖「正在连接…」遮罩）
-    @Published var attempt = ConnectAttempt()  // 本轮连接（PageState.swift）：15 s / 连续 3 次失败后判「连不上」并保持，成功或点「立即重试」才复位
-    var coverShown = false          // 加载遮罩正盖着（RootView 设）：兜底页这时不自己做入场，过场交给遮罩
-    var coverNow = false            // 这次加载是用户点「立即重试」触发的：遮罩不等 300 ms 宽限，马上盖上
-    var announcer = Announcer()     // 整页状态播报去重（遮罩和兜底页共用，PageState.swift）
-    @Published var online = true    // 网络路径可用（AppState 的 NWPathMonitor）；false 时整页状态显示离线文案
 }
 
 @MainActor
@@ -194,13 +188,6 @@ enum Shell {
     /// 页面重新加载（换核心 / 重建窗口）时调用：等下一次 ready。
     static func reset(_ w: WKWebView?) { web = w; pageReady = false; sentAttention = nil }
 
-    /// 整页连接状态的读屏播报：只在状态文字真的变了时播一次（遮罩和兜底页共用去重，兜底页 5 s 重载不重播）；连接中 = medium，连不上 = high
-    static func announce(_ c: PageStateContent) {
-        guard ShellModel.shared.announcer.shouldAnnounce(c.title) else { return }
-        NSAccessibility.post(element: NSApp.mainWindow ?? NSApp as Any, notification: .announcementRequested,
-                             userInfo: [.announcement: c.title, .priority: (c.polite ? NSAccessibilityPriorityLevel.medium : .high).rawValue])
-    }
-
     /// 显示兜底页：菜单里转给页面的项置灰，之前记下的动作作废。
     static func showingFallback() { pageReady = false; pending = nil; ShellModel.shared.fallback = true }
 
@@ -266,6 +253,10 @@ struct MainCommands: Commands {
         let _ = { Shell.openWindowAction = openWindow }()  // 菜单启动即求值：窗口没恢复时 Dock / 菜单栏“打开” / 点通知也能重建
         CommandGroup(replacing: .appSettings) {
             Button(L("设置…")) { Shell.go("#/settings") }.keyboardShortcut(",").disabled(model.fallback)
+            Divider()
+            Button(L("Agent Computer 项目目录…")) {
+                AgentProjectDirectoryMappings.shared.manage()
+            }.disabled(model.fallback)
             if app.canRemoveLocalService {
                 Divider()
                 Button(L("移除这台 Mac 上的 Familiar…")) { SoloRemovalPrompt.confirmAndRun(app) }

@@ -23,8 +23,10 @@ SCHEMA: dict[str, dict[str, type | tuple[type, ...]]] = {
     "media": {"prefetch_max_mb": (int, float), "prefetch_off": bool, "bulk_min_mb": (int, float), "bulk_parallel": int},
     # 隧道里哪些路径不走加密通道：值直接取 tunnel.DENY（Core 是三方一致的唯一来源），不读 client.toml；三个端不再各留一份名单
     "tunnel": {"deny": list},
-    # 无限制模式（pam.conf.edition）：值取 policies/edition.toml，不读 client.toml
+    # 无限模式（pam.conf.edition）：值取 policies/edition.toml，不读 client.toml
     "edition": {"unrestricted": bool},
+    # 跨设备 / 跨 Agent 自主编排：与 edition.unrestricted 是同一个「无限模式」开关，永远下发
+    "orchestration": {"unlimited": bool},
 }
 TEXT_LANGS = ("zh", "en")
 _warned: set[str] = set()
@@ -45,8 +47,8 @@ def values() -> dict[str, Any]:
     raw = design.policy(DOMAIN).as_dict()
     out: dict[str, Any] = {}
     for sec, keys in SCHEMA.items():
-        if sec in ("tunnel", "edition"):
-            continue  # 下面按 tunnel.DENY / edition.toml 填，覆盖文件里写的不认
+        if sec in ("tunnel", "edition", "orchestration"):
+            continue  # 下面按 tunnel.DENY / policies/edition.toml 填，覆盖文件里写的不认
         got = raw.get(sec)
         if not isinstance(got, dict):
             continue
@@ -68,10 +70,11 @@ def values() -> dict[str, Any]:
         if keep:
             out[sec] = keep
     out["tunnel"] = {"deny": list(DENY)}
-    # 无限制模式：值取 policies/edition.toml（pam.conf.edition 是唯一来源），不读 client.toml；永远下发，端上不用猜默认
+    # 无限模式：edition.unrestricted 与 orchestration.unlimited 取同一个开关（pam.conf.edition 是唯一来源），永远下发
     from . import edition
 
     out["edition"] = {"unrestricted": edition.unrestricted()}
+    out["orchestration"] = {"unlimited": edition.orchestration_unlimited()}
     text = raw.get("text")
     if isinstance(text, dict):
         tx = {}

@@ -5,7 +5,7 @@
 // 缺完全磁盘访问时复用 SystemAccess 的引导（本次启动只提示一次）；日历 / 提醒 / 通讯录在第一次连上 Core 后向系统要一次授权。
 // 前台被动观察：停留 ≥30 s 读一次焦点窗口的无障碍树（ScreenReader），AXDigest 降噪；密码管理器、用户屏蔽的 App、本 App 不读；不截图。
 // 读图（docs/design/portrait.md §A）：screenshots / pictures 两个源排在最后，先截图后照片；取文字、缩图、传图的系统调用在这里注入（IngestImageReader）。
-// 其他 AI 工具的会话（IngestAgents.swift）不走 SyncSource：发现表、水位在 Core（agents.ingest.plan / diff / push），这里只在连上时启动、断开时停。
+// 其他 AI 工具的会话（IngestAgents.swift）不走 SyncSource：Core 只下发身份密钥与允许来源，本机解析 worker 产出匿名计量后经 agents.ingest.aggregate 上报；这里只在连上时启动、断开时停。
 import AppKit
 import ApplicationServices
 import Foundation
@@ -102,6 +102,8 @@ final class IngestHub {
         runner.autoSync = { flags.syncing($0) }
         agents.busy = { flags.busy }
         agents.onPermission = { Task { @MainActor in IngestHub.shared.guideFDA() } }
+        agents.selectRuntime = { Self.agentWorkerRuntime() }
+        agents.blockedPaths = { Store.blockedFolders }
         runner.onError = { _, e in
             guard case .permission(let what) = e, what == "full_disk_access" else { return }
             Task { @MainActor in IngestHub.shared.guideFDA() }
@@ -112,6 +114,19 @@ final class IngestHub {
 
     nonisolated static func strings(_ d: [String: Any]) -> [String: String] {
         d.compactMapValues { $0 as? String ?? ($0 as? NSNumber)?.stringValue }
+    }
+
+    /// 本机解析 worker 的 runtime 根目录：PAM_RUNTIME_DIR 优先，默认 ~/Library/Application Support/Familiar/runtime
+    /// （与 macos/scripts/run_core.sh / install_core.py 同口径）；只找已匹配 uv.lock 的 env，不联网、不装依赖、不解 seed。
+    nonisolated static func agentRuntimeRoot(env: [String: String] = ProcessInfo.processInfo.environment,
+                                             home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        if let p = env["PAM_RUNTIME_DIR"], !p.isEmpty { return URL(fileURLWithPath: p, isDirectory: true) }
+        return home.appendingPathComponent("Library/Application Support/Familiar/runtime", isDirectory: true)
+    }
+
+    /// 默认 runtime 选择：bundle Core 路径来自 LocalCore，envs/<lock_hash>/bin/python 来自本机 runtime 目录
+    nonisolated static func agentWorkerRuntime() -> AgentWorkerRuntime? {
+        AgentRuntimeSelector.select(bundleCore: LocalCore.runtimeURL, runtimeRoot: agentRuntimeRoot())
     }
 
     // MARK: 连接

@@ -234,7 +234,14 @@ def field_language_ok(value: Any, language: Any = DEFAULT_LANGUAGE, *,
             # 纯受保护引用（含真实中文专名 / 原话）或纯数字 / 标点，不含待判外语正文。
             return True
         # 真实专名 + 英文句：还必须有目标语言的正文，不接受只挂品牌词的残句。
-        return len(words) >= max(1, int(min_latin))
+        if len(words) >= max(1, int(min_latin)):
+            return True
+        # 短英文标题常由多个受保护英文术语组成：术语被遮掉后只剩 1 个普通词时，
+        # 只要整串原本就有至少 2 个英文词且没有汉字，仍按真实英文正文采信。
+        if len(words) >= 1 and not _CJK_RUN.search(residual):
+            total_words = _LATIN_WORD.findall(body)
+            return len(total_words) >= 2
+        return False
     cjk_count = len(_CJK.findall(residual))
     latin_words = _LATIN_WORD.findall(residual)
     latin_letters = sum(len(word) for word in latin_words)

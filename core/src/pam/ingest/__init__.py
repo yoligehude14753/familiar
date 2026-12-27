@@ -9,7 +9,9 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import re
+import sqlite3
 import threading
 import time
 from concurrent.futures import Future
@@ -104,6 +106,16 @@ def _ttl_rules() -> list[tuple[str, float]]:
     return out
 
 
+def _bump_data_revision(db: Any) -> None:
+    if db is None:
+        return
+    try:
+        from ..agent_ingest.scanner import bump_data_revision
+        bump_data_revision(db)
+    except (ImportError, AttributeError, TypeError, ValueError, RuntimeError):
+        pass
+
+
 def ttl_days(source: str) -> float:
     """这个来源的观察留几天（0 = 不过期）：单源 > 前缀 > ttl.days。"""
     for pat, days in _ttl_rules():
@@ -138,14 +150,75 @@ def content_hash(source: str, item: dict, observed_at: float) -> str:
 
 _OBS_COLS = ("id", "source", "kind", "observed_at", "entities", "raw_ref", "device_id", "content_hash", "created_at", "ttl_until",
              "event_class", "event")
-def insert_observation(c, row: dict) -> int:
+AGENT_OBS_TABLE = "agent_observations"
+AGENT_BODIES_TABLE = "agent_observation_bodies"
+AGENT_SOURCES_TABLE = "agent_ingest_sources"
+
+
+def is_agent_source(source: str | None) -> bool:
+    return str(source or "").startswith("agent.")
+
+
+def insert_observation(c, row: dict, *, agent: bool = False) -> int:
     """观察的唯一写入口（Ingest.accept_observations、AgentIngest 的批量受理都走这里），在调用方的写事务 c 里写。
-    row 含 _OBS_COLS 里的列（entities / event 已是 JSON 字符串）和 text。返回写入条数（0 / 1）：content_hash 撞了已有的是 0。"""
+    row 含 _OBS_COLS 里的列（entities / event 已是 JSON 字符串）和 text。返回写入条数（0 / 1）：content_hash 撞了已有的是 0。
+    agent=True 时写 agent_sessions.db 的 agent_observations / agent_observation_bodies。"""
     cols = [k for k in _OBS_COLS if k in row]
-    cur = c.execute(f"INSERT OR IGNORE INTO observations({','.join(cols)}) VALUES({','.join('?' * len(cols))})", tuple(row[k] for k in cols))
+    marks = ",".join("?" * len(cols))
+    vals = tuple(row[k] for k in cols)
+    if agent:
+        cur = c.execute(f"INSERT OR IGNORE INTO agent_observations({','.join(cols)}) VALUES({marks})", vals)
+        if cur.rowcount:
+            c.execute("INSERT INTO agent_observation_bodies(obs_id, text) VALUES(?,?)", (row["id"], row["text"]))
+        return cur.rowcount
+    cur = c.execute(f"INSERT OR IGNORE INTO observations({','.join(cols)}) VALUES({marks})", vals)
     if cur.rowcount:
         c.execute("INSERT INTO observation_bodies(obs_id, text) VALUES(?,?)", (row["id"], row["text"]))
     return cur.rowcount
+
+
+def _source_insert(c, table: str, args: tuple) -> None:
+    if table == AGENT_SOURCES_TABLE:
+        c.execute("INSERT INTO agent_ingest_sources(source, platform, origin, state, permission, read_enabled, sync_enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)"
+                  " ON CONFLICT(source) DO UPDATE SET platform=excluded.platform, permission=excluded.permission, updated_at=excluded.updated_at", args)
+    else:
+        c.execute("INSERT INTO ingest_sources(source, platform, origin, state, permission, read_enabled, sync_enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)"
+                  " ON CONFLICT(source) DO UPDATE SET platform=excluded.platform, permission=excluded.permission, updated_at=excluded.updated_at", args)
+
+
+def _source_update(c, table: str, set_sql: str, args: tuple) -> Any:
+    if table == AGENT_SOURCES_TABLE:
+        return c.execute(f"UPDATE agent_ingest_sources SET {set_sql}", args)
+    return c.execute(f"UPDATE ingest_sources SET {set_sql}", args)
+
+
+def _obs_update(c, table: str, set_sql: str, args, where_sql: str, *, many: bool = False) -> Any:
+    """按表名分派到静态 UPDATE（agent_sessions.db 的 agent_* 表与 pam.db 的 observations/body）。"""
+    if table in ("agent_observations", "agent_observation_bodies"):
+        name = "agent_observations" if table == "agent_observations" else "agent_observation_bodies"
+    else:
+        name = "observations" if table == "observations" else "observation_bodies"
+    if name == "agent_observations":
+        sql = f"UPDATE agent_observations SET {set_sql} WHERE {where_sql}"
+    elif name == "agent_observation_bodies":
+        sql = f"UPDATE agent_observation_bodies SET {set_sql} WHERE {where_sql}"
+    elif name == "observations":
+        sql = f"UPDATE observations SET {set_sql} WHERE {where_sql}"
+    else:
+        sql = f"UPDATE observation_bodies SET {set_sql} WHERE {where_sql}"
+    return c.executemany(sql, args) if many else c.execute(sql, args)
+
+
+def _obs_delete_ids(c, obs_table: str, body_table: str, ids: list[str], *, bodies: bool = True) -> None:
+    q = ",".join("?" * len(ids))
+    if obs_table == "agent_observations":
+        c.execute(f"DELETE FROM agent_observations WHERE id IN ({q})", ids)
+        if bodies:
+            c.execute(f"DELETE FROM agent_observation_bodies WHERE obs_id IN ({q})", ids)
+    else:
+        c.execute(f"DELETE FROM observations WHERE id IN ({q})", ids)
+        if bodies:
+            c.execute(f"DELETE FROM observation_bodies WHERE obs_id IN ({q})", ids)
 
 
 def _clean(item: Any, max_chars: int) -> dict:
@@ -222,9 +295,31 @@ class Ingest:
     def on(self) -> bool:
         return self.app.modules.enabled(MODULE)
 
+    # ---------- 双库路由（agent.* 在 agent_sessions.db，其余在 pam.db） ----------
+    def _agent_db(self):
+        adb = getattr(self.app, "agent_db", None)
+        return adb
+
+    def _source_db(self, source: str):
+        if is_agent_source(source):
+            adb = self._agent_db()
+            if adb is not None:
+                return adb
+        return self.db
+
+    def _source_table(self, source: str) -> str:
+        return AGENT_SOURCES_TABLE if is_agent_source(source) else "ingest_sources"
+
+    def _obs_tables(self, source: str) -> tuple[str, str]:
+        return (AGENT_OBS_TABLE, AGENT_BODIES_TABLE) if is_agent_source(source) else ("observations", "observation_bodies")
+
+    def _policy_sources_db(self):
+        return self._agent_db()
+
     def register_source(self, source: str, *, platform: str, origin_kind: str, permission: str = "not_required",
-                        state: str | None = None) -> dict:
-        """幂等：没有就建（读取、持续同步默认值取 config.toml [sources]：新装关，旧配置没有这一段 = 开）；有就只更新 platform / permission / state，不动用户开关和 origin。"""
+                        state: str | None = None, conn=None) -> dict:
+        """幂等：没有就建（读取、持续同步默认值取 config.toml [sources]：新装关，旧配置没有这一段 = 开）；有就只更新 platform / permission / state，不动用户开关和 origin。
+        agent.* 写 agent_sessions.db 的 agent_ingest_sources；conn 给了就在调用方的写事务里写（不另开事务）。"""
         if not isinstance(source, str) or len(source) > 64 or not SOURCE_RE.match(source):
             raise ValueError("source 要写成 <平台>.<名字>（小写字母、数字、下划线，2–3 段，最多 64 字）")
         if platform not in PLATFORMS:
@@ -245,14 +340,18 @@ class Ingest:
         logical_agent = agent_policy.agent_for_source(source)
         if logical_agent is not None:
             # 新行一开始就跟随唯一逻辑策略：只在新设置里关掉时，之后登记行不会以默认开制造假冲突。
-            d_read = bool(agent_policy.safe_evaluate_agent(self.db, logical_agent)["read"])
-        with self.db.write() as c:
-            c.execute("INSERT INTO ingest_sources(source, platform, origin, state, permission, read_enabled, sync_enabled, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?)"
-                      " ON CONFLICT(source) DO UPDATE SET platform=excluded.platform, permission=excluded.permission, updated_at=excluded.updated_at",
-                      (source, platform, f"{origin_kind}:{source}", state or "idle", permission,
-                       int(d_read), int(d_sync), t, t))
+            d_read = bool(agent_policy.safe_evaluate_agent(self.db, logical_agent, sources_db=self._policy_sources_db())["read"])
+        table = self._source_table(source)
+        args = (source, platform, f"{origin_kind}:{source}", state or "idle", permission, int(d_read), int(d_sync), t, t)
+        def run(c) -> None:
+            _source_insert(c, table, args)
             if state is not None:
-                c.execute("UPDATE ingest_sources SET state=? WHERE source=?", (state, source))
+                _source_update(c, table, "state=? WHERE source=?", (state, source))
+        if conn is not None:
+            run(conn)
+        else:
+            with self._source_db(source).write() as c:
+                run(c)
         return self.get_source(source)  # type: ignore[return-value]
 
     @staticmethod
@@ -262,7 +361,8 @@ class Ingest:
         return r
 
     def get_source(self, source: str) -> dict | None:
-        r = self.db.one("SELECT * FROM ingest_sources WHERE source=?", (source,))
+        table = self._source_table(source)
+        r = self._source_db(source).one(f"SELECT * FROM {table} WHERE source=?", (source,))
         return self._source_row(r) if r else None
 
     def _need(self, source: str) -> dict:
@@ -272,7 +372,18 @@ class Ingest:
         return r
 
     def sources(self) -> list[dict]:
-        return [self._source_row(r) for r in self.db.all("SELECT * FROM ingest_sources ORDER BY platform, source")]
+        rows = list(self.db.all("SELECT * FROM ingest_sources ORDER BY platform, source"))
+        adb = self._agent_db()
+        if adb is not None:
+            try:
+                rows += list(adb.all("SELECT * FROM agent_ingest_sources ORDER BY platform, source"))
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+            except AttributeError:
+                pass
+        rows.sort(key=lambda r: (str(r.get("platform") or ""), str(r.get("source") or "")))
+        return [self._source_row(r) for r in rows]
 
     def enabled(self, source: str) -> bool:
         r = self.get_source(source)
@@ -281,7 +392,7 @@ class Ingest:
         from ..agent_ingest import policy as agent_policy
         logical_agent = agent_policy.agent_for_source(source)
         if logical_agent is not None:
-            return bool(agent_policy.effective_read(self.db, logical_agent))
+            return bool(agent_policy.effective_read(self.db, logical_agent, sources_db=self._policy_sources_db()))
         return bool(r["read_enabled"])
 
     def set_switches(self, source: str, *, read_enabled: bool | None = None, sync_enabled: bool | None = None) -> dict:
@@ -291,13 +402,16 @@ class Ingest:
         if logical_agent is not None and read_enabled is not None:
             if not isinstance(read_enabled, bool) or (sync_enabled is not None and not isinstance(sync_enabled, bool)):
                 raise ValueError("read_enabled / sync_enabled 必须是布尔值")
-            res = agent_policy.set_user_decision(self.db, logical_agent, read_enabled, sync_enabled=sync_enabled)
+            res = agent_policy.set_user_decision(self.db, logical_agent, read_enabled, sync_enabled=sync_enabled,
+                                                 sources_db=self._policy_sources_db())
             self._emit_many(sorted(set(res["touched"]) | {source}), "settings")
             return self._need(source)
         sets = {k: int(v) for k, v in (("read_enabled", read_enabled), ("sync_enabled", sync_enabled)) if v is not None}
         if any(bool(v) != cur[k] for k, v in sets.items()):
-            with self.db.write() as c:
-                c.execute(f"UPDATE ingest_sources SET {', '.join(f'{k}=?' for k in sets)}, updated_at=? WHERE source=?", (*sets.values(), now(), source))
+            table = self._source_table(source)
+            set_sql = ", ".join(f"{k}=?" for k in sets) + ", updated_at=? WHERE source=?"
+            with self._source_db(source).write() as c:
+                _source_update(c, table, set_sql, (*sets.values(), now(), source))
             self._emit(source, 0, "settings")
         return self._need(source)
 
@@ -347,7 +461,7 @@ class Ingest:
         if not source.startswith("import."):
             from ..agent_ingest import policy as agent_policy
             logical = agent_policy.agent_for_source(source)
-            if logical is not None and not agent_policy.effective_read(self.db, logical):
+            if logical is not None and not agent_policy.effective_read(self.db, logical, sources_db=self._policy_sources_db()):
                 return False
             src = self.get_source(source)
             if src is not None and not src.get("read_enabled", 1):
@@ -388,8 +502,9 @@ class Ingest:
 
     def _count_source(self, source: str, gen: int, t: float) -> dict:
         # 无设备的组也计入总数和待摘要数，只在设备列表里排除。
-        rows = self.db.all("SELECT device_id, COUNT(*) AS n, SUM(summarized_at IS NULL) AS pending, MAX(observed_at) AS last "
-                           "FROM observations WHERE source=? GROUP BY device_id", (source,))
+        obs_t, _ = self._obs_tables(source)
+        rows = self._source_db(source).all(f"SELECT device_id, COUNT(*) AS n, SUM(summarized_at IS NULL) AS pending, MAX(observed_at) AS last "
+                                           f"FROM {obs_t} WHERE source=? GROUP BY device_id", (source,))
         r = {"observations": sum(row["n"] for row in rows), "pending": sum(row["pending"] for row in rows),
              "devices": {row["device_id"]: {"n": row["n"], "last": row["last"]} for row in rows if row["device_id"] is not None}}
         with self._tally_lock:
@@ -419,7 +534,7 @@ class Ingest:
                     plat = str((dev or {}).get("platform") or "") if isinstance(dev, dict) else ""
                     if plat:
                         return plat
-                except Exception:
+                except (sqlite3.DatabaseError, OSError, ValueError, RuntimeError, AttributeError, KeyError):
                     pass
             return prefix_platform.get(str(device_id or "").split("-", 1)[0].lower(), "")
 
@@ -428,12 +543,12 @@ class Ingest:
             if auth is not None and hasattr(auth, "device"):
                 try:
                     row = auth.device(device_id)
-                except Exception:
+                except (sqlite3.DatabaseError, OSError, ValueError, RuntimeError, AttributeError, KeyError):
                     row = None
             if row is None:
                 try:
                     row = self.db.one("SELECT display_name FROM devices WHERE node_id=?", (device_id,))
-                except Exception:
+                except (sqlite3.DatabaseError, OSError, ValueError, RuntimeError, AttributeError, KeyError):
                     row = None
             name = str((row or {}).get("display_name") or "").strip()
             return name if name and name != device_id else ""
@@ -455,8 +570,9 @@ class Ingest:
         err = (error or "")[:500] or None if state == "error" else None
         if cur["state"] == state and cur["error"] == err:
             return
-        with self.db.write() as c:
-            c.execute("UPDATE ingest_sources SET state=?, error=?, updated_at=? WHERE source=?", (state, err, now(), source))
+        table = self._source_table(source)
+        with self._source_db(source).write() as c:
+            _source_update(c, table, "state=?, error=?, updated_at=? WHERE source=?", (state, err, now(), source))
         self._emit(source, 0, "state")
 
     def _emit(self, source: str, added: int, change: str) -> None:
@@ -482,8 +598,9 @@ class Ingest:
         if not isinstance(cursor, dict):
             raise ValueError("cursor 必须是对象")
         self._need(source)
-        with self.db.write() as c:
-            c.execute("UPDATE ingest_sources SET cursor=?, updated_at=? WHERE source=?", (dumps(cursor), now(), source))
+        table = self._source_table(source)
+        with self._source_db(source).write() as c:
+            _source_update(c, table, "cursor=?, updated_at=? WHERE source=?", (dumps(cursor), now(), source))
 
     # ---------- 写观察 ----------
     def put_observations(self, source: str, items: list, *, cursor: dict | None = None, device_id: str | None = None,
@@ -502,7 +619,7 @@ class Ingest:
         deferred 时一个字都没写（也不会推进 cursor），调用方必须保留旧水位；committed 时 added 可以是 0。"""
         if conn is not None:
             return self._accept(conn, source, items, cursor=cursor, device_id=device_id, clock_skew=clock_skew)
-        with self.db.write() as c:
+        with self._source_db(source).write() as c:
             return self._accept(c, source, items, cursor=cursor, device_id=device_id, clock_skew=clock_skew)
 
     def _off(self, source: str, src: dict, device_id: str | None) -> str | None:
@@ -513,7 +630,7 @@ class Ingest:
         if not imported:
             from ..agent_ingest import policy as agent_policy
             logical_agent = agent_policy.agent_for_source(source)
-            if logical_agent is not None and not agent_policy.effective_read(self.db, logical_agent):
+            if logical_agent is not None and not agent_policy.effective_read(self.db, logical_agent, sources_db=self._policy_sources_db()):
                 return "read_disabled"
         if not src["read_enabled"]:
             return "read_disabled"
@@ -524,7 +641,14 @@ class Ingest:
         return None
 
     def _accept(self, c, source: str, items: list, *, cursor: dict | None, device_id: str | None, clock_skew: float | None) -> Accept:
-        src = self._need(source)
+        src_table = self._source_table(source)
+        row = c.execute(f"SELECT * FROM {src_table} WHERE source=?", (source,)).fetchone()
+        if row is None:
+            src = self._need(source)
+        else:
+            src = self._source_row(dict(row))
+        agent = is_agent_source(source)
+        obs_table, body_table = self._obs_tables(source)
         reason = self._off(source, src, device_id)
         if reason is not None:
             return Accept("deferred", 0, reason)
@@ -565,26 +689,36 @@ class Ingest:
             if deleted_before and it["observed_at"] and at < deleted_before:
                 continue
             if hygiene.is_day_visit(it):  # 同一网址同一天只有一条：次数 / 最近访问时间变了就改这一条，已摘要的不重新摘要
-                old = c.execute("SELECT id, content_hash FROM observations WHERE source=? AND kind='browser.visit' AND raw_ref=? LIMIT 1",
+                old = c.execute(f"SELECT id, content_hash FROM {obs_table} WHERE source=? AND kind='browser.visit' AND raw_ref=? LIMIT 1",
                                 (source, it["raw_ref"])).fetchone()
                 if old:
                     if old["content_hash"] != content_hash(source, it, hat):
-                        if c.execute("UPDATE OR IGNORE observations SET observed_at=?, entities=?, content_hash=? WHERE id=?",
-                                     (at, dumps(it["entities"]), content_hash(source, it, hat), old["id"])).rowcount:
+                        if agent:
+                            rc = c.execute("UPDATE OR IGNORE agent_observations SET observed_at=?, entities=?, content_hash=? WHERE id=?",
+                                           (at, dumps(it["entities"]), content_hash(source, it, hat), old["id"]))
+                        else:
+                            rc = c.execute("UPDATE OR IGNORE observations SET observed_at=?, entities=?, content_hash=? WHERE id=?",
+                                           (at, dumps(it["entities"]), content_hash(source, it, hat), old["id"]))
+                        if rc.rowcount:
                             visit_changed = True
-                            c.execute("UPDATE observation_bodies SET text=? WHERE obs_id=?", (it["text"], old["id"]))
+                            if agent:
+                                c.execute("UPDATE agent_observation_bodies SET text=? WHERE obs_id=?", (it["text"], old["id"]))
+                            else:
+                                c.execute("UPDATE observation_bodies SET text=? WHERE obs_id=?", (it["text"], old["id"]))
                     continue
             oid, ev = new_id("obs"), it.get("event") or {}
             n = insert_observation(c, {"id": oid, "source": source, "kind": it["kind"], "observed_at": at, "entities": dumps(it["entities"]),
                                        "raw_ref": it["raw_ref"], "device_id": device_id, "content_hash": content_hash(source, it, hat),
                                        "created_at": t, "ttl_until": ttl, "event_class": ev.get("cls"), "event": dumps(ev) if ev else None,
-                                       "text": it["text"]})
+                                       "text": it["text"]}, agent=agent)
             added += n
             if n:
                 ids.append(oid)
-        c.execute("UPDATE ingest_sources SET items_count=items_count+?, last_synced_at=?, state='idle', error=NULL, updated_at=?"
-                  + (", cursor=?" if cursor is not None else "") + " WHERE source=?",
-                  (added, t, t, *((dumps(cursor),) if cursor is not None else ()), source))
+        _source_update(c, src_table, "items_count=items_count+?, last_synced_at=?, state='idle', error=NULL, updated_at=?"
+                       + (", cursor=?" if cursor is not None else "") + " WHERE source=?",
+                       (added, t, t, *((dumps(cursor),) if cursor is not None else ()), source))
+        if added or visit_changed:
+            _bump_data_revision(self.db)
 
         state0 = src["state"]
 
@@ -603,7 +737,7 @@ class Ingest:
             elif state0 != "idle":
                 self._emit(source, 0, "state")
 
-        self.db.after_commit(after)
+        self._source_db(source).after_commit(after)
         return Accept("committed", added)
 
     # ---------- 原始仓 ----------
@@ -661,10 +795,22 @@ class Ingest:
         return self.summarizers.get(source) or self.summarizers.get(None)
 
     def pending(self, source: str | None = None) -> int:
-        q, a = "SELECT COUNT(*) AS n FROM observations WHERE summarized_at IS NULL", ()
-        if source:
-            q, a = q + " AND source=?", (source,)
-        return self.db.one(q, a)["n"]  # type: ignore[index]
+        n = 0
+        if source is not None:
+            obs_t, _ = self._obs_tables(source)
+            q, a = f"SELECT COUNT(*) AS n FROM {obs_t} WHERE summarized_at IS NULL AND source=?", (source,)
+            return int(self._source_db(source).one(q, a)["n"])
+        n += int(self.db.one("SELECT COUNT(*) AS n FROM observations WHERE summarized_at IS NULL")["n"])
+        adb = self._agent_db()
+        if adb is not None:
+            try:
+                n += int(adb.one("SELECT COUNT(*) AS n FROM agent_observations WHERE summarized_at IS NULL")["n"])
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+            except AttributeError:
+                pass
+        return n
 
     async def observations_to_items(self, limit: int | None = None) -> dict:
         """待摘要观察 → summarizer → memory_items（source=origin）。没有待摘要的就直接返回，不调模型。"""
@@ -677,9 +823,25 @@ class Ingest:
         base = max(1, int(limit or pol("summarize.batch", 200)))
         big, big_sources = max(base, int(pol("summarize.big_batch", 2000))), tuple(pol("summarize.big_sources", []))
         budget = int(pol("summarize.max_batches", 20))
-        rows = await jobs_bg.current().thread(
-            self.db.all, "SELECT o.source, s.origin, MAX(o.observed_at) AS last FROM observations o JOIN ingest_sources s ON s.source=o.source"
-            " WHERE o.summarized_at IS NULL GROUP BY o.source", kind="ingest_group", name="ingest.pending_sources")
+        grouped: dict[str, dict] = {}
+        qs = [(self.db, "SELECT o.source, s.origin, MAX(o.observed_at) AS last FROM observations o JOIN ingest_sources s ON s.source=o.source"
+               " WHERE o.summarized_at IS NULL GROUP BY o.source")]
+        adb = self._agent_db()
+        if adb is not None:
+            qs.append((adb, "SELECT o.source, s.origin, MAX(o.observed_at) AS last FROM agent_observations o JOIN agent_ingest_sources s ON s.source=o.source"
+                            " WHERE o.summarized_at IS NULL GROUP BY o.source"))
+        for dbx, q in qs:
+            try:
+                part = await jobs_bg.current().thread(dbx.all, q, kind="ingest_group", name="ingest.pending_sources")
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+                continue
+            except AttributeError:
+                continue
+            for r in part:
+                grouped.setdefault(r["source"], r)
+        rows = list(grouped.values())
         from ..agent_ingest import policy as agent_policy
         if not self.on():
             rows = [r for r in rows if r["source"].startswith("import.")]
@@ -687,7 +849,7 @@ class Ingest:
         for r in rows:
             source, origin = r["source"], r["origin"]
             logical_agent = agent_policy.agent_for_source(source)
-            if logical_agent is not None and not agent_policy.effective_read(self.db, logical_agent):
+            if logical_agent is not None and not agent_policy.effective_read(self.db, logical_agent, sources_db=self._policy_sources_db()):
                 out["skipped_sources"].append(source)  # 关掉的逻辑来源：已入库待摘要也不送进模型，开关回来再摘
                 continue
             fn = self._summarizer(source)
@@ -713,8 +875,10 @@ class Ingest:
                     marks = ",".join("?" * len(off_devices))
                     dev_sql = f" AND (o.device_id IS NULL OR o.device_id='' OR o.device_id NOT IN ({marks}))"
                     dev_args = off_devices
+                obs_table, body_table = self._obs_tables(source)
+                src_db = self._source_db(source)
                 obs = await jobs_bg.current().thread(
-                    self.db.all, "SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
+                    src_db.all, f"SELECT o.*, b.text FROM {obs_table} o JOIN {body_table} b ON b.obs_id=o.id"
                     " WHERE o.source=? AND o.summarized_at IS NULL" + dev_sql +
                     " ORDER BY o.observed_at DESC, o.created_at DESC LIMIT ?", (source, *dev_args, batch),
                     kind="ingest_group", name="ingest.batch")
@@ -753,7 +917,7 @@ class Ingest:
                 finally:
                     if tg is not None:
                         tg.release(gkey)
-                written, processed = await write_off_loop(self._write_items, origin, obs, specs or [], looks_secret)
+                written, processed = await write_off_loop(self._write_items, origin, obs, specs or [], looks_secret, source=source)
                 out["items"] += written
                 out["observations"] += processed
                 if stuck:
@@ -804,39 +968,84 @@ class Ingest:
 
     def _quarantine(self, obs: list[dict], why: str) -> None:
         t = now()
-        with self.db.write() as c:
+        src = obs[0]["source"] if obs else ""
+        obs_t, _ = self._obs_tables(src)
+        with self._source_db(src).write() as c:
             for o in obs:
                 ents = [x for x in (o["entities"] if isinstance(o["entities"], list) else json.loads(o["entities"] or "[]")) if isinstance(x, dict)]
-                c.execute("UPDATE observations SET summarized_at=?, ttl_until=?, entities=? WHERE id=?",
-                          (t, ttl_after(o["source"], t), dumps(ents + [{"type": "skip", "value": SKIP_FLAG, "why": why[:200]}]), o["id"]))
-        src = obs[0]["source"] if obs else ""
+                _obs_update(c, obs_t, "summarized_at=?, ttl_until=?, entities=?",
+                            (t, ttl_after(o["source"], t), dumps(ents + [{"type": "skip", "value": SKIP_FLAG, "why": why[:200]}]), o["id"]), "id=?")
         self.db.kv_set(SKIPPED_KV + src, str(self.skipped(src) + len(obs)))
         log.warning("ingest: 隔离了整理不了的观察 %s（%s）", [o["id"] for o in obs], why[:200])
 
     def reopen(self, ids: list[str], c=None) -> None:
         """这几条观察放回「待整理」：摘要时间、保留期清掉，实体清空（图没读成要重读时用）。c：调用方已经在写事务里的连接。"""
-        sql, rows = "UPDATE observations SET summarized_at=NULL, ttl_until=NULL, entities='[]' WHERE id=?", [(i,) for i in ids]
+        rows = [(i,) for i in ids]
         if c is not None:
-            c.executemany(sql, rows)
+            have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            table = AGENT_OBS_TABLE if AGENT_OBS_TABLE in have else "observations"
+            _obs_update(c, table, "summarized_at=NULL, ttl_until=NULL, entities='[]'", rows, "id=?", many=True)
             return
         with self.db.write() as cx:
-            cx.executemany(sql, rows)
+            cx.executemany("UPDATE observations SET summarized_at=NULL, ttl_until=NULL, entities='[]' WHERE id=?", rows)
+        adb = self._agent_db()
+        if adb is not None:
+            try:
+                with adb.write() as ac:
+                    ac.executemany("UPDATE agent_observations SET summarized_at=NULL, ttl_until=NULL, entities='[]' WHERE id=?", rows)
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+            except AttributeError:
+                pass
+
+    @staticmethod
+    def _reset_imports_pam(cx) -> None:
+        tables = {r[0] for r in cx.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "ingest_sources" in tables:
+            cx.execute("DELETE FROM ingest_sources WHERE source LIKE 'import.%'")
+            cx.execute("UPDATE ingest_sources SET items_count=0, error=NULL")
+        if "agent_ingest_files" in tables:
+            cx.execute("UPDATE agent_ingest_files SET observations=0")
+
+    @staticmethod
+    def _reset_imports_agent(cx) -> None:
+        tables = {r[0] for r in cx.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "agent_ingest_sources" in tables:
+            cx.execute("UPDATE agent_ingest_sources SET items_count=0, error=NULL")
+        if "agent_ingest_files" in tables:
+            cx.execute("UPDATE agent_ingest_files SET observations=0")
+
+    def reset_imports_agent(self, c=None) -> None:
+        """agent_sessions.db 一侧的 reset_imports。c：调用方已经开着的 agent 写事务连接（和 pam 那笔分开提交）。"""
+        adb = self._agent_db()
+        if adb is None:
+            return
+        try:
+            if c is not None:
+                self._reset_imports_agent(c)
+            else:
+                with adb.write() as ac:
+                    self._reset_imports_agent(ac)
+            _bump_data_revision(self.db)
+        except sqlite3.OperationalError as e:
+            if not missing_table(e):
+                raise
+        except AttributeError:
+            pass
 
     def reset_imports(self, c=None) -> None:
-        """整库重置但留着来源时：导入来的来源（import.*）删掉，其余来源的条数和报错清零，AI 工具文件扫描记的「已出观察数」清零。c：已经在写事务里的连接。"""
-        def run(cx) -> None:
-            tables = {r[0] for r in cx.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-            if "ingest_sources" in tables:
-                cx.execute("DELETE FROM ingest_sources WHERE source LIKE 'import.%'")
-                cx.execute("UPDATE ingest_sources SET items_count=0, error=NULL")
-            if "agent_ingest_files" in tables:
-                cx.execute("UPDATE agent_ingest_files SET observations=0")
-
+        """整库重置但留着来源时：导入来的来源（import.*）删掉，其余来源的条数和报错清零，AI 工具文件扫描记的「已出观察数」清零。
+        c：已经在 pam.db 写事务里的连接——此时只做 pam 那一半，agent 写出调用方在 pam 事务提交之后走 reset_imports_agent()，
+        绝不在 pam 事务提交前把 agent 库先改掉。"""
         if c is not None:
-            run(c)
+            self._reset_imports_pam(c)
+            _bump_data_revision(self.db)
             return
         with self.db.write() as cx:
-            run(cx)
+            self._reset_imports_pam(cx)
+            _bump_data_revision(self.db)
+        self.reset_imports_agent()
 
     def skipped(self, source: str) -> int:
         """这个来源有几条因为整理不了被隔离（整源删除时清零）。"""
@@ -845,25 +1054,58 @@ class Ingest:
         except ValueError:
             return 0
 
-    def _write_items(self, origin: str, obs: list[dict], specs: list[dict], looks_secret) -> tuple[int, int]:
-        """每批一个来源。取得写锁后复核设备授权和待摘要状态，条目与观察标记一起提交。"""
-        source, t, n = obs[0]["source"], now(), 0
+    def _write_items(self, origin: str, obs: list[dict], specs: list[dict], looks_secret, *, source: str) -> tuple[int, int]:
+        """每批一个来源。取得写锁后复核设备授权和待摘要状态；非 agent 在 pam.db 同事务写条目并标记观察；
+        agent.*：先写确定性 ID 的 memory_items 到 pam.db 并提交，再在 agent_sessions.db 标记已摘要（崩溃重试靠稳定 ID 幂等）。"""
+        agent = is_agent_source(source)
+        t, n = now(), 0
         until = ttl_after(source, t)
         prepared = []
-        for sp in specs:
+        for si, sp in enumerate(specs):
             text = str((sp or {}).get("text") or "").strip()
             if text and not looks_secret(text):
-                prepared.append((sp, text))
-        with self.db.write() as c:
-            devices = {o.get("device_id") for o in obs}
-            allowed = {device for device in devices if self.source_allowed_now(source, device)}
-            ids = [o["id"] for o in obs if o.get("device_id") in allowed]
-            # 仅按主键点查再过滤 summarized_at：避免无统计信息时优化器翻到 ix_observations_pending 扫全量待摘要行。
-            alive = {r[0] for k in range(0, len(ids), 500) for r in c.execute(
-                f"SELECT id, summarized_at FROM observations WHERE id IN ({','.join('?' * len(ids[k:k + 500]))})", ids[k:k + 500])
+                prepared.append((si, sp, text))
+        devices = {o.get("device_id") for o in obs}
+        allowed = {device for device in devices if self.source_allowed_now(source, device)}
+        ids = [o["id"] for o in obs if o.get("device_id") in allowed]
+
+        def alive_ids(cx, table: str) -> set[str]:
+            return {r[0] for k in range(0, len(ids), 500) for r in cx.execute(
+                f"SELECT id, summarized_at FROM {table} WHERE id IN ({','.join('?' * len(ids[k:k + 500]))})", ids[k:k + 500])
                 if r[1] is None}
+
+        if agent:
+            adb = self._source_db(source)
+            with adb.write() as ac:
+                alive = alive_ids(ac, "agent_observations")
             by_id = {o["id"]: o for o in obs if o["id"] in alive}
-            for sp, text in prepared:
+            with self.db.write() as c:
+                for si, sp, text in prepared:
+                    refs = [x for x in (sp.get("refs") or by_id) if x in by_id]
+                    if not refs:
+                        continue
+                    rrefs = sorted(refs)
+                    kinds = {by_id[x]["kind"] for x in refs}
+                    at = sp.get("observed_at") or max(by_id[x]["observed_at"] for x in refs)
+                    kind = sp.get("kind") or (kinds.pop() if len(kinds) == 1 else None)
+                    # 确定性 ID 只由稳定输入（来源、出处、类别、spec 位置）决定，不掺模型生成的 text：
+                    # 崩溃后重跑摘要即使措辞不同也落在同一 item_id 上，不会重复建记忆条目。
+                    item_id = "mem_" + hashlib.sha256(
+                        (f"{source}\0{kind or ''}\0{os.pathsep.join(rrefs)}\0{si}").encode("utf-8")).hexdigest()[:12]
+                    if c.execute("SELECT 1 AS x FROM memory_items WHERE item_id=?", (item_id,)).fetchone():
+                        continue  # 上次崩溃前已写入同一确定性条目：不重复计
+                    self.app.memory.item_put({"item_id": item_id, "text": text, "source": origin, "created_at": t,
+                                              "source_ref": ",".join(f"obs:{x}" for x in rrefs[:MAX_REFS]), "observed_at": float(at), "kind": kind}, c=c)
+                    n += 1
+            if by_id:
+                with adb.write() as ac:
+                    ac.executemany("UPDATE agent_observations SET summarized_at=?, ttl_until=? WHERE id=? AND summarized_at IS NULL",
+                                   ((t, until, i) for i in by_id))
+            return n, len(by_id)
+        with self.db.write() as c:
+            alive = alive_ids(c, "observations")
+            by_id = {o["id"]: o for o in obs if o["id"] in alive}
+            for _si, sp, text in prepared:
                 refs = [x for x in (sp.get("refs") or by_id) if x in by_id]
                 if not refs:  # 撤权、删除或已处理的出处不能改挂到别的观察上
                     continue
@@ -903,30 +1145,57 @@ class Ingest:
         # 原件清理记账（ING-03）：要清的原件和导入批次跟删行写在同一个事务里（TTL_PENDING_KV），每批提交后马上删这批的原件再销账。
         # 中途停机或删文件出错，账还在库里，下一次 purge_expired 开头接着清，不会留下库里没人引用、再也找不回的孤儿文件
         files = self._release_raw_refs()
-        while not (stop and stop()):
-            due = self.db.all(f"SELECT id, source, kind, observed_at, raw_ref FROM observations WHERE {where} LIMIT ?", (*args, batch))
-            if not due:
-                break
-            if cited is None:
-                cited = self._cited_observations()
-            drop = [r for r in due if r["id"] not in cited]
-            keep = [r for r in due if r["id"] in cited]
-            refs = {ref for row in due if (ref := self._owned_raw_ref(row))}
-            imports = {r["source"] for r in due if r["source"].startswith("import.")}
-            with self.db.write() as c:  # 出处那行 ttl_until 置空，下一批不会再选到它
-                c.executemany("DELETE FROM observations WHERE id=?", [(r["id"],) for r in drop])
-                c.executemany("DELETE FROM observation_bodies WHERE obs_id=?", [(r["id"],) for r in drop])
-                c.executemany("UPDATE observations SET entities='[]', event=NULL, raw_ref=NULL, ttl_until=NULL WHERE id=?", [(r["id"],) for r in keep])
-                c.executemany("UPDATE observation_bodies SET text=? WHERE obs_id=?", [(expired_stub(r["source"], r["observed_at"]), r["id"]) for r in keep])
-                if refs or imports:  # 和删行同一个事务（kv_set_tx 用的是这一段写事务的 c）：回滚了账也不留
+        targets = [(self.db, "observations", "observation_bodies", False)]
+        adb = self._agent_db()
+        if adb is not None:
+            targets.append((adb, AGENT_OBS_TABLE, AGENT_BODIES_TABLE, True))
+        for dbx, obs_t, body_t, is_agent in targets:
+            while not (stop and stop()):
+                try:
+                    due = dbx.all(f"SELECT id, source, kind, observed_at, raw_ref FROM {obs_t} WHERE {where} LIMIT ?", (*args, batch))
+                except sqlite3.OperationalError as e:
+                    if not missing_table(e):
+                        raise
+                    break
+                if not due:
+                    break
+                if cited is None:
+                    cited = self._cited_observations()
+                drop = [r for r in due if r["id"] not in cited]
+                keep = [r for r in due if r["id"] in cited]
+                refs = {ref for row in due if (ref := self._owned_raw_ref(row))}
+                imports = {r["source"] for r in due if r["source"].startswith("import.")}
+                pending_payload: str | None = None
+                if refs or imports:
                     pending = self._ttl_pending()
-                    self.db.kv_set_tx(c, TTL_PENDING_KV, dumps({"refs": sorted(set(pending["refs"]) | refs),
-                                                                "imports": sorted(set(pending["imports"]) | imports)}))
-            dropped, kept = dropped + len(drop), kept + len(keep)
-            files += self._release_raw_refs()
-            if len(due) < batch:
-                break
-            time.sleep(pause)
+                    # 账记在 pam.db：pam.db 自己的待在同一个事务里和删行一起提交；agent 库跨库先在 pam.db 记账，
+                    # _release_raw_refs 只消费真正不再被引用的 refs，删行还没提交时活引用不会被销账。
+                    payload = {"refs": sorted(set(pending["refs"]) | refs),
+                               "imports": sorted(set(pending["imports"]) | imports)}
+                    pending_payload = dumps(payload)
+                if is_agent and pending_payload is not None:
+                    with self.db.write() as c:
+                        self.db.kv_set_tx(c, TTL_PENDING_KV, pending_payload)
+                with dbx.write() as c:  # 出处那行 ttl_until 置空，下一批不会再选到它
+                    if not is_agent and pending_payload is not None:
+                        self.db.kv_set_tx(c, TTL_PENDING_KV, pending_payload)
+                    if obs_t == "agent_observations":
+                        c.executemany("DELETE FROM agent_observations WHERE id=?", [(r["id"],) for r in drop])
+                        c.executemany("DELETE FROM agent_observation_bodies WHERE obs_id=?", [(r["id"],) for r in drop])
+                        c.executemany("UPDATE agent_observations SET entities='[]', event=NULL, raw_ref=NULL, ttl_until=NULL WHERE id=?", [(r["id"],) for r in keep])
+                        c.executemany("UPDATE agent_observation_bodies SET text=? WHERE obs_id=?", [(expired_stub(r["source"], r["observed_at"]), r["id"]) for r in keep])
+                    else:
+                        c.executemany("DELETE FROM observations WHERE id=?", [(r["id"],) for r in drop])
+                        c.executemany("DELETE FROM observation_bodies WHERE obs_id=?", [(r["id"],) for r in drop])
+                        c.executemany("UPDATE observations SET entities='[]', event=NULL, raw_ref=NULL, ttl_until=NULL WHERE id=?", [(r["id"],) for r in keep])
+                        c.executemany("UPDATE observation_bodies SET text=? WHERE obs_id=?", [(expired_stub(r["source"], r["observed_at"]), r["id"]) for r in keep])
+                if drop or keep:
+                    _bump_data_revision(self.db)
+                dropped, kept = dropped + len(drop), kept + len(keep)
+                files += self._release_raw_refs()
+                if len(due) < batch:
+                    break
+                time.sleep(pause)
         if not (stop and stop()):  # 整批导入都过期才删导出原件：要等这一轮全部删完；被叫停的这一轮账留着，下次跑完再删
             files += self._release_import_originals()
         if not dropped and not kept and not files:
@@ -949,6 +1218,16 @@ class Ingest:
         prefixes = sorted({ref.split("/", 1)[0] + "/" for ref in refs})  # raw:<源>/ ：只查这几个源的引用，不每批扫整张表
         alive = {(r["raw_ref"] or "").split("#", 1)[0] for prefix in prefixes
                  for r in self.db.all("SELECT DISTINCT raw_ref FROM observations WHERE substr(raw_ref,1,?)=?", (len(prefix), prefix))}
+        adb = self._agent_db()
+        if adb is not None:
+            try:
+                alive |= {(r["raw_ref"] or "").split("#", 1)[0] for prefix in prefixes
+                          for r in adb.all("SELECT DISTINCT raw_ref FROM agent_observations WHERE substr(raw_ref,1,?)=?", (len(prefix), prefix))}
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+            except AttributeError:
+                pass
         dead = sorted(refs - alive)
         recognition.drop_refs(self.db, recognition.DEVICE, dead)  # 识别结果随观察过期：设备引用放掉，没人引用的结果删（墓碑留着）
         files = 0
@@ -959,17 +1238,20 @@ class Ingest:
                 files += 1
         with self.db.write() as c:  # 读账和销账之间别的批次可能又记了新账：只销这次处理过的
             left = self._ttl_pending()
-            self.db.kv_set_tx(c, TTL_PENDING_KV, dumps({"refs": sorted(set(left["refs"]) - refs), "imports": left["imports"]}))
+            # 仍被观察引用的 refs 不能销账：跨库删行可能还没提交，等它真删掉 / 不再被引用时再消费，避免留孤儿文件
+            self.db.kv_set_tx(c, TTL_PENDING_KV, dumps({"refs": sorted(set(left["refs"]) - set(dead)), "imports": left["imports"]}))
         return files
 
     def _release_import_originals(self) -> int:
         pending = self._ttl_pending()
         if not pending["imports"]:
             return 0
-        files = self._purge_import_originals(set(pending["imports"]))
+        sources = set(pending["imports"])
+        purged: set[str] = set()
+        files = self._purge_import_originals(sources, purged=purged)
         with self.db.write() as c:
             left = self._ttl_pending()
-            self.db.kv_set_tx(c, TTL_PENDING_KV, dumps({"refs": left["refs"], "imports": sorted(set(left["imports"]) - set(pending["imports"]))}))
+            self.db.kv_set_tx(c, TTL_PENDING_KV, dumps({"refs": left["refs"], "imports": sorted(set(left["imports"]) - purged)}))
         return files
 
     def _cited_observations(self) -> set[str]:
@@ -980,7 +1262,7 @@ class Ingest:
         rows += [r for r in self.db.all("SELECT source_ref, status FROM memory_claims WHERE source_ref LIKE '%obs:%'") if r["status"] not in HIDDEN_STATUS]
         return {x.strip()[4:] for r in rows for x in (r["source_ref"] or "").split(",") if x.strip().startswith("obs:")}
 
-    def _purge_import_originals(self, sources: set[str]) -> int:
+    def _purge_import_originals(self, sources: set[str], *, purged: set[str] | None = None) -> int:
         """这批导入里已经没有还没过期的观察：删原始仓里的导出原件，留批次说明（imports.META）。"""
         from .imports import META
 
@@ -993,6 +1275,8 @@ class Ingest:
                 if p.is_file() and p.name != META:
                     p.unlink()
                     files += 1
+            if purged is not None:
+                purged.add(s)
         return files
 
     # ---------- 入库卫生（hygiene.py）----------
@@ -1027,9 +1311,10 @@ class Ingest:
         reports = forget_run.run(self.app, scope)  # 观察（含指纹围栏、原始文件、按人计数重数）、条目、结论各归各的属主钩子清
         n = forget_run.layers(reports).get("observations", 0)
         items = scope.result.get("items", 0)
-        with self.db.write() as c:
-            c.execute("UPDATE ingest_sources SET items_count=0, last_synced_at=NULL, error=NULL, state='idle', deleted_at=?, updated_at=? WHERE source=?",
-                      (now(), now(), source))
+        src_table = self._source_table(source)
+        with self._source_db(source).write() as c:
+            _source_update(c, src_table, "items_count=0, last_synced_at=NULL, error=NULL, state='idle', deleted_at=?, updated_at=? WHERE source=?",
+                           (now(), now(), source))
         self.db.kv_del(STUCK_KV + source)
         self.db.kv_del(SKIPPED_KV + source)
         d = self.raw_root() / source
@@ -1037,6 +1322,7 @@ class Ingest:
         if raw:
             oscompat.rmtree(d)
         derived = self._forget_derived(source, texts, bool(rows)) if (n or items or rows) else {}
+        _bump_data_revision(self.db)
         if items or kept:
             await self.app.memory.areindex()
         self._emit(source, 0, "forgotten")
@@ -1110,58 +1396,78 @@ class Ingest:
 
 def forget(app: "App", scope, cx=None) -> dict[str, int]:
     """遗忘钩子（forget_run，读到的观察和各数据源的属主）：
-    观察（observations）：写到这件事的 / 点名的（按设备、按主题的 plan）/ 来自要删的数据源的整行删（整源删除之后，删除前发生的再报上来由时间水位 deleted_at 挡）；
+    观察（pam.db 的 observations / observation_bodies 与 agent_sessions.db 的 agent_observations / agent_observation_bodies）：
+    写到这件事的 / 点名的（按设备、按主题的 plan）/ 来自要删的数据源的整行删（整源删除之后，删除前发生的再报上来由时间水位 deleted_at 挡）；
     只被它们引用的原始文件（raw/）一起删；按人的计数是从观察数出来的，删了就清掉，闲时重数。
     agent_ingest_files：会话登记里的标题、改过的文件、回合数也是读到的内容：命中的（或整个 agent 来源要删）抹掉，读到哪的偏移留着，不从头重读。"""
     d = scope.conn(app, cx)
     out: dict[str, int] = {}
     if scope.device:
         recognition.release_device(d, scope.device)
-    if d.has("observations"):
-        want = set(scope.keys.get("observations", ()))
+    ing = getattr(app, "ingest", None)
+    # 两个库里的观察表 / 正文表；Conn 按表名自动路由到对应库
+    obs_sets = [("observations", "observation_bodies"),
+                (AGENT_OBS_TABLE, AGENT_BODIES_TABLE)]
+    want_all = set(scope.keys.get("observations", ())) | set(scope.keys.get("agent_observations", ()))
+    raw_refs_by_owned: dict[str, list[dict]] = {}
+    for obs_table, body_table in obs_sets:
+        if not d.has(obs_table):
+            continue
         sel = "id, content_hash, raw_ref, kind, source"  # kind / source：_owned_raw_ref 判断原图是不是 Core 自己存的
-        bodies = d.has("observation_bodies")  # 备份包副本可能是升级前（版本 1）的库：没有冷表
+        bodies = d.has(body_table)  # 备份包副本可能是升级前（版本 1）的库：没有冷表
         rows: dict[Any, dict] = {}
-        for part in scope.chunks(sorted(want)):
-            for r in d.all(f"SELECT {sel} FROM observations WHERE id IN ({','.join('?' * len(part))})", part):
+        for part in scope.chunks(sorted(want_all)):
+            for r in d.all(f"SELECT {sel} FROM {obs_table} WHERE id IN ({','.join('?' * len(part))})", part):
                 rows[r["id"]] = r
         if scope.source:
             lit = scope.source.replace("'", "''")
-            for r in d.scan_where(sel, "observations", f"source='{lit}'"):
+            for r in d.scan_where(sel, obs_table, f"source='{lit}'"):
                 rows[r["id"]] = r
         if scope.matching:  # 大表：比对在子进程里做（forget_scan），这里只按命中的行号取回；正文在冷表、实体和原始引用在热表，各比各的
-            hit = {r["id"] for r in scope.hit_rows(d, "observations", ("raw_ref", "entities"), extra=("id",))}
+            hit = {r["id"] for r in scope.hit_rows(d, obs_table, ("raw_ref", "entities"), extra=("id",))}
             if bodies:
-                hit |= {r["obs_id"] for r in scope.hit_rows(d, "observation_bodies", ("text",), extra=("obs_id",))}
+                hit |= {r["obs_id"] for r in scope.hit_rows(d, body_table, ("text",), extra=("obs_id",))}
             for part in scope.chunks(sorted(hit - set(rows))):
-                for r in d.all(f"SELECT {sel} FROM observations WHERE id IN ({','.join('?' * len(part))})", part):
+                for r in d.all(f"SELECT {sel} FROM {obs_table} WHERE id IN ({','.join('?' * len(part))})", part):
                     rows[r["id"]] = r
-        if rows:
-            ids = list(rows)
-            refs = {(r.get("raw_ref") or "").split("#", 1)[0] for r in rows.values() if (r.get("raw_ref") or "").startswith("raw:")}
-            for part in scope.chunks(ids):
-                with d.write() as c:
-                    c.execute(f"DELETE FROM observations WHERE id IN ({','.join('?' * len(part))})", part)
-                    if bodies:
-                        c.execute(f"DELETE FROM observation_bodies WHERE obs_id IN ({','.join('?' * len(part))})", part)
-                if scope.pause:
-                    time.sleep(scope.pause)
-            out["observations"] = len(ids)
-            recognition.release(d, recognition.DEVICE, sorted(refs))  # 结果随引用清掉；被忘的内容再识别出来由 _save 的写入检查写空
-            if cx is None:
-                alive = {(r["raw_ref"] or "").split("#", 1)[0] for r in d.all("SELECT DISTINCT raw_ref FROM observations WHERE raw_ref LIKE 'raw:%'")}
-                ing = getattr(app, "ingest", None)
-                owned = {ref for row in rows.values() if ing is not None and (ref := ing._owned_raw_ref(row))}  # 外部原图（不在 Core 自己的 raw/ 下）不删
-                gone = 0
-                for ref in sorted(owned - alive):
-                    p = ing._raw_path(ref) if ing is not None else None
-                    if p and p.is_file():
-                        p.unlink()
-                        gone += 1
+        if not rows:
+            continue
+        ids = list(rows)
+        refs = {(r.get("raw_ref") or "").split("#", 1)[0] for r in rows.values() if (r.get("raw_ref") or "").startswith("raw:")}
+        for part in scope.chunks(ids):
+            with d.write() as c:
+                _obs_delete_ids(c, obs_table, body_table, list(part), bodies=bodies)
+            if scope.pause:
+                time.sleep(scope.pause)
+        out["observations"] = out.get("observations", 0) + len(ids)
+        for r in rows.values():
+            if (r.get("raw_ref") or "").startswith("raw:"):
+                raw_refs_by_owned.setdefault(r["id"], []).append(r)
+        recognition.release(d, recognition.DEVICE, sorted(refs))  # 结果随引用清掉；被忘的内容再识别出来由 _save 的写入检查写空
+        if cx is None:
+            alive = {(r["raw_ref"] or "").split("#", 1)[0] for r in d.all(f"SELECT DISTINCT raw_ref FROM {obs_table} WHERE raw_ref LIKE 'raw:%'")}
+            owned = set()
+            for row in rows.values():
+                if ing is not None and (ref := ing._owned_raw_ref(row)):
+                    owned.add(ref)
+                elif ing is not None:
+                    pass
+            # 还要看另一个库里的引用：只有两边都没人引用时才删原图
+            other = AGENT_OBS_TABLE if obs_table == "observations" else "observations"
+            if d.has(other):
+                alive |= {(r["raw_ref"] or "").split("#", 1)[0] for r in d.all(f"SELECT DISTINCT raw_ref FROM {other} WHERE raw_ref LIKE 'raw:%'")}
+            gone = 0
+            for ref in sorted(owned - alive):
+                p = ing._raw_path(ref) if ing is not None else None
+                if p and p.is_file():
+                    p.unlink()
+                    gone += 1
+            if gone:
                 scope.result["raw_files"] = scope.result.get("raw_files", 0) + gone
-                from ..mem import people_graph
+    if cx is None and out.get("observations"):
+        from ..mem import people_graph
 
-                people_graph.recount(app)  # 按人的计数是从观察数出来的：清掉，闲时从剩下的重数
+        people_graph.recount(app)  # 按人的计数是从观察数出来的：清掉，闲时从剩下的重数
     if d.has("agent_ingest_files") and "state" in d.cols("agent_ingest_files"):
         blank = ("CASE WHEN json_valid(state) THEN json_set(state, '$.title', '', '$.files', json('[]'), '$.turns', 0, '$.tools', json('{}')) ELSE '{}' END",)
         if scope.source and scope.source.startswith("agent."):
@@ -1176,4 +1482,9 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
                     c.execute(f"UPDATE agent_ingest_files SET state={blank[0]} WHERE rowid IN ({','.join('?' * len(part))})", part)
             if rows:
                 out["agent_sessions"] = len(rows)
+    if scope.source and scope.source.startswith("agent."):
+        # 整源删除后 agent_ingest_sources 由 forget_source 标 deleted_at，这里只确认 source 行不删
+        pass
+    if out.get("observations") or out.get("agent_sessions"):
+        _bump_data_revision(getattr(app, "db", None))
     return out

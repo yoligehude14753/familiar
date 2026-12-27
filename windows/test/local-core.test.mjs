@@ -15,6 +15,14 @@ import {
 } from '../dist/local-core.js'
 import { firewallApplyScript, firewallEnsureScript, firewallInspectScript, firewallVerdict, formatFirewallAfterState, formatFirewallState, parseFirewallState, planFirewall, resolveCoreProgram } from '../dist/firewall.js'
 import { FIRST_OPEN_URL, joinLoadUrl, joinStartUrl } from '../dist/entry.js'
+import { createServer } from 'node:net'
+
+/** 选一个临时的空闲回环端口：不依赖构建机的 18820 是否被别的服务占着 */
+const freePort = () => new Promise((resolve, reject) => {
+  const srv = createServer()
+  srv.once('error', reject)
+  srv.listen(0, '127.0.0.1', () => { const port = srv.address().port; srv.close(() => resolve(port)) })
+})
 
 // Runtime 在机器本地（%LOCALAPPDATA%\Familiar\runtime），不在数据目录里：数据目录会随「加入别处」整体退休进 archive/
 const RT = 'C:\\Users\\u\\AppData\\Local\\Familiar\\runtime'
@@ -207,13 +215,25 @@ test('the build that started the core is recorded; a newer package sees the runn
 }))
 
 test('install failures come back as a reason the page can show', () => withRuntime(async (layout) => {
+  layout = { ...layout, port: await freePort() }
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
   await assert.rejects(new LocalCore(layout, fakeRunner({ runStatus: 1 }), {}).installAndWait(100), /准备这台电脑上的 Familiar 失败：boom/)
   await assert.rejects(new LocalCore(layout, fakeRunner(), {}).installAndWait(50), /秒内没有就绪/)
   await assert.rejects(new LocalCore({ ...layout, runtime: join(layout.runtime, 'missing') }, fakeRunner(), {}).installAndWait(50), /没有带这台电脑上的 Familiar/)
 }))
 
+test('首次等待超时与心跳停滞分别报告', () => withRuntime(async (layout) => {
+  const core = new LocalCore(layout, fakeRunner(), {})
+  const stalls = []
+  const run = (timeoutMs, noProgressMs) => core.waitServingConverge({ timeoutMs, noProgressMs, stepMs: 1, onStall: () => stalls.push('stalled') })
+  assert.equal(await run(1, 1000), false)
+  assert.deepEqual(stalls, [])
+  assert.equal(await run(1000, 1), false)
+  assert.deepEqual(stalls, ['stalled'])
+}))
+
 test('install reports each step and where it failed (T-324: the page shows steps, a failure is kept for the first-open page)', () => withRuntime(async (layout) => {
+  layout = { ...layout, port: await freePort() }
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
   let up = false
   const r = fakeRunner({ healthy: () => up })
@@ -617,6 +637,24 @@ test('retireIfOther: stops and retires a local core that is not the bound Famili
     assert.equal(other.installed, false)
     assert.equal(existsSync(join(layout.home, 'pam.db')), false, 'data moved to archive')
     assert.equal(JSON.parse(readFileSync(join(layout.home, 'retired.json'), 'utf8')).to, HB)
+  })
+})
+
+test('换主机或重置打断退休时，不拿过期的绑定停核或移动数据', async () => {
+  for (const changeAt of ['health', 'quiesce']) await withRuntime(async (layout) => {
+    mkdirSync(layout.home, { recursive: true })
+    writeFileSync(join(layout.home, 'config.toml'), '')
+    writeFileSync(join(layout.home, 'pam.db'), 'db')
+    let bound = true, stopped = false
+    const core = new LocalCore(layout, { ...fakeRunner(), health: async () => {
+      if (changeAt === 'health') bound = false
+      return stopped ? null : { ok: true, host_id: HA }
+    } }, {})
+    core.quiesce = async () => { stopped = true; bound = false }
+    assert.equal(await core.retireIfOther(HB, () => bound), false)
+    assert.equal(stopped, changeAt === 'quiesce')
+    assert.equal(readFileSync(join(layout.home, 'pam.db'), 'utf8'), 'db')
+    assert.equal(core.retired, false)
   })
 })
 
@@ -1268,7 +1306,7 @@ test('a familiar://join link ends up in the bundled first-open page hash (web li
   assert.equal(joinLoadUrl(`familiar://join/#${payload}`), `${FIRST_OPEN_URL}#join=${payload}`, '系统规范化成 join/#… 之后照样带得进去')
   assert.equal(joinLoadUrl(`familiar-gov://join#${payload}`), `${FIRST_OPEN_URL}#join=${payload}`, '历史 scheme 的链接同样')
   const web = `https://core.example/#join=${payload}`
-  assert.equal(joinLoadUrl(web), web, '非中继网页入口写法原样加载（页面自己擦 hash）')
+  assert.equal(joinLoadUrl(web), `${FIRST_OPEN_URL}#join=${payload}`, '局域网和公网加入也只加载包内前端')
   const relayWeb = `https://relay.example/h/abcdefghijklmnop#join=${payload}`
   assert.equal(joinLoadUrl(relayWeb), `${FIRST_OPEN_URL}#join=${payload}`, '中继网页没有可加载页面：转包内分流页，载荷进 hash')
   assert.equal(joinStartUrl(relayWeb), FIRST_OPEN_URL)
@@ -1389,6 +1427,7 @@ test('the tail of pam-core.log is what the page shows when the core will not com
 })
 
 test('the core dies during startup: the shell gives up at once and says what the log says, instead of waiting out the whole timeout (BUG-27)', () => withRuntime(async (layout) => {
+  layout = { ...layout, port: await freePort() }
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
   mkdirSync(layout.home, { recursive: true })
   writeFileSync(paths(layout).log, 'Traceback (most recent call last):\n  RuntimeError: 端口 18820 被占用\n')

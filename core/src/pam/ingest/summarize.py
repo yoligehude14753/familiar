@@ -19,10 +19,11 @@ from typing import TYPE_CHECKING, Any
 import anyio
 
 from ..base import design
+from ..base.outcome import best_effort
 from .. import prompts
 from ..conf import switches
 from ..jobs import bg as jobs_bg, run_center
-from ..store.db import ControlReadBusy, now, write_off_loop
+from ..store.db import ControlReadBusy, missing_table, now, write_off_loop
 from ..mem.memory_guard import busy_ahead
 from ..mem.memory_infer import clean_material, writer_rules
 from ..mem import privacy_scope
@@ -198,7 +199,17 @@ class Summarizer:
 
     def _has_pending(self) -> bool:
         """只判断有没有待摘要观察（SELECT 1 … LIMIT 1，只读）：真的计数留给 ingest.pending()。"""
-        return self.db.one("SELECT 1 AS x FROM observations WHERE summarized_at IS NULL LIMIT 1") is not None
+        if self.db.one("SELECT 1 AS x FROM observations WHERE summarized_at IS NULL LIMIT 1") is not None:
+            return True
+        adb = getattr(self.app, "agent_db", None)
+        if adb is not None:
+            try:
+                if adb.one("SELECT 1 AS x FROM agent_observations WHERE summarized_at IS NULL LIMIT 1") is not None:
+                    return True
+            except (sqlite3.DatabaseError, AttributeError, TypeError, ValueError) as e:
+                if not missing_table(e):
+                    return True
+        return False
 
     async def _pending_any(self) -> bool:
         """在登记的工作线程里看有没有待摘要：不扫整表 COUNT，也不在事件循环里查库。读不到按还有处理，稍后再看。"""
@@ -258,7 +269,7 @@ class Summarizer:
             elif pending:
                 self._arm(max(self.wait_left(), float(pol("retry_s", 120))))
             return {}
-        try:
+        with best_effort("一轮摘要失败只记日志，不让后台定时任务崩，下一拍/下一次事件再试", log):
             has_job = bool(self.db.one("SELECT 1 AS x FROM tasks WHERE job_id=?", (JOB,)))
             if has_job:
                 rid = tasks.claim_run(JOB, "manual")
@@ -268,8 +279,6 @@ class Summarizer:
                 out = await tasks.run(rid) or {}
             else:
                 out = await ing.observations_to_items()
-        except Exception:
-            log.exception("ingest summarize run failed")
         if kicked and not getattr(ing, "last_run_items", 0):  # 导入：摘完接着整理，用户在记忆页等着看（摘出了条目的那次 ingest.run 已经接着整理了）
             from .imports import consolidate_soon
 
@@ -327,7 +336,11 @@ class Summarizer:
         return self.app.background.share_row(ROLE)
 
     def concurrency(self) -> int:
-        n = max(1, int(runs("runs.summarize", 8)))
+        raw = runs("runs.summarize", None)
+        try:
+            n = max(1, int(raw)) if raw is not None else 1
+        except (TypeError, ValueError):
+            n = 1
         sh = self.share()
         if sh is not None:
             lim = (sh.get("limits") or {}).get("concurrency")
@@ -343,8 +356,12 @@ class Summarizer:
         return self._sem
 
     def image_semaphore(self) -> anyio.CapacityLimiter:
-        """读图另算并发（runs.toml runs.images，默认 1：一张一张来）：看图一次上千 token，不占文字摘要的名额，也不一下子占满模型。"""
-        n = max(1, min(self.concurrency(), int(runs("runs.images", 1))))
+        """读图另算并发（runs.toml runs.images，显式资源上限，默认 1：一张一张来）：不跟模型容量二次取小。"""
+        raw = runs("runs.images", 1)
+        try:
+            n = max(1, int(raw)) if raw is not None else 1
+        except (TypeError, ValueError):
+            n = 1
         if self._img_sem is None:
             self._img_sem = anyio.CapacityLimiter(n)
         else:
@@ -414,13 +431,11 @@ class Summarizer:
         learned = learned_lookup(model) if callable(learned_lookup) else None
         input_max = context_budget.budget_for(cfg, model, learned).input_max
         longest_hint = max(KIND_HINT.values(), key=len) + "\n" + SENSITIVE_HINT
-        try:
+        fixed = FALLBACK_PROMPT_TOKENS
+        with best_effort("摘要提示词固定部分估算失败时按保守值扣，不让分组失败", log):
             skeleton = prompts.render("steps/ingest_summarize_digest", **writer_rules(self.app), kind="", kind_hint=longest_hint, count=0,
                                       max_rows=int(pol("max_rows_per_call", 8)), today=_day(now(), tz), material="", no_change_rule=max(NO_CHANGE_RULE.values(), key=len))
             fixed = estimate_text_budget(skeleton)
-        except Exception:  # 提示词渲染不了时按保守值扣，不让分组失败
-            log.warning("摘要提示词固定部分估算失败，按 %d token 扣", FALLBACK_PROMPT_TOKENS, exc_info=True)
-            fixed = FALLBACK_PROMPT_TOKENS
         return max(MIN_DIGEST_BUDGET_TOKENS, input_max - fixed - PROMPT_MARGIN_TOKENS)
 
     # ---------- 摘要 ----------
@@ -477,7 +492,8 @@ class Summarizer:
             raise
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError, sqlite3.Error) as e:
             raise privacy_scope.PrivacyScopeUnavailable("forgotten_unreadable") from e
-        return {k: scope.scrub(v, at=at) for k, v in raw.items()}
+        # 标准里嵌了「不再记的话题」标签（可能直接含被忘掉的词）：摘要出站边界不能把它带进模型。
+        return {k: scope.scrub(v, at=at, protect_no_record=False) for k, v in raw.items()}
 
     def _check_authorized(self, obs: list[dict]) -> None:
         """归并单元可能混合多台设备，授权变化后须重新取批，不能只删掉出处。"""

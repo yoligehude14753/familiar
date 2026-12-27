@@ -71,7 +71,8 @@ def _meta(raw) -> dict:
 
 
 def meta_view(meta: dict) -> dict:
-    out: dict = {"keys": sorted(meta)}
+    # context_manifest 是 W3-T5 只读观测元数据（每轮装配清单），不影响回合行为；快照只记行为相关键。
+    out: dict = {"keys": sorted(k for k in meta if k != "context_manifest")}
     if vals := {k: meta[k] for k in META_VALUE_KEYS if k in meta}:
         out["values"] = vals
     if isinstance(inp := meta.get("input"), dict):
@@ -309,6 +310,10 @@ async def test_turn_08_restart_interrupts_turn(app, fake_llm):
     r, _ = rpc(app)
     await r.call("chat.stream", {"text": "看看有哪些定时任务"})
     await asyncio.wait_for(entered.wait(), 10)  # 工具结果已入库，下一步模型调用没出结果：这一轮在这里「被杀」
+    # 把崩溃前已发出的第 2 步 message_start 落库再起新 App，避免旧进程未收尾的异步写事件线程与新 App 重启后的 agent.status 竞态。
+    inp = app.agent.turns.input_of("main")
+    if inp and (ev := (inp[1].get("_cur") or {}).get("events")) is not None:
+        await ev.drain()
     a2 = App(app.cfg, llm=fake_llm)  # 同数据目录新建一个 App = 重启（照 test_turn_recover）；原来那一轮留在原处不动，下面收集完再收掉
     try:
         a2.init()

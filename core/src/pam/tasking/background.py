@@ -195,20 +195,16 @@ class Background:
 
     # ---------- 前台 ----------
     def user_busy(self) -> bool:
-        """用户看得见的回合正在跑（主聊天 / 旁聊 / 目标线程里他等着回话的那一轮）。定时、主动、子 agent、工作流、续跑这类安静回合不算。"""
-        from ..chat.session_store import VISIBLE_KINDS
-
-        agent = self.app.agent
-        for sid, t in list(agent.turns.tasks().items()):
-            if t is None or t.done():
-                continue
-            vis = agent.turns.visible(sid)
-            if vis is None:  # 没登记（不是 run_turn 起的）：按会话类型算
-                row = self.db.one("SELECT kind FROM sessions WHERE session_id=?", (sid,))
-                vis = bool(row and row["kind"] in VISIBLE_KINDS)
-            if vis:
-                return True
-        return False
+        """用户看得见的回合正在跑且持有 Owner 前台让路权：委托 Agent.user_turn_active()，与模型门 / 任务闸门同一口径。
+        Participant / Hook / Comm / Schedule / Subagent / Workflow / Proactive / inspiration 的可见回合不为后台制造阻塞。"""
+        fn = getattr(getattr(self.app, "agent", None), "user_turn_active", None)
+        if not callable(fn):
+            return False
+        try:
+            return bool(fn())
+        except (AttributeError, RuntimeError, LookupError, TypeError):
+            log.warning("后台闸：读「用户在等」出错，按没人在等", exc_info=True)
+            return False
 
     def recent_user(self, within_s: float) -> bool:
         """within_s 秒内他在看得见的会话里发过话（多半还要接着说）。"""
@@ -279,14 +275,15 @@ class Background:
         return True
 
     async def step_yield(self, stop: asyncio.Event | None = None) -> float:
-        """后台回合每次调模型前（工作段每处理一项前）调：前台有回合在跑就在这里停着，等它结束再接着这一步。返回停了多久。
-        不设上限：前台回合总会结束；Familiar 自己的活遇到总暂停也停在原地（暂停那一刻在跑的已由 halt 收工，这里兜住之后才走到的），
-        用户自己开的目标推进不停；准备重启（drain）、数据恢复 / 重置、磁盘到 critical 时谁的活都停。stop 置位（这一圈被叫停）就不再等。
+        """后台回合只要还有总暂停 / 冻结 / 重启排空 / 磁盘 critical / 功能关停就停在原地。返回停了多久。
+        不再在这里按全局 user_busy() 让路：模型准入只由 ModelGate 按档、名额和安全抢占统一决定。
+        不设上限（暂停那一刻在跑的已由 halt 收工，这里兜住之后才走到的），用户自己开的目标推进不停；
+        stop 置位（这一圈被叫停）就不再等。
         当前在跑的后台功能被总开关关了（policies/features.toml，switches.scope 记的那个）：抛 SwitchedOff，等着的时候关了也一样。"""
         fz = getattr(self.app, "freeze", None)
 
         def held() -> bool:
-            return (self.user_busy() or self.halted() or self.app.drain.active() or bool(fz and fz.on())
+            return (self.halted() or self.app.drain.active() or bool(fz and fz.on())
                     or bool(diskspace.blocked(self.app, "background")))
 
         switches.check()
@@ -305,16 +302,16 @@ class Background:
         return d
 
     async def model_call(self, call: Callable[[], Awaitable[T]], stop: asyncio.Event | None = None, wait: bool = True, yield_user: bool = True) -> T:
-        """后台的一次模型调用：开始前先让路（前台有回合在跑就等它结束）。进行中他开口不在这里撤：撤不撤只由模型门定——
+        """后台的一次模型调用：开始前只过暂停 / 冻结 / 排空 / 磁盘 / 开关闸。进行中及优先级排队不在这里让路：撤不撤只由模型门定——
         名额满了才撤「后台」档、撤下的排回原位、有重做上限，定时档（目标 loop 的一圈）不撤（并发策略二；D32 问题 2 推荐①）。
-        wait=False：不在原地等——用户的回合在跑就抛 Yielded，由调用方留到下一次（主动消息作业，R-D8）；yield_user=False 时不让，照调（事件判断）。
+        wait=False：总暂停时抛 Halted，由调用方留到下一次（主动消息作业，R-D8）；yield_user 参数仅为调用签名保留，
+        不再在这里按 user_busy() 抛 Yielded（用户优先、后台让路由模型门统一执行）。
         当前后台功能的总开关关了：在途的调用撤掉，抛 SwitchedOff（不重做）。"""
         if wait:
             await self.step_yield(stop)
         elif self.halted():
             raise Halted()
-        elif yield_user and self.user_busy():
-            raise Yielded()
+        _ = yield_user  # 保留调用签名：不再有全局 user_busy 让路效果
         switches.check()
         poll = float(pol("preempt_poll_s", 0.2))
         task = asyncio.ensure_future(call())
@@ -456,7 +453,11 @@ class Background:
     # ---------- 并发 ----------
     def capacity(self) -> int:
         """同时在跑的后台 agent 活的上限（loop 的一圈、主动产出的一张工单各占一个）；共享算力时再按分享方限额收。"""
-        cap = max(0, int(run_center.limit("runs.background", 3)))
+        raw = run_center.limit("runs.background", None)
+        try:
+            cap = max(0, int(raw)) if raw is not None else 0
+        except (TypeError, ValueError):
+            cap = 0
         share, _ = self.share_cap(int(run_center.limit("runs.background_share", 1)))
         return min(cap, share) if share is not None else cap
 
@@ -477,7 +478,12 @@ class Background:
         """现在不开新活的原因；None = 可以开（前台是否在忙另问 foreground / wait_clear）。owned=False：用户自己的活，总暂停不拦。"""
         if owned and self.paused():
             return "后台已全部暂停"
-        if int(run_center.limit("runs.background", 3)) <= 0:  # 并发写成 0 当作总暂停，说清是哪一项（N-D33-08）
+        raw = run_center.limit("runs.background", None)
+        try:
+            cap = int(raw) if raw is not None else 1
+        except (TypeError, ValueError):
+            cap = 1
+        if cap <= 0:  # 并发写成 0 当作总暂停，说清是哪一项（N-D33-08）
             return "后台已全部暂停（policies/runs.toml runs.background 设成了 0）"
         if self.app.drain.active():
             return "准备重启"

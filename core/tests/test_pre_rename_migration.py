@@ -1203,3 +1203,52 @@ def test_migration_resolve_is_registered_as_an_rpc():
 
     routes = {r.name: r for r in runtime_rpc.routes(None)}
     assert "migration.resolve" in routes and routes["migration.resolve"].kind == "write"
+
+
+def test_takeover_blocks_when_agent_sessions_db_has_user_rows(tmp_path, monkeypatch):
+    """空壳 agent_sessions.db 放行接管，但一旦里面已有采集到的会话数据，必须按 two-databases 软阻塞，禁止覆盖。"""
+    from pam.store.agent_sessions import AgentSessionsDB
+
+    point_at_profile(monkeypatch, tmp_path, "official-cn")
+    old, new = tmp_path / old_dir_for("-official"), tmp_path / new_dir_for("-official")
+    old.mkdir()
+    new.mkdir()
+    make_db(old / "pam.db", user_rows=True)
+    DB(new / "pam.db").close()
+    adb = AgentSessionsDB(new / "agent_sessions.db")
+    with adb.write() as c:
+        c.execute(
+            "INSERT INTO agent_observations(id, source, kind, observed_at, content_hash, created_at) "
+            "VALUES('obs-1', 'agent.codex', 'agent.session', 1.0, 'h1', 1.0)"
+        )
+    adb.close()
+
+    rep = pre_rename_migration.migrate(new, profile_id="official-cn")
+    assert "two-databases" in rep["blocked_codes"], rep
+    assert (old / "pam.db").exists() and (new / "agent_sessions.db").exists()
+
+
+def test_takeover_snapshots_source_agent_sessions_db(tmp_path, monkeypatch):
+    """接管前只读快照同时保护源目录里的 agent_sessions.db，避免搬运中途丢外库。"""
+    from pam.store.agent_sessions import AgentSessionsDB
+
+    point_at_profile(monkeypatch, tmp_path, "official-cn")
+    old, new = tmp_path / old_dir_for("-official"), tmp_path / new_dir_for("-official")
+    old.mkdir()
+    new.mkdir()
+    make_db(old / "pam.db", user_rows=True)
+    adb = AgentSessionsDB(old / "agent_sessions.db")
+    with adb.write() as c:
+        c.execute(
+            "INSERT INTO agent_observations(id, source, kind, observed_at, content_hash, created_at) "
+            "VALUES('obs-old', 'agent.codex', 'agent.session', 1.0, 'h-old', 1.0)"
+        )
+    adb.close()
+    DB(new / "pam.db").close()
+
+    rep = pre_rename_migration.migrate(new, profile_id="official-cn")
+    assert rep["ok"], rep
+    snap = Path(rep["backup"])
+    assert (snap / "pam.db").is_file() and (snap / "agent_sessions.db").is_file()
+    manifest = json.loads((snap / "MANIFEST.json").read_text(encoding="utf-8"))
+    assert "agent_sessions.db" in manifest["items"]

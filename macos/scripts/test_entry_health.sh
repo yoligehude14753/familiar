@@ -1,5 +1,5 @@
 #!/bin/bash
-# EntryHealth.swift 的回归测试：不在家时（局域网不通、tailscale 心跳超时）页面候选不含中继和局域网；选路按入口质量（RouteStats）、连着时换不换（shouldSwitch）；
+# EntryHealth.swift 的回归测试：选路按入口质量（RouteStats）、连着时换不换（shouldSwitch）；
 # 换线上限跟 Core 下发（RouteConfig）；长连接存活判定（PingLiveness）：回音慢不等于断、被挂起（合盖 / 主线程被占）后醒来不误判。
 # 跑法：bash macos/scripts/test_entry_health.sh；需要 Command Line Tools 的 swiftc。编译产物在 $TMPDIR/pam-test-entry-health.XXXXXX（私有目录，跑完自动删）。
 set -euo pipefail
@@ -13,22 +13,6 @@ func eq<T: Equatable>(_ a: T, _ b: T, _ what: String) { if a != b { fails += 1; 
 let lan = "http://10.10.11.198:18810", ts = "http://100.87.251.9:18810", cf = "https://familiar.yoliyoli.uk"
 let edge = "https://familiar.203-0-113-7.sslip.io:8443", relay = "https://relay.yoliyoli.uk/h/egkcnouvxxqy3fjy"
 let roster = [lan, ts, cf, edge, relay]
-// 页面候选
-eq(FrontEntries.candidates(active: ts, roster: roster, onLocal: false), [ts + "/", cf + "/", edge + "/"], "连 tailscale：不再试局域网和中继")
-eq(FrontEntries.candidates(active: relay, roster: roster, onLocal: false), [cf + "/", edge + "/"], "连中继：中继不托管页面，直接公网")
-eq(FrontEntries.candidates(active: cf, roster: roster, onLocal: false), [cf + "/", edge + "/"], "连 CF")
-eq(FrontEntries.candidates(active: "http://127.0.0.1:18810", roster: roster, onLocal: true), ["http://127.0.0.1:18810/"], "本地核只用本地核")
-// 页面加载好之后原生换入口（0.3.9.1 M1：局域网 ↔ 公网来回切时整页重载、回到主聊天）
-eq(FrontEntries.shouldMovePage(loadedLocal: false, targetLocal: false, loadedAlive: true), false, "同一台云端 Core 换入口、页面所在入口还通：不重载")
-eq(FrontEntries.shouldMovePage(loadedLocal: false, targetLocal: false, loadedAlive: false), true, "页面所在入口不通了：换")
-eq(FrontEntries.shouldMovePage(loadedLocal: false, targetLocal: true, loadedAlive: true), true, "换到本地核（令牌不同）：换")
-eq(FrontEntries.shouldMovePage(loadedLocal: true, targetLocal: false, loadedAlive: true), true, "从本地核回云端：换")
-eq(FrontEntries.settleSeconds >= 10, true, "换页前先等入口稳定")
-eq(FrontEntries.carryRoute(from: URL(string: lan + "/#/settings/permissions"), to: cf + "/"), cf + "/#/settings/permissions", "带上设置页路由")
-eq(FrontEntries.carryRoute(from: URL(string: lan + "/#/chat?s=s_1"), to: cf + "/"), cf + "/#/chat?s=s_1", "带上旁聊路由")
-eq(FrontEntries.carryRoute(from: URL(string: lan + "/"), to: cf + "/"), cf + "/", "没有路由")
-eq(FrontEntries.carryRoute(from: URL(string: "about:blank"), to: cf + "/"), cf + "/", "兜底页不带")
-eq(FrontEntries.carryRoute(from: nil, to: cf + "/"), cf + "/", "第一次加载")
 // 入口质量 RouteStats：代价 = 延迟 + 失败率 × 8 s
 let st = RouteStats()
 eq(st.cost(ts) == nil, true, "没量过：没有代价")
@@ -237,4 +221,4 @@ if [ -f "$STALE" ] && [ -f "$CLT/usr/include/swift/bridging.modulemap" ]; then  
   ARGS+=(-vfsoverlay "$OUT/vfs.yaml" -Xcc -ivfsoverlay -Xcc "$OUT/vfs.yaml")
 fi
 swiftc -O ${ARGS[@]+"${ARGS[@]}"} -o "$OUT/run" $(python3 -I scripts/lib/swift_deps.py --stub "$OUT/main.swift" Sources/PamMac/EntryHealth.swift Sources/PamMac/DisconnectReason.swift) "$OUT/main.swift"
-"$OUT/run"
+HOME="$OUT" CFFIXED_USER_HOME="$OUT" "$OUT/run"

@@ -79,9 +79,9 @@ async def test_transcripts_marked_read_without_model_call(app, fake_llm):
     app.ingest_summarizer.kicked = True
     out = await app.ingest.observations_to_items()
     assert out["observations"] == 2 and out["items"] == 0 and out["pending"] == 0 and fake_llm.calls == []
-    assert app.db.one("SELECT COUNT(*) AS n FROM observations WHERE kind=? AND summarized_at IS NULL", (sm.AGENT_RAW,))["n"] == 0
+    assert app.agent_db.one("SELECT COUNT(*) AS n FROM agent_observations WHERE kind=? AND summarized_at IS NULL", (sm.AGENT_RAW,))["n"] == 0
     assert app.db.one("SELECT COUNT(*) AS n FROM memory_items")["n"] == 0
-    assert app.db.one("SELECT text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE kind=? LIMIT 1", (sm.AGENT_RAW,))["text"]  # 原文还在，照样能查
+    assert app.agent_db.one("SELECT text FROM agent_observations o JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE kind=? LIMIT 1", (sm.AGENT_RAW,))["text"]  # 原文还在，照样能查
 
 
 async def test_whole_session_three_calls_and_no_transcript_in_prompts(app, fake_llm):
@@ -101,3 +101,43 @@ async def test_whole_session_three_calls_and_no_transcript_in_prompts(app, fake_
     assert {r["kind"] for r in app.db.all("SELECT kind FROM memory_items")} == sm.AGENT_DIGEST
     steps = [r["step"] for r in app.db.all("SELECT step FROM workflow_steps WHERE kind!='code'")]
     assert sorted(s.split("_", 1)[0] for s in steps) == ["digest"] * 3 and not any(sm.AGENT_RAW in s for s in steps)
+
+
+def test_migrate_legacy_db_missing_later_columns_matches_digest(tmp_path):
+    """旧版 pam.db（如 pre-release-040）缺少后增列（ingest_sources.deleted_at / observations.event_class）时迁移摘要必须逐列一致。"""
+    import sqlite3
+    from pam.store import agent_sessions
+
+    pam = tmp_path / "pam.db"
+    con = sqlite3.connect(str(pam))
+    con.execute("PRAGMA user_version=1")
+    con.execute("CREATE TABLE sessions (session_id TEXT PRIMARY KEY, kind TEXT, title TEXT)")
+    con.execute("INSERT INTO sessions VALUES ('main', 'main', 'Main')")
+    # Legacy ingest_sources WITHOUT deleted_at, items_count, and permission (NOT NULL DEFAULT columns!)
+    con.execute("""CREATE TABLE ingest_sources (
+        source TEXT PRIMARY KEY, platform TEXT NOT NULL, origin TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'idle',
+        read_enabled INTEGER NOT NULL DEFAULT 1, sync_enabled INTEGER NOT NULL DEFAULT 1,
+        cursor TEXT, last_synced_at REAL, error TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL)""")
+    con.execute("INSERT INTO ingest_sources(source, platform, origin, created_at, updated_at) VALUES ('agent.claude', 'macos', 'local', 1.0, 2.0)")
+    # Legacy observations WITHOUT event_class / event / ttl_until, with inline text
+    con.execute("""CREATE TABLE observations (
+        id TEXT PRIMARY KEY, source TEXT NOT NULL, kind TEXT NOT NULL, observed_at REAL NOT NULL,
+        text TEXT, entities TEXT NOT NULL DEFAULT '[]', raw_ref TEXT, device_id TEXT,
+        content_hash TEXT NOT NULL UNIQUE, created_at REAL NOT NULL, summarized_at REAL)""")
+    con.execute("INSERT INTO observations(id, source, kind, observed_at, text, content_hash, created_at) VALUES ('o1', 'agent.claude', 'agent.turn', 1.0, 'hello', 'h1', 1.0)")
+    con.commit()
+    con.close()
+
+    res = agent_sessions.migrate(tmp_path)
+    assert not res.get("skipped")
+    assert (tmp_path / "agent_sessions.db").is_file()
+    adb = sqlite3.connect(str(tmp_path / "agent_sessions.db"))
+    try:
+        row = adb.execute("SELECT source, deleted_at FROM agent_ingest_sources WHERE source='agent.claude'").fetchone()
+        assert row == ("agent.claude", None)
+        obs = adb.execute("SELECT id, event_class FROM agent_observations WHERE id='o1'").fetchone()
+        assert obs == ("o1", None)
+    finally:
+        adb.close()

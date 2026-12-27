@@ -1,9 +1,4 @@
-// 加入链接接上远端 Core 之后，桌面壳的入口必须跟着会话走（beta28 L2-llmin 的 P0）。
-//
-// 以前只有「设置 › 用我自己的机器」那条路写自选入口（entry.custom.set → saveCustomEntry）：join 只写了 session.json
-// （bridge session.save），entry.json 一直指着本机核；而 session.save 里同一行又直接 retireIfOther() 把本机核退休了。
-// 结果：本机核按设计退休（retired.json → installed=false → startKeeper 不再执行），入口却还指着它的 18820 端口，
-// 窗口下次启动永久停在「暂时连不上 Familiar，正在重试…」。
+// 加入 / 换一台 Familiar 之后的入口切换（src/entry-switch.ts）：先切成功，再退休本机核；失败整体回滚。
 //
 // 顺序是硬要求：先把入口切成功（entry.json + custom-entry 写完、新入口真的加载出来），再退休本机核。
 // 切不成就整体回滚（入口原样、自选入口原样、本机核不动），留一个可重试的失败结果给 main.ts 弹提示。
@@ -12,7 +7,7 @@
 //   窗口重新加载包内前端（即便 before 已经是 FIRST_OPEN_URL / null 也要 load，让 preload 重新注入 firstOpen:false + 新 session 并清掉 #join= hash）。
 // 纯逻辑 + 注入的读写 / 导航 / 退休，测试直接调。
 import { FIRST_OPEN_URL, entryUrl, isRelayUrl } from './entry'
-import type { StoredSession } from './session-store'
+import { isStoredSession, type StoredSession } from './session-store'
 
 export interface SwitchDeps {
   restoreSession?(): void
@@ -37,9 +32,11 @@ export interface SwitchDeps {
 
 export type SwitchOutcome =
   /** switched：入口被改成了 url（已经在那台 Familiar 上时 false）；retired：本机核真的退休了 */
-  | { ok: true; url: string; switched: boolean; retired: boolean }
+  | { ok: true; url?: string; switched?: boolean; retired?: boolean }
   /** no_base：会话里没有可用地址；write：入口写不进去；load：远端页面没加载出来（两种都整体回滚、本机核不退休） */
   | { ok: false; reason: 'no_base' | 'write' | 'load'; url?: string }
+  /** Wave5 兼容路径：会话不完整时只拒绝重载，不写入口。 */
+  | { ok: false; reason: 'invalid_session' }
 
 /** 自选入口的形状（custom-entry.ts cleanCustomEntry）：host_id / core_pub 有就带上，设置页据此认「用我自己的机器」 */
 export function customEntryFor(url: string, session: StoredSession, now: number = Date.now()): Record<string, unknown> {
@@ -90,7 +87,23 @@ export class JoinSwitch {
 }
 
 /** 会话存下来之后把入口切到会话那台 Familiar 上：先切成功，再退休本机核 */
-export async function switchToJoinedCore(session: StoredSession | null | undefined, deps: SwitchDeps): Promise<SwitchOutcome> {
+export async function switchToJoinedCore(
+  session: StoredSession | null | undefined,
+  deps: SwitchDeps,
+  reload?: boolean,
+): Promise<SwitchOutcome> {
+  // 兼容 bundled-only 模式（Wave5）：只重载包内页面，不写磁盘入口、不参与退休本机核。
+  if (reload !== undefined || typeof deps.entry !== 'function' || typeof deps.saveEntry !== 'function' || typeof deps.saveCustomEntry !== 'function') {
+    if (!isStoredSession(session)) return { ok: false, reason: 'invalid_session' }
+    if (reload === false) return { ok: true }
+    try {
+      if (!await deps.load(FIRST_OPEN_URL)) return { ok: false, reason: 'load' }
+    } catch (err) {
+      deps.log('join: 加载包内页面失败', err)
+      return { ok: false, reason: 'load' }
+    }
+    return { ok: true }
+  }
   let committed = false
   try {
     const result = await switchEntry(session, deps)

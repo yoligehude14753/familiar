@@ -3,7 +3,7 @@
 #   · 同一会话、同一个只读派单，上一次那次 phone.use run 还在跑 → 这一次不派新单，回那件**现在的**样子 + cached / repeat / hint；
 #   · 上一次已经结束 → 再派就是新动作，**必须真跑**（同一个只读目标看第二眼，不是「这条查过了」）；
 #   · status 不进抑制（R3）：同一轮里每一次 poll 都过 phone_use._poll_cap 计数；
-#   · 写操作（非只读）永远不进抑制；「只读」是结构化判据（readonly is True / goal 以「只读」开头），自由文本里出现不算（R2）。
+#   · 写操作（非只读）永远不进抑制；「只读」只认结构化 readonly is True，goal 文字里出现不算（R2）。
 # 跑：uv run pytest tests/test_phone_query_dedupe.py
 from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin
 
@@ -19,7 +19,7 @@ from test_phone_center import Phone, drain  # 会挂着不回包的假手机（�
 from test_phone_use import FakeNodes, on, phone, use  # noqa: F401
 from test_phone_use import _waits_for_result  # noqa: F401
 
-GOAL = "只读：看昨天的通话记录，带回号码、时间和类型"
+GOAL = "看昨天的通话记录，带回号码、时间和类型"
 HELD = {"ok": True, "result": {"ok": True, "outcome": "done", "answer": "看过了", "engine": "mika", "steps": 1}}
 
 
@@ -65,7 +65,7 @@ async def test_same_readonly_run_in_flight_is_not_dispatched_again(on, monkeypat
     monkeypatch.setattr(on, "nodes", ph)
     monkeypatch.setattr(phone_use, "_wait_s", lambda app: 0.02)  # 派出去这一轮不等它做完（那件照样在手机上跑）
     h = use(on)
-    a = {"action": "run", "goal": "只读：看美团这单到哪了", "app_hint": "美团"}
+    a = {"action": "run", "goal": "看美团这单到哪了", "app_hint": "美团", "readonly": True}
     first = await h(on, ctx(), a)
     assert first["run_id"] and "cached" not in first
     assert first["status"] == "running"  # 还在做：这就是「在途」
@@ -92,7 +92,7 @@ async def test_in_flight_dup_is_capped_within_one_turn(on, monkeypatch):
     h = use(on)
     turn: dict = {}
     c = ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL, turn=turn)
-    a = {"action": "run", "goal": "只读：看美团这单到哪了", "app_hint": "美团"}
+    a = {"action": "run", "goal": "看美团这单到哪了", "app_hint": "美团", "readonly": True}
     await h(on, c, a)
     outs = [await h(on, c, a) for _ in range(3)]
     assert [o.get("code") for o in outs] == [None, None, "poll_limit"]  # STATUS_MAX = 2
@@ -109,7 +109,7 @@ async def test_in_flight_dup_returns_the_live_state_not_the_old_summary(on, monk
     monkeypatch.setattr(on, "nodes", ph)
     monkeypatch.setattr(phone_use, "_wait_s", lambda app: 0.02)
     h = use(on)
-    a = {"action": "run", "goal": "只读：看美团这单到哪了", "app_hint": "美团"}
+    a = {"action": "run", "goal": "看美团这单到哪了", "app_hint": "美团", "readonly": True}
     first = await h(on, ctx(), a)
     run = phone_use._by_id(first["run_id"])
     run.progress.append({"step": 3, "text": "点了「我的」", "line": "点了「我的」", "ts_ms": 0})  # 手机上又走了一步
@@ -127,7 +127,7 @@ async def test_same_readonly_run_after_it_finished_runs_again(on, monkeypatch):
     fake = FakeNodes([phone()])
     monkeypatch.setattr(on, "nodes", fake)
     h = use(on)
-    a = {"action": "run", "goal": GOAL}
+    a = {"action": "run", "goal": GOAL, "readonly": True}
     first = await h(on, ctx(), a)
     assert first["status"] == "finished" and "cached" not in first
     second = await h(on, ctx(), a)
@@ -142,8 +142,8 @@ async def test_different_query_still_runs(on, monkeypatch):
     fake = FakeNodes([phone()])
     monkeypatch.setattr(on, "nodes", fake)
     h = use(on)
-    await h(on, ctx(), {"action": "run", "goal": GOAL})
-    out = await h(on, ctx(), {"action": "run", "goal": "只读：看今天有没有漏接的电话"})
+    await h(on, ctx(), {"action": "run", "goal": GOAL, "readonly": True})
+    out = await h(on, ctx(), {"action": "run", "goal": "看今天有没有漏接的电话", "readonly": True})
     assert "cached" not in out
     assert len(fake.calls) == 2  # 换了目标就是另一次，照常真跑
 
@@ -152,9 +152,9 @@ async def test_different_engine_or_budget_is_a_new_attempt(on, monkeypatch):
     fake = FakeNodes([phone()])
     monkeypatch.setattr(on, "nodes", fake)
     h = use(on)
-    await h(on, ctx(), {"action": "run", "goal": GOAL})
-    first = await h(on, ctx(), {"action": "run", "goal": GOAL})
-    out = await h(on, ctx(), {"action": "run", "goal": GOAL, "max_steps": 20})  # 换预算 = 一次新尝试
+    await h(on, ctx(), {"action": "run", "goal": GOAL, "readonly": True})
+    first = await h(on, ctx(), {"action": "run", "goal": GOAL, "readonly": True})
+    out = await h(on, ctx(), {"action": "run", "goal": GOAL, "readonly": True, "max_steps": 20})  # 换预算 = 一次新尝试
     assert "cached" not in out and "cached" not in first and len(fake.calls) == 3
 
 
@@ -216,8 +216,8 @@ async def test_other_session_does_not_inherit(on, monkeypatch):
     fake = FakeNodes([phone()])
     monkeypatch.setattr(on, "nodes", fake)
     h = use(on)
-    await h(on, ctx("main"), {"action": "run", "goal": GOAL})
-    out = await h(on, ctx("other"), {"action": "run", "goal": GOAL})
+    await h(on, ctx("main"), {"action": "run", "goal": GOAL, "readonly": True})
+    out = await h(on, ctx("other"), {"action": "run", "goal": GOAL, "readonly": True})
     assert "cached" not in out and len(fake.calls) == 2
 
 
@@ -242,7 +242,7 @@ async def test_twenty_one_identical_calls_while_in_flight_dispatch_once(on, monk
     monkeypatch.setattr(on, "nodes", ph)
     monkeypatch.setattr(phone_use, "_wait_s", lambda app: 0.01)
     h = use(on)
-    a = {"action": "run", "goal": "只读：看美团这单到哪了", "app_hint": "美团"}
+    a = {"action": "run", "goal": "看美团这单到哪了", "app_hint": "美团", "readonly": True}
     outs = [await h(on, ctx(), a) for _ in range(21)]
     assert len(ph.sent("phone.task")) == 1  # 21 次调用只真派了 1 次
     assert "cached" not in outs[0]
@@ -319,23 +319,23 @@ async def test_status_polls_are_counted_every_time(on, monkeypatch):
 
 
 # ---------- ⑨ R2：「只读」是结构化判据 ----------
-def test_readonly_marker_only_counts_at_the_start():
-    """R2：只读判据只此一份 phone_use._readonly_run——readonly is True，或 goal 以「只读」开头（前面只有标点 / 括号）。
-    自由文本里出现「只读」二字不算：「别只读，直接去下单付款」是写操作。"""
+def test_readonly_only_counts_with_structured_flag():
+    """R2：只读判据只此一份 phone_use._readonly_run——只认 readonly is True。
+    goal 文字里写「只读」（哪怕在开头）不算：否则模型改个开头就能绕过授权闸 / 进抑制缓存。"""
     ro = phone_use._readonly_run
-    assert ro({"goal": "只读：看订单"}) is True
-    assert ro({"goal": "（只读）看订单"}) is True
-    assert ro({"goal": "【只读】看订单"}) is True
     assert ro({"goal": "看订单", "readonly": True}) is True
-    for g in ("别只读，直接去下单付款", "不要只读，直接下单", "打开 QQ 只读看会话列表", "查订单状态，只读"):
+    for g in ("只读：看订单", "（只读）看订单", "【只读】看订单", "别只读，直接去下单付款", "不要只读，直接下单",
+              "打开 QQ 只读看会话列表", "查订单状态，只读"):
         assert ro({"goal": g}) is False, g
         assert phone_use._repeat_key({"action": "run", "goal": g}) is None, g  # 不进抑制
+    assert phone_use._repeat_key({"action": "run", "goal": "看订单", "readonly": True}) is not None
     assert phone_use._repeat_key({"action": "status", "run_id": "prun_x"}) is None  # status 不进抑制（R3）
 
 
 async def test_goal_that_negates_readonly_neither_caches_nor_passes_the_gate(on, monkeypatch):
     """R2：「别只读，直接去下单付款」——写操作。① 同一句第二次派要真跑（不进抑制）；
-    ② 授权闸不放行（不在用户授权态的那一轮：不建 Run、not_run）；同一个闸对「只读：…」照旧放行。"""
+    ② 授权闸不放行（不在用户授权态的那一轮：不建 Run、not_run）；「只读：…」文字开头同样不放行，
+    只有结构化 readonly=True 才是只读派单、不需要「替用户办事」的授权。"""
     from pam.turn import consent as consent_mod
 
     fake = FakeNodes([phone()])
@@ -352,8 +352,12 @@ async def test_goal_that_negates_readonly_neither_caches_nor_passes_the_gate(on,
     deny = await h(on, unattended, {"action": "run", "goal": goal, "app_hint": "美团"})
     assert deny["code"] == "phone_authorization_required" and deny["not_run"] is True and deny["run_id"] is None
     assert len(fake.calls) == 2  # ② 没有真派
-    # 同一个闸、同一份判据：以「只读」开头的那一句是只读，不需要「替用户办事」的授权
-    assert phone_use._authorization(on, unattended, {"action": "run", "goal": "只读：看美团这单到哪了"}) is None
+    # goal 以「只读」开头只是文字，不再当只读放行
+    prefix = await h(on, unattended, {"action": "run", "goal": "只读：看美团这单到哪了", "app_hint": "美团"})
+    assert prefix["code"] == "phone_authorization_required" and prefix["not_run"] is True
+    assert len(fake.calls) == 2
+    # 结构化 readonly=True：同一份判据认它只读，不需要「替用户办事」的授权
+    assert phone_use._authorization(on, unattended, {"action": "run", "goal": "看美团这单到哪了", "readonly": True}) is None
 
 
 # ---------- ⑩ 其它只读工具的抑制表不变（phone.use 只有 run） ----------

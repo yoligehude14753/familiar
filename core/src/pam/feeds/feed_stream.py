@@ -277,6 +277,8 @@ class FeedStream:
 
     def start_harvest(self, force: bool = False) -> asyncio.Task | None:
         """后台跑一轮。正在跑就返回那一轮。拉源受 HARVEST_EVERY_S 限制（force 不限）；没到时间但有没处理完的材料，就只处理不拉源。"""
+        if self.app.drain.active():
+            return None
         if self.harvesting():
             return self._harvest
         fetch = force or now() - self._harvested_at >= HARVEST_EVERY_S
@@ -284,8 +286,7 @@ class FeedStream:
             return None
         if fetch:
             self._harvested_at = now()
-        self._harvest = asyncio.ensure_future(self._run(fetch))
-        self._harvest.add_done_callback(lambda t: t.cancelled() or not t.exception() or log.warning("feed_stream harvest failed: %r", t.exception()))
+        self._harvest = self.app.job_manager.spawn(self._run(fetch), name="feed_stream.harvest")
         return self._harvest
 
     def _reader(self, wf: Workflow) -> str:
@@ -301,6 +302,13 @@ class FeedStream:
 
     async def _run(self, fetch: bool = True) -> dict:
         wf = Workflow(self.app, "feed_stream", "harvest" if fetch else "backlog")
+        try:
+            return await self._run_wf(wf, fetch)
+        except asyncio.CancelledError:
+            wf.end("cancelled", "cancelled", status="cancelled")
+            raise
+
+    async def _run_wf(self, wf: Workflow, fetch: bool = True) -> dict:
         items, stat = await self.fetch() if fetch else ([], {})
         t = now()
         added = 0

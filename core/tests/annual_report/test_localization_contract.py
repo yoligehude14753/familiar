@@ -78,17 +78,21 @@ def _semantic(census: dict) -> dict:
 
 
 def _rich_html(language: str) -> str:
+    from pam.annual_report import hardware_v3, persona_v3
+
     census = _census(language)
     semantic = _semantic(census)
     themes_doc = themes.build(census)
     narrative_doc = narrative.offline(census, lang=language, semantic=semantic)
-    angles_doc = angles.build(census, "magazine", semantic=semantic)
+    angles_doc = angles.build(census, "magazine", semantic=semantic, themes=themes_doc, narrative=narrative_doc)
+    angles_doc["persona_v3"] = persona_v3.build_persona(census, semantic, themes_doc, lang=language)
+    angles_doc["hardware_v3"] = hardware_v3.build_hardware(census, semantic, themes_doc, lang=language)
     return render.render_html(census, narrative_doc, semantic=semantic, themes=themes_doc,
                               angles=angles_doc, lang=language)
 
 
 def _visible_snapshot(html: str) -> dict:
-    """真 Chromium 解析 DOM/SVG：只取实际渲染出的节点文本、按钮与底条。"""
+    """真 Chromium 解析 DOM：只取实际渲染出的 6 屏节点文本、信件弹窗与按钮。"""
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
@@ -97,24 +101,23 @@ def _visible_snapshot(html: str) -> dict:
             pytest.skip(f"Chromium unavailable: {exc}")
         page = browser.new_page()
         page.set_content(html, wait_until="load")
-        page.wait_for_function("document.querySelectorAll('#p1 svg text').length > 0")
+        page.wait_for_function("document.body.dataset.card === '1'")
         page.keyboard.press("Home")
         screens: dict[str, str] = {}
-        for index in range(1, 6):
+        for index in range(1, 7):
             page.wait_for_function(
                 "n => document.body.dataset.card === String(n)",
                 arg=index,
             )
             raw = page.locator(f"#p{index}").text_content() or ""
             screens[f"p{index}"] = " ".join(raw.split())
-            if index < 5:
+            if index < 6:
                 page.keyboard.press("ArrowRight")
         result = {
             "screens": screens,
-            "reangle": page.locator("[data-reangle]").get_attribute("aria-label"),
-            "buttons": [" ".join(item.split()) for item in page.locator("#actions button:visible").all_inner_texts()],
-            "mini": page.locator("#mini-stats text").all_text_contents(),
-            "selectors": page.locator("#actions select, #actions [data-lang], #actions [data-language]").count(),
+            "letter_body": " ".join((page.locator("#letter-body").text_content() or "").split()),
+            "buttons": [" ".join(item.split()) for item in page.locator("button:visible").all_inner_texts()],
+            "selectors": page.locator("select, [data-lang], [data-language]").count(),
         }
         browser.close()
         return result
@@ -145,6 +148,8 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert zh["p5reangle"] == "换个视角"
     assert zh["ev"]["sessions.total"] == "全年对话"
     assert zh["ev"]["agents"] == "使用的工具"
+    assert zh["pageTitles"] == ["年度账单", "年度搭档", "时间节律", "年度人格", "年度硬件", "岁末来信"]
+    assert zh["p1title"] == "年度账单" and zh["p6title"] == "岁末来信"
 
     en = localization.template_copy("en")
     assert en["p1receipt"] == "Annual bill / token receipt"
@@ -152,6 +157,9 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert en["p2ses"] == "sessions" and en["p2tok"] == "tokens"
     assert en["unitSessionSuffix"] == " session"
     assert en["p5reangle"] == "another angle"
+    assert en["pageTitles"] == ["Annual Bill", "Annual Crew", "Rhythm of the Year",
+                                "Annual Persona", "Annual Hardware", "Year-End Letter"]
+    assert en["p1title"] == "Annual Bill" and en["p6title"] == "Year-End Letter"
 
     # 每次返回独立副本；单一语言词表不混入另一语言的对应文案。
     zh["p5reangle"] = "mutated"
@@ -163,48 +171,38 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert "function tr(zh, en)" not in source
     assert "var T = {" not in source
     assert "window.PAM_WRAPPED_COPY = __PAM_WRAPPED_COPY__" in source
-    assert "T.columnTools" in source and "T.projectsSuffix" in source
+    assert "T.columnTools" in source and "T.columnModels" in source
 
 
-# ---------------------------------------------------------------- ② 实际渲染后的可见 DOM / SVG / 按钮 / 底条
+# ---------------------------------------------------------------- ② 实际渲染后的可见 DOM / 按钮
 def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     zh = _visible_snapshot(_rich_html("zh"))
     assert zh["selectors"] == 0, "不添加语言选择器 / 双语入口"
-    p1, p2, p4, p5 = (zh["screens"][key] for key in ("p1", "p2", "p4", "p5"))
-    assert "年度账单" in p1 and "T O K E N S" in p1
-    assert "缓存命中" in p1 and "已计价小计" in p1
-    assert "使用的工具" in p2 and "使用的工具" in zh["screens"]["p2"]
-    assert "Agent 排行" not in p2
-    assert "Claude Code" in p2
-    assert "7 个项目" in p4
-    assert "个对话" in p4 and "对话" in p4
+    p1, p2, p3, p4, p5, p6 = (zh["screens"][f"p{i}"] for i in range(1, 7))
+    assert "年度账单" in p1 and "Token" in p1
+    assert "缓存命中" in p1 and "用量前三名" in p1 and "全部模型合计" in p1
+    assert "使用的工具" in p2 and "模型" in p2 and "Claude Code" in p2
+    assert "Agent 排行" not in p2 and "Token" in p2
+    assert "时间节律" in p3 and "210 天" in p3
+    assert "年度人格" in p4 and "年度硬件" in p5 and "岁末来信" in p6
+    assert "给你的一封信" in p6 and "读完整封信" in p6
     assert "保存竖屏海报" not in " ".join(zh["buttons"])
-    assert zh["reangle"] == "换个视角" and "换个视角" not in " ".join(zh["buttons"])
-    assert "Token" in zh["mini"] and "对话" in zh["mini"] and "活跃天数" in zh["mini"]
-    assert "Session" not in " ".join(zh["mini"])
-    # 真实项目名、工具品牌名与技术标识原样显示；用户原话在 P4 原话气泡里逐字出现。
-    assert "薪酬复核" in p4 and "Familiar 开源发版" in p4
-    assert "Claude Opus 4.5" in p5
-    assert "先读 CLAUDE.md 再动代码" in p4
-    assert "CLAUDE.md" in p4
-    # 中文技术明细保留准确的 Token / 双榜用法，而不是全局改词；P1 不再把 Agent 数放上主视觉。
-    assert "用量最多 · 前 3 名" in p1 and "最烧钱 · 前 1 名" in p1 and "Token" in p2
+    assert "Save 9:16 poster" not in " ".join(zh["buttons"])
+    assert "Read the full letter" not in p6
+    assert "Claude Opus 4.5" in p1 and "Claude Opus 4.5" in p2
 
     en = _visible_snapshot(_rich_html("en"))
     assert en["selectors"] == 0
-    e1, e2, e4, e5 = (en["screens"][key] for key in ("p1", "p2", "p4", "p5"))
-    assert "Annual Bill" in e1 and "CACHE HIT" in e1 and "Top 3 by usage" in e1 and "T O K E N S" in e1
-    assert "Agents" in e2 and "Models" in e2 and "tokens" in e2
-    assert "Claude Code" in e2
-    assert "Sessions" in e4 and "7 projects" in e4
+    e1, e2, e3, e4, e5, e6 = (en["screens"][f"p{i}"] for i in range(1, 7))
+    assert "Annual Bill" in e1 and "CACHE HIT" in e1 and "Top 3 by usage" in e1 and "All models" in e1
+    assert "Agents" in e2 and "Models" in e2 and "Claude Code" in e2 and "tokens" in e2.lower()
+    assert "Rhythm of the Year" in e3 and "210 days" in e3
+    assert "Annual Persona" in e4 and "Annual Hardware" in e5 and "Year-End Letter" in e6
+    assert "A letter for you" in e6 and "Read the full letter" in e6
     assert "Save 9:16 poster" not in " ".join(en["buttons"])
-    assert en["reangle"] == "another angle" and "another angle" not in " ".join(en["buttons"])
-    assert "Token" in en["mini"] and "Sessions" in en["mini"] and "Active days" in en["mini"]
-    assert "Claude Opus 4.5" in e5
-    assert "薪酬复核" in e4 and "先读 CLAUDE.md 再动代码" in e4
-    # 当前报告只消费目标语言词表：中文按钮不会出现在英文界面，反之亦然。
     assert "保存竖屏海报" not in " ".join(en["buttons"])
-    assert "Save 9:16 poster" not in " ".join(zh["buttons"])
+    assert "读完整封信" not in e6
+    assert "Claude Opus 4.5" in e1 and "Claude Opus 4.5" in e2
 
 
 # ---------------------------------------------------------------- ③ 原文 / 专名 / 技术术语
@@ -311,7 +309,7 @@ def test_model_copy_cannot_override_deterministic_numbers_or_project_facts():
     visible = _visible_snapshot(html)["screens"]
     assert "2.45B" in visible["p1"] and "$76,092" in visible["p1"]
     assert "987654" not in visible["p1"] + visible["p4"]
-    assert "7 个项目" in visible["p4"]
+    assert "210 天" in visible["p4"] and "420" in visible["p4"]
 
 
 # ---------------------------------------------------------------- ⑤ prompt：字段级、按语言，不设全局禁词
@@ -348,6 +346,12 @@ def test_prompts_inject_field_and_language_rules_not_global_bans():
 
     assert set(localization.field_rules("themes", "zh")) == {"themes[].title", "themes[].summary"}
     assert "card_badge" in localization.field_rules("angles", "en")
+    zh_angle_rules = localization.field_rules("angles", "zh")
+    assert "letter" in zh_angle_rules and "letter_preview" in zh_angle_rules
+    assert "1800" in zh_angle_rules["letter"] and "2–3" not in zh_angle_rules["letter"]
+    en_angle_prompt = localization.prompt_rules("angles", "en")
+    assert "600 words" in en_angle_prompt and "55 words" not in en_angle_prompt
+    assert "1 to 14 paragraphs" in en_angle_prompt and "2-3 short paragraphs" not in en_angle_prompt
     assert localization.field_language_ok("Claude Opus 4.5 占 65%", "zh")
     assert not localization.field_language_ok("280 active days on record", "zh")
     assert localization.field_language_ok("Claude Opus 4.5 carried 65% of the load", "en")

@@ -121,15 +121,16 @@ class ComputeShare:
             self.relay = self.relays[(self.relays.index(self.relay) + 1) % len(self.relays)] if self.relay in self.relays else self.relays[0]
 
     def max_shared_concurrency(self) -> int | None:
-        """这台分享方所有分享合计同时几个朋友的请求：config.toml 写的 → 运行时覆盖的 runs.share_host → 分享出去的模型同时能处理几个（machine_slots）的一半
-        （pam.concurrency，只有 1 个时 0 = 不分）→ 没有自己的后端时 runs.toml 默认。None = 不限（config / runs 写 0）。"""
+        """这台分享方所有分享合计同时几个朋友的请求：config.toml 写的 → 运行时覆盖的 runs.share_host → 实际分享模型
+        （self.model() → machine_slots()）容量的一半（pam.concurrency.friends，只有 1 个时 0 = 不分）。None = 不限（config / runs 写 0）。"""
         from ..model import concurrency
         from ..jobs import run_center
 
-        if self.shared_cap is None and concurrency.main_backend(self.app) is not None and \
-                (f := concurrency.friends(self.app, self.machine_slots())) is not None:
+        if self.shared_cap is not None:
+            return self.shared_cap if self.shared_cap > 0 else None
+        if (f := concurrency.friends(self.app, self.machine_slots())) is not None:
             return f
-        n = self.shared_cap if self.shared_cap is not None else int(run_center.limit("runs.share_host", 3))
+        n = int(run_center.limit("runs.share_host", 3))
         return n if n > 0 else None
 
     def borrowed_cap(self, host_cap: int | None) -> int | None:
@@ -151,15 +152,28 @@ class ComputeShare:
         return any(not str(p.name).startswith("share:") for p in self.cfg.providers)
 
     def machine_slots(self) -> int:
-        """分享出去的那个模型后端同时能跑几个请求：模型门的名额（model_gate.capacity_of），模型门没有时按后端自己配的 concurrency，都没有按 1。"""
+        """分享出去的那个模型（self.model()）后端同时能跑几个请求：模型门的 effective_cap / capacity_of（含显式物理资源上限与降档），
+        模型门不可用时按后端自己配的 concurrency，都没有按 1。"""
         provs = self.cfg.providers_for(self.model())
         if not provs:
+            provs = [p for p in self.cfg.providers if not str(p.name).startswith("share:")]
+        if not provs:
             return 1
+        p = provs[0]
+        gate = getattr(getattr(self.app, "llm", None), "gate", None)
+        if gate is not None and hasattr(gate, "effective_cap") and hasattr(gate, "lane"):
+            try:
+                return max(1, int(gate.effective_cap(gate.lane(p))))
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                pass
         try:
             from ..model import model_gate
-            return max(1, int(model_gate.capacity_of(provs[0])))
+
+            cap = max(1, int(model_gate.capacity_of(p)))
+            res = model_gate.explicit_resource(p)
+            return min(cap, int(res.max_inflight)) if res is not None else cap
         except (ImportError, AttributeError):
-            n = getattr(provs[0], "concurrency", None)
+            n = getattr(p, "concurrency", None)
             return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 1
 
     def unlimited_cap(self) -> int:

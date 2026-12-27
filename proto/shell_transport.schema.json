@@ -1,0 +1,133 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://familiar.local/proto/shell_transport.schema.json",
+  "title": "Familiar Native Transport Bridge Contract",
+  "description": "Versioned schema for the page <-> native shell transport bridge shared by macOS WKWebView, Android WebView, and Windows/Linux Electron.",
+  "type": "object",
+  "required": ["name", "protocol", "version", "platforms", "transport", "capabilities", "channel", "messages", "payloads", "error_codes", "logout", "zero_divergence"],
+  "additionalProperties": true,
+  "properties": {
+    "name": { "const": "pam.shell_transport" },
+    "protocol": { "const": 1 },
+    "protocol_version": { "const": 1 },
+    "version": { "type": "string" },
+    "platforms": {
+      "type": "array",
+      "items": { "enum": ["macos", "android", "ios", "windows", "linux"] },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "modes": { "type": "array", "items": { "enum": ["web", "native"] }, "uniqueItems": true },
+    "transport": {
+      "type": "object",
+      "required": ["protocol", "mode", "auth", "relay_tunnel", "ws_tunnel"],
+      "properties": {
+        "protocol": { "const": 1 },
+        "mode": { "const": "native" },
+        "auth": { "type": "array", "items": { "enum": ["login", "device", "refresh", "join"] } },
+        "relay_tunnel": { "const": true },
+        "ws_tunnel": { "const": true }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "required": ["shell"],
+      "properties": {
+        "shell": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "predefined": { "type": "object", "additionalProperties": { "type": "array", "items": { "type": "string" } } }
+      }
+    },
+    "channel": {
+      "type": "object",
+      "required": ["page_to_native", "native_to_page", "reply_envelope", "native_callbacks", "native_injection"],
+      "properties": {
+        "page_to_native": { "type": "string" },
+        "native_to_page": { "type": "string" },
+        "request_reply": { "type": "boolean" },
+        "request_id_field": { "type": "string" },
+        "reply_envelope": { "type": "object" },
+        "native_callbacks": { "type": "array", "items": { "type": "string" } },
+        "native_injection": { "type": "object" }
+      }
+    },
+    "messages": {
+      "type": "object",
+      "required": ["page_to_native", "native_to_page"],
+      "properties": {
+        "page_to_native": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_.]*$" },
+              "capability": { "type": ["string", "null"] },
+              "fields": { "type": "array", "items": { "type": "string" } },
+              "deprecated": { "type": "boolean" }
+            }
+          }
+        },
+        "native_to_page": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_.]*$" },
+              "fields": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "payloads": { "type": "object" },
+    "error_codes": {
+      "type": "object",
+      "required": ["transport", "required"],
+      "properties": {
+        "transport": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
+        "core_compatible_retry_later": { "type": "array", "items": { "type": "string" } },
+        "required": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "logout": {
+      "type": "object",
+      "required": ["message", "ack", "web_storage", "order", "retry"],
+      "properties": {
+        "message": {
+          "type": "object",
+          "required": ["type", "scope", "clear_boot_cache"],
+          "properties": { "type": { "const": "session.clear" }, "scope": { "const": "local" }, "clear_boot_cache": { "const": true } }
+        },
+        "ack": {
+          "type": "object",
+          "required": ["ok_required", "cleared_all_true", "cleared_boolean", "failure"],
+          "properties": {
+            "ok_required": { "const": true },
+            "cleared_all_true": { "type": "array", "items": { "type": "string" } },
+            "cleared_boolean": { "type": "array", "items": { "type": "string" } },
+            "failure": { "type": "object" }
+          }
+        },
+        "web_storage": { "type": "object" },
+        "order": { "type": "array", "items": { "type": "string" } },
+        "retry": { "type": "string" }
+      }
+    },
+    "zero_divergence": {
+      "type": "object",
+      "required": ["auth_owner", "native_calls_refresh_and_noise_4401_fallback", "web_never_refreshes_in_native_mode", "authorization_header_from_native_memory", "tokens_never_in_url_query_or_hash"],
+      "properties": {
+        "auth_owner": { "const": "native" },
+        "native_calls_refresh_and_noise_4401_fallback": { "const": true },
+        "web_never_refreshes_in_native_mode": { "const": true },
+        "authorization_header_from_native_memory": { "const": true },
+        "x_pam_local_only_for_configured_loopback": { "const": true },
+        "tokens_never_in_url_query_or_hash": { "const": true },
+        "native_owns_route_selection_relay_noise_tunnel_bulk_and_ws_tunnel": { "const": true },
+        "web_never_constructs_ws_noise_tunnel_serviceworker_in_native_mode": { "const": true },
+        "event_replay_min_buffer": { "const": 512 }
+      }
+    }
+  }
+}

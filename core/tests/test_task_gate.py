@@ -1,5 +1,5 @@
 # 任务准入闸门（pam.task_gate，docs/design/task-system.md）：在办的后台任务总数不超过「最大并发的两倍」，超出的新任务排队不丢。
-# 公式：best_own = max(1, 最佳并发 − 给朋友的名额)；最大并发 = best_own × 2；总任务数上限 = 最大并发 × 2（例：最佳 4、朋友 2 → 4 → 8）。
+# 公式（W2-T3）：best_own = max(1, 最佳并发 − 给朋友的名额)；最大并发 = best_own（不再乘 max_factor）；总任务数上限 = 最大并发 × 2。
 # 同时覆盖 R-07（朋友自报的档位压到第 3 档）、R-05（等算力计入、可见、可取消、不自动作废）、闸门出错放行、重启恢复、用户当面说话不受限。
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ class Clock:
 
 @pytest.fixture
 def best4_friends2(app, monkeypatch):
-    """最佳并发 4（daheng 的估法）、给朋友 2 → best_own 2 → 最大并发 4 → 总数上限 8。"""
-    monkeypatch.setattr(concurrency, "n_of", lambda a: 4)
-    app.compute_share.shared_cap = 2
+    """本文件多数用例用最佳并发 8、给朋友 4 → best_own 4 → 最大并发 4 → 总数上限 8（保持原满额 8 的测试形状）。"""
+    monkeypatch.setattr(concurrency, "n_of", lambda a: 8)
+    app.compute_share.shared_cap = 4
     return app
 
 
@@ -53,10 +53,13 @@ def fill(g: Admission, n: int, kind: str = "loop", rank: str = "routine", prefix
 
 
 # ---------- 容量公式 ----------
-def test_capacity_formula_best4_friends2_total8(gate):
-    cap = gate.capacity()
-    assert (cap.best, cap.friends, cap.best_own, cap.max_concurrency, cap.total_cap, cap.basis) == (4, 2, 2, 4, 8, "own")
-    assert gate.status()["total_cap"] == 8
+def test_capacity_formula_best4_friends2_total4(gate, monkeypatch):
+    """最佳并发 4、给朋友 2 → best_own 2 → 最大并发 2（不再 × max_factor）→ 总数上限 4。"""
+    gate.app.compute_share.shared_cap = 2
+    monkeypatch.setattr(concurrency, "n_of", lambda a: 4)
+    cap = Admission(gate.app).capacity()
+    assert (cap.best, cap.friends, cap.best_own, cap.max_concurrency, cap.total_cap, cap.basis) == (4, 2, 2, 2, 4, "own")
+    assert gate.status()["total_cap"] == 4
 
 
 def test_capacity_follows_the_same_sources_as_model_gate_and_share(app, monkeypatch):
@@ -66,14 +69,14 @@ def test_capacity_follows_the_same_sources_as_model_gate_and_share(app, monkeypa
     monkeypatch.setattr(concurrency, "main_backend", lambda a: object())
     monkeypatch.setattr(app.compute_share, "machine_slots", lambda: n["v"])
     app.compute_share.shared_cap = None  # 没单独设
-    assert g.capacity().as_dict() == {"best": 4, "friends": 2, "best_own": 2, "max_concurrency": 4, "total_cap": 8, "basis": "own"}
+    assert g.capacity().as_dict() == {"best": 4, "friends": 2, "best_own": 2, "max_concurrency": 2, "total_cap": 4, "basis": "own"}
     n["v"] = 6
-    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (3, 3, 12)  # 6 − 3 = 3 → 最大 6 → 总 12
+    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (3, 3, 6)  # 6 − 3 = 3 → 最大 3 → 总 6
     n["v"] = 1
-    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (0, 1, 4)  # 只有 1 个名额：不分，自己 1 → 最大 2 → 总 4
+    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (0, 1, 2)  # 只有 1 个名额：不分，自己 1 → 最大 1 → 总 2
     app.compute_share.shared_cap = 1
     n["v"] = 6
-    assert g.capacity().total_cap == 20  # 设置里写了朋友 1：best_own 5 → 10 → 20
+    assert g.capacity().total_cap == 10  # 设置里写了朋友 1：best_own 5 → 最大 5 → 总 10
 
 
 def test_best_own_is_at_least_one(app, monkeypatch):
@@ -81,7 +84,7 @@ def test_best_own_is_at_least_one(app, monkeypatch):
     monkeypatch.setattr(concurrency, "n_of", lambda a: 2)
     app.compute_share.shared_cap = 5  # 朋友名额比最佳并发还大
     cap = g.capacity()
-    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (1, 2, 4)
+    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (1, 1, 2)
     monkeypatch.setattr(concurrency, "n_of", lambda a: 1)
     app.compute_share.shared_cap = None
     assert g.capacity().best_own == 1
@@ -98,9 +101,9 @@ def test_friends_reserved_when_sharing_only(app, monkeypatch):
     app.compute_share.shared_cap = 2
     monkeypatch.setattr(app.compute_share, "on", lambda: False)
     g = Admission(app)
-    assert g.capacity().total_cap == 8  # 默认 always：没开分享也照扣（数稳定）
+    assert g.capacity().total_cap == 4  # 默认 always：没开分享也照扣（数稳定）
     monkeypatch.setattr(admission, "pol", lambda k, d: "when_sharing" if k == "friends_reserved" else design.policy("runs").get(f"admission.{k}", d))
-    assert g.capacity().total_cap == 16  # 只在开着分享时扣：没开 → 自己全用
+    assert g.capacity().total_cap == 8  # 只在开着分享时扣：没开 → 自己全用（best 4 → 最大 4 → 总 8）
 
 
 def test_factors_and_threshold_come_from_policy(gate, monkeypatch):
@@ -108,7 +111,7 @@ def test_factors_and_threshold_come_from_policy(gate, monkeypatch):
     monkeypatch.setattr(admission, "pol", lambda k, d: 3 if k == "total_factor" else design.policy("runs").get(f"admission.{k}", d))
     assert gate.capacity().total_cap == 12  # 最大并发 4 × 3
     monkeypatch.setattr(model_gate, "pol", lambda k, d: 3 if k == "max_factor" else real(f"model.{k}", d))
-    assert gate.capacity().max_concurrency == 6 and gate.capacity().total_cap == 18
+    assert gate.capacity().max_concurrency == 4 and gate.capacity().total_cap == 12  # max_factor 只给设置页建议，不再二次乘进容量
 
 
 # ---------- 第 9 个排队、不丢 ----------
@@ -301,14 +304,14 @@ async def test_user_chat_turn_is_not_limited_by_the_gate(gate, app, fake_llm):
 # ---------- 容量变小：已经在办的不杀，只拦新进来的 ----------
 def test_shrinking_capacity_never_kills_running_ones(gate, app, monkeypatch):
     keys = fill(gate, 8)
-    app.compute_share.shared_cap = 3  # 朋友从 2 加到 3：best_own 1 → 最大 2 → 总数 4
-    assert gate.capacity().total_cap == 4
+    app.compute_share.shared_cap = 5  # 朋友从 4 加到 5：best_own 3 → 最大 3 → 总数 6
+    assert gate.capacity().total_cap == 6
     assert gate.in_flight() == 8 and all(gate.tickets[k].state == admission.HELD for k in keys)  # 已经在办的 8 个一个不动
     assert gate.request("proactive_work", "new", "new", rank="proactive") is False  # 新来的排队
-    for k in keys[:4]:
+    for k in keys[:2]:
         gate.release(k)
-    assert gate.request("proactive_work", "new", "new", rank="proactive") is False  # 在办 4 个，等于新上限：还是满的
-    gate.release(keys[4])
+    assert gate.request("proactive_work", "new", "new", rank="proactive") is False  # 在办 6 个，等于新上限：还是满的
+    gate.release(keys[2])
     assert gate.request("proactive_work", "new", "new", rank="proactive") is True
 
 
@@ -614,7 +617,7 @@ def test_policy_defaults_are_the_documented_ones():
     assert p.get("admission.friends_reserved", "") == "always" and p.get("admission.delegated_bypass", False) is True
     assert p.get("model.max_factor", 0) == 2 and p.get("model.share_max_tier", "") == "scheduled"
     # 用户优先 + 后台让路（默认开，不用手配）：用户在等 → 后台 0 件；其余时候后台同时在调 1 件；排队不算预算；不信后端宣称的并行路数
-    assert p.get("admission.user_priority", -1) == 1 and p.get("admission.max_background_concurrent", -1) == 1
+    assert p.get("admission.user_priority", -1) == 1 and p.get("admission.max_background_concurrent", -1) == 0  # 0 = 按容量派生
     assert p.get("admission.queue_counts_as_run", -1) == 0 and p.get("model.estimate_from_backend", -1) == 0
     assert [p.get(f"admission.rank.{k}", "") for k in ("proactive_work", "proactive_judge", "loop", "scheduled", "ingest")] == \
         ["proactive", "proactive", "routine", "routine", "idle"]

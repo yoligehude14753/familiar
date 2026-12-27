@@ -7,16 +7,16 @@
 #     > EVENT 事件触发的其余工作 > GOAL 他开的目标 > IDLE 闲时的活（弱信号判断、补位研究、常驻目标、记忆整理和摘要、历史回读、读相册、夜间学习、动态预写）。
 #   1、2 档只留给用户本人直接发起和交办的事；系统 / app 自己发起的最高到 3 档。
 #   闲时档最多占「名额 − 1」个，永远给有人等的事留一个；闲时档排多久都不往前挪，档内先来先到。
-#   用户当面说话排最前：名额满了就撤掉在途的「后台」档请求（还没往外吐字的那种），被撤的排回原位、轮到了从头重做（最多 max_redo 次）；
-#   没有能撤的也照样放行，但不超总闸（所有后端合计 total_max）；朋友的分享不超名额，在本机队头等，不发过去被拒。
+#   用户当面说话排最前：名额满了就撤掉在途的低档请求（还没往外吐字的那种），被撤的排回原位、轮到了从头重做（最多 max_redo 次）；
+#   没有能撤的就在队头等真实释放，不再有超额放行；所有档都受名额、硬槽、总闸（total_max，0 = 按有效容量动态推导）与后台/闲时约束。
 #   交办档优先于系统自己发起的活（用户 2026-11-19 再拍板，改了 11-11「交办不撤后台」那一条：「不是让模型撤掉，而是它自己优先级高，后台任务得给它让路」）：
 #   交办的调用（手机、浏览器、子任务）排到队头、名额却被第 3–6 档（到点、事件、目标、闲时；runs.toml model.delegated_preempt_from 起往下）的在途调用占满时，
 #   自动让最晚开始、还没吐字、能重做的那一个让路——同一套「撤下、排回原位、轮到了从头重做、最多 max_redo 次」，调用方不用改；没有能让的照常排队。
-#   用户在等的（当面、交办）统一最高两档（用户 2026-11-20）：进门只数第 1、2 档在途（waiting_room），低档占满名额又撤不掉时也放行、暂时多占一个，不再排在低档后面；
+#   用户在等的（当面、交办）仍是最高两档，但都必须满足当前名额（effective_cap）与硬槽；低档占满且撤不掉时在队头等，不再超额放行；
 #   档位由来源推出（source_tier / serving），变慢判定只看首字之后的解码速度（observe），排队不进。
 #   闲时档排多久都不往前挪、被反复撤最多 max_redo 次，所以不会饿死；朋友经中继来的请求最高按第 3 档排，不会借此抢分享方自己的 1、2 档。
 #   用户优先 + 后台让路（默认开，runs.toml [admission] user_priority / max_background_concurrent，口径由任务闸门装进 background_limits）：
-#   用户当面的回合在跑时第 3 档及更低的调用一件也不进门（名额压到 0，这一轮说完 wake_all 立刻放）；其余时候后台同时在调不超过
+#   用户在等时第 3 档及更低的调用默认排队。仅普通定时任务等到 scheduled_fair_wait_s 后可借自有引擎的空位，后台同时在调不超过
 #   max_background_concurrent（默认 1）。撤不掉的后台调用（已经在吐字）照样算在途，但新的不再进：单卡端点上多一路就把当面那句摊薄一路。
 #   例外（preempt_on_user，首屏写动态这类只为首屏服务、可以重做的后台生成）：他一开口就撤、不看名额，等他这一轮说完再重做。
 #   朋友经中继来的请求（分享方这台 Core）带着朋友那边的档位（pam_tier），但最高只按第 3 档排（friend_tier / share_max_tier），
@@ -39,13 +39,16 @@ import math
 import random
 import statistics
 import time
+import uuid
 import weakref
 from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Iterator, TypeVar
 
 from ..base import design
+from ..conf.config import ModelResource
 from . import model_config
+from .resource_lease_peer import ResourceLeaseGrant, ResourceLeaseLostUnknown, ResourceLeaseUnavailable
 from ..jobs import origins
 from ..jobs.origins import DELEGATED, EVENT, GOAL, IDLE, PROACTIVE, SCHEDULED, USER  # noqa: F401  PROACTIVE = SCHEDULED
 from ..jobs.run_clock import waiting_resource
@@ -66,6 +69,7 @@ ON_PREEMPT: contextvars.ContextVar[Callable[[], Any] | None] = contextvars.Conte
 # 这一段模型调用属于哪件后台生成（管线的 workflow 名）。runs.toml model.preempt_on_user 里列着的（只为首屏服务、可以重做的）：
 # 用户一开口就撤、不看名额，等他这一轮说完再重做（本机一块 GPU 同时跑两个请求时，他的第一句回复首字会被拖到几十秒）
 JOB: contextvars.ContextVar[str | None] = contextvars.ContextVar("pam_model_job", default=None)
+_WAITED_COMPACTION: contextvars.ContextVar[Callable[[], bool] | None] = contextvars.ContextVar("pam_waited_compaction", default=None)
 # 这一段里的调用排到名额、真正开始发给模型时叫一下（朋友经中继来的请求：排队中就被取消的不扣朋友额度）
 ON_START: contextvars.ContextVar[Callable[[], Any] | None] = contextvars.ContextVar("pam_model_on_start", default=None)
 # 活跃并发（docs/design/task-system.md）：这次调用是谁的、属于哪个后台任务、第一块数据什么时候到。
@@ -167,6 +171,18 @@ def level(p: int) -> Iterator[int]:
         yield p
     finally:
         PRIORITY.reset(tok)
+
+
+@contextlib.contextmanager
+def compaction_scope(*, waited: Callable[[], bool]) -> Iterator[None]:
+    """整理始终按闲时规则选择来源。前台同步等待时，本机排队环节在有别的当面请求竞争时提升到当面档，
+    避免被其他会话持续不断的当面请求压住（前台一直在等这把压缩锁）；没有当面竞争时保持交办档。"""
+    token = _WAITED_COMPACTION.set(waited)
+    try:
+        with level(IDLE):
+            yield
+    finally:
+        _WAITED_COMPACTION.reset(token)
 
 
 @contextlib.contextmanager
@@ -421,6 +437,9 @@ class Entry:
     lane: "Lane | None" = None
     role: str = ""  # run(role=) 记下来，日志里看「是谁占着」
     yielded_to: int | None = None  # 被撤下时是给哪一档让的路（USER / DELEGATED），日志用
+    resource_lease: ResourceLeaseGrant | None = None
+    resource_lease_error: ResourceLeaseUnavailable | None = None
+    resource_lease_deadline: float | None = None
 
     @property
     def phase(self) -> str:
@@ -434,6 +453,7 @@ class Lane:
     def __init__(self, key: str, prov: Any):
         self.key = key
         self.prov = prov
+        self.resource = explicit_resource(prov)
         self.inflight: list[Entry] = []
         self.waiting: list[tuple[int, int, float]] = []  # (档, 先后, 进队时刻)；谁排第一按 ModelGate.head（排久了往前挪）
         self.wakers: list[asyncio.Future] = []
@@ -558,9 +578,19 @@ class Lane:
         self.wakers.clear()
 
 
+def explicit_resource(prov: Any) -> ModelResource | None:
+    """只认显式绑定。来源名、URL 和并发建议值不能证明两条路属于同一物理引擎。"""
+    resource = getattr(prov, "resource", None)
+    if isinstance(resource, ModelResource):
+        rid, cap = resource.resource_id, resource.max_inflight
+        if isinstance(rid, str) and rid and rid == rid.strip() and type(cap) is int and 1 <= cap <= 64:
+            return resource
+    return None
+
+
 class ModelGate:
     def __init__(self, capacity: Callable[[Any], int] = capacity_of):
-        self.lanes: dict[str, Lane] = {}
+        self.lanes: dict[str | tuple[str, str], Lane] = {}
         self._capacity = capacity
         self._seq = itertools.count()
         self.preempted = 0
@@ -572,9 +602,13 @@ class ModelGate:
         # 为什么在门上再拦一次：准入只管「放不放这件活开工」，已经放行的后台任务照样会调模型；用户当面那句要在一条流上跑满速，
         # 后台就得在门口停住（实测单卡 4 路时每路 27.8 tok/s，1 路 62–78）。
         self.background_limits: Callable[[], tuple[int, bool]] | None = None
+        # 到点任务（闸门票的 key）此刻是不是真的到期在等，由任务闸门装（Admission.attach）；None = 不认（保守，不放到点例外）
+        self.scheduled_waiting: Callable[[str, float], bool] | None = None
         self._preempted_tasks: "weakref.WeakSet[asyncio.Future]" = weakref.WeakSet()  # 被撤下的那几个调用的 task（记账时区分「被撤下」和「用户停了」，ledger.py）
         # 一个后台任务（闸门票的 key）的调用进门时叫一下：闸门据此知道这个任务已经在用模型了（和「刚放行、还没开始调模型」分开）
         self.on_call: Callable[[str], Any] | None = None
+        self.resource_leases: Any = None
+        self._lease_instance_id = uuid.uuid4().hex
 
     def _mark(self, e: "Entry") -> None:
         e.preempted = True
@@ -584,6 +618,62 @@ class ModelGate:
     def was_preempted(self, task: Any) -> bool:
         """这个 task 刚才是被模型门撤下的（排回去重做），不是调用方取消的。"""
         return task is not None and task in self._preempted_tasks
+
+    # 名额 / 速率 / 退避仍按来源，只有明确绑定同一物理引擎的别名才共用硬槽。
+    def _resource_lanes(self, ln: Lane) -> tuple[Lane, ...]:
+        if ln.resource is None:
+            return (ln,)
+        return tuple(other for other in self.lanes.values()
+                     if other.resource and other.resource.resource_id == ln.resource.resource_id)
+
+    def _active_resource_group(self, ln: Lane) -> tuple[Lane, ...]:
+        """当前 lane + 同一 resource_id 上此刻真有在途 / 排队请求的兄弟 lane。
+        空闲的兄弟 lane 可能还拿着更新前的旧 resource 上限，不能把刚调大的 max_inflight 又夹回去。"""
+        if ln.resource is None:
+            return (ln,)
+        group = [ln]
+        for other in self._resource_lanes(ln):
+            if other is ln:
+                continue
+            if other.inflight or other.waiting:
+                group.append(other)
+        return tuple(group)
+
+    def _hard_ok(self, ln: Lane) -> bool:
+        """已发取消但未真正退出的请求仍占物理槽。热切换时对仍在用的旧额度取较小值。"""
+        if ln.resource is None:
+            return True
+        group = self._active_resource_group(ln)
+        limit = min(other.resource.max_inflight for other in group if other.resource is not None)
+        return sum(len(other.inflight) for other in group) < limit
+
+    def _wake_group(self, ln: Lane) -> None:
+        for other in self._resource_lanes(ln):
+            other.wake()
+
+    def _user_on_resource(self, ln: Lane) -> bool:
+        if ln.resource is None:
+            return self.user_on()
+        group = self._resource_lanes(ln)
+        return any(e.prio <= USER and not e.preempted for other in group for e in other.inflight) or \
+            any(w[0] <= USER for other in group for w in other.waiting)
+
+    def _at_head(self, ln: Lane, me: tuple[int, int, float]) -> bool:
+        """本后端按原顺序出队，同引擎别名间优先放行更高档。冷却中的别名不占队头。"""
+        if self.head(ln) != me:
+            return False
+        if ln.resource is None:
+            return True
+        t, now = self.clock(), time.monotonic()
+        mine = self.tier_now(me, t)
+        return not any(self.tier_now(w, t) < mine for other in self._resource_lanes(ln) if other is not ln
+                       for w in other.waiting if w[0] <= USER or other.cool_until <= now)
+
+    @staticmethod
+    def _foreground_demand(ln: Lane) -> bool:
+        """这个后端上有没有当面（USER）调用在途或在排队：只有存在竞争时，等压缩锁的前台整理才需要升到 USER 档。"""
+        return (any(e.prio <= USER and not e.preempted for e in ln.inflight)
+                or any(w[0] <= USER for w in ln.waiting))
 
     # ---------- 排太久的往前挪（R3-23） ----------
     def tier_now(self, w: tuple[int, int, float], t: float | None = None) -> int:
@@ -606,9 +696,12 @@ class ModelGate:
 
     def lane(self, prov: Any) -> Lane:
         key = getattr(prov, "name", None) or str(prov)
-        ln = self.lanes.get(key)
+        resource = explicit_resource(prov)
+        idx = (key, resource.resource_id) if resource else key  # 显式资源纳入内部索引：同名 provider 换资源也不共用 Lane
+        ln = self.lanes.get(idx)
         if ln is None:
-            ln = self.lanes[key] = Lane(key, prov)
+            ln = self.lanes[idx] = Lane(key, prov)  # Lane.key 仍展示原始名字
+        ln.resource = resource
         ln.prov = prov  # 来源同步后 Provider 对象会换新（concurrency 可能变了）
         return ln
 
@@ -655,22 +748,37 @@ class ModelGate:
     def cap_full(self, ln: Lane) -> int:
         return max(1, int(self._capacity(ln.prov)))
 
+    def physical_max(self, ln: Lane) -> int | None:
+        """显式物理资源上限：当前 lane 与同 resource_id 上在途 / 排队的别名里最小的 max_inflight；未绑定资源返回 None。"""
+        if ln.resource is None:
+            return None
+        group = list(self._active_resource_group(ln))
+        caps = [other.resource.max_inflight for other in group if other.resource is not None]
+        return min(caps) if caps else int(ln.resource.max_inflight)
+
+    def effective_cap(self, ln: Lane) -> int:
+        """这个后端此刻真正可用的名额：配置容量（含降档）与显式物理上限取小；未绑定资源时就是 cap(ln)。"""
+        cap = max(1, int(self.cap(ln)))
+        pm = self.physical_max(ln)
+        return min(cap, pm) if pm is not None else cap
+
     # ---------- 自动降档（CONCURRENCY.md） ----------
     def adapts(self, ln: Lane) -> bool:
         """只管自己的后端（本机 / 局域网 / 自己的服务器）：朋友的分享按对方给的数，付费云端按量计费不会被压垮。"""
         return bool(pol("adapt", True)) and kind_of(ln.prov) == "own"
 
     def step_down(self, prov: Any, why: str) -> None:
-        """后端报错、断开、首字超时或明显变慢：同时处理的数减半（报错至少 1，变慢至少 model.adapt_slow_floor），平稳 model.adapt_calm_s 之后一个一个加回去。
-        几路同时出错只减一次（model.adapt_gap_s 内不再减），但每次出事都把「平稳」重新算起。当面说话不受它管（user_now 照样多占一个）。"""
+        """后端报错、断开、首字超时或明显变慢：同时处理的数减半，最低降到 1（不再有固定 adapt_slow_floor=2），
+        平稳 model.adapt_calm_s 之后一个一个加回去。几路同时出错只减一次（model.adapt_gap_s 内不再减），
+        但每次出事都把「平稳」重新算起。"""
         ln = self.lane(prov)
         if not self.adapts(ln):
             return
         now = self.clock()
         cur = self.cap(ln)
         ln.down_at = now
-        # 变慢只降到 adapt_slow_floor（默认 2）：同一块 GPU 上别的进程占着算力时，「出字慢」不是我并发太多，降到 1 治不好、只会把后台和交办挤成一路；报错 / 连不上照降到 1
-        floor = max(1, min(self.cap_full(ln), int(pol("adapt_slow_floor", 2)))) if why == "slow" else 1
+        # 最低降到 1：物理能力未知时不能留一个固定双路地板把引擎与交办挤成一路之外的假下限。
+        floor = 1
         if cur <= floor or now - ln.halved_at < float(pol("adapt_gap_s", 30)):
             if ln.n is not None:
                 ln.why = why
@@ -785,22 +893,59 @@ class ModelGate:
         朋友经中继来的请求也不算：它们按分享名额（share_host / 席位）和 model.share_preempt_from 管，不占本机后台的名额。"""
         return sum(1 for e in ln.inflight if not e.preempted and not e.friend and e.prio > DELEGATED)
 
-    def background_room(self, ln: Lane) -> bool:
-        """后台这一档此刻能不能进门：用户当面在等就让到 0（这一轮说完立刻放），其余时候不超过后台同时在调的上限。
-        口径由任务闸门装进来（Admission.background_limits）；没装 = 旧行为，不拦。朋友的请求不拦（见 bg_inflight）。"""
+    def spare_for_schedule(self, ln: Lane) -> bool:
+        """到点老票（SCHEDULED）能不能在用户优先让路的拒绝分支借一个空位推进一次：
+        只 own 后端，当前名额和同组显式硬槽都至少 2，总闸不是单席；同组未实际释放的 inflight 总数留出位置，
+        并至少保留一席给前台；不允许已有后台在途（含已撤下还没真正释放的），也不允许有 USER / DELEGATED 排队
+        （未绑定物理资源的组，用户优先是全局的，要跨所有后端看排队）。"""
+        if kind_of(ln.prov) != "own":
+            return False
+        group = self._resource_lanes(ln)
+        limit = self.effective_cap(ln)
+        if limit < 2 or any(e.prio > DELEGATED for other in group for e in other.inflight):
+            return False
+        foreground_lanes = group if ln.resource else self.lanes.values()
+        if any(w[0] <= DELEGATED for other in foreground_lanes for w in other.waiting):
+            return False
+        # 有当面请求在执行时可用剩余席位。前台还在准备输入时留一席，不让交办和定时占满。
+        reserve = not any(e.prio == USER and not e.preempted for other in group for e in other.inflight)
+        return (sum(len(other.inflight) for other in group) + reserve < limit
+                and self.total() + reserve < self.total_max())
+
+    def _background_room(self, ln: Lane, waiter: tuple[int, int, float] | None) -> bool:
         if FRIEND.get():
+            return True
+        if waiter is not None and waiter[0] <= DELEGATED:
             return True
         f = self.background_limits
         if f is None:
             return True
         try:
             mx, hold_for_user = f()
-        except Exception:  # 口径读不出来不能让后台全卡死
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 口径读不出来不能让后台全卡死
             log.warning("模型门：读后台上限出错，这次不拦", exc_info=True)
             return True
-        if hold_for_user and self.user_on():
-            return False
-        return self.bg_inflight(ln) < max(0, int(mx))
+        if hold_for_user and self._user_on_resource(ln):
+            allowed = False
+            if waiter and waiter[0] == SCHEDULED and (key := TASK.get()) and self.scheduled_waiting is not None:
+                try:
+                    due = self.scheduled_waiting(key, self.clock() - waiter[2])
+                except (AttributeError, LookupError, TypeError, ValueError, RuntimeError):  # 无法确认等待时间，保留前台余位
+                    log.warning("模型门：读到点任务状态出错，这次不放到点例外", exc_info=True)
+                    due = False
+                allowed = due and self.spare_for_schedule(ln)
+            if not allowed:
+                return False
+        if mx is None:
+            return True
+        bg = sum(self.bg_inflight(other) for other in self._resource_lanes(ln))
+        return bg < max(0, int(mx))
+
+    def background_room(self, ln: Lane) -> bool:
+        """后台这一档此刻能不能进门：用户当面在等就让到 0（这一轮说完立刻放），其余时候不超过后台同时在调的上限。
+        口径由任务闸门装进来（Admission.background_limits）；没装 = 旧行为，不拦。朋友的请求不拦（见 bg_inflight）。
+        公开入口不带到点档位：保守按普通后台处理；只有 _wait_turn 按实际排队档位走 _background_room。"""
+        return self._background_room(ln, None)
 
     def wake_all(self) -> None:
         """让所有后端的排队者都再看一眼：用户当面的回合结束、后台解禁时叫一次，后台调用不必等 poll_s 兜底。"""
@@ -809,14 +954,19 @@ class ModelGate:
 
     # ---------- 进门 / 出门 ----------
     def _make_room(self, ln: Lane, prio: int = USER) -> Entry | None:
-        """用户当面说话来了、名额满了：撤掉在途里「后台」档（runs.toml model.preempt_from 起往下）、最晚开始、还能撤（没往外吐字）的那一个。返回被撤的。
+        """用户当面 / 交办来了、名额满了：撤掉在途里该档以下（_preempt_floor 起往下）、最晚开始、还能撤（没往外吐字）的那一个。返回被撤的。
         朋友的分享另算（用户 11-13「后台不能挤掉当面那句」）：不看本机名额满没满——朋友那边的中继按分享方所有朋友合计排队，本机名额没满也可能轮不上——
         从 model.share_preempt_from（默认事件档）起往下，在途的全撤，撤下的照常排回原位重做（中继收到取消就停那边的请求）。"""
         share = kind_of(ln.prov) == "share" and prio <= USER
-        if not share and self.busy(ln) < self.cap(ln):
+        group = self._resource_lanes(ln)
+        # 已发出的撤销会腾出空间，等待真实 release 即可，不要每次轮询再撤一条。
+        limit = self.physical_max(ln) if ln.resource is not None else None
+        saturated = bool(ln.resource) and sum(self.busy(other) for other in group) >= (limit or ln.resource.max_inflight)
+        if not share and not saturated and self.busy(ln) < self.effective_cap(ln):
             return None
-        low = self._low_share() if share else self._low() if prio <= USER else self._low_delegated()
-        cands = [e for e in ln.inflight if e.prio >= low and not e.preempted and e.task is not None and not e.task.done() and e.can_preempt()]
+        low = self._low_share() if share else self._preempt_floor(prio)
+        cands = [e for other in (group if saturated and not share else (ln,)) for e in other.inflight
+                 if e.prio >= low and not e.preempted and e.task is not None and not e.task.done() and e.can_preempt()]
         if not cands:
             return None
         if share:
@@ -831,7 +981,7 @@ class ModelGate:
         if victim.task.cancel():
             self._mark(victim)
             victim.yielded_to = prio
-            ln.note(self.clock())
+            (victim.lane or ln).note(self.clock())
             return victim
         return None
 
@@ -846,36 +996,36 @@ class ModelGate:
         当面和交办之间不互撤，所以最高只能写到 scheduled。"""
         return max(tier_of(pol("delegated_preempt_from", "scheduled"), SCHEDULED), SCHEDULED)
 
+    def _preempt_floor(self, prio: int) -> int:
+        """USER 与 DELEGATED 统一使用交办档的下限（不再出现当面只能撤闲时、交办却能撤到点的倒挂）；其余档用 _low()。"""
+        return self._low_delegated() if prio <= DELEGATED else self._low()
+
     @staticmethod
     def _low_share() -> int:
         """朋友的分享上从哪一档起能撤（runs.toml model.share_preempt_from，默认 event：主动工单、目标、闲时的都让当面先走；到点的和交办的不撤）。"""
         return max(tier_of(pol("share_preempt_from", "event"), EVENT), SCHEDULED)
 
-    def _drop_eager(self) -> int:
-        """用户开口：preempt_on_user 里的后台生成（后台档、还能撤的）不管名额满没满都撤下，所有后端一起。返回撤了几个。"""
+    def _drop_eager(self, ln: Lane) -> int:
+        """用户开口：preempt_on_user 里的后台生成（后台档、还能撤的）不管名额满没满都撤下。
+        显式资源只撤本资源的同组别名；未配置资源照旧所有后端一起。返回撤了几个。"""
         low = self._low()
+        lanes = self._resource_lanes(ln) if ln.resource else self.lanes.values()
         n = 0
-        for ln in self.lanes.values():
-            for e in ln.inflight:
+        for target in lanes:
+            for e in target.inflight:
                 if e.eager and e.prio >= low and not e.preempted and e.task is not None and not e.task.done() and e.can_preempt() and e.task.cancel():
                     self._mark(e)
                     n += 1
         return n
 
-    def waiting_room(self, ln: Lane, prio: int) -> bool:
-        """用户在等的调用（当面 + 交办）能不能直接进门：只数「有人在等」的在途（第 1、2 档），第 3 档及更低的在途不占它的名额——
-        低档名额满了、又撤不掉（已经在吐字）时也照样放行，和当面一样暂时多占一个，不超总闸；用户在等的事自己之间仍按名额排。
-        朋友的分享后端（我是客户端）不多占：多发的会被对方拒。runs.toml model.waiting_overshoot = false 退回只数总在途。"""
-        if not self.total_ok():
-            return False
-        if kind_of(ln.prov) == "share" or not pol("waiting_overshoot", True):
-            return self.busy(ln) < self.cap(ln)
-        return sum(1 for e in ln.inflight if e.prio <= DELEGATED and not e.preempted) < self.cap(ln)
-
-    def _entry(self, ln: Lane, prio: int, place: tuple[int, float] | None = None) -> Entry:
+    def _entry(self, ln: Lane, prio: int, place: tuple[int, float] | None = None,
+               resource_lease: ResourceLeaseGrant | None = None,
+               resource_lease_deadline: float | None = None) -> Entry:
         """进门：记下它是谁的（朋友 / 我的）、属于哪个后台任务、请求发出的时刻，活跃并发记一笔。"""
         now = self.clock()
         e = Entry(prio, place=place, friend=FRIEND.get(), owner=TASK.get(), sent_at=now, clk=self.clock, lane=ln)
+        e.resource_lease = resource_lease
+        e.resource_lease_deadline = resource_lease_deadline
         ln.inflight.append(e)
         ln.note(now)
         if e.owner:
@@ -886,7 +1036,7 @@ class ModelGate:
         if self.on_call is not None:
             try:
                 self.on_call(owner)
-            except Exception:  # 登记不上不挡调用
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 登记不上不挡调用
                 log.warning("模型门：登记任务开始调用出错", exc_info=True)
 
     def user_on(self) -> bool:
@@ -895,10 +1045,11 @@ class ModelGate:
         return any(e.prio <= USER and not e.preempted for ln in self.lanes.values() for e in ln.inflight) or \
             any(w[0] <= USER for ln in self.lanes.values() for w in ln.waiting)
 
-    async def _user_quiet(self) -> None:
-        """首屏生成开始 / 重做前：等用户这一轮说完，最多 runs.toml model.eager_wait_max_s（他一直在聊也不把首屏饿死）。"""
+    async def _user_quiet(self, ln: Lane) -> None:
+        """首屏生成开始 / 重做前：等用户这一轮说完，最多 runs.toml model.eager_wait_max_s（他一直在聊也不把首屏饿死）。
+        显式资源只看本资源的用户在途 / 排队；未配置资源照旧看全局 user_on。"""
         t0, cap = self.clock(), float(pol("eager_wait_max_s", 600))
-        while self.user_on() and (cap <= 0 or self.clock() - t0 < cap):
+        while self._user_on_resource(ln) and (cap <= 0 or self.clock() - t0 < cap):
             await asyncio.sleep(float(pol("poll_s", 0.5)))
 
     # ---------- 总闸（T-233） ----------
@@ -908,31 +1059,28 @@ class ModelGate:
         return sum(1 for e in ln.inflight if not e.preempted)
 
     def total(self) -> int:
-        return sum(self.busy(ln) for ln in self.lanes.values())
+        """所有后端加起来还没真正 release 的在途请求（含被撤下、正在收尾的）：总闸按它算，避免短暂超额。"""
+        return sum(len(ln.inflight) for ln in self.lanes.values())
+
+    def total_max(self) -> int:
+        """所有后端合计的总闸：runs.toml model.total_max > 0 时是显式上限；0 / 未设时按有效容量动态推导。"""
+        try:
+            cap = int(pol("total_max", 0) or 0)
+        except (TypeError, ValueError):
+            cap = 0
+        if cap > 0:
+            return cap
+        return sum(max(1, self.effective_cap(ln)) for ln in self.lanes.values())
 
     def total_ok(self) -> bool:
-        """所有后端加起来在途的没到 runs.toml model.total_max（当面也受它管，不冲到连接池上限）；0 = 不设。"""
-        cap = int(pol("total_max", 24))
-        return cap <= 0 or self.total() < cap
+        """所有后端加起来在途的没到总闸（当面也受它管，不冲到连接池上限）。"""
+        return self.total() < self.total_max()
 
-    def user_now(self, ln: Lane) -> bool:
-        """当面这次能不能直接进门：不超总闸；朋友的分享不超名额（超了在本机排最前，不发过去被对方的并发上限拒掉，并发策略 §4）。
-        其余后端名额满了、又没有能撤的，当面照样放行（暂时多占一个名额）。"""
-        if not self.total_ok():
-            return False
-        return kind_of(ln.prov) != "share" or self.busy(ln) < self.cap(ln)
-
-    async def acquire(self, prov: Any, prio: int, place: tuple[int, float] | None = None) -> Entry:
+    async def acquire(self, prov: Any, prio: int, place: tuple[int, float] | None = None,
+                      *, attempt: int = 1) -> Entry:
         """进门。place：被撤下的那次调用原来的位置，重排时排回原位（升档也照原来的进队时刻算）。
-        当面：不等退避、排最前；名额满了先撤一个后台档的，能进就进，进不了（总闸满了、朋友的分享满了）就在队头等。"""
+        所有档统一受名额 / 硬槽 / 总闸 / 后台与闲时规则约束；当面与交办先尝试撤让，撤不掉就在队头等真实释放。"""
         ln = self.lane(prov)
-        if prio <= USER:
-            self._drop_eager()
-            self._make_room(ln)
-            if self.user_now(ln):
-                e = self._entry(ln, prio)
-                ln.served[USER] += 1
-                return e
         me = (prio, *place) if place is not None else (prio, next(self._seq), self.clock())
         ln.waiting.append(me)
         if FRIEND.get():
@@ -941,9 +1089,10 @@ class ModelGate:
             ln.waiting_owner[me[1]] = owner
             self._called(owner)  # 排上队也算「开始调模型了」：任务闸门不再把它当刚放行的
         waited_to = 0.0  # 已经为哪一次退避等过（退避又被拉长才再等）
+        request_id = f"{self._lease_instance_id}:{me[1]}"
         t0, ahead = time.monotonic(), self._ahead(ln) if prio < IDLE else ()  # 闲时档不记日志，热路径上不白算
         with waiting_resource():  # 资源入口：开始排队 / 拿到名额，报给当前这次执行的钟
-            e = await self._wait_turn(ln, me, prio, waited_to)
+            e = await self._wait_turn(ln, me, prio, waited_to, request_id=request_id, attempt=attempt)
         waited = time.monotonic() - t0
         if prio < IDLE and waited >= float(pol("log_wait_s", 2.0)):
             log.info("模型门：%s %s档排了 %.1f s，进队时在途 %s", ln.key, TIERS[prio], waited, self._ahead_text(ahead))
@@ -964,50 +1113,136 @@ class ModelGate:
         who = ", ".join(f"{TIERS[p]}:{r or '?'}:{o or '-'}:{t:.0f}s" for p, r, o, t in sorted(ahead, key=lambda a: -a[3])[:8])
         return f"{head} [{who}]" if who else head
 
-    async def _wait_turn(self, ln: Lane, me: tuple[int, int], prio: int, waited_to: float) -> Entry:
+    def _resource_lease_managed(self, ln: Lane) -> bool:
+        return bool(ln.resource and self.resource_leases is not None
+                    and self.resource_leases.manages(ln.resource.resource_id))
+
+    async def _wait_turn(self, ln: Lane, me: tuple[int, int, float], prio: int, waited_to: float,
+                         *, request_id: str, attempt: int) -> Entry:
+        waited = _WAITED_COMPACTION.get() if prio == IDLE else None
         try:
             while True:
+                # 后来的前台可能正在等同一把压缩锁。沿用原排队号和时间，取消等待后还原闲时档。
+                if waited is not None:
+                    if waited():
+                        target = USER if self._foreground_demand(ln) else DELEGATED
+                    else:
+                        target = IDLE
+                    if target != prio:
+                        prio = target
+                        index = ln.waiting.index(me)
+                        me = (prio, me[1], me[2])
+                        ln.waiting[index] = me
                 t = time.monotonic()
                 if prio > USER and ln.cool_until > waited_to and t < ln.cool_until:
                     waited_to = ln.cool_until
                     await asyncio.sleep(waited_to - t)
                     continue
                 if prio <= USER:
-                    self._drop_eager()
-                    self._make_room(ln)
-                elif prio == DELEGATED and me[1] not in ln.friend_waiting and self.head(ln) == me:
+                    self._drop_eager(ln)
+                    self._make_room(ln, prio)
+                elif prio == DELEGATED and me[1] not in ln.friend_waiting and self._at_head(ln, me):
                     self._make_room(ln, prio)  # 交办排到队头、名额被系统自己发起的活占满：让最低档的那个让路（朋友的请求不走这条）
-                if prio <= USER:
-                    room = self.user_now(ln)
-                elif prio == DELEGATED and me[1] not in ln.friend_waiting:
-                    room = self.waiting_room(ln, prio)  # 交办 = 用户在等：低档占满名额也不挡它（撤得掉的上面已撤，撤不掉的多占一个）
-                else:
-                    room = self.busy(ln) < self.cap(ln) and self.total_ok() and (prio < IDLE or self.idle_room(ln)) \
-                        and self.background_room(ln)
-                if room and self.head(ln) == me:
+                room = (len(ln.inflight) < self.effective_cap(ln) and self._hard_ok(ln) and self.total_ok()
+                        and (prio < IDLE or self.idle_room(ln)) and self._background_room(ln, me))
+                if room and self._at_head(ln, me):
+                    resource_lease = None
+                    resource_lease_deadline = None
+                    if self._resource_lease_managed(ln):
+                        lease_request_started = time.monotonic()
+                        resource_lease = await self.resource_leases.acquire(
+                            ln.resource.resource_id, request_id, attempt
+                        )
+                        if resource_lease is None:
+                            await asyncio.sleep(float(pol("poll_s", 0.5)))
+                            continue
+                        resource_lease_deadline = lease_request_started + resource_lease.ttl_s
+                        if time.monotonic() >= resource_lease_deadline:
+                            raise ResourceLeaseUnavailable(
+                                f"shared model resource lease expired before provider request start "
+                                f"({resource_lease.resource_id})"
+                            )
                     ln.waiting.remove(me)
-                    e = self._entry(ln, prio, place=(me[1], me[2]))
+                    e = self._entry(
+                        ln, prio, place=(me[1], me[2]), resource_lease=resource_lease,
+                        resource_lease_deadline=resource_lease_deadline,
+                    )
                     ln.served[prio] += 1
-                    ln.wake()  # 名额还有剩时下一个也该看一眼
+                    self._wake_group(ln)  # 名额还有剩时下一个 / 同组别名也该看一眼
                     return e
                 fut = asyncio.get_running_loop().create_future()
                 ln.wakers.append(fut)
-                await asyncio.wait({fut}, timeout=float(pol("poll_s", 0.5)))
+                try:
+                    await asyncio.wait({fut}, timeout=float(pol("poll_s", 0.5)))
+                finally:
+                    if not fut.done():  # 超时或取消时 wake() 没有清走这次等待
+                        ln.wakers.remove(fut)
+                        fut.cancel()
         finally:
             ln.friend_waiting.discard(me[1])
             ln.waiting_owner.pop(me[1], None)
             if me in ln.waiting:
                 ln.waiting.remove(me)
-                ln.wake()
+                self._wake_group(ln)
 
     def release(self, prov: Any, e: Entry) -> None:
-        ln = self.lane(prov)
+        ln = e.lane if e.lane is not None else self.lane(prov)
         full = not self.total_ok()
         if e in ln.inflight:
             ln.inflight.remove(e)
             ln.note(self.clock())
-        for other in self.lanes.values() if full else (ln,):  # 总闸满着时放出的名额别的后端也在等
-            other.wake()
+        if full:  # 总闸满着时放出的名额别的后端也在等
+            for other in self.lanes.values():
+                other.wake()
+        else:
+            self._wake_group(ln)
+
+    async def _release_resource_lease(self, e: Entry) -> None:
+        grant = e.resource_lease
+        if grant is None or self.resource_leases is None:
+            return
+        e.resource_lease = None
+        try:
+            await self.resource_leases.release(grant)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            # The authority keeps the slot until its lease expires. Never use a local fallback.
+            log.warning("模型门：资源租约释放未确认（%s），等待租约到期回收", grant.resource_id, exc_info=True)
+
+    async def _keep_resource_lease(self, e: Entry, task: asyncio.Future) -> None:
+        grant = e.resource_lease
+        if grant is None or self.resource_leases is None:
+            return
+        interval = max(0.05, grant.ttl_s / 3.0)
+        while not task.done():
+            await asyncio.sleep(interval)
+            if task.done():
+                return
+            deadline = e.resource_lease_deadline
+            remaining = deadline - time.monotonic() if deadline is not None else 0.0
+            if remaining <= 0.0:
+                e.resource_lease_error = ResourceLeaseLostUnknown(
+                    f"shared model resource lease expired while the provider request was active "
+                    f"({grant.resource_id})"
+                )
+                task.cancel()
+                return
+            renew_started = time.monotonic()
+            try:
+                renewed = await asyncio.wait_for(self.resource_leases.renew(grant), timeout=remaining)
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as exc:
+                e.resource_lease_error = ResourceLeaseLostUnknown(
+                    f"shared model resource renewal failed ({grant.resource_id})"
+                )
+                e.resource_lease_error.__cause__ = exc
+                task.cancel()
+                return
+            e.resource_lease_deadline = renew_started + grant.ttl_s
+            if not renewed:
+                e.resource_lease_error = ResourceLeaseLostUnknown(
+                    f"shared model resource lease was lost ({grant.resource_id})"
+                )
+                task.cancel()
+                return
 
     async def run(self, prov: Any, call: Callable[[], Awaitable[T]], *, prio: int | None = None, role: str = "chat",
                   preemptible: Callable[[], bool] | None = None, cost: int | None = None) -> T:
@@ -1016,38 +1251,52 @@ class ModelGate:
         同一次调用最多被撤 runs.toml model.max_redo 次（默认 3）：再轮到时不再能撤，用户连着说话也不会让它一直白算。"""
         p = guess(role) if prio is None else prio
         place, redo = None, 0
+        lease_attempt = 0
         hot = p >= self._low() and eager(JOB.get())  # 用户自己点的（交办档）不算
         n_cost = max(0, int(COST.get() if cost is None else cost))
         while True:
             if hot:
-                await self._user_quiet()
-            e = await self.acquire(prov, p, place)
+                await self._user_quiet(self.lane(prov))
+            lease_attempt += 1
+            e = await self.acquire(prov, p, place, attempt=lease_attempt)
             e.role = role
             ln = self.lane(prov)
-            if p > USER and (ln.rpm_limiter is not None or ln.tpm_limiter is not None) and not await ln.rate_take(n_cost):
-                # 速率没到：先把名额还回去再等，不占着名额睡觉；等够了照原位重新排队拿名额（用户当面一档不等速率，超了由上游 429 退避兜底）
-                place = e.place
-                self.release(prov, e)
-                ln.served[p] -= 1
-                while not ln.rate_ready(n_cost):
-                    await asyncio.sleep(float(pol("poll_s", 0.5)))
-                continue
-            started = ON_START.get()
-            if started is not None:
-                started()
-            alone, t_call = self.busy(self.lane(prov)) <= 1, self.clock()
-            tok = ENTRY.set(e)  # call() 里（llm._once_body 收到首字时）靠它找到这一次在途调用；task 创建时复制上下文，出来就还原
+            keeper = None
             try:
-                task = asyncio.ensure_future(call())
-            finally:
-                ENTRY.reset(tok)
-            e.task, e.eager = task, hot
-            if preemptible is not None:
-                e.can_preempt = preemptible
-            if redo >= int(pol("max_redo", 3)):
-                e.can_preempt = lambda: False
-            try:
+                if p > USER and (ln.rpm_limiter is not None or ln.tpm_limiter is not None) and not await ln.rate_take(n_cost):
+                    # 等速率时先归还名额，等够后按原位重排。取消等待也不再占槽。
+                    place = e.place
+                    await self._release_resource_lease(e)
+                    self.release(prov, e)
+                    ln.served[e.prio] -= 1
+                    while not ln.rate_ready(n_cost):
+                        await asyncio.sleep(float(pol("poll_s", 0.5)))
+                    continue
+                started = ON_START.get()
+                if started is not None:
+                    started()
+                alone, t_call = self.busy(self.lane(prov)) <= 1, self.clock()
+                tok = ENTRY.set(e)  # call() 里（llm._once_body 收到首字时）靠它找到这一次在途调用；task 创建时复制上下文，出来就还原
+                try:
+                    task = asyncio.ensure_future(call())
+                finally:
+                    ENTRY.reset(tok)
+                e.task, e.eager = task, hot
+                if e.resource_lease is not None:
+                    keeper = asyncio.create_task(self._keep_resource_lease(e, task))
+                if preemptible is not None:
+                    e.can_preempt = preemptible
+                if redo >= int(pol("max_redo", 3)):
+                    e.can_preempt = lambda: False
                 res = await task
+                if e.resource_lease_error is not None:
+                    raise e.resource_lease_error
+                if (e.resource_lease is not None and e.resource_lease_deadline is not None
+                        and time.monotonic() >= e.resource_lease_deadline):
+                    raise ResourceLeaseLostUnknown(
+                        f"shared model resource lease expired before the provider request finished "
+                        f"({e.resource_lease.resource_id})"
+                    )
                 t_end = self.clock()
                 gen0 = e.first_at if e.first_at is not None else t_call
                 self.observe(prov, res, t_end - t_call, alone, active=self.lane(prov).avg_active(gen0, t_end),
@@ -1055,11 +1304,18 @@ class ModelGate:
                              ttft=(e.first_at - t_call) if e.first_at is not None else None)
                 return res
             except asyncio.CancelledError:
+                if e.resource_lease_error is not None:
+                    raise e.resource_lease_error
                 cur = asyncio.current_task()
                 if not e.preempted or (cur is not None and cur.cancelling()):
                     raise
             finally:
-                self.release(prov, e)
+                if keeper is not None:
+                    keeper.cancel()
+                    await asyncio.gather(keeper, return_exceptions=True)
+                await self._release_resource_lease(e)
+                if e in ln.inflight:
+                    self.release(prov, e)
             redo, place = redo + 1, e.place
             self.preempted += 1
             self.lane(prov).preempted += 1
@@ -1071,7 +1327,7 @@ class ModelGate:
                     r = cb()
                     if asyncio.iscoroutine(r):
                         await r
-                except Exception:  # 提示发不出去不挡重做
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 提示发不出去不挡重做
                     log.warning("模型门：被撤下的提示没发出去", exc_info=True)
 
     # ---------- 退避 ----------
@@ -1115,8 +1371,16 @@ class ModelGate:
                 queued[p] += 1
             if not ln.inflight and not ln.waiting and ln.cool_until <= t and not any(ln.served):
                 continue
+            try:
+                basis = capacity_source(ln.prov)[1]
+            except (AttributeError, KeyError, TypeError, ValueError):
+                basis = "default"
+            eff = self.effective_cap(ln)
             lanes.append({"backend": ln.key.split("#")[0], "kind": kind_of(ln.prov), "capacity": self.cap(ln),
                           "capacity_set": max(1, int(self._capacity(ln.prov))), "reduced": ln.why if ln.n is not None else None,
+                          "resource_id": ln.resource.resource_id if ln.resource else None,
+                          "physical_max": self.physical_max(ln), "capacity_basis": basis,
+                          "available": max(0, eff - len(ln.inflight)),
                           "in_flight": dict(zip(TIERS, inf)), "queued": dict(zip(TIERS, q)),
                           "cooling_s": round(max(0.0, ln.cool_until - t), 1), "errors": ln.errors, "preempted": ln.preempted,
                           "served": dict(zip(TIERS, ln.served)), "active": self._activity(ln)})
@@ -1128,7 +1392,6 @@ class ModelGate:
                 log.debug("模型门：读后台上限出错，status 里按不限报", exc_info=True)
                 mx, hold = None, False
         return {"backends": lanes, "queued": dict(zip(TIERS, queued)), "preempted": self.preempted,
-                "total": self.total(), "total_max": int(pol("total_max", 24)),
+                "total": self.total(), "total_max": self.total_max(),
                 "background": {"max": mx, "hold_for_user": bool(hold), "in_flight": sum(self.bg_inflight(ln) for ln in self.lanes.values()),
                                "user_waiting": self.user_on()}}
-

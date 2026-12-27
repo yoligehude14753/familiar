@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import weakref
 from typing import TYPE_CHECKING, Any
 
 from ..base import steplabel
@@ -26,7 +27,9 @@ log = logging.getLogger("pam.run_ledger")
 KEY, RUN = "idem:", "idem.run:"
 KINDS = ("send", "payment")  # 幂等账只管这两类：对外发出去 / 付出去，做了收不回来；设备点按、删除重复做无害或本来就幂等
 RUN_KEEP = 40  # 一条重试链最多记几笔（够用；防账无限长）
-PRUNE_S = 14 * 86400  # 账留多久：重试链最长也就几分钟，留 14 天只为排障看得见
+PRUNE_S = 14 * 86400  # 已结算动作保留两周；未决动作不按时间清理
+PRUNE_BATCH = 32  # 每次清理每前缀最多取几条，避免持锁或一次扫完整张表
+_CURSORS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()  # DB 实例 -> 每个前缀上次扫到的键
 
 
 def root_of(db: "DB", run_id: str | None) -> str | None:
@@ -71,14 +74,60 @@ def send_kind(cname: str, approval: str, args: dict) -> bool:
     return kind_of(cname, approval, args or {}) == "send"
 
 
-def seen(db: "DB", root: str, cname: str, args: dict, run_id: str) -> dict | None:
-    """同一条重试链里、更早的运行已经做成了同样的动作 → 那一笔记录；没有 / 就是这一次自己做的 → None。"""
-    raw = db.kv_get(KEY + digest_of(root, cname, args))
-    try:
-        rec = json.loads(raw) if raw else None
-    except ValueError:
+def _valid_record(rec: Any, *, digest: str | None = None, tool: str | None = None) -> bool:
+    if not isinstance(rec, dict):
+        return False
+    if not all(isinstance(rec.get(k), str) and rec[k].strip() for k in ("run", "tool")):
+        return False
+    if tool is not None and rec["tool"] != tool:
+        return False
+    # 部分动作记录只将摘要写入存储键。若记录也带摘要，两者必须一致。
+    if "digest" in rec and (not isinstance(rec["digest"], str) or not rec["digest"]
+                            or (digest is not None and rec["digest"] != digest)):
+        return False
+    return isinstance(rec.get("pending", False), bool) and rec.get("state", "") in ("", "attempted", "unknown")
+
+
+def _unresolved(rec: dict) -> bool:
+    return bool(rec.get("pending")) or rec.get("state") == "unknown"
+
+
+def _previous(db: "DB", digest: str, cname: str, run_id: str) -> dict | None:
+    # kv_get 不区分 SQL NULL 与不存在的键。只有真正没有记录才能直接放行。
+    row = db.one("SELECT value FROM kv WHERE key=?", (KEY + digest,))
+    if row is None:
         return None
-    return rec if isinstance(rec, dict) and (rec.get("run") != run_id or rec.get("pending")) else None
+    try:
+        rec = json.loads(row["value"])
+    except (TypeError, ValueError, RecursionError):
+        rec = None
+    if not _valid_record(rec, digest=digest, tool=cname):
+        # 不复制不可信内容，也不把坏账回写成新记录。由工具的 unknown 回放要求用户确认。
+        return {"tool": cname, "state": "unknown", "pending": True}
+    if _unresolved(rec):
+        return {**rec, "state": "unknown"}
+    return rec if rec["run"] != run_id else None
+
+
+def seen(db: "DB", root: str, cname: str, args: dict, run_id: str) -> dict | None:
+    """已结算的同次运行不挡；未决或无法核对的动作在任何运行中都不能自动重发。"""
+    return _previous(db, digest_of(root, cname, args), cname, run_id)
+
+
+def claim(db: "DB", root: str, run_id: str, cname: str, args: dict, label: str = "", state: str = "") -> dict | None:
+    """动作前占位：同一 db.write 里再查一次账再写 pending。已有异 run 记录或 pending → 返回旧记录不覆盖；拿到占位返回 None。"""
+    digest = digest_of(root, cname, args)
+    try:
+        with db.write():
+            old = _previous(db, digest, cname, run_id)
+            if old is not None:
+                return old
+            rec = {"run": run_id, "tool": cname, "label": label[:120], "at": now(), "digest": digest,
+                   **({"state": state} if state else {}), "pending": True}
+            _store(db, root, run_id, digest, rec)
+    except Exception as error:
+        raise OperationFailed("failed", "动作记账失败") from error
+    return None
 
 
 def record(db: "DB", root: str, run_id: str, cname: str, args: dict, label: str = "", state: str = "", *, pending: bool = False) -> None:
@@ -89,14 +138,18 @@ def record(db: "DB", root: str, run_id: str, cname: str, args: dict, label: str 
         rec = {"run": run_id, "tool": cname, "label": label[:120], "at": now(), "digest": digest,
                **({"state": state} if state else {}), **({"pending": True} if pending else {})}
         with db.write():
-            db.kv_set(KEY + digest, json.dumps(rec, ensure_ascii=False))
-            rows = [r for r in _chain(db, root) if not (r.get("digest") == digest and r.get("run") == run_id)]
-            rows.append(rec)
-            db.kv_set(RUN + root, json.dumps(rows[-RUN_KEEP:], ensure_ascii=False))
+            _store(db, root, run_id, digest, rec)
     except Exception as error:
         raise OperationFailed("failed", "动作记账失败") from error
     with best_effort("清理过期账失败不影响本次已经持久化的动作账", log):
         _prune(db)
+
+
+def _store(db: "DB", root: str, run_id: str, digest: str, rec: dict) -> None:
+    db.kv_set(KEY + digest, json.dumps(rec, ensure_ascii=False))
+    rows = [r for r in _chain(db, root) if not (r.get("digest") == digest and r.get("run") == run_id)]
+    rows.append(rec)
+    db.kv_set(RUN + root, json.dumps(rows[-RUN_KEEP:], ensure_ascii=False))
 
 
 def _chain(db: "DB", root: str) -> list[dict]:
@@ -107,24 +160,39 @@ def _chain(db: "DB", root: str) -> list[dict]:
     return [x for x in v if isinstance(x, dict)] if isinstance(v, list) else []
 
 
-def _prune(db: "DB") -> None:
-    """顺手清：超过 PRUNE_S 的账（每次写入最多清一次，一条 SQL）。"""
-    cut = now() - PRUNE_S
-    def stale(raw: str | None) -> bool:
-        try:
-            v = json.loads(raw or "null")
-        except ValueError:
-            v = None
-        at = (v.get("at") if isinstance(v, dict) else max((float(x.get("at") or 0) for x in v), default=0) if isinstance(v, list) else 0) or 0
-        return bool(at) and float(at) < cut
+def _expired(key: str, raw: str | None, cut: float) -> bool:
+    try:
+        data = json.loads(raw)
+    except (TypeError, ValueError, RecursionError):
+        return False
+    item = key.startswith(KEY)
+    rows = [data] if item else data
+    if not isinstance(rows, list) or not rows:
+        return False
+    # 链摘要只在每一笔都已结算、过期时删除。直接比较避免损坏的超大整数转 float 溢出。
+    for rec in rows:
+        if not _valid_record(rec, digest=key[len(KEY):] if item else None) or _unresolved(rec):
+            return False
+        at = rec.get("at")
+        if type(at) not in (int, float) or not 0 < at < cut:
+            return False
+    return True
 
-    with db.write():
-        for k, raw in db.kv_scan(KEY):
-            if stale(raw):
-                db.kv_del(KEY + k[len(KEY):])
-        for k, raw in db.kv_scan(RUN):
-            if stale(raw):
-                db.kv_del(RUN + k[len(RUN):])
+
+def _prune(db: "DB") -> None:
+    """只在结算后分批轮转。读和解析不占写锁，删除时还要核对原值，避免误删新占位。"""
+    cut = now() - PRUNE_S
+    cursors = _CURSORS.setdefault(db, {})
+    expired = []
+    for prefix in (KEY, RUN):
+        rows = db.all("SELECT key,value FROM kv WHERE key>? AND key<? ORDER BY key LIMIT ?",
+                      (cursors.get(prefix, prefix), prefix + "\U0010ffff", PRUNE_BATCH))
+        expired.extend((r["key"], r["value"]) for r in rows if _expired(r["key"], r["value"], cut))
+        cursors[prefix] = rows[-1]["key"] if len(rows) == PRUNE_BATCH else prefix
+    if expired:
+        with db.write():
+            for key, raw in expired:
+                db.kv_del_if(key, raw)
 
 
 def last_steps(app: Any, sid: str, limit: int = 8) -> list[str]:
@@ -167,9 +235,9 @@ def retry_brief(app: Any, task: dict, root: str | None, prev_sid: str | None, pr
     from .. import prompts
 
     chain = _chain(app.db, root) if root else []
-    done = [x for x in chain if x.get("state") not in ("unknown", "attempted")]
-    unsure = [x for x in chain if x.get("state") == "unknown"]
-    tried = [x for x in chain if x.get("state") == "attempted"]
+    done = [x for x in chain if not _unresolved(x) and x.get("state") != "attempted"]
+    unsure = [x for x in chain if _unresolved(x)]
+    tried = [x for x in chain if not _unresolved(x) and x.get("state") == "attempted"]
     steps = last_steps(app, prev_sid) if prev_sid else []
     if not (done or unsure or tried or steps or prev_error):
         return ""

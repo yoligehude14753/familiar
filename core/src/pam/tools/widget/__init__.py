@@ -223,14 +223,41 @@ def _with_csp(html: str, head_extra: str = "") -> str:
 
 
 def create_html_card(app, artifact_id: str, title: str, html: str, session_id: str | None, *,
-                     height: int | float | None = None, head_extra: str = "", annual_report: bool = False) -> dict:
-    """用已登记的网页生成沙箱预览，共用禁联网策略和高度限制。"""
+                     height: int | float | None = None, head_extra: str = "",
+                     delivery_owner: str | None = None, delivery: dict | None = None, **extra) -> dict:  # default-ok: None = 无交付归属（普通网页卡）
+    """用已登记的网页生成沙箱预览，共用禁联网策略和高度限制。
+
+    交付归属走通用 `delivery_owner` / `delivery`；旧调用方按 provider 登记的标识仍能识别归属。
+    """
+    from ...works.artifacts import delivery_owner_hooks, delivery_owner_items
+
+    if delivery_owner is None and extra:
+        for owner, hooks in delivery_owner_items():
+            flag = getattr(hooks, "card_flag", None)
+            if flag and extra.get(flag):
+                delivery_owner = owner
+                break
+    if delivery_owner is not None and not isinstance(delivery_owner, str):
+        raise TypeError("create_html_card() got invalid delivery_owner")
+    if not delivery_owner and delivery is not None:
+        raise TypeError("create_html_card() got delivery without delivery_owner")
+    if not delivery_owner and extra:
+        raise TypeError(f"create_html_card() got unexpected keyword arguments: {', '.join(sorted(extra))}")
     data = {"artifact_id": artifact_id, "title": title, "html": _with_csp(html, head_extra),
             "sandbox": "allow-scripts", "network": False, "url": f"/v1/artifacts/{artifact_id}/file"}
     if isinstance(height, (int, float)) and height:
         data["height"] = max(80, min(1200, int(height)))
-    if annual_report:
-        data["annual_report"] = True
+    if delivery_owner:
+        data["delivery_owner"] = delivery_owner
+        if delivery is not None:
+            data["delivery"] = delivery
+        hooks = delivery_owner_hooks(delivery_owner)
+        fn = getattr(hooks, "card_meta", None) if hooks is not None else None
+        meta = {"delivery_owner": delivery_owner}
+        if callable(fn):
+            card_extra = fn(meta)
+            if isinstance(card_extra, dict):
+                data.update(card_extra)
     return app.presentations.create("html_widget", data, session_id)
 
 

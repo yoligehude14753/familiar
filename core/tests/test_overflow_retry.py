@@ -114,3 +114,70 @@ def test_usage_meta_model_from_usage_dict():
 
 def test_usage_meta_missing_fields():
     assert usage_meta(SimpleNamespace(usage=None)) == {"prompt_tokens": None, "completion_tokens": None, "model": None}
+
+
+async def test_local_too_long_retries_only_after_async_compaction_returns_true():
+    # 本地预检在发往上游前抛 too_long（llm.py:2406-2408）：初次请求没有发给上游。
+    local_too_long = LLMError(
+        "input about 120000 tokens / window 100000 / reserve 10000: too long",
+        kind="too_long",
+    )
+    step_call, turn_state = ScriptedStep(local_too_long, "答复"), {}
+    compact_calls = []
+
+    async def compact():
+        compact_calls.append(True)
+        return True
+
+    assert await call_with_overflow_retry(step_call, compact, state=turn_state) == "答复"
+    assert step_call.call_count == 2
+    assert compact_calls == [True]
+    assert turn_state[OVERFLOW_RETRIED_KEY] is True
+
+    later_error = LLMError("同回合后一步本地 too_long", kind="too_long")
+    later_step = ScriptedStep(later_error)
+    with pytest.raises(LLMError) as raised:
+        await call_with_overflow_retry(later_step, compact, state=turn_state)
+    assert raised.value is later_error
+    assert later_step.call_count == 1
+    assert len(compact_calls) == 1
+
+
+@pytest.mark.parametrize("compact_result", [False, None])
+async def test_too_long_without_confirmed_compaction_raises_original(compact_result):
+    original_error = LLMError(
+        "input about 120000 tokens / window 100000 / reserve 10000: too long",
+        kind="too_long",
+    )
+    step_call = ScriptedStep(original_error, "不应发出第二次请求")
+    compact_calls = []
+
+    async def compact():
+        compact_calls.append(compact_result)
+        return compact_result
+
+    with pytest.raises(LLMError) as raised:
+        await call_with_overflow_retry(step_call, compact, state={})
+    assert raised.value is original_error
+    assert step_call.call_count == 1
+    assert compact_calls == [compact_result]
+
+
+async def test_local_rejection_after_partial_stream_never_replays_prefix():
+    error = LLMError("smaller fallback", kind="too_long")
+    step, compact = ScriptedStep(error, "重复正文"), CountingCompact()
+    with pytest.raises(LLMError) as raised:
+        await call_with_overflow_retry(step, compact, state={"_cur": {"text": "已推送的前缀"}})
+    assert raised.value is error
+    assert compact.call_count == 0 and step.call_count == 1
+
+
+async def test_remote_rejection_after_local_fit_reports_actual_upstream_error():
+    async def compact():
+        return True
+
+    remote = context_error()
+    step = ScriptedStep(LLMError("local budget", kind="too_long"), remote)
+    with pytest.raises(LLMError) as raised:
+        await call_with_overflow_retry(step, compact, state={})
+    assert raised.value is remote

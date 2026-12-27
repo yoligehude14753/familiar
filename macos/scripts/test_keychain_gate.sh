@@ -4,7 +4,7 @@
 #
 # 用户要求：这台机器上就不应该再出现任何钥匙串请求。所以这里锁死三件事：
 #   1. 主路径只读文件，零 SecItem（迁移读取点全部注入成计数器，次数被 assert）；
-#   2. 旧凭据库只在「凭据文件不存在」时读一次，写完 migrated_from_keychain=1，重启后连闸门都不问；
+#   2. 旧凭据库给出明确答复后才写标记 2，暂时不可用不能把空标记写死；
 #   3. -34018 / -25308 / -128 / -25391 / -25291 / -25294 一律判不可用 → 跳过迁移、不重试、不弹错误；-25300 正常放过。
 #
 # 跑法：bash macos/scripts/test_keychain_gate.sh
@@ -12,7 +12,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="$(mktemp -d "${TMPDIR:-/tmp}/pam-test-secrets.XXXXXX")"; trap 'rm -rf "$OUT"' EXIT
-mkdir -p "$OUT"
+mkdir -p "$OUT/home"
+export HOME="$OUT/home" CFFIXED_USER_HOME="$OUT/home" TMPDIR="$OUT/home/"
 
 for t in KeychainGateTests SecretsFileTests; do
   { echo "import Foundation"; echo "import Security"
@@ -37,15 +38,22 @@ SHIM
 {
   echo 'import Foundation'
   echo 'import Security'
-  # 真进程取证：HOME 由外部注入（HOME=$OUT/nohome），进程里不做任何替换，
-  # 于是「隔离 HOME → 判定不可用 → 迁移跳过 → 标记落盘」走的是产品真路径。
+  # 用空 HOME 触发产品的预检；若误进入真正迁移读取，断言立即失败。
   cat <<'PROBE'
 if CommandLine.arguments.contains("--probe") {
     let home = ProcessInfo.processInfo.environment["HOME"] ?? "?"
-    let firstRun = !FileManager.default.fileExists(atPath: SecretFile.url(SecretSession.fileName).path)
-    // 先走产品真路径（首启判断 → 读凭据文件 / 那一次迁移），再去看闸门被判成什么
-    let hasToken = FirstRun.hasSavedToken(bundleID: "dev.yoli.pam.mac")
+    let firstRun = CommandLine.arguments.contains("--first")
+    let bundle = "dev.yoli.pam.tests.gate"
+    LegacyKeychain.readOne = { _ in fatalError("禁止访问系统凭据") }
+    let hasToken = SecretSession.hasToken(bundleID: bundle)
     let file = SecretFile.url(SecretSession.fileName)
+    if firstRun {
+        guard !hasToken, !FileManager.default.fileExists(atPath: file.path) else {
+            fatalError("旧库不可用时不得写死空标记")
+        }
+        // 模拟随后登录成功。下个进程从文件恢复，不能再查询旧库。
+        guard SecretSession.setToken("test-refresh", bundleID: bundle) else { fatalError("登录落盘失败") }
+    }
     let mode = ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.posixPermissions] as? NSNumber)?.intValue
     let dirMode = ((try? FileManager.default.attributesOfItem(atPath: SecretFile.directory.path))?[.posixPermissions] as? NSNumber)?.intValue
     let marker = (SecretFile.read(SecretSession.fileName)?[SecretSession.markerKey] as? NSNumber)?.intValue
@@ -54,8 +62,8 @@ if CommandLine.arguments.contains("--probe") {
     func oct(_ v: Int?) -> String { v.map { String($0, radix: 8) } ?? "-" }
     print("  HOME=\(home) 凭据目录=\(SecretFile.directory.path)")
     ok(SecretFile.directory.path.hasPrefix(home), "凭据目录落在隔离的 HOME 里（没写真实家目录）")
-    ok(!hasToken, "没有存过的令牌 → 首启判断 = 未登录（不是错误）")
-    ok(marker == 1, "迁移最多一次：migrated_from_keychain=1 已落盘")
+    ok(hasToken == !firstRun, "首次读不到凭据，写入后下次从文件恢复")
+    ok(marker == SecretSession.markerDecided, "登录后写入已决标记 2")
     ok(mode == 0o600, "session.json 权限 0600（实际 \(oct(mode))）")
     ok(dirMode == 0o700, "secrets 目录权限 0700（实际 \(oct(dirMode))）")
     if firstRun {
@@ -115,15 +123,15 @@ echo "=== 1：主路径读文件 / 迁移一次 / 不可用跳过 / 登出清空
 
 echo "=== 2：真进程，HOME 里没有登录钥匙串（隔离 HOME 的副本就是这个形态） ==="
 mkdir -p "$OUT/nohome"
-HOME="$OUT/nohome" "$OUT/run" --probe
+HOME="$OUT/nohome" CFFIXED_USER_HOME="$OUT/nohome" "$OUT/run" --probe --first
 echo "=== 3：同上，第二次启动（文件已存在 → 不迁移、不问闸门） ==="
-HOME="$OUT/nohome" "$OUT/run" --probe
+HOME="$OUT/nohome" CFFIXED_USER_HOME="$OUT/nohome" "$OUT/run" --probe
 
 echo "=== 4：接线（静态）==="
 bad=0
 ok()  { echo "  ✓ $*"; }
 no()  { echo "  ✗ $*" >&2; bad=$(( bad + 1 )); }
-S=Sources/PamMac/Store.swift; F=Sources/PamMac/FirstRun.swift; V=Sources/PamMac/CredentialVault.swift
+S=Sources/PamMac/Store.swift; B=Sources/PamMac/ShellBinding.swift; V=Sources/PamMac/CredentialVault.swift
 SF=Sources/PamMac/SecretsFile.swift; G=Sources/PamMac/KeychainGate.swift; A=Sources/PamMac/AppState.swift
 
 # 整个 App 只剩 SecretsFile.swift 里那两处（defaultReadOne / defaultReadAll）真 SecItem 调用，别处一条都没有
@@ -139,14 +147,13 @@ grep -q 'nonisolated(unsafe) static var readOne' "$SF" && grep -q 'nonisolated(u
   && ok "迁移读取点可注入（单测据此断言零调用）" || no "迁移读取点不可注入"
 
 # 主路径：Keychain 读文件，不碰 Security
-grep -q 'SecretSession.load(bundleID: bundleID)' "$S" && ok "Keychain.get/deviceSecret 读凭据文件" || no "Keychain 没读凭据文件"
+grep -q 'SecretSession.current()' "$S" && ok "Keychain.get/deviceSecret 读凭据文件" || no "Keychain 没读凭据文件"
 grep -q 'import Security' "$S" && no "Store.swift 还 import Security" || ok "Store.swift 不再 import Security"
-grep -q 'static func clearSession' "$S" && ok "Keychain.clearSession 存在（登出清文件项）" || no "缺 Keychain.clearSession"
-grep -q 'Keychain.clearSession()' "$A" && ok "退出登录走 clearSession" || no "退出登录没走 clearSession"
-[ "$(grep -c 'Keychain.set(nil)' "$A")" -ge 3 ] && ok "令牌作废 / 换核 / 重置只清令牌（set(nil)）" || no "令牌作废路径没清令牌"
-grep -q 'FirstRun.hasSavedToken()' "$A" && ok "首启判断走凭据文件" || no "首启判断没走凭据文件"
-grep -q 'static func hasSavedToken' "$F" && ok "FirstRun.hasSavedToken 在" || no "缺 FirstRun.hasSavedToken"
-grep -q 'SecretSession.hasToken' "$F" && ok "FirstRun.hasSavedToken → SecretSession（零 SecItem）" || no "FirstRun 没走 SecretSession"
+grep -q 'func signedOutByWeb() { resetThisMac() }' "$A" && grep -q 'ShellBinding.reset(' "$S" \
+  && ok "退出登录重置绑定及凭据" || no "退出登录未接入统一重置"
+grep -q 'Keychain.set(nil)' "$A" && ok "令牌被拒后清掉刷新令牌" || no "作废令牌没有清掉"
+grep -q 'ShellBinding.restore(' "$A" && grep -q 'SecretFile.read(SecretSession.fileName)' "$B" \
+  && ok "首启读取绑定快照，旧版文件从凭据层迁移" || no "首启未接入绑定快照"
 grep -q 'Keychain.flush()' Sources/PamMac/PamMacApp.swift && ok "退出前 flush 仍在（轮换令牌不丢）" || no "退出前没 flush"
 
 # 服务器密码：文件，且不进 UserDefaults

@@ -27,7 +27,7 @@ from pathlib import Path
 from ..pricing import is_long_context
 from ..types import USER_TEXT_CAP, USER_TEXT_MAX, Session, Usage, UsageEvidence, merge_usage_snapshots
 from .common import (as_count, billing_model, clean_text, placeholder_model, project_identity_from_metadata, span,
-                     text_of, to_epoch, year_window, real_model)
+                     record_parse_error, text_of, to_epoch, year_window, real_model)
 from .jsonl_generic import PARSE_ERRORS, iter_rows, main_model
 
 log = logging.getLogger(__name__)
@@ -72,6 +72,7 @@ def parse(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[Se
         return _parse_file(source, Path(path), year=year, tz=tz)
     except PARSE_ERRORS:
         log.debug("annual_report claude 解析失败 path=%s", path, exc_info=True)
+        record_parse_error()
         return []
 
 

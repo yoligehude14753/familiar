@@ -90,6 +90,8 @@ Grok Bot 的同类工具 `SendToAgent {agent_id, message, delivery, title}` 和�
 
 ### 3.1 设计依据
 
+**历史决定（2026-12-25 已修订）** 此前 Familiar 按单 Owner 设计，没有真人 Participant 共享会话。现在用户要求加入同一会话的真人参与者，见 §6。现有 Bot 群聊继续按自己的模型会话工作流运行。
+
 - 侧栏有「Groups / Group chats」分区，和 Bot 列表、Hidden Bots、Main Bot 并列。
 - 新建群聊：`New group chat`（`mod+shift+n`），新建栏「To:」输入收件人，候选是已有 Bot；输入新名字时提示「Type a name to create a Bot」，确认后先 `createAgent` 再 `createGroup{name, memberAgentIds, humanMemberUserIds}`。按钮「Create group chat」。
 - 失败：「The group could not be created. Your draft and recipients are saved. Review the recipients and try again.」；建群失败时回滚刚建的 Bot（`deleteAgents`），回滚也失败时提示「…some new Bots could not be removed…」；结果不确定时「Group creation could not be confirmed. Your draft is saved and no message was sent.」；重试按钮「Retry group creation」。
@@ -97,7 +99,7 @@ Grok Bot 的同类工具 `SendToAgent {agent_id, message, delivery, title}` 和�
 - 用量提示：「Group chats spend more of your included usage because multiple Bots process each message」，可关闭（Dismiss group chat usage notice）。
 - 主 Bot：「Main Bot / Choose a primary Bot」，Team Bot 不能当主 Bot。
 
-Familiar 是单用户（owner），群里的人类成员只有用户自己；Grok 的团队成员、分享、Team Bot 不做。
+历史设计曾将 Familiar 定义为单用户 owner 产品。该结论不再适用于 §6 的单会话邀请。项目角色、全局账号管理和多 Bot Team Bot 仍不在本次会话邀请范围内。
 
 ### 3.2 Bot（`bots` 模块）
 
@@ -212,3 +214,57 @@ macOS App 用 WKWebView 加载 web 界面，所以前端只做 web 和 Android �
 5. 不改别的模块的内部代码；碰到的共享文件（`app.py` 注册、`rpc.py` 方法表、`REGISTRY.toml`、CONTRACT）只追加。
 
 模块框架（`claude/modules`）合入 main 前，各分支先按 §0 的表写 `REGISTRY.toml` 条目；框架没到时用一个临时判断 `cfg.modules.get(id, False)`（直接读 config.toml `[modules]`，默认关），测试里显式打开；框架合入后 rebase 换成 `app.modules.enabled(id)`。
+
+## 6. 真人 Participant 共享一个现有会话
+
+2026-12-25 用户要求复用 Pi Roam 的关键协作路径：Owner 发邀请，Participant 加入指定会话，看到完整可见对话并发送消息触发同一个 Agent，Owner 同步看到双方消息与 Agent 回复。
+
+### 6.1 范围与用户路径
+
+- 在会话信息面板选择「邀请参与者」。创建前说明 Participant 可以读取该会话当前和之后的可见消息、发送新消息并触发 Agent 回复；推理使用该 Core 的模型设置并计入 Owner 的用量。
+- 生成只绑定当前 `session_id` 的邀请。邀请兑换时录入显示名，成为该会话的 Participant。默认邀请码 30 分钟内兑换一次；加入后权限持续到 Owner 移除该 Participant 或撤销其会话权限。
+- Owner 和 Participant 打开同一个会话 ID。历史消息、后续消息和可见工具活动实时同步。消息保留实际发送人的身份。
+- Participant 只获得指定会话的可见对话，不获得其他会话、其他项目、全局记忆或设备管理权限。没有项目绑定的会话不会因此获得文件系统访问。
+
+### 6.2 身份、授权与收口
+
+- 会话邀请使用单会话 scoped guest 身份，不兑换成普通团队成员，不继承团队或项目角色。授权只绑定被邀请的会话，项目绑定不会赋予项目成员权限。
+- 邀请原文仅在创建时返回，存储 token 哈希。兑换成功生成独立的会话访问凭据；服务端将它绑定到 Participant、`session_id` 和 Owner Core。重连使用仍有效的参与者凭据，失效后须由 Owner 重新邀请，旧链接不能再次兑换。
+- scoped guest 只使用 `/v1/participant/*` HTTP API。历史与事件长轮询按 token 绑定的单一会话核对授权；事件只回 `changed` 与游标。Owner 普通 WebSocket 不接受 Participant token。
+- 当前 Participant 轮次只使用同一会话可见的 user / assistant 文字；历史 API 也只返回这些文字。它尚未显示或带入工具轨迹，因而还没有达到用户要求的 Pi Roam “完整上下文”。目标行为是只在被分享会话内显示其可见工具步骤，并让 Participant 回复使用同一份公开会话轨迹。仍然不注入 Owner workspace、全局记忆、目标、隐藏消息、推理或其他会话；工具 schema 与执行入口继续拒绝 Participant 发起新工具调用。
+- Participant 也能查看被分享会话中可见 user 消息引用的图片和附件。历史只返回 `file_id/name/mime/size/kind`，文件内容通过带 Participant Bearer 的 `/v1/participant/files/{id}` 按需读取。每次读取复核凭据、会话范围、可见消息引用与清空分界点；不返回本机路径、上传范围或其他会话附件。Owner 邀请说明披露这一共享范围。
+- Owner workspace、全局记忆、隐藏系统行、推理和其他会话不随邀请共享。邀请界面需要明确说明该 Participant 能查看被分享会话内的工具调用与结果，Owner 创建邀请即授权该范围。
+- Owner 移除 Participant 或撤销邀请后，请求立即失效；等待中的长轮询会在撤权后返回失效。访客页面在下一次轮询收到拒绝后清理会话数据，刷新和新访客均无法继续使用旧邀请。后台标签页定时器节流时，屏幕清理要等页面恢复轮询。
+- Participant 的话可以触发普通 Agent 回复。项目绑定不自动开放文件访问。Participant 的话不能替 Owner 批准外部发送、付款或破坏性变更，这些仍走 Owner 的现有确认卡。
+
+### 6.3 单一会话队列
+
+Owner 和 Participant 的输入共用底层的 `hybrid_inputs`、`InputQueue` 和 `TurnRegistry`。一个 session 同时只有一个活动回合，其余消息入持久队列。Owner 看见队列状态、发言人和回复来源。Participant 不能取消 Owner 的活动回合，也不能删除历史消息。
+
+### 6.4 现有代码的复用与边界
+
+- 复用会话存储、单回合登记、持久输入队列、delta 事件与聊天页。
+- 现有 `member.invite` 加入团队，邀请兑换要求设备已登录；它的范围不能改成单会话 scope。
+- 现有 `sessions.read` 和 `/v1/shared/<token>/s/<sid>` 只读已归档记录。`share_links` 已有 `scope.kind=session`，但不提供实时聊天，也不允许写入。不要把旧只读链接直接升级成可写凭据。
+- 现有 `groups` 面向多个 Bot，不承载真人 Participant。
+
+实现已建立单会话 Participant 兑换和访问记录。队列领取与重启恢复会复核 Participant 授权，撤权后排队但尚未启动的参与者消息不会继续执行。会话边界通过 scoped HTTP 路由、Owner RPC 入口、队列入口和访客界面分别检查。
+
+### 6.5 验收
+
+- Owner 建会话 A、B，只邀请 Participant 到 A。Participant 能看 A 的可见历史，B 列表和直达请求都没有内容。
+- Participant 发消息后 Agent 在 A 回复，Owner 与 Participant 都实时看见；Owner、Participant 同时发送时按 Core 持久入队顺序处理，客户端时钟不决定顺序。
+- Participant 不能管理成员、项目或设备，也不能用 Owner 身份跳过高影响操作审批。项目会话的文件操作限定在该项目根目录。
+- Participant 能打开被分享会话可见 user 消息引用的全部普通附件；隐藏消息、清空前消息、其他会话文件和撤权后的附件请求均不可访问。
+- Owner 移除 Participant 后，在线页、刷新和新访客均无法再看或写 A；Owner 继续使用 A 不受影响。
+- 在合成项目、本机和 Sunny / LL / daheng 上验证深链、连接范围、实时消息、角色拒绝、撤销和断线重连。只使用隔离测试 Core，不部署、不做 OTA。
+
+### 6.6 已实现证据与设备边界
+
+Web 实现位于 `web/src/pages/Participant.tsx`、`web/src/components/ParticipantSharePanel.tsx` 和 `web/src/pages/Chat.tsx`；HTTP 授权与事件游标位于 `core/src/pam/entry/participant_http.py`，持久邀请与凭据位于 `core/src/pam/team/participant.py`，Owner 队列、sender 和撤权复核位于 `core/src/pam/turn/turn_queue.py` 与 `turn_recovery.py`。Participant 模型上下文隔离见 `core/src/pam/turn/turn_prompt.py`。附件路径复用 uploads canonical metadata，访客文件读取每次重新校验 session scope。
+
+协作分支的 Core / Web 定向回归、两个隔离 Chromium 页面点击流程和 Participant HTTP 附件回归已通过，模型回复由合成模型生成。该证据不是最终整合 SHA 的真机验收；Sunny、LL、daheng 和设备级 eval 仍待该 SHA 完成。
+
+### 6.7 Pi Roam 参照与当前差距
+
+本机调研记录确认 Pi Roam 的 Participant 页面显示完整会话、折叠工具步骤、模型名和费用条，并能在同一会话发言、触发 Agent 回复。Familiar 已接入可见安全工具轨迹、模型来源信息和附件，但尚未接入费用条。隔离 Chromium 与附件 HTTP 测试不代表最终整合 SHA 的真机验收。参考 [本机调研报告](/Users/yoligehude/Documents/deepseek-harness/default-workspace/pi-roam-research-20261223/report/Pi-Roam-vs-Familiar-实测调研报告-20261223.md)。

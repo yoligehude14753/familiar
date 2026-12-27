@@ -279,3 +279,148 @@ async def test_model_steer_into_task_leaves_normal_turn_and_restart_does_not_fak
     phone_use.RUNS.clear()
     assert sid not in app.agent.recovery.recover_turns()  # 重启后不补假的「被打断了」
     assert tail.classify(app.session_store.history(sid)) == tail.NONE
+
+
+# ---------- Participant 落库身份：Owner 队列写 RPC 不得借用/改写参与者消息 ----------
+def _seed_participant(app, *, mid="part_msg_064", sid="main", text="参与者的排队消息", queued=True):
+    """按 Participant HTTP 的真实落库形状写合成消息：两张表的 meta 带身份，hybrid_inputs.run 记 origin=participant。"""
+    from pam.chat import user_input
+
+    from pam.team import participant
+
+    participant.ensure_schema(app.db)
+    core = str(app.keys.host_id)
+    invite = participant.create_invite(app.db, sid, core, created_by="mem_owner")
+    guest = participant.redeem(app.db, invite["token"], "合成访客", owner_core=core)
+    prepared = user_input.prepare(text, via=user_input.TYPED, origin=user_input.OUTSIDE, meta={
+        "origin": "participant", "identity": "participant", "participant_id": guest["participant_id"],
+        "display_name": guest["display_name"],
+    })
+    ack = {"delivery": "queue", "queued": True} if queued else {"delivery": "start"}
+    got, snapshot, duplicate = app.agent.queue.intake(
+        sid, prepared.text, prepared.meta, message_id=mid, run={"origin": "participant"}, queued=queued, ack=ack)
+    assert got == mid and duplicate is False and snapshot == ack
+    return mid
+
+
+def _message_snapshot(app, mid):
+    row = app.db.one("SELECT content, meta FROM messages WHERE message_id=?", (mid,))
+    return None if row is None else {key: row[key] for key in ("content", "meta")}
+
+
+def _queued_db_snapshot(app, mid):
+    row = app.db.one("SELECT status, text, meta, run FROM hybrid_inputs WHERE message_id=?", (mid,))
+    return None if row is None else {key: row[key] for key in ("status", "text", "meta", "run")}
+
+
+def _side_count(app):
+    return app.db.one("SELECT COUNT(*) AS n FROM sessions WHERE kind='side'")["n"]
+
+
+async def test_participant_queued_to_side_forbidden_and_unchanged(app, fake_llm):
+    r, _ = rpc(app)
+    mid = _seed_participant(app, mid="part_to_side_064", text="参与者的排队任务")
+    msg_before, queued_before, db_before = _message_snapshot(app, mid), dict(app.agent.queue.queued_row(mid)), _queued_db_snapshot(app, mid)
+    items_before, sides_before, calls_before = app.agent.queue.queue_items("main"), _side_count(app), len(fake_llm.calls)
+    with pytest.raises(RpcError) as err:
+        await r.call("chat.queue.to_side", {"message_id": mid})
+    assert err.value.code == "forbidden"
+    assert _side_count(app) == sides_before
+    assert _message_snapshot(app, mid) == msg_before
+    assert dict(app.agent.queue.queued_row(mid)) == queued_before and _queued_db_snapshot(app, mid) == db_before
+    assert app.agent.queue.queue_items("main") == items_before
+    assert len(fake_llm.calls) == calls_before
+
+
+async def test_participant_queued_edit_forbidden_and_unchanged(app, fake_llm):
+    r, _ = rpc(app)
+    busy = asyncio.get_running_loop().create_future()
+    holder = hold_turn(app.agent, "main", busy)
+    try:
+        mid = _seed_participant(app, mid="part_edit_064", text="参与者原话")
+        msg_before, queued_before, db_before = _message_snapshot(app, mid), dict(app.agent.queue.queued_row(mid)), _queued_db_snapshot(app, mid)
+        items_before, calls_before = app.agent.queue.queue_items("main"), len(fake_llm.calls)
+        with pytest.raises(RpcError) as err:
+            await r.call("chat.queue.edit", {"session_id": "main", "message_id": mid, "text": "Owner 改写的正文"})
+        assert err.value.code == "forbidden"
+        assert _message_snapshot(app, mid) == msg_before
+        assert dict(app.agent.queue.queued_row(mid)) == queued_before and _queued_db_snapshot(app, mid) == db_before
+        assert app.agent.queue.queue_items("main") == items_before
+        assert len(fake_llm.calls) == calls_before
+    finally:
+        busy.cancel()
+        app.agent.turns.finish(holder, "cancelled")
+
+
+async def test_participant_queued_steer_now_forbidden_and_unchanged(app, fake_llm):
+    release = gate(fake_llm)
+    fake_llm.push("Owner 回合的回复")
+    r, _ = rpc(app)
+    await r.call("chat.stream", {"text": "Owner 正在跑"})
+    await until(lambda: any(c["role"] == "chat" for c in fake_llm.calls))
+    mid = _seed_participant(app, mid="part_steer_064", text="参与者的插话")
+    msg_before, queued_before, db_before = _message_snapshot(app, mid), dict(app.agent.queue.queued_row(mid)), _queued_db_snapshot(app, mid)
+    items_before, calls_before = app.agent.queue.queue_items("main"), len(fake_llm.calls)
+    try:
+        with pytest.raises(RpcError) as err:
+            await r.call("chat.queue.steer_now", {"message_id": mid})
+        assert err.value.code == "forbidden"
+        assert _message_snapshot(app, mid) == msg_before
+        assert dict(app.agent.queue.queued_row(mid)) == queued_before and _queued_db_snapshot(app, mid) == db_before
+        assert app.agent.queue.queue_items("main") == items_before
+        assert len(fake_llm.calls) == calls_before
+        assert not [e for e in events(app, "chat.steer.updated") if e["message_id"] == mid]
+    finally:
+        if app.db.one("SELECT 1 AS x FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)):
+            await r.call("messages.delete", {"message_id": mid})
+        release.set()
+        await idle(app)
+
+
+@pytest.mark.parametrize("state", ["succeeded", "queued", "missing"])
+async def test_participant_retry_forbidden_and_unchanged(app, fake_llm, state):
+    r, _ = rpc(app)
+    mid = _seed_participant(app, mid=f"part_retry_064_{state}", text="参与者要重试的话", queued=(state == "queued"))
+    if state == "succeeded":
+        with app.db.write() as c:
+            c.execute("UPDATE hybrid_inputs SET status='succeeded' WHERE message_id=?", (mid,))
+    elif state == "missing":
+        with app.db.write() as c:
+            c.execute("DELETE FROM hybrid_inputs WHERE message_id=?", (mid,))
+    msg_before, db_before = _message_snapshot(app, mid), _queued_db_snapshot(app, mid)
+    items_before, calls_before = app.agent.queue.queue_items("main"), len(fake_llm.calls)
+    with pytest.raises(RpcError) as err:
+        await r.call("chat.retry", {"session_id": "main", "message_id": mid})
+    assert err.value.code == "forbidden"
+    assert _message_snapshot(app, mid) == msg_before
+    assert _queued_db_snapshot(app, mid) == db_before
+    assert app.agent.queue.queue_items("main") == items_before
+    assert len(fake_llm.calls) == calls_before
+
+
+async def test_participant_send_now_keeps_participant_origin_without_owner_tools(app, fake_llm):
+    r, _ = rpc(app)
+    mid = _seed_participant(app, mid="part_send_now_064", text="参与者自己发")
+    fake_llm.push("参与者的回复")
+    out = await r.call("chat.queue.send_now", {"message_id": mid})
+    assert out == {"session_id": "main", "message_id": mid}
+    await idle(app)
+    calls = [c for c in fake_llm.calls if c["role"] == "chat"]
+    assert len(calls) == 1 and calls[0]["tools"] == []
+    hist = await r.call("chat.history", {"session_id": "main"})
+    sent = next(m for m in hist["messages"] if m["message_id"] == mid)
+    guest_id = app.db.one("SELECT participant_id FROM participants WHERE session_id='main'")["participant_id"]
+    assert sent["sender"] == {"role": "participant", "participant_id": guest_id, "display_name": "合成访客"}
+    assert [m["text"] for m in hist["messages"] if m["role"] == "assistant"][-1] == "参与者的回复"
+
+
+async def test_participant_queue_reorder_and_delete_still_allowed(app, fake_llm):
+    r, _ = rpc(app)
+    a = _seed_participant(app, mid="part_order_a_064", text="参与者甲")
+    b = _seed_participant(app, mid="part_order_b_064", text="参与者乙")
+    res = await r.call("chat.queue.reorder", {"session_id": "main", "message_ids": [b, a]})
+    assert [x["message_id"] for x in res["items"]] == [b, a]
+    await r.call("messages.delete", {"message_id": b})
+    assert app.db.one("SELECT 1 AS x FROM hybrid_inputs WHERE message_id=?", (b,)) is None
+    assert app.db.one("SELECT 1 AS x FROM messages WHERE message_id=?", (b,)) is None
+    assert [x["message_id"] for x in app.agent.queue.queue_items("main")] == [a]

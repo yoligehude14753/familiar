@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { go, useCore } from '../lib/core'
 import { t } from '../lib/i18n'
 import { userMessage } from '../lib/errors'
-import { toast } from './ui'
+import { clearErrorToasts, toast } from './ui'
 import { Icon } from './Icon'
 import { usePoll } from '../lib/poll'
 import {
   adoptAndUse, availabilityOf, choiceDescription, choiceLabel, hasPreciseRecovery, inspectRequest, installRequest,
-  isLocalSource, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, reasonText,
+  isLocalSource, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, recoveryErrorText,
   recoveryRecommended, recoveryRevision, recoveryRunning, recoveryStageText, recoverySummary, recoverModels,
   sourceRowActions, startRequest, targetVerifyRequest, verifyAndUse, verifyRequest,
   type ModelRecoveryView, type PendingRecovery, type PendingRecoveryOutcome, type RecoveryChoice,
@@ -34,6 +34,16 @@ export function choiceRequest(choice: RecoveryChoice, rev?: number): Record<stri
 export function choiceReady(choice: RecoveryChoice, rev?: number): boolean {
   if (choice.action === 'adopt') return !!choice.base_url || !!choice.engine_id
   return !!choiceRequest(choice, rev)
+}
+
+/** 按钮下方状态行：空串不画；与顶部 summary.detail 归一化空白后相同也不画（同一句报错只出现一次）。 */
+export function dedupeStatusLine(line: string | null | undefined, detail: string | null | undefined): string {
+  const raw = typeof line === 'string' ? line.trim() : ''
+  if (!raw) return ''
+  const norm = (s: string) => s.replace(/\s+/g, ' ').trim()
+  const d = typeof detail === 'string' ? norm(detail) : ''
+  if (d && norm(raw) === d) return ''
+  return raw
 }
 
 // 同页多个恢复组件（RecoveryPanel / EngineList / EngineInstall / SourceRowActions）可能同时看到同一条 running 操作：
@@ -205,6 +215,10 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
   const summary = recoverySummary(view)
   const rec = recoveryRecommended(view)
   const viewRev = recoveryRevision(view)
+  // 模型恢复可用后清掉之前残留的红色报错条（成功回执仍照常显示）。
+  useEffect(() => {
+    if (summary?.tone === 'ok' && !serverRunning) clearErrorToasts()
+  }, [summary?.tone, serverRunning])
   const sources = view?.sources ?? []
   const preferred = (view?.preferred_id && sources.find((s) => s.id === view.preferred_id))
     || sources.find((s) => s.enabled !== false && s.availability === 'unverified')
@@ -212,6 +226,7 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
   const src = rec === 'verify_current' ? preferred : undefined
 
   const finishSuccess = (msg?: string) => {
+    clearErrorToasts()
     if (msg) toast(msg, { tone: 'ok' })
     const changed = onChangedRef.current
     const done = onDoneRef.current
@@ -228,7 +243,6 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
     if (o.kind === 'failed' || o.kind === 'cancelled' || o.kind === 'blocked') {
       if (o.conflicts) setChoices([])
       setOutcome({ kind: o.kind === 'blocked' ? 'blocked' : 'failed', ok: false, message: o.message })
-      if (o.kind === 'failed') toast(o.message, { tone: 'bad' })
       if (o.refresh) onChangedRef.current?.()
       return
     }
@@ -276,9 +290,7 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
       return
     }
     if (res.conflict) setChoices([])
-    if (res.kind === 'failed' || res.kind === 'unsupported' || res.kind === 'error' || res.kind === 'blocked' || res.kind === 'uncertain') {
-      toast(res.message, { tone: 'bad' })
-    }
+    // 失败 / 不确定原因已经由 setOutcome 写在恢复面板里，不再重复弹红色 toast。
     onChangedRef.current?.()
   }
   const running = pending.waiting || serverRunning
@@ -315,7 +327,6 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
         setBusy('')
         const msg = t('服务器返回的恢复选项不完整，请重新检查。')
         setOutcome({ kind: 'error', ok: false, message: msg })
-        toast(msg, { tone: 'bad' })
         return
       }
       doneAction = String(req.action || doneAction)
@@ -346,7 +357,9 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
   if (!summary) return null
 
   const paidAsked = !!view?.needs_paid_confirmation || view?.chat_reason === 'paid_confirmation_required'
-  const statusLine = outcome?.message || (view?.recovery?.state === 'failed' ? reasonText(view.recovery.reason_code) || t('恢复没有成功，请查看原因后重试。') : '')
+  // 失败原因已在顶部结论（summary.detail）里显示一次；按钮下面不再重复同一句（Wave 1 截图 02_u11a_no_tools_error）
+  const rawStatusLine = outcome?.message || (view?.recovery?.state === 'failed' && !summary.detail ? recoveryErrorText(view.recovery) || t('恢复没有成功，请查看原因后重试。') : '')
+  const statusLine = dedupeStatusLine(rawStatusLine, summary.detail)
   // 模型已可正常使用，且没有进行中的恢复 / 待确认选项 / 付费确认 / 恢复结果需要展示：整块不渲染。
   if (summary.tone === 'ok' && !serverRunning && !paidAsked && choices.length === 0 && !outcome && !busy && !paidBusy && !pending.pending) return null
 
@@ -425,6 +438,7 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
   const acts = sourceRowActions(view, source, localIds)
   const pending = useRecoveryPending(view, (o) => {
     if (o.kind === 'ready') {
+      clearErrorToasts()
       toast(o.message, { tone: 'ok' })
       onChangedRef.current?.()
       return
@@ -434,7 +448,6 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
       return
     }
     setErr(o.message)
-    if (o.kind === 'failed') toast(o.message, { tone: 'bad' })
     if (o.refresh) onChangedRef.current?.()
   })
   usePoll(() => onChangedRef.current?.(), 2500, !!pending.pending)
@@ -451,7 +464,7 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
     try {
       if (kind === 'verify_and_use') {
         const res = await verifyAndUse(c, source.id, recoveryRevision(view))
-        if (res.kind === 'success') { toast(res.message, { tone: 'ok' }); onChangedRef.current?.() }
+        if (res.kind === 'success') { clearErrorToasts(); toast(res.message, { tone: 'ok' }); onChangedRef.current?.() }
         else if (res.kind === 'running') {
           const p = pendingFromResponse(res.response, 'verify_and_use', { sourceId: source.id })
           if (p) pending.start(p)
@@ -460,14 +473,14 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
         }
         else if (res.kind === 'awaiting') { toast(res.message); onChangedRef.current?.() }
         else if (res.kind === 'failed' || res.kind === 'error' || res.kind === 'unsupported' || res.kind === 'blocked' || res.kind === 'uncertain') {
-          setErr(res.message); toast(res.message, { tone: 'bad' }); onChangedRef.current?.()
+          setErr(res.message); onChangedRef.current?.()
         }
       } else if (kind === 'test') {
         const r = await c.request<{ ok?: boolean; error?: string | null }>('models.test', { id: source.id }, 300_000)
         if (r?.ok === true) toast(t('来源测试通过，可以正常回复。'), { tone: 'ok' })
         else {
           const msg = (typeof r?.error === 'string' && r.error) || t('测试没有通过，原配置已保留。')
-          setErr(msg); toast(msg, { tone: 'bad' })
+          setErr(msg)
         }
         onChangedRef.current?.()
       } else if (kind === 'refresh_share') {
@@ -483,7 +496,7 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
       }
     } catch (e) {
       const msg = userMessage(e)
-      setErr(msg); toast(msg, { tone: 'bad' })
+      setErr(msg)
       if ((e as { code?: string } | null)?.code === 'conflict') onChangedRef.current?.()
     } finally {
       setBusy('')

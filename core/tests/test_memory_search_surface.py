@@ -13,8 +13,15 @@ import pytest
 
 def put_rows(app, rows: list[tuple[str, str, str]]) -> None:
     """直接往 memory_fts 写行（绕开整理 / 重建索引的影响），kind 写角色。"""
+    from pam.mem.memory import bigram_tokens
+
+    cols = {r["name"] for r in app.db.all("PRAGMA table_info(memory_fts)")}
     with app.db.write() as c:
-        c.executemany("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", rows)
+        if {"topic", "bigrams"} <= cols:
+            c.executemany("INSERT INTO memory_fts(ref,kind,text,topic,bigrams) VALUES(?,?,?,?,?)",
+                          [(ref, kind, text, "", bigram_tokens(text)) for ref, kind, text in rows])
+        else:
+            c.executemany("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", rows)
 
 
 def add_claim(app, cid, text, *, status="kept", kind="fact", at=None, origin="user_said", explicit=1, supersedes=None):
@@ -26,7 +33,7 @@ def add_claim(app, cid, text, *, status="kept", kind="fact", at=None, origin="us
 
 
 def add_item(app, iid, text, *, consolidated=1, at=None):
-    """一条观察条目（截图 / 通知 / 文件里读到的）：consolidated=1 = 已经整理过，不进 memory_fts。"""
+    """一条观察条目（截图 / 通知 / 文件里读到的）：整理过的也进同一份 memory_fts（角色 item）。"""
     with app.db.write() as c:
         c.execute("INSERT INTO memory_items(item_id, text, source, created_at, consolidated) VALUES(?,?,?,?,?)",
                   (iid, text, "screen", at or time.time(), consolidated))
@@ -38,8 +45,8 @@ def test_search_items_fallback(app):
     add_item(app, "mem_cc_bill", text)
     add_item(app, "mem_unrelated", "小区门口新开了一家面包店，周六打折")
     app.memory.reindex()
-    # 反向守卫：整理过的条目本来就不在索引里（修复前正是因为这个永远搜不到）
-    assert not app.db.one("SELECT 1 AS x FROM memory_fts WHERE ref='mem_cc_bill'")
+    # 单一投影：整理过的条目直接进索引，角色是 item（不再是直查 memory_items 全表的补充档）
+    assert app.db.one("SELECT kind FROM memory_fts WHERE ref='mem_cc_bill'") == {"kind": "item"}
     hits = {h["ref"]: h for h in app.memory.search("信用卡 账单金额 还款日", top_k=8)}
     assert "mem_cc_bill" in hits
     assert hits["mem_cc_bill"]["kind"] == "item" and hits["mem_cc_bill"]["tier"] == "item"
@@ -53,6 +60,7 @@ def test_items_noise_cap(app):
     put_rows(app, [("clm_bill", "claim", "他的信用卡账单金额是 ¥1042.20，最后还款日是 2026-11-25")])
     for i in range(12):
         add_item(app, f"mem_noise_{i}", f"信用卡账单金额 还款日 截图观察 第 {i} 张")
+    app.memory.reindex()
     hits = app.memory.search("信用卡 账单金额 还款日", top_k=8)
     refs = [h["ref"] for h in hits]
     assert refs[0] == "clm_bill"  # 条目优先
@@ -63,8 +71,10 @@ def test_items_noise_cap(app):
 # ---------- ③ hits 门槛：泛词（只命中一个检索词）不触发条目档 ----------
 def test_items_need_two_hits(app):
     add_item(app, "mem_shop", "他常去的那家咖啡店在楼下")
+    app.memory.reindex()
     assert app.memory.search("咖啡店") == []  # 一个检索词：hits=1 < 2，不进来
     add_item(app, "mem_shop2", "他常去的那家咖啡店在楼下，营业到 22 点")
+    app.memory.reindex()
     hits = [h for h in app.memory.search("咖啡店 营业") if h["kind"] == "item"]
     assert [h["ref"] for h in hits] == ["mem_shop2"]  # 两个检索词命中才要
 
@@ -76,6 +86,7 @@ def test_search_superseded_demoted_not_dropped(app):
     add_claim(app, "clm_card_new", "他的招商银行储蓄卡是工资入账账户，尾号 1273", status="kept")
     put_rows(app, [("clm_card_new", "claim", "他的招商银行储蓄卡是工资入账账户，尾号 1273")])
     add_claim(app, "clm_card_old", "他的招商银行储蓄卡是工资入账账户，尾号 4399", status="superseded")
+    put_rows(app, [("clm_card_old", "claim", "他的招商银行储蓄卡是工资入账账户，尾号 4399")])
     hits = [h for h in app.memory.search("招商银行 工资入账账户", top_k=8) if h["ref"].startswith("clm_card_")]
     assert [h["ref"] for h in hits] == ["clm_card_new", "clm_card_old"]
     assert hits[0]["tier"] == "bm25" and hits[1]["tier"] == "old"
@@ -93,6 +104,7 @@ def test_result_carries_status(app):
     add_claim(app, "clm_phone_now", "他现在的手机号是 13800000000", status="kept", kind="fact")
     put_rows(app, [("clm_phone_now", "claim", "他现在的手机号是 13800000000")])
     add_claim(app, "clm_phone_prev", "他以前的手机号是 13900000000", status="superseded", kind="fact")
+    put_rows(app, [("clm_phone_prev", "claim", "他以前的手机号是 13900000000")])
     with app.db.write() as c:
         c.execute("UPDATE memory_claims SET supersedes_claim_id='clm_phone_prev' WHERE claim_id='clm_phone_now'")
     hits = {h["ref"]: h for h in app.memory.search("手机号 13800000000 13900000000", top_k=8)}
@@ -112,7 +124,7 @@ def test_fts_kind_is_role_not_claim_kind(app):
     assert "preference" not in set(rows.values())
     # index_rows 与 rebuild_index 同一口径
     read = lambda sql, args=(): [tuple(r.values()) for r in app.db.all(sql, args)]  # noqa: E731  与 _reindex_here 同一种读法
-    assert any(kind == "claim" and ref == "clm_role" for ref, kind, _ in memory_mod.index_rows(app.ws.root, (), read))
+    assert any(kind == "claim" and ref == "clm_role" for ref, kind, *_ in memory_mod.index_rows(app.ws.root, (), read))
     hit = [h for h in app.memory.search("团子的橘猫") if h["ref"] == "clm_role"][0]
     assert hit["claim_kind"] == "preference" and hit["status"] == "kept"  # 语义 kind 换个位置给模型
     # 反向守卫：status 过滤真的生效——索引里残留的已忘条目不出（修复前这道判断对整批数据失效）
@@ -165,7 +177,7 @@ def test_get_item_id(app):
     text = "截图：2026-12-09 G1974 次列车 苏州—成都东 09:12 开，二等座 08 车 12F"
     add_item(app, "mem_train", text)
     app.memory.reindex()
-    assert not app.db.one("SELECT 1 AS x FROM memory_fts WHERE ref='mem_train'")  # 不在索引里
+    assert app.db.one("SELECT kind FROM memory_fts WHERE ref='mem_train'") == {"kind": "item"}
     found = app.memory.read("mem_train")
     assert found and found["kind"] == "item" and found["text"] == text
     assert app.memory.get("mem_train") == text

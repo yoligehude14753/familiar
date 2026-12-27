@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -113,4 +115,42 @@ test('keeper start: Node detached spawn（不经 PowerShell Start-Process：那�
   assert.equal(await new Promise((res) => setTimeout(() => res(alive(pid)), 300)), true, '起完还在跑（没有被父进程的退出带走）')
   try { process.kill(pid) } catch { /* 已经没了 */ }
   await rm(dir, { recursive: true, force: true })
+})
+
+// 跑真实登录入口、会话校验和磁盘读取，只替换系统存储与派生看护的最后一步。
+test('--core-keeper 开机启动只认有效的本机绑定', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'fam-keeper-login-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const home = join(dir, '.pam-solo'), config = join(home, 'config.toml')
+  await mkdir(home)
+  const local = { base: 'http://127.0.0.1:18820', access_token: 'a', refresh_token: 'r', node_id: 'device' }
+  const probe = `
+    const assert = require('node:assert/strict')
+    const home = process.env.HOME
+    assert.equal(require('node:os').homedir(), home)
+    let ready = false, started = 0
+    require.cache[require.resolve('electron')] = { exports: {
+      app: { whenReady: async () => { await Promise.resolve(); ready = true },
+        getPath: key => { assert.equal(key, 'userData'); assert(ready); return home },
+        exit: () => console.log(started) },
+      safeStorage: { isEncryptionAvailable: () => false },
+    } }
+    require('./dist/core-keeper.js').startKeeperDetached = () => { started++ }
+    require('./dist/boot.js')
+  `
+  for (const [label, session, installed, expected] of [
+    ['未绑定', null, true, 0], ['缺少令牌', { ...local, access_token: '' }, true, 0],
+    ['配置缺失', local, false, 0], ['远端', { ...local, base: 'https://other.invalid' }, true, 0],
+    ['身份已丢失', { ...local, host_id: 'aaaaaaaaaaaaaaaa' }, true, 0], ['有效旧版本机', local, true, 1],
+  ]) {
+    if (installed) await writeFile(config, '')
+    else await rm(config, { force: true })
+    await writeFile(join(dir, 'session.json'), JSON.stringify(session))
+    const result = spawnSync(process.execPath, ['-e', probe, '--', '--core-keeper'], {
+      cwd: fileURLToPath(new URL('../', import.meta.url)), encoding: 'utf8', timeout: 5000,
+      env: { ...process.env, HOME: dir, USERPROFILE: dir, PAM_CORE_RUNTIME: join(dir, 'Core'), PAM_PORT: '18820' },
+    })
+    assert.equal(result.status, 0, `${label} ${result.stderr}`)
+    assert.equal(result.stdout.trim(), String(expected), label)
+  }
 })

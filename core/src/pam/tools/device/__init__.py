@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from ...guard import credpaths
 from ...base import locale as i18n
-from ...mesh.nodes import FAKE_NODES, NodeError, ask_switch, away, ranked, rouse, row_of
+from ...mesh.nodes import FAKE_NODES, NodeError, ask_switch, away, public_nodes_of, ranked, rouse, row_of
 from ...base.tool_api import Action, ToolContext, action_tool
 from .. import ToolRegistry
 from .._shell_gate import finish, guard
@@ -28,7 +28,7 @@ def resolve_invoke_node(app, a: dict) -> tuple[str | None, dict | None, str | No
     if nid in FAKE_NODES:
         return nid, None, None
     names = device_names(app)
-    nodes = [n for n in app.nodes.list() if n.get("platform") != "fake"]
+    nodes = public_nodes_of(app.nodes)
     given = next((n for n in nodes if n["node_id"] == nid), None) if nid else None
     if nid and given is None:
         return None, {"error": f"没有设备 {nid}（device.list 看）"}, None
@@ -158,7 +158,7 @@ async def _device_list(app, ctx, a):
     # 在线的排前面、同状态按最近活跃排（A3：模型按列表顺序挑设备，离线的不能排在前面）
     # 命令只列名字（说明和参数用 describe 看）：带说明时一台 Android 就上万字，整段被截在 10000 字，排在后面的在线 Mac 整条丢了、模型以为没有 Mac（bugs-0.3.9.2 N3）
     names = device_names(app)
-    rows = ranked([n for n in app.nodes.list() if n.get("platform") != "fake"])
+    rows = ranked(public_nodes_of(app.nodes))
     out = {"devices": [{**n, "display_name": names.get(n["node_id"]) or n["display_name"],
                         "commands": [c["name"] if isinstance(c, dict) else c for c in n.get("commands") or []]} for n in rows],
            "commands_note": "commands 只列命令名；参数和说明用 device(action=describe, node_id=…) 看"}

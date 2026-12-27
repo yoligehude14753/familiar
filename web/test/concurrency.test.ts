@@ -4,7 +4,7 @@
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { concDefaultLine, concDownLine, concOptions, derivedOptions, derivedRows, type Conc } from '../src/lib/concurrency'
+import { concDefaultLine, concDownLine, concOptions, derivedOptions, derivedRows, maxInflightOptions, resourceLine, type Conc } from '../src/lib/concurrency'
 
 const base: Conc = { value: null, auto: null, set: 2, now: 2, why: null, min: 1, max: 16 }
 
@@ -28,7 +28,7 @@ test('降下来时那一句照原文，回到设定的数就不说', () => {
 test('跟着变的两件事；只有 1 个时不分；写死的说明不跟着变', () => {
   const [bg, fr] = derivedRows({ main: 'platform', background: 3, friends: 1 })
   assert.equal(bg.value, '3 件')
-  assert.equal(bg.sub, '比上面的数多 1 个（至少 3 个）')
+  assert.equal(bg.sub, '跟着实际模型容量自动调整，不会超过总容量')
   assert.equal(fr.value, '1 个')
   assert.equal(derivedRows({ main: 'platform', background: 3, friends: 0 })[1].value, '不分')
   assert.equal(derivedRows({ main: 'platform', background: 3, friends: null })[1].value, '不限')
@@ -49,4 +49,26 @@ test('两行都能在这里改：单独定过的给「改回跟着上面」；�
   assert.deepEqual([free.n, free.value, free.fixed], [null, '不分', false])
   assert.equal(derivedRows({ ...v, editable: { background: true, friends: false } })[1].editable, false)
   assert.equal(derivedRows({ main: 'platform', background: 3, friends: 1 })[0].editable, false)  // 旧 Core 不带 editable：只显示
+})
+
+test('动态后台并发按总容量收敛：没单独定过不显示比总容量还多；单独定过的保留用户值', () => {
+  const [clamped] = derivedRows({ main: 'platform', background: 3, friends: 1, total: 1 })
+  assert.equal(clamped.value, '1 件')
+  assert.equal(clamped.n, 1)
+  const [normal] = derivedRows({ main: 'platform', background: 4, friends: 2, total: 4 })
+  assert.equal(normal.value, '4 件')
+  const [fixed] = derivedRows({ main: 'platform', background: 6, friends: 2, total: 4, fixed: { background: true } })
+  assert.equal(fixed.value, '6 件')
+  assert.equal(fixed.sub, '这个数现在是单独定的，不跟着上面变')
+})
+
+test('物理资源行：显示稳定 resource_id 与上限 / 自动上限；没有资源不显示', () => {
+  assert.equal(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 4 } }), '物理资源 engine:local · 同时最多 4 个')
+  assert.equal(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 2, auto: true } }), '物理资源 engine:local · 上限自动（当前 2 个）')
+  assert.equal(resourceLine({ resource: null }), '')
+  assert.equal(resourceLine(null), '')
+  assert.equal(maxInflightOptions(4).length, 64)
+  assert.equal(maxInflightOptions(4)[0], 1)
+  assert.equal(maxInflightOptions(4).at(-1), 64)
+  assert.equal(maxInflightOptions(80).at(-1), 80)
 })

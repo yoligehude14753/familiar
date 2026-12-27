@@ -197,7 +197,7 @@ test('接 Core：按 win.* 登记（平台 windows），读取关着的不推，
     touch(`${home}/Documents/方案.docx`, NOW - D)
     const files = new FilesSource(home)
     const store = new CursorStore(null)
-    const hub = new IngestHub([new ChromiumHistory('chrome', `${home}/nope`), files], store, files)
+    const hub = new IngestHub([new ChromiumHistory('chrome', `${home}/nope`), files], store, files, undefined, 'windows')
     hub.runner.wait = async () => {}
     const core = fakeCore()
     hub.attach(core.call)

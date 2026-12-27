@@ -507,6 +507,7 @@ class Redactor:
         self._by_value: dict[str, str] = {}
         self._spread: set[str] = set()  # 这一版按格式认出来的值（老版本误封进去的普通单词不在这里，见 redact 的扩散那一段）
         self._secret_sources: list[Callable[[Path], list[Path]]] = []
+        self._files_cache: tuple[tuple, tuple[list[Path], list[Path]]] | None = None
 
     def add_secret_source(self, fn: Callable[[Path], list[Path]]) -> None:
         """登记一个密钥文件来源：fn(数据目录) 返回一组密钥文件路径（上层装配时登记，如 mcp_client.secret_files）；同一个 fn 重复登记只算一次。"""
@@ -514,14 +515,38 @@ class Redactor:
             self._secret_sources.append(fn)
 
     # ---------- 已知值 ----------
+    def _config_sig(self, conn) -> tuple:
+        """每次调用都 stat 配置文件的 (路径, mtime_ns, size)：文件不变时复用上次解析出的路径清单，改了立刻重算。"""
+        paths: list[Path] = []
+        if conn is not None:
+            try:
+                paths.append(Path(conn.config_path))
+            except (AttributeError, TypeError, OSError):
+                pass
+        data_dir = getattr(self.cfg, "data_dir", None)
+        if data_dir:
+            paths.append(Path(data_dir) / "mcp_servers.toml")
+        out = []
+        for p in paths:
+            try:
+                st = p.stat()
+                out.append((str(p), st.st_mtime_ns, st.st_size))
+            except OSError:
+                out.append((str(p), 0, 0))
+        return tuple(out)
+
     def _files(self) -> tuple[list[Path], list[Path]]:
         """(provider / MCP 的密钥文件, 连接器的密码文件)。后者短值也按整词遮。"""
+        conn = getattr(self.app, "connectors", None)
+        providers = tuple(str(getattr(pr, "token_file", "") or "") for pr in (getattr(self.cfg, "providers", []) or []))
+        key = (providers, tuple(self._secret_sources), self._config_sig(conn))
+        if self._files_cache is not None and self._files_cache[0] == key:
+            return self._files_cache[1]
         out: list[Path] = []
         for pr in getattr(self.cfg, "providers", []) or []:
             if pr.token_file:
                 out.append(Path(pr.token_file).expanduser())
         conn_files: list[Path] = []
-        conn = getattr(self.app, "connectors", None)
 
         def walk(d):
             for k, v in d.items():
@@ -538,6 +563,7 @@ class Redactor:
         if data_dir:
             for src in self._secret_sources:
                 out.extend(src(Path(data_dir)))
+        self._files_cache = (key, (out, conn_files))
         return out, conn_files
 
     def _env_names(self) -> list[str]:
@@ -785,16 +811,23 @@ class Redactor:
         return obj
 
     # ---------- 遮 ----------
+    def batch_redactor(self, lang: str = "zh", *, stash: bool = True) -> Callable[[str], str]:
+        """一批字符串共用一个已知值快照和同一个 Redactor 的封存库：快照只取一次，批内每条都走这一个函数。"""
+        if not _p().get("secrets.redact", True):
+            return lambda text: text
+        forms = tuple(form for v in self.values() for form in _forms(v))
+        short, m = self._short, mask(lang)
+
+        def one(text: str) -> str:
+            return self._redact(text, m, forms, short, stash=stash) if text else text
+
+        return one
+
     def batch_masker(self) -> Callable[[Any], Any]:
         """一批观察共用一次已知密钥发现。只遮盖，不封存，下批重新核对文件和环境变量。"""
         if not _p().get("secrets.redact", True):
             return lambda obj: obj
-        forms = tuple(form for v in self.values() for form in _forms(v))
-        short, m = self._short, mask()
-
-        def one(text: str) -> str:
-            return self._redact(text, m, forms, short, stash=False) if text else text
-
+        one = self.batch_redactor("zh", stash=False)
         return lambda obj: self._map(obj, one)
 
     def redact(self, text: Any, lang: str = "zh", *, stash: bool = True) -> Any:
@@ -805,7 +838,7 @@ class Redactor:
         return self._redact(text, mask(lang), forms, self._short, stash=stash)
 
     def _redact(self, text: str, m: str, forms: tuple[str, ...], short: re.Pattern | None, *, stash: bool) -> str:
-        from .credentials import replace_spans, secret_spans, secretish
+        from .credentials import looks_non_secret_path_or_slug, replace_spans, secret_spans, secretish
 
         for form in forms:  # 原值，以及 JSON 字符串里的转义形式（值里有引号、反斜杠、非 ASCII 时两者不同）
             if form in text:
@@ -816,11 +849,11 @@ class Redactor:
         vault = self._load_vault() if (stash or self._vault) else {}
         # 封存过的值在别处再出现也换成代号 / 遮盖词（C5-03）：真被认出来过的（这一版按格式认出的，或本身就像密钥的）不再问第二遍——
         # 那个二次过滤正是「同一个密码换个地方再出现就明文漏出去」的原因。但只在老版本里被封存过、这一版从没认出过的普通单词
-        # （key: search 的 search）不算：它们在哪儿出现都原样留着，web_search、research 不能被换成 web_SECRET_…。
+        # （key: search 的 search）或历史误封存的工作区路径 / 代码文件名不算：它们在哪儿出现都原样留着。
         # 前后不连着字母数字的限制照旧。
         spread = self._spread if vault else ()
         for v in sorted(self._by_value, key=len, reverse=True) if vault else []:
-            if v in text and (v in spread or secretish(v)):
+            if v in text and not looks_non_secret_path_or_slug(v) and (v in spread or secretish(v)):
                 text = re.sub(rf"(?<!{_WORD}){re.escape(v)}(?!{_WORD})", lambda _m, r=(self._by_value[v] if stash else m): r, text)
 
         def one(v: str) -> str | None:
@@ -833,15 +866,17 @@ class Redactor:
     def mask_text(self, text: Any, lang: str = "zh") -> Any:
         return self.redact(text, lang, stash=False)
 
-    def redact_obj(self, obj: Any, lang: str = "zh", *, stash: bool = True) -> Any:
-        """工具参数、tool_calls 这类结构：逐个字符串遮（JSON 字符串形式的 arguments 也是字符串，直接遮）。没有命中原样返回同一个对象。"""
+    def redact_obj(self, obj: Any, lang: str = "zh", *, stash: bool = True, fn: Callable[[str], str] | None = None) -> Any:
+        """工具参数、tool_calls 这类结构：逐个字符串遮（JSON 字符串形式的 arguments 也是字符串，直接遮）。没有命中原样返回同一个对象。
+        fn 传预先建好的批处理函数时直接复用，一次调用只取一次已知值快照。"""
+        one = fn if fn is not None else self.batch_redactor(lang, stash=stash)
         if isinstance(obj, str):
-            return self.redact(obj, lang, stash=stash)
+            return one(obj)
         if isinstance(obj, dict):
-            out = {k: self.redact_obj(v, lang, stash=stash) for k, v in obj.items()}
+            out = {k: self.redact_obj(v, lang, stash=stash, fn=one) for k, v in obj.items()}
             return obj if all(out[k] is obj[k] for k in obj) else out
         if isinstance(obj, list):
-            out = [self.redact_obj(v, lang, stash=stash) for v in obj]
+            out = [self.redact_obj(v, lang, stash=stash, fn=one) for v in obj]
             return obj if all(a is b for a, b in zip(out, obj)) else out
         return obj
 

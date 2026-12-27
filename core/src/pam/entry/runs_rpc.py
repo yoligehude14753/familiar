@@ -13,14 +13,14 @@ PIN_KINDS = ("front", "back", "none")
 
 def stop_kinds() -> tuple[str, ...]:
     """runs.stop 认得的 kind，从三张既有的表里拼出来，不另抄一份：
-    派出去的 5 种（jobs.delegated.KINDS）+ 定时任务这一次（scheduled）+ 闸门票的 kind（jobs.admission.GATE_KIND）
+    登记过的交办种类（jobs.delegated.registered_kinds）+ 定时任务这一次（scheduled）+ 闸门票的 kind（jobs.admission.GATE_KIND）
     + 运行中心行上 stop 用的 kind（jobs.ui.STOP_KIND）+ 登记表的 kind（jobs.registry.KINDS）。
     契约层的 enum 就用它：拼错的 kind（goal、subagnet…）在任何停机动作之前就被拒。"""
     from ..jobs import registry as R
     from ..jobs.admission import GATE_KIND
     from ..jobs.ui import STOP_KIND
 
-    return tuple(dict.fromkeys((*delegated.KINDS, "scheduled", *GATE_KIND, *STOP_KIND.values(), *R.KINDS)))
+    return tuple(dict.fromkeys((*delegated.registered_kinds(), "scheduled", *GATE_KIND, *STOP_KIND.values(), *R.KINDS)))
 
 
 def routes(app) -> "list[Route]":
@@ -61,7 +61,7 @@ def routes(app) -> "list[Route]":
             gk = key if kind != "proactive_judge" or key.startswith("trg:") else f"trg:{key}"
             if gate.queued(kind, gk) and gate.cancel(gk):  # 等算力的（任务闸门登记的）：撤掉登记、那件事记成终态
                 return {"status": "cancelled", "queued": True}
-        if kind not in delegated.KINDS:  # 排队的那条路没接住、又不是派出去的这几种
+        if kind not in delegated.registered_kinds():  # 排队的那条路没接住、又不是派出去的这几种
             if kind in GATE_KIND:  # 闸门这类票：现在没有这张票了（刚停过 / 已经开工 / 主人自己收了）：终态再取消回 not_found（CONTRACT runs.stop）
                 raise RpcError("not_found", f"没有在排队的 {kind}")
             raise RpcError("bad_request", f"运行中心还不能单停 {kind}", param="kind")

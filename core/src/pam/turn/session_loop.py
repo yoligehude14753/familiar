@@ -4,13 +4,10 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from types import SimpleNamespace
 from typing import Any
 
-from ..base import clock, locale as i18n, toolresult
+from ..base import locale as i18n, toolresult
 from ..base.loop_contract import LoopSignal, StepPlan, ToolCallRef, ToolResult
-from ..model.llm import ToolCall
-from ..store.db import new_id
 from . import honest, loopguard, outcome, overflow_retry
 
 # ---------- 派发即收尾（W8 / R3 状态语义 §5、§8）----------
@@ -34,7 +31,9 @@ HELD_NOTE = {
            "Just tell the user in one sentence that the work has started; the result (or a choice / approval / hands-on step) comes back into this conversation. "
            "Do not poll it and do not wait for it."),
 }
-_WHO = {"phone": {"zh": "手机", "en": "the phone"}, "subagent": {"zh": "子 agent", "en": "a subagent"}}
+_WHO = {"phone": {"zh": "手机", "en": "the phone"}, "subagent": {"zh": "子 agent", "en": "a subagent"},
+        "browser": {"zh": "浏览器", "en": "the browser"}, "command": {"zh": "后台命令", "en": "a background command"},
+        "workflow": {"zh": "工作流", "en": "a workflow"}}
 
 # 工具结果正文是 JSON 字符串（可能被 safety.wrap_external 包了来源标记）：去掉标记再解，和 turn/vet 读的是同一份
 _MARK = re.compile(r"<<<[^>\n]*>>>|^来源：.*$", re.M)
@@ -73,6 +72,26 @@ def dispatch_of(name: str, args: dict, body: Any) -> dict | None:
         return {"tool": name, "family": fam, "audience": "subagent", "handoff": True,
                 **({"agent_id": str(body["agent_id"])} if body.get("agent_id") else {}),
                 **({"task": str(args.get("task") or "")[:120]} if args.get("task") else {})}
+    if name == "browser.browse" or (fam == "browser" and action == "browse"):
+        # 新窗口已接受才算派出去；已有窗口的追加（queued / steer）是对在途任务说话，不是新派发。
+        # browse 给已有窗口追加时回的是 reused/queued（或带 steer 的排队数），没有新窗口的 status=queued。
+        reused = any(body.get(k) for k in ("reused", "appended", "steered", "already_running"))
+        if (body.get("accepted") is True and body.get("task_id") and not reused
+                and body.get("status") in (None, "queued") and "queued" not in body and "steer" not in body):
+            return {"tool": name, "family": fam, "audience": "browser", "handoff": True,
+                    "task_id": str(body["task_id"])}
+        return None
+    if name == "exec.run" or (fam == "exec" and action == "run"):
+        if body.get("status") == "running_in_background" and body.get("proc_id"):
+            return {"tool": name, "family": fam, "audience": "command", "handoff": True,
+                    "proc_id": str(body["proc_id"])}
+        return None
+    if name == "workflow.run" or (fam == "workflow" and action == "run"):
+        # 只有已启动的才算派出去；queued 是等审批确认卡，不是已在后台跑。
+        if body.get("run_id") and body.get("status") == "running":
+            return {"tool": name, "family": fam, "audience": "workflow", "handoff": True,
+                    "run_id": str(body["run_id"])}
+        return None
     return None
 
 
@@ -84,7 +103,8 @@ def holds_after_dispatch(name: str) -> bool:
 def held_note(lang: str, dispatch: dict) -> str:
     """「这一步没执行」的说明（给模型看，不是给用户看）：说清派了什么、为什么停下、接下来别做什么。"""
     who = _WHO.get(str(dispatch.get("audience") or ""), _WHO["phone"])
-    what = str(dispatch.get("goal") or dispatch.get("task") or dispatch.get("run_id") or dispatch.get("agent_id") or dispatch.get("tool") or "")
+    what = str(dispatch.get("goal") or dispatch.get("task") or dispatch.get("run_id") or dispatch.get("agent_id")
+               or dispatch.get("proc_id") or dispatch.get("task_id") or dispatch.get("tool") or "")
     tpl = HELD_NOTE.get(lang) or HELD_NOTE["zh"]
     return tpl.format(who=who.get(lang) or who["zh"], what=what or dispatch.get("tool") or "")
 
@@ -109,15 +129,23 @@ class SessionLoop:
         return self.plan
 
     async def request(self, ctx, plan):
-        """服务商报上下文超长时：强制压缩一次、按压缩后的历史重新拼这一步的消息再发一次（§8.2，每回合最多一次）。"""
+        """本地整包预算和服务商窗口共用一次压缩机会，重新拼包时保留本轮输入及后续工具交互。"""
         attempt = {"plan": plan}
 
         async def step_call():
             return await self.agent._request_step(self.turn, ctx.step_index, attempt["plan"], self.labels)
 
-        async def compact_then_replan():
-            await self.agent.maybe_compact(self.turn.sid, force=True, trigger="overflow")
+        async def compact_then_replan() -> bool:
+            result = await self.agent.compaction.run(self.turn.sid, True, False, trigger="overflow", turn_input_id=self.turn.uid)
+            if not result or not result.get("compacted"):
+                return False
             attempt["plan"] = await self.prepare(ctx)
+            # StepStream 在预检前已发出 message_start，换消息 ID 前先结清这条空流。
+            cur = self.turn.state.get("_cur")
+            if cur:
+                await self.agent.streams.finish_message(self.turn.sid, cur["mid"], lambda c: None, "interrupted")
+                self.turn.state.pop("_cur", None)
+            return True
 
         return await overflow_retry.call_with_overflow_retry(step_call, compact_then_replan, state=self.turn.state)
 
@@ -209,66 +237,26 @@ class SessionLoop:
         state["all_ids"].append(tmid)
 
     async def after_tools(self, ctx):
-        if getattr(self.turn, "annual_accept", False) or "annual_report_year" in (self.turn.ctx.turn.get("proactive") or {}):
-            await self.finish_annual(ctx)
-            return LoopSignal.DONE
+        if getattr(self.turn, "card_accept_direct", False):
+            from ..chat import first_screen
+
+            action = first_screen.direct_action_of_turn(self.turn.ctx.turn)
+            if action is not None:
+                await self.run_direct_action(ctx, action, chat_accept=True)
+                return LoopSignal.DONE
         done = self.agent._after_tools(self.turn, self.landed, self.last)
         return LoopSignal.DONE if done else LoopSignal.NEXT
 
-    async def finish_annual(self, loop):
-        """首屏专用入口和旧年度邀请都直接调用生成工具，不让主模型猜测是否执行。"""
-        r, app = self.turn, self.agent.app
-        pc = r.ctx.turn.get("proactive") or {}
-        direct_trigger = bool(r.ctx.turn.get("annual_report_trigger"))
-        year = r.ctx.turn.get("annual_report_trigger_year") if direct_trigger else pc.get("annual_report_year")
-        en = i18n.effective(app) == "en"
-        chat_accept = getattr(r, "annual_accept", False)
-        step = loop.step_index + int(chat_accept)
-        invalid = (year != clock.now_local().year)
-        if direct_trigger:
-            invalid = invalid or r.sid != "main" or not r.ctx.turn.get("input_id")
-        else:
-            invalid = (invalid or (chat_accept and (not r.state["tool_calls"] or r.state["tool_calls"][-1]["status"] != "ok"))
-                       or pc.get("annual_report_message_id") != r.uid
-                       or pc != app.proactive_exits.confirm_context(pc["item_id"], pc["attempt_id"]))
-        if invalid:
-            text = "This invitation is no longer valid. I didn't generate a report." if en else "这次确认已失效，未生成年度总结。"
-            self.agent._annual_message(r, step, text)
-            return
+    async def run_direct_action(self, loop, action: dict | None = None, *, chat_accept: bool = False) -> bool:
+        """通用直接动作执行：交给登记的 provider 执行器，消息 / 卡片 / 交付事实由通用层收口。"""
+        from ..chat import first_screen
 
-        # 若同一轮的前一步已经尝试过生成，失败也不自动重试。
-        out = next((c for c in r.state["tool_calls"] if c["name"] == "annual_report.generate"), None)
-        if out is None:
-            tc = ToolCall(new_id("call"), "annual_report", json.dumps({"action": "generate"}))
-            call = {"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.arguments}}
-            r.ctx.turn.update(step_no=step, worked=True)
-            mid = self.agent._annual_message(r, step, "", call=call)
-            self.landed = SimpleNamespace(mid=mid, loop_notes=[])
-            result = await self.execute(loop, ToolCallRef(tc.id, tc.name, tc.arguments, raw=tc))
-            out = result.raw
-            await self.record_tool(loop, result)
-        body = body_of(out.get("content"))
-        cards = []
-        if (out["status"] == "ok" and isinstance(body, dict) and body.get("ok") is True and not body.get("error")
-                and body.get("year") == year and body.get("transport_ok", True) is True
-                and body.get("business_status", toolresult.SUCCEEDED) == toolresult.SUCCEEDED):
-            cards = self.agent._annual_cards(r.sid, body)
-        if cards:
-            text = f"Your {year} annual report is ready." if en else f"{year} 年的年度总结做好了。"
-            if body.get("version_error"):
-                text += " This copy isn't in version history." if en else "这份文件已保存，但没有记入版本历史。"
-        elif (out["status"] == "ok" and isinstance(body, dict) and body.get("ok") is True
-              and body.get("background") is True and not body.get("error") and body.get("year") == year):
-            progress = body.get("progress")
-            if en:
-                text = (f"Your {year} annual report is continuing in the background ({progress}). Check progress in the task bar above the composer; the card will appear here when ready."
-                        if progress else f"Your {year} annual report is continuing in the background. Check progress in the task bar above the composer; the card will appear here when ready.")
-            else:
-                text = (f"{year} 年度总结已转入后台继续生成（{progress}），可在输入框上方「交办的事」查看进度，做好后会自动把报告卡片发到这个对话。"
-                        if progress else f"{year} 年度总结已转入后台继续生成，可在输入框上方「交办的事」查看进度，做好后会自动把报告卡片发到这个对话。")
-        elif isinstance(body, dict) and body.get("ok") is False and body.get("reason") == "llm_unavailable" and body.get("note"):
-            text = str(body["note"])
-        else:
-            text = (f"I couldn't deliver the annual report. Send “Generate my {year} AI year in review” to try again."
-                    if en else f"这次没能交付年度总结。请重新发送「帮我生成 {year} AI 年报」再试一次。")
-        self.agent._annual_message(r, step + 1, text, cards=cards)
+        action = action or first_screen.direct_action_of_turn(self.turn.ctx.turn)
+        if not isinstance(action, dict) or not action.get("owner"):
+            return False
+        provider = first_screen.direct_action_provider(action.get("owner"))
+        fn = getattr(provider, "execute", None) if provider is not None else None
+        if not callable(fn):
+            raise RuntimeError(f"直接动作 {action.get('owner')!r} 没有登记执行器")
+        await fn(self, loop, action, chat_accept=chat_accept)
+        return True

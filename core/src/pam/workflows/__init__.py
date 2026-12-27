@@ -78,8 +78,49 @@ def _loads(v: Any, default: Any = None) -> Any:
         return default
 
 
+class _WorkflowAgents:
+    """工作流同时步骤名额：每次 acquire 现读 run_center.limit("runs.workflow_agents", None)，
+    不再把固定 4 当第二份物理容量；None / <=0 视为不设上限。"""
+
+    def __init__(self) -> None:
+        self._active = 0
+        self._waiting = 0
+        self._gate = asyncio.Semaphore(0)
+
+    @staticmethod
+    def limit() -> int | None:
+        raw = run_center.limit("runs.workflow_agents", None)
+        if raw is None:
+            return None
+        try:
+            n = int(raw)
+        except (TypeError, ValueError):
+            return None
+        return n if n > 0 else None
+
+    async def acquire(self) -> None:
+        while True:
+            cap = self.limit()
+            if cap is None or self._active < cap:
+                self._active += 1
+                return
+            self._waiting += 1
+            try:
+                try:
+                    await asyncio.wait_for(self._gate.acquire(), timeout=0.05)
+                except asyncio.TimeoutError:
+                    pass
+            finally:
+                self._waiting -= 1
+
+    def release(self) -> None:
+        self._active = max(0, self._active - 1)
+        if self._waiting:
+            self._gate.release()
+
+
 @contextlib.asynccontextmanager
-async def _queued(sem: asyncio.Semaphore, clock: RunClock):
+async def _queued(sem: _WorkflowAgents, clock: RunClock):
     """等同时步骤的名额（runs.toml workflow_agents）：资源入口，等的这段这一步报等资源。"""
     with clock.waiting(WAITING_RESOURCE):
         await sem.acquire()
@@ -366,7 +407,7 @@ class Workflows:
         script = self._snap(rid).read_text(encoding="utf-8")
         # 续跑：上一次运行里 status=succeeded 的步骤按 cache_key 复用（同 key 出现几次就按顺序各用一次）
         st = {"rid": rid, "session_id": run["session_id"], "count": 0, "seq": 0, "used": set(),
-              "sem": asyncio.Semaphore(max(1, int(run_center.limit("runs.workflow_agents", 4)))),
+              "sem": _WorkflowAgents(),
               "cache": self.db.all("SELECT * FROM wf_steps WHERE run_id=? AND status='succeeded' ORDER BY seq", (run["resumed_from"],)) if run["resumed_from"] else []}
         proc = (await subproc.start(self._child_argv(), cwd=app.ws.root, env=app.procs.env(), stdin=subproc.PIPE, stdout=subproc.PIPE, stderr=subproc.PIPE,
                                     limit=16 * 1024 * 1024)).proc
@@ -586,7 +627,7 @@ class Workflows:
 
         app = self.app
         kcfg = kind_cfg(app, "workflow.structure")
-        pl = await kind_call.plan(app, kcfg, role="subagent", model=model, schema=schema)
+        pl = await kind_call.plan(app, kcfg, role="subagent", model=model, schema=schema, auto_expanded=True)
         json_mode = pl.json_mode
         system = ("你把一个子 agent 已经完成的工作结果整理成结构化结果。只依据它交回的内容填写，不要编造；"
                   "内容里没有的字段按 schema 允许的最小值填（空串、空列表）。\n\n# 输出语言\n" + i18n.lang_instruction(i18n.effective(app)))
@@ -600,12 +641,14 @@ class Workflows:
             if json_mode:
                 with model_gate.at_least(model_gate.DELEGATED), ledger.scope(session_id=session_id, origin="workflow"):
                     res = await kind_call.chat(app.llm, kcfg, m, role="subagent", model=pl.model, response_format=envelope_format(schema, False),
-                                               structured_tool=(finish_tool(schema, False), {"type": "function", "function": {"name": FINISH.replace(".", "__")}}))
+                                               structured_tool=(finish_tool(schema, False), {"type": "function", "function": {"name": FINISH.replace(".", "__")}}),
+                                               auto_expanded=True)
                 fin = next((tc for tc in res.tool_calls if _is_finish(tc.name)), None)  # 回退到只支持工具交结果的来源时
             else:
                 with model_gate.at_least(model_gate.DELEGATED), ledger.scope(session_id=session_id, origin="workflow"):
                     res = await kind_call.chat(app.llm, kcfg, m, role="subagent", model=pl.model, tools=[finish_tool(schema, False)],
-                                               tool_choice={"type": "function", "function": {"name": FINISH.replace(".", "__")}})
+                                               tool_choice={"type": "function", "function": {"name": FINISH.replace(".", "__")}},
+                                               auto_expanded=True)
                 fin = next((tc for tc in res.tool_calls if _is_finish(tc.name)), None)
             return (fin.arguments if fin else res.text) or ""
 
@@ -905,7 +948,7 @@ class Workflows:
 def prompt_vars(app: "App") -> dict:
     """agent.prompt.build_system 用：shared/workflows 块里的规模数字（块本身归 owns.prompts，模块关着框架不拼）。"""
     pol = policy()
-    return {"workflows_max_agents": pol.get("max_agents", 10), "workflows_max_parallel": run_center.limit("runs.workflow_agents", 4)}
+    return {"workflows_max_agents": pol.get("max_agents", 10), "workflows_max_parallel": run_center.limit("runs.workflow_agents", None)}
 
 
 def services() -> list:

@@ -1,6 +1,7 @@
 // 模型来源在聊天和设置里的显示（MVP A1）：回复下面默认不标来源，只有没用上本该用的来源时说一句（fallbackNote）；用了哪个来源在消息菜单里一行（sourceLine）；主力不可用、被拦在付费来源前时的「换 / 不换」；
 // 官方免费算力入口开着一点即用、关着（默认）不展示。字段见 proto/CONTRACT.md「实际来源」「付费来源闸门」、models.free_compute.get。
 import { t as tr } from './i18n'
+import { cleanTurnFailure } from './errors'
 
 /** 排在前面的朋友的共享没用上、这条换了来源答（Core 给好的一句话，按界面语言） */
 export interface InsteadOf { id: string; name: string; code?: string | null; note?: string }
@@ -8,6 +9,39 @@ export interface ModelSource { id: string; kind: 'user' | 'share' | 'platform' |
 export interface PaidAsk { source: { id: string; name: string }; primary?: { id: string; name: string } }
 export type PaidPolicy = 'ask' | 'allow' | 'never'
 export interface FreeCompute { state: 'on' | 'off'; name?: string; id?: string | null; in_order?: boolean }
+
+/** W2-T4：本地自有来源绑定的物理资源（models.list.sources[].resource） */
+export interface SourceResource { resource_id: string; max_inflight: number; auto?: boolean }
+export const MAX_INFLIGHT_MIN = 1
+export const MAX_INFLIGHT_MAX = 64
+
+/** 可选物理并发上限输入：1–64 整数；空 / 非法返回 null（按自动，不给 Core 发）。 */
+export function parseMaxInflight(raw: string | number | null | undefined): number | null {
+  if (raw == null) return null
+  if (typeof raw === 'string' && !raw.trim()) return null
+  const n = typeof raw === 'number' ? raw : Number(String(raw).trim())
+  if (!Number.isFinite(n) || !Number.isInteger(n)) return null
+  if (n < MAX_INFLIGHT_MIN || n > MAX_INFLIGHT_MAX) return null
+  return n
+}
+
+/** 界面判断「本地自有来源」用：localhost / 回环 / 局域网 / .local / tailnet 地址。 */
+export function looksLocalBaseUrl(baseUrl: string | null | undefined): boolean {
+  const raw = String(baseUrl ?? '').trim()
+  if (!raw) return false
+  let host = ''
+  try { host = new URL(raw).hostname.toLowerCase().replace(/^\[|\]$/g, '') } catch {
+    const m = raw.match(/^[a-z][\w+.-]*:\/\/([^/:?#]+)/i)
+    host = (m?.[1] ?? '').toLowerCase().replace(/^\[|\]$/g, '')
+  }
+  if (!host) return false
+  if (host === 'localhost' || host === '::1' || host === '0.0.0.0' || host.endsWith('.local')) return true
+  if (/^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)) return true
+  const m172 = host.match(/^172\.(\d+)\./)
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true
+  const m100 = host.match(/^100\.(\d+)\./)
+  return !!m100 && Number(m100[1]) >= 64 && Number(m100[1]) <= 127
+}
 
 /** 消息菜单里那一行：「来自 DeepSeek · deepseek-chat · 付费」；平台组写「平台模型」。模型名只给用户自己加的来源写：
  *  平台和共享算力背后的模型 id（qwen3.8-flash-next-gyro-…）是我们这边的内部名，用户看不懂（bugs-0.3.9.2 N14） */
@@ -45,13 +79,16 @@ export function turnErrorRestore<M extends HistMsg>(msgs: M[]): { messages: M[];
   let i = msgs.length - 1
   while (i >= 0 && msgs[i].role !== 'user') i--
   const te = i >= 0 ? msgs[i].turn_error : undefined
-  if (!te || typeof te !== 'object' || typeof te.message !== 'string' || !te.message) return { messages: msgs }
+  if (!te || typeof te !== 'object' || typeof te.message !== 'string') return { messages: msgs }
+  const cleaned = cleanTurnFailure(te.message, te.detail)
+  if (!cleaned.reason) return { messages: msgs }
   const ask = paidAskOf(te.paid_ask)
-  const detail = typeof te.detail === 'string' && te.detail ? te.detail : undefined
+  const detail = cleaned.detail
+  const reason = cleaned.reason
   const tail = msgs.slice(i + 1).reverse().find((m) => m.role === 'assistant' && m.text)
-  if (!tail) return { messages: msgs, note: { kind: 'failed', after: msgs[i].message_id, reason: te.message, detail, paid_ask: ask } }
+  if (!tail) return { messages: msgs, note: { kind: 'failed', after: msgs[i].message_id, reason, detail, paid_ask: ask } }
   if (tail.status !== 'failed') return { messages: msgs }
-  return { messages: msgs.map((m) => (m === tail ? { ...m, fail_reason: m.fail_reason ?? te.message!, fail_detail: m.fail_detail ?? detail, paid_ask: m.paid_ask ?? ask } : m)) }
+  return { messages: msgs.map((m) => (m === tail ? { ...m, fail_reason: m.fail_reason ?? reason, fail_detail: m.fail_detail ?? detail, paid_ask: m.paid_ask ?? ask } : m)) }
 }
 
 /** 「换 / 不换」两个按钮的文字 */

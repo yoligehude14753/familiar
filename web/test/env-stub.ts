@@ -9,7 +9,7 @@ const g = globalThis as any
 // 同时保留一个判断，将来 Node 若真实现了可用 Storage 也不至于把它踩掉。
 if (typeof (g.localStorage as any)?.getItem !== 'function') g.localStorage = ls
 const smem = new Map<string, string>()
-g.sessionStorage ??= { getItem: (k: string) => smem.get(k) ?? null, setItem: (k: string, v: string) => { smem.set(k, v) }, removeItem: (k: string) => { smem.delete(k) }, clear: () => smem.clear(), key: () => null, get length() { return smem.size } }
+g.sessionStorage ??= { getItem: (k: string) => smem.get(k) ?? null, setItem: (k: string, v: string) => { smem.set(k, v) }, removeItem: (k: string) => { smem.delete(k) }, clear: () => smem.clear(), key: (i: number) => Array.from(smem.keys())[i] ?? null, get length() { return smem.size } }
 g.window ??= g
 g.isSecureContext ??= true // 安全上下文（https / localhost）：lib/dictation 的 web / core 引擎只在这里可用
 g.__PAM_LOCALE__ ??= 'zh'

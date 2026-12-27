@@ -105,13 +105,17 @@ def test_per_share_cap_never_above_host_total(on, monkeypatch):
     assert svc.max_shared_concurrency() is None and svc.unlimited_cap() == 4
 
 
-def test_no_main_backend_uses_runs_default_for_both(on, monkeypatch):
-    """只用朋友 / 付费来源、没有自己的后端：合计照 runs.toml 的默认 3，单份也跟着 3（以前单份取名额的一半，两边对不上）。"""
+def test_share_cap_derives_from_share_model_capacity_not_main_backend(on, monkeypatch):
+    """W2-T3：合计并发从实际分享模型（machine_slots）派生，不再看 concurrency.main_backend；单份上限跟着合计。"""
     svc = on.compute_share
     monkeypatch.setattr(concurrency, "main_backend", lambda app: None)
-    monkeypatch.setattr(svc, "machine_slots", lambda: 2)
+    monkeypatch.setattr(svc, "machine_slots", lambda: 8)
     svc.shared_cap = None
-    assert svc.max_shared_concurrency() == 3 and svc.unlimited_cap() == 3
+    assert svc.max_shared_concurrency() == 4 and svc.unlimited_cap() == 4
+    monkeypatch.setattr(svc, "machine_slots", lambda: 2)
+    assert svc.max_shared_concurrency() == 1 and svc.unlimited_cap() == 1
+    monkeypatch.setattr(svc, "machine_slots", lambda: 1)
+    assert svc.max_shared_concurrency() == 0 and svc.unlimited_cap() == 1
 
 
 async def test_list_and_create_follow_same_cap(on, monkeypatch):

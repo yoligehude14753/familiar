@@ -2,9 +2,11 @@
 
 system prompt、回复风格、主动性、记忆、soul、表情回应这些关键设计，每一项都拆成可单独修改的“设计单元”，登记在 `core/src/pam/prompts/REGISTRY.toml`。代码只通过 `pam.design` 读取，不在逻辑里写死文本或参数。每个领域在本目录有一份 `<领域>.md`，写清楚这个领域的设计。
 
+**当前架构与决定的两个活入口**：项目现状、里程碑与有效决定看 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)；关键来龙去脉、模块边界、跨 track 契约、拒绝的反模式与待签字项看 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md)。不再新建同义总览 / 平行大部头；本目录领域文档是功能契约，过期稿不删但必须标历史/替代来源。
+
 功能模块（哪些功能能单独开关、关掉时 Core 拿掉什么、怎么加新模块）另见 [modules.md](modules.md)，注册表在 `core/src/pam/modules/REGISTRY.toml`。
 
-已过期、只供查历史的文档放在 `docs/archive/`（每份开头写明哪天的结构、现行文档是哪份）。
+已过期、只供查历史的文档移到 `docs/design/archive/`（每份开头写明哪天的结构、被哪份现行文档取代）；被代码注释 / 外部文档引用的旧稿保留原路径，但在页头加历史/替代来源横幅。
 
 ## 领域与负责模块
 

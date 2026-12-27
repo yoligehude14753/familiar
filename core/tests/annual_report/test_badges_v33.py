@@ -42,6 +42,13 @@ def census(
     默认值刻意让 8 类硬标签「一条都不命中」（40 天 / 5 天连肝 / 6% 半夜 / 50M Token …），
     这样每个用例都能只突出被测的那一类，兜底用例也能从干净的 0 命中起步。
     """
+    total_tokens = int(tokens_total)
+    input_side = int(round(total_tokens * input_ratio))
+    output_tokens = total_tokens - input_side
+    cached_tokens = int(round(input_side * cache_hit_ratio))
+    rest = input_side - cached_tokens
+    input_tokens = min(int(round(total_tokens * 0.10)), rest)
+    cache_write_tokens = rest - input_tokens
     return {
         "schema": "pam.annual_report.census/2",
         "year": 2026,
@@ -49,11 +56,11 @@ def census(
         "language": language,
         "empty": False,
         "tokens": {
-            "input": int(tokens_total * 0.10),
-            "cached_input": int(tokens_total * 0.60),
-            "cache_write": int(tokens_total * 0.01),
-            "output": int(tokens_total * 0.29),
-            "total": int(tokens_total),
+            "input": input_tokens,
+            "cached_input": cached_tokens,
+            "cache_write": cache_write_tokens,
+            "output": output_tokens,
+            "total": total_tokens,
             "input_ratio": input_ratio,
             "output_ratio": round(1.0 - input_ratio, 4),
             "cache_hit_ratio": cache_hit_ratio,

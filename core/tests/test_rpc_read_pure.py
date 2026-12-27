@@ -138,7 +138,8 @@ def seed(app) -> dict:
     return {"session_id": sid, "goal_id": g["goal_id"], "artifact_id": art["artifact_id"], "query": "测试", "q": "测试", "id": "x"}
 
 
-async def test_read_methods_leave_no_trace(app):
+async def test_read_methods_leave_no_trace(app, monkeypatch, tmp_path):
+    monkeypatch.setenv("PAM_AGENT_HOME", str(tmp_path / "agent_home"))
     rpc = Rpc(app, background=lambda c: None)
     ids = seed(app)
     assert not app.model_sources.view(refresh=False)["usable"]  # models.list 只在没有可用来源时才有「找引擎」的路径，种子要走到它

@@ -19,10 +19,12 @@ def _text(c: Any) -> str:
 
 
 def fold(messages: list[dict]) -> list[dict]:
-    sys_txt = "\n\n".join(t for m in messages if m.get("role") == "system" and (t := _text(m.get("content")).strip()))
-    if not any(m.get("role") == "system" for m in messages):
+    """把所有 system（兼容旧网关可能塞进来的 developer）指令并进第一条 user 消息；
+    行内剩余角色 / 顺序 / `<turn-context>` 等标签与用户原文逐字保留。没有指令消息时原样返回同一对象。"""
+    sys_txt = "\n\n".join(t for m in messages if m.get("role") in ("system", "developer") and (t := _text(m.get("content")).strip()))
+    if not any(m.get("role") in ("system", "developer") for m in messages):
         return messages
-    rest = [m for m in messages if m.get("role") != "system"]
+    rest = [m for m in messages if m.get("role") not in ("system", "developer")]
     if not sys_txt:
         return rest
     prefix = HEAD + sys_txt + MID

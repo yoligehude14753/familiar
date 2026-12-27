@@ -98,7 +98,7 @@ final class SecretsFileTests: XCTestCase {
         _ = SecretSession.load(bundleID: testBundle)
         _ = SecretSession.hasToken(bundleID: testBundle)
         XCTAssertEqual(legacyReads, 0, "不重试")
-        XCTAssertEqual(logs.filter { $0.contains("凭据文件为空") }.count, 1, "只解释一条：\(logs)")
+        XCTAssertEqual(logs.filter { $0.contains("不写已迁移标记") }.count, 1, "只解释一条：\(logs)")
         // P5 的核心断言：钥匙串不可用时**一个字节都不落盘**（以前这里写的是 marker=1 的空文件，
         // 于是下次启动读到「已迁过」、再也不去读旧凭据库 = 老令牌永久丢、用户永久登出）
         XCTAssertNil(SecretFile.read("session"), "钥匙串不可用时不写文件，不写死空标记")
@@ -183,7 +183,7 @@ final class SecretsFileTests: XCTestCase {
     func testVaultMigratesOnceAndStaysOnFile() {
         LegacyKeychain.readAll = { [weak self] _ in
             self?.legacyReads += 1
-            return ["vault.h:22:u": "pw-from-keychain", "unrelated": "nope"]
+            return (["vault.h:22:u": "pw-from-keychain", "unrelated": "nope"], true)
         }
         let items = SecretVault.items(service: "dev.yoli.pam.vault")
         XCTAssertEqual(items, ["h:22:u": "pw-from-keychain"], "只迁 vault.<id> 条目，account 前缀去掉")

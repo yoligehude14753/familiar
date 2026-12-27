@@ -130,6 +130,39 @@ async def test_access_token_over_noise(client, app, declaration):
     assert_outcome(declaration, first, close_code)
 
 
+# ---------- Windows / Linux desktop nodes are first-class hello platforms ----------
+@pytest.mark.parametrize("platform_name", ["windows", "linux"])
+@pytest.mark.parametrize("declaration", ["v2_reader", "control"])
+async def test_windows_linux_access_token_hello(client, app, platform_name, declaration):
+    node_id = f"{platform_name}-{declaration}"
+    token = (await login(client, app, node_id=node_id, platform=platform_name))["access_token"]
+    hello = {"type": "hello", "access_token": token, "node_id": node_id, "platform": platform_name, "last_seq": 0,
+             **DECLARATIONS[declaration]}
+    first, close_code = await plain_hello(client, hello)
+    assert_outcome(declaration, first, close_code)
+    assert app.auth.device(node_id)["platform"] == platform_name
+
+
+@pytest.mark.parametrize("platform_name", ["windows", "linux"])
+async def test_windows_linux_claim_and_pairing_hello(client, app, platform_name):
+    app.cfg.auto_login = False
+    claim = new_claim(app)
+    node_id = f"{platform_name}-claim"
+    hello = {"type": "hello", "claim": claim, "node_id": node_id, "platform": platform_name, "display_name": "Desktop",
+             "device_family": "computer", "last_seq": 0, "connection_role": "control"}
+    first, close_code, _ = await noise_hello(client, hello)
+    assert first["type"] == "hello_ok" and close_code is None
+    assert app.auth.device(node_id)["platform"] == platform_name
+
+    pairing = app.auth.create_pairing(node_id)
+    join_id = f"{platform_name}-join"
+    hello = {"type": "hello", "pairing_token": pairing["token"], "node_id": join_id, "platform": platform_name,
+             "display_name": "Desktop", "device_family": "computer", "last_seq": 0, "connection_role": "control"}
+    first, close_code, _ = await noise_hello(client, hello)
+    assert first["type"] == "hello_ok" and close_code is None
+    assert app.auth.device(join_id)["platform"] == platform_name
+
+
 # ---------- claim 首登（macOS/iOS ClaimLogin、web ownMachine.claimLogin、Android OwnMachineNet） ----------
 @pytest.mark.parametrize("declaration", list(DECLARATIONS))
 async def test_claim_first_login(client, app, declaration):

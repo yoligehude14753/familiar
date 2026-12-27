@@ -112,3 +112,9 @@ async def test_new_side_history_readable_from_ack_and_empty_session_is_empty(cli
 
     h = await w.req("chat.history", {"session_id": "ses_nope"}, timeout=10)
     assert h["error"]["code"] == "not_found"
+
+
+def test_side_title_preserves_identifier_underscores():
+    assert side_title("请回复 SIDE_ISO_TOKEN_1_991") == "请回复 SIDE_ISO_TOKEN_1_991"
+    assert side_title("检查 check_ratchets.sh 脚本") == "检查 check_ratchets.sh 脚本"
+    assert side_title("_斜体_ 和 __粗体__ 标题") == "斜体 和 粗体 标题"

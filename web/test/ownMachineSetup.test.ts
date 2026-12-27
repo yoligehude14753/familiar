@@ -1,8 +1,8 @@
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { adopt, installCommand, join, readiness, waitReady, type ClaimSocket } from '../src/lib/ownMachine'
-import { customEntry, saveCustomEntry } from '../src/lib/bridge'
+import { adopt, installCommand, join, readiness, setupErrorText, waitReady, type ClaimSocket } from '../src/lib/ownMachine'
+import { customEntry, loadSession, saveCustomEntry, SessionSaveError } from '../src/lib/bridge'
 
 const PUB = 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8'
 const HOST = 'mmg42klgyqzwneis'
@@ -65,7 +65,7 @@ test('等待使用 core_pub，在线后 claim 登录再写入口；失败不写�
       const hello = JSON.parse(text)
       assert.equal(hello.claim, /^PAM_CLAIM='([^']+)'/.exec(cmd)![1])
       assert.equal(hello.access_token, undefined)
-      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'own-test', auth: { access_token: 'pat_test', refresh_token: 'prt_test', expires_in: 3600, roster: [], host_id: HOST, core_pub: PUB } }) })
+      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'own-test', host_id: HOST, auth: { access_token: 'pat_test', refresh_token: 'prt_test', expires_in: 3600, roster: [], host_id: HOST, core_pub: PUB } }) })
     } }
     setTimeout(() => s.onopen?.(), 0)
     return s
@@ -74,7 +74,68 @@ test('等待使用 core_pub，在线后 claim 登录再写入口；失败不写�
   assert.equal(e.url, `${RELAY}/h/${HOST}`)
   assert.equal(customEntry()?.core_pub, PUB)
   assert.equal(JSON.parse(localStorage.getItem('pam.session')!).base, e.url)
+  assert.deepEqual(JSON.parse(localStorage.getItem('pam.session')!).custom_entry, e)
   assert.throws(() => installCommand(CODE))
+})
+
+test('claim 换机等待原生整笔写入，拒写保留 A、不重兑，确认后才发布 B', async () => {
+  const previous = g.__PAM_NATIVE__, prior = g.webkit
+  const old = { host_id: 'A', base: 'https://a.example' }
+  const oldEntry = { host_id: 'A', url: old.base, saved_at: 1 }
+  const messages: any[] = []
+  let sent = 0
+  const socket = (): ClaimSocket => {
+    const s: ClaimSocket = { onopen: null, onmessage: null, onclose: null, close() {}, send() {
+      sent++
+      s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', host_id: HOST, core_id: 'B',
+        auth: { host_id: HOST, core_pub: PUB, access_token: 'pat', refresh_token: 'prt', expires_in: 60, roster: [] } }) })
+    } }
+    queueMicrotask(() => s.onopen?.())
+    return s
+  }
+  g.__PAM_NATIVE__ = { platform: 'macos', session_pending: false }
+  g.webkit = { messageHandlers: { pam: { postMessage: () => ({ ok: true }) } } }
+  g.pamNative.setSession(old)
+  localStorage.setItem('pam.lastcore', 'A')
+  try {
+    await saveCustomEntry(oldEntry)
+    for (const accepted of [false, true]) {
+      await begin()
+      g.fetch = async () => response({ status: 'ready', host_id: HOST, core_pub: PUB })
+      await waitReady(CODE, Date.now() + 1000, RELAY)
+      let ack!: (result: { ok: boolean }) => void
+      const writing = new Promise<void>((started) => {
+        g.webkit.messageHandlers.pam.postMessage = (m: any) => {
+          if (m.type === 'ready') return
+          messages.push(m)
+          return new Promise((resolve) => { ack = resolve; started() })
+        }
+      })
+      const adopting = adopt(HOST, PUB, RELAY, { socket })
+      await writing
+      assert.equal(await loadSession(), old)
+      assert.deepEqual(customEntry(), oldEntry)
+      assert.equal(localStorage.getItem('pam.lastcore'), 'A')
+      const message = messages.at(-1)
+      assert.equal(message.type, 'session.save')
+      assert.deepEqual(message.session.custom_entry, { url: `${RELAY}/h/${HOST}`, host_id: HOST, core_pub: PUB, saved_at: message.session.saved_at })
+      ack({ ok: accepted })
+      if (accepted) {
+        const entry = await adopting
+        assert.deepEqual(entry, message.session.custom_entry)
+        assert.deepEqual(customEntry(), entry)
+        assert.equal((await loadSession())?.host_id, HOST)
+        assert.equal(localStorage.getItem('pam.lastcore'), 'B')
+      } else {
+        await assert.rejects(adopting, (e) => e instanceof SessionSaveError && setupErrorText(e) === e.message)
+        assert.equal(await loadSession(), old)
+        assert.deepEqual(customEntry(), oldEntry)
+        assert.equal(localStorage.getItem('pam.lastcore'), 'A')
+      }
+      assert.equal(sent, accepted ? 2 : 1)
+      assert.equal(messages.length, sent)
+    }
+  } finally { g.webkit = prior; g.__PAM_NATIVE__ = previous; g.pamNative.setSession(null) }
 })
 
 test('安装错误、404、410、期限和取消都结束等待；无效公钥不落入口', async () => {

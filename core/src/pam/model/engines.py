@@ -23,6 +23,7 @@ import os
 import platform
 import re
 import socket
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -51,10 +52,31 @@ OWNERS = {"vllm": "vllm", "sglang": "sglang", "llamacpp": "llamacpp", "library":
 NOT_CHAT = re.compile(r"embed|rerank|bge-|whisper|tts|asr|clip|diffusion|sdxl|flux|nomic|minilm|(^|[-_/])e5-|gte-", re.I)  # 不能聊天的模型名
 SCRIPT: Path | None = respath.core_dir() / "scripts" / "detect_engines.sh"  # 仓库布局才有；没有就只用端口探测
 MAX_TRY = 3  # 一个引擎最多试几个模型
-KICK_EVERY = 30.0
+FAIL_STREAK_MAX = 3
+KICK_BACKOFF_S = (30.0, 60.0, 120.0, 300.0)  # KICK_EVERY 指数退避阶梯（秒）；连续失败 / 加载中不每 30s 硬敲
+KICK_EVERY = KICK_BACKOFF_S[0]
+KICK_MAX_EVERY = KICK_BACKOFF_S[-1]
 LAN_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "192.168.0.0/16"))  # 白名单：只扫这两段里本机所在的 /24，其余一律不扫
 LAN_PORT_TIMEOUT = 0.4
-LAN_PARALLEL = 200
+LAN_PARALLEL = 64  # 并发连接封顶 64：避免 /24 × 8 端口同时开 200 条连接把本机 socket / 对端状态表打满
+
+
+def kick_interval(streak: int) -> float:
+    """自动接入节流间隔：失败或加载瞬态越连续，等待越长（30 → 60 → 120 → 300 秒封顶）。"""
+    idx = min(max(0, int(streak or 0)), len(KICK_BACKOFF_S) - 1)
+    return KICK_BACKOFF_S[idx]
+
+
+def is_transient_loading(e: dict) -> bool:
+    """本机引擎正在加载 / 安装的瞬态：不是硬失败，不能计入 fail_streak 三振封顶。"""
+    return isinstance(e, dict) and e.get("where") == "local" and e.get("state") in ("starting", "installing")
+
+
+def _reset_streaks(st: dict) -> None:
+    """引擎生命周期确认有进展（starting / running / 安装完成 / 显式重试）：清零失败与加载退避计数。"""
+    st["fail_streak"] = 0
+    st["loading_streak"] = 0
+    st["streak_logged"] = False
 
 
 def _nt() -> bool:
@@ -119,12 +141,44 @@ def candidates(e: dict) -> list[str]:
     return seen
 
 
-async def _get(http: httpx.AsyncClient, url: str, timeout: float = 3.0):
+async def _get_raw(http: httpx.AsyncClient, url: str, timeout: float = 3.0) -> tuple[str, object]:
+    """读只读引擎接口：("json", data) / ("html", None) / ("none", None)。
+    HTML 响应（8080 之类常见端口上的 WebUI / 静态页）与连不上、404 必须分开：
+    受管 Strata 端口返回 HTML 说明端口被别的服务占用，不能当成「服务身份尚待确认」。"""
     try:
         r = await http.get(url, timeout=timeout)
-        return r.json() if r.status_code == 200 else None
+        if r.status_code != 200:
+            return "none", None
+        ctype = (r.headers.get("content-type") or "").lower()
+        text = r.text or ""
+        if "text/html" in ctype or text.lstrip()[:1] == "<":
+            return "html", None
+        return "json", r.json()
     except (httpx.HTTPError, httpx.InvalidURL, ValueError):  # 连不上、不是 JSON、要 key 都算「这里没有引擎」
-        return None
+        return "none", None
+
+
+async def _get(http: httpx.AsyncClient, url: str, timeout: float = 3.0):
+    kind, data = await _get_raw(http, url, timeout)
+    return data if kind == "json" else None
+
+
+def _is_sglang_info(sinfo: object) -> bool:
+    """SGLang /get_server_info 的强身份字段；只有 context_length 不足以把服务认成 SGLang。"""
+    return isinstance(sinfo, dict) and any(k in sinfo for k in ("model_path", "tokenizer_path", "max_running_requests"))
+
+
+def _set_ctx(ctx: dict, models: list[str], value: object) -> None:
+    """服务端上报的上下文与模型级上限同时存在时取较小值（服务端上下文只能封顶，不能抬高模型上限）。"""
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or value <= 0:
+        return
+    v = int(value)
+    for m in models:
+        cur = ctx.get(m)
+        if isinstance(cur, (int, float)) and not isinstance(cur, bool) and cur > 0:
+            ctx[m] = min(int(cur), v)
+        else:
+            ctx[m] = v
 
 
 async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | None:
@@ -148,8 +202,9 @@ async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | No
         if isinstance(ps, dict) and isinstance(ps.get("models"), list):
             kind = "ollama"
             loaded = [m["name"] for m in ps["models"] if isinstance(m, dict) and isinstance(m.get("name"), str)]
-            ctx.update({m["name"]: int(m["context_length"]) for m in ps["models"]
-                        if isinstance(m, dict) and isinstance(m.get("context_length"), int) and m.get("name")})
+            for m in ps["models"]:
+                if isinstance(m, dict) and isinstance(m.get("context_length"), int) and m.get("name"):
+                    _set_ctx(ctx, [m["name"]], m["context_length"])
     if kind in ("", "lmstudio") and hint in ("", "lmstudio"):
         v0 = await _get(http, root + "/api/v0/models")
         if isinstance(v0, dict) and isinstance(v0.get("data"), list):
@@ -157,13 +212,21 @@ async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | No
             rows0 = [d for d in v0["data"] if isinstance(d, dict) and isinstance(d.get("id"), str)]
             models = [d["id"] for d in rows0 if d.get("type") not in ("embeddings", "embedding")] or models
             loaded = [d["id"] for d in rows0 if d.get("state") == "loaded"]
-            ctx.update({d["id"]: int(d["max_context_length"]) for d in rows0 if isinstance(d.get("max_context_length"), int)})
+            for d in rows0:
+                if isinstance(d.get("max_context_length"), int):
+                    _set_ctx(ctx, [d["id"]], d["max_context_length"])
     if not kind or hint == "strata":
         health = await _get(http, root + "/health")
         if isinstance(health, dict) and health.get("service") == "strata":
             kind = "strata"
             if isinstance(health.get("max_context"), int):
-                ctx.update({m: health["max_context"] for m in models})
+                _set_ctx(ctx, models, health["max_context"])
+    if not kind:
+        sinfo = await _get(http, root + "/get_server_info")
+        if _is_sglang_info(sinfo):
+            kind = "sglang"
+            if isinstance(sinfo.get("context_length"), int) and sinfo["context_length"] > 0:
+                _set_ctx(ctx, models, sinfo["context_length"])
     kind = kind or "openai"  # hint 只决定额外探测哪个接口，不能凭端口/提示把普通 OpenAI 服务认成 Strata
     s = urlsplit(root)
     e = {"kind": kind, "name": NAMES.get(kind, "OpenAI 兼容服务"), "base_url": root + "/v1", "host": s.hostname or "", "port": s.port,
@@ -293,7 +356,7 @@ def _refs_for(refs: list[dict], base_url: str, model: str | None, wire_model: st
                     if p.serves(a) and p.upstream_model(a) == want:
                         hit_alias = a
                         break
-                except Exception:  # noqa: BLE001
+                except (AttributeError, TypeError):
                     continue
             if hit_alias is not None:
                 exact.append({**r, "alias": hit_alias, "wire_model": want, "provider_name": p.name})
@@ -386,6 +449,16 @@ def _managed_engine_id(m: dict, path: str) -> str:
     return "e:strata:managed:" + hashlib.sha1(seed.encode()).hexdigest()[:10]
 
 
+def _managed_port_conflict(m: dict, path: str, port: int, url: str) -> dict:
+    return {"kind": "strata", "name": NAMES["strata"], "base_url": url, "host": "127.0.0.1",
+            "port": port, "where": "local", "state": "failed", "models": [], "loaded": [],
+            "model": None, "n_ctx": None, "start_cmd": "", "auto_start": False,
+            "auto_start_reason": "", "note": "目标端口被其他服务占用，不是 Familiar 管理的 Strata",
+            "_installation": "managed", "_managed": False, "_marker_error": "port_conflict",
+            "_engine_id": _managed_engine_id(m, path), "_start_ok": False,
+            "_start_block": "port_conflict", "_weights_gb": None, "_mem_fraction": None}
+
+
 def _engine_id(e: dict) -> str:
     if e.get("_engine_id"):
         return str(e["_engine_id"])
@@ -454,17 +527,11 @@ async def discover(app: "App", lan: bool = False) -> dict:
             if hit is None:
                 try:
                     got = await probe(http, url, "strata")
-                except Exception:  # noqa: BLE001
+                except (ValueError, TypeError, RuntimeError, AttributeError, OSError):
                     got = None
                 if got is not None and got.get("kind") != "strata":
                     # 只能是其它明确服务；普通 OpenAI 兼容服务不是 Familiar 管理的 Strata
-                    engines.append({"kind": "strata", "name": NAMES["strata"], "base_url": url, "host": "127.0.0.1",
-                                    "port": port, "where": "local", "state": "failed", "models": [], "loaded": [],
-                                    "model": None, "n_ctx": None, "start_cmd": "", "auto_start": False,
-                                    "auto_start_reason": "", "note": "目标端口被其他服务占用，不是 Familiar 管理的 Strata",
-                                    "_installation": "managed", "_managed": False, "_marker_error": "port_conflict",
-                                    "_engine_id": _managed_engine_id(m, rec["path"]), "_start_ok": False,
-                                    "_start_block": "port_conflict", "_weights_gb": None, "_mem_fraction": None})
+                    engines.append(_managed_port_conflict(m, rec["path"], port, url))
                     seen.add(key)
                     continue
                 if got is not None:
@@ -472,11 +539,17 @@ async def discover(app: "App", lan: bool = False) -> dict:
                     engines.append(hit)
                     seen.add(key)
                 else:
-                    # 端口开着但服务身份尚不能确认：显示加载中 / 身份未确认，不认作已就绪，也不退化成 stopped
+                    # 端口开着但服务身份尚不能确认：先区分「HTML = 别的 Web 服务占用端口」与「无响应 = 还没就绪」。
+                    root_url = f"http://127.0.0.1:{port}"
+                    models_kind, _ = await _get_raw(http, root_url + "/v1/models")
+                    health_kind, health = await _get_raw(http, root_url + "/health")
+                    if "html" in (models_kind, health_kind):
+                        engines.append(_managed_port_conflict(m, rec["path"], port, url))
+                        seen.add(key)
+                        continue
                     port_open = await _port_probe("127.0.0.1", port)
                     if port_open:
-                        health = await _get(http, f"http://127.0.0.1:{port}/health")
-                        svc = health.get("service") if isinstance(health, dict) else None
+                        svc = health.get("service") if health_kind == "json" and isinstance(health, dict) else None
                         note = ("目标端口已开放，但服务身份尚未确认（未看到 /health service=strata）" if svc != "strata"
                                 else "Strata 正在加载模型，端口还没就绪")
                         eng = {"kind": "strata", "name": NAMES["strata"], "base_url": url, "host": "127.0.0.1", "port": port,
@@ -489,13 +562,7 @@ async def discover(app: "App", lan: bool = False) -> dict:
                         continue
             if hit is not None:
                 if hit.get("kind") != "strata":
-                    engines.append({"kind": "strata", "name": NAMES["strata"], "base_url": url, "host": "127.0.0.1",
-                                    "port": port, "where": "local", "state": "failed", "models": [], "loaded": [],
-                                    "model": None, "n_ctx": None, "start_cmd": "", "auto_start": False,
-                                    "auto_start_reason": "", "note": "目标端口被其他服务占用，不是 Familiar 管理的 Strata",
-                                    "_installation": "managed", "_managed": False, "_marker_error": "port_conflict",
-                                    "_engine_id": _managed_engine_id(m, rec["path"]), "_start_ok": False,
-                                    "_start_block": "port_conflict", "_weights_gb": None, "_mem_fraction": None})
+                    engines.append(_managed_port_conflict(m, rec["path"], port, url))
                     seen.add(key)
                     continue
                 hit["_installation"] = "managed"
@@ -572,7 +639,7 @@ async def discover(app: "App", lan: bool = False) -> dict:
                 free_gb, free_from = _free_capacity(_machine(sc))
                 # 显存占用实在估不出来时把「未知」说出来（别让端上以为 0 GB）：权重没扫到、也没有 --mem-fraction-static
                 unknown = "" if (weights is not None or isinstance(se.get("mem_fraction"), (int, float))) else \
-                    (f"；显存占用未知（没扫到权重，也没有 --mem-fraction-static），当前空闲 {free_gb:g} GB {free_from}" if free_gb is not None else "；显存占用未知")
+                    (f"；暂未测到模型显存占用，当前空闲 {free_gb:g} GB {free_from}" if free_gb is not None else "；暂未测到模型显存占用")
                 eng = {"kind": kind, "name": NAMES.get(kind, kind or "引擎"), "base_url": url, "host": "127.0.0.1", "port": None, "where": "local",
                        "state": "stopped", "models": [], "loaded": [], "model": se.get("selected_model") or None, "n_ctx": None,
                        "start_cmd": cmd, "auto_start": bool(se.get("auto_start")), "auto_start_reason": str(se.get("auto_start_reason") or ""),
@@ -590,12 +657,12 @@ async def discover(app: "App", lan: bool = False) -> dict:
         e.setdefault("_installation", "external")
         e["engine_id"] = _engine_id(e)
         matches: list[dict] = []
-        if e.get("base_url"):
-            for wire in candidates(e) or ([e.get("model")] if e.get("model") else []):
-                for ref in _refs_for(refs, e["base_url"], wire, wire):
-                    if not any(m.get("id") == ref["id"] and m.get("provider_name") == ref.get("provider_name")
-                               and m.get("alias") == ref.get("alias") and m.get("wire_model") == ref.get("wire_model") for m in matches):
-                        matches.append(ref)
+        selected_wire = str(e.get("model") or "").strip()
+        if e.get("base_url") and selected_wire:
+            for ref in _refs_for(refs, e["base_url"], selected_wire, selected_wire):
+                if not any(m.get("id") == ref["id"] and m.get("provider_name") == ref.get("provider_name")
+                           and m.get("alias") == ref.get("alias") and m.get("wire_model") == ref.get("wire_model") for m in matches):
+                    matches.append(ref)
         ids = list(dict.fromkeys(r["id"] for r in matches))
         e["source_ids"] = ids
         e["registered"] = bool(ids)
@@ -617,7 +684,10 @@ async def discover(app: "App", lan: bool = False) -> dict:
         if state in ("installing", "starting"):
             acts = ["wait"]
         elif state == "running" and e.get("chat_capable"):
-            if len(e.get("source_ids") or []) == 1 and not e.get("_ambiguous_target"):
+            if e.get("where") == "local" and e.get("model") and not e.get("_ambiguous_target"):
+                # 新版 Core：运行中的本机引擎统一走 models.recover(verify_and_use) 异步接入
+                acts = ["verify_and_use"]
+            elif len(e.get("source_ids") or []) == 1 and not e.get("_ambiguous_target"):
                 acts = ["verify_and_use"]
             elif not e.get("source_ids"):
                 acts = ["adopt"]
@@ -657,7 +727,7 @@ async def _resolve_adopt_instance(app: "App", base_url: str, engine_id: str | No
             if exact.get("state") != "running":
                 return None, {"saved": False, "checks": [], "engine_id": raw, "error": "这个引擎实例没在运行",
                               "reason_code": "engine_not_found"}
-            return {"engine_id": raw, "base_url": base or str(exact.get("base_url") or "")}, None
+            return {"engine_id": raw, "base_url": base or str(exact.get("base_url") or ""), "engine": exact}, None
         if not base:
             return None, {"saved": False, "checks": [], "engine_id": raw, "error": "没有找到这个引擎实例，请重新发现",
                           "reason_code": "engine_not_found"}
@@ -675,18 +745,19 @@ async def _resolve_adopt_instance(app: "App", base_url: str, engine_id: str | No
         if row.get("state") != "running":
             return None, {"saved": False, "checks": [], "engine_id": eid, "error": "这个引擎实例没在运行",
                           "reason_code": "engine_not_found"}
-        return {"engine_id": eid, "base_url": base}, None
+        return {"engine_id": eid, "base_url": base, "engine": row}, None
     async with httpx.AsyncClient(trust_env=False) as http:
         probed = await probe(http, root, "")
     if probed is None:
         return None, {"saved": False, "checks": [], "error": "这个地址上没有找到在运行的模型引擎"}
     local = _host_port(root)[0] == "127.0.0.1"
     eid = _engine_id({**probed, "where": "local" if local else "lan"})
-    return {"engine_id": eid, "base_url": base}, None
+    return {"engine_id": eid, "base_url": base, "engine": {**probed, "where": "local" if local else "lan", "engine_id": eid}}, None
 
 
 async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id: str,
-                      allow_disabled: bool = False, save_platform_pref: bool = False) -> dict:
+                      allow_disabled: bool = False, save_platform_pref: bool = False,
+                      engine: dict | None = None) -> dict:
     ms = app.model_sources
     root = _root(base_url)
     if not re.match(r"^https?://[^\s/]+$", root):
@@ -697,15 +768,18 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
                 "reason_code": "engine_not_found"}
     local = _host_port(root)[0] == "127.0.0.1"
     async with httpx.AsyncClient(trust_env=False) as http:
-        found = await discover(app, lan=False)
-        exact = next((x for x in found.get("engines") or [] if x.get("engine_id") == mid), None)
-        if exact is not None:
-            e = exact
+        if isinstance(engine, dict) and engine.get("engine_id") == mid:
+            e = dict(engine)
         else:
-            probed = await probe(http, root, "strata" if ":strata:" in mid else "")
-            e = {**probed, "where": "local" if local else "lan"} if probed is not None else None
-            if e is not None and _engine_id(e) != mid:
-                e = None
+            found = await discover(app, lan=False)
+            exact = next((x for x in found.get("engines") or [] if x.get("engine_id") == mid), None)
+            if exact is not None:
+                e = exact
+            else:
+                probed = await probe(http, root, "strata" if ":strata:" in mid else "")
+                e = {**probed, "where": "local" if local else "lan"} if probed is not None else None
+                if e is not None and _engine_id(e) != mid:
+                    e = None
         if e is None:
             return {"saved": False, "checks": [], "engine_id": mid, "error": "没有找到这个引擎实例，请重新发现",
                     "reason_code": "engine_not_found"}
@@ -750,54 +824,103 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
                     "reason_code": "ambiguous_target", "error": msg}
         if matches:
             ref = matches[0]
+            local_running = e.get("where") == "local" and e.get("state") == "running"
             if ref["id"] == "platform":
+                target = {"base_url": base_v1, "endpoint": normalize_endpoint(base_v1),
+                          "provider_name": ref.get("provider_name"), "alias": ref.get("alias"),
+                          "wire_model": ref.get("wire_model"), "model": ref.get("wire_model") or m}
+                pub_target = {k: target[k] for k in ("endpoint", "alias", "wire_model")}
+                if local_running:
+                    # 已有本机来源的验证也归到 recovery 操作，和用户点击 verify_and_use 共用一次验证，
+                    # keep_order 保留自动接入不改用户顺序；停用检查与平台目标解析由 connect_engine 统一处理。
+                    from . import recovery
+                    res = await recovery.connect_engine(app, e, m, wait=True, allow_disabled=allow_disabled, keep_order=True)
+                    if res.get("ok") and res.get("state") == "ready":
+                        if save_platform_pref:
+                            ms.platform_chat_target(save=target)
+                        return {**res, "saved": True, "id": "platform", "source_id": "platform", "existing": True,
+                                "name": "平台模型", "model": m, "engine_id": e.get("engine_id"),
+                                "_target": target, "target": pub_target, "tried": [m]}
+                    out = {**res, "saved": False, "id": "platform", "source_id": "platform", "existing": True,
+                           "name": "平台模型", "model": m, "engine_id": e.get("engine_id"),
+                           "_target": target, "target": pub_target, "tried": [m]}
+                    if not out.get("error"):
+                        out["error"] = (out.get("test") or {}).get("error") or out.get("reason_code") or "没有通过检查"
+                    return out
                 disabled = "platform" in set(d0.get("disabled") or [])
                 if disabled and not allow_disabled:
                     return {"saved": False, "checks": [], "id": "platform", "disabled": True, "source_id": "platform",
                             "engine_id": e.get("engine_id"), "error": "平台模型来源已停用，需用户明确启用后再验证"}
-                target = {"base_url": base_v1, "endpoint": normalize_endpoint(base_v1),
-                          "provider_name": ref.get("provider_name"), "alias": ref.get("alias"),
-                          "wire_model": ref.get("wire_model"), "model": ref.get("wire_model") or m}
-                res = await ms.retest("platform", level="basic", target=target)
+                res = await ms.retest("platform", level="basic", target=target, only_checks=("reply", "tools"))
                 if res.get("ok") and not res.get("stale"):
+                    ms.schedule_capabilities("platform", target=target)
                     if save_platform_pref:
                         ms.platform_chat_target(save=target)
                     return {**res, "saved": True, "id": "platform", "existing": True, "name": "平台模型", "model": m,
                             "engine_id": e.get("engine_id"), "_target": target,
-                            "target": {k: target[k] for k in ("endpoint", "alias", "wire_model")}, "tried": [m]}
+                            "target": pub_target, "tried": [m]}
                 return {**res, "saved": False, "id": "platform", "existing": True, "name": "平台模型", "model": m,
                         "engine_id": e.get("engine_id"), "_target": target,
-                        "target": {k: target[k] for k in ("endpoint", "alias", "wire_model")}, "tried": [m]}
+                        "target": pub_target, "tried": [m]}
             sid = ref["id"]
             it = next((x for x in d0["items"] if x.get("id") == sid), None)
             if it is None:
                 continue
+            pub_name = it.get("name") or label(e)
+            if local_running:
+                from . import recovery
+                res = await recovery.connect_engine(app, e, m, wait=True, allow_disabled=allow_disabled, keep_order=True)
+                if res.get("ok") and res.get("state") == "ready":
+                    return {**res, "saved": True, "id": sid, "source_id": sid, "existing": True,
+                            "name": pub_name, "model": m, "engine_id": e.get("engine_id"), "tried": [m]}
+                out = {**res, "saved": False, "id": sid, "source_id": sid, "existing": True,
+                       "name": pub_name, "model": m, "engine_id": e.get("engine_id"), "tried": [m]}
+                if not out.get("error"):
+                    out["error"] = (out.get("test") or {}).get("error") or out.get("reason_code") or "没有通过检查"
+                return out
             if sid in set(d0.get("disabled") or []) and not allow_disabled:
                 return {"saved": False, "checks": [], "id": sid, "disabled": True, "source_id": sid,
                         "engine_id": e.get("engine_id"),
                         "error": f"来源「{it.get('name') or sid}」已停用，需用户明确启用后再验证"}
-            res = await ms.retest(sid, level="basic", target={"model": m, "wire_model": m, "endpoint": normalize_endpoint(base_v1),
-                                                              "base_url": base_v1, "alias": ref.get("alias")})
+            res = await ms.retest(sid, level="basic", only_checks=("reply", "tools"),
+                                  target={"model": m, "wire_model": m, "endpoint": normalize_endpoint(base_v1),
+                                          "base_url": base_v1, "alias": ref.get("alias")})
             if res.get("ok") and not res.get("stale"):
-                return {**res, "saved": True, "id": sid, "existing": True, "name": it.get("name") or label(e), "model": m,
+                ms.schedule_capabilities(sid)
+                return {**res, "saved": True, "id": sid, "existing": True, "name": pub_name, "model": m,
                         "engine_id": e.get("engine_id"), "tried": [m]}
-            return {**res, "saved": False, "id": sid, "existing": True, "name": it.get("name") or label(e), "model": m,
+            return {**res, "saved": False, "id": sid, "existing": True, "name": pub_name, "model": m,
                     "engine_id": e.get("engine_id"), "tried": [m]}
-        res = await ms.set({"name": label(e), "base_url": root + "/v1", "model": m})
-        if res.get("saved"):
-            bg.spawn(_selfcheck(app, res["id"]), name="engines.selfcheck")
-            return {**res, "name": label(e), "model": m, "engine_id": e.get("engine_id"), "tried": tries[:tries.index(m) + 1]}
+        if e.get("where") == "local" and e.get("state") == "running":
+            # 运行中的本机引擎统一走 recovery.verify_and_use 操作（并发自动 / 手动接入共用一次验证与一个终态）
+            from . import recovery
+            res = await recovery.connect_engine(app, e, m, wait=True, allow_disabled=allow_disabled, keep_order=True)
+            if res.get("ok") and res.get("state") == "ready":
+                sid = res.get("source_id") or res.get("id")
+                test = res.get("test") or {}
+                out = {**res, "saved": True, "id": sid, "source_id": sid, "name": label(e), "model": m,
+                       "engine_id": e.get("engine_id"), "tried": tries[:tries.index(m) + 1]}
+                if isinstance(test.get("checks"), list) and "checks" not in out:
+                    out["checks"] = test["checks"]
+                out.update(ms.view())
+                return out
+            res = {**res, "saved": False, "name": label(e), "model": m, "engine_id": e.get("engine_id"),
+                   "tried": tries[:tries.index(m) + 1]}
+            if not res.get("error"):
+                res["error"] = (res.get("test") or {}).get("error") or res.get("reason_code") or "没有通过检查"
+        else:
+            res = await ms.set({"name": label(e), "base_url": root + "/v1", "model": m})
+            if res.get("saved"):
+                return {**res, "name": label(e), "model": m, "engine_id": e.get("engine_id"), "tried": tries[:tries.index(m) + 1]}
         if res.get("error_kind") in ("connect", "proxy", "timeout", "network"):
             break
     return {**res, "saved": False, "name": label(e), "model": tries[-1], "engine_id": e.get("engine_id"), "tried": tries}
 
 
-async def adopt(app: "App", base_url: str, model: str | None, *, engine_id: str) -> dict:
+async def adopt(app: "App", base_url: str, model: str | None, *, engine_id: str, engine: dict | None = None) -> dict:
     """把这个地址上的引擎登记成模型来源；已有 user / platform 复用并按目标重测，不重写名称/参数/顺序。
     engine_id 必须由边界解析成唯一实例；model 显式传 None 表示按引擎聊天候选依次试。"""
-    st = _state(app)
-    async with st["lock"]:
-        return await _adopt_impl(app, base_url, model, engine_id=engine_id)
+    return await _adopt_impl(app, base_url, model, engine_id=engine_id, engine=engine)
 
 
 async def _selfcheck(app: "App", sid: str) -> None:
@@ -809,7 +932,8 @@ async def _selfcheck(app: "App", sid: str) -> None:
 def _state(app: "App") -> dict:
     st = getattr(app, "_engines_state", None)
     if st is None:
-        st = app._engines_state = {"lock": asyncio.Lock(), "running": False, "last": None, "kicked": 0.0, "auto": False, "cfg": app.cfg}  # type: ignore[attr-defined]
+        st = app._engines_state = {"running": False, "last": None, "kicked": 0.0, "auto": False, "cfg": app.cfg,  # type: ignore[attr-defined]
+                                   "fail_streak": 0, "loading_streak": 0, "streak_logged": False}
     return st
 
 
@@ -850,51 +974,74 @@ async def autosetup(app: "App", lan: bool = False, auto: bool = False) -> dict:
         # 用户就再没有重试的入口（V-HEYI 报告第 2 条）。这里提前返回，连 models.updated 都不发
         # （st["last"] 不动、失败进度也不动），用户点重试或「让 Familiar 帮我配」（RPC，auto=False）照常走。
         return {"status": "none", "candidates": [], "reason": ""}
-    async with st["lock"]:
-        rec = st.get("recovery")
-        if isinstance(rec, dict) and rec.get("state") == "running":
-            return {"status": "none", "candidates": [], "reason": ""}
-        current = app.model_sources.view(refresh=False)
-        # 只有真实健康证据（ready）才短路自动发现；unknown 不能当成功，但后台也不自动接管用户已有配置。
-        if current.get("chat_state") == "ready" or (auto and current.get("chat_state") == "unknown"):
-            return {"status": "already", "candidates": [], "reason": ""}
-        st["running"] = True
-        try:
-            found = await discover(app, lan=lan)
-            engines = found["engines"]
-            out: dict = {"status": "none", "candidates": [], "reason": ""}
-            failed: list[dict] = []
-            for e in (x for x in engines if x["where"] == "local" and x["state"] == "running" and x["model"]):
-                res = await _adopt_impl(app, e["base_url"], e.get("model"), engine_id=str(e.get("engine_id") or ""))
-                if res.get("saved"):
-                    out = {"status": "ok", "candidates": [], "reason": "",
-                           "adopted": {"id": res["id"], "name": res["name"], "model": res["model"], "base_url": e["base_url"]}}
-                    break
-                failed.append({**e, "note": str(res.get("error") or "没有通过检查")})
-            if out["status"] != "ok":
-                remote = [e for e in engines if e["where"] == "lan" and e["model"] and not e["registered"]]
-                idle = [e for e in engines if e["where"] == "local" and (e["state"] != "running" or not e["model"])]
-                if remote:
-                    out = {"status": "choose", "candidates": [_public(e) for e in remote + failed + idle],
-                           "reason": f"Found {len(remote)} model engine(s) on your network." if en else f"局域网里找到 {len(remote)} 个模型引擎。"}
-                elif failed:
-                    f = failed[0]
-                    out = {"status": "failed", "candidates": [_public(e) for e in failed + idle],
-                           "reason": f"Found {f['name']}, but it didn't pass the check: {f['note']}" if en else f"找到了 {f['name']}，但没通过检查：{f['note']}"}
-                elif idle:
-                    i = idle[0]
-                    out = {"status": "none", "candidates": [_public(e) for e in idle],
-                           "reason": (f"{i['name']} is installed on this machine but " + ("not running." if i["state"] != "running" else "has no chat model yet.")) if en
-                           else f"这台机器上有 {i['name']}，但" + ("没在运行。" if i["state"] != "running" else "里面还没有能聊天的模型。")}
-                else:
-                    where = ("this machine or your network" if en else "这台机器和局域网里") if lan else ("this machine" if en else "这台机器上")
-                    out = {"status": "none", "candidates": [],
-                           "reason": f"No running model engine found on {where}." if en else f"{where}没有找到在运行的模型引擎。"}
-            st["last"] = {"status": out["status"], "reason": out["reason"], "at": int(time.time() * 1000)}
-            return out
-        finally:
-            st["running"] = False
-            app.bus.emit("models.updated", {"autosetup": st["last"]["status"] if st["last"] else None})
+    if st.get("running"):
+        return {"status": "none", "candidates": [], "reason": ""}
+    streak = int(st.get("fail_streak") or 0)
+    if auto and streak >= FAIL_STREAK_MAX:
+        if not st.get("streak_logged"):
+            st["streak_logged"] = True
+            logger.info("autosetup 跳过：连续 %d 次没接上模型来源，等用户显式重试", FAIL_STREAK_MAX)
+        return {"status": "none", "candidates": [], "reason": ""}
+    if not auto:
+        _reset_streaks(st)  # 用户显式调用：重置连续失败计数，允许重新发现
+    rec = st.get("recovery")
+    if isinstance(rec, dict) and rec.get("state") == "running":
+        return {"status": "none", "candidates": [], "reason": ""}
+    current = app.model_sources.view(refresh=False)
+    # 只有真实健康证据（ready）才短路自动发现；unknown 不能当成功，但后台也不自动接管用户已有配置。
+    if current.get("chat_state") == "ready" or (auto and current.get("chat_state") == "unknown"):
+        _reset_streaks(st)
+        return {"status": "already", "candidates": [], "reason": ""}
+    st["running"] = True
+    out: dict = {"status": "none", "candidates": [], "reason": ""}
+    try:
+        found = await discover(app, lan=lan)
+        engines = found["engines"]
+        failed: list[dict] = []
+        for e in (x for x in engines if x["where"] == "local" and x["state"] == "running" and x["model"]):
+            res = await _adopt_impl(app, e["base_url"], e.get("model"), engine_id=str(e.get("engine_id") or ""),
+                                    engine=e)
+            if res.get("saved"):
+                out = {"status": "ok", "candidates": [], "reason": "",
+                       "adopted": {"id": res["id"], "name": res.get("name") or e.get("name"), "model": res["model"],
+                                   "base_url": e["base_url"]}}
+                break
+            failed.append({**e, "note": str(res.get("error") or "没有通过检查")})
+        if out["status"] != "ok":
+            remote = [e for e in engines if e["where"] == "lan" and e["model"] and not e["registered"]]
+            idle = [e for e in engines if e["where"] == "local" and (e["state"] != "running" or not e["model"])]
+            if remote:
+                out = {"status": "choose", "candidates": [_public(e) for e in remote + failed + idle],
+                       "reason": f"Found {len(remote)} model engine(s) on your network." if en else f"局域网里找到 {len(remote)} 个模型引擎。"}
+            elif failed:
+                f = failed[0]
+                out = {"status": "failed", "candidates": [_public(e) for e in failed + idle],
+                       "reason": f"Found {f['name']}, but it didn't pass the check: {f['note']}" if en else f"找到了 {f['name']}，但没通过检查：{f['note']}"}
+            elif idle:
+                i = idle[0]
+                out = {"status": "none", "candidates": [_public(e) for e in idle],
+                       "reason": (f"{i['name']} is installed on this machine but " + ("not running." if i["state"] != "running" else "has no chat model yet.")) if en
+                       else f"这台机器上有 {i['name']}，但" + ("没在运行。" if i["state"] != "running" else "里面还没有能聊天的模型。")}
+            else:
+                where = ("this machine or your network" if en else "这台机器和局域网里") if lan else ("this machine" if en else "这台机器上")
+                out = {"status": "none", "candidates": [],
+                       "reason": f"No running model engine found on {where}." if en else f"{where}没有找到在运行的模型引擎。"}
+        if out["status"] in ("ok", "already"):
+            _reset_streaks(st)
+        elif any(is_transient_loading(x) for x in engines):
+            # 引擎还在 starting / installing（本地大模型冷加载要几分钟）：不计入三振，只推进加载退避阶梯
+            st["fail_streak"] = 0
+            st["streak_logged"] = False
+            st["loading_streak"] = min(len(KICK_BACKOFF_S) - 1, int(st.get("loading_streak") or 0) + 1)
+        elif auto:
+            # 用共享实时计数累加，别拿进入时的本地快照覆盖并发显式重试 / 清理后的计数
+            st["loading_streak"] = 0
+            st["fail_streak"] = min(FAIL_STREAK_MAX, int(st.get("fail_streak") or 0) + 1)
+        st["last"] = {"status": out["status"], "reason": out["reason"], "at": int(time.time() * 1000)}
+        return out
+    finally:
+        st["running"] = False
+        app.bus.emit("models.updated", {"autosetup": st["last"]["status"] if st["last"] else None})
 
 
 def install_failed(app: "App") -> bool:
@@ -908,10 +1055,21 @@ def install_failed(app: "App") -> bool:
 def kick(app: "App", force: bool = False) -> bool:
     """自动触发：只在 pam serve 里（attach 过）且没关开关时；节流 KICK_EVERY。返回这次有没有起后台任务。"""
     st = _state(app)
+    if force:
+        # 强制触发来自启动 / 安装完成或用户显式动作：这是新的引擎生命周期，先清三振再判上限，
+        # 否则之前 fail_streak 到 3 后自动接入会永久卡死。
+        _reset_streaks(st)
     rec = st.get("recovery")
     if isinstance(rec, dict) and rec.get("state") == "running":
         return False
-    if st.get("starting") or not (st["auto"] and st["cfg"].engine_autosetup) or st["running"] or (not force and time.monotonic() - st["kicked"] < KICK_EVERY):
+    streak = int(st.get("fail_streak") or 0)
+    if streak >= FAIL_STREAK_MAX:
+        if not st.get("streak_logged"):
+            st["streak_logged"] = True
+            logger.info("autosetup 暂停：连续 %d 次没接上模型来源，等用户显式调用 models.autosetup", FAIL_STREAK_MAX)
+        return False
+    interval = kick_interval(max(streak, int(st.get("loading_streak") or 0)))
+    if st.get("starting") or not (st["auto"] and st["cfg"].engine_autosetup) or st["running"] or (not force and time.monotonic() - st["kicked"] < interval):
         return False
     if install_failed(app):
         # 安装失败 / 取消之后：自动接入一律不跑（失败卡片要留给用户点「重试」）。
@@ -1239,6 +1397,8 @@ async def _watch_install(app: "App", pid_file: Path, recovery_op: dict | None = 
             pid_file.unlink(missing_ok=True)
         p = install_progress(app)
         app.bus.emit("models.updated", {"engine_install": p["state"], "engine_progress": p})
+        if p["state"] == "done":
+            _reset_streaks(_state(app))
         if use_op:
             cur_op = recovery._current_op(app)
             if not (isinstance(cur_op, dict) and cur_op.get("operation_id") == op_id and cur_op.get("state") == "running"):
@@ -1251,7 +1411,7 @@ async def _watch_install(app: "App", pid_file: Path, recovery_op: dict | None = 
                 except asyncio.CancelledError:
                     recovery.finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
                     raise
-                except Exception as exc:  # noqa: BLE001
+                except (RuntimeError, OSError, ValueError, TypeError, LookupError, AttributeError, sqlite3.DatabaseError) as exc:
                     recovery.finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying",
                                               error=f"{type(exc).__name__}: {exc}")
                     return
@@ -1319,7 +1479,7 @@ async def install_start(app: "App", model: str = "", allow_untested: bool = Fals
         if p is not None:
             try:
                 oscompat.stop_tree(int(p.pid), 2)
-            except Exception:  # noqa: BLE001
+            except (OSError, ValueError, TypeError):
                 pass
             try:
                 pid.unlink(missing_ok=True)
@@ -1332,6 +1492,7 @@ async def install_start(app: "App", model: str = "", allow_untested: bool = Fals
     if recovery_op is not None:
         op_owner = {**dict(recovery_op), "pid": p.pid}
         st["install_op"] = dict(op_owner)
+    _reset_streaks(st)
     bg.spawn(_watch_install(app, pid, op_owner, expected_pid=expected_pid), name="engines.watch_install")
     return {"started": True, **install_progress(app), **({"operation_id": op_owner.get("operation_id")} if op_owner else {})}
 
@@ -1361,7 +1522,7 @@ def install_cancel(app: "App", grace: float = 5.0) -> dict:
             try:
                 from . import recovery
                 recovery.finish_operation(app, rec.get("operation_id"), "cancelled", reason_code="cancelled", stage="installing")
-            except Exception:  # noqa: BLE001
+            except (OSError, ValueError, TypeError, LookupError, RuntimeError, AttributeError, sqlite3.DatabaseError):
                 pass
     if isinstance(st.get("install_op"), dict):
         st.pop("install_op", None)
@@ -1417,7 +1578,7 @@ def control_cmds(op: str, m: dict) -> list[list[str]] | None:
     if not exe or kind not in ("launchd", "runkey", "runtime"):
         return None
     stop = [exe, "runtime", "stop", "--profile", preset] if kind == "runtime" else [exe, "launch", "--stop"]
-    start = {"runtime": [exe, "runtime", "start", "--profile", preset, "--wait", "60", "--shutdown-timeout", "45", "--quiet"],
+    start = {"runtime": [exe, "runtime", "start", "--profile", preset, "--wait", "0", "--shutdown-timeout", "45", "--quiet"],
              "launchd": ["launchctl", "kickstart", "-k", f"gui/{_uid()}/{(m.get('service') or {}).get('name') or 'uk.yoliyoli.pam-engine'}"],
              "runkey": [exe, "launch", "--preset", preset, "--no-tui", "--yes"]}[kind]
     return {"start": [start], "stop": [stop], "restart": [stop, start]}.get(op)
@@ -1446,13 +1607,14 @@ VRAM_FACTOR = 1.0                 # 手动这条路只拦「权重本身就放�
 # 后台每 2 秒看一次 docker inspect / systemctl is-active 和端口，容器一退就抓 docker logs --tail 30 提炼真原因，
 # 写进 engine-last-start.json 并发 models.updated —— 前端几秒内看到 ValueError: Free memory…，而不是盲等 3 分钟。
 START_RECORD = "engine-last-start.json"
-START_WATCH_S = float(os.environ.get("ENGINE_START_WATCH_S") or 240)
+START_WATCH_S = float(os.environ.get("ENGINE_START_WATCH_S") or 600)  # 本地大模型冷加载可达数分钟（审计建议 600s，env 可覆盖）
+START_LOADING_MAX_S = float(os.environ.get("ENGINE_START_LOADING_MAX_S") or max(START_WATCH_S, 1800.0))  # 容器/单元仍活着加载时的总等待上限
 START_ERROR_TTL = 3600.0  # 一小时内的启动失败还挂在引擎条目上；再老的当历史，不吓人
 ERROR_RE = re.compile(
     r"ValueError|RuntimeError|AssertionError|Traceback|OutOfMemory|out of memory|OOM|CUDA error|"
     r"Free memory|No available memory|not enough memory|Address already in use|"
     r"could not|failed to|Error:|error:", re.I)
-START_FAIL_NEXT = "看容器 / 单元日志里的第一条报错；显存不够就换小一点的模型或调小 --mem-fraction-static 后重试"
+START_FAIL_NEXT = "看容器 / 单元日志里的第一条报错；显存不够就换小一点的模型或调低显存占用比例后重试"
 
 
 def _start_record(app: "App") -> Path:
@@ -1773,8 +1935,26 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
         tail = ""
         cports = await _container_ports(container) if container else []
         target_port = port if port is not None else (cports[0] if cports else None)
-        while time.monotonic() - t0 < START_WATCH_S:
+        deadline = t0 + START_WATCH_S
+        max_deadline = t0 + max(START_WATCH_S, START_LOADING_MAX_S)
+        extended = False
+        alive_loading = False
+        while True:
+            if time.monotonic() >= deadline:
+                if alive_loading and deadline < max_deadline:
+                    # 容器/单元还活着、模型仍在加载：不报启动失败，继续等到加载上限（默认 1800s）
+                    deadline = min(max_deadline, max(time.monotonic(), deadline) + START_WATCH_S)
+                    extended = True
+                    logger.info("engine_start 仍在加载 kind=%s name=%s elapsed=%.0fs（继续等到 %.0fs）",
+                                kind, label, time.monotonic() - t0, max_deadline - t0)
+                else:
+                    tail = await _docker_logs(container) if container else (await _unit_logs(unit, user_unit) if unit else "")
+                    spent = int(max_deadline - t0) if extended else int(START_WATCH_S)
+                    rec.update(state="failed", tail=tail[-2000:], fail_code="startup", fail_text=START_FAIL_NEXT,
+                               error=_tail_error(tail) or f"启动 {spent} 秒后端口仍未就绪（模型太大 / 显存不足，也可能只是加载慢，点重新检测看看）")
+                    break
             await asyncio.sleep(2.0)
+            alive_loading = False
             if handle is not None:
                 rc = getattr(handle, "returncode", None)
                 if isinstance(rc, int) and rc != 0:
@@ -1793,6 +1973,7 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
                     break
                 if status != "running":
                     continue
+                alive_loading = True
             elif unit:
                 argv = ["systemctl", *(["--user"] if user_unit else []), "is-active", unit]
                 try:
@@ -1807,13 +1988,11 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
                     break
                 if st not in ("active", "activating", "reloading"):
                     continue
+                alive_loading = True
             if await _port_ready(kind, cports, port=target_port):
                 rec.update(state="running", error=None, tail="")
+                _reset_streaks(_state(app))
                 break
-        else:
-            tail = await _docker_logs(container) if container else (await _unit_logs(unit, user_unit) if unit else "")
-            rec.update(state="failed", tail=tail[-2000:], fail_code="startup", fail_text=START_FAIL_NEXT,
-                       error=_tail_error(tail) or f"启动 {int(START_WATCH_S)} 秒后端口仍未就绪（模型太大 / 显存不足，也可能只是加载慢，点重新检测看看）")
         _save_start(app, rec)
         logger.info("engine_start 结果 kind=%s name=%s state=%s error=%s", kind, label, rec["state"], rec.get("error"))
         app.bus.emit("models.updated", {"engine_start": rec})
@@ -1827,7 +2006,7 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
             except asyncio.CancelledError:
                 recovery.finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
                 raise
-            except Exception as exc:  # noqa: BLE001
+            except (RuntimeError, OSError, ValueError, TypeError, LookupError, AttributeError, sqlite3.DatabaseError) as exc:
                 recovery.finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying",
                                           error=f"{type(exc).__name__}: {exc}")
                 ok = False
@@ -1892,6 +2071,7 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
         loading = e if e.get("state") in ("starting", "installing") else next(
             (x for x in found["engines"] if x["where"] == "local" and x["state"] in ("starting", "installing") and x["kind"] == kind), None)
         if loading is not None:  # 上一次点的启动还在加载（容器 Up、端口没就绪）：别再起第二个把显存挤爆
+            _reset_streaks(st)
             return {"ok": False, "starting": True, "started": False, "kind": kind, "name": loading.get("name"), "reason": "busy",
                     "engine_id": loading.get("engine_id"), "auto_start": False,
                     "auto_start_reason": f"{loading.get('name') or kind} 正在加载模型（端口还没就绪），等它起来再操作"}
@@ -1925,14 +2105,14 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
         argv, why = None, ""
         marker = e.get("_managed_marker") if e.get("_managed") else None
         if marker is None and kind == "strata":
-            legacy = familiar_marker()  # 兼容旧版最小标记 / 脚本提供的停着引擎；损坏标记不会进入 stopped 分支
-            if legacy is not None:
-                # 已有同端口被明确拒绝的标记时，不能再用旧标记兜底绕过拒绝结论
+            minimal_marker = familiar_marker()  # 最小标记 / 脚本提供的停着引擎；损坏标记不会进入 stopped 分支
+            if minimal_marker is not None:
+                # 已有同端口被明确拒绝的标记时，不能再用最小标记兜底绕过拒绝结论
                 bad_same = any(not r.get("valid") and isinstance((r.get("marker") or {}).get("port"), int)
                                and (e.get("port") is None or int(r["marker"]["port"]) == int(e.get("port")))
                                for r in _managed_markers())
                 if not bad_same:
-                    marker = legacy
+                    marker = minimal_marker
         if marker and kind == "strata":  # Familiar 自己装的：Mac launchd / Windows 登录项 / 没有 systemd 的 Linux 按标记起
             cmds = control_cmds("start", marker)
             argv = cmds[0] if cmds else None
@@ -1969,6 +2149,7 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
                               recovery_op=recovery_op or {"operation_id": op_id}),
                  name="engines.watch_start")
         accepted = True
+        _reset_streaks(st)
         # 不再在启动完成前调用无效的 kick：旧模式 watcher 在解除互斥后执行一次自动发现，恢复操作由 watcher 定向完成。
     finally:
         if not accepted:
@@ -1979,7 +2160,7 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
                 if isinstance(pid0, int):
                     try:
                         oscompat.stop_tree(pid0, 2)
-                    except Exception:  # noqa: BLE001
+                    except (OSError, ValueError, TypeError):
                         pass
     return {"ok": True, "starting": True, "started": True, "kind": kind, "name": e["name"], "cmd": argv, "start_cmd": e.get("start_cmd") or "",
             "auto_start": True, "auto_start_reason": reason, "measured": detail,
@@ -2018,17 +2199,28 @@ def routes(app) -> "list[Route]":
     async def engine_start_(p, conn):
         owner(conn)
         kind = re.sub(r"[^a-z0-9]", "", str(p.get("kind") or "").lower())
+        eid = str(p.get("engine_id") or "").strip() or None
         found = await discover(app)
-        rows = [e for e in found.get("engines") or [] if e.get("where") == "local"
-                and e.get("state") in ("stopped", "starting", "installing")
-                and re.sub(r"[^a-z0-9]", "", str(e.get("kind") or "").lower()) == kind]
+        local_rows = [e for e in found.get("engines") or [] if e.get("where") == "local"
+                      and e.get("state") in ("stopped", "starting", "installing")]
+        if eid:
+            rows = [e for e in local_rows if e.get("engine_id") == eid]
+            if rows and kind and re.sub(r"[^a-z0-9]", "", str(rows[0].get("kind") or "").lower()) != kind:
+                return {"ok": False, "starting": False, "started": False, "kind": kind, "name": rows[0].get("name"),
+                        "reason": None, "auto_start": False, "auto_start_reason": "指定的引擎实例类型与 kind 不一致"}
+        else:
+            if not kind:
+                return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
+                        "auto_start": False, "auto_start_reason": "缺少参数：kind 或 engine_id"}
+            rows = [e for e in local_rows
+                    if re.sub(r"[^a-z0-9]", "", str(e.get("kind") or "").lower()) == kind]
         if not rows:
             return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
                     "auto_start": False, "auto_start_reason": "这台机器上没有停着的这个引擎（点重新检测看看）"}
         if len(rows) > 1:
             return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
                     "auto_start": False, "auto_start_reason": "这台机器上有多个同类型的引擎，无法唯一判定，请选择具体实例"}
-        return await start(app, kind, engine_id=str(rows[0].get("engine_id") or ""))
+        return await start(app, kind or str(rows[0].get("kind") or ""), engine_id=str(rows[0].get("engine_id") or ""))
 
     async def discover_(p, conn):
         owner(conn)  # 探测会向本机和局域网地址发请求：不给内部登录和对端
@@ -2050,7 +2242,7 @@ def routes(app) -> "list[Route]":
                     "error": err.get("error")}
         assert target is not None
         res = await adopt(app, base or str(target["base_url"]), str(p.get("model") or "") or None,
-                          engine_id=str(target["engine_id"]))
+                          engine_id=str(target["engine_id"]), engine=target.get("engine"))
         out = res if res.get("saved") else {**app.model_sources.view(), **res}
         out = {k: v for k, v in out.items() if not str(k).startswith("_")}
         if eid and "engine_id" not in out:
@@ -2086,7 +2278,7 @@ def routes(app) -> "list[Route]":
         Route("models.discover", discover_, owner="U05-llm", kind="read"),
         Route("models.adopt", adopt_, owner="U05-llm", kind="write"),
         Route("models.autosetup", autosetup_, owner="U05-llm", kind="write"),
-        Route("models.recover", recover_, owner="U05-llm", kind="write", timeout_s=120,
+        Route("models.recover", recover_, owner="U05-llm", kind="write", timeout_s=360,  # recovery.RECOVER_BUDGET_S(300) + 60s 余量（审计 >=360）
               params_schema=Schema(fields={"action": Field("str", required=True, enum=("inspect", "start_and_use", "verify_and_use", "install_and_use")),
                                            "engine_id": Field("str"), "source_id": Field("str"), "model": Field("str"),
                                            "rev": Field("int", nullable=True)})),
@@ -2095,7 +2287,7 @@ def routes(app) -> "list[Route]":
             Route("models.engine_progress", engine_progress_, owner="U05-llm", kind="write"),
             Route("models.engine_cancel", engine_cancel_, owner="U05-llm", kind="write"),
             Route("models.engine_start", engine_start_, owner="U05-llm", kind="write", timeout_s=30,
-                  params_schema=Schema(fields={"kind": Field("str", required=True)}))]
+                  params_schema=Schema(fields={"kind": Field("str"), "engine_id": Field("str")}))]
 
 
 def services() -> list:

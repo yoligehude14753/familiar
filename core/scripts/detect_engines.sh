@@ -9,7 +9,7 @@ HOST="${DETECT_HOST:-127.0.0.1}"
 TIMEOUT=3
 # 用 - 而不是 :-：显式设成空串表示「一个固定端口都不探」（测试要完全隔离宿主机上碰巧在跑的服务），
 # 只有变量没设时才用默认表。空串落到 scan_running 里自然一个都不循环。
-PORTS="${DETECT_PORTS-strata:18099 strata:8095 vllm:8000 sglang:30000 lmstudio:1234 llamacpp:8080 ollama:11434}"   # strata 的常见端口：Familiar 装的 18099、上游 serve 默认 8095、launch 默认 8080（8080 同时也是 llama.cpp 的，按 /health 的 Strata 特征认）
+PORTS="${DETECT_PORTS-strata:18099 strata:8095 vllm:8000 sglang:30000 lmstudio:1234 llamacpp:8080 llamacpp:9931 ollama:11434}"   # strata 的常见端口：Familiar 装的 18099、上游 serve 默认 8095、launch 默认 8080（8080 同时也是 llama.cpp 的，按 /health 的 Strata 特征认）；9931 是 llama.cpp 上游默认端口
 OS_RELEASE="${DETECT_OS_RELEASE:-/etc/os-release}"
 MEMINFO="${DETECT_MEMINFO:-/proc/meminfo}"
 # 停着的引擎能不能直接拉起来（auto_start）：所选模型权重大小 × 这个系数（含 KV cache 余量）≤ 空闲显存之和（没卡时比 MemAvailable）
@@ -29,6 +29,8 @@ trim() {
   s="${s%"${s##*[![:space:]]}"}"
   printf '%s' "$s"
 }
+
+lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # 从进程名/命令行/单元名/镜像名里认引擎；strata 可能包着 vllm，所以先认 strata；ollama 要在 llama 前面
 kind_from_text() {
@@ -244,6 +246,11 @@ probe() {  # 猜的kind 端口 [地址]
   if [ "$kind" = ollama ]; then path=/api/tags; else path=/v1/models; fi
   body="$(http_get "http://$host:$port$path")" || return 0
   [ -n "$body" ] || return 0
+  # 非 LLM 的网页 / WebUI（例如 8080 上的控制台返回 200 <html>…）：不是 OpenAI 兼容服务，直接当这里没有引擎
+  case "$(trim "$body")" in
+    \{*|\"*) ;;
+    *) return 0 ;;
+  esac
   parsed="$(parse_models "$kind" "$body")" || return 0
   owned="${parsed%%"$TAB"*}"
   models="${parsed#*"$TAB"}"
@@ -922,6 +929,33 @@ is_configured() {  # hint 名字 路径
   [[ "$n" == "$h" || "$p" == "$h" || "${p##*/}" == "${h##*/}" || "${n##*/}" == "${h##*/}" ]]
 }
 
+# 明显不是聊天 / LLM 的权重：ASR（Whisper / Parakeet / SenseVoice）、TTS（CosyVoice / Kokoro）、
+# 嵌入 / 重排（BERT / BGE / reranker）、视觉 / 音频编码器（CLIP / SigLIP / wav2vec / HuBERT）。
+# 名字先过常见模式；HF 权重目录再读 config.json 顶层 model_type / architectures（嵌套的 vision_config 不算，
+# 只看第一次出现的顶层字段）。显式配置（configured=1）的模型永远保留，不误杀用户指给引擎的权重。
+non_chat_model() {  # 名字 路径
+  local n p cfg raw t arch
+  n="$(lower "$1")"; p="$2"
+  case "$n" in
+    *whisper*|*parakeet*|*sensevoice*|*cosyvoice*|*kokoro*|*bge-*|*bge_*|*reranker*|*rerank*|*embed*|*text-to-speech*|*tts*|*stable-diffusion*|*sdxl*|*diffusers*|*wav2vec*|*hubert*|*siglip*|*clip-vit*|*/clip/*|*openai/clip*|*sentence-transformers*) return 0 ;;
+  esac
+  cfg=""
+  if [ -d "$p" ] && [ -f "$p/config.json" ]; then cfg="$p/config.json"
+  elif [ -f "$p" ] && [ -f "${p%/*}/config.json" ]; then cfg="${p%/*}/config.json"
+  fi
+  [ -n "$cfg" ] && [ -r "$cfg" ] || return 1
+  raw="$(tr -d '\n\r\t' < "$cfg" 2>/dev/null || true)"
+  [ -n "$raw" ] || return 1
+  t="$(printf '%s' "$raw" | grep -o '"model_type"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 || true)"
+  arch="$(printf '%s' "$raw" | grep -o '"architectures"[[:space:]]*:[[:space:]]*\[[^]]*\]' | head -1 || true)"
+  [ -n "$t$arch" ] || return 1
+  t="$(lower "$t $arch")"
+  case "$t" in
+    *whisper*|*wav2vec*|*hubert*|*roberta*|*bert*|*clip*|*siglip*|*bge*|*rerank*|*parakeet*|*sensevoice*|*cosyvoice*|*kokoro*|*speecht5*) return 0 ;;
+  esac
+  return 1
+}
+
 # local_models_for kind hint → 记录用 RS 连起来，每条 名字<FS>路径<FS>字节数<FS>configured(1/0)
 local_models_for() {
   local kind="$1" hint="$2" out="" item n p b c rest paths=" " f cands=()
@@ -946,6 +980,7 @@ local_models_for() {
     [[ "$paths" == *" $p "* ]] && continue
     paths="$paths$p "
     if is_configured "$hint" "$n" "$p"; then c=1; else c=0; fi
+    if [ "$c" != 1 ] && non_chat_model "$n" "$p"; then continue; fi
     out="${out:+$out$RS}$n$FS$p$FS$b$FS$c"
   done
   printf '%s' "$out"

@@ -48,7 +48,7 @@ def rel_of(title: str) -> str:
 
 async def test_subagent_result_lands_file_and_artifact(app, fake_llm):
     fake_llm.push("量子计算这两年主要在纠错码上：surface code 的阈值已经做到 1% 以上。")
-    r = await app.subagents.spawn(parent_ctx(), "查量子计算进展", title="量子计算进展", agent_type="researcher")
+    r = await app.subagents.spawn(parent_ctx(), "查量子计算进展", title="量子计算进展", agent_type="researcher", target_node_id=None)
     await app.subagents.tasks[r["agent_id"]]
     rel = rel_of("量子计算进展")
     p = app.ws.path(rel)
@@ -66,8 +66,8 @@ async def test_two_subagents_land_two_files(app, fake_llm):
         return "甲报告：结论 A。" if "甲" in task else "乙报告：结论 B。"
 
     fake_llm.responder = responder
-    a = await app.subagents.spawn(parent_ctx(), "查甲", title="调研甲")
-    b = await app.subagents.spawn(parent_ctx(), "查乙", title="调研乙")
+    a = await app.subagents.spawn(parent_ctx(), "查甲", title="调研甲", target_node_id=None)
+    b = await app.subagents.spawn(parent_ctx(), "查乙", title="调研乙", target_node_id=None)
     await asyncio.gather(app.subagents.tasks[a["agent_id"]], app.subagents.tasks[b["agent_id"]])
     paths = [r["path"] for r in app.db.all("SELECT path FROM artifacts WHERE deleted=0 AND path LIKE '研究/整理/%'")]
     assert sorted(paths) == sorted([rel_of("调研甲"), rel_of("调研乙")])
@@ -107,7 +107,7 @@ async def test_land_failure_still_delivers(app, fake_llm, monkeypatch):
 
     monkeypatch.setattr(app.ws, "write", boom)
     fake_llm.push("调研结论：三家快递里顺丰最快，次晨达。")
-    r = await app.subagents.spawn(parent_ctx(), "查快递时效", title="快递时效")
+    r = await app.subagents.spawn(parent_ctx(), "查快递时效", title="快递时效", target_node_id=None)
     await app.subagents.tasks[r["agent_id"]]
     row = app.db.one("SELECT * FROM subagents WHERE agent_id=?", (r["agent_id"],))
     assert row["status"] == "succeeded" and "顺丰最快" in row["result"]  # 交回照旧
@@ -131,7 +131,7 @@ async def test_land_failure_still_nudges_once(app, fake_llm, monkeypatch):
         return "顺丰最快。"
 
     fake_llm.responder = responder
-    r = await app.subagents.spawn(parent_ctx(), "查快递时效", title="快递时效")
+    r = await app.subagents.spawn(parent_ctx(), "查快递时效", title="快递时效", target_node_id=None)
     await app.subagents.tasks[r["agent_id"]]
     await _drain_bg()
     nudge = [m for m in app.db.all("SELECT meta FROM messages WHERE session_id='main'") if "persist_deliverable" in (m["meta"] or "")]
@@ -162,7 +162,7 @@ async def test_handoff_turn_nudges_once_then_finishes(app, fake_llm, override):
         return "查到了：主要在纠错上。"
 
     fake_llm.responder = responder
-    r = await app.subagents.spawn(parent_ctx(), "查量子计算进展", title="量子计算进展", agent_type="researcher")
+    r = await app.subagents.spawn(parent_ctx(), "查量子计算进展", title="量子计算进展", agent_type="researcher", target_node_id=None)
     await app.subagents.tasks[r["agent_id"]]
     await _drain_bg()
     rows = app.db.all("SELECT content, meta FROM messages WHERE session_id='main' ORDER BY created_at")

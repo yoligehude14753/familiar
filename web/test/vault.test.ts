@@ -1,6 +1,7 @@
 // 干什么：测试 lib/bridge.ts 的 vaultList / vaultSave / vaultDelete
 // 怎么跑：web/test/run_all.sh vault   （从仓库根跑）
 // 需要：web/node_modules；不连 Core、不连原生壳
+import './env-stub'
 import './vault-stub'
 import { mock, lastMsg } from './vault-stub'
 import { test, describe } from 'node:test'

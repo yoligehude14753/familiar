@@ -80,8 +80,8 @@ async def shut_down(task: asyncio.Task) -> None:
     await asyncio.gather(task, return_exceptions=True)
 
 
-# ---------- T-080：关停打断的聊天回合不记成「已取消」、不取队；重启后 2 小时内自动接着做 ----------
-async def test_shutdown_mid_turn_is_resumed_after_restart_and_queue_is_merged(app, fake_llm, restart):
+# ---------- T-080：关停打断的聊天回合不记成「已取消」、不取队；重启后 2 小时内自动接着做，普通排队留给下一轮 ----------
+async def test_shutdown_mid_turn_is_resumed_after_restart_without_consuming_queued(app, fake_llm, restart):
     sid = app.session_store.new_session("side", title="查天气")
     entered = await block_llm(fake_llm)
     t = asyncio.ensure_future(app.agent.run_turn("帮我查一下明天的天气", session_id=sid))
@@ -105,12 +105,15 @@ async def test_shutdown_mid_turn_is_resumed_after_restart_and_queue_is_merged(ap
     out = a2.agent.recovery.resume_after_restart()
     assert out["resumed"] == [sid] and out["queued"] == []
     await settle(a2)
-    assert a2.db.one("SELECT status FROM hybrid_inputs WHERE session_id=?", (sid,))["status"] == "succeeded"  # 并进了续的那一轮，不再单独回
-    assert len(fake_llm.calls) == 2  # 关停前那一次 + 接着做的一次，没有为排队那句再起一轮
-    msgs = fake_llm.calls[-1]["messages"]
+    assert a2.db.one("SELECT status FROM hybrid_inputs WHERE session_id=?", (sid,))["status"] == "succeeded"
+    assert len(fake_llm.calls) == 3  # 关停前那一次 + 接着做的一次 + 普通排队那句自己的下一轮
+    msgs = fake_llm.calls[1]["messages"]
     body = "\n".join(str(m.get("content")) for m in msgs)
     assert "上一轮还没回复用户最后那条消息" in body or "上一轮还没回复就被打断了" in body
-    assert "Familiar 刚才重启了，上一轮回复没做完" in body and "顺便看看后天" in body
+    assert "Familiar 刚才重启了，上一轮回复没做完" in body
+    assert "顺便看看后天" not in body  # 普通排队行不并进续跑轮，留给下一轮
+    queued_body = "\n".join(str(m.get("content")) for m in fake_llm.calls[2]["messages"])
+    assert "顺便看看后天" in queued_body
     assert any(r["role"] == "assistant" and "后天有小雨" in r["content"] for r in a2.session_store.history(sid))
     assert [d["status"] for d in turn_dones(a2, sid)][-1] == "done"
 
@@ -157,6 +160,184 @@ async def test_turn_that_already_wrote_something_asks_before_resuming(app, fake_
     a2 = restart()
     assert a2.agent.recovery._restart == {sid: "ask"}
     assert a2.agent.recovery.resume_after_restart()["resumed"] == []
+
+
+def _tool_calls(call_id: str, name: str, args: dict) -> list[dict]:
+    return [{"id": call_id, "type": "function", "function": {"name": name, "arguments": json.dumps(args)}}]
+
+
+def _add_read_rounds(app: App, sid: str, count: int = 26, *, same_ts: bool = False) -> None:
+    """同一轮里 count 问 count 答的只读工具调用（每问一答两行，加前面的用户和写入一行超过 50 行）。"""
+    ts = now() if same_ts else None
+    for i in range(count):
+        app.session_store.add_message(sid, "assistant", f"查第 {i + 1} 项：", tool_calls=_tool_calls(
+            f"call_r{i}", "web_search", {"query": f"第 {i + 1} 项"}), created_at=ts)
+        app.session_store.add_message(sid, "tool", f"第 {i + 1} 项结果", tool_call_id=f"call_r{i}", created_at=ts)
+
+
+def _add_write_step(app: App, sid: str, cid: str = "call_w") -> None:
+    app.session_store.add_message(sid, "assistant", "先存文件：", tool_calls=_tool_calls(
+        cid, "exec", {"action": "run", "command": "echo hi > /tmp/draft.txt"}))
+    app.session_store.add_message(sid, "tool", "ok", tool_call_id=cid)
+
+
+async def test_long_turn_with_earlier_write_beyond_window_asks_once_and_does_not_replay(app, fake_llm, restart):
+    """同一用户轮先写入，再 26 个只读工具各一问一答超过 50 行：重启决策不能只看最后 50 行，应问且只问一次、不自动重放。"""
+    sid = app.session_store.new_session("side", title="先写再查")
+    app.session_store.add_message(sid, "user", "先把草稿存成文件，再查 26 个资料")
+    _add_write_step(app, sid)
+    _add_read_rounds(app, sid)
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "ask"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "要我接着做吗" in note[0]["content"]
+    opts = a2.presentations.for_message(note[0]["message_id"])
+    assert len(opts) == 1 and [o["text"] for o in opts[0]["data"]["options"]] == ["接着做", "不用了"]
+    assert a2.agent.recovery.resume_after_restart()["resumed"] == []
+    assert fake_llm.calls == []
+
+
+async def test_long_read_only_turn_beyond_window_auto_resumes_and_notices_once(app, fake_llm, restart):
+    """对照：纯只读长轮（用户消息已出 50 行窗）仍应 auto，且说明/确认只补一条。"""
+    sid = app.session_store.new_session("side", title="只读长轮")
+    app.session_store.add_message(sid, "user", "只查这 26 个资料")
+    _add_read_rounds(app, sid)
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "auto"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "我接着做" in note[0]["content"]
+    assert not a2.presentations.for_message(note[0]["message_id"])
+    fake_llm.push("都查完了。")
+    out = a2.agent.recovery.resume_after_restart()
+    assert out["resumed"] == [sid]
+    await settle(a2)
+
+
+async def test_old_turn_write_does_not_pollute_next_read_only_turn(app, fake_llm, restart):
+    """旧轮的写入在最近真实用户边界之前：下一轮纯只读长轮仍应 auto。"""
+    sid = app.session_store.new_session("side", title="旧轮写")
+    app.session_store.add_message(sid, "user", "先把草稿存成文件")
+    _add_write_step(app, sid, "call_old_w")
+    app.session_store.add_message(sid, "user", "现在只查 26 个资料")
+    _add_read_rounds(app, sid)
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "auto"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "我接着做" in note[0]["content"]
+
+
+async def test_compacted_original_write_in_same_turn_still_asks(app, fake_llm, restart):
+    """同一轮已被压缩的原写入动作仍要算进重启决策（不能因 compacted=1 或摘要行而漏掉）；55 个同时间戳只读轮次跨页。"""
+    sid = app.session_store.new_session("side", title="压缩后写")
+    uid = app.session_store.add_message(sid, "user", "先写文件再查 55 个资料")
+    cid = app.session_store.add_message(sid, "assistant", "先存文件：", tool_calls=_tool_calls(
+        "call_cw", "exec", {"action": "run", "command": "echo hi > /tmp/draft.txt"}))
+    wid = app.session_store.add_message(sid, "tool", "ok", tool_call_id="call_cw")
+    with app.db.write() as c:
+        c.execute("UPDATE messages SET compacted=1 WHERE message_id IN (?,?,?)", (uid, cid, wid))
+    app.session_store.add_message(sid, "user", "[早前对话摘要] 已写文件。", meta={"hidden": True, "compaction": True})
+    _add_read_rounds(app, sid, count=55, same_ts=True)
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "ask"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "要我接着做吗" in note[0]["content"]
+
+
+async def test_hidden_compaction_and_same_turn_steer_do_not_hide_write(app, fake_llm, restart):
+    """往回找最近真实用户边界时跳过 hidden / compaction / 同轮 steer，不能把它们当边界而漏掉本轮写入。"""
+    sid = app.session_store.new_session("side", title="同轮插入")
+    app.session_store.add_message(sid, "user", "先写文件，再查两项")
+    _add_write_step(app, sid, "call_sw")
+    app.session_store.add_message(sid, "user", "轮内隐藏提醒", meta={"hidden": True})
+    app.session_store.add_message(sid, "user", "[早前对话摘要] 已写文件。", meta={"hidden": True, "compaction": True})
+    app.session_store.add_message(sid, "user", "顺便也看一眼", meta={"steer": {"turn_id": "turn_1", "step": 1, "state": "delivered"}})
+    _add_read_rounds(app, sid, count=2)
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "ask"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "要我接着做吗" in note[0]["content"]
+
+
+async def test_malformed_tool_calls_beyond_window_asks(app, fake_llm, restart):
+    """窗外有解析坏的 tool_calls：不能跳过当没事，重启决策按 already wrote / parse error 问用户。"""
+    sid = app.session_store.new_session("side", title="坏调用")
+    app.session_store.add_message(sid, "user", "先做一步再查 26 个资料")
+    bad = app.session_store.add_message(sid, "assistant", "查一下：", tool_calls=_tool_calls(
+        "call_bad", "web_search", {"query": "x"}))
+    with app.db.write() as c:
+        c.execute("UPDATE messages SET tool_calls=? WHERE message_id=?", ('[{"id": "call_bad"', bad))
+    _add_read_rounds(app, sid)
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "ask"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "要我接着做吗" in note[0]["content"]
+
+
+@pytest.mark.parametrize("bad_calls", [
+    [None],
+    [{"id": "call_bad", "type": "function", "function": "not-a-dict"}],
+])
+@pytest.mark.parametrize("followed_by_tool", [False, True])
+async def test_malformed_tail_tool_calls_ask_instead_of_crashing_or_auto_resuming(
+        app, fake_llm, restart, bad_calls, followed_by_tool):
+    """尾端 tool_calls 含 null 或 function 非字典：按未决调用处理，恢复不抛错也不自动续做；坏 assistant 在末尾或后跟 tool 都要覆盖。"""
+    sid = app.session_store.new_session("side", title="畸形尾调用")
+    app.session_store.add_message(sid, "user", "查一下资料")
+    app.session_store.add_message(sid, "assistant", "我查一下：", tool_calls=bad_calls)
+    if followed_by_tool:
+        app.session_store.add_message(sid, "tool", "结果", tool_call_id="call_bad")
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "ask"}
+    assert a2.db.kv_get(f"resume:{sid}") == tail.ASSISTANT_TOOL_USE
+    note = notices(a2, sid)
+    assert len(note) == 1 and "不确定做没做成" in note[0]["content"] and "要我接着做吗" in note[0]["content"]
+    assert a2.agent.recovery.resume_after_restart()["resumed"] == []
+    assert fake_llm.calls == []
+
+
+async def test_queued_input_after_write_does_not_become_turn_start_or_bypass_ask(app, fake_llm, restart):
+    """先写工具→排队一句→崩溃：排队行（queued）不是本轮起点，仍按写入问用户；ask 会话不得自动取队绕过，排队消息不丢。"""
+    sid = app.session_store.new_session("side", title="写完排队")
+    app.session_store.add_message(sid, "user", "先存文件，再查资料")
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_u0", "role": "user",
+                                       "text": "先存文件，再查资料", "origin": "chat"})
+    _add_write_step(app, sid)
+    qmid = app.agent.queue.queue_input(sid, "顺便查一下后天的天气", {}, queued=True)
+    assert app.db.one("SELECT status FROM hybrid_inputs WHERE message_id=?", (qmid,))["status"] == "queued"
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "ask"}
+    note = notices(a2, sid)
+    assert len(note) == 1 and "要我接着做吗" in note[0]["content"]
+    out = a2.agent.recovery.resume_after_restart()
+    assert out["resumed"] == [] and out["queued"] == []
+    assert fake_llm.calls == []
+    assert a2.db.one("SELECT status FROM hybrid_inputs WHERE message_id=?", (qmid,))["status"] == "queued"
+    assert a2.db.one("SELECT content FROM messages WHERE message_id=?", (qmid,))["content"] == "顺便查一下后天的天气"
+
+
+async def test_write_before_chat_clear_cut_is_ignored(app, fake_llm, restart):
+    """清空对话分界点（chat_clear.cut）之前的旧写入不参与重启决策。"""
+    sid = app.session_store.new_session("side", title="清空后只读")
+    app.session_store.add_message(sid, "user", "先把草稿存成文件")
+    _add_write_step(app, sid, "call_clear_w")
+    at = now()
+    with app.db.write() as c:
+        c.execute("UPDATE sessions SET context=? WHERE session_id=?",
+                  (json.dumps({"clear": {"id": "clr_1", "at": at, "t": at, "by": "user"}}), sid))
+    app.session_store.add_message(sid, "assistant", "清空后只查一下：", tool_calls=_tool_calls(
+        "call_after_cut", "web_search", {"query": "天气"}))
+    app.session_store.add_message(sid, "tool", "晴", tool_call_id="call_after_cut")
+    app.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": "msg_live", "role": "assistant", "origin": "chat"})
+    a2 = restart()
+    assert a2.agent.recovery._restart == {sid: "auto"}
+    assert notices(a2, sid) == []
 
 
 async def test_read_only_or_delegated_tool_without_result_still_resumes(app, fake_llm, restart):
@@ -295,7 +476,7 @@ async def test_shutdown_mid_subagent_keeps_it_running_and_restart_resumes_it(app
             await gate.wait()
 
     fake_llm.hook = hook
-    out = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "查一下三家快递的时效")
+    out = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "查一下三家快递的时效", target_node_id=None)
     aid = out["agent_id"]
     await asyncio.sleep(0.1)
     await shut_down(app.subagents.tasks[aid])
@@ -465,3 +646,41 @@ async def test_handoff_spawned_in_bg_registry_cut_by_stop_all_is_handed_back_aft
     a2.agent.recovery.resume_after_restart()
     await settle(a2)
     assert a2.db.one("SELECT delivered FROM subagents WHERE agent_id=?", (aid,))["delivered"] == 1
+
+
+async def test_handoff_ready_skips_during_shutdown_and_when_session_busy(app, fake_llm):
+    """Bug 1 & Bug 2 regression:
+    1) shutdown.stopping() 时 handoff_ready / run_handoff 不再起新交回回合（避免 db.close 后被取消写库炸 ProgrammingError）；
+    2) 会话正忙（busy）时 handoff_ready 不冻结瞬时状态进队列（避免已拒绝的要你批卡在队列里误报），等会话空了只交回最新状态。"""
+    aid = finished_sub(app)
+    shutdown.begin()
+    try:
+        app.agent.recovery.handoff_ready("main")
+        assert not bg_tasks("agent.handoff")
+        assert await app.agent.recovery.run_handoff("main") is None
+        assert app.db.one("SELECT delivered FROM subagents WHERE agent_id=?", (aid,))["delivered"] == 0
+    finally:
+        shutdown.reset()
+
+    # 会话正忙时：handoff_ready 不起额外 agent.handoff，也不提前把结果标成已交回
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def gate_hook(messages):
+        entered.set()
+        await release.wait()
+
+    fake_llm.hook = gate_hook
+    fake_llm.push("好的。")
+    fake_llm.push("实时状态交回。")
+    t_chat = asyncio.create_task(app.agent.queue.submit("先聊一句", session_id="main", origin="chat"))
+    await asyncio.wait_for(entered.wait(), 5)
+    assert app.agent.busy("main")
+    aid2 = finished_sub(app, title="实时状态")
+    app.agent.recovery.handoff_ready("main")
+    assert not bg_tasks("agent.handoff")
+    assert app.db.one("SELECT delivered FROM subagents WHERE agent_id=?", (aid2,))["delivered"] == 0
+    fake_llm.hook = None
+    release.set()
+    await asyncio.wait_for(t_chat, 5)
+    await settle(app)
+    assert app.db.one("SELECT delivered FROM subagents WHERE agent_id=?", (aid2,))["delivered"] == 1

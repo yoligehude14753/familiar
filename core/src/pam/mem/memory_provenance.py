@@ -9,6 +9,8 @@
 # 用法：classify(...) 在写入时定态（memory_source.add_claim 兜底、抽取与 note 两处显式给）；tag(row, day) 在读侧拼标签（memory.claim_line）。
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import datetime
 
 from ..base import design
@@ -16,16 +18,42 @@ from ..store.db import now
 
 PROVENANCE = ("user_explicit", "device_observed", "transient_third_party")
 LONG_TERM = ("user_explicit", "device_observed")  # 进长期记忆的：并进 MEMORY.md / USER.md、进画像
+ABOUT_VALUES = ("self", "other", "unsure")
+_ABOUT_MAP = {"self": "self", "me": "self", "user": "self", "other": "other", "third_party": "other", "another": "other",
+              "unsure": "unsure", "unknown": "unsure"}
 # 读侧标签：给模型的协议，中英文实例各一套（和 BASIS_TAG 一样，不跟界面语言之外的东西走）
 TAG = {
     "zh": {"user_explicit": "他亲口说", "device_observed": "手机读到", "transient_third_party": "他人/临时未证实"},
     "en": {"user_explicit": "he said", "device_observed": "read on his phone", "transient_third_party": "third party / one-off, unverified"},
 }
-_OTHER = ("other", "third_party", "another")  # 抽取那一步 about 的值：说别人 / 别人给的
-
-
 def pol(key: str, default):
     return design.policy("memory").get(f"provenance.{key}", default)
+
+
+def normalize_about(about: str | None = None, *, strict: bool = True) -> str | None:
+    """严格解析 about：空 → None；认识的别名（me / user / third_party / another / unknown）映射到 ABOUT_VALUES；
+    strict=True 时认不出的值抛 ValueError——服务 / 工具边界要拒绝（memory.note 返回 bad_about），不能静默降级成
+    None 再被算成 user_explicit；纯规范化老调用方传 strict=False 保留「空 / 认不出 → None」。"""
+    a = str(about).strip().lower() if about is not None else ""
+    if not a:
+        return None
+    mapped = _ABOUT_MAP.get(a)
+    if mapped not in ABOUT_VALUES:
+        if not strict:
+            return None
+        raise ValueError(f"about 只能是 {' / '.join(ABOUT_VALUES)}（收到 {about!r}）")
+    return mapped
+
+
+def normalize_claim_fields(about: str | None = None, topic: str | None = None, *, strict_about: bool = False) -> tuple[str | None, str | None]:
+    """共享的 claim 输入规范化（memory.note、consolidate、memory_source.add_claim 同一套规则）：
+    about 去空白、小写并映射到 ABOUT_VALUES（空 / 认不出 → None；服务 / 工具边界传 strict_about=True 拒绝认不出的值）；
+    topic 做 NFKC、去首尾空白、折叠空白（空 → None）。
+    不在这里做内容拦截或隐私判定——规则只负责同一份字段口径，provenance.classify 仍按 about 定性。"""
+    a = normalize_about(about, strict=strict_about)
+    t = unicodedata.normalize("NFKC", str(topic)) if topic is not None else ""
+    t = re.sub(r"\s+", " ", t).strip() or None
+    return a, t
 
 
 def observed(origin: str | None) -> bool:
@@ -48,9 +76,10 @@ def classify(*, origin: str | None, basis: str | None = None, explicit: int | bo
     `origin` 必填、没有默认值：来源决定这条记忆进不进长期记忆（LONG_TERM），是写侧的基本事实。
     以前它默认 None，等于「没写就按他聊天里说的（user_explicit，进 MEMORY.md / 画像）」——静默落档，
     调用方漏传时看不出来。来源确实不知道就显式传 None（= 按聊天自述算），别说成没传。"""
+    about = normalize_about(about, strict=False)
     if explicit:
         return "user_explicit"
-    if str(about or "").strip().lower() in _OTHER:
+    if about == "other":
         return "transient_third_party"
     if observed(origin) or str(basis or "") in ("tool", "external"):
         return "device_observed"

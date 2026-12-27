@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from ..conf import familiar_env
 
@@ -19,6 +20,9 @@ log = logging.getLogger("pam.model_profile")
 TIER_KEY = "PAM_CONTEXT_TIER"
 TIERS: dict[str, int] = {"256k": 262144, "1m": 1048576}
 DEFAULT_TIER = "256k"
+# 新装的本地模型（引擎还没报窗口、也没撞过长）：按保守的 32K 算，让首轮裁剪能真正生效；
+# 引擎/目录一报出更大的窗口就用 min(档位, 自报)，不会锁死在 32K。
+LOCAL_UNKNOWN_WINDOW = 32768
 
 
 def tier_of(cfg: "Config") -> str:
@@ -37,9 +41,31 @@ def tier_window(cfg: "Config") -> int:
 
 
 def engine_window(cfg: "Config", model: str) -> int | None:
-    """能服务这个模型的后端里，引擎自报窗口的最小值；都没报为 None。"""
-    reported = [provider.engine_ctx for provider in cfg.providers_for(model) if getattr(provider, "engine_ctx", None)]
+    """能服务这个模型的后端里，引擎 / 目录自报窗口的最小值；都没报为 None。"""
+    reported: list[int] = []
+    for provider in cfg.providers_for(model):
+        for attr in ("engine_ctx", "context_window", "catalog_ctx", "max_context"):
+            value = getattr(provider, attr, None)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and int(value) > 0:
+                reported.append(int(value))
     return min(reported) if reported else None
+
+
+def _local_unknown(cfg: "Config", model: str) -> bool:
+    """这个模型只由用户加的本地 / 局域网 / tailnet 来源服务、且没报窗口：需要一个保守的本地缺省窗口。
+    平台组本机后端（config.toml / deploy_config 那组）由引擎自报窗口；测试替身也没报时保留档位，不改旧行为。"""
+    providers = list(cfg.providers_for(model))
+    if not providers or not all(getattr(provider, "user", False) for provider in providers):
+        return False
+    try:
+        from ..runtime import netpolicy
+    except (ImportError, AttributeError):
+        return False
+    for provider in providers:
+        host = (urlsplit(str(getattr(provider, "base_url", "") or "").strip()).hostname or "").lower()
+        if not host or netpolicy.is_public(host):
+            return False
+    return True
 
 
 def context_window(cfg: "Config", model: str, learned_tokens: int | None = None) -> int:
@@ -48,6 +74,8 @@ def context_window(cfg: "Config", model: str, learned_tokens: int | None = None)
     reported = engine_window(cfg, model)
     if reported:
         candidates.append(reported)
+    elif _local_unknown(cfg, model):
+        candidates.append(LOCAL_UNKNOWN_WINDOW)
     if learned_tokens:
         candidates.append(learned_tokens)
     return min(candidates)

@@ -72,7 +72,7 @@ def routes(app) -> "list[Route]":
 
     async def dictation_cancel(p: dict, conn) -> dict:
         need(p, "dictation_id")
-        svc().cancel_dictation(p["dictation_id"], conn)
+        await svc().cancel_dictation(p["dictation_id"], conn)
         return {}
 
     async def model_download(p: dict, conn) -> dict:

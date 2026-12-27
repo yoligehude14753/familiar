@@ -49,6 +49,15 @@
    "type": "delta.tool_completed"
   },
   {
+   "attachments": false,
+   "message_id": "<m7>",
+   "origin": "chat",
+   "quoted": false,
+   "role": "assistant",
+   "session_id": "main",
+   "type": "delta.message_start"
+  },
+  {
    "error": false,
    "origin": "chat",
    "session_id": "main",
@@ -82,15 +91,6 @@
    "session_id": "main",
    "source": "system",
    "type": "bot_message"
-  },
-  {
-   "attachments": false,
-   "message_id": "<m7>",
-   "origin": "chat",
-   "quoted": false,
-   "role": "assistant",
-   "session_id": "main",
-   "type": "delta.message_start"
   },
   {
    "activity": "working",

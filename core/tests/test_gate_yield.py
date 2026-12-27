@@ -220,7 +220,7 @@ async def test_subagent_global_cap(app, monkeypatch):
                       (f"a{i}", sid, f"x{i}", 1, "t", "t", "running", "m", 0))
     err = app.subagents._cap("s3", None)
     assert "整个 Familiar 已经有 2 个子 agent 在跑" in err
-    out = await app.subagents.spawn(ToolContext(session_id="s3", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "再来一个")
+    out = await app.subagents.spawn(ToolContext(session_id="s3", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "再来一个", target_node_id=None)
     assert "最多 2 个" in out["error"]
 
 

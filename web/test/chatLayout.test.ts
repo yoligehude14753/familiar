@@ -1,13 +1,21 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
-import { tmpdir, homedir } from 'node:os'
+import { tmpdir, homedir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const root = existsSync('web/src/styles.css') ? resolve('web') : process.cwd()
 const css = readFileSync(join(root, 'src/styles.css'), 'utf8')
-const chrome = process.env.CHROME ?? join(homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell')
+const chromeCandidates = [
+  process.env.CHROME,
+  join(homedir(), 'Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell'),
+  join(homedir(), '.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell'),
+  // 隔离测试把 HOME 指到临时目录：按真实系统账号的家目录再找一次已安装的 headless shell。
+  join(userInfo().homedir, '.cache/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-linux64/chrome-headless-shell'),
+  '/usr/bin/chromium-browser',
+].filter((p): p is string => !!p)
+const chrome = chromeCandidates.find((p) => existsSync(p)) ?? chromeCandidates[chromeCandidates.length - 1]
 
 for (const [width, height] of [[2000, 1286], [1000, 760], [375, 812]]) {
   for (const [kind, count] of [['main', 0], ['main', 2], ['main', 80], ['side', 2], ['banner', 2]] as const) {

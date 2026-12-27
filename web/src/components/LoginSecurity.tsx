@@ -3,9 +3,11 @@
 // - 退出所有其他设备：auth.logout_others，除这台外所有令牌作废，名册不动；壳内先做一次系统验证（verify: { device: true }），
 //   网页没有系统验证就直接发——口令已经删了，没有「输现在的登录口令」这一步
 // 纯逻辑在 lib/loginEvents.ts，单测见 web/test/loginEvents.test.ts
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useCore, useQuery } from '../lib/core'
-import { deviceVerify, hasDeviceVerify, signOutLocal } from '../lib/bridge'
+import { clearWebSessionStorageForLogout, deviceVerify, hasDeviceVerify, signOutLocal } from '../lib/bridge'
+import { bootClear } from '../lib/bootCache'
+import { stopBootSaves } from '../lib/chat'
 import { stamp } from '../lib/format'
 import { eventText, visibleEvents, type EventsList } from '../lib/loginEvents'
 import { Dialog, toast } from './ui'
@@ -38,15 +40,28 @@ export function LogoutRows({ othersCount }: { othersCount: number }) {
 
 function LogoutDialog({ onClose }: { onClose: () => void }) {
   const c = useCore()
+  const loggedOut = useRef(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const go = async () => {
     setBusy(true); setErr(null)
     try {
-      await c.request('auth.logout', {})
-      signOutLocal()
+      // 退出成功后 auth.logout 只发一次：本机 / 原生清理失败时重试只重做清理，不再重复请求（令牌已作废）。
+      if (!loggedOut.current) await c.request('auth.logout', {})
+      loggedOut.current = true
+      // 立即停掉旧连接，避免等待原生 session.clear 期间它重连 + 自动登录；同时取消 / 禁止聊天首屏缓存的延迟写回。
+      c.stop()
+      stopBootSaves()
+      clearWebSessionStorageForLogout()
+      bootClear()
+      await signOutLocal()
+      // 原生 session.clear 确认成功后再清一次（等待期间可能又有缓存写回），然后才 reload。
+      bootClear()
       location.reload()
-    } catch { setBusy(false); setErr(t('没退出成功，再试一次')) }
+    } catch {
+      setBusy(false)
+      setErr(loggedOut.current ? t('本机清理没有完成，再试一次') : t('没退出成功，再试一次'))
+    }
   }
   return (
     <Dialog title={t('退出登录')} onClose={() => !busy && onClose()}>

@@ -2,8 +2,10 @@
 # 用法：UV_OFFLINE=1 uv run pytest tests/test_outcome_rules.py -q。
 # 用真实临时 SQLite 和假模型/设备，不调用外部服务。
 import asyncio
+import json
 import logging
 import sqlite3
+import threading
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -15,6 +17,8 @@ from pam.base.tool_api import ALLOW_ALL, NO_TURN, Tool, ToolContext
 from pam.browser.agent import BrowserWorker
 from pam.ingest import recognition, images
 from pam.jobs import run_ledger
+from pam.jobs.approval_card import GateResult
+from pam.store.db import DB
 from pam.phone import phone_tasks, phone_use, llm_proxy
 from pam.tools import unknown
 from test_phone_tasks import on, Phone, use  # noqa: F401
@@ -218,3 +222,207 @@ async def test_unknown_exception_uses_existing_replay_and_blocks_same_turn(app, 
     rows = app.db.all("SELECT content FROM messages WHERE role='tool' ORDER BY rowid")
     assert '"outcome": "unknown"' in rows[0]["content"]
     assert '"not_resent": true' in rows[1]["content"]
+
+
+def test_loop02_pending_claim_across_connections_has_one_winner_and_reopens_pending(tmp_path):
+    """两条独立 DB 连接同库竞争同一个 root/tool/参数：只有一方拿到占位，落败方拿到旧记录，重开仍见 pending。"""
+    path = tmp_path / "ledger-race.db"
+    args = {"to": "bob@example.com", "body": "独立合成数据"}
+    results = {}
+    barrier = threading.Barrier(2)
+    db_a, db_b = DB(path), DB(path)
+
+    def claim(db, run_id):
+        barrier.wait(timeout=5)
+        results[run_id] = run_ledger.claim(db, "root_shared", run_id, "mail.send", args, "待执行：mail.send", "unknown")
+
+    try:
+        t1 = threading.Thread(target=claim, args=(db_a, "run_a"))
+        t2 = threading.Thread(target=claim, args=(db_b, "run_b"))
+        t1.start()
+        t2.start()
+        t1.join(5)
+        t2.join(5)
+        assert not t1.is_alive() and not t2.is_alive()
+    finally:
+        db_a.close()
+        db_b.close()
+
+    assert set(results) == {"run_a", "run_b"}
+    winners = [rid for rid, rec in results.items() if rec is None]
+    losers = [rid for rid, rec in results.items() if rec is not None]
+    assert len(winners) == 1 and len(losers) == 1
+    winner, loser = winners[0], losers[0]
+    old = results[loser]
+    assert old["run"] == winner and old.get("pending") is True and old.get("state") == "unknown"
+
+    reopened = DB(path)
+    try:
+        stored = json.loads(reopened.kv_get(run_ledger.key_of("root_shared", "mail.send", args)))
+        assert stored["run"] == winner and stored.get("pending") is True
+        assert run_ledger.seen(reopened, "root_shared", "mail.send", args, "run_other")["run"] == winner
+        again = run_ledger.claim(reopened, "root_shared", "run_other", "mail.send", args, "待执行：mail.send", "unknown")
+        assert again["run"] == winner and again.get("pending") is True
+        assert json.loads(reopened.kv_get(run_ledger.key_of("root_shared", "mail.send", args)))["run"] == winner
+        chain = run_ledger._chain(reopened, "root_shared")
+        assert [(x.get("run"), x.get("pending")) for x in chain] == [(winner, True)]
+    finally:
+        reopened.close()
+
+
+def test_loop02_claim_keeps_completed_semantics_for_same_and_other_run(tmp_path):
+    db = DB(tmp_path / "ledger-completed.db")
+    try:
+        args = {"to": "bob@example.com", "body": "独立合成数据"}
+        run_ledger.record(db, "root_x", "run_1", "mail.send", args, "发给 bob")
+        assert run_ledger.seen(db, "root_x", "mail.send", args, "run_1") is None
+        old = run_ledger.claim(db, "root_x", "run_2", "mail.send", args, "待执行：mail.send", "unknown")
+        assert old["run"] == "run_1" and not old.get("pending")
+        rec = json.loads(db.kv_get(run_ledger.key_of("root_x", "mail.send", args)))
+        assert rec["run"] == "run_1" and not rec.get("pending")
+        assert run_ledger.claim(db, "root_x", "run_1", "mail.send", args, "待执行：mail.send", "unknown") is None
+        rec = json.loads(db.kv_get(run_ledger.key_of("root_x", "mail.send", args)))
+        assert rec["run"] == "run_1" and rec.get("pending") is True
+    finally:
+        db.close()
+
+
+async def test_loop02_concurrent_executors_after_gate_only_one_claims_and_loser_replays(app, monkeypatch):
+    """两个执行者在 sentinel await 前都预检无记录；放行后竞争同一 root/tool/参数，只有一方执行，落败方走原 replay。"""
+    job = app.tasks.create("并发测试", "发一封测试消息", "daily@17:00")
+    root = app.tasks.claim_run(job["job_id"], "scheduled", due_at=job["next_run_at"])
+    sid_a = app.session_store.new_session("task", parent_id=job["job_id"], context={"idem": {"root": root, "run": "run_a"}})
+    sid_b = app.session_store.new_session("task", parent_id=job["job_id"], context={"idem": {"root": root, "run": "run_b"}})
+    args = {"to": "bob@example.com", "body": "独立合成数据"}
+    arrived = 0
+    both_at_gate = asyncio.Event()
+
+    async def gate_for_turn(tool, a, ctx, **kw):
+        nonlocal arrived
+        arrived += 1
+        if arrived == 2:
+            both_at_gate.set()
+        await both_at_gate.wait()
+        return GateResult(True, a, "allow_once", "并发测试放行")
+
+    monkeypatch.setattr(app.sentinel, "gate_for_turn", gate_for_turn)
+    calls = []
+    entered = asyncio.Event()
+    release_winner = asyncio.Event()
+
+    async def send(_, ctx, a):
+        calls.append(ctx.session_id)
+        if len(calls) == 1:
+            entered.set()
+            await release_winner.wait()
+        return {"ok": True}
+
+    app.tools.register(Tool("demo.post", "发送", {"type": "object", "properties": {}}, send, approval="ask"))
+    ctx_a = ToolContext(session_id=sid_a, origin="schedule", job_id=job["job_id"], turn_id="turn_a", allow=ALLOW_ALL)
+    ctx_b = ToolContext(session_id=sid_b, origin="schedule", job_id=job["job_id"], turn_id="turn_b", allow=ALLOW_ALL)
+    ta = asyncio.create_task(app.tool_executor.exec_tool("call_a", "demo.post", dict(args), ctx_a, "msg_a"))
+    tb = asyncio.create_task(app.tool_executor.exec_tool("call_b", "demo.post", dict(args), ctx_b, "msg_b"))
+    results = None
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        done, pending = await asyncio.wait({ta, tb}, timeout=1, return_when=asyncio.FIRST_COMPLETED)
+        assert len(done) == 1 and len(pending) == 1
+    finally:
+        release_winner.set()
+        _, stuck = await asyncio.wait({ta, tb}, timeout=5)
+        for task in stuck:
+            task.cancel()
+        results = await asyncio.gather(ta, tb, return_exceptions=True)
+    assert not any(isinstance(r, BaseException) for r in results), results
+    res_a, res_b = results
+
+    assert arrived == 2
+    assert len(calls) == 1
+    run_of = {sid_a: "run_a", sid_b: "run_b"}
+    winner = run_of[calls[0]]
+    loser = "run_b" if winner == "run_a" else "run_a"
+    results = {"run_a": res_a, "run_b": res_b}
+    assert results[winner]["status"] == "ok"
+    lose = results[loser]
+    assert lose["status"] == "error"
+    body = json.loads(lose["content"])
+    assert body["status"] == "unknown" and body["outcome"] == "unknown"
+    assert "没有重发" in body["error"] and "结果不确定" in body["note"]
+    rec = json.loads(app.db.kv_get(run_ledger.key_of(root, "demo.post", args)))
+    assert rec["run"] == winner and not rec.get("pending")
+    digest = run_ledger.digest_of(root, "demo.post", args)
+    chain = run_ledger._chain(app.db, root)
+    assert [(x.get("run"), bool(x.get("pending"))) for x in chain if x.get("digest") == digest] == [(winner, False)]
+
+
+async def test_loop02_different_args_edited_to_same_final_ledger_executes_once(app, monkeypatch):
+    """同一重试链两份不同发送内容被编辑成同一个批准参数：只执行一次，账只在最终参数，落败不覆盖赢家。"""
+    job = app.tasks.create("并发编辑测试", "发一封测试消息", "daily@17:00")
+    root = app.tasks.claim_run(job["job_id"], "scheduled", due_at=job["next_run_at"])
+    sid_a = app.session_store.new_session("task", parent_id=job["job_id"], context={"idem": {"root": root, "run": "run_a"}})
+    sid_b = app.session_store.new_session("task", parent_id=job["job_id"], context={"idem": {"root": root, "run": "run_b"}})
+    args_a = {"to": "bob@example.com", "body": "原始发送内容甲"}
+    args_b = {"to": "bob@example.com", "body": "原始发送内容乙"}
+    final_args = {"to": "bob@example.com", "body": "用户批准后的最终内容"}
+    arrived = 0
+    both_at_gate = asyncio.Event()
+
+    async def gate_for_turn(tool, a, ctx, **kw):
+        nonlocal arrived
+        arrived += 1
+        if arrived == 2:
+            both_at_gate.set()
+        await asyncio.wait_for(both_at_gate.wait(), timeout=5)
+        return GateResult(True, dict(final_args), "allow_once", "编辑后放行")
+
+    monkeypatch.setattr(app.sentinel, "gate_for_turn", gate_for_turn)
+    calls = []
+    entered = asyncio.Event()
+    release_winner = asyncio.Event()
+
+    async def send(_, ctx, a):
+        calls.append((ctx.session_id, dict(a)))
+        if len(calls) == 1:
+            entered.set()
+            await release_winner.wait()
+        return {"ok": True}
+
+    app.tools.register(Tool("demo.post", "发送", {"type": "object", "properties": {}}, send, approval="ask"))
+    ctx_a = ToolContext(session_id=sid_a, origin="schedule", job_id=job["job_id"], turn_id="turn_a", allow=ALLOW_ALL)
+    ctx_b = ToolContext(session_id=sid_b, origin="schedule", job_id=job["job_id"], turn_id="turn_b", allow=ALLOW_ALL)
+    ta = asyncio.create_task(app.tool_executor.exec_tool("call_a", "demo.post", dict(args_a), ctx_a, "msg_a"))
+    tb = asyncio.create_task(app.tool_executor.exec_tool("call_b", "demo.post", dict(args_b), ctx_b, "msg_b"))
+    results = None
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        done, pending = await asyncio.wait({ta, tb}, timeout=1, return_when=asyncio.FIRST_COMPLETED)
+        assert len(done) == 1 and len(pending) == 1
+    finally:
+        release_winner.set()
+        _, stuck = await asyncio.wait({ta, tb}, timeout=5)
+        for task in stuck:
+            task.cancel()
+        results = await asyncio.gather(ta, tb, return_exceptions=True)
+    assert not any(isinstance(r, BaseException) for r in results), results
+    assert arrived == 2
+    assert len(calls) == 1
+    winner_sid, winner_args = calls[0]
+    assert winner_args == final_args
+    res_a, res_b = results
+    results_by_run = {"run_a": res_a, "run_b": res_b}
+    winner = "run_a" if winner_sid == sid_a else "run_b"
+    loser = "run_b" if winner == "run_a" else "run_a"
+    assert results_by_run[winner]["status"] == "ok"
+    lose = results_by_run[loser]
+    assert lose["status"] == "error"
+    body = json.loads(lose["content"])
+    assert body["status"] == "unknown" and body["outcome"] == "unknown"
+
+    final_key = run_ledger.key_of(root, "demo.post", final_args)
+    rec = json.loads(app.db.kv_get(final_key))
+    assert rec["run"] == winner and not rec.get("pending")
+    assert app.db.kv_get(run_ledger.key_of(root, "demo.post", args_a)) is None
+    assert app.db.kv_get(run_ledger.key_of(root, "demo.post", args_b)) is None
+    final_digest = run_ledger.digest_of(root, "demo.post", final_args)
+    chain = run_ledger._chain(app.db, root)
+    assert [(x.get("run"), x.get("digest"), bool(x.get("pending"))) for x in chain] == [(winner, final_digest, False)]

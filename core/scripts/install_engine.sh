@@ -38,7 +38,7 @@
 #   ENGINE_SOURCE（auto / huggingface / modelscope；auto 先试 huggingface.co，连不上用 ModelScope）、
 #   ENGINE_DL_MBPS（估算用的下载速度，默认 16.7 MB/s ≈ 每分钟 1 GB，用户实测的量级）、ENGINE_PREP_MIN（装依赖、准备模型、首次加载，默认 8 分钟）
 # 测试钩子（只给 e2e/own_machine/test_install_engine.sh 用；设了 ENGINE_NVIDIA_SMI_OUT 或 ENGINE_UNAME_S 就进入「钩子模式」：不碰真显卡 / 真 sysfs，不探 127.0.0.1:端口）：
-#   ENGINE_NVIDIA_SMI_OUT（替代 nvidia-smi 输出；GB10 的显存列可以是 [N/A]）、ENGINE_AMD_OUT / ENGINE_INTEL_OUT（替代 AMD / Intel 显卡扫描，每行「名称, 显存MB」）、
+#   ENGINE_NVIDIA_SMI_OUT（替代 nvidia-smi 输出；GB10 的显存列可以是 [N/A]）、ENGINE_NVIDIA_SMI_USAGE_OUT（替代显存占用查询输出，每行「used_mb, free_mb」；不设时在非钩子模式调 nvidia-smi 查真实占用）、ENGINE_AMD_OUT / ENGINE_INTEL_OUT（替代 AMD / Intel 显卡扫描，每行「名称, 显存MB」）、
 #   ENGINE_DRM_DIR（替代 /sys/class/drm，测 sysfs 扫描）、ENGINE_UNAME_S / ENGINE_UNAME_M（Linux / Darwin、x86_64 / arm64 / aarch64；钩子模式默认 Linux x86_64）、
 #   ENGINE_MACOS_VER（sw_vers）、ENGINE_CHIP（Mac 芯片名）、ENGINE_MEM_GB（替代内存 GB）、ENGINE_DF_KB（替代可用磁盘 KB）、
 #   ENGINE_FAKE_INSTALL=1（跳过真下载，用 PATH 里假的 strata）、ENGINE_NO_SYSTEMD=1（当作没有 systemd，走 strata runtime start）、
@@ -385,6 +385,7 @@ case "$OS_NAME" in Darwin) PLAT_OS=macos ;; Linux) PLAT_OS=linux ;; *) PLAT_OS="
 PLATFORM="${PLAT_OS}-${ARCH}"
 
 GPU_NAME=""; VRAM_MB=0; GPU_COUNT=0; VENDOR=""; BACKEND=""; UNIFIED=0; BAD_GPU=""
+VRAM_USED_MB=0; VRAM_FREE_MB=0; HAVE_VRAM_USAGE=0
 take_gpus() {  # 每行「名称, 显存MB」→ 累加到 GPU_NAME / VRAM_MB / GPU_COUNT；显存不是数字且名称含 GB10（DGX Spark，统一内存）也算一张卡
   local l n m
   while IFS= read -r l; do
@@ -429,6 +430,22 @@ else
   if [ -n "${ENGINE_NVIDIA_SMI_OUT+x}" ]; then smi_out="$ENGINE_NVIDIA_SMI_OUT"
   elif command -v nvidia-smi >/dev/null 2>&1; then smi_out="$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits 2>/dev/null || true)"; fi
   take_gpus "$smi_out"
+  usage_out=""
+  if [ -n "${ENGINE_NVIDIA_SMI_USAGE_OUT+x}" ]; then usage_out="$ENGINE_NVIDIA_SMI_USAGE_OUT"
+  elif [ -n "${ENGINE_NVIDIA_SMI_OUT+x}" ]; then usage_out=""
+  elif command -v nvidia-smi >/dev/null 2>&1; then
+    usage_out="$(nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader,nounits 2>/dev/null || true)"
+  fi
+  if [ -n "$usage_out" ]; then
+    while IFS=',' read -r usage_u usage_f; do
+      usage_u="${usage_u// /}"; usage_f="${usage_f// /}"
+      [[ "$usage_u" =~ ^[0-9]+$ ]] || continue
+      [[ "$usage_f" =~ ^[0-9]+$ ]] || continue
+      VRAM_USED_MB=$((VRAM_USED_MB + usage_u))
+      VRAM_FREE_MB=$((VRAM_FREE_MB + usage_f))
+      HAVE_VRAM_USAGE=1
+    done <<< "$usage_out"
+  fi
   if [ "$GPU_COUNT" -gt 0 ]; then VENDOR=nvidia; BACKEND=cuda
   elif [ "$PLAT_OS" = linux ]; then
     if [ -n "${ENGINE_AMD_OUT+x}" ]; then amd_out="$ENGINE_AMD_OUT"; elif [ "$HOOKED" = 1 ] && [ -z "${ENGINE_DRM_DIR+x}" ]; then amd_out=""; else amd_out="$(drm_scan 1002 || true)"; fi
@@ -454,6 +471,11 @@ else
   fi
 fi
 VRAM_GB=$(( (VRAM_MB + 512) / 1024 ))
+VRAM_USED_GB=""; VRAM_FREE_GB=""; VRAM_BUSY=false; VRAM_WARNING=""
+if [ "$HAVE_VRAM_USAGE" = 1 ]; then
+  VRAM_USED_GB="$(awk -v mb="$VRAM_USED_MB" 'BEGIN{printf "%.1f", mb / 1024}')"
+  VRAM_FREE_GB="$(awk -v mb="$VRAM_FREE_MB" 'BEGIN{printf "%.1f", mb / 1024}')"
+fi
 if [ -n "${ENGINE_MEM_GB+x}" ]; then MEM_GB="$ENGINE_MEM_GB"
 elif [ "$IS_MAC" = 1 ]; then MEM_GB="$(sysctl -n hw.memsize 2>/dev/null | awk '{printf "%d", $1/1073741824 + 0.5}' || true)"
 else MEM_GB="$(awk '/^MemTotal:/{printf "%d", $2/1048576 + 0.5}' /proc/meminfo 2>/dev/null || true)"; fi
@@ -552,6 +574,20 @@ if [ -n "$MODEL_ID" ]; then
     [ "$VRAM_GB" -lt 12 ] && [ "$UNIFIED" = 0 ] && TEXT="${TEXT}显存不到 12 GB：能跑，但大部分专家在 CPU 上算，比较慢。"
     [ "$VENDOR" = amd ] && TEXT="${TEXT}AMD 显卡走 HIP 引擎。"
   fi
+  # 实机显存占用：显卡已经被别的服务（例如已在跑的 vLLM）占满时，计划不能只说「能装」，要把现状和下一步说清楚
+  if [ "$HAVE_VRAM_USAGE" = 1 ] && [ "$IS_MAC" = 0 ] && [ "$VRAM_MB" -gt 0 ]; then
+    vram_total_mb=$((VRAM_USED_MB + VRAM_FREE_MB))
+    if [ "$vram_total_mb" -gt 0 ]; then
+      vram_total_gb="$(awk -v mb="$vram_total_mb" 'BEGIN{printf "%.1f", mb / 1024}')"
+      vram_pct="$(awk -v u="$VRAM_USED_MB" -v t="$vram_total_mb" 'BEGIN{printf "%d", (t > 0 ? u * 100 / t : 0)}')"
+      vram_plan_need="$(awk -v dl="$DL_GB" -v v="$VRAM_GB" 'BEGIN{printf "%.1f", (dl < v ? dl : v)}')"
+      if [ "$vram_pct" -gt 70 ] || [ "$(calc "$VRAM_FREE_GB < $vram_plan_need * 0.5")" = 1 ]; then
+        VRAM_BUSY=true
+        VRAM_WARNING="当前 GPU 显存已被占用 ${VRAM_USED_GB} / ${vram_total_gb} GB（${vram_pct}%），只剩 ${VRAM_FREE_GB} GB；要装的 ${LABEL} 约需 $(ceil "$TOTAL_GB") GB 显存。建议直接连接正在运行的引擎，或先停掉占用显存的引擎再安装这个 $(ceil "$TOTAL_GB") GB 的模型。"
+        TEXT="${TEXT}${VRAM_WARNING}"
+      fi
+    fi
+  fi
   if [ "$DISK_GB" -lt "$DISK_NEED" ]; then plan_fail "磁盘只剩 ${DISK_GB} GB，装 ${LABEL} 要约 ${DISK_NEED} GB" disk; fi
 fi
 if [ "$PLAN_ONLY" = 1 ]; then
@@ -559,12 +595,14 @@ if [ "$PLAN_ONLY" = 1 ]; then
   [ "$ok" = true ] || TEXT=""
   # gpu 一律报真名：支持的卡用 GPU_NAME，检测到但装不了的（Intel 核显、Radeon 核显、别的架构上的集显）用 BAD_GPU；无头无显卡云机两个都空才留空
   GPU_REPORT="${GPU_NAME:-$BAD_GPU}"
-  printf '{"ok":%s,"model":%s,"label":%s,"family":%s,"strata_model":%s,"download_gb":%s,"disk_need_gb":%s,"download_minutes":%s,"prepare_minutes":%s,"minutes":%s,"gpu":%s,"gpu_count":%s,"vram_gb":%s,"mem_gb":%s,"disk_free_gb":%s,"low_ram":%s,"port":%s,"already_running":%s,"text":%s,"reason":%s,"platform":%s,"backend":%s,"gpu_vendor":%s,"unified_memory":%s,"context":%s,"service":%s,"class":%s,"next":%s}\n' \
+  printf '{"ok":%s,"model":%s,"label":%s,"family":%s,"strata_model":%s,"download_gb":%s,"disk_need_gb":%s,"download_minutes":%s,"prepare_minutes":%s,"minutes":%s,"gpu":%s,"gpu_count":%s,"vram_gb":%s,"mem_gb":%s,"disk_free_gb":%s,"low_ram":%s,"port":%s,"already_running":%s,"text":%s,"reason":%s,"platform":%s,"backend":%s,"gpu_vendor":%s,"unified_memory":%s,"context":%s,"service":%s,"class":%s,"next":%s' \
     "$ok" "$(json_str "$MODEL_ID")" "$(json_str "$LABEL")" "$(json_str "$FAMILY")" "$(json_str "$SMODEL")" "$(ceil "$TOTAL_GB")" "$DISK_NEED" "$DL_MIN" "$PREP_MIN" "$MINUTES" \
     "$(json_str "$GPU_REPORT")" "$GPU_COUNT" "$VRAM_GB" "$MEM_GB" "$DISK_GB" "$([ "$LOW_RAM" = 1 ] && echo true || echo false)" "$PORT" \
     "$([ "$ALREADY" = 1 ] && echo true || echo false)" "$(json_str "$TEXT")" "$(json_str "$REASON")" \
     "$(json_str "$PLATFORM")" "$(json_str "$BACKEND")" "$(json_str "$VENDOR")" "$([ "$UNIFIED" = 1 ] && echo true || echo false)" "$CONTEXT" "$(json_str "$SERVICE")" \
     "$(json_str "$CLASS")" "$(json_str "$NEXT")"
+  printf ',"vram_used_gb":%s,"vram_free_gb":%s,"vram_busy":%s,"vram_warning":%s}\n' \
+    "${VRAM_USED_GB:-null}" "${VRAM_FREE_GB:-null}" "$VRAM_BUSY" "$(json_str "$VRAM_WARNING")"
   exit 0
 fi
 if [ -z "$MODEL_ID" ]; then

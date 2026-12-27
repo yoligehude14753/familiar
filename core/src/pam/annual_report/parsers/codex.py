@@ -2,7 +2,7 @@
 # 口径（CONTRACT.md §4.2 的六条考点 + CONTRACT-v4.2 §1.2/§1.3/§1.4，逐条对应下面的实现）：
 #   0. **返回 `list[Session]`**（v4.2 §1.2）：一份 rollout 就是一场会话 —— 有目标年的行给 `[session]`，
 #      一行都没有 / 读不动给 `[]`（I6：永不抛）；
-#   1. `last_token_usage` 按快照签名 (input, cached, cache_write, output, reasoning) 去重，重复行只算一次；
+#   1. 只有 `last_token_usage` 时，同一轮的重复快照只算一次。不同轮即便五项计数相同也要分别计入。
 #   2. 有 `total_token_usage` 时**逐行做差**：第 k 行 total − 第 k−1 行 total 就是第 k 轮的回包增量，
 #      第一行有可信 last 时记入该轮，累计基线只排除 total - last；没有 last 时不推算。
 #   3. 没有 total 时才回退到「去重后的 last 增量求和」；**两条路径绝不并行记账**（否则同一份账算两遍：
@@ -33,7 +33,7 @@ from typing import Any
 from .. import usage_parsers
 from ..pricing import is_long_context
 from ..types import USER_TEXT_CAP, USER_TEXT_MAX, Session, Usage, UsageEvidence
-from .common import (clean_text, iter_jsonl, project_identity_from_metadata, span, text_of, to_epoch,
+from .common import (clean_text, iter_jsonl, project_identity_from_metadata, record_parse_error, span, text_of, to_epoch,
                      year_window, real_model)
 from .jsonl_generic import ESTIMATE_CHARS, PARSE_ERRORS, round_model
 
@@ -118,6 +118,7 @@ def parse(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[Se
         return _parse_file(source, Path(path), year=year, tz=tz)
     except PARSE_ERRORS:
         log.debug("annual_report codex 解析失败 path=%s", path, exc_info=True)
+        record_parse_error()
         return []
 
 
@@ -172,7 +173,9 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
     incomplete = False
     total_rounds: list[_Round] = []
     last_rounds: list[_Round] = []  # 口径 3 回退候选：去重后的 last 增量
-    seen_last: set[tuple[int, ...]] = set()  # last_token_usage 快照签名（去重）
+    seen_last: set[tuple[str | float | None, tuple[int, ...]]] = set()
+    # 相同 turn_id 可能在后面重放。旧格式缺 ID 时用上下文时间，不能用反复上报的快照时间。
+    turn_scope: str | float | None = None
     saw_total = False  # 目标年内出现过 total_token_usage（决定最终走哪条口径）
     repeated_total = 0  # 与上一条完全相同的 total 快照行数（只用于 debug 账）
     times: list[float] = []
@@ -181,8 +184,8 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
     session_model = ""  # 最近一个**真实**模型名（占位名不进来，用于 Session.model）
     cwd = ""
     project_identity = None
-    item_texts: list[str] = []  # response_item 里的用户原文（首选）
-    event_texts: list[str] = []  # event_msg:user_message（同一句话的另一份记录，二者只取一份）
+    item_texts: list[tuple[str, float | None]] = []  # response_item 里的用户原文与时间戳（首选）
+    event_texts: list[tuple[str, float | None]] = []  # event_msg:user_message（同一句话的另一份记录，二者只取一份）
     saw_usage = False  # 整份文件（不限年）有没有给过非零 usage：给过就绝不估算，见下面的赋值处
     est_texts: list[str] = []  # 文本估算用的正文（只有 saw_usage 为假时才会被消费）
     est_chars = 0  # 采样到的正文字符数，上限 ESTIMATE_CHARS
@@ -212,6 +215,12 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
         info = payload.get("info") if isinstance(payload.get("info"), dict) else {}
         ts = to_epoch(row.get("timestamp") or row.get("time") or payload.get("timestamp"))
         in_year = ts is not None and y_start <= ts < y_end
+        if kind == "turn_context":
+            raw_turn_id = payload.get("turn_id")
+            if isinstance(raw_turn_id, str) and raw_turn_id.strip():
+                turn_scope = raw_turn_id.strip()
+            elif raw_turn_id is None and in_year:
+                turn_scope = ts
 
         # 「这份文件到底给没给 usage」不限年：跨年的 token 行同样证明源里有真值，
         # 年内首末差算出来是 0 时也不许退回文本估算（否则会把别的年份的正文当成本年用量）。
@@ -311,8 +320,8 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
             if "last_token_usage" in info:
                 if last is None:
                     incomplete = True
-                elif last.counts not in seen_last:
-                    seen_last.add(last.counts)
+                elif (turn_scope, last.counts) not in seen_last:
+                    seen_last.add((turn_scope, last.counts))
                     last_rounds.append(_Round(model=model, usage=last.usage()))
             continue
 
@@ -332,7 +341,7 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
             text = ""
         if text.strip():
             keep_est(text)
-            (item_texts if rtype == "message" else event_texts).append(text)
+            (item_texts if rtype == "message" else event_texts).append((text, float(ts) if isinstance(ts, (int, float)) else None))
 
     if not rows_in_year:
         log.debug("没有目标年的行，跳过：%s", p)
@@ -343,7 +352,9 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
         # 有 usage 的正常 rollout 一次都不会走到这里（§9 的预筛不受影响）。
         _collect_tool_outputs(p, y_start, y_end, keep_est)
     prompts = item_texts or event_texts  # 同一句话在两条流里各记一次：只用一份，轮次也就不会翻倍
-    texts = [t for t in (clean_text(x) for x in prompts[:USER_TEXT_MAX]) if t]
+    cleaned_pairs = [(ct, t_at) for x, t_at in prompts[:USER_TEXT_MAX] if (ct := clean_text(x))]
+    texts = [ct for ct, _ in cleaned_pairs]
+    user_times = tuple(t_at for _, t_at in cleaned_pairs)
     started, ended = span(times)
     session_uuid = str(meta.get("id") or meta.get("session_id") or "")
     if not session_uuid:
@@ -364,6 +375,7 @@ def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Sessio
         estimated=False,
         turns=len(prompts),
         user_texts=[t[:USER_TEXT_CAP] for t in texts],
+        user_times=user_times,
         service_tier="",
         # §1.3.2 / §1.4 I4：长上下文只按**单轮**判，逐轮结论随切片下沉；会话级开关恒 False。
         long_context=False,

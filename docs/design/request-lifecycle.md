@@ -1,5 +1,7 @@
 # 一次请求的全生命周期：入口、状态机、token 来源与问题清单
 
+> **历史分析（2026-11-15，已归档语义）**：本文是对当时基线（`85e115e3b` / 0.3.9.73）的只读分析，行号与问题清单不代表现状；现行架构与决定边界见 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md) 与 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)。
+
 > 文中引用的行号是 2026-11-15 前后的基线（0.3.9.3-next）的；之后文件已搬动：`task_gate.py` 的内容现在是 `core/src/pam/jobs/admission.py`，`builtin_tools.py` / `setup_tools.py` / `hooks.py` 等已拆进 `core/src/pam/tools/<业务>/`。行号对不上时按函数名找。
 
 > 性质：只读分析（不改产品代码）。基线：`发布分支`（worktree HEAD `85e115e3b`），线上 备用服务器 为 0.3.9.73（`135ad8561`）。
@@ -65,7 +67,7 @@ Mac / Windows 客户端：Mac 原生壳里能确认的只有 `chat.cancel`（`ma
 | P2 | 录音 / 视频转文字 | `POST /v1/ingest/media`（`gateway.py:746`） | 闲时转写 |
 | P3 | 本机 agent 会话结束 hook | `POST /v1/ingest/agent_hook`（`gateway.py:706` → `agent_ingest/__init__.py:222`） | 不走 bearer，但有四层防护：非公网、对端回环、拒带转发头、`X-Familiar-Hook-Token` 常量时间比较（`hmac.compare_digest`） |
 | P4 | 记忆写手 / 判断员 / 画像 / 关系页 | `usage.role` = `memory_writer` / `memory_judge` / `proactive_writer`… | 线上 14 天 21,239 次 `memory_writer` 调用，是最大的单类消耗 |
-| P5 | 手机上的外部来源事件（通知、微信/飞书等 App 的通知文本） | `sources.publish` → `event.in` → `proactive_triggers` | **仓库没有飞书/微信机器人入口**：台账写明「渠道只用自己的 App，不接飞书/微信」（`ARCHITECTURE_FEATURE_LEDGER.md`「仍然有效的决定」），IM 内容只以「手机通知观察」的形式进来 |
+| P5 | 手机上的外部来源事件（通知、微信/飞书等 App 的通知文本） | `sources.publish` → `event.in` → `proactive_triggers` | **仓库没有飞书/微信机器人入口**：决策记录写明「渠道只用自己的 App，不接飞书/微信」（[DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md)「继承的仍有效基线与红线」），IM 内容只以「手机通知观察」的形式进来 |
 
 ### 1.5 把算力借出去 / 借进来
 
@@ -429,7 +431,7 @@ stateDiagram-v2
 
 | 项 | 依据 | 状态 |
 |---|---|---|
-| 桌面混合执行（`desk_hybrid`）真机启用 | `ARCHITECTURE_FEATURE_LEDGER.md`「桌面混合执行」：默认关，没装 Mac 本地 Core、没做合盖交接、公钥 pin 为空 | **最大的未完成项**：会话归属 / 租约 / 双写同步（`hybrid/sessions.py`、`remote.py`）只有单测，没有设备上的验证；本报告对 hybrid 双写与 `sync` 的竞态没有结论 |
+| 桌面混合执行（`desk_hybrid`）真机启用 | [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)「单核与多端执行」/ [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md) Q4：默认关隐藏，没装 Mac 本地 Core、没做合盖交接、公钥 pin 为空 | **最大的未完成项**：会话归属 / 租约 / 双写同步（`hybrid/sessions.py`、`remote.py`）只有单测，没有设备上的验证；本报告对 hybrid 双写与 `sync` 的竞态没有结论 |
 | 手机任务：收到插话时打断当前模型调用 | `phone-tasks.md`「没做的」 | 没搬，插话在下一次调模型时带上 |
 | 手机截图引擎 `ask_user` / `hand_to_user` | 同上 | 直接结束任务，没接 `phone.task.ask` |
 | 手机并行真机验证 | 同上 | 未实测 |

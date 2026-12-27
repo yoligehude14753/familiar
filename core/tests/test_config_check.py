@@ -259,3 +259,68 @@ def test_removed_channels_section_is_named():
     w = "\n".join(warns)
     assert "[channels] 已不再生效：消息频道已移除，删掉 config.toml 里的 [channels] 这一段" in w
     assert "不是 Familiar 认识的配置段" not in w
+
+
+def test_provider_resource_id_shared_across_aliases(tmp_path):
+    """同一物理引擎的多个别名共享 resource_id 与合计硬并发上限；不碰 concurrency 软值。"""
+    cfg = load_config(write(tmp_path, '[[providers]]\nname = "alias-a"\nbase_url = "http://127.0.0.1:8000/v1"\n'
+                                      'models = ["m1"]\nresource_id = "engine-a"\nmax_inflight = 4\nconcurrency = 2\n'
+                                      '[[providers]]\nname = "alias-b"\nbase_url = "http://127.0.0.1:8000/v1"\n'
+                                      'models = ["m2"]\nresource_id = "engine-a"\nmax_inflight = 4\n'))
+    assert [(p.resource.resource_id, p.resource.max_inflight) for p in cfg.providers] == [("engine-a", 4), ("engine-a", 4)]
+    assert cfg.providers[0].concurrency == 2 and cfg.providers[1].concurrency is None
+    assert cfg.config_warnings == []
+
+
+def test_provider_resource_independent_resources_allow_bounds(tmp_path):
+    cfg = load_config(write(tmp_path, '[[providers]]\nname = "a"\nbase_url = "http://x/v1"\nresource_id = "engine-a"\nmax_inflight = 1\n'
+                                      '[[providers]]\nname = "b"\nbase_url = "http://y/v1"\nresource_id = "engine-b"\nmax_inflight = 64\n'))
+    assert [(p.resource.resource_id, p.resource.max_inflight) for p in cfg.providers] == [("engine-a", 1), ("engine-b", 64)]
+    assert cfg.config_warnings == []
+
+
+def test_provider_resource_legacy_config_leaves_new_fields_none(tmp_path):
+    cfg = load_config(write(tmp_path, '[[providers]]\nname = "legacy"\nbase_url = "http://x/v1"\nconcurrency = 3\n'))
+    p = cfg.providers[0]
+    assert p.resource is None and p.concurrency == 3
+    assert cfg.config_warnings == []
+
+
+@pytest.mark.parametrize("fields,bits", [
+    ('resource_id = ""\nmax_inflight = 2\n', ("resource_id", "[[providers]]")),
+    ('resource_id = " engine-a"\nmax_inflight = 2\n', ("resource_id",)),
+    ('resource_id = "engine-a "\nmax_inflight = 2\n', ("resource_id",)),
+    ('resource_id = 7\nmax_inflight = 2\n', ("resource_id",)),
+    ('resource_id = "engine-a"\n', ("max_inflight",)),
+    ('max_inflight = 2\n', ("resource_id",)),
+    ('resource_id = "engine-a"\nmax_inflight = 2.5\n', ("max_inflight",)),
+    ('resource_id = "engine-a"\nmax_inflight = 2.0\n', ("max_inflight",)),
+    ('resource_id = "engine-a"\nmax_inflight = true\n', ("max_inflight",)),
+    ('resource_id = "engine-a"\nmax_inflight = false\n', ("max_inflight",)),
+    ('resource_id = "engine-a"\nmax_inflight = 0\n', ("max_inflight",)),
+    ('resource_id = "engine-a"\nmax_inflight = 65\n', ("max_inflight",)),
+    ('resource_id = "engine-a"\nmax_inflight = -1\n', ("max_inflight",)),
+])
+def test_provider_resource_invalid_fields_refuse_start(tmp_path, fields, bits):
+    body = f'[[providers]]\nname = "a"\nbase_url = "http://x/v1"\n{fields}'
+    with pytest.raises(ConfigError) as e:
+        load_config(write(tmp_path, body))
+    msg = str(e.value)
+    assert msg.startswith("配置写错了") and all(b in msg for b in bits)
+
+
+def test_provider_resource_same_id_conflicting_max_inflight_refuses_start(tmp_path):
+    body = ('[[providers]]\nname = "a"\nbase_url = "http://x/v1"\nresource_id = "engine-a"\nmax_inflight = 2\n'
+            '[[providers]]\nname = "b"\nbase_url = "http://x/v1"\nresource_id = "engine-a"\nmax_inflight = 3\n')
+    with pytest.raises(ConfigError) as e:
+        load_config(write(tmp_path, body))
+    msg = str(e.value)
+    assert "resource_id" in msg and "max_inflight" in msg and "engine-a" in msg
+
+
+def test_provider_duplicate_name_with_explicit_resource_conflict_refuses_start(tmp_path):
+    body = ('[[providers]]\nname = "dup"\nbase_url = "http://x/v1"\nresource_id = "engine-a"\nmax_inflight = 2\n'
+            '[[providers]]\nname = "dup"\nbase_url = "http://y/v1"\nresource_id = "engine-b"\nmax_inflight = 2\n')
+    with pytest.raises(ConfigError) as e:
+        load_config(write(tmp_path, body))
+    assert "dup" in str(e.value)

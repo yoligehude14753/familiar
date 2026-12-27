@@ -729,10 +729,10 @@ def test_successful_empty_http_body_gets_one_stage_repair_not_bottom_retry(monke
         "activity": {"busiest_day": None, "latest_night": None},
     }
     out = semantics.build(census, call=llm.caller("semantics"))
-    assert fake.count == 2  # 首次空正文不重试 + 阶段层唯一一次修复
+    assert fake.count == 3  # 首次空正文 + 两次聚焦结构修复
     diag = llm.stage_diagnostic(out)
-    assert diag["attempted"] is True and diag["finish_reason"] == "length"
-    assert (diag["parse_result"], diag["fallback_reason"]) == ("truncated", "truncated")
+    assert diag["attempted"] is True and diag["finish_reason"] == "stop"
+    assert (diag["parse_result"], diag["fallback_reason"]) == ("ok", None)
 
 
 def test_service_rejection_does_not_trigger_stage_format_repair(monkeypatch):

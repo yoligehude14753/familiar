@@ -155,6 +155,35 @@ def test_I1_last_去重求和路径的切片之和等于会话用量(tmp_path: P
     assert session.estimated is False
 
 
+@pytest.mark.parametrize(("turn_ids", "same_time", "expect_slices", "expect_total"), [
+    pytest.param(("t1", "t2", "t3"), True, 3, 419, id="distinct-ids-same-time"),
+    pytest.param(("t1", "t2", "t1"), False, 2, 314, id="replayed-id"),
+    pytest.param((None, None, None), False, 3, 419, id="anonymous-new-context"),
+    pytest.param((None, None, None), True, 2, 314, id="anonymous-replayed-context"),
+    pytest.param(None, False, 2, 314, id="no-context"),
+])
+def test_last_only_turn_scope(tmp_path: Path, turn_ids: tuple[str | None, ...] | None,
+                              same_time: bool, expect_slices: int, expect_total: int) -> None:
+    """首尾两次用量相同。不同轮要分别计入，同一轮重放或缺少轮次证据时只记一次。"""
+    a, b = _counts(100, 50, 5), _counts(200, 40, 9)
+    rows = [_meta()]
+    for i, count in enumerate((a, b, a)):
+        stamp = f"2026-03-01T10:00:{i}0.000Z"
+        if turn_ids is not None:
+            ctx = _context(GPT, ts=TS if same_time else stamp)
+            if turn_ids[i] is None:
+                ctx["payload"].pop("turn_id")
+            else:
+                ctx["payload"]["turn_id"] = turn_ids[i]
+            rows.append(ctx)
+        rows.append(_token(None, count, ts=stamp))
+        rows.append(_token(None, count, ts=f"2026-03-01T10:00:{i}1.000Z"))  # 同轮再次上报
+    session = _one(_write(tmp_path / "rollout-last-scope.jsonl", rows))
+    assert len(session.slices) == expect_slices
+    assert session.usage.total == expect_total
+    assert usage_of(session.slices) == session.usage
+
+
 def test_一轮一片_模型随轮绑定(tmp_path: Path) -> None:
     """切片把「这一轮的 token」与「这一轮跑的模型」绑死：中途换模型，两片各记各的模型。"""
     path = _write(tmp_path / "rollout-model-switch.jsonl", [

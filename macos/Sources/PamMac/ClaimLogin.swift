@@ -78,7 +78,8 @@ protocol ClaimTransport: AnyObject {
 /// 真连接：只收二进制消息；error 帧先到（精确码由 run() 抛出），帧没送到就看闭码
 final class WebSocketClaimTransport: ClaimTransport {
     private let task: URLSessionWebSocketTask
-    init(url: URL) { task = SslipHost.webSocketTask(url); task.resume() }
+    convenience init(url: URL) { self.init(task: SslipHost.webSocketTask(url)) }
+    init(task: URLSessionWebSocketTask) { self.task = task; task.resume() }
     func send(_ d: Data) async throws { try await task.send(.data(d)) }
     func receive() async throws -> Data {
         do {
@@ -148,9 +149,16 @@ enum ClaimLogin {
     }
 
     static func login(corePub: String, hello: [String: Any], transport: ClaimTransport, timeout: TimeInterval) async throws -> (auth: AuthResult, raw: [String: Any]) {
+        let frame = try await handshake(corePub: corePub, hello: hello, transport: transport, timeout: timeout)
+        guard let auth = frame["auth"] as? [String: Any], let r = try? CoreHTTP.parseAuth(auth) else { throw ClaimLoginError.badResponse }
+        return (r, auth)
+    }
+
+    /// 本机试连用已有访问令牌，hello_ok 不带 auth。只验证应答，不接管主连接或写入事件游标。
+    static func handshake(corePub: String, hello: [String: Any], transport: ClaimTransport, timeout: TimeInterval) async throws -> [String: Any] {
         guard let pin = NoiseXX.pin(fromB64url: corePub) else { transport.close(); throw ClaimLoginError.badResponse }
         defer { transport.close() }
-        return try await withThrowingTaskGroup(of: (auth: AuthResult, raw: [String: Any]).self) { g in
+        return try await withThrowingTaskGroup(of: [String: Any].self) { g in
             g.addTask { try await run(pin: pin, hello: hello, transport) }
             g.addTask {
                 try await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
@@ -168,7 +176,7 @@ enum ClaimLogin {
     }
 
     /// msg1 → 读 msg2、钉公钥（对不上不发 msg3，claim 不出去）→ msg3 带 hello → 解密等 hello_ok / error
-    private static func run(pin: Data, hello: [String: Any], _ t: ClaimTransport) async throws -> (auth: AuthResult, raw: [String: Any]) {
+    private static func run(pin: Data, hello: [String: Any], _ t: ClaimTransport) async throws -> [String: Any] {
         let hs = NoiseXX.Handshake(initiator: true, s: Curve25519.KeyAgreement.PrivateKey())
         let rx: NoiseXX.CipherState
         do {
@@ -192,8 +200,7 @@ enum ClaimLogin {
             guard flag & 2 == 0, let f = try? JSONSerialization.jsonObject(with: buf) as? [String: Any] else { continue }
             switch f["type"] as? String {
             case "hello_ok":
-                guard let auth = f["auth"] as? [String: Any], let r = try? CoreHTTP.parseAuth(auth) else { throw ClaimLoginError.badResponse }
-                return (r, auth)
+                return f
             case "error":
                 // 终态错误保真（P0-2）：把 Core 下发的码原样翻成精确分支，交给文案层给可操作提示；
                 // 之前除 unauthorized 之外一律 badResponse，调用方分不清「令牌过期」和「这台设备标识已被占用」，只能盲目重试

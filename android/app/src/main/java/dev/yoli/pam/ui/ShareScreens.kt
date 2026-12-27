@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -1192,6 +1193,7 @@ fun ShareAutoRedeemDialog(code: String, g: dev.yoli.pam.Graph) {
     val ok = r?.bool("ok") == true
     val from = r?.str("label")?.ifBlank { null } ?: ShareCode.fromOf(g.app, code)
     AlertDialog(
+        modifier = Modifier.safeDrawingPadding(),
         onDismissRequest = { if (!busy) close() },
         title = { Text(giftTitle(from, if (ok) r?.str("mode") else null, if (ok) r?.obj("limits") else null)) },
         text = {

@@ -21,26 +21,43 @@ mac = {m for group in re.findall(r'case\s+((?:"[a-z0-9_.]+"\s*,?\s*)+):', swift)
 MAC_SKIP = {
     "window.show": "Windows 托盘唤回窗口；Mac 由菜单栏 / Dock 管",
     "update.connected": "Windows 壳借页面重连查更新；Mac 由 Updater 自己定时",
-    "firstopen.entry": "同上", "firstopen.show": "同上", "firstopen.done": "同上",
-    "localcore.install": "Windows 本机核安装；Mac 走原生安装流程", "localcore.progress": "同上",
     "share.check": "share_check 能力只在 Windows 壳声明",
     "privacy.show": "privacy_notice 能力只在 iPhone 壳声明",
 }
 
-# 可选跳过：网页那边正在删的旧消息（口令登录 firstopen.login：Windows 壳已物理删除、Mac 分流页是原生 FirstOpenView）。
-# 还在清单里就按「不需要」跳过；网页删掉之后也不再把这一行算成漂移，免得两端删除节奏不同就红。
-MAC_SKIP_OPTIONAL = {
-    "firstopen.login": "Windows 分流页；Mac 分流页是原生 FirstOpenView",
-}
+# 这两条权限确认只在调用点显式判断 shellCan 后才发送。Mac 若声明该能力，也要有原生处理器。
+exec_src = pathlib.Path("web/src/lib/execMode.ts").read_text(encoding="utf-8")
+builtin = re.search(r"const MAC_BUILTIN[^=]*=\s*\[([^]]*)\]", src)
+if builtin and "exec_mode_confirmation" not in builtin.group(1) and "exec_mode_confirmation" not in swift:
+    for name in ("exec_mode.confirmation.get", "exec_mode.confirmation.save"):
+        if re.search(r"if \(shellCan\('exec_mode_confirmation'\)\) \{\s*const r = await nativeCall[^\n]*type: '" + re.escape(name) + "'", exec_src):
+            MAC_SKIP[name] = "Mac 未声明该能力，Web 按主机和账号记录确认"
 
-missing = sorted(web - mac - set(MAC_SKIP) - set(MAC_SKIP_OPTIONAL))
+missing = sorted(web - mac - set(MAC_SKIP))
 stale_skip = sorted(set(MAC_SKIP) - web)
-print(f"NATIVE_MESSAGES {len(web)} 条，Mac 壳认 {len(mac)} 条，显式不需要 {len(MAC_SKIP)} 条（另有可选跳过 {len(set(MAC_SKIP_OPTIONAL) & web)} 条）")
+# W5-T3 统一传输桥 / OwnMachine React 桥的 Mac 端必须认的消息（即使 web 侧的清单还没合并过来也提前拦住）
+T3_REQUIRED = {
+    "transport.start", "transport.stop", "transport.status", "transport.rpc", "transport.cancel",
+    "transport.http.open", "transport.http.chunk", "transport.http.end", "transport.http.ack", "transport.http.cancel",
+    "transport.binary", "transport.ws.open", "transport.ws.send", "transport.ws.close",
+    "transport.auth.login", "transport.auth.device", "transport.auth.refresh", "transport.auth.join", "transport.auth.cancel",
+    "session.save", "session.clear",
+    "node.projects.get", "node.projects.add", "node.projects.remove",
+    "ownmachine.ssh.status", "ownmachine.ssh.start", "ownmachine.ssh.cancel", "ownmachine.ssh.retry",
+    "ownmachine.ssh.trust_host_key", "ownmachine.ssh.engine_plan", "ownmachine.ssh.engine_install",
+    "ownmachine.ssh.engine_cancel", "ownmachine.ssh.engine_start", "ownmachine.ssh.engine_skip",
+    "ownmachine.ssh.model_test", "ownmachine.ssh.finish", "ownmachine.ssh.forget_pending",
+    "permissions.blocked_apps.add", "permissions.blocked_apps.remove", "ownmachine.open",
+}
+missing_t3 = sorted(T3_REQUIRED - mac)
+print(f"NATIVE_MESSAGES {len(web)} 条，Mac 壳认 {len(mac)} 条，显式不需要 {len(MAC_SKIP)} 条")
 for m in missing:
     print(f"FAIL Mac 壳不认 web 发的 {m}（WebView.swift 没有 case \"{m}\"）")
 for m in stale_skip:
     print(f"FAIL 不需要名单里的 {m} 已不在 NATIVE_MESSAGES，删掉这一行")
-ok = not missing and not stale_skip
-print("全部通过" if ok else f"{len(missing) + len(stale_skip)} 处问题")
+for m in missing_t3:
+    print(f"FAIL W5-T3 必须支持的消息 {m} 在 WebView.swift 没有 case")
+ok = not missing and not stale_skip and not missing_t3
+print("全部通过" if ok else f"{len(missing) + len(stale_skip) + len(missing_t3)} 处问题")
 sys.exit(0 if ok else 1)
 PY

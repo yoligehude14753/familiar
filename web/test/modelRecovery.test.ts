@@ -69,6 +69,7 @@ test('来源动作按 Core actions 与状态给出：切回本机 / 设为首选
   const localIds = localSourceIds({ engines: [{ where: 'local', source_id: 'local1' }, { where: 'lan', source_id: 'local2' }] })
   assert.equal(isLocalSource(view.sources[0], localIds), true)
   assert.equal(isLocalSource(view.sources[1], localIds), false)
+  assert.equal(isLocalSource({ id: 'spoof', kind: 'user', enabled: true, local: true, base_url: 'http://localhost:pass@example.org/v1' } as any), false)
   assert.deepEqual(sourceRowActions(view, view.sources[0], localIds).map((a) => a.label), ['重新验证'])
   const readyNew = { ...view, active_id: 'other', preferred_id: 'other' }
   assert.equal(sourceRowActions(readyNew, { ...view.sources[0], id: 'local1' }, localIds)[0]?.label, '切回本机')
@@ -430,4 +431,29 @@ test('模型不可用时 RecoveryPanel 正常渲染，按钮为「让 mili 帮�
   const compact = inCore(h(RecoveryPanel, { view: blocked, compact: true }))
   assert.ok(compact.includes('model-recovery bad compact'), compact)
   assert.ok(compact.includes('让 mili 帮我配模型'), compact)
+})
+
+test('LAN 来源带 local:true + where:lan 不误判本机（显示设为首选）；刚接入已就绪的首选来源在 active_id=null 时显示重新验证而非主 CTA 验证并使用', () => {
+  const view = {
+    chat_state: 'ready' as const, preferred_id: 's_local', active_id: null, order_rev: 3,
+    recovery: { version: 1, state: 'ready', recommended_action: 'none' },
+    sources: [
+      { id: 's_local', kind: 'user', enabled: true, local: true, where: 'local', base_url: 'http://127.0.0.1:18099/v1', availability: 'ready' as const, actions: ['verify_and_use', 'test'] },
+      { id: 's_lan', kind: 'user', enabled: true, local: true, where: 'lan', base_url: 'http://192.168.199.141:8000/v1', availability: 'ready' as const, actions: ['verify_and_use', 'test'] },
+    ],
+  }
+  const localIds = localSourceIds({ engines: [{ where: 'local', source_id: 's_local' }, { where: 'lan', source_id: 's_lan' }] })
+  assert.equal(isLocalSource(view.sources[0], localIds), true)
+  assert.equal(isLocalSource(view.sources[1], localIds), false)
+  const localActs = sourceRowActions(view, view.sources[0], localIds)
+  assert.equal(localActs[0]?.label, '重新验证')
+  assert.equal(localActs[0]?.primary, false)
+  const lanActs = sourceRowActions(view, view.sources[1], localIds)
+  assert.equal(lanActs[0]?.label, '设为首选')
+  assert.equal(lanActs[0]?.primary, true)
+  // 若实际聊天切到了别的来源（active_id 指向他人），本机首选行恢复提示「切回本机」主按钮
+  const fallbackActive = { ...view, active_id: 's_lan' }
+  const backActs = sourceRowActions(fallbackActive, view.sources[0], localIds)
+  assert.equal(backActs[0]?.label, '切回本机')
+  assert.equal(backActs[0]?.primary, true)
 })

@@ -62,6 +62,7 @@ HOOK_ONLY = {
     "event.in": "观察入库的广播：端上不推（gateway 跳过），用户 hook 和 pam events --follow 读表用",
     DEVICE_DATA: "手机原始上报落库后的广播：只给用户 hook 用（hooks 工具说明里就把它列为常用事件）",
     "data.freeze": "冻结状态变了：Core 里没有分支，只给用户 hook 用",
+    "context.assembled": "上下文装配观测事件（只带脱敏 manifest）：Core 里没有分支，用户 hook 可按事件名订阅",
 }
 NO_CONSUMER: dict[str, str] = {}  # 现在空了：hooks.fired 那一条已按上一轮的结论删掉 emit（结果只落 hook_runs，见 hooks/__init__.py 文件头）
 

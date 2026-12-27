@@ -235,6 +235,30 @@ class ToolRegistry:
         cname = tool.name if tool else self.display(name, args)
         return bool(tool and tool.silent) or cname.startswith(QUIET_TOOLS)
 
+    def call_info(self, name: str, args: dict | None = None) -> tuple[str, bool]:
+        """一次解析同时给出 (显示名, 是否静默)：显示名同 display()，静默同 silent()。"""
+        t, act = self.resolve(name, args)
+        if t is None:
+            cname = canonical(name)
+            return cname, cname.startswith(QUIET_TOOLS)
+        disp = f"{t.name}.{act}" if t.actions and act in t.actions else t.name
+        quiet = disp.startswith(QUIET_TOOLS)
+        if t.actions:
+            if not act and len(t.actions) == 1:
+                act = next(iter(t.actions))
+            if act:
+                if act not in t.actions:
+                    return disp, bool(t.silent) or quiet
+                bound = bind(t, act)
+            else:
+                bound = t
+        else:
+            bound = t
+        tool = bound if self.enabled(bound) else None
+        if tool is None:
+            return disp, quiet
+        return disp, bool(tool.silent) or tool.name.startswith(QUIET_TOOLS)
+
     def aliases(self) -> dict[str, tuple[str, str]]:
         return dict(self._aliases)
 

@@ -10,6 +10,7 @@ import time
 from conftest import internal_events
 
 from pam.store import retention
+from pam.store import agent_sessions
 from pam.store.db import DB
 from pam.store.events import DELTA_MESSAGE_START, DELTA_TURN_DONE, EventBus
 from pam.ingest.inbox import EVENT_IN, wire_event
@@ -301,3 +302,169 @@ def test_shots_days_zero_keeps_everything(tmp_path, monkeypatch):
     os.utime(f, (T0 - 365 * DAY, T0 - 365 * DAY))
     assert retention.sweep_tmp(shots, T0, float(retention.pol("workspace.shots_days", 3))) == {"files": 0, "bytes": 0}
     assert f.exists()
+
+
+def _tree_bytes(*paths):
+    return sum(
+        p.stat().st_size
+        for root in paths
+        for p in ([root] if root.is_file() else [x for x in root.rglob("*") if x.is_file()])
+    )
+
+
+def _snapshot_dir(backups, name, payload: bytes, created=None, mtime=None):
+    import os
+
+    d = backups / name
+    d.mkdir(parents=True)
+    (d / "pam.db").write_bytes(payload)
+    if created is not None:
+        (d / "manifest.json").write_text(json.dumps({"created_at": created}), encoding="utf-8")
+    if mtime is not None:
+        for item in [d, *d.rglob("*")]:
+            os.utime(item, (mtime, mtime))
+    return d
+
+
+def _backup_file(backups, name: str, payload: bytes, mtime: float):
+    import os
+
+    p = backups / name
+    p.write_bytes(payload)
+    os.utime(p, (mtime, mtime))
+    return p
+
+
+def test_prune_upgrade_copies_respects_keep_days_manifest_age_and_tmp(tmp_path):
+    from datetime import datetime, timezone
+
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old_iso = datetime.fromtimestamp(T0 - 8 * DAY, tz=timezone.utc).isoformat()
+    fresh_iso = datetime.fromtimestamp(T0 - 2 * DAY, tz=timezone.utc).isoformat()
+    old_iso_dir = _snapshot_dir(backups, "migration-v2-v3-old-iso", b"a" * 100, created=old_iso)
+    old_float_dir = _snapshot_dir(backups, "migration-v2-v3-old-float", b"b" * 60, created=T0 - 8 * DAY)
+    old_ms_dir = _snapshot_dir(backups, "migration-v2-v3-old-ms", b"c" * 40, created=int((T0 - 8 * DAY) * 1000))
+    fresh_dir = _snapshot_dir(backups, "migration-v2-v3-fresh", b"f" * 50, created=fresh_iso)
+    old_pre = _backup_file(backups, "pre-upgrade-v2-20200101-000000.db", b"d" * 30, T0 - 8 * DAY)
+    fresh_pre = _backup_file(backups, "pre-upgrade-v2-20261201-000000.db", b"e" * 20, T0 - 2 * DAY)
+    old_pre_dir = _snapshot_dir(backups, "pre-upgrade-v1-20200101-000000.db", b"g" * 20, mtime=T0 - 8 * DAY)
+    tmp_dir = _snapshot_dir(backups, "migration-v2-v3-old.tmp", b"t" * 10, created=old_iso)
+    tmp_file = _backup_file(backups, "pre-upgrade-v1-old.db.tmp", b"u" * 10, T0 - 8 * DAY)
+
+    expected_bytes = _tree_bytes(old_iso_dir, old_float_dir, old_ms_dir, old_pre, old_pre_dir)
+    result = agent_sessions.prune_upgrade_copies(tmp_path, T0, 7)
+
+    assert result == {"removed": 5, "bytes": expected_bytes}
+    assert not old_iso_dir.exists() and not old_float_dir.exists() and not old_ms_dir.exists()
+    assert not old_pre.exists() and not old_pre_dir.exists()
+    assert fresh_dir.is_dir() and fresh_pre.is_file()
+    assert tmp_dir.is_dir() and tmp_file.is_file()
+
+
+def test_prune_upgrade_copies_rejects_symlinked_backup_root_and_entries(tmp_path):
+    import os
+
+    outside_root = tmp_path / "outside-root"
+    outside_root.mkdir()
+    outside_old_dir = _snapshot_dir(outside_root, "migration-v2-v3-old", b"a" * 30, created=T0 - 30 * DAY)
+    outside_old_file = _backup_file(outside_root, "pre-upgrade-v2-20200101-000000.db", b"b" * 20, T0 - 30 * DAY)
+    data_root = tmp_path / "data-root"
+    data_root.mkdir()
+    root_link = data_root / "backups"
+    root_link.symlink_to(outside_root, target_is_directory=True)
+
+    assert agent_sessions.prune_upgrade_copies(data_root, T0, 7) == {"removed": 0, "bytes": 0}
+    assert root_link.is_symlink()
+    assert outside_old_dir.is_dir() and (outside_old_dir / "pam.db").is_file()
+    assert outside_old_file.is_file()
+
+    outside_entry = tmp_path / "outside-entry"
+    outside_entry.mkdir()
+    outside_payload = _backup_file(outside_entry, "pam.db", b"keep-dir", T0 - 30 * DAY)
+    outside_file = tmp_path / "outside-file.db"
+    outside_file.write_bytes(b"keep-file")
+    os.utime(outside_file, (T0 - 30 * DAY, T0 - 30 * DAY))
+    data_entries = tmp_path / "data-entries"
+    entries_backups = data_entries / "backups"
+    entries_backups.mkdir(parents=True)
+    entry_dir_link = entries_backups / "migration-v2-v3-link"
+    entry_dir_link.symlink_to(outside_entry, target_is_directory=True)
+    entry_file_link = entries_backups / "pre-upgrade-v2-link.db"
+    entry_file_link.symlink_to(outside_file)
+    for link in (entry_dir_link, entry_file_link):
+        os.utime(link, (T0 - 30 * DAY, T0 - 30 * DAY), follow_symlinks=False)
+
+    assert agent_sessions.prune_upgrade_copies(data_entries, T0, 7) == {"removed": 0, "bytes": 0}
+    assert entry_dir_link.is_symlink() and entry_file_link.is_symlink()
+    assert outside_payload.read_bytes() == b"keep-dir"
+    assert outside_file.read_bytes() == b"keep-file"
+
+
+def test_prune_upgrade_copies_nan_created_at_falls_back_to_mtime(tmp_path):
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    fresh_dir = _snapshot_dir(
+        backups, "migration-v2-v3-nan", b"n" * 20,
+        created=float("nan"), mtime=T0 - DAY,
+    )
+
+    assert agent_sessions.prune_upgrade_copies(tmp_path, T0, 7) == {"removed": 0, "bytes": 0}
+    assert fresh_dir.is_dir() and (fresh_dir / "pam.db").is_file()
+
+
+def test_daily_prunes_old_migration_snapshots_and_keeps_recent(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    policy(monkeypatch, **{"migration_backups.keep_days": 7})
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old_iso = datetime.fromtimestamp(T0 - 8 * DAY, tz=timezone.utc).isoformat()
+    old_dir = _snapshot_dir(backups, "migration-v2-v3-old", b"a" * 40, created=old_iso)
+    fresh_dir = _snapshot_dir(backups, "migration-v2-v3-fresh", b"b" * 40, created=T0 - DAY)
+    old_file = _backup_file(backups, "pre-upgrade-v2-20200101-000000.db", b"c" * 30, T0 - 8 * DAY)
+    fresh_file = _backup_file(backups, "pre-upgrade-v2-20261201-000000.db", b"d" * 30, T0 - DAY)
+    db = DB(tmp_path / "pam.db")
+    app = type("A", (), {"db": db, "cfg": type("C", (), {"data_dir": tmp_path})()})()
+    app.auth = _auth_of(db)
+
+    out = retention.daily(app, db, T0)
+
+    assert out["migration_backups"]["removed"] == 2 and out["migration_backups"]["bytes"] > 0
+    assert not old_dir.exists() and not old_file.exists()
+    assert fresh_dir.is_dir() and fresh_file.is_file()
+
+
+def test_migration_backups_keep_days_zero_disables_auto_pruning(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+
+    policy(monkeypatch, **{"migration_backups.keep_days": 0})
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    old_dir = _snapshot_dir(backups, "migration-v2-v3-old", b"a" * 20,
+                            created=datetime.fromtimestamp(T0 - 30 * DAY, tz=timezone.utc).isoformat())
+    old_file = _backup_file(backups, "pre-upgrade-v2-20200101-000000.db", b"b" * 20, T0 - 30 * DAY)
+    assert agent_sessions.prune_upgrade_copies(tmp_path, T0, 0) == {"removed": 0, "bytes": 0}
+    db = DB(tmp_path / "pam.db")
+    app = type("A", (), {"db": db, "cfg": type("C", (), {"data_dir": tmp_path})()})()
+    app.auth = _auth_of(db)
+    out = retention.daily(app, db, T0)
+    assert out["migration_backups"] == {"removed": 0, "bytes": 0}
+    assert old_dir.is_dir() and old_file.is_file()
+
+
+def test_forget_still_deletes_recent_migration_snapshots_immediately(tmp_path):
+    from pam.mem import forget_run
+
+    backups = tmp_path / "backups"
+    backups.mkdir()
+    fresh_dir = _snapshot_dir(backups, "migration-v2-v3-fresh", b"a" * 20, created=T0 - DAY)
+    fresh_file = _backup_file(backups, "pre-upgrade-v2-20261201-000000.db", b"b" * 20, T0 - DAY)
+    db = DB(tmp_path / "pam.db")
+    adb = agent_sessions.AgentSessionsDB(tmp_path / "agent_sessions.db")
+    try:
+        app = type("A", (), {"db": db, "agent_db": adb})()
+        assert forget_run.drop_upgrade_copies(app) == []
+        assert not fresh_dir.exists() and not fresh_file.exists()
+    finally:
+        adb.close()

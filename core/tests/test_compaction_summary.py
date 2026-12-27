@@ -33,7 +33,7 @@ class FakeModelCalls:
 
     plan_result = kind_call.Plan(None, None, False, 100000)
 
-    async def plan(self, app, kcfg, *, role, model=None, schema=None, with_input_max=False):
+    async def plan(self, app, kcfg, *, role, model=None, schema=None, with_input_max=False, auto_expanded=False):
         return self.plan_result
 
     async def chat(self, llm, cfg, messages, *, role, **kwargs):
@@ -122,11 +122,15 @@ def test_render_summary_six_sections_zh_and_en():
     assert "1. 等商家确认\n2. 告诉用户结果" in text
     assert "- https://example.com/order/A-1024" in text
 
-    empty_text = summary_module.render_summary({}, "en")
+    sparse_text = summary_module.render_summary({"goal": ["只填了目标"]}, "en")
     for heading in ("## Goal", "## Constraints & Preferences", "## Progress", "### Done", "### In Progress", "### Blocked",
                     "## Key Decisions", "## Next Steps", "## Critical Context"):
-        assert heading in empty_text
-    assert empty_text.count("(none)") == 8
+        assert heading in sparse_text
+    assert sparse_text.count("(none)") == 7
+    # 全部规范化后为空 → 空串（不能拿空摘要当检查点清掉历史）
+    assert summary_module.render_summary({}, "en") == ""
+    assert summary_module.render_summary({"progress": {"done": [], "in_progress": ["  "], "blocked": []},
+                                          "key_decisions": [{"decision": "", "rationale": " "}]}, "zh") == ""
 
 
 async def test_summarize_first_time_uses_compaction_prompt(app, fake_calls, monkeypatch):
@@ -191,6 +195,15 @@ async def test_summarize_non_json_raises(app, fake_calls):
         await summary_module.summarize(app, ["[用户]: 你好"], None, lang="zh")
 
 
+async def test_summarize_all_empty_sections_raises(app, fake_calls):
+    """模型交出合法 JSON 但六节全空：不能当成功摘要返回，按失败抛 LLMError。"""
+    empty = {"goal": [], "constraints_preferences": [], "progress": {"done": [], "in_progress": [], "blocked": []},
+             "key_decisions": [], "next_steps": [], "critical_context": []}
+    fake_calls([json_result(empty)])
+    with pytest.raises(LLMError, match="压缩摘要是空的"):
+        await summary_module.summarize(app, ["[用户]: 你好"], None, lang="zh")
+
+
 async def test_summarize_passes_schema_when_plan_allows_it(app, fake_calls):
     fake = fake_calls([json_result(full_structured_result())])
     fake.plan_result = kind_call.Plan(None, summary_module.RESPONSE_FORMAT, True, 100000)
@@ -222,3 +235,42 @@ async def test_kind_call_plan_with_input_max_matches_context_budget(app):
     assert plan_without.input_max is None
     chosen_model = plan_with.model or app.cfg.model_for("compaction")
     assert plan_with.input_max == budget_for(app.cfg, chosen_model).input_max
+
+
+async def test_summarize_empty_intermediate_segment_raises_immediately_and_keeps_previous_summary(app, fake_calls, monkeypatch):
+    """第 1 段全空必须立刻失败：不能丢掉上一份摘要、拿第 2 段的结果当整段摘要继续压历史。"""
+    empty = {"goal": [], "constraints_preferences": [], "progress": {"done": [], "in_progress": [], "blocked": []},
+             "key_decisions": [], "next_steps": [], "critical_context": []}
+    second = dict(full_structured_result(), goal=["第二段目标"])
+    fake = fake_calls([json_result(empty), json_result(second)])
+
+    async def small_budget(app, previous_summary):
+        return 60
+
+    monkeypatch.setattr(summary_module, "_segment_budget", small_budget)
+    items = [f"[用户]: 第{index}条 " + "内容" * 15 for index in range(3)]
+    with pytest.raises(LLMError, match="压缩摘要是空的"):
+        await summary_module.summarize(app, items, "## 目标\n- 旧摘要还在", lang="zh")
+    assert len(fake.calls) == 1  # 第 1 段空就停，绝不调用第 2 段
+    system = fake.calls[0]["messages"][0]["content"]
+    assert "<previous-summary>\n## 目标\n- 旧摘要还在\n</previous-summary>" in system
+
+
+async def test_summarize_empty_items_aborts_before_calling_model(app, fake_calls):
+    fake = fake_calls([json_result(full_structured_result())])
+    with pytest.raises(LLMError, match="压缩摘要是空的"):
+        await summary_module.summarize(app, [], None, lang="zh")
+    assert fake.calls == []
+
+
+async def test_summarize_empty_segment_rejected_directly(app, fake_calls):
+    blank = {"goal": [], "constraints_preferences": [], "progress": {"done": [], "in_progress": [], "blocked": []},
+             "key_decisions": [], "next_steps": [], "critical_context": []}
+    fake = fake_calls([json_result(blank)])
+    with pytest.raises(LLMError, match="压缩摘要是空的"):
+        await summary_module._summarize_segment(app, ["[用户]: 你好"], "旧摘要", "zh")
+    assert len(fake.calls) == 1
+    fake2 = fake_calls([json_result(full_structured_result())])
+    with pytest.raises(LLMError, match="压缩摘要是空的"):
+        await summary_module._summarize_segment(app, [], None, "zh")
+    assert fake2.calls == []

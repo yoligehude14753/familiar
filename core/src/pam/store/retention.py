@@ -7,7 +7,8 @@
 #    断线重连只补最近 replay_max 条（gateway），keep_rows 要比它大。删完不 VACUUM：空页留给新写入重用（db_maint 照它自己的阈值归还）。
 #    每批经主库 db.write() 一个短事务，批间释放库锁：主连接上的写者在库锁上公平排队，不在 SQLite busy 上干等。剩余欠账（过期条数、最早事件时间）由 events_backlog 进每小时 core.stats。
 # 2. checkpoint：每轮 wal_checkpoint(PASSIVE)；没有回合在跑时 TRUNCATE。WAL 上限 journal_size_limit 由 db.DB 在开库时设。
-# 3. 每天一次：工作区 tmp/ 里 7 天没动的文件删掉。每轮：本机 Core 的 pam-core.log 超过 20 MB 就轮转（留 3 份）。
+# 3. 每天一次：工作区 tmp/ 里 7 天没动的文件删掉；升级前 / 迁移前快照超过 migration_backups.keep_days（默认 7）天自动清掉。
+#    每轮：本机 Core 的 pam-core.log 超过 20 MB 就轮转（留 3 份）。
 # 4. 每天一次：auth_tokens 里过期超过 keep_days_after_expiry 天（默认 7）的行删掉（policies/retention.toml [auth_tokens]；R-13 / M-14）。
 # 5. prune_tables：登记表里写了 keep（store/tables.py 的 Keep）的表——workflow_steps / workflow_runs / task_runs / proactive_log——每小时一轮：
 #    老过 blank_days 的行只清正文（行留着），老过 delete_days 的行整行删；每批 tables.batch 行一个短事务、批间让出，一轮最多 tables.max_batches 批。
@@ -25,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from ..base import design
+from . import agent_sessions
 from .db import journal_size_limit
 from .tables import TABLES
 
@@ -276,7 +278,8 @@ def core_log(app: "App") -> Path | None:
 
 
 def daily(app: "App", db: "DB", now: float) -> dict | None:
-    """一天一次（kv storage.daily_at 记上次）：清工作区 tmp/、清后台命令的输出文件（<数据目录>/work/out/，保留期同 tmp/）、清过期很久的登录令牌。"""
+    """一天一次（kv storage.daily_at 记上次）：清工作区 tmp/、清后台命令的输出文件（<数据目录>/work/out/，保留期同 tmp/）、
+    清过期很久的登录令牌、清过期的升级前 / 迁移前快照。"""
     last = float(db.kv_get(DAILY_KEY) or 0)
     if now - last < 86400:
         return None
@@ -288,6 +291,10 @@ def daily(app: "App", db: "DB", now: float) -> dict | None:
     cfg = getattr(app, "cfg", None)
     data_dir = Path(cfg.data_dir) if cfg is not None else None
     out["cmd_out"] = sweep_tmp(data_dir / "work" / "out", now, anchor=data_dir) if data_dir is not None else {"files": 0, "bytes": 0}
+    out["migration_backups"] = (
+        agent_sessions.prune_upgrade_copies(data_dir, now, float(pol("migration_backups.keep_days", 7)))
+        if data_dir is not None else {"removed": 0, "bytes": 0}
+    )
     out["auth_tokens"] = app.auth.purge_expired(now)
     # 只记首次启用时间。会话清理由事件循环执行，不能在线程里操作运行中的回合。
     started = db.kv_get(SIDECHAT_START_KEY)
@@ -302,6 +309,9 @@ def daily(app: "App", db: "DB", now: float) -> dict | None:
         log.info("工作区 tmp/ 清理：删了 %d 个文件，%.1f MB", out["tmp"]["files"], out["tmp"]["bytes"] / (1 << 20))
     if out["cmd_out"]["files"]:
         log.info("命令输出文件清理：删了 %d 个文件，%.1f MB", out["cmd_out"]["files"], out["cmd_out"]["bytes"] / (1 << 20))
+    if out["migration_backups"]["removed"]:
+        log.info("升级前 / 迁移前快照清理：删了 %d 份，释放 %.1f MB",
+                 out["migration_backups"]["removed"], out["migration_backups"]["bytes"] / (1 << 20))
     return out
 
 

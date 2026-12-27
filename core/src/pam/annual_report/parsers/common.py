@@ -10,6 +10,9 @@ import json
 import logging
 import re
 import sqlite3
+import subprocess
+from contextlib import contextmanager
+from contextvars import ContextVar
 from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +24,33 @@ from ...agent_ingest.scanner import _zst_stream, is_archive
 from ..types import PROJECT_IDENTITY_KINDS, ProjectIdentity, ProjectIdentityProvenance
 
 log = logging.getLogger(__name__)
+
+_PARSE_ERROR_STATE: ContextVar[dict[str, bool] | None] = ContextVar("annual_report_parse_error_state", default=None)
+
+
+@contextmanager
+def capture_parse_errors():
+    """给本次文件解析收集内部已处理的失败；不改变年报扫描继续读取其他文件的行为。"""
+    state = {"failed": False, "discovery_errors": 0}
+    token = _PARSE_ERROR_STATE.set(state)
+    try:
+        yield state
+    finally:
+        _PARSE_ERROR_STATE.reset(token)
+
+
+def record_parse_error() -> None:
+    """标记当前捕获范围内的单文件读取或解析失败。"""
+    state = _PARSE_ERROR_STATE.get()
+    if state is not None:
+        state["failed"] = True
+
+
+def record_discovery_error() -> None:
+    """标记来源发现阶段的一个不可忽略 I/O 失败。"""
+    state = _PARSE_ERROR_STATE.get()
+    if state is not None:
+        state["discovery_errors"] = int(state.get("discovery_errors") or 0) + 1
 
 _CHUNK = 1 << 20  # 流式读的块大小：1MB 够大（少 syscall），又不至于单块就吃掉内存
 _MAX_JSON = 256 << 20  # 整份 JSON 的软上限：再大就放弃（Gemini/Hermes/Cline 的会话文档都在几 MB 量级）
@@ -74,15 +104,17 @@ def iter_jsonl(path: Path, *, max_line: int = 8_000_000,
             try:
                 obj = json.loads(text, parse_int=_json_safe_int)
             except TypeError:
-                # 轻量测试替身/旧 shim 的 loads 只接一个参数；保持真实解析走安全整数钩子。
+                # 轻量测试替身的 loads 只接一个参数；保持真实解析走安全整数钩子。
                 obj = json.loads(text)
         except ValueError as exc:  # 截断行 / 非 JSON 行：跳过
             log.debug("坏 JSON 行跳过 %s:%d（%s）", p, line_no, exc)
+            record_parse_error()
             continue
         if isinstance(obj, dict):
             yield obj
         else:
             log.debug("非对象行跳过 %s:%d（%s）", p, line_no, type(obj).__name__)
+            record_parse_error()
     if filtered:
         log.debug("字节预筛丢行 %s：%d 行", p, filtered)
 
@@ -112,9 +144,10 @@ def _iter_lines(path: Path, max_line: int) -> Iterator[tuple[int, bytes]]:
     压缩归档没有 readline，走 `_split_lines` + `scanner._zst_stream`（venv 没有 zstandard 时它回退到 CLI）。"""
     try:
         if is_archive(str(path)):
-            with _zst_stream(str(path)) as stream:
+            with _zst_stream(str(path), check_exit=True) as stream:
                 if stream is None:
                     log.debug("没有 zstd 解压器，跳过压缩会话：%s", path)
+                    record_parse_error()
                     return
                 yield from _split_lines(stream.read, max_line)
             return
@@ -132,10 +165,12 @@ def _iter_lines(path: Path, max_line: int) -> Iterator[tuple[int, bytes]]:
                             if not rest or rest.endswith(b"\n"):
                                 break
                     log.debug("超长行跳过 %s:%d（> %d 字节）", path, line_no, max_line)
+                    record_parse_error()
                     continue
                 yield line_no, raw.rstrip(b"\r\n")
-    except OSError as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         log.debug("读会话文件失败 %s：%s", path, exc)
+        record_parse_error()
 
 
 def _split_lines(read: Callable[[int], bytes], max_line: int) -> Iterator[tuple[int, bytes]]:
@@ -161,12 +196,14 @@ def _split_lines(read: Callable[[int], bytes], max_line: int) -> Iterator[tuple[
                 continue
             if len(line) > max_line:
                 log.debug("超长行跳过（%d 字节 > %d）", len(line), max_line)
+                record_parse_error()
                 continue
             yield line_no, (line[:-1] if line.endswith(b"\r") else line)
         buf = buf[pos:]
         if len(buf) > max_line:
             overflow = True
             buf = b""
+            record_parse_error()
     if buf and not overflow and len(buf) <= max_line:
         yield line_no + 1, (buf[:-1] if buf.endswith(b"\r") else buf)
 
@@ -176,9 +213,10 @@ def read_json(path: Path) -> object | None:
     p = Path(path)
     try:
         if is_archive(str(p)):
-            with _zst_stream(str(p)) as stream:
+            with _zst_stream(str(p), check_exit=True) as stream:
                 if stream is None:
                     log.debug("没有 zstd 解压器，跳过压缩会话：%s", p)
+                    record_parse_error()
                     return None
                 parts: list[bytes] = []
                 total = 0
@@ -190,23 +228,28 @@ def read_json(path: Path) -> object | None:
                     total += len(chunk)
                     if total > _MAX_JSON:
                         log.debug("压缩 JSON 超过上限，跳过：%s", p)
+                        record_parse_error()
                         return None
                 raw = b"".join(parts)
         else:
             if p.stat().st_size > _MAX_JSON:
                 log.debug("JSON 超过上限，跳过：%s", p)
+                record_parse_error()
                 return None
             raw = p.read_bytes()
-    except OSError as exc:
+    except (OSError, subprocess.SubprocessError) as exc:
         log.debug("读 JSON 失败 %s：%s", p, exc)
+        record_parse_error()
         return None
     if not raw:
         log.debug("空 JSON 文件：%s", p)
+        record_parse_error()
         return None
     try:
         return json.loads(raw)
     except ValueError as exc:
         log.debug("坏 JSON 文件 %s：%s", p, exc)
+        record_parse_error()
         return None
 
 
@@ -338,9 +381,11 @@ def connect_ro(path: Path) -> sqlite3.Connection | None:
     try:
         if not p.is_file():
             log.debug("SQLite 不存在：%s", p)
+            record_parse_error()
             return None
     except OSError as exc:
         log.debug("SQLite stat 失败 %s：%s", p, exc)
+        record_parse_error()
         return None
     target = str(p.absolute()).replace("\\", "/")
     try:
@@ -348,6 +393,7 @@ def connect_ro(path: Path) -> sqlite3.Connection | None:
     except (sqlite3.DatabaseError, sqlite3.InterfaceError, ValueError) as exc:
         # 打不开就退回 None（census 会把这条源当「没数据」）；不用 sqlite3.Error 宽捕获，吞错棘轮会拦
         log.debug("SQLite 只读打开失败 %s：%s", p, exc)
+        record_parse_error()
         return None
 
 

@@ -1,6 +1,6 @@
-# 渲染层公共卫生（v3.3）：注入点唯一、模板自包含、落盘、参数字面量、脏数字、原始原话池不进产物。
+# 渲染层公共卫生（v3）：注入点唯一、模板自包含、6 屏、落盘、参数字面量、脏数字、原始原话池不进产物。
 #
-# 说明：v3.3 的五屏契约、钩子表、零值隐藏、分位分档、双语文案在 `test_render_v33.py`；
+# 说明：v3 的六屏契约、钩子表、零值隐藏、分位分档、双语文案、静态资源与来信隐藏回归在 `test_render_v33.py`；
 # 这个文件只管「渲染层本身别出卫生事故」，保持短小，避免两边重复断言互相牵制。
 # 口径：_annual_report/CONTRACT-v3.3.md §0（铁律）/ §3（DOM 与 payload）/ §13（工程纪律）。
 from __future__ import annotations
@@ -74,9 +74,10 @@ def test_template_is_self_contained() -> None:
     assert "@import" not in text
 
 
-def test_template_has_no_p6_and_no_defensive_ui() -> None:
+def test_template_has_p6_and_no_defensive_ui() -> None:
     text = TEMPLATE.read_text(encoding="utf-8").lower()
-    for mark in ("p6", "data-redact", "radar", "confidence"):
+    assert 'id="p6"' in text and 'data-screen="6"' in text
+    for mark in ("data-redact", "radar", "confidence"):
         assert mark not in text, mark
 
 
@@ -87,10 +88,14 @@ def test_payload_has_seven_keys_and_no_dual_track() -> None:
     assert "display" not in payload and "safe" not in payload
 
 
-def test_missing_blocks_become_empty_dicts() -> None:
+def test_missing_blocks_become_empty_dicts_and_v3_defaults() -> None:
     payload = render.boot_payload(MINI_CENSUS, None, semantic=None, themes=None, angles=None)
     assert payload["narrative"] == {"lang": "zh"}
-    assert payload["semantics"] == {} and payload["themes"] == {} and payload["angles"] == {}
+    assert payload["semantics"] == {} and payload["themes"] == {}
+    assert "persona_v3" in payload["angles"] and "hardware_v3" in payload["angles"]
+    empty = render.boot_payload({}, None, semantic=None, themes=None, angles=None)
+    assert empty["semantics"] == {} and empty["themes"] == {}
+    assert "persona_v3" not in empty["angles"] and "hardware_v3" not in empty["angles"]
 
 
 def test_non_finite_becomes_zero() -> None:

@@ -1,6 +1,9 @@
-# 无限制模式（原「日常版」）：正式版与日常版合并成同一个包后，两者的行为差异只由这一个开关决定（core/src/pam/conf/edition.py）。
-# false（默认，即正式版）：人机验证只交给用户本人（browser.human_verification），不派过验证专家；Android 系统授权只由用户在系统设置里开。
-# true（无限制模式，即原日常版）：过验证专家 browser.bot_challenge 自动过人机验证；Android 可经 shell 助手替用户开系统授权、恢复时补回。
-# 切换：设置页「无限制模式」（RPC edition.set，只有 owner 设备能改），或 ops/hotcfg.sh set edition unrestricted true --apply；热生效，不用重启。
-# 端上经 hello_ok.client_config / config.updated 的 edition.unrestricted 拿到当前值。
+# 全产品唯一的「无限模式」持久开关（core/src/pam/conf/edition.py）：正式版与日常版合并成同一个包后，行为差异只由这一个开关决定。
+# policies/orchestration.toml 的 unlimited 与这里的 unrestricted 是同一个开关：orchestration_unlimited() 直接返回 unrestricted()。
+# false（默认，正式版行为）：人机验证只交给用户本人（browser.human_verification），不派过验证专家；Android 系统授权只由用户在系统设置里开；不自动跨设备 / 跨 Agent 编排。
+# true（无限模式）：过验证专家 browser.bot_challenge 自动过人机验证；Android 可经 shell 助手替用户开系统授权、恢复时补回；
+# 并允许在本机免费模型、已配对设备和外部 Agent 之间自动跨设备 / 跨 Agent 编排。
+# 付费防火墙严格保留：开启无限模式也不会静默消耗付费 API key（paid_fallback / bg_paid 保持不变）。
+# 切换：设置页「无限模式」（RPC edition.set / orchestration.set，只有 owner 设备能改；写 <data_dir>/design/policies/edition.toml），热生效，不用重启。
+# 端上经 hello_ok.client_config / config.updated 的 edition.unrestricted 与 orchestration.unlimited 拿到同一个当前值。
 unrestricted = false

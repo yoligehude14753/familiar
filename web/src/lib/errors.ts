@@ -4,6 +4,32 @@
 import { t as tr } from './i18n'
 import { shareFailKind, shareFailText } from './shareFail'
 
+/** 传输层断开 / 流空闲超时的原始错误特征：Core 有时只能拿到 httpx / 系统异常文本，
+ *  界面不能把这类栈噪声直接丢给用户，统一换成「连接中断了」+ 重试指引。 */
+const TRANSPORT_NOISE = /stream idle timeout|EPIPE|Connection error|RemoteProtocolError|ReadError|WriteError|ConnectError|ConnectTimeout|ReadTimeout|WriteTimeout|broken pipe|connection reset|connection aborted|socket hang up|ECONNRESET|ECONNREFUSED|ETIMEDOUT|peer closed connection|httpx\.|Traceback \(most recent call last\)|asyncio\.|UnexpectedDisconnect/i
+
+export function isTransportNoise(raw: unknown): boolean {
+  if (typeof raw === 'string') return TRANSPORT_NOISE.test(raw)
+  const e = raw as { name?: unknown; message?: unknown; raw?: unknown } | null
+  if (!e || typeof e !== 'object') return false
+  return (typeof e.message === 'string' && TRANSPORT_NOISE.test(e.message))
+    || (typeof e.raw === 'string' && TRANSPORT_NOISE.test(e.raw))
+    || (typeof e.name === 'string' && TRANSPORT_NOISE.test(e.name))
+}
+
+export const transportDisconnectText = (kind: 'send' | 'turn' = 'turn') =>
+  kind === 'send' ? tr('连接中断了，没发出去。请点「重发」再试一次。') : tr('连接中断了，这条没有回复完。请点「重试」再试一次。')
+
+/** 回合失败说明的唯一清洗入口：raw transport noise 换成可操作的连接中断说明，原文只保留在详情里。 */
+export function cleanTurnFailure(reason?: unknown, detail?: unknown): { reason?: string; detail?: string } {
+  const r = typeof reason === 'string' ? reason.trim() : ''
+  const d = typeof detail === 'string' ? detail.trim() : ''
+  if (isTransportNoise(r) || (!r && isTransportNoise(d))) {
+    return { reason: transportDisconnectText('turn'), ...(d || r ? { detail: d || r } : {}) }
+  }
+  return { ...(r ? { reason: r } : {}), ...(d ? { detail: d } : {}) }
+}
+
 /** 共享算力 / 通道的码里，shareFail.ts 明说「不归它管」的那几个（shareFail.test.ts 断言 shareFailKind 回 null）：
  *  它们没有「算力链接本身不能用」这种归类的说法，只在通道 / 对方电脑这一侧，自己一句话放这里。
  *  能归类的（wrong_code / revoked / kicked / redeemers_full / rate_limited / clock / unreachable / relay_down）
@@ -88,7 +114,9 @@ export function unknownOutcome(code: string | null | undefined): boolean {
  *  new Error('copy')、HTTP 码等）一律换成通用文案，原文只进 console.warn（§7） */
 export function userMessage(e: unknown, fallback?: string): string {
   const m = e instanceof Error && 'raw' in e && 'code' in e ? e.message : ''
-  if (m) return m
+  if (m) return isTransportNoise(m) ? tr('连接中断了，请检查网络后再重试。') : m
+  if (isTransportNoise(e)) return tr('连接中断了，请检查网络后再重试。')
   console.warn('[pam]', e)
-  return fallback ?? userError(e)
+  const out = fallback ?? userError(e)
+  return isTransportNoise(out) ? tr('连接中断了，请检查网络后再重试。') : out
 }

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { go, useConn, useCore, useEvents, useQuery } from '../lib/core'
 import type { CoreClient } from '../lib/client'
 import { Icon } from './Icon'
-import { FailDetails, toast } from './ui'
+import { FailDetails, clearErrorToasts, toast } from './ui'
 import { t } from '../lib/i18n'
 import { userMessage } from '../lib/errors'
 import { SETUP_ROUTE, needsModel, type ModelsView } from '../lib/modelSetup'
@@ -20,14 +20,14 @@ import { markAsked, pendingToAsk } from '../lib/shareCode'
 import { ShareAccept } from './ShareAccept'
 import { buildHash } from '../lib/router'
 import { ENGINE_MS, INSTALL_POLL_MS, adoptError, canAdopt, canForceInstall, canStart, engineLabel, engineSub, failureView, gatePhase, installTitle, noEngineSetup, normalizeProgress, parseEntryInput, progressPercent, showInstall, showUnavailable, sortEngines, stageLabel, startBlocked, startError, startLine, unavailableLine,
-  engineStarting, progressFromEvent, startFailure, engineCanStartAndUse, engineCanVerifyAndUse, engineCanPlainStart, enginePlanModel, engineStartButtonLabel, engineStatus, engineWaiting,
+  engineStarting, progressFromEvent, startFailure, engineCanStartAndUse, engineCanVerifyAndUse, engineCanPlainStart, engineConnectMode, enginePlanModel, engineStartButtonLabel, engineStatus, engineWaiting,
   type AdoptResult, type AutosetupResult, type AutosetupState, type DiscoverResult, type Engine, type EnginePlan, type EngineStartResult, type InstallProgress } from '../lib/engineSetup'
 import { usePoll } from '../lib/poll'
 import { RecoveryPanel, useHealthExpiry, useRecoveryPending } from './ModelRecovery'
 import {
-  availabilityOf, availabilityText, hasRecoveryContract, inspectRecovery, installAndUse, localSourceIds,
-  pendingFromResponse, pendingMatchesEngine, reasonText, recoverModels, recoveryRevision,
-  recoveryRunning, recoveryStageText, recoverySummary, startAndUse, targetVerifyRequest,
+  availabilityOf, availabilityText, hasPreciseRecovery, hasRecoveryContract, inspectRecovery, installAndUse, localSourceIds,
+  isToolsCapabilityFailure, pendingFromResponse, pendingMatchesEngine, reasonText, recoverModels, recoveryErrorText, recoveryRevision,
+  recoveryRunning, recoveryStageText, recoverySummary, startAndUse, targetVerifyRequest, toolsCapabilityNextStep,
   type ModelRecoveryView, type RecoveryOutcome,
 } from '../lib/modelRecovery'
 
@@ -49,9 +49,8 @@ export async function runEngineSetup(c: CoreClient, lan: boolean): Promise<Recov
   put(c, { busy: true, lan, err: '', tried: true })
   const out = await inspectRecovery(c)
   put(c, { busy: false, res: null, err: out.kind === 'success' ? '' : out.message, off: out.kind === 'unsupported' })
-  if (out.kind === 'success') toast(out.message, { tone: 'ok' })
+  if (out.kind === 'success') { clearErrorToasts(); toast(out.message, { tone: 'ok' }) }
   else if (out.kind === 'running' || out.kind === 'awaiting') toast(out.message)
-  else toast(out.message, { tone: 'bad' })
   return out
 }
 
@@ -87,12 +86,30 @@ export function startRefusal(r: EngineStartResult | null | undefined): string {
   return `${line}${t('：')}${detail}`
 }
 
+/** 工具能力失败提示收口：Core / 恢复结论可能已经写了「请换一个支持工具调用的模型」，只在原文没有换模型建议时补下一步，
+ *  并把已拼过一遍的下一步句去掉，避免「请换一个支持工具调用的模型。请换一个支持工具调用的模型或引擎，再接入。」这种重复。 */
+export function toolsHintText(msg: string): string {
+  const raw = String(msg ?? '').trim()
+  if (!raw || !isToolsCapabilityFailure(raw)) return raw
+  const next = toolsCapabilityNextStep()
+  let out = raw
+  if (out.includes(next)) out = out.replace(next, '').trim()
+  out = out.replace(/\s+/g, ' ').trim()
+  if (/换一个[^。；]*支持工具调用/.test(out)) return out
+  return out ? `${out} ${next}` : next
+}
+
 /** 旧 Core 的点「启动」：models.engine_start（BUG-41 / D4）。前端只说「哪一台」，Core 只按自己 detect_engines 的白名单组装启动命令、
  *  并在拉起前判一次资源（busy / vram 就回一句拒绝，不硬起防 OOM）；拉起是异步的，模型加载要 1–3 分钟，所以这里只回
  *  「被拒绝了什么」，等它真起来的是 EngineList 里的 discover 轮询。返回给人看的失败原因，收下了返回空串 */
-export async function startEngine(c: CoreClient, e: Engine): Promise<string> {
+export async function startEngine(c: CoreClient, e: Engine, view?: ModelRecoveryView | null): Promise<string> {
   try {
-    const r = await c.request<EngineStartResult>('models.engine_start', { kind: e.kind }, ENGINE_MS)
+    // engine_id 只有新版恢复契约（recovery version >= 2 / precise_targets）的 Core 才收；
+    // 旧 Core 是严格参数 schema，多发未知字段会被拒，所以退回只报 kind。
+    const params = hasPreciseRecovery(view)
+      ? { kind: e.kind, ...(e.engine_id ? { engine_id: e.engine_id } : {}) }
+      : { kind: e.kind }
+    const r = await c.request<EngineStartResult>('models.engine_start', params, ENGINE_MS)
     // 两种形状都认：新 Core 回 ok / starting / reason（reason 是枚举码），老 Core 回 started / state / auto_start_reason
     const refused = r.ok === false || r.started === false || r.state === 'stopped'
     if (refused) return startRefusal(r)
@@ -114,6 +131,20 @@ const startVerdict = (e: Engine): { allowed: boolean; blocked: string } => {
 /** 等引擎起来时的 discover 轮询间隔：Core 拉起 systemctl / docker 只要一秒，加载模型要 1–3 分钟，2.5 秒看一眼
  *  既不漏掉「已经起来了」的那一刻，也不至于把探测（本机 + 端口扫描，一次几百毫秒）打成连发。 */
 const START_POLL_MS = 2500
+
+/** 引擎行的精确验证请求：已登记的局域网来源只报 source_id（Core 的 engine_id 查找只认本机实例），
+ *  本机引擎 / 未登记引擎才带发现结果里的 engine_id 与 model。 */
+export function engineVerifyRequest(e: Engine, view?: ModelRecoveryView | null): Record<string, unknown> | null {
+  if (e.where !== 'local' && e.source_id) {
+    return targetVerifyRequest({ sourceId: e.source_id, rev: recoveryRevision(view) })
+  }
+  return targetVerifyRequest({
+    sourceId: e.source_id,
+    engineId: e.engine_id,
+    model: e.model,
+    rev: recoveryRevision(view),
+  })
+}
 
 /** 引擎一行一个：名字 + 模型（或 Core 给的说明），右边「接上」/「启动并使用」/「验证并使用」；起不来和没接上的原因写在那一行下面。
  *  新 Core 的 actions 是权威：有 start_and_use 走 models.recover 原子启动→验证→接入→首选；旧 Core 没有 actions 时保留已有单步入口。
@@ -144,10 +175,12 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
     if (changed && changed !== adopted) changed()
     adopted?.(e)
   }, [])
+  const withToolsHint = toolsHintText
   // 等待按 operation_id 绑定；终态（failed/cancelled/ready 等）优先于任何进程 running 发现结果。
   const pendingState = useRecoveryPending(view, (o, p) => {
     const target = engines.find((x) => pendingMatchesEngine(p, x)) || pendingEngineRef.current
     if (o.kind === 'ready') {
+      clearErrorToasts()
       toast(o.message, { tone: 'ok' })
       pendingEngineRef.current = null
       if (target) finishStarted(target)
@@ -155,10 +188,19 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
       return
     }
     if (o.kind === 'replaced') { pendingEngineRef.current = null; onChangedRef.current?.(); return }
-    if (target) setErrs((x) => ({ ...x, [rowKey(target)]: o.message }))
-    if (o.kind === 'failed') toast(o.message, { tone: 'bad' })
+    const msg = withToolsHint(o.message)
+    if (target) setErrs((x) => ({ ...x, [rowKey(target)]: msg }))
+    // 失败原因已经写进这一行下面（RecoveryPanel 也会显示），不再弹重复的红色 toast。
     if (o.refresh) onChangedRef.current?.()
   })
+  const serverRec = view?.recovery
+  const serverRunning = recoveryRunning(view)
+  /** 这台引擎是否有 Core 正在跑的 recovery 操作（即使 models.recover 的回包还没回来，models.updated 已经带出 operation 阶段）。 */
+  const serverHere = (e: Engine) => !!serverRunning && !!serverRec && (
+    (!!serverRec.engine_id && serverRec.engine_id === e.engine_id) ||
+    (!!serverRec.source_id && serverRec.source_id === e.source_id) ||
+    (!!pendingState.pending && pendingMatchesEngine(pendingState.pending, e))
+  )
   const sameEngine = (x: Engine, s: StartingRef) => s.engine_id
     ? x.engine_id === s.engine_id
     : x.where === s.where && x.kind === s.kind && x.host === s.host && (!s.base_url || x.base_url === s.base_url)
@@ -177,6 +219,7 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
         }
         // 新版恢复：发现进程 running 只刷新引擎事实，不能代替指定来源恢复完成，也不提前执行成功回调 / 页面返回。
         if (!hasRecoveryContract(view)) {
+          clearErrorToasts()
           toast(t('「{0}」起来了', engineLabel(e)), { tone: 'ok' })
           finishStarted(e)
         } else {
@@ -197,10 +240,13 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
     }
   }, [c, starting, view, finishStarted])
   usePoll(probe, START_POLL_MS, !!starting)
-  usePoll(() => onChangedRef.current?.(), 2500, !!pendingState.pending)
   useEvents(['models.updated'], (ev) => {
-    const p = ev.payload as { engine_start?: { engine_id?: unknown; kind?: unknown; state?: unknown; error?: unknown; fail_text?: unknown; fail_code?: unknown }; recovery?: unknown } | undefined
-    if (p?.recovery) onChangedRef.current?.()
+    const p = ev.payload as { engine_start?: { engine_id?: unknown; kind?: unknown; state?: unknown; error?: unknown; fail_text?: unknown; fail_code?: unknown }; recovery?: { state?: unknown } | null } | undefined
+    if (p?.recovery) {
+      // 阶段推进时父级 models.list 的 useQuery（订阅 models.updated）会刷新恢复面板与阶段，不必全量 discover；
+      // 只有终态才刷新引擎事实（避免每个阶段重复扫本机 / 局域网）。
+      if (typeof p.recovery.state === 'string' && p.recovery.state !== 'running' && p.recovery.state !== 'idle') onChangedRef.current?.()
+    }
     const r = p?.engine_start
     const sameFailTarget = !!starting && (starting.engine_id
       ? r?.engine_id === starting.engine_id
@@ -219,42 +265,45 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
   }, [engines, starting]) // eslint-disable-line react-hooks/exhaustive-deps
   const act = async (e: Engine, how: 'adopt' | 'start' | 'verify' | 'install') => {
     const k = rowKey(e)
+    const mode = engineConnectMode(e, view)
+    // 新版恢复契约下，运行中引擎的「接上 / 接入并使用」统一走精确 verify_and_use（由 Core 的 recovery operation 推进阶段），
+    // 不再走同步 models.adopt 长时间占着「正在接上…」。
+    const action = how === 'adopt' && mode === 'verify_and_use' ? 'verify' : how
     setBusy(k); setErrs((x) => ({ ...x, [k]: '' }))
-    const recoveryStart = how === 'start' && engineCanStartAndUse(e)
-    if (how === 'start' && !recoveryStart) setStarting(startRef(e))
-    if (how === 'verify') {
-      const req = targetVerifyRequest({
-        sourceId: e.source_id,
-        engineId: e.engine_id,
-        model: e.model,
-        rev: recoveryRevision(view),
-      })
+    const recoveryStart = action === 'start' && engineCanStartAndUse(e)
+    if (action === 'start' && !recoveryStart) setStarting(startRef(e))
+    if (action === 'verify') {
+      const req = engineVerifyRequest(e, view)
       if (!req) {
         setBusy(''); setErrs((x) => ({ ...x, [k]: t('缺少引擎标识，无法定位这次启动；请重新查找本机引擎。') }))
         return
       }
-      const res = await recoverModels(c, req)
+      let res: RecoveryOutcome
+      try { res = await recoverModels(c, req, ENGINE_MS) }
+      catch (x) { res = { kind: 'error', ok: false, message: userMessage(x), error: x } }
       setBusy('')
-      if (res.kind === 'success') { toast(res.message, { tone: 'ok' }); finishStarted(e) }
+      if (res.kind === 'success') { clearErrorToasts(); toast(res.message, { tone: 'ok' }); finishStarted(e) }
       else if (res.kind === 'running') {
         const p = pendingFromResponse(res.response, 'verify_and_use', { engineId: e.engine_id, sourceId: e.source_id })
         if (p) { pendingEngineRef.current = e; pendingState.start(p) }
-        toast(res.message); onChangedRef.current?.()
+        toast(res.message); if (!serverHere(e)) onChangedRef.current?.()
       } else {
-        setErrs((x) => ({ ...x, [k]: res.message })); onChangedRef.current?.()
+        setErrs((x) => ({ ...x, [k]: withToolsHint(res.message) })); onChangedRef.current?.()
       }
       return
     }
-    if (how === 'install') {
-      const res = await installAndUse(c, e.model || undefined, recoveryRevision(view))
+    if (action === 'install') {
+      let res: RecoveryOutcome
+      try { res = await installAndUse(c, e.model || undefined, recoveryRevision(view), ENGINE_MS) }
+      catch (x) { res = { kind: 'error', ok: false, message: userMessage(x), error: x } }
       setBusy('')
-      if (res.kind === 'success') { toast(res.message, { tone: 'ok' }); finishStarted(e) }
+      if (res.kind === 'success') { clearErrorToasts(); toast(res.message, { tone: 'ok' }); finishStarted(e) }
       else if (res.kind === 'running') {
         const p = pendingFromResponse(res.response, 'install_and_use', { engineId: e.engine_id })
         if (p) { pendingEngineRef.current = e; pendingState.start(p) }
-        toast(res.message); onChangedRef.current?.()
+        toast(res.message); if (!serverHere(e)) onChangedRef.current?.()
       } else {
-        setErrs((x) => ({ ...x, [k]: res.message })); onChangedRef.current?.()
+        setErrs((x) => ({ ...x, [k]: withToolsHint(res.message) })); onChangedRef.current?.()
       }
       return
     }
@@ -264,26 +313,30 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
         setErrs((x) => ({ ...x, [k]: t('缺少引擎标识，无法定位这次启动；请重新查找本机引擎。') }))
         return
       }
-      const res = await startAndUse(c, e.engine_id, recoveryRevision(view))
+      let res: RecoveryOutcome
+      try { res = await startAndUse(c, e.engine_id, recoveryRevision(view), ENGINE_MS) }
+      catch (x) { res = { kind: 'error', ok: false, message: userMessage(x), error: x } }
       setBusy('')
-      if (res.kind === 'success') { setStarting(null); toast(res.message, { tone: 'ok' }); finishStarted(e) }
+      if (res.kind === 'success') { setStarting(null); clearErrorToasts(); toast(res.message, { tone: 'ok' }); finishStarted(e) }
       else if (res.kind === 'running') {
         const p = pendingFromResponse(res.response, 'start_and_use', { engineId: e.engine_id })
         if (p) { pendingEngineRef.current = e; pendingState.start(p) }
-        toast(res.message); onChangedRef.current?.()
+        toast(res.message); if (!serverHere(e)) onChangedRef.current?.()
       } else {
-        setStarting(null); setErrs((x) => ({ ...x, [k]: res.message })); onChangedRef.current?.()
+        setStarting(null); setErrs((x) => ({ ...x, [k]: withToolsHint(res.message) })); onChangedRef.current?.()
       }
       return
     }
-    const err = how === 'start' ? await startEngine(c, e) : await adoptEngine(c, e)
+    let err = ''
+    try { err = action === 'start' ? await startEngine(c, e, view) : await adoptEngine(c, e) }
+    catch (x) { err = userMessage(x) }
     setBusy('')
     if (err) {
-      if (how === 'start') setStarting(null)
-      setErrs((x) => ({ ...x, [k]: err }))
+      if (action === 'start') setStarting(null)
+      setErrs((x) => ({ ...x, [k]: withToolsHint(err) }))
       return
     }
-    if (how === 'adopt') { finishAdopted(e); return }
+    if (action === 'adopt') { finishAdopted(e); return }
     onChangedRef.current?.()
   }
   return (
@@ -297,23 +350,30 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
           : verdict.allowed ? '' : verdict.blocked === 'busy' ? t('已经有别的引擎在运行，等它停下来再试')
             : verdict.blocked === 'vram' ? t('显存不够跑这个模型，换个小一点的')
               : startBlocked(e)
+        const mode = engineConnectMode(e, view)
         const pending = pendingState.waiting && pendingMatchesEngine(pendingState.pending, e)
-        const waiting = pending || starting?.key === k || engineStarting(e) || e.state === 'installing' || (evaluateWait(e))
+        const server = serverHere(e)
+        const connecting = busy === k && (mode === 'verify_and_use' || mode === 'start_and_use' || mode === 'install_and_use')
+        const waiting = pending || server || connecting || starting?.key === k || engineStarting(e) || e.state === 'installing' || (evaluateWait(e))
         const failed = e.state === 'running' || engineStarting(e) ? null : startFailure(e)
         const st = engineStatus(e)
-        const canStartBtn = hasActions ? (engineCanStartAndUse(e) || engineCanPlainStart(e)) : (canStart(e) || verdict.allowed)
-        const canVerify = engineCanVerifyAndUse(e) && !!(e.source_id || e.engine_id)
-        const canAdoptBtn = canAdopt(e)
-        const canInstallBtn = hasActions && e.actions!.includes('install_and_use')
+        const canStartBtn = (mode === 'start_and_use' || mode === 'start') && (hasActions ? (engineCanStartAndUse(e) || engineCanPlainStart(e)) : (canStart(e) || verdict.allowed))
+        const canVerify = mode === 'verify_and_use' && !!(e.source_id || e.engine_id)
+        const canAdoptBtn = mode === 'adopt'
+        const canInstallBtn = mode === 'install_and_use'
         const src = e.source_id ? view?.sources?.find((s) => s.id === e.source_id) : undefined
         const local = e.where === 'local' && (!src || (src as { where?: string }).where !== 'lan')
         const active = !!view?.active_id && view.active_id === e.source_id
         const srcAv = src ? availabilityOf(src) : null
+        const currentReady = active || (!view?.active_id && !!e.source_id && view?.preferred_id === e.source_id && srcAv === 'ready')
         const verifyLabel = !e.source_id ? t('接入并使用') : srcAv === 'disabled' ? t('启用并使用')
+          : currentReady ? t('重新验证')
           : local && !active && (srcAv === null || srcAv === 'ready') ? t('切回本机') : t('验证并使用')
         const regAvail = e.availability || (src ? availabilityOf(src) : '')
         const regTone = regAvail === 'ready' ? ' ok' : (regAvail === 'credential_error' || regAvail === 'invalid' || regAvail === 'incompatible') ? ' bad' : regAvail === 'offline' || regAvail === 'limited' ? ' warn' : ''
         const disabledAction = !!busy || pendingState.waiting || recoveryRunning(view)
+        const stage = server ? (recoveryStageText(view?.recovery?.stage) || t('正在验证模型')) : ''
+        const errLine = failed?.line || errs[k]
         return (
           <div key={k} className="set-row dev-row">
             <span className="grow dev-text">
@@ -321,14 +381,14 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
               <span className="t-caption dev-sub">{engineSub(e)}</span>
               {!waiting && <span className={`t-caption dev-sub`}>{st.label}{blocked ? ` · ${blocked}` : ''}</span>}
               {e.source_enabled === false && <span className="t-caption dev-muted">{t('已登记但来源已停用')}</span>}
-              {waiting && <span className="t-caption dev-sub" role="status">{e.state === 'installing' ? t('正在安装引擎和模型…') : (pending || starting?.key === k) ? t('正在等待服务器完成验证和接入…') : t('正在启动并使用，加载和验证由服务器完成…')}</span>}
-              {(failed?.line || errs[k]) && <span className="t-caption mdl-err-title" role="alert">{failed?.line || errs[k]}</span>}
+              {waiting && <span className="t-caption dev-sub" role="status">{e.state === 'installing' ? t('正在安装引擎和模型…') : (stage || ((pending || starting?.key === k || connecting) ? t('正在等待服务器完成验证和接入…') : t('正在启动并使用，加载和验证由服务器完成…')))}</span>}
+              {errLine && <span className="t-caption mdl-err-title" role="alert">{withToolsHint(errLine)}</span>}
               {failed?.detail && <FailDetails detail={failed.detail} />}
             </span>
-            {waiting ? <span className="chip">{e.state === 'installing' ? t('正在安装…') : t('正在处理…')}</span>
+            {waiting ? <span className="chip">{e.state === 'installing' ? t('正在安装…') : stage || t('正在处理…')}</span>
               : canStartBtn ? <button className="btn sm" disabled={disabledAction} onClick={() => void act(e, 'start')}>{busy === k ? t('正在处理…') : engineStartButtonLabel(e)}</button>
               : <>
-                {canVerify && <button className="btn sm" disabled={disabledAction} onClick={() => void act(e, 'verify')}>{busy === k ? t('正在验证…') : verifyLabel}</button>}
+                {canVerify && <button className="btn sm" disabled={disabledAction} onClick={() => void act(e, 'verify')}>{busy === k ? (stage || t('正在验证…')) : verifyLabel}</button>}
                 {canAdoptBtn && <button className="btn sm" disabled={disabledAction} onClick={() => void act(e, 'adopt')}>{busy === k ? t('正在接上…') : t('接上')}</button>}
                 {canInstallBtn && <button className="btn sm" disabled={disabledAction} onClick={() => void act(e, 'install')}>{busy === k ? t('正在处理…') : t('确认安装并使用')}</button>}
                 {!canVerify && !canAdoptBtn && !canInstallBtn && (e.registered
@@ -429,6 +489,7 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
     if (o.kind === 'ready') {
       setRecoverFailed(false); setErr('')
       setMsg(t('安装完成，模型已可使用。'))
+      clearErrorToasts()
       toast(o.message, { tone: 'ok' })
       notifyDone()
       return
@@ -448,7 +509,7 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
       const verifyStage = o.stage === 'verifying' || o.stage === 'saving' || o.stage === 'selecting'
       setErr(o.message)
       setRecoverFailed(!!(verifyStage || o.conflicts || progRef.current?.state === 'done'))
-      if (o.kind === 'failed') toast(o.message, { tone: 'bad' })
+      // 安装 / 验证失败的原因已经写在进度卡里（RecoveryPanel 也显示），不再弹重复的红色 toast。
       if (o.refresh) onChangedRef.current?.()
     }
   })
@@ -513,7 +574,7 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
       setBusy('recover')
       const out = await installAndUse(c, enginePlanModel(plan) || undefined, recoveryRevision(view))
       setBusy('')
-      if (out.kind === 'success') { setMsg(out.message); toast(out.message, { tone: 'ok' }); notifyDone() }
+      if (out.kind === 'success') { setMsg(out.message); clearErrorToasts(); toast(out.message, { tone: 'ok' }); notifyDone() }
       else if (out.kind === 'running') {
         const p = pendingFromResponse(out.response, 'install_and_use')
         if (p) {
@@ -524,7 +585,7 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
         setMsg(out.message); onChangedRef.current?.()
       }
       else if (out.kind === 'awaiting') { setMsg(out.message); onChangedRef.current?.() }
-      else { setErr(out.message); if (out.kind === 'failed' || out.kind === 'error') toast(out.message, { tone: 'bad' }); onChangedRef.current?.() }
+      else { setErr(out.message); onChangedRef.current?.() }
       return
     }
     setBusy('install')
@@ -566,7 +627,7 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
     opRef.current = ''
     const out = await recoverModels(c, req)
     setBusy('')
-    if (out.kind === 'success') { setMsg(out.message); toast(out.message, { tone: 'ok' }); notifyDone(); return }
+    if (out.kind === 'success') { setMsg(out.message); clearErrorToasts(); toast(out.message, { tone: 'ok' }); notifyDone(); return }
     if (out.kind === 'running') {
       const p = pendingFromResponse(out.response, 'verify_and_use', target)
       if (p) { pending.start(p); opRef.current = p.operationId; targetRef.current = target }
@@ -574,7 +635,6 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
     }
     setErr(out.message)
     if (out.kind === 'failed' || out.kind === 'blocked') setRecoverFailed(true)
-    if (out.kind === 'failed') toast(out.message, { tone: 'bad' })
     onChangedRef.current?.()
   }
   const cancel = async () => {
@@ -682,7 +742,7 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
   const viewFailed = supported && view?.recovery?.state === 'failed'
   const viewCancelled = supported && view?.recovery?.state === 'cancelled'
   const viewReason = viewFailed
-    ? (reasonText(view?.recovery?.reason_code) || t('恢复没有成功，请查看原因后重试。'))
+    ? (recoveryErrorText(view?.recovery) || t('恢复没有成功，请查看原因后重试。'))
     : viewCancelled ? t('操作已取消，没有改动模型配置。') : ''
   if (st === 'done' || recoverFailed || viewFailed) {
     const failedVerify = recoverFailed || !!err || viewFailed
@@ -759,14 +819,16 @@ export function ModelGate() {
   // 已有待确认的算力口令：先弹「接受算力分享」。拿走时 markAsked —— 同一个口令只问一次，main.tsx 那份全局的就不再重复弹
   //（ShareAccept 里点「稍后再说」会 unhandleCode 把它重新暂存，下次打开再问）
   useEffect(() => { const p = pendingToAsk(); if (p) { markAsked(p); setCode(p) } }, [])
-  const recSig = `${v.data?.recovery?.state || ''}|${v.data?.recovery?.operation_id || ''}|${v.data?.recovery?.stage || ''}|${v.data?.recovery?.revision ?? ''}|${v.data?.order_rev ?? ''}`
+  const recState = v.data?.recovery?.state || ''
+  const recSig = `${recState}|${v.data?.recovery?.operation_id || ''}|${v.data?.recovery?.revision ?? ''}|${v.data?.order_rev ?? ''}`
   const lastRecSig = useRef('')
   useEffect(() => {
+    if (recState === 'running') { lastRecSig.current = recSig; return }
     if (lastRecSig.current && lastRecSig.current !== recSig) setTick((n) => n + 1)
     lastRecSig.current = recSig
-  }, [recSig])
+  }, [recSig, recState])
   const online = conn.state === 'connected' || conn.state === 'local'
-  const reload = () => { void refetch(); setTick((n) => n + 1) }
+  const reload = () => { void refetch(); if (!recoveryRunning(v.data)) setTick((n) => n + 1) }
   const phase = foundErr && !found ? 'checking' : gatePhase(plan, found)
   const installable = showInstall(plan)
   const engines = sortEngines(found?.engines ?? []) // 本机的排前面、在跑的排前面；停着的照样列出来（「启动」就在这一行）

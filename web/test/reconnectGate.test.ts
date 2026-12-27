@@ -106,6 +106,10 @@ test('整屏门：启动和连接中保留移除原因，加入失败时把链�
   assert.ok(app.includes("removed={info.error === 'removed'} onDone={(s) => c.adopt(s)}"))
   assert.ok(main.includes('setJoinFail({ link: hashJoin, error })'), '地址栏 #join= 失败时把链接和错误一起存下来')
   assert.ok(/<ReconnectGate failed=\{joinFail\}/.test(main), '透传给整屏门')
+  assert.match(main, /<ReconnectGate failed=\{joinFail\}[^>]*onDone=\{completeJoin\}/, '失败后重新填写成功也要结束原生首启')
+  assert.match(main, /finishShellFirstOpen\(\(\) => setFinishing\('failed'\)\)/)
+  assert.match(main, /if \(finishing\) return <PageState[\s\S]{0,400}completeJoin\(\)[\s\S]{0,150}goOtherEntry\(\)/, '失败页保留重试和换地址')
+  assert.match(src, /onClick=\{goOtherEntry\}/, '失败时能返回选择页')
   assert.ok(/hashJoinRun\.then\([\s\S]{0,400}?setJoinFail/.test(main), '失败分支不再是空函数')
 })
 
@@ -144,6 +148,9 @@ test('热启动 #join 兑换期间先卸载旧加入表单，已登录的窗口�
   assert.match(main, /const hold = \(!client && joining\) \|\| holdBoot\(/, '即使保留了移除原因，也要先等待无会话的兑换')
   const hold = main.indexOf('if (hold) return <BootHold />')
   assert.ok(hold > 0)
+  const joining = main.slice(main.indexOf('if (!client && joining) return'), hold)
+  assert.match(joining, /action=\{t\('其他连接方式'\)\}/)
+  assert.match(joining, /resetJoinGate\(\)[\s\S]*?goOtherEntry\(\)/, '等待加入时可立即作废旧轮次并返回')
   for (const form of ['<FirstOpen ', '<ReconnectGate ', '<PreChat ']) {
     assert.ok(hold < main.indexOf(form), `等待态必须先于 ${form} 渲染`)
   }
@@ -159,14 +166,15 @@ test('会话被清空 / 回到首屏（FIRSTOPEN_EVENT）时复位兑换闸：�
   assert.ok(on, 'FIRSTOPEN_EVENT 的处理函数还在')
   assert.ok(/resetJoinGate\(\)/.test(on), '清会话那处调用 resetJoinGate()')
   assert.ok(on.indexOf('resetJoinGate()') < on.indexOf('setSession(null)'), '同一处、先复位再回首屏')
-  assert.ok(on.includes('clearSession(); bootClear(); setSession(null)'), '还是原来那处清会话（没另起一份）')
+  assert.match(on, /if \(reset\) \{ clearSession\(\); bootClear\(\) \}\s*setSession\(null\); setNoCore\(true\)/, '只有明确重置才能清盘，换地址只回首屏')
+  assert.equal(on.match(/clearSession\(\)/g)?.length, 1, '不得在分流前另行清除绑定')
 })
 
 test('非重试类连接失败：保留原始错误、重试按钮真重跑（不吞成 setLoginFailed(true) 一句话）', () => {
   const main = readFileSync('src/main.tsx', 'utf8')
   assert.ok(main.includes('setLoginErr(e)'), '原始错误留着（WrongCoreError 之类要能说清是哪一种）')
   assert.ok(main.includes('setRetryTick((n) => n + 1)'), '重试真的让连接 effect 再跑一遍')
-  assert.ok(main.includes('}, [publicPreview, noCore, reconnect, retryTick])'), 'retryTick 进了 effect 的 deps')
+  assert.match(main, /ensureSession\(ac\.signal\)[\s\S]*?\}, \[publicPreview, noCore, reconnect, retryTick, pending, session\]\)/, '重试和原生会话变化都会重新判断是否要登录')
   assert.ok(main.includes('const retryConnect = () => { wake?.(); setRetryTick((n) => n + 1) }'), 'wake 为空时也还有 retryTick 这一半')
   assert.ok(main.includes('function connectFailText(') && main.includes('instanceof WrongCoreError'), '按错误类型给话，不是一句「连不上」')
   assert.ok(main.includes('<ConnectFailNote error={loginErr} onRetry={retryConnect} />'), '错误要显示出来（带一个真的会重跑的按钮）')

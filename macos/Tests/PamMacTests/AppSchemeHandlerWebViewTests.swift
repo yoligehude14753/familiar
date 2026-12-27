@@ -74,6 +74,17 @@ final class AppSchemeHandlerWebViewTests: XCTestCase {
         XCTAssertEqual(String(decoding: r.body, as: UTF8.self), "<!doctype html><title>familiar</title>")
     }
 
+    func testOnlyBoundOriginsCanSupplyMediaAndFrames() {
+        let r = AppSchemeHandler.reply(for: AppSchemeHandler.entryURL, root: root,
+            coreURLs: ["http://127.0.0.1:18820", "https://example.test/", "https://relay.example/h/abcdefghijklmnop"])
+        let csp = r.headers["Content-Security-Policy"] ?? ""
+        for kind in ["img-src", "media-src", "frame-src"] {
+            XCTAssertTrue(csp.contains("\(kind) 'self' data: blob: http://127.0.0.1:18820 https://example.test"), csp)
+        }
+        XCTAssertTrue(csp.contains("script-src 'self';"))
+        XCTAssertFalse(csp.contains("relay.example"))
+    }
+
     func testMiliArtworkRevalidatesWithoutDisablingHashedAssetCache() throws {
         let path = "mili/00-white/00-idle.webp"
         let file = root.appendingPathComponent(path)
@@ -116,12 +127,24 @@ final class AppSchemeHandlerWebViewTests: XCTestCase {
 
     // MARK: 首屏来源判定（ShellTrust 只信 app://familiar）
 
+    func testModeDoesNotDependOnTransport() {
+        XCTAssertEqual(ShellPageMode(firstOpen: true, hasSession: false), .firstOpen)
+        XCTAssertEqual(ShellPageMode(firstOpen: true, hasSession: true), .firstOpen)
+        XCTAssertEqual(ShellPageMode(firstOpen: false, hasSession: false), .pending)
+        XCTAssertEqual(ShellPageMode(firstOpen: false, hasSession: true), .session)
+        XCTAssertFalse(ShellPageMode.session.needsReload(to: .pending), "断网时保留草稿和聊天界面")
+        XCTAssertFalse(ShellPageMode.session.needsReload(to: .session), "切换网络线路不重载网页")
+        XCTAssertTrue(ShellPageMode.session.needsReload(to: .firstOpen), "重置后回到未登录页面")
+        XCTAssertTrue(ShellPageMode.pending.needsReload(to: .session), "恢复会话后注入新身份")
+        XCTAssertTrue(ShellPageMode.firstOpen.needsReload(to: .pending))
+    }
+
     func testBundledPageTrust() {
         XCTAssertTrue(ShellTrust.isBundledPage(URL(string: "app://familiar/index.html")))
         XCTAssertTrue(ShellTrust.isBundledPage(URL(string: "app://familiar/assets/index-abc.js")))
         XCTAssertFalse(ShellTrust.isBundledPage(URL(string: "app://evil/index.html")))
         XCTAssertFalse(ShellTrust.isBundledPage(URL(string: "app://familiar.evil.example/index.html")))
         XCTAssertFalse(ShellTrust.isBundledPage(URL(string: "https://familiar/index.html")))
-        XCTAssertTrue(ShellTrust.trusted(URL(string: "app://familiar/index.html"), base: nil), "首屏没有入口时也要能发桥消息")
+        XCTAssertTrue(ShellTrust.isEntry(URL(string: "app://familiar/index.html")), "首屏没有入口时也要能发桥消息")
     }
 }

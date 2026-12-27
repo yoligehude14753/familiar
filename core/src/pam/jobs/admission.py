@@ -7,9 +7,10 @@
 #          按 run_center.delegated_rows 同一份口径数，只计数不排队）+ 「等算力」没满 N 小时的。用户当面说话的回合不进闸门、不计数。
 #   排队   超出上限的新任务进队（票就是登记表里的 job，重启不丢），按 (优先级, 先来后到) 出队：交办 > 主动 > 目标 / 定时 > 摄入 / 闲时。
 #          一个任务做完 / 取消 / 失败终态（release / cancel）时叫各类的主人再来问一次，下一个顺位的补上。
-#   用户优先（admission.user_priority = 1，默认）用户当面的回合还在跑时，后台（第 3 档及更低）一件也不放：排队原因记 user，运行中心显示「你在等回复」；
+#   用户优先（admission.user_priority = 1，默认）用户当面的回合还在跑时，后台默认排队（原因 user）。自有多席引擎有余位时，久等的普通定时任务可先走一件。
 #          这一轮说完（Agent 收尾叫 user_turn_done）立刻放。同一份口径也装给模型门（background_limits）：已经放行的后台任务要到门口排队，
 #          门上才是真拦得住的地方。后台同时在调的上限 admission.max_background_concurrent（默认 1）在准入和门上都按它拦（原因记 bg）。
+#          多个显式物理资源时，这两项只在实际模型调用入口按资源判断，仍受总任务容量限制。
 #   预算   排队等位的时间不算进这件事的预算（admission.queue_counts_as_run = 0）：等名额按 run_clock 的「等资源」报，run_timeout_s 只看真在跑的时间；写 1 回到旧行为。
 #   不杀   容量变小（8 → 6）时已经在办的不动，只拦新进来的。
 #   故障   闸门自己的任何异常一律放行并记警告：不能因为闸门坏了让所有任务卡死。放行的同时置「降级中」状态（_fail_open / degraded()，runs.status 的 gate.degraded 与 jobs_ui.notice 带出，运行中心显示一行），行为不变。
@@ -29,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import design, locale as i18n
 from ..model import model_gate
-from . import card, pins
+from . import card, origins, pins
 from .run_clock import waiting_resource
 
 if TYPE_CHECKING:
@@ -58,9 +59,9 @@ def job_id_of(kind: str, key: str, app: "App | None" = None) -> str:
 RANKS = ("delegated", "proactive", "routine", "idle")  # 数字越小越先出队；下面 LOWEST 是等算力太久降下来的那一级
 DELEGATED, PROACTIVE, ROUTINE, IDLE, LOWEST = 0, 1, 2, 3, 4
 HELD, WAITING, COMPUTE = "held", "waiting", "compute"
-TIER_OF_RANK = (1, 2, 4, 5)  # 排队级别 → 模型门档位下标（DELEGATED / PROACTIVE=SCHEDULED / GOAL / IDLE），运行中心那一行的 tier 用
-# 用户交办的几类：只计数、不排队（登记表里 jobs/native.in_flight）
-DELEGATED_KINDS = frozenset({"phone", "browser", "command", "subagent", "workflow"})
+RANK_TIER: dict[str, int] = {"delegated": origins.DELEGATED, "proactive": origins.SCHEDULED,
+                             "routine": origins.SCHEDULED, "idle": origins.IDLE}
+TIER_OF_RANK = tuple(RANK_TIER[r] for r in RANKS)  # 排队级别 → 模型门档位下标（到点 / 例行不再误映成目标档）
 # 用户当面的（选项补充等）：优先级最高、走用户当面档，永远不被闸门排队拦住（和 delegated_bypass 无关：那一个只管交办）；仍计在在办总数里。
 USER_FACING_KINDS = frozenset({"option_completion"})
 NO_REASON_FAILED = "没处理成：旧版本没有记下原因"
@@ -77,7 +78,7 @@ class Capacity:
     best: int            # 最佳并发 N：这台机器的模型设定的名额
     friends: int         # 给朋友分享的名额
     best_own: int        # 自己能用的最佳并发 = max(1, best − friends)
-    max_concurrency: int  # 自己的最大并发 = best_own × model.max_factor
+    max_concurrency: int  # 自己的最大并发 = best_own（不再把任务倍率当执行容量重复乘）
     total_cap: int       # 在办的任务总数上限 = max_concurrency × admission.total_factor
     basis: str           # N 从哪来：own（自己的后端）/ chain（聊天链里第一个后端）/ default
 
@@ -143,7 +144,7 @@ class Admission:
         best = max(1, int(n))
         friends = self._friends(best)
         best_own = max(1, best - friends)
-        mx = max(best_own, int(round(best_own * float(model_gate.pol("max_factor", 2)))))
+        mx = max(1, best_own)
         total = max(1, mx * max(1, int(pol("total_factor", 2))))
         return Capacity(best, friends, best_own, mx, total, basis)
 
@@ -156,6 +157,8 @@ class Admission:
             gate.on_call = self.called
         if gate is not None and hasattr(gate, "background_limits"):
             gate.background_limits = self.background_limits
+        if gate is not None and hasattr(gate, "scheduled_waiting"):
+            gate.scheduled_waiting = self.scheduled_waiting
 
     def called(self, key: str) -> None:
         t = self.tickets.get(key)
@@ -196,13 +199,13 @@ class Admission:
         return int(eng.get("mine", 0)) + int(eng.get("waiting", 0)) + self.split(eng, skip)["starting"]
 
     def active_cap(self, cap: "Capacity", eng: dict | None) -> int:
-        """自己这边活跃并发的上限（最大并发，随借用变）：静态公式 best_own × max_factor 是下限和初值；
+        """自己这边活跃并发的上限（最大并发，随借用变）：静态 best_own 是下限和初值；
         朋友一个都没在用（也没人在排）自己可以借走他们的名额，按全部 best 算；朋友在用时只借他们没用上的那部分。activity.borrow = false 就是静态公式。"""
         own = cap.best_own
         if eng is not None and model_gate.act_pol("borrow", True):
             demand = int(eng.get("friends", 0)) + int(eng.get("waiting_friends", 0))
             own = cap.best if demand == 0 else max(cap.best_own, cap.best - min(cap.friends, demand))
-        return max(own, int(round(own * float(model_gate.pol("max_factor", 2)))))
+        return max(1, own)
 
     def friends_cap(self, host_cap: int | None) -> int | None:
         """朋友请求能同时用几个：静态的分享名额 host_cap 是下限；自己没有排着的活（模型门里等名额的、闸门里排队的）时，
@@ -351,7 +354,7 @@ class Admission:
             # 容量说可以开，再看用户优先 / 后台同时在调的上限（比容量更硬的一条）：用户在等就让到 0，其余时候后台只放一件。
             # 放在这里（而不是容量判断之前）是为了不抢掉更有信息量的原因：capacity 说不行时照旧报 busy / full。
             hold = None if (was_counted or r == DELEGATED) else self.background_hold()
-            if hold is None:
+            if hold is None or (hold == "user" and self._scheduled_fair_admit(t, now)):
                 self._admit(key, kind, label, r, session_id, now, t)
                 return True
             why = hold
@@ -488,7 +491,7 @@ class Admission:
 
     # ---------- 用户优先：后台让路（runs.toml [admission] user_priority / max_background_concurrent） ----------
     def user_turn_hold(self) -> bool:
-        """用户当面的回合还在跑（主聊天 / 旁聊亮着工作状态）：后台新活一件也不放。
+        """用户当面的回合还在跑（主聊天 / 旁聊亮着工作状态）：后台先排队。定时任务的有限例外由 _scheduled_fair_admit 判断。
         读 Agent.user_turn_active 那一处（runs.status、retention 同一个口径），闸门自己不另记状态：没有「开始 / 结束」两条消息要对账，
         进程中途重启也不会留下一个永远为真的开关。admission.user_priority = 0 退回旧行为（不看用户在不在等）。"""
         if not pol("user_priority", 1):
@@ -501,13 +504,28 @@ class Admission:
             log.warning("任务闸门：读「用户在等」出错，按没人在等", exc_info=True)
             return False
 
-    def background_max(self) -> int:
-        """后台同时占模型的上限（件；admission.max_background_concurrent，默认 1）。0 = 不限（旧行为）。
+    def background_max(self) -> int | None:
+        """后台同时在调模型的上限（件）：admission.max_background_concurrent > 0 时显式生效；
+        0 / 未写时按实时有效容量动态派生（concurrency.model_capacity，含模型门当前降档与物理资源上限，
+        再扣除分给朋友的保留名额，不再用静态配置值）。None = 不设额外后台上限。
         用户交办 / 用户当面的不算「后台」：它们本来就在等你。"""
         try:
-            return max(0, int(pol("max_background_concurrent", 1) or 0))
+            explicit = int(pol("max_background_concurrent", 0) or 0)
         except (TypeError, ValueError):
-            return 1
+            explicit = 0
+        if explicit > 0:
+            return explicit
+        try:
+            cap = self.capacity()
+            from ..model import concurrency
+
+            live = concurrency.model_capacity(self.app)
+            best = max(1, int(live)) if isinstance(live, int) and not isinstance(live, bool) and live > 0 else cap.best
+            friends = self._friends(best)
+            return max(1, best - friends)
+        except Exception:  # 容量读不出来时不给额外上限（门按名额排）
+            log.warning("任务闸门：派生后台上限出错，按不设额外上限", exc_info=True)
+            return None
 
     def background_load(self) -> int:
         """此刻有几件后台任务真的在打模型：模型门里第 3 档及更低（到点、事件、目标、闲时）在途的件数，所有后端合计。
@@ -522,22 +540,68 @@ class Admission:
             log.warning("任务闸门：读后台在调的件数出错，这次不拦", exc_info=True)
             return 0
 
+    def _multi_resource(self) -> bool:
+        """仅在模型门已接管后台限制、且明确配了多个引擎时，推迟到实际调用点按资源判断。"""
+        gate = getattr(getattr(self.app, "llm", None), "gate", None)
+        if getattr(gate, "background_limits", None) != self.background_limits:
+            return False
+        providers = getattr(getattr(self.app, "cfg", None), "providers", None) or ()
+        return len({r.resource_id for p in providers if (r := model_gate.explicit_resource(p))}) > 1
+
     def background_hold(self) -> str | None:
         """后台新活为什么现在不能开：'user' = 用户当面在等（让到 0，这一轮说完就放）；'bg' = 后台已经顶到
-        max_background_concurrent。None = 可以开。用户交办 / 当面的不算后台，不受这两条管。"""
+        max_background_concurrent。None = 可以开。用户交办 / 当面的不算后台，不受这两条管。
+        显式多物理资源模式下两条都由 ModelGate 逐资源兑现，这里直接放行。"""
+        if self._multi_resource():
+            return None
         if self.user_turn_hold():
             return "user"
         mx = self.background_max()
-        if mx <= 0:
+        if mx is None or mx <= 0:
             return None
         return "bg" if self.background_load() >= mx else None
 
-    def background_limits(self) -> tuple[int, bool]:
-        """装给模型门的那一份口径（ModelGate.background_limits）：(后台同时在调几件, 用户当面在等时是否退到 0)。
+    def background_limits(self) -> tuple[int | None, bool]:
+        """装给模型门的那一份口径（ModelGate.background_limits）：(后台同时在调几件或 None = 不设额外上限, 用户当面在等时是否退到 0)。
         准入只决定「放不放这件活开工」，已经放行的后台任务照样会调模型——所以同一份口径要给门一份，门上才是真拦得住的。
-        max_background_concurrent = 0 时上限当无穷（只剩用户优先那一条）。"""
+        不再使用 1 << 30 哨兵。"""
         mx = self.background_max()
-        return (mx if mx > 0 else 1 << 30), bool(pol("user_priority", 1))
+        return (mx if mx and mx > 0 else None), bool(pol("user_priority", 1))
+
+    @staticmethod
+    def _old_schedule(t: Ticket, queued_s: float) -> bool:
+        if t.kind != "scheduled" or t.rank == DELEGATED:
+            return False
+        threshold = pol("scheduled_fair_wait_s", 30)
+        return 0 < threshold <= queued_s
+
+    def scheduled_waiting(self, key: str, model_queue_s: float) -> bool:
+        """只累计准入排队和当前模型排队，已执行、等审批或等工具的时间不能用来插队。"""
+        t = self.tickets.get(key)
+        return (t is not None and t.state == HELD
+                and self._old_schedule(t, max(0.0, t.since - t.enq) + max(0.0, model_queue_s)))
+
+    def _scheduled_fair_admit(self, t: Ticket, now: float) -> bool:
+        """只让排在最前面的到点任务借余位。实际路由可能改变，模型调用前还要再查。"""
+        if t.state != WAITING or t.reason != "user" or not self._old_schedule(t, now - t.enq):
+            return False
+        if any(x.state == HELD and x.kind == "scheduled" and x.rank != DELEGATED for x in self.tickets.values()):
+            return False
+        first = next((w for w in self.waiting(fresh_only=True)
+                      if w.kind == "scheduled" and w.rank != DELEGATED and w.reason != "kind"), None)
+        if first is not t or self.background_load():
+            return False
+        gate = getattr(getattr(self.app, "llm", None), "gate", None)
+        if getattr(gate, "scheduled_waiting", None) != self.scheduled_waiting:
+            return False
+        p = _first_backend(self.app)
+        if p is None or model_gate.kind_of(p) != "own":
+            return False
+        try:
+            return gate.spare_for_schedule(gate.lane(p))
+        except (AttributeError, RuntimeError, LookupError, TypeError, ValueError):
+            log.warning("任务闸门：无法确认定时任务的余位，继续排队", exc_info=True)
+            return False
 
     def user_turn_done(self) -> None:
         """用户当面的回合结束了：后台让路到此为止。叫一遍还在排队的主人，再让模型门里等着的后台调用立刻再看一眼

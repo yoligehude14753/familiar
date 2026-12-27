@@ -60,8 +60,10 @@ VISIBLE_HEARTBEAT = "heartbeat-check"  # 用户可见的那一个 heartbeat（�
 DONE = -1  # tasks.enabled：跑完的一次性任务（A5），不进列表、不再触发；0 = 用户暂停，1 = 启用
 PROBE = "dependency_probe"  # task_runs.trigger：自动暂停后的探测运行，成功就恢复任务（G2）
 QUIET = "nothing_to_do"  # 无事可报的运行：task_runs.status = succeeded、reason_code = nothing_to_do（不算失败、不重试），result 只存 worker 给自己的 reason，客户端不显示
+AUTOMATION_MIGRATION_KEY = "tasks.automation_migration.v1"  # 一次性自动化老数据规整的完成标记（属主前缀 tasks.，见 store/tables.py）
 STOP_GRACE_S = shutdown.GRACE_S  # Core 关停时在跑的定时任务和 loop 圈：一起等这么久让快收尾的收完
 STOP_CANCEL_S = shutdown.CANCEL_S  # 然后取消，再等这么久让它们记完运行结果
+_PAUSE_CANCEL = object()  # 只认 Scheduler.halt 发给本协程的取消，不能靠同 job_id 的暂停标记吞掉用户停止或关停。
 
 
 REMIND = ("plain", "check")  # tasks.remind：纯提醒（原样发、不过模型）/ 先查再提醒；都推站外（push asked），DEC-32
@@ -97,6 +99,10 @@ async def _within_run(coro, timeout: float):
 
 class Quiet(str):
     """_execute 的返回值：这次无事可报，内容是 worker 写给自己的 reason（只进 task_runs.result，给 cron.runs 看）。"""
+
+
+class _TurnInterrupted(Exception):
+    """定时任务关联的 agent 回合因 Core 关停被打断（turn.status == interrupted）：按关停中断收尾并留重启接续，不记失败。"""
 
 
 class PhoneWait(str):
@@ -158,6 +164,7 @@ class Tasks:
         self._gate_users: dict[str, set[str]] = {}  # 准入票 key（sched:<job_id>）→ 已经获准、还没退出这次运行的 run_id：票只在这个集合空了才还
 
         self._migrate_continuations()
+        self._migrate_automation_v1()
 
     @property
     def quota(self) -> Any:
@@ -584,6 +591,11 @@ class Tasks:
         """一次运行的链根：旧行没记链根时它自己就是根。"""
         return row["root_run_id"] or row["run_id"]
 
+    @staticmethod
+    def _paused_continuation(parent, trigger: str) -> bool:
+        """总暂停停下的接续：触发词照旧是 interrupted，但父运行记了 error=PAUSED，不算失败、不占重试次数。"""
+        return parent is not None and trigger == "interrupted" and parent["error"] == PAUSED
+
     def _action_pending(self, run_id: str) -> bool:
         """这条链上有没有已经开始、结果还没回的对外动作（run_ledger 记的 pending）：有就不能自动接着做。"""
         root = run_ledger.root_of(self.db, run_id) or run_id
@@ -944,7 +956,9 @@ class Tasks:
             if parent is not None and self._cancelled_at(c, self._root_of(parent)) is not None:
                 return None  # 这条链被用户停过：不新建接续（下一次独立周期的新根不受影响）
             rid = new_id("run")
-            attempt = parent["attempt"] + (source in ("failed", "interrupted")) if parent else 1
+            attempt = (parent["attempt"] + int(source in ("failed", "interrupted")
+                                                and not self._paused_continuation(parent, source))
+                       if parent else 1)
             c.execute("INSERT INTO task_runs(run_id,job_id,trigger,status,attempt,scheduled_for,started_at,continues_run_id,root_run_id,ready_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                       (rid, job_id, source, "queued", attempt, parent["scheduled_for"] if parent else due_at, t,
                        parent_run_id, (parent["root_run_id"] or parent_run_id) if parent else rid, t if ready_at is None else ready_at))
@@ -978,7 +992,7 @@ class Tasks:
             rid = existing[0] if existing else self.claim_run(parent["job_id"], reason, parent_run_id=parent_run_id, ready_at=ready_at, _defer=_defer)
             if rid is None:
                 return None
-            if not existing and reason in ("failed", "interrupted"):
+            if not existing and reason in ("failed", "interrupted") and not self._paused_continuation(parent, reason):
                 c.execute("UPDATE tasks SET retry_count=retry_count+1 WHERE job_id=?", (parent["job_id"],))
             if approval_id:
                 c.execute("UPDATE approvals SET later=json_set(later,'$.run_id',?,'$.continuation_id',?) WHERE approval_id=?",
@@ -1054,6 +1068,132 @@ class Tasks:
             log.warning("任务接续迁移：%d 个等重试的任务、%d 张批准卡找不到父运行，已跳过（任务：%s；卡：%s）",
                         len(skipped_tasks), len(skipped_approvals), ",".join(skipped_tasks[:10]), ",".join(skipped_approvals[:10]))
         log.info("任务接续迁移完成（%.1f s）", now() - started_at)
+
+    def _migrate_automation_v1(self) -> bool:
+        """一次性规整旧版自动化数据（目标 / 持续推进 / 定时任务 / 运行链 / 审批接续 / 会话关联）。
+
+        硬约束（与 `_migrate_continuations` 同一口径）：只补缺失的链字段，不删除、不改写已有值；
+        旧数据缺父运行时记录到 skipped 并跳过，不猜；任何异常整体回滚且不写完成标记（下次启动重试）；
+        缺表 / 缺列的旧库形态安全跳过。标记键 `tasks.automation_migration.v1`，值 `{at, counts, skipped}`。
+        """
+        if self.db.kv_get(AUTOMATION_MIGRATION_KEY):
+            return True
+        if not self.db.kv_get("tasks.continuations.v1"):
+            try:
+                self._migrate_continuations()
+            except Exception:
+                log.warning("自动化数据迁移：接续迁移失败，本次未写完成标记", exc_info=True)
+                return False
+        skipped: list[dict[str, Any]] = []
+
+        def cols_of(c, table: str) -> set[str]:
+            try:
+                return {str(r[1]) for r in c.execute(f"PRAGMA table_info({table})").fetchall()}
+            except Exception:
+                log.warning("自动化数据迁移：读取 %s 表结构失败，按缺表处理", table, exc_info=True)
+                return set()
+
+        def rows_of(c, sql: str, args: tuple = ()) -> list[dict[str, Any]]:
+            cur = c.execute(sql, args)
+            names = [d[0] for d in (cur.description or ())]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+
+        try:
+            with self.db.write() as c:
+                counts: dict[str, int] = {"root_run_id_filled": 0, "continues_run_id_filled": 0}
+                tables = ("goals", "tasks", "task_runs", "goal_loop_runs", "approvals")
+                table_cols: dict[str, set[str]] = {}
+                for table in tables:
+                    cols = cols_of(c, table)
+                    table_cols[table] = cols
+                    if not cols:
+                        skipped.append({"table": table, "reason": "missing_table"})
+                        continue
+                    counts[table] = int(c.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
+
+                tr_cols = table_cols["task_runs"]
+                tr_need = {"run_id", "job_id", "trigger", "root_run_id", "continues_run_id"}
+                if tr_cols and not tr_need <= tr_cols:
+                    skipped.append({"table": "task_runs", "reason": "missing_columns",
+                                    "missing": sorted(tr_need - tr_cols)})
+                elif tr_cols:
+                    has_started = "started_at" in tr_cols
+                    select = "SELECT rowid AS _rowid, run_id, job_id, trigger, root_run_id, continues_run_id" + (
+                        ", started_at" if has_started else "") + " FROM task_runs ORDER BY rowid"
+                    blank_sql = "char(9)||char(10)||char(11)||char(12)||char(13)||' '"
+                    root_blank = f"TRIM(COALESCE(root_run_id,''), {blank_sql})=''"
+                    cont_blank = f"TRIM(COALESCE(continues_run_id,''), {blank_sql})=''"
+                    for row in rows_of(c, select):
+                        run_id, job_id, trigger = row["run_id"], row["job_id"], row["trigger"]
+                        root_missing = row["root_run_id"] is None or str(row["root_run_id"]).strip() == ""
+                        cont_missing = row["continues_run_id"] is None or str(row["continues_run_id"]).strip() == ""
+                        if trigger != "retry":
+                            if root_missing:
+                                cur = c.execute(f"UPDATE task_runs SET root_run_id=? WHERE run_id=? AND {root_blank}",
+                                                (run_id, run_id))
+                                if cur.rowcount > 0:
+                                    counts["root_run_id_filled"] += 1
+                            continue
+                        order = "started_at DESC, rowid DESC" if has_started else "rowid DESC"
+                        prev = c.execute(
+                            "SELECT run_id, root_run_id FROM task_runs WHERE job_id=? AND trigger IN ('scheduled','retry') "
+                            "AND rowid<? ORDER BY " + order + " LIMIT 1",
+                            (job_id, row["_rowid"]),
+                        ).fetchone()
+                        if prev is None:
+                            if root_missing or cont_missing:
+                                skipped.append({"table": "task_runs", "run_id": run_id, "job_id": job_id,
+                                                "reason": "parent_missing"})
+                            continue
+                        prev_root = prev[1] if prev[1] is not None and str(prev[1]).strip() != "" else prev[0]
+                        prev_id = prev[0]
+                        if root_missing:
+                            cur = c.execute(f"UPDATE task_runs SET root_run_id=? WHERE run_id=? AND {root_blank}",
+                                            (prev_root, run_id))
+                            if cur.rowcount > 0:
+                                counts["root_run_id_filled"] += 1
+                        if cont_missing:
+                            cur = c.execute(f"UPDATE task_runs SET continues_run_id=? WHERE run_id=? AND {cont_blank}",
+                                            (prev_id, run_id))
+                            if cur.rowcount > 0:
+                                counts["continues_run_id_filled"] += 1
+
+                tasks_cols = table_cols["tasks"]
+                if "pending_trigger" in tasks_cols:
+                    counts["tasks_pending_trigger"] = int(
+                        c.execute("SELECT COUNT(*) FROM tasks WHERE pending_trigger IS NOT NULL AND pending_trigger!=''").fetchone()[0])
+
+                approval_cols = table_cols["approvals"]
+                if "later" in approval_cols:
+                    for row in rows_of(c, "SELECT approval_id, later FROM approvals WHERE later IS NOT NULL AND later!=''"):
+                        approval_id = row["approval_id"]
+                        try:
+                            info = json.loads(row["later"])
+                        except (TypeError, ValueError):
+                            skipped.append({"table": "approvals", "approval_id": approval_id, "reason": "invalid_later_json"})
+                            continue
+                        if not isinstance(info, dict):
+                            skipped.append({"table": "approvals", "approval_id": approval_id, "reason": "invalid_later_shape"})
+                            continue
+                        parent_run = info.get("run_id")
+                        if parent_run and tr_cols and tr_need <= tr_cols:
+                            if isinstance(parent_run, bool) or not isinstance(parent_run, (str, int)):
+                                skipped.append({"table": "approvals", "approval_id": approval_id,
+                                                "reason": "invalid_later_shape", "run_id": repr(parent_run)[:120]})
+                                continue
+                            if c.execute("SELECT 1 FROM task_runs WHERE run_id=?", (parent_run,)).fetchone() is None:
+                                skipped.append({"table": "approvals", "approval_id": approval_id,
+                                                "reason": "later_run_missing", "run_id": str(parent_run)})
+
+                payload = {"at": now(), "counts": counts, "skipped": skipped}
+                self.db.kv_set_tx(c, AUTOMATION_MIGRATION_KEY, dumps(payload))
+            if skipped:
+                log.warning("自动化数据迁移：保留了 %d 条无法自动接续的旧数据（见 %s）", len(skipped), AUTOMATION_MIGRATION_KEY)
+            log.info("自动化数据迁移完成：%s", counts)
+            return True
+        except Exception:  # best-effort: 失败已整体回滚并通过返回值 False / 警告日志暴露，下次启动重试
+            log.warning("自动化数据迁移失败，已回滚且未写完成标记（下次启动重试）", exc_info=True)
+            return False
 
     async def run(self, run_id: str) -> dict:
         """执行一条已领取的运行；所有来源共用等待、优先队列与执行位。
@@ -1195,6 +1335,14 @@ class Tasks:
             c.execute("UPDATE tasks SET finish_requested=NULL WHERE job_id=? AND finish_requested IS NOT NULL", (row["job_id"],))
             return True
 
+    def _consume_pause(self, rid: str, exc: asyncio.CancelledError) -> bool:
+        owner = asyncio.current_task()
+        if (exc.args != (_PAUSE_CANCEL,) or owner is None or owner.cancelling() != 1
+                or rid in self.user_stopped or self.stopping):
+            return False
+        owner.uncancel()
+        return True
+
     async def _perform(self, row: dict, cancelled=None) -> dict:
         rid, job_id, trigger, scheduled_for = row["run_id"], row["job_id"], row["trigger"], row["scheduled_for"]
         task = self.get(job_id)
@@ -1218,20 +1366,30 @@ class Tasks:
             log.warning("task %s timed out", job_id)
         except Halted:  # 管线的模型调用碰上总暂停（background.model_call）：这次收工，恢复后接着跑
             status, error = "cancelled", PAUSED
-        except asyncio.CancelledError:
-            sched = self.app.background.scheduler
-            if sched is not None and job_id in sched.halting:  # 总暂停叫停的：不是关停，记「已暂停后台」后正常返回
+        except asyncio.CancelledError as exc:
+            if self._consume_pause(rid, exc):
                 status, error = "cancelled", PAUSED
-                asyncio.current_task().uncancel()
             else:
                 status, error = "cancelled", self._halted.pop(job_id, None) or ("stopped" if rid in self.user_stopped else "cancelled")
                 raise
+        except _TurnInterrupted:
+            status, error = "cancelled", "interrupted"
+            log.info("task %s 因重启中断，等待下次启动接续", job_id)
         except switches.SwitchedOff as e:  # 跑到一半总开关关了：记「没事可做」，不算失败、不重试
             status, result = QUIET, dumps({"skipped": f"features.{e.feature} = false"})
             log.info("task %s 停下：总开关 features.%s 关了", job_id, e.feature)
         except Exception as e:
-            status, error = "failed", f"{type(e).__name__}: {e}"[:1000]
-            log.exception("task %s failed", job_id)
+            if (shutdown.stopping() or self.stopping) and getattr(e, "cancelled", False):
+                status, error = "cancelled", "interrupted"
+                log.info("task %s 因关停中断：%s", job_id, e)
+            else:
+                status, error = "failed", f"{type(e).__name__}: {e}"[:1000]
+                from ..jobs.pipeline import StepError
+
+                if isinstance(e, StepError):
+                    log.warning("task %s failed (%s)", job_id, e)
+                else:
+                    log.exception("task %s failed", job_id)
         finally:
             if error:
                 # 这次运行开的后台管线（heartbeat / proactive / memory …的 Workflow）在模型抛错时没走到 end()：
@@ -1545,6 +1703,8 @@ class Tasks:
             return Quiet(turn.get("reason") or ""), None
         if turn["status"] == "max_steps":  # 步数用完还在调工具：留下的正文是中间话，不当交付物发出去（GT-W09）
             raise RuntimeError("步数用完，没写出结果")
+        if turn["status"] == "interrupted":
+            raise _TurnInterrupted()
         if turn["status"] != "done":
             raise RuntimeError(f"agent turn {turn['status']}: {turn.get('error') or ''}")
         result = turn["text"].strip()
@@ -1740,7 +1900,7 @@ class Tasks:
             raise cancelled
 
     def _finish(self, task: dict, rid: str, trigger: str, status: str, result: str, error: str | None, msg_id: str | None,
-                phoned: bool = False, _defer: list[Callable] | None = None) -> None:
+                phoned: bool = False, _defer: list[Callable] | None = None, *, queued_only: bool = False) -> None:
         """phoned：这次运行派过手机任务。超时 / 失败也不自动整件重做（手机上可能已经对外做出去了，N-C2-03），照排程等下一次。
         超时（timeout）同样不自动重试（R-04：超时多半是确定性的，同一件事同样慢，再来一次只是白烧一轮算力；tasks.retry_on_timeout = true 才恢复旧行为）。
         failed 的重试是接着做：_execute 在 trigger=retry 时带上次做到哪，对外动作走 run_ledger 幂等账，不重复。"""
@@ -1749,11 +1909,11 @@ class Tasks:
         gave_up = False
         with self.db.write() as c:
             run_row = c.execute("SELECT * FROM task_runs WHERE run_id=?", (rid,)).fetchone()
-            if run_row is None:
+            if run_row is None or (queued_only and run_row["status"] != "queued"):
                 return
             if run_row["finished_at"] is not None:
                 return  # 这一次的结束结果已经提交过（重复取消、迟到回调、重复收尾）：不再改写
-            if self._cancelled_at(c, self._root_of(run_row)) is not None and status != "cancelled":
+            if self._cancelled_at(c, self._root_of(run_row)) is not None and (status != "cancelled" or error == PAUSED):
                 # 用户取消优先于迟到的结果：只提交一次 cancelled，不把取消中的这次记成成功（已经发出去的交付物仍留 message_id）
                 status, result, error = "cancelled", "", "stopped"
             retries = max(0, run_row["attempt"] - 1)
@@ -1768,11 +1928,11 @@ class Tasks:
             row = c.execute("SELECT enabled FROM tasks WHERE job_id=?", (jid,)).fetchone()
             if row and trigger != PROBE:
                 nxt = self._schedule_after_run(c, jid, run_row["scheduled_for"], t, shifts_schedule=not manual_chain and trigger != "manual")
-            if row and error == PAUSED and retries < max_retries:  # 总暂停停下的：下次时间排到现在（暂停期间不认领），恢复后的下一拍接着跑；不算失败、不动重试次数
+            if row and error == PAUSED:  # 总暂停停下的：下次时间排到现在（暂停期间不认领），恢复后的下一拍接着跑；不算失败、不动重试次数，不受失败重试上限限制
                 self.add_continuation(rid, "interrupted", ready_at=t, _defer=_defer)
             elif row and trigger == PROBE:
                 self._finish_probe(c, task, status in ("succeeded", QUIET), t)
-            elif row and trigger != "manual" and status == "cancelled" and self.stopping and task["kind"] == "agent" and retries < max_retries:
+            elif row and trigger != "manual" and status == "cancelled" and (self.stopping or shutdown.stopping()) and task["kind"] == "agent" and retries < max_retries:
                 # Core 正在关停把这次掐了：按原定时间留着，下次启动补跑一次（一次性提醒不能就此记成跑完，G-D09-01、DEC-31）
                 self.add_continuation(rid, "interrupted", ready_at=t, _defer=_defer)
             elif row and not manual_chain and trigger != "manual" and not c.execute("SELECT 1 FROM approvals WHERE status='pending' AND json_extract(later,'$.run_id')=? AND json_extract(later,'$.parked_at') IS NOT NULL", (rid,)).fetchone():  # 手动运行不动排程，也不改暂停状态（C2）
@@ -1947,7 +2107,7 @@ class Scheduler:
             app.tasks.quota.set_capacity(SCHEDULED_BG_RESOURCE, concurrency)
         self.running: set[asyncio.Task] = set()
         self.jobs: dict[str, tuple[dict, asyncio.Task]] = {}  # 正在跑的 Familiar 自己的作业：job_id -> (任务行, 跑它的 asyncio 任务)
-        self.halting: set[str] = set()  # 被总暂停叫停的 job_id：tasks.run 据此把这次记成「已暂停后台」、恢复后接着跑
+        self.halting: set[str] = set()  # 这次总暂停已通知的作业，收尾期间不重复取消
         self._claim_lock = asyncio.Lock()
         self._handed: set[str] = set()  # 这一拍已经交出去的 run_id（派发备忘，不是开跑资格）：避免同一行在两拍里被反复选中
         app.background.scheduler = self
@@ -2023,9 +2183,9 @@ class Scheduler:
         """总暂停：Familiar 自己的作业正在跑的那次立即收工（取消），记「已暂停后台」，下次时间排到现在，恢复后接着跑。"""
         out = []
         for jid, (t, tk) in list(self.jobs.items()):
-            if not tk.done():
+            if not tk.done() and not tk.cancelling() and jid not in self.halting:
                 self.halting.add(jid)
-                tk.cancel()
+                tk.cancel(_PAUSE_CANCEL)
                 out.append({"kind": "job", "name": t["title"]})
         return out
 
@@ -2034,14 +2194,21 @@ class Scheduler:
         清理覆盖整个方法（读运行行、取任务都在 try 里）：这两步出错时也要撤掉派发备忘，否则这一行会被 claim 永久跳过，直到进程重启。"""
         jid: str | None = None
         try:
-            row = self.db.one("SELECT job_id FROM task_runs WHERE run_id=?", (rid,))
+            row = self.db.one("SELECT job_id, trigger FROM task_runs WHERE run_id=?", (rid,))
             if row is None:
                 return
             task = self.app.tasks.get(row["job_id"])
             jid = task["job_id"]
             if self.yields(task):
                 self.jobs[jid] = (task, asyncio.current_task())
-            await self.app.tasks.run(rid)
+            try:
+                await self.app.tasks.run(rid)
+            except asyncio.CancelledError as exc:
+                if not self.app.tasks._consume_pause(rid, exc):
+                    raise
+                # 准入落盘或等执行位期间还没进入 _perform。只结算仍排队的这一行，
+                # 已提交的终态或别的进程已开始执行的运行不能被迟到的暂停覆盖。
+                await self.app.tasks._finish_async(task, rid, row["trigger"], "cancelled", "", PAUSED, None, queued_only=True)
         finally:
             if jid is not None and self.jobs.get(jid, (None, None))[1] is asyncio.current_task():
                 self.jobs.pop(jid, None)
@@ -2067,7 +2234,7 @@ class Scheduler:
             _, cancelled = await self.app.tasks._settled(write_off_loop(self.app.tasks.skip_switched, at))
             if cancelled is not None:  # 总开关关着的后台功能：到点的作业顺延，不认领
                 raise cancelled
-        except Exception:
+        except Exception:  # best-effort: 这一拍过期清理失败只跳过该段，下一拍重试
             log.exception("tasks expire")
         try:
             self.app.sentinel.trim_later()  # 「待你批准」的卡太多的清掉最早的（不按时间过期）

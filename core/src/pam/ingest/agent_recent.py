@@ -50,7 +50,8 @@ def _readable(app: "App", agent: str, device: str) -> bool:
     else:
         from ..agent_ingest import policy
 
-        if not policy.effective_read(app.db, agent):
+        adb = getattr(app, "agent_db", None) or app.db
+        if not policy.effective_read(app.db, agent, sources_db=adb):
             return False
     if not hasattr(ing, "device_on"):
         return True
@@ -163,7 +164,8 @@ def _collect(app: "App", a) -> dict:
     hidden: set[str] = set()
     fresh: dict[str, float] = {}
     dev = "CASE WHEN path LIKE 'node:%' THEN substr(path, 6, instr(substr(path, 6), ':') - 1) ELSE '' END"
-    for r in app.db.all(f"SELECT agent, path, json_extract(state,'$.cwd') AS cwd, json_extract(state,'$.files') AS files, "
+    adb = getattr(app, "agent_db", None) or app.db
+    for r in adb.all(f"SELECT agent, path, json_extract(state,'$.cwd') AS cwd, json_extract(state,'$.files') AS files, "
                         f"json_extract(state,'$.privacy_files') AS privacy_files, json_extract(state,'$.pending') AS pending, "
                         f"{dev} AS device, {SESSION_TS} AS ts FROM agent_ingest_files"):
         if not wanted(r["agent"]) or not r["ts"]:
@@ -181,11 +183,11 @@ def _collect(app: "App", a) -> dict:
     out["tools"] = [{"tool": k, "records_until": _at(v), "minutes_ago": max(0, int((wn - v) / 60))} for k, v in sorted(fresh.items(), key=lambda kv: -kv[1])]
 
     # 候选只取小字段（state 里的 pending 可能很大），挑中的才读整行
-    rows = app.db.all(
+    rows = adb.all(
         f"SELECT path, agent, {SESSION_TS} AS ts, json_extract(state,'$.sid') AS sid, json_extract(state,'$.cwd') AS cwd"
         f" FROM agent_ingest_files WHERE {_TOP} AND json_extract(state,'$.turns')>0 AND {SESSION_TS}>=? ORDER BY ts DESC LIMIT ?", (since, int(pol("scan"))))
     kids: dict[tuple[str, str, str], tuple[float, int]] = {}  # 派出去的子会话算在父会话头上：按设备 + 来源 + 父会话号精确归并
-    for r in app.db.all(f"SELECT json_extract(state,'$.parent') AS p, path, agent, json_extract(state,'$.cwd') AS cwd,"
+    for r in adb.all(f"SELECT json_extract(state,'$.parent') AS p, path, agent, json_extract(state,'$.cwd') AS cwd,"
                         f"json_extract(state,'$.files') AS files, json_extract(state,'$.privacy_files') AS privacy_files,"
                         f"json_extract(state,'$.pending') AS pending, {SESSION_TS} AS ts FROM agent_ingest_files"
                         f" WHERE json_extract(state,'$.parent') IS NOT NULL AND {SESSION_TS}>=?", (since,)):
@@ -212,7 +214,7 @@ def _collect(app: "App", a) -> dict:
             cut = True
             break
         part = ordered[i:i + chunk]
-        fulls = {r["path"]: r for r in app.db.all(  # 一批读整行，不再一个 path 一次往返
+        fulls = {r["path"]: r for r in adb.all(  # 一批读整行，不再一个 path 一次往返
             f"SELECT path, source_id, agent, state, {SESSION_TS} AS ts FROM agent_ingest_files WHERE path IN ({','.join('?' * len(part))})", tuple(p for _, p in part))}
         for ts, path in part:
             full = fulls.get(path)

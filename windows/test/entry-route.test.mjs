@@ -5,6 +5,9 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { FIRST_OPEN_URL } from '../dist/entry.js'
+import { bundledPage, isShellDocument } from '../dist/entry-route.js'
+import { hostUrl, pendingCoreBase, setPendingCoreBase } from '../dist/host.js'
+import { GROUP_DISABLED_URL } from '../dist/features.js'
 import { resolveLoadFailure, resolveStart, resolveTarget, retiredRoute } from '../dist/entry-route.js'
 import { SOLO_URL } from '../dist/local-core.js'
 
@@ -196,4 +199,34 @@ test('localhost 与 127.0.0.1 同端口均拉起本机核，协议或端口不�
   assert.equal(resolveTarget(local, { installed: false }).url, FIRST_OPEN_URL)
   assert.equal(isLocalCoreUrl(local.replace('http:', 'https:')), false)
   assert.equal(isLocalCoreUrl('http://localhost:1234'), false)
+})
+
+// ---- Wave5 bundled-page 安全闸：网络入口从来不是窗口文档 - do not remove ----
+const targets = ['http://127.0.0.1:18820/', 'http://192.168.1.25:18820/', 'http://100.64.5.1:18820/', 'https://remote.example/', 'https://relay.example/h/ovfhx4r6tihnqhrg/']
+
+test('所有网络入口固定加载包内首页，设置和清理登录地址不会改变授权来源', () => {
+  for (const target of targets) {
+    assert.equal(isShellDocument(target), false)
+    assert.equal(bundledPage(target), FIRST_OPEN_URL)
+    setPendingCoreBase(target)
+    assert.equal(pendingCoreBase(), target.slice(0, -1))
+    assert.equal(hostUrl(), FIRST_OPEN_URL)
+    setPendingCoreBase(null)
+    assert.equal(pendingCoreBase(), null)
+    assert.equal(hostUrl(), FIRST_OPEN_URL)
+  }
+})
+
+test('包内的加入链接、设置页、首启子页和无团队说明页保留原路由', () => {
+  for (const page of [FIRST_OPEN_URL, `${FIRST_OPEN_URL}#join=abc`, `${FIRST_OPEN_URL}?_r=123#/settings`, `${FIRST_OPEN_URL}#own`, GROUP_DISABLED_URL]) {
+    assert.equal(isShellDocument(page), true)
+    assert.equal(bundledPage(page), page)
+  }
+})
+
+test('只有指定的包内文档可进入主框架，其他资源不能替代首页', () => {
+  for (const page of ['app://elsewhere/index.html', 'app://familiar:80/index.html', 'app://user@familiar/index.html', 'app://familiar/other.html', 'app://familiar/assets/index.js', 'data:text/plain,x', 'file:///index.html', 'about:blank', '']) {
+    assert.equal(isShellDocument(page), false, page)
+    assert.equal(bundledPage(page), FIRST_OPEN_URL, page)
+  }
 })

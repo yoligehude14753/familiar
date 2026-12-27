@@ -123,7 +123,7 @@ def override(dd: Path, text: str) -> None:
     f.write_text(text)
 
 
-@pytest.mark.parametrize("n, bg, friends", [(1, 3, 0), (2, 3, 1), (3, 4, 1), (4, 5, 2), (10, 11, 5), (16, 17, 8)])
+@pytest.mark.parametrize("n, bg, friends", [(1, 1, 0), (2, 2, 1), (3, 3, 1), (4, 4, 2), (10, 10, 5), (16, 16, 8)])
 def test_one_number_drives_background_and_friends(design_dir, n, bg, friends):
     app = FakeApp(FakeCfg([prov(concurrency=n)]))
     assert concurrency.background(app) == bg and concurrency.friends(app) == friends
@@ -141,7 +141,7 @@ def test_runtime_override_wins_over_derived(design_dir):
     override(design_dir, "[runs]\nbackground = 4\nshare_host = 2\n")
     assert concurrency.friends(app) is None and run_center.limit("runs.share_host", 3) == 2
     (design_dir / "policies" / "runs.toml").unlink()
-    assert run_center.limit("runs.background", 3) == 11
+    assert run_center.limit("runs.background", 3) == 10
 
 
 def test_no_own_backend_keeps_runs_toml_defaults(design_dir):
@@ -223,8 +223,12 @@ async def test_user_turn_not_limited_by_step_down_and_idle_keeps_one_free():
     a = await g.acquire(p, IDLE)
     assert not g.idle_room(g.lane(p))  # 名额 2：闲时档最多 1 个
     b = await g.acquire(p, model_gate.DELEGATED)
-    u = await asyncio.wait_for(g.acquire(p, USER), 1)  # 当面照样多占一个
-    for e in (a, b, u):
+    u_task = asyncio.create_task(g.acquire(p, USER))
+    await asyncio.sleep(0.05)
+    assert not u_task.done()  # W2-T3：名额满且无超额放行，当面也排队
+    g.release(p, b)
+    u = await asyncio.wait_for(u_task, 1)
+    for e in (a, u):
         g.release(p, e)
 
 
@@ -368,7 +372,7 @@ async def test_platform_backend_engine_report_read_after_start(mapp, engine, mon
     v = await mapp.rpc_call("models.list", {})
     c = row(v, PLATFORM)["concurrency"]
     assert c["auto"] == 6 and c["set"] == 4 and c["suggest_max"] == 8
-    assert v["concurrency"]["background"] == 5  # 后台 max(3, 最佳 + 1)
+    assert v["concurrency"]["background"] == 4  # 后台跟着有效容量 M（不再 max(3, N+1)）
     assert mapp.compute_share.max_shared_concurrency() == 2  # 分给朋友 最佳 // 2
 
 
@@ -379,7 +383,7 @@ async def test_setting_saved_on_source_and_kept_when_editing(mapp, engine):
     assert c["value"] == 10 and c["set"] == 10 and c["now"] == 10
     p = next(x for x in mapp.cfg.providers if x.name.endswith("#" + sid))
     assert model_gate.capacity_of(p) == 10
-    assert v["concurrency"]["main"] == sid and v["concurrency"]["background"] == 11  # 这台机器的模型：后台 N+1
+    assert v["concurrency"]["main"] == sid and v["concurrency"]["background"] == 10  # 这台机器的模型：后台 = M
     v = await mapp.rpc_call("models.set", {"id": sid, "name": "改个名"})
     assert row(v, sid)["concurrency"]["value"] == 10  # 改名、重新保存不丢
     v = await mapp.rpc_call("models.prefs.set", {"id": sid, "concurrency": None})
@@ -467,8 +471,8 @@ async def test_background_and_friends_set_from_settings_write_override_and_keep_
     f = dd / "policies" / "runs.toml"
     assert tomllib.loads(f.read_text()) == {"runs": {"background": 6, "share_host": 2}, "model": {"own_default": 2}}
     assert tomllib.loads((dd / "policies" / "runs.toml.bak").read_text())["runs"] == {"background": 4, "share_host": 3}
-    v = await mapp.rpc_call("models.prefs.set", {"id": sid, "background": None})  # 改回跟着上面：6 → max(3, 7)
-    assert v["concurrency"]["background"] == 7 and v["concurrency"]["fixed"]["background"] is False
+    v = await mapp.rpc_call("models.prefs.set", {"id": sid, "background": None})  # 改回跟着上面：6 → M
+    assert v["concurrency"]["background"] == 6 and v["concurrency"]["fixed"]["background"] is False
     v = await mapp.rpc_call("models.prefs.set", {"id": sid, "friends": None})
     from pam.model import concurrency
 

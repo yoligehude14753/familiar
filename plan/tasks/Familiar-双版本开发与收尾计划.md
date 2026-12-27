@@ -4,7 +4,7 @@
 
 **交付判断**　可以交给开发人员接续和安排联调。Core 源码包和两种版本的中英文 Web 已构建，Android 只有源码。本轮按要求暂停测试，无法据此判断整条用户旅程已经跑通。没有改线上服务、推送主线或发布 OTA。
 
-[本地测试包清单](/Users/yoligehude/Documents/dist/test-0.6.1-beta.28-e710d7bc/manifest.json) · [架构图](../../docs/architecture/overview.html) · [接口约定](../../proto/CONTRACT.md) · [项目总览](../../ARCHITECTURE_FEATURE_LEDGER.md)
+[本地测试包清单](/Users/yoligehude/Documents/dist/test-0.6.1-beta.28-e710d7bc/manifest.json) · [架构图](../../docs/architecture/team-project.html) · [接口约定](../../proto/CONTRACT.md) · [项目总览](../../ARCHITECTURE_FEATURE_LEDGER.md)
 
 ## 1　这轮产品要让谁完成什么
 

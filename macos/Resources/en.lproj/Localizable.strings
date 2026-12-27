@@ -27,6 +27,8 @@
 "正在连接…" = "Connecting…";
 "暂时打不开 %@，正在重试。" = "Can't open %@ right now. Retrying.";
 "安装包里没有网页资源（web 目录），这一屏打不开。" = "This screen can't load because the app package is missing the web folder.";
+"应用内页面在 %d 秒内未能启动，请重试。" = "The app page didn’t start within %d seconds. Please retry.";
+"应用内页面的主脚本未能启动，请重试。" = "The app page script could not start. Please retry.";
 "暂时连不上 %@，正在重试。" = "Can't reach %@ right now. Retrying.";
 "你现在没有联网，联网后会自动重新连接。" = "You're offline. It will reconnect automatically when your network is back.";
 "立即重试" = "Retry now";
@@ -450,6 +452,9 @@
 /* 版本提示：连着的远端 Core 比这台 Mac 上的 Core 旧（AppState.swift 的 ShellVersionHint，Views.swift 的提示条，MenuBar.swift 的菜单项） */
 "你现在连的是 %1$@（%2$@），本机 %3$@ %4$@ 已就绪。切到本机？" = "You're connected to %1$@ (%2$@). The %3$@ on this Mac (%4$@) is ready — switch to it?";
 "切到本机" = "Switch to this Mac";
+"未能切到本机，已保留原连接" = "Couldn’t switch to this Mac. Your previous connection was kept.";
+"本机连接失败（%@）" = "Couldn’t connect to this Mac (%@)";
+"无法保存登录信息" = "Couldn’t save your sign-in information.";
 
 /* 统一登录 / 零选择首启：一屏首开 + 「需要重新加入」 */
 "下载页的地址连不到任何 Familiar。要加入别人的 Familiar，请在对方的设备上打开 设置 › 设备 › 添加手机或电脑，复制一条加入链接，再点下面的按钮贴进来。" = "The download-page address doesn't reach any Familiar. To join someone else's Familiar, open Settings › Devices › Add phone or computer on their device, copy a join link, then click the button below and paste it.";
@@ -503,6 +508,22 @@
 "这台电脑上的 Familiar %d 秒内没有启动好（日志在 %@）。" = "Familiar on this computer didn't start within %d seconds. The log is at %@.";
 "日志最后几行：" = "Last lines of the log:";
 "（日志里还没有内容）" = "(the log is still empty)";
+"Agent Computer 项目目录…" = "Agent Computer project folders…";
+"Agent Computer 项目目录" = "Agent Computer project folders";
+"选择项目目录…" = "Choose project folder…";
+"移除映射…" = "Remove mapping…";
+"完成" = "Done";
+"选择 Agent Computer 项目目录" = "Choose an Agent Computer project folder";
+"选择包含 .familiar/project.json 的项目根目录。" = "Choose the project root containing .familiar/project.json.";
+"授权此项目" = "Allow this project";
+"选择这个 Worker 可以执行的本机项目目录。项目路径只保存在这台 Mac 上。" = "Choose local project folders this Worker can use. Folder paths stay on this Mac.";
+"移除本机项目映射" = "Remove local project mapping";
+"移除后，这台 Mac 将不再领取该项目的新任务。" = "This Mac will stop claiming new tasks for this project.";
+"项目目录未授权" = "Project folder not allowed";
+"Familiar 无法访问所选目录。请重新选择并授予访问权限。" = "Familiar cannot access that folder. Choose it again and grant access.";
+"目录中没有有效的 .familiar/project.json。请直接选择 Familiar 项目根目录。" = "No valid .familiar/project.json was found. Choose the Familiar project root.";
+"无法保存此项目的本机目录授权。请重新选择目录。" = "Could not save local access for this project. Choose the folder again.";
+
 
 /* P0-1 / P1-1 / P1-2：自己服务器原生流程、中继提示与错误面板正文 */
 "%@还没接上" = "%@ isn't connected yet";

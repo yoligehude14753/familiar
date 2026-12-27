@@ -57,7 +57,7 @@ def hist(app, monkeypatch):
 
 def add_session(app, path, sid, cwd, ts, title, tail):
     st = {"sid": sid, "cwd": cwd, "title": title, "turns": 2, "last_ts": ts, "files": [f"{cwd}/login.tsx"]}
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                   (path, "claude", "claude", 10, ts, 10, json.dumps(st, ensure_ascii=False), 1, ts, ts))
     app.agent_ingest.sink([{"source": "agent:claude", "kind": "agent.transcript", "observed_at": ts,

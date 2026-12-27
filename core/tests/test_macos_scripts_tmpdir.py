@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "macos" / "scripts"
 
-TMP_REF = re.compile(r"/tmp\b|TMPDIR")
+TMP_REF = re.compile(r"/tmp\b|\$\{?TMPDIR\b")
 HARMLESS = ("file:///tmp", "/tmp/pam-test-home")
 
 

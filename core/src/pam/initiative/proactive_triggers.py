@@ -309,6 +309,21 @@ class Triggers:
             self._cols[table] = {r["name"] for r in self.db.all(f"PRAGMA table_info({table})")}
         return bool(self._cols[table]) and (col is None or col in self._cols[table])
 
+    def _obs_all(self, sql: str, args=()) -> list[dict]:
+        """观察查询同时覆盖 pam.db 的 observations/observation_bodies 与 agent_sessions.db 的 agent_* 表。"""
+        rows = self.db.all(sql, args)
+        adb = getattr(self.app, "agent_db", None)
+        if adb is not None:
+            asql = sql.replace("observation_bodies", "agent_observation_bodies").replace("observations", "agent_observations")
+            try:
+                rows = rows + adb.all(asql, args)
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+            except AttributeError:
+                pass
+        return rows
+
     def _cursor(self) -> dict:
         return _j(self.db.kv_get(CURSOR), {})
 
@@ -421,8 +436,8 @@ class Triggers:
         fresh_sql, fresh = self._fresh()
         cur = self._cursor().get("obs", now())
         # 先按水位切出增量，避免 SQLite 为分组和来源等值条件选择遍历整段来源历史。
-        groups = self.db.all(f"SELECT source, kind, MAX(created_at) AS last, SUM(CASE WHEN {fresh_sql} THEN 1 ELSE 0 END) AS fresh"
-                             " FROM observations INDEXED BY ix_observations_created WHERE created_at>? GROUP BY source, kind", (*fresh, cur))
+        groups = self._obs_all(f"SELECT source, kind, MAX(created_at) AS last, SUM(CASE WHEN {fresh_sql} THEN 1 ELSE 0 END) AS fresh"
+                               " FROM observations INDEXED BY ix_observations_created WHERE created_at>? GROUP BY source, kind", (*fresh, cur))
         if not groups:
             return None, []
         top = max(g["last"] for g in groups)
@@ -435,7 +450,7 @@ class Triggers:
         for name, gs in by.items():
             ids, skipped = [], 0
             for g in gs:
-                rows = self.db.all("SELECT id, source, device_id, observed_at FROM observations INDEXED BY ix_observations_created"
+                rows = self._obs_all("SELECT id, source, device_id, observed_at FROM observations INDEXED BY ix_observations_created"
                                    " WHERE source=? AND kind=? AND created_at>? AND created_at<=?"
                                    f" AND {fresh_sql} ORDER BY created_at DESC, id DESC LIMIT 50", (g["source"], g["kind"], cur, top, *fresh))
                 keep = [r["id"] for r in rows if not self._by_phone_task(r)]
@@ -451,7 +466,7 @@ class Triggers:
             rows = []
             for start in range(0, len(ids), 50):
                 part = ids[start:start + 50]
-                got = {r["id"]: r for r in self.db.all(
+                got = {r["id"]: r for r in self._obs_all(
                     "SELECT o.id, o.source, o.kind, b.text, o.entities, o.created_at, o.observed_at, o.device_id FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
                     f" WHERE o.id IN ({','.join('?' * len(part))})", part)}
                 rows.extend(got[oid] for oid in part if oid in got)
@@ -538,8 +553,8 @@ class Triggers:
         cap = int(tpol("material_full_chars", 16000))
         if not ids or cap <= 0:
             return {}
-        rows = self.db.all("SELECT o.id,o.source,o.kind,o.device_id,o.raw_ref,o.observed_at,o.ttl_until,b.text "
-                           "FROM observations o JOIN observation_bodies b ON o.id=b.obs_id "
+        rows = self._obs_all("SELECT o.id,o.source,o.kind,o.device_id,o.raw_ref,o.observed_at,o.ttl_until,b.text "
+                             "FROM observations o JOIN observation_bodies b ON o.id=b.obs_id "
                            f"WHERE o.id IN ({','.join('?' * len(ids))}) ORDER BY o.observed_at,o.id LIMIT ?",
                            (*ids, MATERIAL_REFS_MAX))
         excerpts = {}
@@ -608,7 +623,7 @@ class Triggers:
         ids = self._material_refs(t)[:50]  # 触发本身最多记 50 条（_record_material）
         if not ids or not (self._has("observations") and self._has("observation_bodies")):
             return ""
-        rows = {r["id"]: str(r["text"] or "") for r in self.db.all(
+        rows = {r["id"]: str(r["text"] or "") for r in self._obs_all(
             f"SELECT o.id, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))})", tuple(ids))}
         cap = int(tpol("material_full_chars", 16000))
         if cap <= 0:
@@ -641,7 +656,7 @@ class Triggers:
             return ""
         queried = ids_all[:MATERIAL_QUERY_MAX]  # 只受 SQL 变量数限制；条数上限在下面按发生时间取最早的 50 条
         # 二次校验：只读还存在、且正文没被清掉的观察——整行删了 JOIN 不上（撤销 / TTL / 源被删）就没有；正文换成过期留痕或空的跳过。
-        got = {r["id"]: r for r in self.db.all(
+        got = {r["id"]: r for r in self._obs_all(
             "SELECT o.id, o.source, o.kind, o.device_id, o.raw_ref, o.ttl_until, o.observed_at, o.created_at, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
             f" WHERE o.id IN ({','.join('?' * len(queried))})", tuple(queried))}
         items = []
@@ -803,7 +818,7 @@ class Triggers:
         ids = [str(r)[4:] for r in refs if str(r).startswith("obs:")][:50]
         if not ids or not self._has("observations"):
             return {}
-        rows = self.db.all(f"SELECT b.text, o.observed_at FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))})", tuple(ids))
+        rows = self._obs_all(f"SELECT b.text, o.observed_at FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))})", tuple(ids))
         taken, secs = [], []
         for r in rows:
             text = str(r["text"] or "")
@@ -834,15 +849,27 @@ class Triggers:
         """发生时间在 (t0, t1] 的日历观察：kind 属于 calendar_kinds（event、calendar.event 都算，calendar.event.removed 不算）。"""
         kinds = [str(k) for k in tpol("calendar_kinds", CALENDAR_KINDS)]
         where, args = kind_like(kinds)
-        join = "JOIN observation_bodies b ON b.obs_id=o.id" if "b.text" in cols else ""  # 只有要正文的那一处才读冷表
-        # 现有索引按 (source, observed_at) 排序。逐个跳到下一个来源，再只查各来源的时间窗，
-        # 不依赖已经登记的来源名单。所有来源合并后才排序、截断，同一时间按原表顺序取。
-        rows = self.db.all("WITH RECURSIVE sources(src) AS ("
-                           " SELECT MIN(source) FROM observations UNION ALL"
-                           " SELECT (SELECT MIN(source) FROM observations WHERE source>src) FROM sources WHERE src IS NOT NULL)"
-                           f" SELECT o.kind, {cols} FROM sources CROSS JOIN observations o {join}"
-                           f" WHERE o.source=src AND {where} AND o.observed_at>? AND o.observed_at<=?"
-                           " ORDER BY o.observed_at, o.rowid LIMIT ?", (*args, t0, t1, limit * 4))
+        def query(dbx, obs_t: str, body_t: str):
+            join = f"JOIN {body_t} b ON b.obs_id=o.id" if "b.text" in cols else ""  # 只有要正文的那一处才读冷表
+            # 现有索引按 (source, observed_at) 排序。逐个跳到下一个来源，再只查各来源的时间窗，
+            # 不依赖已经登记的来源名单。所有来源合并后才排序、截断，同一时间按原表顺序取。
+            sql = (f"WITH RECURSIVE sources(src) AS ("
+                   f" SELECT MIN(source) FROM {obs_t} UNION ALL"
+                   f" SELECT (SELECT MIN(source) FROM {obs_t} WHERE source>src) FROM sources WHERE src IS NOT NULL)"
+                   f" SELECT o.kind, {cols}, o.observed_at AS _at FROM sources CROSS JOIN {obs_t} o {join}"
+                   f" WHERE o.source=src AND {where} AND o.observed_at>? AND o.observed_at<=?"
+                   " ORDER BY o.observed_at, o.rowid LIMIT ?")
+            try:
+                return dbx.all(sql, (*args, t0, t1, limit * 4))
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+                return []
+        rows = query(self.db, "observations", "observation_bodies")
+        adb = getattr(self.app, "agent_db", None)
+        if adb is not None:
+            rows = rows + query(adb, "agent_observations", "agent_observation_bodies")
+        rows.sort(key=lambda r: (float(r.get("_at") or 0), str(r.get("id") or "")))
         return [r for r in rows if material_class(r["kind"], kinds, CALENDAR_SKIP)][:limit]
 
     def _calendar_batch(self) -> tuple:
@@ -857,7 +884,7 @@ class Triggers:
         if not ids:
             return 0
         kinds = [str(k) for k in tpol("calendar_kinds", CALENDAR_KINDS)]
-        rows = self.db.all(f"SELECT o.id, o.kind, o.source, b.text, o.entities, o.observed_at, o.raw_ref FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
+        rows = self._obs_all(f"SELECT o.id, o.kind, o.source, b.text, o.entities, o.observed_at, o.raw_ref FROM observations o JOIN observation_bodies b ON b.obs_id=o.id"
                            f" WHERE o.id IN ({','.join('?' * len(ids))}) AND o.observed_at>? AND o.observed_at<=? ORDER BY o.observed_at",
                            (*ids, start, until))
         n = 0
@@ -1045,7 +1072,7 @@ class Triggers:
     def kick(self, delay: float | None = None) -> None:
         """事件到达：去抖 debounce_seconds（新消息类用 event_debounce_seconds，更短）后扫一遍并处理（只起一个；
         已排着的比这次晚就换成这次的；没有运行中的事件循环就留给每小时补扫）。"""
-        if not self.enabled() or float(tpol("debounce_seconds", 120)) < 0:
+        if self.app.drain.active() or not self.enabled() or float(tpol("debounce_seconds", 120)) < 0:
             return
         delay = float(tpol("debounce_seconds", 120)) if delay is None else max(0.0, delay)
         self._yield_for_event(delay)
@@ -1073,7 +1100,7 @@ class Triggers:
             finally:
                 again, self._kick_again = self._kick_again, None
                 self._kick_task = None
-                if again is not None:
+                if again is not None and not self.app.drain.active():
                     self.kick(again)
 
         from ..conf.switches import CURRENT
@@ -2230,7 +2257,8 @@ class Triggers:
             raise ValueError("要给 trigger_id、work_id 或 observation_id 之一")
         if not self._has("observations"):
             raise KeyError("没有观察表")
-        o = self.db.one("SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id=?", (observation_id,))
+        got = self._obs_all("SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id=?", (observation_id,))
+        o = got[0] if got else None
         if not o:
             raise KeyError(f"没有这条观察：{observation_id}")
         of = {"type": "observation", "id": o["id"], "key": f"obs:{o['id']}"}

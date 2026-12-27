@@ -17,7 +17,7 @@
 // 除了自家 scheme，还认两类网页链接（统一登录后网页入口和 App 用同一份载荷）：
 //   - 加入链接 https://<入口>#join=<base64url>：Core /v1/health 的 web_link，H5 / 手机扫码用的就是它；
 //   - 算力链接 https://<域名>/s#FAMILIAR-…：官网分享页给的链接（&from= 是可选署名）。
-// 两类都原样返回给窗口加载，不写进 entry.json（URL 里带着一次性令牌 / 凭证）。
+// 保留原始入站地址供解析，窗口只加载包内页面。
 
 /** 一个变体登记的 scheme 集合：本档协议 + 历史别名；传一个字符串 = 只认那一个（单测 / 明确按另一变体解析时用） */
 export type SchemeSpec = string | readonly string[]

@@ -43,7 +43,6 @@ from .rpc import Rpc, internal_failure
 from ..base.rpc_base import RpcError, caller_tag, conn_tag
 from ..voice.rpc import on_binary as voice_binary, on_close as voice_close
 from ..mesh.ws_liveness import Liveness
-from ..works.artifacts import ANNUAL_SHARE_TOKEN_RE, ANNUAL_VIEW_MAX_BYTES
 
 if TYPE_CHECKING:
     from ..app import App
@@ -386,6 +385,10 @@ class Gateway(EdgeMixin, BulkMixin):
 
     # ---------- WebSocket ----------
     async def h_ws(self, req: web.Request) -> web.WebSocketResponse:
+        from ..runtime import shutdown
+
+        if shutdown.stopping():
+            return self.err(503, "restarting", "Familiar 正在重启，请稍后重试")
         # compress：permessage-deflate（浏览器 / OkHttp 自动协商，实测 JSON 帧压到约 1/10）；存活判定自己做（ws_liveness.py，
         # 不用 aiohttp 的 heartbeat）：Core 侧 WS ping，半开连接约 2×ws_heartbeat_s 内被关掉、节点通道随之释放；手机 / Mac 被系统挂起时
         # 不关，记成睡眠（docs/archive/network-optimization.md §2.3）
@@ -428,6 +431,10 @@ class Gateway(EdgeMixin, BulkMixin):
 
     async def h_noise(self, req: web.Request) -> web.WebSocketResponse:
         """/v1/noise：Noise_XX 握手（proto/CONTRACT.md「Noise 通道」），之后帧同 /v1/ws，全部是密文二进制消息。"""
+        from ..runtime import shutdown
+
+        if shutdown.stopping():
+            return self.err(503, "restarting", "Familiar 正在重启，请稍后重试")
         ws = web.WebSocketResponse(max_msg_size=1024 * 1024, compress=False, heartbeat=None, autoping=False)
         await ws.prepare(req)
         live = self._liveness(req, ws)
@@ -460,7 +467,8 @@ class Gateway(EdgeMixin, BulkMixin):
                 log.info("noise %s 握手关闭 close_code=%s reason=%r", peer, code, why_close)
             return
 
-        if isinstance(hello, dict) and hello.get("mode") == "annual_view":
+        guest = self._guest_protocol(hello) if isinstance(hello, dict) else None
+        if guest is not None:
             # Visitor reads are Noise-only and bypass the authenticated chat
             # session entirely. Relay virtual connections have no HTTP origin,
             # so derive the same trust origin session() would use.
@@ -468,7 +476,7 @@ class Gateway(EdgeMixin, BulkMixin):
                 origin = trust.conn_origin(peer, public, via + "+noise")
             else:
                 origin = dataclasses.replace(origin, host=None, via=via + "+noise", via_noise=True)
-            await self._annual_view(NoiseSender(ch), hello, origin)
+            await self._guest_view(NoiseSender(ch), hello, origin, guest)
             return
 
         async def frames():
@@ -489,20 +497,27 @@ class Gateway(EdgeMixin, BulkMixin):
         except ConnectionError as e:  # 同 h_ws：回写时对端已断
             log.info("noise %s 对端已断开，放弃回写：%r", peer, e)
 
-    async def _annual_view(self, ws, hello: dict, origin: trust.Origin) -> None:
-        """只在已完成 Noise 握手的通道上读取一份获授权的年报，返回后立即断开。"""
+    def _guest_protocol(self, hello: dict | None) -> dict | None:
+        if not isinstance(hello, dict):
+            return None
+        artifacts = getattr(self.app, "artifacts", None)
+        fn = getattr(artifacts, "guest_view_for_mode", None)
+        return fn(hello.get("mode")) if callable(fn) else None
+
+    async def _guest_view(self, ws, hello: dict, origin: trust.Origin, guest: dict) -> None:
+        """只在已完成 Noise 握手的通道上读取一份获授权的访客产物，返回后立即断开。"""
         token = hello.get("token")
+        mode = hello.get("mode")
         body = None
         if (set(hello) == {"type", "mode", "token"} and hello.get("type") == "hello"
-                and hello.get("mode") == "annual_view"
-                and isinstance(token, str) and ANNUAL_SHARE_TOKEN_RE.fullmatch(token)):
+                and isinstance(token, str) and guest["token_re"].fullmatch(token)):
             try:
                 trust.admit(self.app, origin)
                 # 与 artifact 原文读取同一条登记线程路径（jobs/bg 三档第 2 档）：
                 # 不占 asyncio 默认线程池，也不增加 to_thread 棘轮计数。
-                body = await self.app.job_manager.thread(self.app.artifacts.shared_annual_html, token,
+                body = await self.app.job_manager.thread(self.app.artifacts.shared_guest_html, token,
                                                          kind="data_controls", name="artifact.read")
-                if body and len(body) <= ANNUAL_VIEW_MAX_BYTES:
+                if body and len(body) <= guest["max_bytes"]:
                     # A share may be revoked, deleted, or expire during the
                     # file read. Recheck the link and network policy before send.
                     trust.admit(self.app, origin)
@@ -514,7 +529,7 @@ class Gateway(EdgeMixin, BulkMixin):
         else:
             html = ""
         if html:
-            await ws.send_json({"type": "annual_view", "html": html})
+            await ws.send_json({"type": mode, "html": html})
             await ws.close(code=1000)
         else:
             await ws.send_json({"type": "error", "error": {"code": "not_found"}})
@@ -527,7 +542,7 @@ class Gateway(EdgeMixin, BulkMixin):
         t_hello_marks: dict[str, float] = {}
         if not isinstance(hello, dict):  # 合法 JSON 但不是对象（[1] / "hello" / 42）
             hello = {}
-        if hello.get("mode") == "annual_view":
+        if self._guest_protocol(hello) is not None:
             # The share visitor protocol is Noise-only. A plaintext WS hello
             # must never become an alternate way to read the report.
             await ws.send_json({"type": "error", "error": {"code": "not_found"}})
@@ -537,6 +552,11 @@ class Gateway(EdgeMixin, BulkMixin):
             log.info("ws %s 拒绝：第一帧不是 hello", peer)
             await ws.send_json({"type": "error", "error": {"code": "bad_request", "message": "第一帧必须是 hello"}})
             await ws.close(code=4400)
+            return
+        from ..runtime import shutdown
+
+        if shutdown.stopping():
+            await ws.close(code=1001)
             return
         if hello.get("mode") == "bulk":  # 传输连接（X41）：只开隧道，不进下面的会话（不推事件、不收请求、不进在线设备）
             return await self.bulk_session(ws, hello, frames, peer, public, via, why, noise_pub=noise_pub, live=live, origin=origin)
@@ -796,14 +816,17 @@ class Gateway(EdgeMixin, BulkMixin):
             bus.unsubscribe(wake)
             for nid in conn.node_ids:  # 睡着的连接已经不在在线名单里：这里把「没响应」的记号和还留在它上面等结果的命令收掉（先于下面的 await：连接出名册后马上就得是离线）
                 self.app.nodes.detach(nid, conn.send)
+            presence_task = None
+            if not conn.asleep and device_exists:  # 睡着时已经按离线报过（_conn_sleep）
+                presence_task = self._device_presence(who["node_id"], "disconnected", known=True)
             try:
-                if not conn.asleep and device_exists:  # 睡着时已经按离线报过（_conn_sleep）
-                    await self._device_presence(who["node_id"], "disconnected", known=True)
-                if reads:
-                    await asyncio.gather(*reads, return_exceptions=True)
+                await voice_close(conn)  # 先释放这条连接上的听写 / TTS / 通话，不被后续可能取消的 await 打断
                 if tunnel is not None:
                     await tunnel.close()
-                await voice_close(conn)  # 结束这条连接上的听写 / TTS / 通话
+                if presence_task is not None:
+                    await asyncio.shield(presence_task)  # 连接关闭取消 handler 时不打断已入队的离线落库
+                if reads:
+                    await asyncio.gather(*reads, return_exceptions=True)
                 if not conn.ws.closed:
                     await conn.flush(1.0)  # 对端还在：队里已有的帧（握手回包、最后的错误帧）让写协程写完再收尾
             finally:
@@ -1029,10 +1052,17 @@ def services() -> "list[Service]":
         app.job_manager.loop("lan_listener", beat,
                              every_s=lan_listener.LAN_CHECK_S, first_delay_s=lan_listener.LAN_CHECK_S, stop=ctx.stop)
 
+    async def _close_runner(app: "App", ctx: lifecycle.Ctx) -> None:
+        try:
+            if getattr(ctx, "gw", None) is not None:
+                await ctx.gw.close_all(timeout_s=1.0)
+        finally:
+            await ctx.runner.cleanup()
+
     o = "U25-entry-shell"
     return [Service("gateway.build", o, "listen", _build, needs_gateway=True),
             Service("gateway.wire", o, "listen", lambda app, ctx: wire_gateway(ctx.gw), after=("gateway.build",), needs_gateway=True),
-            Service("gateway.runner", o, "listen", _open_runner, after=("gateway.wire", "browser.attach"), stop=lambda app, ctx: ctx.runner.cleanup(), stop_timeout_s=RUNNER_SHUTDOWN_S + 3.0, needs_gateway=True),
+            Service("gateway.runner", o, "listen", _open_runner, after=("gateway.wire", "browser.attach"), stop=_close_runner, stop_timeout_s=RUNNER_SHUTDOWN_S + 3.0, needs_gateway=True),
             Service("gateway.token_revalidate", o, "listen", revalidate, after=("gateway.runner",), kind="loop", needs_gateway=True),
             Service("gateway.sites", o, "listen", _open_sites, after=("gateway.runner", "hybrid.start", "gateway.token_revalidate", "freeze.resume"), needs_gateway=True),
             Service("gateway.lan", o, "listen", lan_watch, after=("gateway.sites",), kind="loop",   # oss-scan: allow internal-host

@@ -693,6 +693,7 @@ def test_placeholders_are_not_samples_and_time_fact_is_kept_without_calling_mode
     assert diag == {
         "stage": "semantics", "attempted": False, "finish_reason": None, "body_length": 0,
         "parse_result": "not_attempted", "accepted_slots": 0, "fallback_reason": "no_material",
+        "stage_failure_kind": "no_material", "gate_reason": None,
     }
     plain, taken = llm.take_stage_diagnostic(out)
     assert type(plain) is dict and taken == diag and "_stage_diagnostic" not in plain
@@ -747,7 +748,8 @@ def test_truncated_reply_repairs_at_most_once_and_logs_only_structured_reason(ca
     call = TruncatedCall()
     with caplog.at_level(logging.DEBUG, logger="pam.annual_report.semantics"):
         out = semantics.build(census_sample(), call=call)
-    assert len(call.calls) == 2 and call.calls[1][1].get("retries") == 0
+    assert len(call.calls) == 3
+    assert call.calls[1][1].get("retries") == 0 and call.calls[2][1].get("retries") == 0
     diag = llm.stage_diagnostic(out)
     assert diag["attempted"] is True and diag["finish_reason"] == "length"
     assert diag["body_length"] == len('{"projects":[{"id":"p1","name":"RAW_SECRET_MARKER 截断')

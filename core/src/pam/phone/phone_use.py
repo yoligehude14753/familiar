@@ -42,6 +42,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -2109,7 +2110,7 @@ def _begin(app: "App", run: Run) -> None:
         finish(app, run, result={"ok": False, "outcome": "failed", "not_sent": True,
                                  "message": "手机任务待执行记录没保存下来，没有派发"})
         raise
-    run.job = asyncio.create_task(_execute(app, run, run.params))
+    run.job = bg.spawn(_execute(app, run, run.params), name="phone_use.run")
     run.touched = time.time()
     bg.spawn(_watch_stall(app, run), name="phone_use.stall")
     phone_card.push(app, run)
@@ -3227,7 +3228,7 @@ async def stop(app: "App", run: Run, why: str, force: bool = False, by: str = "u
     在跑的：名下待批的卡作废 → 收件箱 cancel → 手机收到 cancel；节点确认结束并且本地执行退出后才释放。
     11-11 现场：任务停在待批的卡上，手机的规划循环挂在 phone.task.approve 这次请求里看不到停止标记，cancelled:true 之后仍 running 7 分钟。"""
     run.stopped_by = run.stopped_by or by
-    run.inbox.steers.clear()  # 任务被停：没交出去的插话作废（逐条记 cancelled），不会在收尾后被当成下一件开出来
+    run.inbox.clear_steers()  # 任务被停：没交出去的插话作废（逐条记 cancelled），不会在收尾后被当成下一件开出来
     task_steer.cancel_pending(app, "phone", run.run_id)
     if run.phase == QUEUED:
         _center(app, run.node_id).cancel_if_queued(run)
@@ -3458,6 +3459,10 @@ async def reconcile(app: "App", node_id: str) -> bool:
 
 async def _stop_own(app: "App", ctx: ToolContext, a: dict) -> dict:
     """phone.use stop：只停本对话自己发起的手机任务。带了别的对话的 run_id、或本对话没有在途的任务时不停任何东西。"""
+    raw_src = str(a.get("source_message_id") or "").strip() or None
+    src, src_err = task_steer.resolve_source_message_for_steer(app, ctx, raw_src, what="没有停任何任务")
+    if src_err:
+        return {"cancelled": False, **src_err}
     rid = str(a.get("run_id") or "")
     if rid:
         run = _by_id(rid)
@@ -3474,10 +3479,18 @@ async def _stop_own(app: "App", ctx: ToolContext, a: dict) -> dict:
                 return {"cancelled": False, "code": "not_yours", "error": "这个对话没有在跑的手机任务。手机上正在做的是" +
                         f"{phone_tasks.session_label(app, others[0].session_id)}交办的事。" + NOT_YOURS}
             return {"cancelled": False, "note": "这个对话没有在跑的手机任务，手机上也没有任务在跑；不用停"}
+        if len(mine) > 1 and a.get("all") is not True:
+            cands = []
+            for r in mine:
+                node = node_of(app, r.node_id) or {"node_id": r.node_id}
+                cands.append({"run_id": r.run_id, "title": r.goal, "goal": r.goal,
+                              "device": node_label(node), "device_id": r.node_id, "node_id": r.node_id})
+            return {"cancelled": False, "code": "ambiguous", "candidates": cands,
+                    "error": "这个对话有几件手机任务同时在跑：先问清他说的是哪一件，再带上 run_id 调 stop（或 all=true 一起停）"}
     out = []
     for r in mine:
         out.append(await stop(app, r, "发起它的对话要求停下", by="model"))
-        task_steer.mark(app, ctx, PhoneSteerTarget(app, r), "", task_steer.STOP, task_steer.DELIVERED)
+        task_steer.mark(app, ctx, PhoneSteerTarget(app, r), "", task_steer.STOP, task_steer.DELIVERED, source_message_id=src)
     return {**out[0], "stopped": [o["run_id"] for o in out if o.get("cancelled")],
             "note": "已经让手机停下，几秒内结束（等批准的卡一并作废，排着队的直接取消）；结果自动交回。不用让用户在手机上做任何事"}
 
@@ -3509,7 +3522,14 @@ def on_node_registered(app: "App", node_id: str, commands: list, core_epoch: int
     if node_id in _SEEN_NODES or "phone.task.status" not in names:
         return
     _SEEN_NODES.add(node_id)
-    bg.spawn(recover(app, node_id, names), name="phone_use.recover")
+    bg.spawn(_recover_bg(app, node_id, names), name="phone_use.recover")
+
+
+async def _recover_bg(app: "App", node_id: str, names: set | None = None) -> None:
+    try:
+        await recover(app, node_id, names)
+    except OutcomeUnknown as e:
+        log.warning("手机 %s 恢复探测未收到回复，保留任务与恢复凭据：%s", node_id, e)
 
 
 def boot(app: "App") -> None:
@@ -3706,7 +3726,7 @@ def _adopt(app: "App", row: dict, x: dict, got: dict | None = None) -> Run:
     c.tasks.append(run)
     run.queued_at = run.started
     phone_tasks.update(app, run.run_id, status="running")
-    run.job = asyncio.create_task(_execute(app, run, {"run_id": run.run_id}, command="phone.task.attach", got=got))
+    run.job = bg.spawn(_execute(app, run, {"run_id": run.run_id}, command="phone.task.attach", got=got), name="phone_use.attach")
     log.info("Core 重启后接回手机任务 %s（%s）", run.run_id, run.goal[:40])
     return run
 
@@ -3951,11 +3971,12 @@ async def _next_task(app: "App", prev: Run, text: str, ctx: ToolContext | None =
     return await _start(app, c, {"action": "run", "goal": goal, **params}, wait=ctx is not None and not detached(app, c.session_id))
 
 
-def steer_in(app: "App", run: Run, text: str, via: str) -> str:
+def steer_in(app: "App", run: Run, text: str, via: str, *, source_message_id: str | None = None) -> str:  # default-ok: None = 没有来源用户消息时插话仍进收件箱，只不关联回执
     """同一件事的一句话进这件任务的收件箱（phone.use reply 和主模型转话都走这里，task_steer.py）：
-    有人在等就交给它（回答 / 交还 / 做完待续时接着做），否则排成插话，下一次调模型前交给操作器。已收尾的回 NEXT_TASK，什么也不动。"""
+    有人在等就交给它（回答 / 交还 / 做完待续时接着做），否则排成插话，下一次调模型前交给操作器。已收尾的回 NEXT_TASK，什么也不动。
+    source_message_id：这句话来自哪条用户消息（插话被取走时按 id 回执 delivered）。"""
     waiting = run.inbox.pending
-    receipt = run.inbox.steer(text)
+    receipt = run.inbox.steer(text, source_message_id=source_message_id)
     if receipt == NEXT_TASK:
         return receipt
     if waiting is not None and run.phase in (PARKED, WAITING_USER):
@@ -4034,11 +4055,15 @@ async def _reply(app: "App", ctx: ToolContext, a: dict) -> dict:
         return blocked
     if tg is not None:
         run.reply_target = tg  # 随下一次交给操作器的那句一起发下去（wait_user 里挂到回包上）
+    raw_src = str(a.get("source_message_id") or "").strip() or None
+    src, src_err = task_steer.resolve_source_message_for_steer(app, ctx, raw_src)
+    if src_err:
+        return src_err
     target = PhoneSteerTarget(app, run)
-    state = await target.steer(text)
+    state = await target.steer(text, source_message_id=src)
     if state == task_steer.NEXT_TURN:
         return {**(await _next_task(app, run, text, ctx, target=tg)), "replied_to": run.run_id, "receipt": NEXT_TASK}
-    task_steer.mark(app, ctx, target, text, task_steer.STEER, state)
+    task_steer.mark(app, ctx, target, text, task_steer.STEER, state, source_message_id=src)
     run.card = _card_of(ctx) or run.card  # 卡跟着最新这次调用走：端上同一件事只画这一张
     phone_card.push(app, run)
     if detached(app, ctx.session_id):
@@ -4071,8 +4096,7 @@ def _authorization(app: "App", ctx: ToolContext, a: dict) -> dict | None:
         return None
     # 只读派单（查价 / 看订单状态）不产生副作用：不需要「替用户办事」的授权，与 read/status 同类；
     # 写操作（下单 / 付款 / 发消息）仍必须过下面的同意判据。
-    # 判据只此一份 _readonly_run（R2）：readonly is True，或 goal 以「只读」开头；「别只读，直接去下单付款」这种写法
-    # 不再因为它含有「只读」二字就被放进来——那是写操作。
+    # 判据只此一份 _readonly_run（R2）：只认结构化 readonly is True；goal 文字里出现「只读」不算（否则改个开头就能绕过授权闸）。
     if _readonly_run(a):
         return None
     # 后台作业（主动工作流 / 定时 / 待办 / 子任务）已经过 jobs.admission 与任务表授权；
@@ -4101,20 +4125,20 @@ def _continues_existing(app: "App", ctx: ToolContext) -> bool:
 
 def _scheduled_by_user(app: "App", ctx: ToolContext) -> bool:
     """这一轮是定时任务在跑：建任务那一刻就是他授权，助手自己建的不算（那没有他的原话）。
-    查不到任务行（旧记录 / 装配不完整的调度轮）按制授权放行——调度器只跑任务表里的活，不该因为查不到一行就派不出去。"""
+    查不到任务行 / 缺 job_id / 数据库读不出来一律按**不是用户授权**处理（fail closed）：宁可不派，也不能因为读不到授权记录就当成他授权过。"""
     if str(getattr(ctx, "origin", "") or "") != "schedule":
         return False
     jid = str(getattr(ctx, "job_id", "") or "")
     db = getattr(app, "db", None)
-    if db is None:
-        return True
-    if not jid:
-        return True
+    if db is None or not jid:
+        return False
     try:
         row = db.one("SELECT job_id, created_by, kind, is_heartbeat, remind FROM tasks WHERE job_id=?", (jid,))
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 原 best-effort 捕获，收窄后保持静默
-        return True
-    return row is None or _task_owner(row) == "user"
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.Error):
+        return False
+    if row is None:
+        return False
+    return _task_owner(row) == "user"
 
 
 def _task_owner(row: dict) -> str:
@@ -4245,7 +4269,7 @@ def _pay_latch_gate(app: "App", ctx: ToolContext, a: dict) -> dict | None:
     rec = pay_latch.find(sid, seg)
     if rec is None:
         return None
-    if a.get("user_confirmed") is True or _pay_confirm_text(_own_words(ctx)):
+    if _pay_confirm_text(_own_words(ctx)):
         pay_latch.release(sid, None)  # 他确认了「付」这件事：整个会话的付款闩一起解除（同一次确认不该只解一段）
         log.info("phone 用户确认付款：解除会话 %s 的付款闩（%s）", sid, pay_latch.key_of(rec.get("seg") or {}))
         return None
@@ -4262,7 +4286,7 @@ async def _use(app: "App", ctx: ToolContext, a: dict):
     not_run 判出「这件事没开始」。真派出去的那条路自己带着真 run_id，不会被覆盖。
 
     会话级重复派单抑制（口径：**只抑制在途**，判据只有一份 _repeat_key / _in_flight）：
-    · 同一会话里同一个**只读**派单（readonly is True，或 goal 以「只读」开头）**上一次那次 run 还没结束**：
+    · 同一会话里同一个**只读**派单（只认结构化 readonly is True）**上一次那次 run 还没结束**：
       这一次不派新单，回那件**现在的**样子（status / last_step / note）+ cached / repeat / hint，叫模型别重复派、等结果交回；
     · 上一次**已经结束**（做完 / 停了 / 中断）→ 再派就是另一次新动作，必须真跑：同一个只读目标在同一个会话里第二次派，
       意思是「再看一眼现在怎么样了」，不是「这条查过了」——把上一次的摘要当这一次交回就是「没做却说做了」
@@ -4284,7 +4308,12 @@ async def _use(app: "App", ctx: ToolContext, a: dict):
     已经有一件停在付款确认前（出了付款卡 / 订单账里有这一单 / 已发起支付），这一段之后的任何 run / reply 都不真派，
     回结构化回执 {paused, reason:"waiting_user_confirm", hint, resume_when:"user_confirmed"}——**不看 goal 原文**，
     所以改写法也不绕过（五批 C 里 3 次就是这么又派了一次）。解除只有一处：用户本人这一轮说的就是「确认支付 / 继续」
-    （tools.source_ok 认下的原话）或调用方带 user_confirmed=true；policy [phone] pay_latch 关掉即回到旧行为（pay_latch.py）。"""
+    （tools.source_ok 认下的原话）或用户点了确认卡；模型自报的 user_confirmed 一律丢弃不用。
+    policy [phone] pay_latch 关掉即回到旧行为（pay_latch.py）。"""
+    # 模型参数里就算带了 user_confirmed 也先剥掉：确认只能来自用户本人的话 / 点击等可信运行时审批态，
+    # 不能由模型自己传一个布尔值把「等用户确认」跳过（也不让它进 Run.params / 账本）。
+    if isinstance(a, dict) and "user_confirmed" in a:
+        a = {k: v for k, v in a.items() if k != "user_confirmed"}
     if (dup := _in_flight_dup(ctx.session_id, a)) is not None:
         return _dup_out(app, ctx, dup)
     if (dead := _ended_dup(app, ctx, a)) is not None:
@@ -4304,27 +4333,14 @@ USE_KEY_ARGS = ("goal", "app_hint", "intent", "readonly", "shop", "items", "pass
 就是一次新的尝试（模型照「换做法再 run 一次」的说明重派时，本来就该真跑）。"""
 
 
-READONLY_MARK = "只读"
-"""只读派单的标记：判据只有 _readonly_run 一份（授权闸 _authorization 与重复派单闸 _repeat_key 都调它）。"""
-
-READONLY_LEAD = " \t\r\n：:，,。、；;！!?？\"'“”‘’（）()【】[]《》<>-—…*"
-"""「只读」前面允许出现的东西：只有空白、标点、括号和引号（「（只读）看订单」「只读：看订单」）。
-别的一律说明它不是以「只读」开头（「打开 QQ 只读看会话列表」「别只读，直接去下单付款」）——按写操作处理。"""
-
-
 def _readonly_run(a: dict) -> bool:
     """这次 run 是不是只读派单（查价 / 看订单状态 / 看通话记录）：只读的不改手机上的东西，授权闸可以不问、
     在途的同一件可以不重派。**结构化判据，只此一份**（R2）：
     · readonly is True → 只读（主模型明确标的那个字段说了算）；
-    · goal **以「只读」开头**（前面只有空白 / 标点 / 括号 / 引号）→ 只读；
-    · 其余一律按**写操作**：自由文本里出现「只读」二字不算——「别只读，直接去下单付款」这种写法既会绕过授权闸、
-      又会被当成只读查询进抑制缓存（「没做却说做了」）。
+    · 其余一律按**写操作**：goal / 自由文本里写「只读」不算——模型只要把 goal 改成「只读：…」就能绕过授权闸，
+      也会被当成只读查询进抑制缓存（「没做却说做了」）。
     方向是宁严不宽：判成写操作只是多问一次授权、多真跑一次；判成只读会让一个下单 / 付款拿到只读的待遇。"""
-    if phone_pay.task_fields(a).get("readonly") is True:
-        return True
-    goal = str(a.get("goal") or "").strip()
-    body = goal.lstrip(READONLY_LEAD)
-    return body.startswith(READONLY_MARK)
+    return phone_pay.task_fields(a).get("readonly") is True
 
 
 def _repeat_key(a: dict) -> dict | None:
@@ -4987,11 +5003,11 @@ def routes(app) -> "list[Route]":
         run.gate_inputs[key] = dict(p)
         task = run.gates.get(key)
         if task is None:
-            task = run.gates[key] = asyncio.ensure_future(ask(run, p))
+            task = run.gates[key] = bg.spawn(ask(run, p), name="phone_use.approve")
         try:
             out = await asyncio.shield(task)
         except asyncio.CancelledError:
-            if task.cancelled():  # 任务结束时这张卡被收掉：照常答复手机「没批准」，不让它等到请求超时
+            if not shutdown.stopping() and task.cancelled():  # 任务结束时这张卡被收掉：照常答复手机「没批准」；Core 关停不给手机发停
                 return stopped
             raise
         # 同一 approve_key 重发一律回原结果：手机只在没收到回包（断线）时才用同一 key 重发，说明上一次没点；
@@ -5093,17 +5109,17 @@ def routes(app) -> "list[Route]":
         p = {**p, "ask_key": key}
         task = run.asks.get(key)
         if task is None:
-            task = run.asks[key] = asyncio.ensure_future(wait_user(run, p))
+            task = run.asks[key] = bg.spawn(wait_user(run, p), name="phone_use.wait_user")
         run.ask_links[key] = run.ask_links.get(key, 0) + 1
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
-            if task.cancelled() and not (asyncio.current_task() or task).cancelling():  # 是这一问被收尾取消了：回手机「停下」；调用方自己被取消的不吞
+            if not shutdown.stopping() and task.cancelled() and not (asyncio.current_task() or task).cancelling():  # 是这一问被收尾取消了：回手机「停下」；Core 关停或调用方自己被取消的不吞
                 return {"stop": True}
             raise
         finally:
             run.ask_links[key] = run.ask_links.get(key, 1) - 1
-            if run.ask_links[key] <= 0 and not task.done():  # 手机这条请求断了而问还挂着：给它重连重发的时间，到点没接上就判定，不干等问句自己的 15 分钟
+            if not shutdown.stopping() and run.ask_links[key] <= 0 and not task.done():  # 手机这条请求断了而问还挂着：给它重连重发的时间，到点没接上就判定，不干等问句自己的 15 分钟
                 bg.spawn(_ask_orphaned(app, run, key, task), name="phone_use.ask_orphaned")
 
     async def handback(p: dict, conn) -> dict:
@@ -5311,10 +5327,9 @@ def register_phone_use(reg: ToolRegistry, app: "App | None" = None) -> None:
         "max_steps": {**INT, "description": "run：步数上限，不给用手机默认"},
         "language": {**STR, "description": "run：最后答复用的语言"},
         "run_id": {**STR, "description": "reply / status / stop：run 返回的 run_id（只认本对话发起的）"},
+        "source_message_id": {**STR, "description": "reply / stop：这句话来自本轮哪条用户消息（chat 历史里的用户消息 id）。本轮并入多条用户消息、要指明回执记在哪一条时填；只有一条可省略"},
         "wait_s": {**INT, "description": "status / reply：最多等多少秒"},
         "device_id": {**STR, "description": "节点 id；不给用在线、能操控的那台手机"},
-        "user_confirmed": {"type": "boolean", "description": "run / reply：用户本人刚刚说的就是「确认支付 / 继续」（他点了付款确认卡也算）时传 true，用来解掉这一段的付款闩。"
-                                                           "他没说就别传——替他点头会把「等用户确认」这一步跳过"},
     }, "required": ["action"]}, _use, location="node", audiences=AUDIENCES | {"delivery"}, timeout_s=TASK_WAIT_S,
         available=lambda app, ctx: phone_paired(app), approval="never"))
 
@@ -5349,14 +5364,15 @@ class PhoneSteerTarget:
             return None
         return {"ask_id": p.ask_id, "kind": p.kind, "question": str(p.question or "")[:200], "options": [str(o)[:30] for o in (p.options or [])[:5]]}
 
-    async def steer(self, text: str) -> str:
-        """一句话进这件任务的收件箱：有人在等就交给它（回答 / 交还 / 接着做）→ delivered；否则排成插话，下一次调模型前交给操作器 → queued；已收尾 → queued_for_next_turn。"""
+    async def steer(self, text: str, *, source_message_id: str | None = None) -> str:  # default-ok: None = 调用方没有来源用户消息，回执只走普通任务状态
+        """一句话进这件任务的收件箱：有人在等就交给它（回答 / 交还 / 接着做）→ delivered；否则排成插话，下一次调模型前交给操作器 → queued；已收尾 → queued_for_next_turn。
+        source_message_id 随话进收件箱；任务卡那一行按同一个来源消息 id 索引，操作器取走时回执 delivered。"""
         waiting = self.run.inbox.pending
-        if steer_in(self.app, self.run, text, "聊天") == NEXT_TASK:
+        if steer_in(self.app, self.run, text, "聊天", source_message_id=source_message_id) == NEXT_TASK:
             return task_steer.NEXT_TURN
         state = task_steer.DELIVERED if waiting is not None else task_steer.QUEUED
-        phone_card.steer(self.run, text, task_steer.STEER, state)  # 任务卡上那一行：字由端上按状态写
-        self.run.inbox.on_delivered = lambda texts: task_steer.delivered(self.app, "phone", self.id, texts)  # 操作器取走时推 delivered
+        phone_card.steer(self.run, text, task_steer.STEER, state, source_message_id=source_message_id)  # 任务卡上那一行：字由端上按状态写
+        self.run.inbox.on_delivered = lambda mids: task_steer.delivered(self.app, "phone", self.id, mids)  # 操作器取走时推 delivered（来源消息 id）
         return state
 
     def answer(self, text: str, ask_id: str | None = None) -> str:
@@ -5382,9 +5398,14 @@ def _steer_targets(app: "App", sid: str) -> list[PhoneSteerTarget]:
     return [PhoneSteerTarget(app, r) for r in active(queued=True) if _mine(app, r, sid) and not r.stopping and not r.stopped_by and not r.inbox.closed]
 
 
-def _steer_state(app: "App", run_id: str, text: str | None, state: str) -> None:
-    """转给任务的话状态变了：任务卡上那一行跟着改并重推卡（text=None：这件上所有排着的）。"""
-    changed = phone_card.steer_settle(run_id, state) if text is None else phone_card.steer_state(run_id, text, state)
+def _steer_state(app: "App", run_id: str, message_ids: list[str] | None, state: str) -> None:
+    """转给任务的话状态变了：任务卡上对应来源消息 id 的那一行跟着改并重推卡（message_ids=None：这件上所有排着的）。"""
+    if message_ids is None:
+        changed = phone_card.steer_settle(run_id, state)
+    else:
+        changed = False
+        for mid in message_ids:
+            changed = phone_card.steer_state(run_id, mid, state) or changed
     run = _by_id(run_id) if changed else None
     if run is not None and run.card:
         phone_card.push(app, run)
@@ -5413,6 +5434,11 @@ class _DelegatedSource:
 
         run = _by_id(key)
         return run is not None and run.started_by == USER
+
+    def device_id(self, app: "App", key: str) -> str | None:
+        """这件手机任务在哪台手机上做（delegated.items 的设备 id）。"""
+        run = _by_id(key)
+        return run.node_id if run is not None and run.node_id else None
 
     def mark_stopped(self, app: "App", key: str, by: str) -> None:
         run = _by_id(key)

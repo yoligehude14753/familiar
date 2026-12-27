@@ -10,11 +10,11 @@ import { router } from '../lib/router'
 import { Icon } from '../components/Icon'
 import { Dialog, FailDetails, Switch, toast } from '../components/ui'
 import { copyNow } from '../lib/clipboard'
-import { customEntry, hasLocalCore, hasOwnMachineSsh, loadSession, nativePost, saveCustomEntry } from '../lib/bridge'
+import { customEntry, hasLocalCore, hasOwnMachineSsh, loadSession, nativePost, persistSession, saveCustomEntry, SessionSaveError, shellAccepts, type StoredSession } from '../lib/bridge'
 import { adopt, browserSelfcheck, carryState, ClaimError, configPrompt, hydrateCarry, installCommand, join, moveDoneText, moveStepText, readiness, resumeCarry, resumeJoin, runCarry, useRunner, runnerSub, runnerTitle, setCarryStep, setCarryTarget, setupErrorText, staged, subscribeCarry, uninstallConfirmed, uninstallDone, waitReady, type CarryTarget, type Join, type Mark, type MoveDeps, type Readiness } from '../lib/ownMachine'
 import { installFailure } from '../lib/installFail'
-import { findJoinLink, joinWithLink, JoinError, parseJoinLink } from '../lib/join'
-import { autoLogin } from '../lib/client'
+import { findJoinLink, joinWithLink, JoinError } from '../lib/join'
+import { CoreError, loginCandidate, WrongCoreError } from '../lib/client'
 import { reconnectFailText } from '../components/ReconnectGate'
 import { uploadResumable } from '../lib/resumable'
 import { MAIN } from '../lib/chat'
@@ -24,6 +24,7 @@ import { NoModelEntry } from '../components/NoModelEntry'
 import { useHealthExpiry } from '../components/ModelRecovery'
 import { chatStateMark } from '../lib/modelRecovery'
 import { AgentInstall } from '../components/AgentInstall'
+import { OwnMachineSsh } from '../components/OwnMachineSsh'
 import { needsModel, type ModelsView } from '../lib/modelSetup'
 import './devices.css'
 
@@ -52,33 +53,42 @@ export function OwnMachine() {
   /** 区 2 ② 接入已装好的主机：粘贴的加入链接或局域网 / 公网地址 */
   const [paste, setPaste] = useState('')
   const [pasteBusy, setPasteBusy] = useState(false)
+  /** 区 2 ①：Mac / Android 原生壳声明 ownmachine.ssh.start 时，SSH 代装向导直接画在 React 里（旧的 ownmachine.open 只留给没声明的壳） */
+  const [sshOpen, setSshOpen] = useState(false)
   useEffect(() => () => ac.current?.abort(), [])
   useEffect(() => { if (phase.k !== 'waiting') return; const h = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(h) }, [phase.k])
 
   const entry = customEntry()
   const runner = useRunner(c, conn, entry)
 
-  /** 换主机之后让正在跑的这个客户端当场用上新会话，并等它真的握上（新主机 hello_ok 之后 socket 还要开一次）：
-   *  之后 core.status / 上传 / 恢复都对着新主机说话，不用整页重载（重载会把区 3 手上的临时包弄丢，失败就接不上了）。 */
-  const useNewSession = async () => {
-    const s = await loadSession()
-    if (s) c.adopt(s)
-    const up = (st: string) => st === 'connected' || st === 'local'
-    if (up(c.info.state)) return
-    await new Promise<void>((resolve) => {
-      let done = false
-      let un = () => {}
-      let timer = 0
-      const end = () => { if (done) return; done = true; un(); clearTimeout(timer); resolve() }
-      // onState 订阅时会同步回一次当前状态：先声明 un / timer 再订阅，别踩在暂时性死区上
-      un = c.onState((i) => { if (up(i.state)) end() })
-      timer = setTimeout(end, 15_000) // 握不上就让后面那步照实失败（区 3 会说清数据在哪、能不能重试）
+  // control 握手和整笔写入完成后，只发布一次。搬数据另等 reader 可用，不能拿旧连接的状态判成功。
+  const useNewSession = async (s: StoredSession | null, host: string | undefined) => {
+    if (!s || !host || s.host_id !== host) throw new WrongCoreError()
+    c.adoptCommitted(s)
+  }
+  const waitForReader = async () => {
+    const target = carryState().target
+    const matches = () => target?.k === 'adopt' ? c.session.host_id === target.host_id
+      : target?.k === 'session' && c.session.base === target.url && (!target.host_id || c.session.host_id === target.host_id)
+    if (!matches()) throw new Error('carry_no_target')
+    const up = () => c.info.state === 'connected' || c.info.state === 'local'
+    if (up()) return
+    await new Promise<void>((resolve, reject) => {
+      const end = (err?: Error) => { off(); clearTimeout(timer); if (err) reject(err); else resolve() }
+      const timer = setTimeout(() => end(new CoreError('timeout')), 15_000)
+      let off = () => {}
+      off = c.onState(() => {
+        if (!matches()) end(new Error('carry_no_target'))
+        else if (up()) end()
+      })
     })
   }
   /** 失败那一步到底为什么：加入链接 / 首次登录各有专门一句，其余走通用错误文案。
    *  carry_no_target = 重挂载后重建不出那次切换（claim / 链接都用掉了）：照实说重新接一次，别猜一台主机接着写。 */
   const reasonOf = (e: unknown): string =>
-    (e as Error)?.message === 'carry_no_target'
+    e instanceof SessionSaveError ? e.message
+      : e instanceof WrongCoreError ? t('新主机的身份与登录信息不符，已保留原来的连接。')
+      : (e as Error)?.message === 'carry_no_target'
       ? t('这次切主机的信息是从上一次页面留下来的，已经接不上了：重新贴一次新主机的加入链接再切。')
       : e instanceof JoinError ? reconnectFailText(e) : e instanceof ClaimError ? setupErrorText(e) : userMessage(e)
 
@@ -92,7 +102,10 @@ export function OwnMachine() {
     },
     switchTo,
     // 契约 3：core.status 透出 is_empty（用户 messages 与 memory_claims 都为 0）；只有明确为空才往里写
-    isEmpty: async () => (await c.request<{ is_empty?: boolean }>('core.status', {})).is_empty === true,
+    isEmpty: async () => {
+      await waitForReader()
+      return (await c.request<{ is_empty?: boolean }>('core.status', {})).is_empty === true
+    },
     upload: async (zip, o) => {
       const r = await uploadResumable(c, zip, { ...(o.uploadId ? { uploadId: o.uploadId } : {}), onUploadId: o.onUploadId })
       if (!r.ok) throw new Error('upload_' + r.err)
@@ -109,18 +122,15 @@ export function OwnMachine() {
     // 读 store 的最新值，不读这一帧的 move：挂载的 effect 闭包拿到的是首帧快照（那时候还没 hydrate，target 是 null）
     const t = carryState().target
     if (!t) throw new Error('carry_no_target')
-    const s = await loadSession()
-    const live = c.info.state === 'connected' || c.info.state === 'local'
-    if (t.k === 'adopt') {
-      if (s?.host_id === t.host_id) return // 已经在这台上了
-      await adopt(t.host_id, t.core_pub) // 一次性 claim 还在同一份内存里时能重来一遍
-      await useNewSession()
-      return
+    let s = await loadSession()
+    if (t.k === 'adopt' && s?.host_id !== t.host_id) {
+      await adopt(t.host_id, t.core_pub)
+      s = await loadSession()
     }
-    if (!s || s.base.replace(/\/+$/, '') !== t.url.replace(/\/+$/, '')) throw new Error('carry_no_target')
-    if (live) return // 已经在这台上且握着连接：不用再 adopt 一次
-    c.adopt(s)
-    await useNewSession()
+    if (!s || !s.host_id || (t.k === 'session' && (s.base !== t.url || (t.host_id && s.host_id !== t.host_id)))) throw new Error('carry_no_target')
+    const live = c.session.host_id === s.host_id && c.session.base === s.base && (c.info.state === 'connected' || c.info.state === 'local')
+    if (live) return
+    await useNewSession(s, t.host_id ?? s.host_id)
   }
 
   /** 把一次换主机跑完：没勾「自动搬数据」就只切；勾了就走 moveData 的死顺序（runCarry 把阶段 / 结果落进模块 store，
@@ -168,10 +178,10 @@ export function OwnMachine() {
     try {
       const w = await waitReady(j.code, until, undefined, a.signal)
       if (w.status === 'ready') {
-        // 真正换会话的那一下：adopt 内部要新主机 hello_ok 才回来；没回来 = 旧会话原样留着。
-        // 不把页面那个 abort 信号接进来：这一页被重挂载（换 Core 必然如此）不算用户取消，切到一半被 abort 掉正是
-        // P0 里「已连上新主机之后再无任何字」的一半原因；adopt 自己有 60 秒期限。
-        const switchTo = async () => { await adopt(w.host_id, w.pubkey); await useNewSession() }
+        const switchTo = async () => {
+          await adopt(w.host_id, w.pubkey, undefined, { signal: a.signal })
+          await useNewSession(await loadSession(), w.host_id)
+        }
         const target: CarryTarget = { k: 'adopt', host_id: w.host_id, core_pub: w.pubkey }
         if (await switchAndCarry(switchTo, target)) { setPhase({ k: 'done' }); setReady(null) }
       } else if (w.status === 'error') {
@@ -227,27 +237,24 @@ export function OwnMachine() {
   /** 区 2 ② 接入已装好的主机：加入链接照名册去连（不经中继也行），否则当局域网 / 公网地址直连。 */
   const attach = async () => {
     const raw = paste.trim()
-    if (!raw || pasteBusy) return
+    if (!raw || pasteBusy || carryState().running) return
+    ac.current?.abort()
+    const a = new AbortController()
+    ac.current = a
+    setPhase({ k: 'idle' })
     setPasteBusy(true)
     const link = findJoinLink(raw)
-    // 目标是这一段里才知道的（加入链接 / 地址直连都要先换来会话）：当场写进 store，重挂载后重建 switchTo 靠它
     const switchTo = async () => {
+      let s: StoredSession
       if (link) {
-        const j = parseJoinLink(link)
-        const s = await joinWithLink(link)
-        if (j) await saveCustomEntry({ url: s.base, ...(j.hostId || s.host_id ? { host_id: j.hostId || s.host_id } : {}), core_pub: j.corePub, saved_at: Date.now() })
-        setCarryTarget({ k: 'session', url: s.base })
-        c.adopt(s)
+        s = await joinWithLink(link, undefined, { customEntry: true, stillWanted: () => !a.signal.aborted })
       } else {
-        // 局域网 / 公网地址直连（不经官方中继）：没写协议头就按 http 试，省得用户手打 https
-        const s = await autoLogin(/^https?:\/\//i.test(raw) ? raw : 'http://' + raw, { bound: null })
-        await saveCustomEntry({ url: s.base, ...(s.host_id ? { host_id: s.host_id } : {}), ...(s.core_pub ? { core_pub: s.core_pub } : {}), saved_at: Date.now() })
-        setCarryTarget({ k: 'session', url: s.base })
-        c.adopt(s)
+        s = await loginCandidate(/^https?:\/\//i.test(raw) ? raw : 'http://' + raw, a.signal)
+        if (a.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+        await persistSession(s, { url: s.base, host_id: s.host_id, core_pub: s.core_pub, saved_at: s.saved_at })
       }
-      // 切完必须等新主机真的握上：adopt 只是换会话 + 重连，socket 还没开；紧接着的 core.status / 上传 / 导入
-      // 要对着新主机说话，握不上就会静默失败（P0 里「零 /v1/uploads」就是这一步没等）。等不到就让后面那步照实失败。
-      await useNewSession()
+      setCarryTarget({ k: 'session', url: s.base, host_id: s.host_id })
+      await useNewSession(s, s.host_id)
     }
     try { if (await switchAndCarry(switchTo, null)) { setPaste(''); setPhase({ k: 'done' }) } } finally { setPasteBusy(false) }
   }
@@ -312,9 +319,12 @@ export function OwnMachine() {
       <h2 className="t-section">{t('配置新主机')}</h2>
       <div className="list-rows sq set-group">
         {hasOwnMachineSsh() && (
-          <button className="set-row dev-row" onClick={() => nativePost({ type: 'ownmachine.open' })}>
+          <button className="set-row dev-row" onClick={() => {
+            if (shellAccepts('ownmachine.ssh.start')) { setSshOpen((v) => !v); return }
+            nativePost({ type: 'ownmachine.open' })
+          }}>
             <Icon name="monitor" size={20} />
-            <span className="grow dev-text"><span className="t-body">{t('在这台 Mac 上帮我装到服务器')}</span><span className="t-caption dev-sub">{t('用本机的 SSH，把 Familiar 装到你的服务器上并接进来。')}</span></span>
+            <span className="grow dev-text"><span className="t-body">{t('帮我装到服务器')}</span><span className="t-caption dev-sub">{t('用本机的 SSH，把 Familiar 装到你的服务器上并接进来。')}</span></span>
             <span className="set-chev"><Icon name="chev" /></span>
           </button>
         )}
@@ -325,18 +335,23 @@ export function OwnMachine() {
         </button>
         {/* 桌面端现在连着外部主机：一键切回这台电脑跑（Windows 壳的本机核 / Mac 自己的服务都在本机） */}
         {entry && (hasLocalCore() || hasOwnMachineSsh()) && (
-          <button className="set-row dev-row" onClick={() => void remove()}>
+          <button className="set-row dev-row" disabled={move.running || pasteBusy} onClick={() => nativePost({ type: 'own_familiar' })}>
             <Icon name="back" size={20} />
             <span className="grow dev-text"><span className="t-body">{t('切回这台电脑运行')}</span><span className="t-caption dev-sub">{t('这台设备改连这台电脑上的 Familiar，别处的数据不动。')}</span></span>
           </button>
         )}
       </div>
+      {hasOwnMachineSsh() && sshOpen && shellAccepts('ownmachine.ssh.start') && (
+        <div className="om-ssh-panel">
+          <OwnMachineSsh onClose={() => setSshOpen(false)} />
+        </div>
+      )}
       <p className="t-caption dev-muted">{t('已经装好了？直接贴加入链接或地址接上。切换时「后台自动搬数据」勾着的话，记忆与聊天会一起带过去。')}</p>
       <div className="list-rows sq set-group">
         <div className="set-row dev-text om-command">
           <input className="form-input grow" value={paste} disabled={pasteBusy} placeholder={t('加入链接或 https://地址')} aria-label={t('加入链接或地址')}
             autoCapitalize="none" autoCorrect="off" spellCheck={false} onChange={(e) => setPaste(e.target.value)} />
-          <button className="btn" disabled={pasteBusy || !paste.trim()} onClick={() => void attach()}>{pasteBusy ? t('正在接上…') : t('接上')}</button>
+          <button className="btn" disabled={move.running || pasteBusy || !paste.trim()} onClick={() => void attach()}>{pasteBusy ? t('正在接上…') : t('接上')}</button>
         </div>
       </div>
       {phase.k === 'joining' && <p role="status" className="t-caption">{t('正在生成加入码…')}</p>}
@@ -367,7 +382,7 @@ export function OwnMachine() {
           <details className="dev-steps">
             <summary>{t('还没有装好的机器？生成一行安装命令')}<Icon name="expand" size={16} /></summary>
             <div className="om-act">
-              <button className="btn primary" onClick={() => void start()}><Icon name="code" />{t('生成安装命令')}</button>
+              <button className="btn primary" disabled={pasteBusy || move.running} onClick={() => void start()}><Icon name="code" />{t('生成安装命令')}</button>
             </div>
             <AgentInstall kind="server" />
             <p className="t-caption dev-muted" style={{ margin: 0 }}>{t('装好后它会自动加入这台 Familiar。')}</p>

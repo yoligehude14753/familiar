@@ -35,7 +35,7 @@ const FOLD = 3
 
 // 一级页只放「追踪」「目标」各前 3 项和「更多」入口（主动发现、项目、从别的 AI 工具发现的、Familiar 自己在做的事各一行，都是普通分栏行）；
 // 主动发现的卡片只在二级页 #/goals?v=discovery 里展示，其余分组同样在二级页 #/goals?v=<GoalView>
-const viewTitle = (view: GoalView) => ({ tracking: tr('追踪'), goals: tr('目标'), discovery: tr('主动发现'), projects: tr('项目'), handoff: tr('其他 AI 工具'), system: tr('后台任务') })[view]
+const viewTitle = (view: GoalView) => ({ tracking: tr('追踪'), goals: tr('目标'), discovery: tr('主动发现'), projects: tr('项目'), handoff: tr('其他 AI 工具'), system: tr('系统目标') })[view]
 
 export function Goals() {
   const page = goalsPageOf(useRoute().q)

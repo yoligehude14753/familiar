@@ -36,8 +36,9 @@ class FakeApp:
         self.nodes = FakeNodes(nodes, **kw)
 
 
-MAC = {"node_id": "mac-1", "platform": "macos", "online": True}
-PIX = {"node_id": "pix", "platform": "android", "online": True}
+CMDS = [{"name": "clipboard.get"}, {"name": "clipboard.set"}]
+MAC = {"node_id": "mac-1", "platform": "macos", "online": True, "commands": CMDS}
+PIX = {"node_id": "pix", "platform": "android", "online": True, "commands": CMDS}
 
 
 async def call(app, fake, args):

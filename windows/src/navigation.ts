@@ -1,10 +1,6 @@
 // 出处：nanoMuse harness/desktop/src/navigation.ts（GPL-3.0-or-later，commit f86708a）
-/**
- * Where the main window may go. It shows the Host's web app and nothing else from the
- * network: a navigation stays inside the Host's origin, or is one of the shell's own pages
- * from disk (the loading page); anything else is opened in the person's browser when it is
- * http(s), and dropped otherwise. Pure functions, so the tests can drive them without Electron.
- */
+// 主框架只允许包内文档。普通网页交给系统浏览器，文件和其他 scheme 一律拦下。
+import { isShellDocument } from './entry-route'
 
 /** The only links that leave the app: http(s) with a host. */
 export const EXTERNAL_URL = /^https?:\/\/[^/]/;
@@ -66,18 +62,11 @@ export function originOf(url: string): string | null {
   }
 }
 
-/** Whether `url` is one of the shell's own pages: a `file:` URL under `ownResources` (a directory path). */
-export function ownPage(url: string, ownResourcesHref: string): boolean {
-  if (!url.startsWith("file:")) return false;
-  const base = ownResourcesHref.endsWith("/") ? ownResourcesHref : `${ownResourcesHref}/`;
-  return url.startsWith(base);
-}
-
 export type NavigationVerdict = "allow" | "external" | "deny";
 
 /** What `will-navigate` does with `url`: let it through, hand it to the browser, or drop it. */
-export function navigationVerdict(url: string, hostUrl: string | null, ownResourcesHref: string): NavigationVerdict {
-  if (sameOrigin(url, hostUrl) || ownPage(url, ownResourcesHref)) return "allow";
+export function navigationVerdict(url: string): NavigationVerdict {
+  if (isShellDocument(url)) return "allow";
   return EXTERNAL_URL.test(url) ? "external" : "deny";
 }
 
@@ -97,8 +86,6 @@ export type NavigationListener = (event: NavigationEvent, url?: string, isInPlac
  * (the crash page's reopen link). Sub-frame redirects are left alone: iframes never get the bridge or the session.
  */
 export function navigationGuard(opts: {
-  hostUrl: () => string | null;
-  ownResourcesHref: string;
   openExternal: (url: string) => void;
   special?: (url: string) => boolean;
 }): NavigationListener {
@@ -109,7 +96,7 @@ export function navigationGuard(opts: {
       event.preventDefault();
       return;
     }
-    const verdict = navigationVerdict(url, opts.hostUrl(), opts.ownResourcesHref);
+    const verdict = navigationVerdict(url);
     if (verdict === "allow") return;
     event.preventDefault();
     if (verdict === "external") opts.openExternal(url);

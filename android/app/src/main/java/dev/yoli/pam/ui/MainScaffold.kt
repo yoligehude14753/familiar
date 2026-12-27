@@ -239,6 +239,7 @@ data class OpenRequest(val sessionId: String?, val tab: String?, val nonce: Long
                        val approvalId: String? = null, val editionId: String? = null, val prefill: String? = null,
                        val share: Boolean = false)
 
+@Deprecated("Wave 5 Option A: MainActivity 路由统一到 shell.ShellWebHost；旧 Compose 主框架保留为测试夹具，不再从运行时路由")
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MainScaffold(openRequests: StateFlow<OpenRequest?>) {

@@ -10,7 +10,7 @@ import { join as joinPath } from 'node:path'
 import { DEV_BUILD_INFO, parseBuildInfo } from '../dist/build-info.js'
 import { describeLink, inviteLink, redactArgs } from '../dist/deep-link.js'
 import { FIRST_OPEN_URL, joinLoadUrl, joinStartUrl, teamInviteLoadUrl } from '../dist/entry.js'
-import { resolveLoadFailure, resolveTarget } from '../dist/entry-route.js'
+import { bundledPage } from '../dist/entry-route.js'
 import { GROUP_DISABLED_KEYS, GROUP_DISABLED_URL, GROUP_ENABLED, groupDisabledCopy, groupDisabledHtml, isGroupDisabledUrl, parseGroupEnabled, readGroupEnabled, shellPage } from '../dist/features.js'
 import { coreEnv } from '../dist/local-core.js'
 import { GROUP_ITEMS, trayItems, trayLabels } from '../dist/tray-menu.js'
@@ -43,11 +43,11 @@ test('build-info.json 的 group：只有显式 false 才是无团队档，缺字
 
 // ---- ① 设备配对（#join=）：两种构建一模一样，团队开关碰不到它 ----
 
-test('nogroup 下 #join= 与默认档完全一致：非中继网页写法原样加载、中继网页写法与自家 scheme 进包内分流页的 hash', () => {
+test('nogroup 下 #join= 与默认档完全一致：网页写法与自家 scheme 都进包内分流页的 hash', () => {
   // joinLoadUrl / joinStartUrl 没有 group 参数 —— 配对是 core 能力，不是 Group 功能（结构上就关不掉）
   const direct = `https://core.example/#join=${JOIN}`
-  assert.equal(joinStartUrl(direct), direct)
-  assert.equal(joinLoadUrl(direct), direct)
+  assert.equal(joinStartUrl(direct), FIRST_OPEN_URL)
+  assert.equal(joinLoadUrl(direct), `${FIRST_OPEN_URL}#join=${JOIN}`)
   assert.equal(joinStartUrl(WEB_JOIN), FIRST_OPEN_URL, '中继网页没有可加载页面：转包内分流页')
   assert.equal(joinLoadUrl(WEB_JOIN), `${FIRST_OPEN_URL}#join=${JOIN}`)
   for (const link of [`familiar://join#${JOIN}`, `familiar://join/#${JOIN}`, `familiar-gov://join#${JOIN}`]) {
@@ -97,15 +97,8 @@ test('日志里不留团队邀请的令牌：redactArgs 换成类别，describeL
   assert.doesNotMatch(seen, new RegExp(INVITE_TOKEN.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), '令牌不进日志')
 })
 
-test('状态机把说明页当自己人：不改地址、不轮换、不产生 ERR_CONNECTION_REFUSED 重试', () => {
-  for (const installed of [true, false]) {
-    assert.deepEqual(resolveTarget(GROUP_DISABLED_URL, { installed }), { kind: 'first-open', url: GROUP_DISABLED_URL, reason: 'first-open' })
-    assert.deepEqual(
-      resolveLoadFailure({ url: GROUP_DISABLED_URL, installed, candidates: ['https://relay.example/', GROUP_DISABLED_URL], sessionBase: undefined }),
-      { action: 'ignore', why: 'own-page' },
-      String(installed),
-    )
-  }
+test('无团队说明页保留包内地址', () => {
+  assert.equal(bundledPage(GROUP_DISABLED_URL), GROUP_DISABLED_URL)
   assert.equal(isGroupDisabledUrl(`${GROUP_DISABLED_URL}#anything`), true)
   assert.equal(isGroupDisabledUrl(FIRST_OPEN_URL), false)
   assert.equal(isGroupDisabledUrl('app://elsewhere/group-disabled.html'), false)

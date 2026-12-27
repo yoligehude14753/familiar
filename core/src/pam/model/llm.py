@@ -1,4 +1,4 @@
-# 模型调用：OpenAI 兼容 /v1/chat/completions，流式 SSE 增量 + 工具调用增量拼接，
+# 模型调用：OpenAI 风格 /v1/chat/completions，流式 SSE 增量 + 工具调用增量拼接，
 # 超时、退避重试、按角色 fallback 模型 / 多 relay、按角色 reasoning_effort；chat_json 给管线用（解析失败重试一次）。
 # MetaFilter：relay 偶尔把英文思考句混进正文开头（"I should look this up before answering."），流式过滤掉。
 # 半截续写：对话类回复 finish_reason=stop 却停在半行（pam.cutoff），带上已写的整行续写（最多 max_rounds 次）接着推（policies/reply.toml cut_continue）。
@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+from contextlib import contextmanager
 import hashlib
 import json
 import logging
@@ -25,6 +26,7 @@ from typing import Any, Awaitable, Callable, Iterator
 import httpx
 
 from . import engine_probe, llm_json, model_gate, model_profile, system_fold, thinking
+from .resource_lease_peer import ResourceLeaseLostUnknown, ResourceLeaseUnavailable
 from ..base import cutoff, design, image_fit, turn_context
 from ..guard import egress
 from ..store import ledger
@@ -36,7 +38,7 @@ from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, Config
 from .model_errors import classify, share_ahead, share_code
 from .runtime_health import RuntimeHealth, classify_failure, NETWORK_COOL_S, FailureEffect
 from ..base.model_ports import SourcePolicy, UsageSink, probe_messages
-from .tokens import estimate, estimate_budget, estimate_prompt
+from .tokens import estimate, estimate_budget, estimate_prompt, make_request_budget_counter
 from .vision_route import is_image_fault
 
 class CtxLimit(Enum):
@@ -77,6 +79,8 @@ SHARE_INHERIT_ORIGINS = frozenset({"subagent", "handoff"})
 SHARE_OK: contextvars.ContextVar[bool | None] = contextvars.ContextVar("pam_share_ok", default=None)
 # 这一轮开始的时间：兑换晚于它的共享来源这一轮不用（兑换前就在跑的长任务不会悄悄改走朋友的额度，S11）；子 agent / handoff 沿用发起方的
 SHARE_SINCE: contextvars.ContextVar[float] = contextvars.ContextVar("pam_share_since", default=0.0)
+# 自主多 Agent / 子任务 / 工作流作用域：沿 contextvars 自动透传到嵌套 kind_call / pipeline / llm.chat（付费防火墙硬闸）
+AUTO_EXPANDED: contextvars.ContextVar[bool] = contextvars.ContextVar("pam_auto_expanded", default=False)
 # 排队时告诉这一轮的会话（agent.status.note）：note({"ahead": n | None}) 开始 / 更新，note(None) 结束
 WAIT_NOTE: contextvars.ContextVar[Callable[[dict | None], None] | None] = contextvars.ContextVar("pam_wait_note", default=None)
 # 回复停在半截时自动续写的角色（policies/reply.toml cut_continue）：只管给人看的自由文本，管线 / 结构化输出 / models.test 不续
@@ -110,6 +114,16 @@ def set_wait_note(note: Callable[[dict | None], None] | None) -> None:
     WAIT_NOTE.set(note)
 
 
+@contextmanager
+def auto_expanded_scope(enabled: bool = True):
+    """把当前异步作用域标记为自主扩展（subagent / workflow / 无限模式多 Agent），嵌套调用自动走付费防火墙。"""
+    tok = AUTO_EXPANDED.set(bool(enabled or AUTO_EXPANDED.get()))
+    try:
+        yield
+    finally:
+        AUTO_EXPANDED.reset(tok)
+
+
 def share_allowed(role: str) -> bool:
     if role == "diagnostic":  # 用户主动发起的指定来源诊断：不要求后台分享授权
         return True
@@ -131,6 +145,74 @@ def request_size_line(body: dict) -> str:
     return f"chat request: {len(json.dumps(body, ensure_ascii=False, default=str).encode())} bytes, {len(msgs)} messages, {imgs} with images"
 
 
+SMALL_WINDOW_MAX_TOKENS = 49152  # 与提示词 / 工具 schema 小窗口裁剪同一档：<=48K 才启用工具结果与参数降级
+
+
+def _merge_wire_content(first: Any, second: Any) -> Any:
+    """合并相邻同角色消息的 content：两边都是字符串时拼字符串，任一边是多段 list 时保持多段结构。"""
+    if isinstance(first, str) and isinstance(second, str):
+        if not first:
+            return second
+        if not second:
+            return first
+        return first + "\n\n" + second
+
+    def parts(content: Any) -> list[Any]:
+        if isinstance(content, str):
+            return [{"type": "text", "text": content}] if content else []
+        if isinstance(content, list):
+            return [dict(part) if isinstance(part, dict) else part for part in content]
+        if content is None:
+            return []
+        return [{"type": "text", "text": str(content)}]
+
+    merged: list[Any] = []
+    for part in parts(first) + parts(second):
+        if (merged and isinstance(part, dict) and part.get("type") == "text"
+                and isinstance(merged[-1], dict) and merged[-1].get("type") == "text"):
+            prev = merged[-1]
+            prev_text = str(prev.get("text") or "")
+            text = str(part.get("text") or "")
+            merged[-1] = {**prev, "text": prev_text + ("\n\n" if prev_text and text else "") + text}
+        else:
+            merged.append(part)
+    return merged
+
+
+def _has_tool_calls(message: dict) -> bool:
+    calls = message.get("tool_calls")
+    if not calls:
+        return False
+    if isinstance(calls, str):
+        try:
+            calls = json.loads(calls)
+        except ValueError:
+            return True
+    return bool(calls)
+
+
+def coalesce_wire_roles(messages: list[dict]) -> list[dict]:
+    """严格角色服务商（supports_consecutive_user=false）的最终线上规范化：
+    相邻 user 合并成一条（字符串 / 多段内容都保留）；相邻且都不带 tool_calls 的 assistant 合并成一条。
+    任何带 tool_calls 的 assistant 都不合并，工具调用与紧跟的 tool 结果配对保持不变；不改入参。"""
+    out: list[dict] = []
+    for message in messages:
+        if not isinstance(message, dict):
+            out.append(message)
+            continue
+        role = message.get("role")
+        if out and isinstance(out[-1], dict) and out[-1].get("role") == role:
+            prev = out[-1]
+            if role == "user":
+                out[-1] = {**prev, "content": _merge_wire_content(prev.get("content"), message.get("content"))}
+                continue
+            if role == "assistant" and not _has_tool_calls(prev) and not _has_tool_calls(message):
+                out[-1] = {**prev, "content": _merge_wire_content(prev.get("content"), message.get("content"))}
+                continue
+        out.append(message)
+    return out
+
+
 class LLMError(Exception):
     def __init__(self, msg: str, status: int | None = None, kind: str | None = None, host: str = "", proxied: bool = False):
         super().__init__(msg)
@@ -145,6 +227,7 @@ class LLMError(Exception):
         self.primary: dict | None = None  # 主力（顺序里第一个免费来源）{id, name}
         self.inner: BaseException | None = None  # 主力那边的原始错误（说明里讲主力出了什么问题）
         self.blocked: bool = False  # 已形成明确来源阻塞：外层整次调用重试不再把失败链重跑一遍
+        self.result_unknown: bool = False  # 上游模型请求已启动、但租约丢失，不能自动重试或换来源
 
 
 # 这一轮是不是用户在前台等着的对话回合（Agent.run_turn 设）：付费来源被拦下时，前台在失败说明里问，后台（定时任务、记忆整理…）在主聊天里提示一次
@@ -454,7 +537,7 @@ _CACHE_READ_PATHS = (
 def _cache_usage_meta(usage: dict | None) -> dict[str, Any]:
     """从一次上游回包里摘出缓存读的必要证据，供 usage 表落盘。
 
-    只认已明确是「命中量」的字段；OpenAI/DeepSeek 兼容响应的 `prompt_tokens` 是含缓存读的总输入。
+    只认已明确是「命中量」的字段；OpenAI/DeepSeek 类响应的 `prompt_tokens` 是含缓存读的总输入。
     不保存完整回包，只保存规范化口径、来源字段名与冲突状态。明确的 0 保留；多个同义字段值不同、
     负值/布尔/非整数、含读口径下 cached > prompt、或无法确认 prompt 总量时，cached 列留 NULL，
     明细只记冲突。没有命中字段时不写明细。缓存写不在本次抓取范围，列保持 NULL。
@@ -654,8 +737,27 @@ class LLMClient:
         if callable(snap):
             try:
                 self._provider_identities = dict(snap() or {})
-            except Exception:  # noqa: BLE001 来源尚未装配好
+            except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):  # 来源尚未装配好
                 self._provider_identities = None
+
+    def _provider_caps(self, model: str) -> dict[str, bool]:
+        """当前来源 / 模型的对话协议能力（与 Agent 同一口径）：读来源声明与配置偏好，不看 model_options。"""
+        fn = getattr(self.sources, "chat_provider_caps", None)
+        if callable(fn):
+            try:
+                caps = fn(model)
+                if isinstance(caps, dict):
+                    return {"supports_system": True, "supports_consecutive_user": True, **caps}
+            except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
+                pass
+        # 没有来源管理（测试 / 脚本）时按配置偏好判定；连续 user 能力只来自来源声明，默认支持。
+        try:
+            pref = getattr(self.cfg, "system_fold_pref", None) or {}
+            key = thinking.pref_key(model)
+            folded = bool(pref.get(key, pref.get(model))) if isinstance(pref, dict) else False
+        except (AttributeError, TypeError, ValueError, KeyError, RuntimeError):
+            folded = False
+        return {"supports_system": not folded, "supports_consecutive_user": True}
 
     def _client(self, proxy: str | None = None) -> httpx.AsyncClient:
         """共享连接池（keep-alive）：agent 工具循环一轮多次调模型，复用连接省掉每次的 TCP（+SSH channel）建连。按事件循环、按出口代理缓存。"""
@@ -717,7 +819,7 @@ class LLMClient:
         try:
             r = await self._client(self.proxy_of(prov)).get(f"{prov.base_url}/models", headers=headers, timeout=self.cfg.probe_timeout_s)
             ok = r.status_code < 500
-        except Exception:  # noqa: BLE001  探测失败不影响正式请求
+        except (httpx.HTTPError, httpx.InvalidURL, AttributeError, OSError, RuntimeError, TypeError, ValueError):  # 探测失败不影响正式请求
             ok = False
         # 探测不通只排到最后，不进冷却：慢路（heyi→daheng 的 18098 走 DERP，/models 常要 2–15 s）探测超时不等于不能用，
         # 进冷却会让本机 Strata 被停时无路可切（11-05 那 10 次「均失败：ReadError」就是这样，18098 一次没试）
@@ -751,7 +853,7 @@ class LLMClient:
         if callable(fn):
             try:
                 return str(fn() or "")
-            except Exception:  # noqa: BLE001 来源尚未装配好时退回配置指纹
+            except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):  # 来源尚未装配好时退回配置指纹
                 pass
         parts: list[str] = []
         for p in self.cfg.providers:
@@ -774,7 +876,7 @@ class LLMClient:
             if callable(snap_fn):
                 try:
                     cur = dict(snap_fn() or {})
-                except Exception:  # noqa: BLE001 来源尚未装配好时退回全清
+                except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):  # 来源尚未装配好时退回全清
                     cur = None
             if cur is None or self._provider_identities is None:
                 self._down.clear()
@@ -823,7 +925,7 @@ class LLMClient:
         if callable(fn):
             try:
                 got = fn(prov, mdl)
-            except Exception:  # noqa: BLE001 来源实现的旧版本 / 假端口：退回基础身份
+            except (AttributeError, KeyError, NotImplementedError, OSError, RuntimeError, TypeError, ValueError):  # 来源实现没有该方法 / 假端口：改用基础身份
                 got = None
             if isinstance(got, dict) and got.get("provider") and got.get("version"):
                 out = dict(got)
@@ -842,7 +944,7 @@ class LLMClient:
             if callable(fn):
                 try:
                     cur = fn(identity, allow_user_key_change=allow_user_key_change)
-                except Exception:  # noqa: BLE001
+                except (AttributeError, KeyError, NotImplementedError, OSError, RuntimeError, TypeError, ValueError):
                     cur = None
                 if not isinstance(cur, dict):
                     return None
@@ -1106,13 +1208,13 @@ class LLMClient:
         if callable(fn):
             try:
                 got = fn()
-            except Exception:  # noqa: BLE001 旧来源端口没有完整顺序
+            except (AttributeError, KeyError, NotImplementedError, OSError, RuntimeError, TypeError, ValueError):  # 旧来源端口没有完整顺序
                 got = None
             if isinstance(got, list) and got:
                 return [x for x in got if isinstance(x, dict)]
         return []
 
-    def _is_paid_backup(self, mdl: str, info: dict, ordered: list[dict], legacy_behind: bool) -> bool:
+    def _is_paid_backup(self, mdl: str, info: dict, ordered: list[dict], free_seen_before: bool) -> bool:
         if not info.get("paid"):
             return False
         if ordered:
@@ -1122,7 +1224,7 @@ class LLMClient:
                     val = fn(mdl)
                     if isinstance(val, bool):
                         return val
-                except Exception:  # noqa: BLE001
+                except (AttributeError, KeyError, NotImplementedError, OSError, RuntimeError, TypeError, ValueError):
                     pass
             sid = info.get("id")
             seen = False
@@ -1132,7 +1234,19 @@ class LLMClient:
                 if not src.get("paid"):
                     seen = True
             return False
-        return legacy_behind
+        return free_seen_before
+
+    def _model_unlimited_eligible(self, mdl: str, info: dict | None = None) -> bool:
+        """这个候选是否只走可信本地免费 / 明确朋友共享（W2-T4 费用防火墙；未知 own / localhost 代理不算）。"""
+        info = info if isinstance(info, dict) else (self.sources.source_info(mdl) or {})
+        if "unlimited_eligible" in info:
+            return bool(info.get("unlimited_eligible"))
+        provs = self.cfg.providers_for(mdl)
+        if not provs:
+            return not bool(info.get("paid"))
+        from .compute_kind import is_unlimited_eligible
+
+        return all(is_unlimited_eligible(p) for p in provs)
 
     def _credential_states(self, prov) -> tuple[bool, str]:
         tf = getattr(prov, "token_file", None)
@@ -1146,17 +1260,21 @@ class LLMClient:
             return False, "missing"
         try:
             token = prov.read_token()
-        except Exception:  # noqa: BLE001
+        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
             token = None
         return (True, "readable") if token else (False, "unreadable")
 
     def request_plan(self, role: str, model: str | None, *, allow_cloud_images: Callable[[], bool] | None,
                      bg: bool | None = None, no_share: bool = False,
                      has_images: bool = False,
-                     fallback: bool = True, models_override: list[str] | None = None) -> dict:
+                     fallback: bool = True, models_override: list[str] | None = None,
+                     auto_expanded: bool = False) -> dict:
         """统一请求级候选：完整授权顺序 ordered / 可执行 eligible / 需付费确认 held / 跳过 skipped / 已尝试 attempted。
         所有上层（chat、后台 pick/has_eligible_model、图片转述）共用这一份资格与付费边界。
+        auto_expanded=True（自主多 Agent / 无限模式扩展）：硬拦非可信本地免费 / 明确朋友共享的来源（除非用户点名了这个模型），
+        绝不会退到付费 key；全部本地来源都不可用时走既有 held 错误路径，不偷偷烧付费额度。
         allow_cloud_images 无默认：调用边界必须显式决定；has_images 且没有授权回调时，非 OWN 来源按拒绝处理。"""
+        auto_expanded = bool(auto_expanded or AUTO_EXPANDED.get())
         explicit_check = role in ("diagnostic", "test")
         bg_flag = False if explicit_check else (not share_allowed(role) if bg is None else bool(bg))
         managed = bool(getattr(self.sources, "managed", False))
@@ -1183,7 +1301,7 @@ class LLMClient:
                     if callable(fn_t):
                         try:
                             pref_t = fn_t()
-                        except Exception:  # noqa: BLE001
+                        except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
                             pref_t = None
                 seen: set[str] = set()
                 groups: list[list[str]] = []
@@ -1294,18 +1412,34 @@ class LLMClient:
         held: list[dict] = []
         by_model: dict[str, list[dict]] = {m: [] for m in model_slots}
         held_models: set[str] = set()
-        legacy_behind = False
+        blocked_models: set[str] = set()
+        auto_blocked: list[dict] = []
+        free_seen_before = False
         for mdl in model_slots:
             info = self.sources.source_info(mdl) or {}
             sid = info.get("id") or (mdl[len(SRC_PREFIX):] if mdl.startswith(SRC_PREFIX) else PLATFORM)
             name = info.get("name") or mdl
             paid = bool(info.get("paid"))
+            entry = ordered_by_id.get(sid) if ordered else None
+            auto_block = False
+            blocked_paid = False
+            if auto_expanded and not explicit_check:
+                explicit_choice = bool(model and mdl == model and not self.cfg.is_disabled(model))
+                if ordered:
+                    real_source = entry is not None
+                elif sid == PLATFORM or not mdl.startswith(SRC_PREFIX):
+                    # 平台组：必须真的开着且有 provider 才算一个来源；未配置 / 停用的 platform 壳不是被拦的付费来源。
+                    real_source = bool(self.cfg.platform_on() and self.cfg.providers_for(mdl))
+                else:
+                    real_source = bool(self.cfg.providers_for(mdl))
+                if real_source and not explicit_choice and not self._model_unlimited_eligible(mdl, info):
+                    auto_block = True
+                    # 只有真正的付费/带 key 用户来源才作为「被拦下的付费来源」上报；
+                    # 未验证的本地代理 / 未知端点只按不可信来源跳过，绝不把平台壳报成付费来源。
+                    blocked_paid = bool(paid or (info.get("kind") == "user" and info.get("has_key")))
             skip_hold = bool(model and fallback and not bg_flag and not explicit_check and not self.cfg.is_disabled(model) and mdl == model)
             paid_bk = (not explicit_check and policy != "allow" and not skip_hold
-                       and self._is_paid_backup(mdl, info, ordered, legacy_behind))
-            if not paid:
-                legacy_behind = True
-            entry = ordered_by_id.get(sid) if ordered else None
+                       and self._is_paid_backup(mdl, info, ordered, free_seen_before))
             blocked_entry = None
             if ordered:
                 if entry is None:
@@ -1316,19 +1450,32 @@ class LLMClient:
                                          "blocked_reason": reason, "blocked_msg": reason}
                 elif entry.get("blocked_reason"):
                     blocked_entry = entry
-            if paid and paid_bk:
-                held_models.add(mdl)
+            if auto_block or (paid and paid_bk):
                 hs = self.provider_health(next((p.name for p in self.cfg.providers_for(mdl)), ""), mdl) if hasattr(self, "provider_health") and self.cfg.providers_for(mdl) else {"state": "unknown"}
-                rec = {"id": sid, "source_id": sid, "source_name": name, "model": mdl, "name": name, "paid": True,
-                       "paid_backup": True, "credential_state": (entry or {}).get("credential_state", "unknown"),
-                       "health": hs, "retry_at": None, "blocked_reason": "paid_fallback_needs_ok",
-                       "blocked_kind": "paid_fallback_needs_ok", "provider": None, "prov": None,
+                is_held = bool((not auto_block) or blocked_paid)
+                rec = {"id": sid, "source_id": sid, "source_name": name, "model": mdl, "name": name,
+                       "paid": bool(paid or (auto_block and blocked_paid)),
+                       "paid_backup": bool((not auto_block) or blocked_paid),
+                       "credential_state": (entry or {}).get("credential_state", "unknown"),
+                       "health": hs, "retry_at": None,
+                       "blocked_reason": "paid_fallback_needs_ok" if is_held else "auto_expanded_blocked",
+                       "blocked_kind": "paid_fallback_needs_ok" if is_held else "source_blocked",
+                       "provider": None, "prov": None,
                        "alias": mdl, "wire_model": info.get("model") or mdl, "source_identity": None,
-                       "eligible": False, "held": True, "attempted": False}
-                held.append(rec)
+                       "eligible": False, "held": is_held, "attempted": False}
+                if auto_block:
+                    rec["auto_expanded_blocked"] = True
+                    auto_blocked.append(rec)
+                if is_held:
+                    held_models.add(mdl)
+                    held.append(rec)
+                else:
+                    blocked_models.add(mdl)
                 paths.append(rec)
                 skipped.append(rec)
                 continue
+            if not paid:
+                free_seen_before = True
             if blocked_entry is not None:
                 reason = str(blocked_entry.get("blocked_reason") or "unknown")
                 kind = reason_error_kind(reason)
@@ -1400,7 +1547,7 @@ class LLMClient:
                     paths.append(rec)
                     skipped.append(rec)
 
-        models = [m for m in model_slots if m not in held_models]
+        models = [m for m in model_slots if m not in held_models and m not in blocked_models]
         primary = None
         primary_error = None
         lost = None
@@ -1450,9 +1597,10 @@ class LLMClient:
                                None, "no_source")
         return {"ordered": ordered, "models": models, "model_slots": model_slots, "paths": paths,
                 "eligible": [p for p in paths if p.get("eligible")], "held": held, "skipped": skipped,
+                "auto_blocked": auto_blocked,
                 "by_model": by_model, "policy": policy, "lost": lost, "primary": primary,
                 "primary_error": primary_error, "explicit_check": explicit_check, "bg": bg_flag,
-                "preferred_platform": pref_platform}
+                "preferred_platform": pref_platform, "auto_expanded": bool(auto_expanded)}
 
     def candidates(self, role: str, model: str | None = None, bg: bool | None = None, no_share: bool = False) -> list[str]:
         """这次调用按顺序试的模型。bg：是不是后台调用（不给按 share_allowed(role) 判断；后台开工前预查时显式给 True）。
@@ -1463,7 +1611,7 @@ class LLMClient:
             model = None
         first = model or self.cfg.model_for(role)
         out = [first]
-        # 有用户来源（R24.4）：按来源顺序整条链兜底；没有：同旧版，本模型 + role_fallback + fallback
+        # 有用户来源（R24.4）：按来源顺序整条链兜底；没有：同原逻辑，本模型 + role_fallback + fallback
         rest = self.cfg.chain_for(role) if self.cfg.sources else [*self.cfg.role_fallback.get(role, []), *self.cfg.fallback]
         for m in rest:
             if m not in out:
@@ -1545,6 +1693,15 @@ class LLMClient:
             while True:
                 try:
                     return await self.gate.run(prov, call, **run_kw)
+                except ResourceLeaseLostUnknown as e:
+                    unknown = LLMError(
+                        f"模型请求已启动，但共享资源租约丢失，结果未知（{e}）", None, "resource_lease_unknown"
+                    )
+                    unknown.result_unknown = True
+                    raise unknown from e
+                except ResourceLeaseUnavailable as e:
+                    raise LLMError(f"共享模型资源暂不可用，未发送请求（{e}）", None,
+                                    "resource_lease_unavailable") from e
                 except LLMError as e:
                     left = queue["deadline"] - time.monotonic() if queue is not None else 0.0
                     if queue is None or share_code(str(e)) != "busy" or left <= 0:
@@ -1636,8 +1793,21 @@ class LLMClient:
             except (LLMError, httpx.HTTPError, TimeoutError) as e:
                 if join.out:
                     await self._account_off_loop(prov, mdl, role, bg, status="failed", sent=more, tools=tools, out=join.out, prio=prio, continues=row, **_timing(att))
+                if isinstance(e, LLMError) and getattr(e, "kind", None) in ("context", "too_long"):
+                    # 续写撞上上下文超限（context / too_long）：不能吞掉当半截回复交回去。先记已发出的部分，再原样抛给上层
+                    # （overflow_retry 据此压缩 / 重试），由调用方决定怎么收尾；其他失败照旧保留原回复。
+                    raise
                 log.warning("续写失败，保留半截的回复：%s", str(e)[:200])
                 return res
+            silent = self._silent_overflow(nxt, mdl, more, tools)
+            truncated = nxt.finish_reason == "length"
+            if silent or truncated:
+                # 续写这半次也是真实花掉的上游请求：按失败记账，再把上下文超长抛给 overflow_retry（不能当成功续写交回去）。
+                await self._account_off_loop(prov, mdl, role, bg, status="failed", usage=nxt.usage, sent=more, tools=tools, out=_result_text(nxt),
+                                             prio=prio, continues=row, **_timing(att))
+                reason = ("续写时输入接近上下文窗口、没有输出（finish_reason=length）" if silent
+                          else f"续写被截断（finish_reason={nxt.finish_reason}）")
+                raise LLMError(f"{reason}，按上下文超长处理", None, "context")
             await self._account_off_loop(prov, mdl, role, bg, status="ok", usage=nxt.usage, sent=more, tools=tools, out=_result_text(nxt), prio=prio,
                           continues=row, **_timing(att))
             tail, dropped = join.finish()
@@ -1699,10 +1869,11 @@ class LLMClient:
         think: bool | str | None = None,
         think_off: bool = False,
         timeout_s: float | None = None,
+        auto_expanded: bool = False,
     ) -> LLMResult:
         """think_off=True：这次调用显式关思考（llm_kinds 的 thinking = off），不看设置里的思考模式开关，按这家模型自己的关法发（thinking.off）。
         timeout_s：这一次请求（发出到收完）最多等多久，只收紧不放宽 total_timeout_s；排队等模型门的时间不算。
-        no_share：不许走朋友分享的来源（读图），候选和每个候选的路都滤掉朋友的，回落也一样。
+        no_share：不许走朋友分享的来源（读图），候选和每个候选的路都滤掉朋友的，降级也一样。
         allow_cloud_images: live permission for sending image bytes to a paid provider；None 在边界只允许 OWN 来源收图（诊断/测试自检除外，
         显式放行合成测试图），需要外发云/付费/分享来源的调用方必须传授权回调。
         think="off"：一步出一小段 JSON 的调用（thinking.off）：认得出关法的模型显式关思考，不看设置里的开关。
@@ -1746,12 +1917,37 @@ class LLMClient:
         def can_send_to(provider) -> bool:
             return not (has_images and provider_kind(provider) != OWN and not cloud_images())
 
+        auto_expanded = bool(auto_expanded or AUTO_EXPANDED.get())
         plan = self.request_plan(role, model, allow_cloud_images=cloud_images, bg=bg, no_share=no_share, has_images=has_images,
-                                 fallback=fallback)
+                                 fallback=fallback, auto_expanded=auto_expanded)
         cands = plan["models"]
         held = plan["held"]
         policy = plan["policy"]
         lost = plan["lost"]
+        auto_held = [h for h in held if h.get("auto_expanded_blocked")] if auto_expanded else []
+        auto_blocked = list(plan.get("auto_blocked") or []) if auto_expanded else []
+
+        def _raise_auto_blocked(inner: Exception | None) -> None:
+            primary = plan.get("primary") or (self.sources.source_info(cands[0]) if cands else None) or {}
+            if auto_held:
+                src = auto_held[0]
+                final = LLMError(
+                    f"自动扩展只允许使用可信本地免费算力，没有改用付费来源「{src.get('name', '')}」：{inner or '本地免费来源当前不可用'}",
+                    getattr(inner, "status", None), "paid_fallback_needs_ok")
+                final.paid_source = {"id": src.get("id", ""), "name": src.get("name", "")}
+            else:
+                # 没有真正的付费来源被拦：不把未知本地代理 / 平台壳伪装成付费来源。
+                final = LLMError(
+                    f"自动扩展只允许使用可信本地免费算力，当前没有可用的可信本地来源：{inner or '本地免费来源当前不可用'}",
+                    getattr(inner, "status", None), "no_source")
+            final.primary = {"id": primary.get("id", ""), "name": primary.get("name", "")}
+            final.inner = inner
+            raise final
+
+        if auto_expanded and not cands and (auto_held or auto_blocked):
+            _raise_auto_blocked(plan.get("primary_error") and
+                                LLMError(plan["primary_error"].get("message") or "本地免费来源不可用", None,
+                                         plan["primary_error"].get("kind") or "unknown"))
         if not cands and not held and has_images and not cloud_images():
             raise LLMError("No permitted provider for original image", 415, "image")
         if not cands and held and policy != "ask":
@@ -1765,6 +1961,7 @@ class LLMClient:
         # 用户当面等着、只剩最后一条路（G-C8-05）：首字也限时，限流等待和连接重试都截在同一个时限里，到点照实报「模型不可用」，不让他干等几分钟
         solo_s = float(getattr(self.cfg, "solo_first_token_timeout_s", 30) or 0) if prio <= model_gate.USER else 0.0
         solo_until: float | None = None
+        resource_lease_blocked: set[str] = set()
         for ci, mdl in enumerate(cands):
             # 结构化输出按这次实际调用的来源选：只支持工具交结果的来源不带 json_schema
             rf, c_tools, c_choice = response_format, tools, tool_choice
@@ -1808,6 +2005,9 @@ class LLMClient:
             img_ctx = {"role": role, "bg": bg, "no_share": no_share, "allow_cloud_images": cloud_images, "outer_model": mdl}
             messages = await self.sources.images.prepare(orig, mdl, context=img_ctx) if has_images and not no_share else orig
             for pi, prov in enumerate(live):
+                resource_id = getattr(getattr(prov, "resource", None), "resource_id", None)
+                if resource_id in resource_lease_blocked:
+                    continue
                 has_alt = pi + 1 < len(live) or more_models
                 call = {"identity": self._call_identity(prov, mdl), "owner": self._new_call_owner(), "leases": []}
 
@@ -1982,6 +2182,16 @@ class LLMClient:
                                 af(e)
                                 break
                             last_err = e
+                            if e.kind == "resource_lease_unknown":
+                                # Provider request began, then lease ownership was lost. The upstream outcome
+                                # cannot be recovered, so stop the whole candidate chain without retry/fallback.
+                                af(e)
+                                raise
+                            if e.kind == "resource_lease_unavailable":
+                                if resource_id:
+                                    resource_lease_blocked.add(resource_id)
+                                af(e)
+                                break
                             # 记账：已经出了字、或超时 / 断开（请求发出去、上游可能还在算）的失败按已发出的输入 + 已收到的输出估一笔；上游明确拒绝（4xx / 5xx 状态、连不上）没算，不记
                             if att["text"] or (not prov.sign and e.status is None and e.kind == "timeout"):
                                 await self._account_off_loop(prov, mdl, role, bg, status="failed", sent=sent, tools=tools, out=att["text"], redo_of=redo["of"], prio=prio, **_timing(att))
@@ -2114,9 +2324,9 @@ class LLMClient:
                                 # 断开类先立即重试一次（连接池里的旧连接可能刚被对端关掉），超时类直接切
                                 if attempt == 0 and not isinstance(e, (httpx.TimeoutException, TimeoutError)):
                                     continue
-                                # 首字总时限（asyncio.timeout → 内建 TimeoutError）在已有备用路时短期冷却；httpx ReadTimeout 等单次普通超时不判死。
-                                force = FailureEffect("network", NETWORK_COOL_S, "backend") if isinstance(e, TimeoutError) and not isinstance(e, httpx.TimeoutException) else None
-                                af(last_err, has_alt=True, force=force)
+                                # 超时（首字总时限 / 读超时）不硬判网络故障、不冷却后端：慢本地推理模型冷启动 / 长思考会被误杀；
+                                # 统一交给 classify_failure（timeout 不污染来源健康），只有明确的连接类故障才冷却。
+                                af(last_err, has_alt=True)
                                 break
                         if solo_until is not None and not has_alt and time.monotonic() >= solo_until:
                             break  # 最后一条路的时限用完了：照实报错
@@ -2136,6 +2346,12 @@ class LLMClient:
                 errs[mdl] = last_err
         if not tried_any and last_err is None:
             last_err = LLMError("没有 provider 服务这些模型")
+        if auto_expanded and (auto_held or auto_blocked):
+            inner = last_err
+            if inner is None and plan.get("primary_error"):
+                pe = plan["primary_error"]
+                inner = LLMError(pe.get("message") or "本地免费来源不可用", None, pe.get("kind") or "unknown")
+            _raise_auto_blocked(inner)
         if held and policy == "ask":
             # 主力都不行、后面只剩用户付费 key：不自动用，问用户一次（答了记在 models.paid_fallback）。
             # 主力是失效的朋友共享时（T-075），原因按共享失效的说法讲
@@ -2303,7 +2519,7 @@ class LLMClient:
                         noted = told
                     try:
                         await asyncio.wait_for(asyncio.shield(gone), SHARE_CANCEL_WAIT_S)
-                    except Exception:  # noqa: BLE001  收不掉也照发：中继那边的上限照样兜底
+                    except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):  # 收不掉也照发：中继那边的上限照样兜底
                         pass
         finally:
             if noted is not None:
@@ -2328,7 +2544,7 @@ class LLMClient:
             # 预热的意义就是量出「到通道的 TCP+TLS 要多久」：这条日志是 P15「第一次很慢」时唯一能对的数（原来只有 debug 级）
             log.info("共享算力：预热 %s 用了 %.0f ms（HTTP %s）", prov.name, spent, r.status_code)
             return r.status_code < 500
-        except Exception:
+        except (httpx.HTTPError, httpx.InvalidURL, ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
             log.info("共享算力：预热 %s 失败（%.0f ms，连接或通道超时 / 拒绝）", prov.name, (time.monotonic() - t0) * 1000, exc_info=True)
             return False
 
@@ -2343,7 +2559,7 @@ class LLMClient:
             try:
                 async with asyncio.timeout(15):
                     await self._client(self.proxy_of(prov)).post(url, headers=headers, content=b"{}")
-            except Exception:
+            except (httpx.HTTPError, httpx.InvalidURL, ImportError, AttributeError, OSError, RuntimeError, TypeError, ValueError):
                 log.debug("share cancel %s failed", rid, exc_info=True)
 
         t = asyncio.get_running_loop().create_task(go())
@@ -2383,20 +2599,43 @@ class LLMClient:
         fields = {k: v for k, v in body.items() if k not in ("messages", "tools")}
         lang = self.cfg.language
 
+        def note_for(dropped):
+            return {"role": "user", "content": context_fit.dropped_note(dropped, lang)} if dropped else None
+
         def with_note(kept, dropped):
-            if not dropped:
+            note = note_for(dropped)
+            if note is None:
                 return kept
-            note = {"role": "user", "content": context_fit.dropped_note(dropped, lang)}
             at = next((i for i, m in enumerate(kept) if m.get("role") != "system"), len(kept))
             return kept[:at] + [note] + kept[at:]
 
-        def measure(kept, dropped):
-            return estimate_budget(with_note(kept, dropped), body.get("tools"), request_fields=fields)
+        def make_measure(rows):
+            counter = None
 
-        kept, dropped, over = context_fit.fit(body["messages"], budget.window - reserve, measure=measure, tools_only=True)
+            def measure(kept, dropped):
+                nonlocal counter
+                if not dropped:
+                    return estimate_budget(kept, body.get("tools"), request_fields=fields)
+                if counter is None:
+                    counter = make_request_budget_counter(rows, body.get("tools"), request_fields=fields)
+                return counter(kept, note_for(dropped))
+
+            return measure
+
+        limit = budget.window - reserve
+        kept, dropped, over = context_fit.fit(body["messages"], limit, measure=make_measure(body["messages"]), tools_only=True)
+        if over and budget.window <= SMALL_WINDOW_MAX_TOKENS:
+            # 删完可删的旧工具组仍超（典型：最后一组里的超大工具结果 / 超大工具调用参数）：
+            # 只在请求副本上按窗口比例裁剪 oversized 工具结果与 assistant.tool_calls 参数，再按原口径重算一次；
+            # 正常大小（未超单条上限）的内容原样保留，库里的历史行不动。
+            prepared, pruned = context_fit.prune_tool_results(body["messages"], budget.window, lang=lang)
+            if pruned:
+                kept, dropped, over = context_fit.fit(prepared, limit, measure=make_measure(prepared), tools_only=True)
         if over:
             raise LLMError(f"input about {budget.window - reserve + over} tokens / window {budget.window} / reserve {reserve}: too long", kind="too_long")
         body["messages"] = with_note(kept, dropped)
+        if self._provider_caps(model).get("supports_consecutive_user") is False:
+            body["messages"] = coalesce_wire_roles(body["messages"])
         headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -2504,6 +2743,7 @@ class LLMClient:
                 return await finish()
             lines = resp.aiter_lines()
             noticed = None
+            saw_done = False
             try:
                 async for line in lines:
                     line = line.strip()
@@ -2513,6 +2753,7 @@ class LLMClient:
                     first.reschedule(None)  # 上游开始回了：之后只受 total_timeout_s / read_timeout_s 限制
                     model_gate.first_token()  # 活跃并发：从预填充转成流式生成（只第一次有效）
                     if data == "[DONE]":
+                        saw_done = True
                         # 读完剩下的 chunked 结尾再退出：中途 break 会让 httpx 关掉连接，连接池就复用不了（bench 实测 10 次调用建 10 个连接）
                         try:
                             async with asyncio.timeout(2):
@@ -2540,6 +2781,9 @@ class LLMClient:
             finally:
                 if noticed:
                     noticed(None)
+            if not saw_done and acc.finish_reason is None and (acc.text or acc.reasoning or acc._calls):
+                # 流到一半正常 EOF、既没有 [DONE] 也没有 finish_reason：不是完整回复，交给原重试 / 记账 / 续传路径
+                raise httpx.RemoteProtocolError("peer closed connection without sending complete message body", request=resp.request)
         return await finish()
 
     async def chat_json(self, messages: list[dict], *, role: str, model: str | None = None, kind: str | None = None) -> Any:
@@ -2594,5 +2838,5 @@ class LLMClient:
             r = await kind_call.chat(self, kind_cfg(None, "source.probe"), probe_messages(), role="chat", model=model, fallback=False)
             ok = "42" in r.text
             return ok, f"{r.text.strip()[:40]} via {r.provider}", time.monotonic() - t0
-        except Exception as e:  # noqa: BLE001
+        except (LLMError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
             return False, f"{type(e).__name__}: {str(e)[:200]}", time.monotonic() - t0

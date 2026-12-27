@@ -7,6 +7,7 @@ from __future__ import annotations
 
 def register_all(tools, app=None) -> None:
     from ..annual_report import runner as annual_report_runner
+    from ..annual_report import plugin as annual_report_plugin
     from ..phone import phone_use
     from ..browser import runtime as browser_runtime
 
@@ -14,20 +15,33 @@ def register_all(tools, app=None) -> None:
     phone_use.register_callbacks()
     browser_runtime.register_callbacks()
     annual_report_runner.register_callbacks()
+    annual_report_plugin.register(tools, app)
 
 
 def reset_all() -> None:
     """清空全部登记口（测试夹具用）。"""
+    from ..chat import first_screen
     from ..jobs import delegated
     from ..runtime import shutdown
     from ..jobs import delegation, native
     from ..modules import halt
     from ..runtime import pools, reconcile
+    from ..works import artifacts
 
     delegated.reset_sources()
+    delegated.reset_views()
+    first_screen.reset_direct_actions()
+    artifacts.reset_delivery_owners()
     delegation.reset_probes()
     native.reset_alive()
     halt.reset_halters()
     pools.reset_counters()
     reconcile.reset_scanners()
     shutdown.clear_exit_hooks()
+
+
+def plugin_boot_hooks() -> list[dict]:
+    """插件登记的启动恢复表条目（由 App 装配层统一登记，不给每个插件写一份导入）。"""
+    from ..annual_report import plugin as annual_report_plugin
+
+    return annual_report_plugin.boot_hooks()

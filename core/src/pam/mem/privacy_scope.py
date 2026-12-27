@@ -26,6 +26,8 @@ class PrivacyScopeUnavailable(RuntimeError):
 
 
 _SENTENCE = re.compile(r"[^。！？!?…\n]*[。！？!?…\n]|[^。！？!?…\n]+")  # 与 annual familiar_context 同一按句口径（只切标点 / 换行，不切 .）
+# 「不再记的话题」是给写记忆模型的指令，不是被忘掉的内容：它必须带着话题名，不能被按句剔除（否则模型就不知道不要记什么）。
+_NO_RECORD_SENTENCE = re.compile(r"^\s*他说过不要记的话题：")
 _POLICY_ERRORS = (OSError, ValueError, TypeError, RuntimeError, AttributeError, UnicodeError, sqlite3.Error)
 SESSION_ENTITY = "privacy_session"  # agent_ingest/obs 写进 observation.entities 的完整会话元数据（cwd / 全量文件集 / 身份）
 
@@ -286,25 +288,81 @@ class PrivacyScope:
                 clean["entities"] = json.dumps(self._sanitize_entities(parsed, at), ensure_ascii=False)
         return clean
 
+    def sanitize_text(self, text: str, at: float | None = None) -> str:
+        """与 scrub 同一实现：按当前策略快照清洗一段文字（供各模型输入面共用）。"""
+        return self.scrub(text, at=at)
+
+    def scrub_value(self, value: Any, at: float | None = None) -> Any:
+        """递归清洗 dict / list / tuple / str 里的每一个字符串值，返回独立副本（不改原对象）。
+        非字符串标量原样保留；键名保留（实体 type / path 等结构字段不能丢）。"""
+        if isinstance(value, str):
+            return self.scrub(value, at=at)
+        if isinstance(value, dict):
+            return {k: self.scrub_value(v, at=at) for k, v in value.items()}
+        if isinstance(value, list):
+            return [self.scrub_value(v, at=at) for v in value]
+        if isinstance(value, tuple):
+            return tuple(self.scrub_value(v, at=at) for v in value)
+        return copy.deepcopy(value)
+
+    def scrub_messages(self, messages: list[dict], at: float | None = None) -> list[dict]:
+        """模型消息列表的统一清洗入口：返回独立副本，content / tool_calls（含嵌套块里的 text / alt）逐字符串 scrub。
+        role / tool_call_id / message_id / name 等结构字段保持原样；原消息不改。"""
+        out: list[dict] = []
+        for msg in messages or []:
+            if not isinstance(msg, dict):
+                out.append(self.scrub_value(msg, at=at))
+                continue
+            item = dict(msg)
+            if "content" in item:
+                item["content"] = self.scrub_value(item["content"], at=at)
+            if "tool_calls" in item and item["tool_calls"] is not None:
+                item["tool_calls"] = self.scrub_value(item["tool_calls"], at=at)
+            if isinstance(item.get("images"), list):
+                item["images"] = self.scrub_images(item["images"], at=at)
+            out.append(item)
+        return out
+
+    def scrub_images(self, images: list[dict] | None, at: float | None = None) -> list[dict] | None:
+        """读图步骤的 images 块：只清洗文字字段（text / alt），图片数据 / URL 保持原样（不改原对象）。"""
+        if not images:
+            return images
+        out: list[dict] = []
+        for img in images:
+            if isinstance(img, dict):
+                item = dict(img)
+                for key in ("text", "alt"):
+                    if isinstance(item.get(key), str):
+                        item[key] = self.scrub(item[key], at=at)
+                if isinstance(item.get("image_url"), dict):
+                    url = dict(item["image_url"])
+                    if isinstance(url.get("detail"), str):
+                        url["detail"] = self.scrub(url["detail"], at=at)
+                    item["image_url"] = url
+                out.append(item)
+            else:
+                out.append(self.scrub_value(img, at=at))
+        return out
+
     def _sanitize_entities(self, ents: list, at: float | None) -> list:
         out: list = []
         for ent in ents:
             if isinstance(ent, dict):
-                item = dict(ent)
-                if item.get("type") == SESSION_ENTITY:
-                    for key in ("value", "cwd", "session_file", "agent", "sid", "device_id"):
-                        if isinstance(item.get(key), str):
-                            item[key] = self.scrub(item[key], at=at)
-                    if isinstance(item.get("files"), list):
-                        item["files"] = [v for f in item["files"] if isinstance(f, str) and (v := self.scrub(f, at=at)) and v.strip()]
+                if ent.get("type") == SESSION_ENTITY:
+                    item = self.scrub_value(ent, at=at)
+                    item["type"] = SESSION_ENTITY
+                    if isinstance(ent.get("files"), list):
+                        item["files"] = [v for f in ent["files"] if isinstance(f, str) and (v := self.scrub(f, at=at)) and v.strip()]
+                    if ent.get("paths_redacted"):
+                        item["paths_redacted"] = True
                     out.append(item)
                     continue
+                item = self.scrub_value(ent, at=at)
+                if isinstance(ent.get("type"), str):
+                    item["type"] = ent["type"]
                 value = item.get("value")
-                if isinstance(value, str):
-                    value = self.scrub(value, at=at)
-                    if not value.strip():
-                        continue
-                    item["value"] = value
+                if isinstance(ent.get("value"), str) and not (isinstance(value, str) and value.strip()):
+                    continue
                 out.append(item)
             elif isinstance(ent, str):
                 value = self.scrub(ent, at=at)
@@ -320,8 +378,9 @@ class PrivacyScope:
             return self.terms
         return self.terms + tuple(term for term in dict.fromkeys(extra) if term not in self.terms)
 
-    def scrub(self, text: str, at: float | None = None) -> str:
-        """按快照逐句剔除：命中屏蔽路径或遗忘/墓碑（含解禁时间窗）的整句不要；脏文本才重组，干净原文逐字保留。"""
+    def scrub(self, text: str, at: float | None = None, *, protect_no_record: bool = True) -> str:
+        """按快照逐句剔除：命中屏蔽路径或遗忘/墓碑（含解禁时间窗）的整句不要；脏文本才重组，干净原文逐字保留。
+        protect_no_record=False 时连「不再记的话题」那句也按普通文本清洗（摘要等不能带出被忘词的模型输入边界）。"""
         if not isinstance(text, str) or not text:
             return ""
         try:
@@ -332,18 +391,23 @@ class PrivacyScope:
             assert pieces[0] is not None
             dropped = False
             drop = [False] * len(pieces)
+            protected = [protect_no_record and bool(_NO_RECORD_SENTENCE.match(m.group(0))) for m in pieces]
             for i, m in enumerate(pieces):
-                if self.mentions_blocked(m.group(0)):
+                if not protected[i] and self.mentions_blocked(m.group(0)):
                     drop[i] = dropped = True
-            if not dropped and self.mentions_blocked(text):
+            visible = "".join(m.group(0) for i, m in enumerate(pieces) if not protected[i])
+            if not dropped and self.mentions_blocked(visible):
                 # 路径本身跨过句界 / 标点：逐片看不出时整条保守丢掉。
                 return ""
             spans = forget_block.term_spans(text, terms, self.exclude)
-            if not spans and terms and forget_block.term_hit(text, terms, self.exclude):
+            if not spans and terms and forget_block.term_hit(visible, terms, self.exclude):
                 return ""
             for start, end in spans:
+                hits = [i for i, m in enumerate(pieces) if m.start() < end and m.end() > start]
+                if hits and all(protected[i] for i in hits):
+                    continue
                 for i, m in enumerate(pieces):
-                    if m.start() < end and m.end() > start:
+                    if not protected[i] and m.start() < end and m.end() > start:
                         drop[i] = dropped = True
             kept: list[str] = []
             for i, m in enumerate(pieces):
@@ -363,4 +427,4 @@ def load(app: "App") -> PrivacyScope:
     return PrivacyScope(_load_blocked_dirs(app), *_load_forgotten(app))
 
 
-__all__ = ["PrivacyScope", "PrivacyScopeUnavailable", "SESSION_ENTITY", "load", "resolve_path"]
+__all__ = ["PrivacyScope", "PrivacyScopeUnavailable", "SESSION_ENTITY", "load", "resolve_path", "mask_entity"]

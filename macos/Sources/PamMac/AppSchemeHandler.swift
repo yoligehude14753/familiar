@@ -44,13 +44,19 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         let body: Data
     }
 
+    var coreURLs: [String] = []
+    var missingScript = false
     private let mutex = NSLock()
     private var stopped: Set<ObjectIdentifier> = []
 
     // MARK: WKURLSchemeHandler
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
-        let reply = Self.reply(for: urlSchemeTask.request.url)
+        let url = urlSchemeTask.request.url
+        let reply = Self.reply(for: url, coreURLs: coreURLs)
+        if reply.status == 404, let url, url.path.hasPrefix("/assets/"), ["js", "mjs"].contains(url.pathExtension) {
+            missingScript = true
+        }
         // WebKit 可能在 stop 之后还走到这里：已经停掉的 task 再回调会抛异常
         mutex.lock()
         let dead = stopped.contains(ObjectIdentifier(urlSchemeTask))
@@ -72,8 +78,8 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     // MARK: 供源（纯函数，单测直接调）
 
     /// 请求 → 回包：只认 app://familiar，路径过三道闸（解码后的段、真实路径前缀、普通文件），再补 MIME / CSP / 缓存头
-    static func reply(for url: URL?, root: URL? = AppSchemeHandler.root) -> Reply {
-        guard let url, url.scheme?.lowercased() == scheme, url.host?.lowercased() == host else {
+    static func reply(for url: URL?, root: URL? = AppSchemeHandler.root, coreURLs: [String] = []) -> Reply {
+        guard let url, ShellTrust.isBundledPage(url) else {
             return plain(404, "not found")
         }
         guard let root, isDirectory(root) else { return plain(404, "web assets missing") }
@@ -88,11 +94,11 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             "Content-Type": mimeType(forExtension: ext),
             "Content-Length": String(data.count),
             "Cache-Control": cacheControl(for: file, root: root),
-            // 包内页只由本机壳供：不嗅探、不外带 Referer；脚本 / 样式 / 媒体只认包内，连 Core 的 http(s) 与 ws(s) 照旧放行
+            // 包内页只由本机壳供：不嗅探、不外带 Referer；脚本和样式只认包内，媒体还可来自当前 Core 名册
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
         ]
-        if ext == "html" || ext == "htm" { headers["Content-Security-Policy"] = contentSecurityPolicy }
+        if ext == "html" || ext == "htm" { headers["Content-Security-Policy"] = contentSecurityPolicy(coreURLs: coreURLs) }
         return Reply(status: 200, headers: headers, body: data)
     }
 
@@ -155,22 +161,25 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
         return file.path.hasPrefix(assetRoot.path + "/") ? "public, max-age=31536000, immutable" : "no-cache"
     }
 
-    /// 包内首屏的 CSP：脚本 / 样式 / 媒体只认包内资源；页面要连 Core（http(s) 与 ws(s)，含局域网裸地址）所以放行网络；
-    /// 不许 object、不许改 base、不许表单提交到别处 —— 首屏这一页没有一处需要它们。
-    static let contentSecurityPolicy = [
-        "default-src 'self'",
-        "script-src 'self'",
-        "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data: blob:",
-        "media-src 'self' data: blob:",
-        "font-src 'self' data:",
-        "connect-src 'self' http: https: ws: wss:",
-        "frame-src 'self' data: blob:",
-        "worker-src 'self' blob:",
-        "object-src 'none'",
-        "base-uri 'none'",
-        "form-action 'none'",
-    ].joined(separator: "; ")
+    /// LAN 上的带票图片、音视频和预览帧可读取 Core。Relay 走 Web 隧道后使用 blob:。
+    static func contentSecurityPolicy(coreURLs: [String]) -> String {
+        let origins = Set(coreURLs.compactMap(ShellTrust.mediaOrigin)).sorted()
+        let media = (["'self'", "data:", "blob:"] + origins).joined(separator: " ")
+        return [
+            "default-src 'self'",
+            "script-src 'self'",
+            "style-src 'self' 'unsafe-inline'",
+            "img-src \(media)",
+            "media-src \(media)",
+            "font-src 'self' data:",
+            "connect-src 'self' http: https: ws: wss:",
+            "frame-src \(media)",
+            "worker-src 'self' blob:",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+        ].joined(separator: "; ")
+    }
 
     // MARK: 小工具
 

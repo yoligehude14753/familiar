@@ -158,6 +158,7 @@ def _capture_pools(monkeypatch: pytest.MonkeyPatch) -> list[object]:
 @pytest.mark.parametrize("mode", ["cancel", "timeout"])
 def test_slow_child_is_reaped_and_pool_lock_is_released(tmp_path, monkeypatch, caplog, mode):
     original_parse = census._parse_chunk
+    normal_batch_timeout = census.BATCH_TIMEOUT_S
     if mode == "timeout":
         monkeypatch.setattr(census, "BATCH_TIMEOUT_S", 0.2)
     created = _capture_pools(monkeypatch)
@@ -201,7 +202,391 @@ def test_slow_child_is_reaped_and_pool_lock_is_released(tmp_path, monkeypatch, c
         time.sleep(0.05)
     assert all(not _pid_alive(pid) for pid in pids), f"子进程未回收：{pids}"
 
+    # 0.2 秒只用于故障注入。用真实扫描预算验证下一批能获取同一把锁。
+    monkeypatch.setattr(census, "BATCH_TIMEOUT_S", normal_batch_timeout)
     _assert_second_scan_not_blocked(tmp_path, monkeypatch, original_parse)
+
+
+# ---------------------------------------------------------------- 2b. 假池 + 可控 Future：有界滑窗 / 顺序统计 / 超时刷新 / 取消不补发
+
+
+class _FakeBatchPool:
+    """假进程池：不启动子进程，只记录提交并返回可控 Future。"""
+
+    def __init__(self, *, total: int, workers: int):
+        self.total = total
+        self.workers = workers
+        self.submitted: list[int] = []
+        self.futures: dict[int, concurrent.futures.Future] = {}
+        self.released: set[int] = set()
+        self.blocked_once: set[int] = set()
+        self.max_unconfirmed = 0
+        self.taken = 0
+        self.shutdown_calls: list[tuple[bool, bool]] = []
+
+    def submit(self, fn, job):
+        index = int(Path(job[1][0]).stem.rsplit("-", 1)[-1])
+        self.submitted.append(index)
+        self.futures[index] = concurrent.futures.Future()
+        self.max_unconfirmed = max(self.max_unconfirmed, len(self.submitted) - self.taken)
+        return self.futures[index]
+
+    def shutdown(self, wait=True, cancel_futures=False):
+        self.shutdown_calls.append((wait, cancel_futures))
+
+
+def _fake_batch_result(index: int):
+    return ([_session(f"batch-{index}", cwd=f"/work/batch-{index}", tokens=100 + index,
+                      texts=[f"第 {index} 批原话"])],
+            {"hit": index + 1, "miss": 100 + index})
+
+
+def _fake_batch_files(tmp_path: Path, count: int = 12) -> list[tuple[object, Path]]:
+    source = BY_ID["claude"]
+    return [(source, tmp_path / f"batch-{index}.jsonl") for index in range(count)]
+
+
+def _release_fake_futures(pool: _FakeBatchPool, indices: list[int]) -> set[concurrent.futures.Future]:
+    finished: set[concurrent.futures.Future] = set()
+    for index in indices:
+        fut = pool.futures[index]
+        if not fut.done():
+            fut.set_result(_fake_batch_result(index))
+            pool.released.add(index)
+        finished.add(fut)
+    return finished
+
+
+def test_sliding_window_bounds_unconfirmed_and_preserves_order_stats(tmp_path, monkeypatch):
+    worker_count = 4
+    pool = _FakeBatchPool(total=12, workers=worker_count)
+    monkeypatch.setattr(census, "ProcessPoolExecutor", lambda *args, **kwargs: pool)
+    cache_stats: dict[str, int] = {}
+    progress_lines: list[str] = []
+    snapshots: list[tuple[int, dict[str, int]]] = []
+
+    def progress(line: str) -> None:
+        progress_lines.append(line)
+        done = int(line.split()[1].split("/")[0])
+        pool.taken = done
+        snapshots.append((done, dict(cache_stats)))
+
+    wait_calls = 0
+
+    def fake_wait(futures, timeout=None, return_when=None):
+        nonlocal wait_calls
+        wait_calls += 1
+        assert return_when is concurrent.futures.FIRST_COMPLETED
+        pending_set = set(futures)
+        assert pending_set, "空窗不得用空 Future 集合空转"
+        indices = sorted(i for i, fut in pool.futures.items() if fut in pending_set)
+        blocked = next((start for start in range(0, pool.total, pool.workers)
+                        if start in indices and start not in pool.released), None)
+        if blocked is not None:
+            if blocked in pool.blocked_once:
+                to_release = indices
+                pool.blocked_once.remove(blocked)
+            else:
+                pool.blocked_once.add(blocked)
+                to_release = [i for i in indices if i != blocked]
+        else:
+            to_release = indices
+        return _release_fake_futures(pool, to_release), set()
+
+    monkeypatch.setattr(census, "_wait_futures", fake_wait)
+    sessions = census._parse_batches(
+        _fake_batch_files(tmp_path), year=YEAR, tz_name=TZ, workers=worker_count,
+        progress=progress, cache=None, cache_stats=cache_stats, cancel_check=None)
+
+    assert pool.submitted == list(range(12))
+    assert pool.max_unconfirmed <= worker_count, f"未确认批次超过 worker 数：{pool.max_unconfirmed}"
+    assert pool.max_unconfirmed == worker_count
+    assert wait_calls > 0
+    assert [session.session_id for session in sessions] == [f"batch-{index}" for index in range(12)]
+    assert progress_lines == [f"解析 {done}/12 批（{done} 条 Session）" for done in range(1, 13)]
+    for done, snapshot in snapshots:
+        assert snapshot == {
+            "hit": sum(range(1, done + 1)),
+            "miss": sum(100 + index for index in range(done)),
+        }
+    assert cache_stats == {
+        "hit": sum(range(1, 13)),
+        "miss": sum(100 + index for index in range(12)),
+    }
+    assert pool.shutdown_calls == [(True, True)]
+
+
+def test_sliding_window_timeout_advances_only_with_next_index(tmp_path, monkeypatch, caplog):
+    worker_count = 4
+    pool = _FakeBatchPool(total=12, workers=worker_count)
+
+    class _FakeClock:
+        def __init__(self):
+            self.now = 0.0
+
+        def monotonic(self) -> float:
+            return self.now
+
+    clock = _FakeClock()
+    monkeypatch.setattr(census, "time", clock)
+    monkeypatch.setattr(census, "BATCH_TIMEOUT_S", 10.0)
+    monkeypatch.setattr(census, "ProcessPoolExecutor", lambda *args, **kwargs: pool)
+    wait_calls = 0
+
+    def fake_wait(futures, timeout=None, return_when=None):
+        nonlocal wait_calls
+        wait_calls += 1
+        pending_set = set(futures)
+        assert pending_set, "空窗不得用空 Future 集合空转"
+        indices = sorted(i for i, fut in pool.futures.items() if fut in pending_set)
+        finished: set[concurrent.futures.Future] = set()
+        if wait_calls == 1:
+            clock.now = 6.0
+            finished = _release_fake_futures(pool, [i for i in indices if i != 0])
+        elif wait_calls == 2:
+            clock.now = 11.0
+        else:
+            clock.now = 17.0
+        return finished, set()
+
+    monkeypatch.setattr(census, "_wait_futures", fake_wait)
+    with pytest.raises(TimeoutError):
+        census._parse_batches(
+            _fake_batch_files(tmp_path), year=YEAR, tz_name=TZ, workers=worker_count,
+            progress=None, cache=None, cache_stats={}, cancel_check=None)
+
+    # 第 0 批阻塞、后续批次完成不得刷新无进展计时；超过阈值就应立即超时且不再补位。
+    assert wait_calls == 2
+    assert pool.submitted == [0, 1, 2, 3]
+    assert pool.max_unconfirmed <= worker_count
+    assert pool.shutdown_calls == [(False, True)]
+    assert "超时" in caplog.text
+
+
+@pytest.mark.parametrize("trigger", ["after_wave", "after_first_submit"])
+def test_sliding_window_cancel_does_not_reissue_jobs(tmp_path, monkeypatch, trigger):
+    worker_count = 4
+    pool = _FakeBatchPool(total=12, workers=worker_count)
+    cancel = threading.Event()
+    if trigger == "after_first_submit":
+        submit_once = pool.submit
+
+        def submit_and_cancel(fn, job):
+            fut = submit_once(fn, job)
+            cancel.set()
+            return fut
+
+        pool.submit = submit_and_cancel
+    monkeypatch.setattr(census, "ProcessPoolExecutor", lambda *args, **kwargs: pool)
+    wait_calls = 0
+
+    def fake_wait(futures, timeout=None, return_when=None):
+        nonlocal wait_calls
+        wait_calls += 1
+        pending_set = set(futures)
+        assert pending_set, "空窗不得用空 Future 集合空转"
+        indices = sorted(i for i, fut in pool.futures.items() if fut in pending_set)
+        finished = _release_fake_futures(pool, [i for i in indices if i < worker_count])
+        if trigger == "after_wave":
+            cancel.set()
+        return finished, set()
+
+    monkeypatch.setattr(census, "_wait_futures", fake_wait)
+    progress_lines: list[str] = []
+    with pytest.raises(concurrent.futures.CancelledError):
+        census._parse_batches(
+            _fake_batch_files(tmp_path), year=YEAR, tz_name=TZ, workers=worker_count,
+            progress=progress_lines.append, cache=None, cache_stats={},
+            cancel_check=cancel.is_set)
+
+    if trigger == "after_wave":
+        assert pool.submitted == [0, 1, 2, 3]
+        assert pool.max_unconfirmed <= worker_count
+        assert len(progress_lines) == worker_count
+        assert wait_calls == 1
+    else:
+        assert pool.submitted == [0]
+        assert pool.max_unconfirmed <= worker_count
+        assert progress_lines == []
+        assert wait_calls == 0
+    assert pool.shutdown_calls and pool.shutdown_calls[-1] == (False, True)
+
+
+# ---------------------------------------------------------------- 2c. 同目录扫描锁串行 / 等待取消 / 异目录并行
+
+
+def _parse_batch_files(directory: Path) -> list[tuple[object, Path]]:
+    directory.mkdir(parents=True, exist_ok=True)
+    return [(BY_ID["claude"], directory / "synthetic.jsonl")]
+
+
+def _hold_scan_lock(cache, ready, release):
+    with census._scan_lock(cache):
+        ready.set()
+        assert release.wait(10)
+
+
+def test_scan_directory_lock_excludes_other_core_processes(tmp_path, monkeypatch):
+    ctx = census.multiprocessing.get_context("spawn")
+    cache = str(tmp_path / "data" / "annual_report" / "scan_cache.sqlite")
+    ready, release = ctx.Event(), ctx.Event()
+    owner = ctx.Process(target=_hold_scan_lock, args=(cache, ready, release))
+    owner.start()
+    try:
+        assert ready.wait(10)
+        monkeypatch.setattr(census, "SCAN_LOCK_TIMEOUT_S", 0.15)
+        with pytest.raises(TimeoutError, match="scan lock"):
+            with census._scan_lock(cache):
+                pytest.fail("第二个 Core 不得进入同一个目录的扫描")
+    finally:
+        release.set()
+        owner.join(5)
+        if owner.is_alive():
+            owner.kill()
+            owner.join(5)
+    assert owner.exitcode == 0
+    with census._scan_lock(cache):
+        assert (Path(cache).parent / ".scan.lock").is_file()
+
+
+def test_parse_batches_serializes_same_cache_and_cancels_waiter(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAM_HOME", str(tmp_path / "pam-home"))
+    cache = tmp_path / "data" / "annual_report" / "scan_cache.sqlite"
+    files = _parse_batch_files(tmp_path / "files")
+    first_entered = threading.Event()
+    release_first = threading.Event()
+    waiter_entered = threading.Event()
+    entered_calls: list[str] = []
+    calls_lock = threading.Lock()
+
+    def fake_parse(job):
+        name = threading.current_thread().name
+        with calls_lock:
+            entered_calls.append(name)
+        if name == "first-scan":
+            first_entered.set()
+            if not release_first.wait(timeout=10):
+                raise AssertionError("首线程没有被释放")
+        elif name == "waiter-scan":
+            waiter_entered.set()
+        return [], {"hit": 0, "miss": 0, "skip": 0}
+
+    monkeypatch.setattr(census, "_parse_chunk", fake_parse)
+    waiter_cancel = threading.Event()
+    results: dict[str, tuple[str, object]] = {}
+
+    def run(name: str, cancel_check) -> None:
+        try:
+            out = census._parse_batches(files, year=YEAR, tz_name=TZ, workers=1, progress=None,
+                                        cache=str(cache), cache_stats={}, cancel_check=cancel_check)
+            results[name] = ("ok", out)
+        except BaseException as exc:  # noqa: BLE001 - 回归要检查原始异常类型
+            results[name] = ("error", exc)
+
+    first = threading.Thread(name="first-scan", target=run, args=("first", None), daemon=True)
+    waiter = threading.Thread(name="waiter-scan", target=run, args=("waiter", waiter_cancel.is_set), daemon=True)
+    try:
+        first.start()
+        assert first_entered.wait(timeout=10), "首线程没有进入 _parse_chunk"
+        waiter.start()
+        assert not waiter_entered.wait(timeout=0.5), "同目录等待方在首个释放前进入了 _parse_chunk"
+        assert first.is_alive()
+        started = time.monotonic()
+        waiter_cancel.set()
+        waiter.join(timeout=5)
+        assert not waiter.is_alive(), "等待锁时的取消没有及时返回"
+        assert time.monotonic() - started < 5
+        assert results.get("waiter", ("", None))[0] == "error", results
+        assert isinstance(results["waiter"][1], concurrent.futures.CancelledError)
+        assert first.is_alive() and not release_first.is_set(), "等待方取消影响了首个扫描"
+        assert entered_calls == ["first-scan"]
+    finally:
+        waiter_cancel.set()
+        release_first.set()
+        if waiter.is_alive():
+            waiter.join(timeout=5)
+        if first.is_alive():
+            first.join(timeout=10)
+    assert results.get("first", ("", None))[0] == "ok", results
+    assert entered_calls == ["first-scan"]
+
+    # 退出后同一路径可以重新获得锁并执行；锁文件保留，不做 unlink。
+    reentered = threading.Event()
+
+    def fake_parse_again(job):
+        reentered.set()
+        return [], {"hit": 0, "miss": 0, "skip": 0}
+
+    monkeypatch.setattr(census, "_parse_chunk", fake_parse_again)
+    out = census._parse_batches(files, year=YEAR, tz_name=TZ, workers=1, progress=None,
+                                cache=str(cache), cache_stats={}, cancel_check=None)
+    assert out == []
+    assert reentered.is_set()
+    assert (cache.parent / ".scan.lock").is_file()
+
+
+def test_parse_batches_lock_is_per_cache_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAM_HOME", str(tmp_path / "pam-home"))
+    files = _parse_batch_files(tmp_path / "files")
+    cache_a = tmp_path / "a" / "annual_report" / "scan_cache.sqlite"
+    cache_b = tmp_path / "b" / "annual_report" / "scan_cache.sqlite"
+    entered_a = threading.Event()
+    entered_b = threading.Event()
+    release_a = threading.Event()
+
+    def fake_parse(job):
+        name = threading.current_thread().name
+        if name == "dir-a":
+            entered_a.set()
+            if not release_a.wait(timeout=10):
+                raise AssertionError("dir-a 没有被释放")
+        elif name == "dir-b":
+            entered_b.set()
+        return [], {"hit": 0, "miss": 0, "skip": 0}
+
+    monkeypatch.setattr(census, "_parse_chunk", fake_parse)
+    results: dict[str, tuple[str, object]] = {}
+
+    def run(name: str, cache: Path) -> None:
+        try:
+            out = census._parse_batches(files, year=YEAR, tz_name=TZ, workers=1, progress=None,
+                                        cache=str(cache), cache_stats={}, cancel_check=None)
+            results[name] = ("ok", out)
+        except BaseException as exc:  # noqa: BLE001
+            results[name] = ("error", exc)
+
+    first = threading.Thread(name="dir-a", target=run, args=("a", cache_a), daemon=True)
+    second = threading.Thread(name="dir-b", target=run, args=("b", cache_b), daemon=True)
+    try:
+        first.start()
+        assert entered_a.wait(timeout=10)
+        second.start()
+        assert entered_b.wait(timeout=5), "不同目录的扫描被错误地串行阻塞"
+        assert first.is_alive() and not release_a.is_set()
+    finally:
+        release_a.set()
+        for worker in (first, second):
+            if worker.is_alive():
+                worker.join(timeout=10)
+    assert results["a"][0] == "ok" and results["b"][0] == "ok"
+    assert (cache_a.parent / ".scan.lock").is_file()
+    assert (cache_b.parent / ".scan.lock").is_file()
+
+
+def test_parse_batches_serial_cancel_on_last_batch_does_not_return_success(tmp_path, monkeypatch):
+    monkeypatch.setenv("PAM_HOME", str(tmp_path / "pam-home"))
+    files = _parse_batch_files(tmp_path / "files")
+    cancel = threading.Event()
+
+    def fake_parse(job):
+        cancel.set()
+        return [], {"hit": 0, "miss": 0, "skip": 0}
+
+    monkeypatch.setattr(census, "_parse_chunk", fake_parse)
+    with pytest.raises(concurrent.futures.CancelledError):
+        census._parse_batches(files, year=YEAR, tz_name=TZ, workers=1, progress=None,
+                              cache=str(tmp_path / "data" / "annual_report" / "scan_cache.sqlite"),
+                              cache_stats={}, cancel_check=cancel.is_set)
 
 
 # ---------------------------------------------------------------- 3. Agent 零 token 仍保留

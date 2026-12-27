@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -25,20 +26,7 @@ from . import obs, parse
 from .sources import BY_ID, SOURCES, WALK_SKIP, Source, owner, roots
 
 log = logging.getLogger("pam.agent_ingest")
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS agent_ingest_files (
-  path TEXT PRIMARY KEY, source_id TEXT NOT NULL, agent TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, mtime REAL NOT NULL DEFAULT 0,
-  offset INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL DEFAULT '{}', closed INTEGER NOT NULL DEFAULT 0, observations INTEGER NOT NULL DEFAULT 0,
-  error TEXT, seen_at REAL NOT NULL, updated_at REAL NOT NULL);
-CREATE INDEX IF NOT EXISTS ix_agent_ingest_files_src ON agent_ingest_files(source_id, mtime);
-CREATE INDEX IF NOT EXISTS ix_agent_session_gate ON agent_ingest_files(agent, path)
-  WHERE closed=1 AND CASE WHEN json_valid(state) THEN json_extract(state,'$.turns')>0 END;
-CREATE INDEX IF NOT EXISTS ix_agent_ingest_files_progress ON agent_ingest_files(
-  agent, path, observations, closed, source_id, mtime,
-  CASE WHEN json_valid(state) THEN json_extract(state, '$.sid') END,
-  CASE WHEN json_valid(state) THEN json_extract(state, '$.first_ts') END,
-  CASE WHEN json_valid(state) THEN state ->> '$.more' END);
-"""
+from ..store.agent_sessions import AGENT_SCHEMA as SCHEMA
 IDLE_S = 30 * 60  # 文件这么久没变、段还开着 → 当会话结束收尾
 ZST_SUFFIXES = (".zst", ".zstd")  # 压缩会话归档的后缀：Codex 用 .jsonl.zst，DSH 用 .jsonl.zstd，同一个解压流读法
 QUICK_DAYS = 7  # 极速首拍的时间窗：只看最近 7 天动过的会话
@@ -52,6 +40,43 @@ NO_BUDGET: float | None = None
 """`scan` / `process` / `_sqlite` 的 budget_s 默认值：值就是 None —— 本层不加墙钟上限，截止时间只由调用方给。
 单独起个名字是为了让「这一趟没有时间上限」在签名上看得见，而不是一个看不出含义的裸 None。"""
 Sink = Callable[..., Accept]
+DATA_REVISION_KEY = "agent_ingest.data_revision"
+
+
+def bump_data_revision(db: Any) -> None:
+    """单调递增远端数据版本号（与摄取写在同一事务家族里；没有 kv 表的测试库安全忽略）。"""
+    if db is None:
+        return
+    incr = getattr(db, "kv_incr", None)
+    if not callable(incr):
+        return
+    try:
+        incr(DATA_REVISION_KEY)
+    except (sqlite3.OperationalError, sqlite3.DatabaseError, AttributeError, TypeError, ValueError,
+            OSError, RuntimeError):
+        log.debug("agent_ingest：data_revision 自增跳过", exc_info=True)
+
+
+def _revision_db(db: Any, sink: Any) -> Any:
+    """Scanner 的写库可能是 agent_sessions.db（无 kv 表）：从 sink 的宿主对象取 pam.db；测试桩无则 None。"""
+    host = getattr(sink, "__self__", None)
+    candidates: list[Any] = []
+    if host is not None:
+        candidates.append(getattr(host, "db", None))
+        candidates.append(getattr(getattr(host, "app", None), "db", None))
+    candidates.append(db)
+    for cand in candidates:
+        if cand is None or not callable(getattr(cand, "kv_incr", None)):
+            continue
+        try:
+            one = getattr(cand, "one", None)
+            if callable(one) and not one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name='kv'"):
+                continue
+            return cand
+        except (sqlite3.OperationalError, sqlite3.DatabaseError, AttributeError, TypeError, ValueError,
+                OSError, RuntimeError):
+            continue
+    return None
 
 
 class Receipt(NamedTuple):
@@ -107,7 +132,7 @@ def is_archive(path: str) -> bool:
 
 
 @contextlib.contextmanager
-def _zst_stream(path: str):
+def _zst_stream(path: str, *, check_exit: bool = False):
     """边解压边读的流（有 read(n)），没有解压器时给 None。不整份读进内存，也不整份解压"""
     try:
         import zstandard  # 可选依赖
@@ -124,10 +149,18 @@ def _zst_stream(path: str):
     p = subprocess.Popen([exe, "-dc", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)  # 同步生成器里边读边用：留作同步流式读（白名单理由见 test_subprocess_whitelist）
     try:
         yield p.stdout
+        if check_exit:
+            p.stdout.close()  # type: ignore[union-attr]
+            code = p.wait(timeout=10)
+            if code:
+                raise subprocess.CalledProcessError(code, [exe, "-dc", path])
     finally:
-        p.kill()
-        p.stdout.close()  # type: ignore[union-attr]
-        p.wait(timeout=10)
+        if p.poll() is None:
+            p.kill()
+        if p.stdout is not None and not p.stdout.closed:
+            p.stdout.close()
+        if p.poll() is None:
+            p.wait(timeout=10)
 
 
 def _skip(r, n: int) -> int:
@@ -189,6 +222,7 @@ class Scanner:
         self.batch_masker = batch_masker
         self.enabled = enabled or (lambda agent: True)
         self.prefix = prefix  # 本机读盘为空；客户端推来的是 node:<设备>:
+        self._revision_db = _revision_db(db, sink)
         db.ensure(SCHEMA)
 
     # ---------- 状态 ----------
@@ -218,6 +252,7 @@ class Scanner:
                   "error=excluded.error, seen_at=excluded.seen_at, updated_at=excluded.updated_at",
                   (key, src.id, src.agent, int(nxt["size"]), float(nxt["mtime"]), int(nxt["offset"]),
                    json.dumps(nxt["state"], ensure_ascii=False), int(bool(nxt["closed"])), int(added), error, t, t))
+        bump_data_revision(self._revision_db)
 
     def _diagnose(self, path: str, src: Source, error: str, size: int = 0, mtime: float = 0.0, *, settled: bool = False) -> None:
         """只写诊断字段（出了什么错），不动已提交的 offset / 解析状态 / closed，也不用这次没处理成的 size/mtime
@@ -230,6 +265,7 @@ class Scanner:
                       "VALUES(?,?,?,?,?,0,'{}',?,0,?,?,?) ON CONFLICT(path) DO UPDATE SET error=excluded.error, "
                       + ("closed=excluded.closed, " if settled else "") + "seen_at=excluded.seen_at, updated_at=excluded.updated_at",
                       (self.prefix + path, src.id, src.agent, int(size), float(mtime), int(settled), error, t, t))
+            bump_data_revision(self._revision_db)
 
     def _put(self, path: str, src: Source, size: int, mtime: float, offset: int, st: dict, closed: bool, added: int, error: str | None = None) -> None:
         """直接写一行水位：只给历史数据修复和造历史记录的测试用（线上旧版本留下的 too_large / 没有 capped 的行）。
@@ -258,7 +294,7 @@ class Scanner:
         # 先在 ix_observations_agent_sid 按来源、sid 定位，再核对路径和设备，不能按整座外部库回扫。
         if src.fmt == "sqlite":
             rows = c.execute(
-                f"SELECT id, device_id, entities FROM observations WHERE source IN ({marks}) "
+                f"SELECT id, device_id, entities FROM agent_observations WHERE source IN ({marks}) "
                 "AND kind GLOB 'agent.*' AND raw_ref IS NOT NULL "
                 "AND CASE WHEN json_valid(entities) THEN json_extract(entities,'$[0].sid') END = ? "
                 "AND (raw_ref IN (?,?) OR raw_ref LIKE ? ESCAPE '\\' OR raw_ref LIKE ? ESCAPE '\\')",
@@ -269,7 +305,7 @@ class Scanner:
             rows = []
             for base in dict.fromkeys((path, normalized)):
                 rows.extend(c.execute(
-                    f"SELECT id, device_id, entities FROM observations WHERE source IN ({marks}) "
+                    f"SELECT id, device_id, entities FROM agent_observations WHERE source IN ({marks}) "
                     "AND raw_ref COLLATE NOCASE >= ? AND raw_ref COLLATE NOCASE < ? "
                     "AND (raw_ref = ? OR raw_ref LIKE ? ESCAPE '\\')",
                     (*sources, base, base + "$", base, like_pattern(base)),
@@ -307,7 +343,7 @@ class Scanner:
             if any(ents[i] != new_meta for i in indices):
                 for i in indices:
                     ents[i] = new_meta
-                c.execute("UPDATE observations SET entities=? WHERE id=?", (json.dumps(ents, ensure_ascii=False), oid))
+                c.execute("UPDATE agent_observations SET entities=? WHERE id=?", (json.dumps(ents, ensure_ascii=False), oid))
 
     def commit_chunk(self, src: Source, path: str, expected: dict, rows: list[dict], nxt: dict, *, error: str | None = None) -> Receipt:
         """一份文件的一批：观察写入、解析状态、offset/size/mtime/closed 在同一个 SQLite 写事务里完成或一起不写。
@@ -315,6 +351,13 @@ class Scanner:
         来源 / 设备 / 模块关着时 deferred：不写任何东西，旧 checkpoint 保持不变（不能拿「返回 0」当已消费）。
         空 rows 的批次也走这里：只有 pending 变了、暂未产出观察的批次同样要过受理判断。"""
         key = self.prefix + path
+        subagent_only = "/subagents/" in path.replace("\\", "/")
+        if subagent_only:
+            rows = []
+        if error is None and isinstance(nxt.get("state"), dict):
+            nxt["state"]["usage_ver"] = parse.USAGE_VER
+            if subagent_only:
+                nxt["state"]["subagent_file"] = True
         with self.db.write() as c:
             cur = _ckpt(self._row(c, key))
             if _moved(cur, expected):
@@ -753,7 +796,10 @@ class Scanner:
 
     def forget(self, agent: str) -> int:
         with self.db.write() as c:
-            return c.execute("DELETE FROM agent_ingest_files WHERE agent=?", (agent,)).rowcount
+            removed = c.execute("DELETE FROM agent_ingest_files WHERE agent=?", (agent,)).rowcount
+            if removed:
+                bump_data_revision(self._revision_db)
+            return removed
 
 
 def _active_at(st: dict) -> float:

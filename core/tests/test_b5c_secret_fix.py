@@ -308,8 +308,8 @@ def test_scheduled_phone_dispatch_accepts_the_users_own_reminder():
     # 助手自己建的、后台心跳作业：仍然不是他的授权
     assert phone_use._scheduled_by_user(_TaskApp({"created_by": "assistant", "kind": "agent"}), ctx) is False
     assert phone_use._scheduled_by_user(_TaskApp({"created_by": "system", "kind": "memory", "is_heartbeat": 1}), ctx) is False
-    # 查不到任务行 / 不是在跑定时任务：按原样
-    assert phone_use._scheduled_by_user(_TaskApp(None), ctx) is True
+    # 查不到任务行 / 不是在跑定时任务：fail closed
+    assert phone_use._scheduled_by_user(_TaskApp(None), ctx) is False
     assert phone_use._scheduled_by_user(_TaskApp({"created_by": "user"}), _ctx(origin="chat")) is False
 
 

@@ -420,6 +420,24 @@
       "name": "PAM_TEST_PORT",
       "category": "test_hook",
       "reason": "web/test/run_all.sh 为每个 Web 测试子进程分配空闲端口后传入 PAM_TEST_PORT；env 扫描按设计不含 web/test，只在测试里使用，产品不读"
+    },
+    {
+      "check": "defs",
+      "name": "pam.cli:_LogQueueHandler.handleError",
+      "category": "dynamic",
+      "reason": "重写标准库 logging.Handler.handleError，由标准库 logging.Handler.emit 在写队列异常时动态调用"
+    },
+    {
+      "check": "env",
+      "name": "PAM_TEST_PARTICIPANT_WEB",
+      "category": "test_hook",
+      "reason": "core/tests/test_participant_browser.py 的单测开关，env 扫描不含 core/tests，产品运行时不读"
+    },
+    {
+      "check": "env",
+      "name": "PAM_WEB_URL",
+      "category": "test_hook",
+      "reason": "config_table.json test_hooks 组的测试与开发端地址变量，产品核心不直接读取"
     }
   ]
 }

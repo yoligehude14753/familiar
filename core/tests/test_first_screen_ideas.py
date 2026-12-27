@@ -142,10 +142,11 @@ async def test_english_prompts_keep_the_same_order_and_special_trigger(app):
 async def test_annual_trigger_requires_the_current_main_chat_entry(app):
     onboarding.complete(app)
     item = app.first_screen.ideas()[0]
-    assert app.first_screen.is_annual_report_trigger("main", item["id"], item["prompt"])
-    assert not app.first_screen.is_annual_report_trigger("side-1", item["id"], item["prompt"])
-    assert not app.first_screen.is_annual_report_trigger("main", item["id"], "other text")
-    assert not app.first_screen.is_annual_report_trigger("main", "old-starter", item["prompt"])
+    assert app.first_screen.direct_action_starter_owner(item["id"]) == "annual_report"
+    assert app.first_screen.resolve_direct_action("main", item["id"], item["prompt"])["action"] == "generate"
+    assert app.first_screen.resolve_direct_action("side-1", item["id"], item["prompt"]) is None
+    assert app.first_screen.resolve_direct_action("main", item["id"], "other text") is None
+    assert app.first_screen.resolve_direct_action("main", "old-starter", item["prompt"]) is None
 
 
 def test_old_policy_tables_are_no_longer_used_for_starters():

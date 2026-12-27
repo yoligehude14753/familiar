@@ -77,20 +77,65 @@ final class Tunnel: @unchecked Sendable {
 
     /// 开一条流；返回取消函数
     func open(_ req: URLRequest, body: Data?, sink: Sink) -> () -> Void {
+        let handle = openHandle(req, body: body, ws: false, protocols: [], sink: sink)
+        return { handle.cancel() }
+    }
+
+    /// 一条已经打开的流（WS 隧道需要持续发 BODY / END）：取消 / 发消息 / 关闭
+    final class Handle: @unchecked Sendable {
+        private let sid: UInt32
+        private let send: (Data) -> Void
+        private let remove: (UInt32, Bool) -> Void
+        private let lock = NSLock()
+        private var closed = false
+        init(sid: UInt32, send: @escaping (Data) -> Void, remove: @escaping (UInt32, Bool) -> Void) {
+            self.sid = sid; self.send = send; self.remove = remove
+        }
+        func sendBody(_ data: Data) {
+            lock.lock(); let c = closed; lock.unlock()
+            guard !c else { return }
+            send(Tunnel.frame(sid, Tunnel.BODY, data))
+        }
+        /// 客户端主动关闭：发 END（WS 流关闭对端）
+        func close() {
+            lock.lock(); if closed { lock.unlock(); return }; closed = true; lock.unlock()
+            send(Tunnel.frame(sid, Tunnel.END))
+            remove(sid, false)
+        }
+        /// 取消 / 丢弃：发 RESET 并移除 sink
+        func cancel() {
+            lock.lock(); if closed { lock.unlock(); return }; closed = true; lock.unlock()
+            remove(sid, true)
+        }
+    }
+
+    /// 开一条流（HTTP 或 WS）。ws=true 时 head 带 ws/protocols，不发送请求体 / END（由调用方持续发 BODY）。
+    func openHandle(_ req: URLRequest, body: Data?, ws: Bool = false, protocols: [String] = [], sink: Sink) -> Handle {
         var sid: UInt32 = 0
         q.sync { sid = next; next += 2; sinks[sid] = sink }
         let u = req.url!
         let path = u.path + (u.query.map { "?\($0)" } ?? "")
         var hdrs = (req.allHTTPHeaderFields ?? [:]).filter { $0.key.caseInsensitiveCompare(BulkRoute.header) != .orderedSame }.map { [$0.key, $0.value] }  // X-Pam-Bulk 是端内选路的标记，不发给 Core
         if body != nil, req.value(forHTTPHeaderField: "Content-Type") == nil { hdrs.append(["Content-Type", "application/octet-stream"]) }
-        let head = try! JSONSerialization.data(withJSONObject: ["method": req.httpMethod ?? "GET", "path": path, "headers": hdrs, "body": body != nil, "flow": true])
+        var headObj: [String: Any] = ["method": req.httpMethod ?? "GET", "path": path, "headers": hdrs, "body": body != nil, "flow": true]
+        if ws {
+            headObj["ws"] = true
+            if !protocols.isEmpty { headObj["protocols"] = Array(protocols.prefix(4)) }
+        }
+        let head = try! JSONSerialization.data(withJSONObject: headObj)
         send(Self.frame(sid, Self.REQ, head))
-        if let body {
+        if let body, !ws {
             var i = 0
             while i < body.count { let e = min(i + NoiseXX.chunk - 5, body.count); send(Self.frame(sid, Self.BODY, body.subdata(in: i..<e))); i = e }
             send(Self.frame(sid, Self.END))
         }
-        return { [weak self] in self?.q.async { if self?.sinks.removeValue(forKey: sid) != nil { self?.send(Self.frame(sid, Self.RESET)) } } }
+        return Handle(sid: sid, send: { [weak self] frame in self?.send(frame) }, remove: { [weak self] id, reset in
+            guard let self else { return }
+            self.q.async {
+                if self.sinks.removeValue(forKey: id) != nil, reset { self.send(Tunnel.frame(id, Tunnel.RESET)) }
+                self.unacked[id] = nil
+            }
+        })
     }
 }
 

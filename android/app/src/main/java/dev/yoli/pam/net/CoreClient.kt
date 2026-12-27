@@ -402,6 +402,9 @@ class CoreClient(
     /** 现在连着哪条入口（规整后的地址，hello_ok 之后才有）；没连着 null */
     @Volatile var connectedBase: String? = null
         private set
+    /** 最近一次提交的 hello_ok 原文（原生传输桥 transport.hello 透传给页面）；断线清空，避免重放旧 core 的配置。 */
+    @Volatile var lastHelloRaw: JsonObject? = null
+        private set
     /** 主动换入口：断开当前连接、下一轮直连 base（不算一次失败、不退避） */
     @Volatile private var switchBase: String? = null
     /** 连续几次因「新连接首批静默」换路（任何一条本连接匹配 res 回来清零）；到上限后仍关闭恢复但不再标记死路重选，免得所有入口都慢时来回抖 */
@@ -1553,6 +1556,7 @@ class CoreClient(
                                             lastFailedUrl = null; lastRejection = null; relayRetried = false; pendingReason.set(null)
                                             cred.base?.let { stats.handshakeOk(it) }
                                             connectedBase = cred.base?.let(AuthApi::normalize)
+                                            lastHelloRaw = f.raw
                                             f.roster?.let { r -> runCatching { onRoster?.invoke(r) } }
                                             helloSeq = f.seq
                                             // 发布顺序：先完整构造并绑定，再写 connectedAtMs，在 policyLock 内发布唯一可发送连接，最后发布 generation 与 Connected。
@@ -2060,6 +2064,7 @@ class CoreClient(
         if (readyConnection.value !== conn) return@synchronized false
         readyConnection.value = null
         connectedBase = null
+        lastHelloRaw = null
         BulkConn.bind(null)
         true
     }

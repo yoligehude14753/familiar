@@ -18,9 +18,10 @@ import time
 import zipfile
 from collections import deque
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import oscompat
+from ..base.outcome import best_effort
 from ..phone import phone_tasks
 from ..identity import trust
 from ..store import admission
@@ -32,6 +33,7 @@ from ..compute_share.link import HOST_KEY, host_id_of, host_key_file
 from . import data_operations
 from .data_confirm import ConfirmError, confirms
 from ..store.db import SCHEMA_VERSION, missing_table, new_id, now
+from ..store.agent_sessions import AGENT_SCHEMA_VERSION, AGENT_DB_NAME, AGENT_TABLE_NAMES
 from ..store.events import DATA_REPLACED
 from ..hybrid.sessions import set_applying
 from ..base.rpc_base import Field, Route, Schema
@@ -41,7 +43,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.data_controls")
 FORMAT, VERSION = "familiar-export", 1
-# manifest.memory 的数：claims 与它的事实链（证据 / 变化 / 纠正 / 条目 / 遗忘禁用表）；memory_fts、memory_vectors 是派生索引，导入后重建，不进清单
+# manifest.memory 的数：claims 与它的事实链（证据 / 变化 / 纠正 / 条目 / 遗忘禁用表）；memory_fts 是派生索引，导入后重建，不进清单
 MEM_TABLES = ("memory_claims", "memory_changes", "memory_evidence", "memory_corrections", "memory_items", "forget_block")
 CLAIM_STATUSES = ("kept", "queued", "retry", "pending", "accepted", "stuck", "demoted", "superseded", "dropped", "rejected", "forgotten", "expired", "retracted")
 # 导出 / 导入 / 重置时每张表、每个键归哪一类：分类写在登记表里（tables.py 的 TABLES[t].data / KV[p].data，逐张理由在 why 里），
@@ -158,9 +160,11 @@ def _tree_size(root: Path, skip: set[str] = set()) -> int:
 
 
 def archive_need(app: "App") -> int:
-    """打一个导出包 / 自动备份峰值要的空间：库快照 + VACUUM 再一份 + 日记 + 工作区 + 原图（受 RAW_MAX）。往大了估。"""
+    """打一个导出包 / 自动备份峰值要的空间：库快照（pam.db + agent_sessions.db）+ VACUUM 再一份 + 日记 + 工作区 + 原图（受 RAW_MAX）。往大了估。"""
     db = _size(app.cfg.db_path) + _size(Path(str(app.cfg.db_path) + "-wal"))
-    return 2 * db + 2 * _size(app.cfg.data_dir / "diary.db") + _tree_size(app.ws.root, set(EXPORT_SKIP_DIRS) | SKIP_WS) \
+    adb_path = Path(app.cfg.data_dir / AGENT_DB_NAME)
+    adb = _size(adb_path) + _size(Path(str(adb_path) + "-wal"))
+    return 2 * db + 2 * adb + 2 * _size(app.cfg.data_dir / "diary.db") + _tree_size(app.ws.root, set(EXPORT_SKIP_DIRS) | SKIP_WS) \
         + min(RAW_MAX, _tree_size(app.cfg.data_dir / "raw"))
 
 
@@ -303,6 +307,25 @@ def _snapshot_db(src: Path, dst: Path, scrub: _Scrub, box: dict | None = None) -
     return counts
 
 
+def _snapshot_agent_db(src: Path, dst: Path, scrub: _Scrub) -> dict:
+    """agent_sessions.db 快照：sqlite backup → 遮盖密钥值 → VACUUM。返回行数。"""
+    s = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    d = sqlite3.connect(str(dst))
+    try:
+        s.backup(d)
+    finally:
+        s.close()
+    try:
+        _redact_db(d, scrub, _user_tables(d) + ["kv"])
+        d.commit()
+        counts = {t: d.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0]
+                  for t in AGENT_TABLE_NAMES if d.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (t,)).fetchone()}
+        d.execute("VACUUM")
+    finally:
+        d.close()
+    return counts
+
+
 def _external(c: sqlite3.Connection, fts: str) -> bool:
     sql = (c.execute("SELECT sql FROM sqlite_master WHERE name=?", (fts,)).fetchone() or [""])[0] or ""
     return "content=" in sql.replace(" ", "").lower() and "content=''" not in sql.replace(" ", "").lower()
@@ -399,19 +422,27 @@ def _stream_scrub(f, w, scrub: _Scrub, chunk: int = 1 << 20) -> None:
             return
 
 
-def _raw_wanted(db: Path) -> list[str]:
-    """快照里仍被观察引用的原始仓文件（raw:<源>/<相对路径>[#片段] → 相对 raw/ 的路径），加上还登记着的导入批次的 batch.json（导入列表靠它）。"""
-    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-    try:
-        have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        refs = {r[0][4:].split("#", 1)[0] for r in c.execute("SELECT DISTINCT raw_ref FROM observations WHERE raw_ref LIKE 'raw:%'")} \
-            if "observations" in have else set()
-        if "ingest_sources" in have:
-            from ..ingest.imports import META
+def _raw_wanted(db: Path, agent_db: Path | None = None) -> list[str]:
+    """快照里仍被观察引用的原始仓文件（raw:<源>/<相对路径>[#片段] → 相对 raw/ 的路径），加上还登记着的导入批次的 batch.json（导入列表靠它）。
+    pam 快照和 agent_sessions.db 快照都算：agent.* 观察 / 导入批次引用到的原件不能漏带。"""
+    from ..ingest.imports import META
 
-            refs |= {f"{r[0]}/{META}" for r in c.execute("SELECT source FROM ingest_sources WHERE source LIKE 'import.%'")}
-    finally:
-        c.close()
+    refs: set[str] = set()
+    snapshots = [(db, "observations", "ingest_sources")]
+    if agent_db is not None:
+        snapshots.append((agent_db, "agent_observations", "agent_ingest_sources"))
+    for path, obs_table, src_table in snapshots:
+        if not Path(path).is_file():
+            continue
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if obs_table in have:
+                refs |= {r[0][4:].split("#", 1)[0] for r in c.execute(f"SELECT DISTINCT raw_ref FROM {obs_table} WHERE raw_ref LIKE 'raw:%'")}
+            if src_table in have:
+                refs |= {f"{r[0]}/{META}" for r in c.execute(f"SELECT source FROM {src_table} WHERE source LIKE 'import.%'")}
+        finally:
+            c.close()
     return sorted(r for r in refs if r)
 
 
@@ -473,14 +504,25 @@ def _build(app: "App", out: Path, part: Path, scrub: _Scrub) -> dict:
         db = Path(tmp) / "pam.db"
         box: dict = {}
         counts = _snapshot_db(app.cfg.db_path, db, scrub, box)
+        agent_src = Path(app.cfg.data_dir / AGENT_DB_NAME)
+        agent_db = None
+        if agent_src.exists():
+            agent_db = Path(tmp) / AGENT_DB_NAME
+            acounts = _snapshot_agent_db(agent_src, agent_db, scrub)
+            counts = {**counts, **acounts}
         diary = app.cfg.data_dir / "diary.db"
-        manifest = {"format": FORMAT, "version": VERSION, "schema": SCHEMA_VERSION, "created_at": int(now() * 1000), "app": _app_version(),
-                    "contents": {"db": "pam.db", "diary": "diary.db" if diary.exists() else None, "workspace": "workspace/"}, "counts": counts}
+        manifest = {"format": FORMAT, "version": VERSION, "schema": SCHEMA_VERSION,
+                    "agent_schema": AGENT_SCHEMA_VERSION,
+                    "created_at": int(now() * 1000), "app": _app_version(),
+                    "contents": {"db": "pam.db", "agent_sessions": AGENT_DB_NAME if agent_db is not None else None,
+                                 "diary": "diary.db" if diary.exists() else None, "workspace": "workspace/"}, "counts": counts}
         manifest["memory"] = box["memory"]
         part.touch(mode=0o600)  # 整份聊天记录：只给 Core 自己的用户读
         os.chmod(part, 0o600)
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED, allowZip64=True, strict_timestamps=False) as z:
             z.write(db, "pam.db")
+            if agent_db is not None:
+                z.write(agent_db, AGENT_DB_NAME)
             if diary.exists():
                 dd = Path(tmp) / "diary.db"
                 s, d = sqlite3.connect(f"file:{diary}?mode=ro", uri=True), sqlite3.connect(str(dd))
@@ -504,7 +546,7 @@ def _build(app: "App", out: Path, part: Path, scrub: _Scrub) -> dict:
             if skipped:
                 manifest["skipped"] = skipped[:200]
                 log.info("export skipped %d workspace files (linked / special / vanished)", len(skipped))
-            manifest["raw"] = _write_raw(z, app.cfg.data_dir / "raw", _raw_wanted(db), scrub)
+            manifest["raw"] = _write_raw(z, app.cfg.data_dir / "raw", _raw_wanted(db, agent_db), scrub)
             if manifest["raw"]["files"]:
                 manifest["contents"]["raw"] = "raw/"
             key = host_key_file(app.cfg.data_dir)
@@ -683,14 +725,16 @@ def verify_backup(zpath: Path) -> None:
             if bad:
                 raise BackupBad(f"备份里的 {bad} 读不出来")
             with tempfile.TemporaryDirectory(dir=zpath.parent) as tmp:
-                db = Path(z.extract("pam.db", tmp))
-                c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
-                try:
-                    verdict = c.execute("PRAGMA quick_check").fetchone()[0]
-                finally:
-                    c.close()
-                if verdict != "ok":
-                    raise BackupBad("备份里的数据库没通过自检")
+                names = set(z.namelist())
+                for name in ("pam.db",) + ((AGENT_DB_NAME,) if AGENT_DB_NAME in names else ()):
+                    db = Path(z.extract(name, tmp))
+                    c = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
+                    try:
+                        verdict = c.execute("PRAGMA quick_check").fetchone()[0]
+                    finally:
+                        c.close()
+                    if verdict != "ok":
+                        raise BackupBad(f"备份里的 {name} 没通过自检")
     except (zipfile.BadZipFile, sqlite3.DatabaseError, KeyError, OSError) as e:
         raise BackupBad(f"备份读不回来（{type(e).__name__}）") from e
 
@@ -756,7 +800,7 @@ def _rescrub(app: "App", src: Path, out: Path) -> None:
                 mem: dict | None = None
                 for info in zin.infolist():
                     name = info.filename
-                    if name in ("pam.db", "diary.db"):
+                    if name in ("pam.db", "diary.db", AGENT_DB_NAME):
                         p = Path(zin.extract(info, tmp))
                         d = sqlite3.connect(str(p))
                         try:
@@ -810,7 +854,7 @@ def validate(zpath: Path) -> dict:
         total = 0
         for i in z.infolist():
             n = i.filename
-            if n.startswith("/") or "\\" in n or ".." in Path(n).parts or not (n in ("manifest.json", "pam.db", "diary.db", PKG_SHARE_KEY) or n.startswith(("workspace/", "raw/"))):
+            if n.startswith("/") or "\\" in n or ".." in Path(n).parts or not (n in ("manifest.json", "pam.db", "diary.db", AGENT_DB_NAME, PKG_SHARE_KEY) or n.startswith(("workspace/", "raw/"))):
                 raise Unsupported(f"导出包里有不认识的条目：{n}")
             total += i.file_size
         if total > UNZIP_MAX:
@@ -838,6 +882,24 @@ def validate(zpath: Path) -> dict:
                 raise Unsupported(f"这个包是更新版本的 Familiar{app_v}导出的，这台 Familiar 还认不全里面的数据。先把这台 Familiar 升级到新版本再恢复，免得丢东西。")
             if not {"sessions", "messages", "kv"} <= have:
                 raise Unsupported("pam.db 缺少必要的表")
+            contents = m.get("contents") if isinstance(m.get("contents"), dict) else {}
+            wants_agent = schema >= 3 or contents.get("agent_sessions") not in (None, "") or isinstance(m.get("agent_schema"), int)
+            if wants_agent and AGENT_DB_NAME not in names:
+                raise Unsupported(f"导出包缺少 {AGENT_DB_NAME}，不能恢复（否则会丢其他 AI 工具会话）")
+            if AGENT_DB_NAME in names:  # 新包带 agent_sessions.db：版本不得超过这个 Core 认的
+                adb = Path(z.extract(AGENT_DB_NAME, tmp))
+                try:
+                    ac = sqlite3.connect(f"file:{adb}?mode=ro", uri=True)
+                    try:
+                        afound = int(ac.execute("PRAGMA user_version").fetchone()[0])
+                    finally:
+                        ac.close()
+                except sqlite3.DatabaseError as e:
+                    raise Unsupported("agent_sessions.db 不是数据库") from e
+                agent_schema = max(afound, m.get("agent_schema") if isinstance(m.get("agent_schema"), int) else 0)
+                if agent_schema > AGENT_SCHEMA_VERSION:
+                    app_v = f"（{m['app']}）" if m.get("app") else ""
+                    raise Unsupported(f"这个包是更新版本的 Familiar{app_v}导出的，agent_sessions.db 版本这台 Familiar 还认不全。先把这台 Familiar 升级到新版本再恢复，免得丢东西。")
     return m
 
 
@@ -927,12 +989,58 @@ def _log_off(c: sqlite3.Connection, off: bool) -> None:
     set_applying(c, off)
 
 
-def _copy_table(c: sqlite3.Connection, t: str, verb: str = "INSERT") -> None:
+def _copy_table(c: sqlite3.Connection, t: str, verb: str = "INSERT", *, src: str = "imp") -> None:
     cols = [r[1] for r in c.execute(f'PRAGMA main.table_info("{t}")')]
-    have = {r[1] for r in c.execute(f'PRAGMA imp.table_info("{t}")')}
+    have = {r[1] for r in c.execute(f'PRAGMA {src}.table_info("{t}")')}
     cs = ",".join(f'"{x}"' for x in cols if x in have)
     if cs:
-        c.execute(f'{verb} INTO main."{t}"({cs}) SELECT {cs} FROM imp."{t}"')
+        c.execute(f'{verb} INTO main."{t}"({cs}) SELECT {cs} FROM {src}."{t}"')
+
+
+def _apply_agent_archive(app: "App", agent_src: Path | None) -> None:
+    """换库时把 agent_sessions.db 的表整体换成包里那份（包没有外库文件时清空，兼容旧包）。"""
+    adb = getattr(app, "agent_db", None)
+    if adb is None:
+        return
+    with adb.exclusive() as ac:
+        if agent_src is not None:
+            ac.execute("ATTACH DATABASE ? AS imp_agent", (str(agent_src),))
+        try:
+            with adb.write():
+                for t in AGENT_TABLE_NAMES:
+                    ac.execute(f'DELETE FROM main."{t}"')
+                if agent_src is not None:
+                    theirs = {r[0] for r in ac.execute("SELECT name FROM imp_agent.sqlite_master WHERE type='table'")}
+                    for t in AGENT_TABLE_NAMES:
+                        if t in theirs:
+                            _copy_table(ac, t, src="imp_agent")
+        finally:
+            if agent_src is not None:
+                ac.execute("DETACH DATABASE imp_agent")
+
+
+def _snapshot_agent_state(adb: Any, dst: Path) -> None:
+    """把当前 agent_sessions.db 备份到 dst，供换库过程中 pam 提交失败时回滚（成对一致）。"""
+    s = sqlite3.connect(str(dst))
+    try:
+        with adb.exclusive() as ac:
+            ac.backup(s)
+    finally:
+        s.close()
+
+
+def _restore_agent_state(adb: Any, src: Path) -> None:
+    """把 agent_sessions.db 恢复到换库前的快照（用 SQLite backup 写回现有连接，保留打开着的句柄）。"""
+    s = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    try:
+        with adb.exclusive() as ac:
+            s.backup(ac)
+            try:
+                ac.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.OperationalError:
+                pass
+    finally:
+        s.close()
 
 
 SHARE_MODES = ("move", "leave", "exact")
@@ -961,57 +1069,120 @@ def apply_archive(app: "App", zpath: Path, finish: bool = True, shares: str = "l
         with zipfile.ZipFile(zpath) as z:
             z.extractall(tmp)
         src = Path(tmp) / "pam.db"
-        db = app.db
-        with db.exclusive() as c:
-            c.execute("ATTACH DATABASE ? AS imp", (str(src),))
+        agent_src = Path(tmp) / AGENT_DB_NAME
+        if not agent_src.is_file():
+            manifest: dict = {}
+            mp = Path(tmp) / "manifest.json"
+            if mp.is_file():
+                try:
+                    loaded = json.loads(mp.read_text(encoding="utf-8"))
+                    manifest = loaded if isinstance(loaded, dict) else {}
+                except (OSError, ValueError):
+                    manifest = {}
+            contents = manifest.get("contents") if isinstance(manifest.get("contents"), dict) else {}
+            wants_agent = (isinstance(manifest.get("schema"), int) and manifest["schema"] >= SCHEMA_VERSION) \
+                or contents.get("agent_sessions") not in (None, "") or isinstance(manifest.get("agent_schema"), int)
+            # 旧包（没有 agent_sessions.db）：pam.db 里还带着 agent.* 观察 / agent_ingest_files，先在临时副本上做无损分库
+            uv = 0
+            has_agent = False
             try:
-                mine = [t for t in _user_tables(c) if t not in LOGIN_TABLES]  # 本机的登录态留着（包里本来也没有）
-                theirs = {r[0] for r in c.execute("SELECT name FROM imp.sqlite_master WHERE type='table'")}
-                local_shares = c.execute("SELECT count(*) FROM main.share_shares").fetchone()[0] if "share_shares" in mine else 0
-                pkg_shares = c.execute("SELECT count(*) FROM imp.share_shares").fetchone()[0] if "share_shares" in theirs else 0
-                if shares == "exact" or (shares == "move" and not local_shares):
-                    take_shares = True
-                    out["shares"] = {"moved": pkg_shares} if shares == "move" else {}
-                else:
-                    take_shares = False
-                    if local_shares and pkg_shares:
-                        out["shares"] = {"kept_local": local_shares, "skipped": pkg_shares}
-                    elif pkg_shares:
-                        left = [dict(zip(("share_id", "label", "code_hint", "created_at"), r)) for r in c.execute(
-                            "SELECT share_id, label, code_hint, created_at FROM imp.share_shares WHERE revoked_at IS NULL ORDER BY created_at")]
-                        out["shares"] = {"left": len(left)}
-                        out["left"] = left
-                blocked = c.execute("SELECT value FROM main.kv WHERE key=?", PRIVACY_KV).fetchone()
-                with db.write():
-                    _log_off(c, True)
-                    for t in mine:
-                        if t in PRIVACY_TABLES:  # 取并集：本机的不删，包里的补进来
+                pc = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+                try:
+                    uv = int(pc.execute("PRAGMA user_version").fetchone()[0])
+                    tabs = {r[0] for r in pc.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                    has_agent = "agent_ingest_files" in tabs or (
+                        "observations" in tabs and "source" in {r[1] for r in pc.execute("PRAGMA table_info(observations)")}
+                        and bool(pc.execute("SELECT 1 FROM observations WHERE source GLOB 'agent.*' LIMIT 1").fetchone()))
+                finally:
+                    pc.close()
+            except sqlite3.DatabaseError:
+                uv, has_agent = 0, False
+            if wants_agent or uv >= SCHEMA_VERSION:
+                # v3 包必须带外库；缺了就是坏包 / 截断包，fail closed，不拿空表把本机 agent 数据全清掉
+                raise Unsupported(f"导出包缺少 {AGENT_DB_NAME}，不能恢复（否则会丢其他 AI 工具会话）")
+            if has_agent or uv < SCHEMA_VERSION:
+                leg = Path(tmp) / "_legacy_split"
+                leg.mkdir()
+                shutil.copy2(src, leg / "pam.db")
+                from ..store import agent_sessions
+
+                agent_sessions.migrate(leg)
+                src = leg / "pam.db"
+                if (leg / AGENT_DB_NAME).is_file():
+                    agent_src = leg / AGENT_DB_NAME
+        db = app.db
+        adb = getattr(app, "agent_db", None)
+        snap_path: Path | None = None
+        agent_committed = False
+        if adb is not None:
+            fd, snap_name = tempfile.mkstemp(prefix="agent-snap-", suffix=".db", dir=_tmp_root(app))
+            os.close(fd)
+            snap_path = Path(snap_name)
+            _snapshot_agent_state(adb, snap_path)
+        try:
+            with db.exclusive() as c:
+                c.execute("ATTACH DATABASE ? AS imp", (str(src),))
+                try:
+                    mine = [t for t in _user_tables(c) if t not in LOGIN_TABLES]  # 本机的登录态留着（包里本来也没有）
+                    theirs = {r[0] for r in c.execute("SELECT name FROM imp.sqlite_master WHERE type='table'")}
+                    local_shares = c.execute("SELECT count(*) FROM main.share_shares").fetchone()[0] if "share_shares" in mine else 0
+                    pkg_shares = c.execute("SELECT count(*) FROM imp.share_shares").fetchone()[0] if "share_shares" in theirs else 0
+                    if shares == "exact" or (shares == "move" and not local_shares):
+                        take_shares = True
+                        out["shares"] = {"moved": pkg_shares} if shares == "move" else {}
+                    else:
+                        take_shares = False
+                        if local_shares and pkg_shares:
+                            out["shares"] = {"kept_local": local_shares, "skipped": pkg_shares}
+                        elif pkg_shares:
+                            left = [dict(zip(("share_id", "label", "code_hint", "created_at"), r)) for r in c.execute(
+                                "SELECT share_id, label, code_hint, created_at FROM imp.share_shares WHERE revoked_at IS NULL ORDER BY created_at")]
+                            out["shares"] = {"left": len(left)}
+                            out["left"] = left
+                    blocked = c.execute("SELECT value FROM main.kv WHERE key=?", PRIVACY_KV).fetchone()
+                    with db.write():
+                        _log_off(c, True)
+                        for t in mine:
+                            if t in PRIVACY_TABLES:  # 取并集：本机的不删，包里的补进来
+                                if t in theirs:
+                                    _copy_table(c, t, "INSERT OR IGNORE")
+                                continue
+                            if t in SHARE_TABLES and not take_shares:
+                                continue
+                            c.execute(f'DELETE FROM main."{t}"')
                             if t in theirs:
-                                _copy_table(c, t, "INSERT OR IGNORE")
-                            continue
-                        if t in SHARE_TABLES and not take_shares:
-                            continue
-                        c.execute(f'DELETE FROM main."{t}"')
-                        if t in theirs:
-                            _copy_table(c, t)
-                    c.execute("DELETE FROM main.events")
-                    keep = [p + "%" for p in KEEP_KV]
-                    c.execute("DELETE FROM main.kv WHERE NOT (" + " OR ".join("key LIKE ?" for _ in keep) + ")", keep)
-                    if "kv" in theirs:
-                        rows = [r for r in c.execute("SELECT key, value FROM imp.kv").fetchall() if not _kv_kept(r[0]) and not r[0].startswith(DROP_KV)]
-                        c.executemany("INSERT OR REPLACE INTO main.kv(key,value) VALUES(?,?)", rows)
-                    theirs_blocked = c.execute("SELECT value FROM main.kv WHERE key=?", PRIVACY_KV).fetchone()
-                    v = _union_blocked(blocked[0] if blocked else None, theirs_blocked[0] if theirs_blocked else None)
-                    c.execute("DELETE FROM main.kv WHERE key=?", PRIVACY_KV)
-                    if v:
-                        c.execute("INSERT INTO main.kv(key,value) VALUES(?,?)", (PRIVACY_KV[0], v))
-                    if not take_shares and out.get("left"):
-                        c.execute("INSERT OR REPLACE INTO main.kv(key,value) VALUES(?,?)", (LEFT_KV, json.dumps(out["left"], ensure_ascii=False)))
-                    elif take_shares:
-                        c.execute("DELETE FROM main.kv WHERE key=?", (LEFT_KV,))
-                    _log_off(c, False)
-            finally:
-                c.execute("DETACH DATABASE imp")
+                                _copy_table(c, t)
+                        c.execute("DELETE FROM main.events")
+                        keep = [p + "%" for p in KEEP_KV]
+                        c.execute("DELETE FROM main.kv WHERE NOT (" + " OR ".join("key LIKE ?" for _ in keep) + ")", keep)
+                        if "kv" in theirs:
+                            rows = [r for r in c.execute("SELECT key, value FROM imp.kv").fetchall() if not _kv_kept(r[0]) and not r[0].startswith(DROP_KV)]
+                            c.executemany("INSERT OR REPLACE INTO main.kv(key,value) VALUES(?,?)", rows)
+                        theirs_blocked = c.execute("SELECT value FROM main.kv WHERE key=?", PRIVACY_KV).fetchone()
+                        v = _union_blocked(blocked[0] if blocked else None, theirs_blocked[0] if theirs_blocked else None)
+                        c.execute("DELETE FROM main.kv WHERE key=?", PRIVACY_KV)
+                        if v:
+                            c.execute("INSERT INTO main.kv(key,value) VALUES(?,?)", (PRIVACY_KV[0], v))
+                        if not take_shares and out.get("left"):
+                            c.execute("INSERT OR REPLACE INTO main.kv(key,value) VALUES(?,?)", (LEFT_KV, json.dumps(out["left"], ensure_ascii=False)))
+                        elif take_shares:
+                            c.execute("DELETE FROM main.kv WHERE key=?", (LEFT_KV,))
+                        _log_off(c, False)
+                        # 外库换表也在 pam 事务提交前完成：agent 写失败会让 pam 事务回滚；若随后 pam COMMIT 失败，
+                        # 下面用快照把 agent 库恢复回换库前，两个库最终成对一致。
+                        if adb is not None:
+                            _apply_agent_archive(app, agent_src if agent_src.is_file() else None)
+                            agent_committed = True
+                finally:
+                    c.execute("DETACH DATABASE imp")
+        except BaseException:
+            if agent_committed and adb is not None and snap_path is not None:
+                with best_effort("换库失败恢复 agent_sessions.db 前快照失败不掩盖原始换库异常", log):
+                    _restore_agent_state(adb, snap_path)
+            raise
+        finally:
+            if snap_path is not None:
+                snap_path.unlink(missing_ok=True)
         db.reopen_readers()  # 读连接重开：换库之后读到的一定是新库
         out.pop("left", None)
         if take_shares and (k := Path(tmp) / PKG_SHARE_KEY).is_file() and pkg_shares:
@@ -1077,12 +1248,29 @@ def wipe(app: "App", finish: bool = True, trash: Path | None = None, keep_source
                 continue
             c.execute(f'DELETE FROM "{t}"')
         if keep_sources:
-            app.ingest.reset_imports(c=c)
+            app.ingest.reset_imports(c=c)  # 只做 pam 那一半；agent 侧等 pam 事务提交后再清（reset_imports_agent）
         _scrub_host_text(c)
         app.bus.drop_all(c=c)
         keep = [p + "%" for p in KEEP_KV + SETTING_KV + (SOURCE_KV if keep_sources else ())] + list(PRIVACY_KV)
         c.execute("DELETE FROM kv WHERE NOT (" + " OR ".join("key LIKE ?" for _ in keep) + ")", keep)
         _log_off(c, False)
+    adb = getattr(app, "agent_db", None)
+    if adb is not None:
+        t_obs, t_bodies, t_files, t_sources = AGENT_TABLE_NAMES
+        with adb.write() as ac:
+            if keep_sources:
+                app.ingest.reset_imports_agent(c=ac)  # 在 pam 事务提交之后才写 agent 库
+            ac.execute(f"DELETE FROM {t_obs}")
+            ac.execute(f"DELETE FROM {t_bodies}")
+            if keep_sources:
+                ac.execute(f"UPDATE {t_files} SET observations=0")
+                ac.execute(f"UPDATE {t_sources} SET items_count=0, error=NULL")
+            else:
+                ac.execute(f"DELETE FROM {t_files}")
+                ac.execute(f"DELETE FROM {t_sources}")
+        with best_effort("重置数据时清理 agent_sessions.db 升级副本失败不挡整库重置", log):
+            adb.drop_upgrade_copies()
+        adb.scrub(vacuum=True)
     app.db.drop_upgrade_copies()
     app.db.scrub(vacuum=True)  # 重置：整库重写、WAL 截断，删掉的聊天原文不留在空闲页 / WAL / 全文索引段里
     app.sentinel.drop_orphans()
@@ -1574,6 +1762,18 @@ def user_data_probe(app: "App", *, ignore_uploads: tuple[str, ...] = ()) -> Call
             continue
         found = label
         break
+    if found is None:
+        adb = getattr(app, "agent_db", None)
+        if adb is not None:
+            for table, label in (("agent_observations", "其他 AI 工具会话"), ("agent_ingest_files", "其他 AI 工具会话")):
+                try:
+                    if adb.one(f'SELECT 1 AS x FROM "{table}" LIMIT 1'):
+                        found = label
+                        break
+                except (sqlite3.OperationalError, AttributeError) as e:
+                    if isinstance(e, sqlite3.OperationalError) and not missing_table(e):
+                        raise
+                    continue
 
     def finish() -> str | None:
         # 保持清单优先级：上传件排在 media_refs 前，导入被拦时仍提示第一类已有数据。
@@ -1979,10 +2179,15 @@ def routes(app) -> "list[Route]":
         """sources：已连着、有读取进度的来源数（手机 / 电脑数据源、其他 AI 工具），为 0 时确认框不问「从头再读 / 只读以后的」。"""
         def count() -> int:
             n = app.db.one("SELECT count(*) AS n FROM ingest_sources WHERE source NOT LIKE 'import.%'")["n"]
+            adb = getattr(app, "agent_db", None)
             try:
-                n += app.db.one("SELECT count(DISTINCT agent) AS n FROM agent_ingest_files")["n"]
-            except sqlite3.OperationalError as e:  # 没开过其他 AI 工具摄取：表还没建
-                if not missing_table(e):
+                if adb is not None:
+                    n += adb.one("SELECT count(*) AS n FROM agent_ingest_sources WHERE source NOT LIKE 'import.%'")["n"]
+                    n += adb.one("SELECT count(DISTINCT agent) AS n FROM agent_ingest_files")["n"]
+                else:
+                    n += app.db.one("SELECT count(DISTINCT agent) AS n FROM agent_ingest_files")["n"]
+            except (sqlite3.OperationalError, AttributeError) as e:  # 没开过其他 AI 工具摄取：表还没建
+                if isinstance(e, sqlite3.OperationalError) and not missing_table(e):
                     raise
             return n
 
@@ -2011,6 +2216,8 @@ def routes(app) -> "list[Route]":
         _own(conn)
         out: dict = {"backups": list_backups(app)}
         raw = {"rolled_back": app.db.kv_get(ROLLBACK_KV), "restored": app.db.kv_get(RESTORED_KV), "salvage": app.db.kv_get("data.salvage")}
+        if getattr(app, "agent_salvaged", None) and raw["salvage"] is None:
+            raw["salvage"] = json.dumps(app.agent_salvaged, ensure_ascii=False)
         for name, text in raw.items():
             try:
                 v = json.loads(text or "null")

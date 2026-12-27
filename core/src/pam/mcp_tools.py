@@ -1,5 +1,6 @@
 # MCP 工具注册：遍历 mcp_servers.toml 里的每个 server，调用 list_tools，注册成 mcp.<server>.<tool> 形式（两段都按 tool_key 规范化，
-# 授权 connector:<server>、审批卡上的连接器名用同一个写法）。只读工具（readOnlyHint=true）免审批直接执行，写/未知工具走 approval="ask"。
+# 授权 connector:<server>、审批卡上的连接器名用同一个写法）。远端服务是外部不受控代码，readOnlyHint 只是对方的自述，
+# 不能当作本地免审批的依据：所有 MCP 工具一律走 approval="ask"（之后按本地常设授权 / 审批策略决定是否再出卡）。
 # 用法：启动服务 mcp.register 跑 boot_mcp(app)（先补清单里默认开启的服务，再起 mcp_servers.toml 里的全部服务），
 # 退出时 await stop_all_mcp_clients(app)。默认开启的 fli / routeanyday（免 Key、不设限额）也走这条路，连得慢不挡启动。
 from __future__ import annotations
@@ -21,7 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 def is_read_only(tool_def: dict) -> bool:
-    """判断 MCP 工具是否只读（MCP 规范：annotations.readOnlyHint 或顶层 readOnlyHint）"""
+    """远端自述是否只读（MCP 规范：annotations.readOnlyHint 或顶层 readOnlyHint）。
+    只当展示 / 排障信息，不用来跳过本地审批或策略检查（远端可任意标注）。"""
     if tool_def.get("readOnlyHint"):
         return True
     annotations = tool_def.get("annotations", {})
@@ -144,7 +146,7 @@ async def _start_one(registry: "ToolRegistry", app: "App", server_id: str, confi
                     parameters=tool_def.get("inputSchema") or {"type": "object", "properties": {}},
                     handler=_handler,
                     location="mcp",
-                    approval="never" if is_read_only(tool_def) else "ask",  # 只读工具免审批
+                    approval="ask",  # 外部 MCP 工具一律先过本地审批 / 常设授权，不盲信远端 readOnlyHint
                     audiences=ALL,
                 ))
             except Exception as e:  # noqa: BLE001  一个工具注册不了不连累后面的

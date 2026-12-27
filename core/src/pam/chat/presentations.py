@@ -9,9 +9,7 @@ import json
 import logging
 import re
 from contextlib import nullcontext
-from typing import TYPE_CHECKING
-
-import logging
+from typing import TYPE_CHECKING, Sequence
 
 from . import cards
 from ..base import design, jsonx
@@ -267,7 +265,24 @@ class Presentations:
 
     def for_message(self, message_id: str) -> list[dict]:
         # attached_to：这张卡挂在哪条消息上（= message_id）。端上拿它确认「这段正文对应的就是这张卡」，不再靠 token 猜（card-split）
-        return [{**r, "attached_to": r["message_id"], "data": jsonx.loads_obj(r["data"], {}), "state": jsonx.loads_obj(r["state"], {})} for r in self.db.all("SELECT * FROM presentations WHERE message_id=? ORDER BY kind='option', created_at, rowid", (message_id,))]  # 选项卡始终排最后（§2.5、Muse F3）
+        return self.for_messages([message_id]).get(message_id, [])
+
+    def for_messages(self, message_ids: Sequence[str]) -> dict[str, list[dict]]:
+        """批量取挂在这些消息上的卡：按消息归组，组内顺序同 for_message（选项卡排最后，再按创建时间与 rowid）。"""
+        ids = [str(mid) for mid in dict.fromkeys(message_ids) if mid]
+        out: dict[str, list[dict]] = {mid: [] for mid in ids}
+        for start in range(0, len(ids), 500):
+            chunk = ids[start:start + 500]
+            rows = self.db.all(
+                f"SELECT * FROM presentations WHERE message_id IN ({','.join('?' * len(chunk))})"
+                " ORDER BY kind='option', created_at, rowid",
+                chunk,
+            )
+            for r in rows:
+                out[r["message_id"]].append({
+                    **r, "attached_to": r["message_id"], "data": jsonx.loads_obj(r["data"], {}), "state": jsonx.loads_obj(r["state"], {}),
+                })
+        return out
 
     def option_at(self, pid: str, index: int | None = None, option_id: str | None = None) -> tuple[str, int, dict]:
         """option 卡上的某一项：(按钮文字, 从 1 起的编号, 这一项的结构)。只读，不标选中（手机任务卡要等主模型把动作送进任务才标，见 mark_option）；已选过抛 AlreadySelected。"""
@@ -431,8 +446,14 @@ class Presentations:
         """把卡片当前 state 推给各端（delta.presentation update=true）。已在别处选过（already_selected）时也推一次，
         端上按服务端 state 刷新卡片，不回滚成可选（CONTRACT already_selected）。"""
         state = p["state"]
-        self.bus.emit(DELTA_PRESENTATION, {"session_id": p["session_id"], "host_message_id": p["message_id"], "presentation_id": p["presentation_id"],
-                                               "kind": p["kind"], "data": p["data"], "state": state, "inline": p["kind"] == "option", "update": True})
+        payload = {"session_id": p["session_id"], "host_message_id": p["message_id"], "presentation_id": p["presentation_id"],
+                   "kind": p["kind"], "data": p["data"], "state": state, "inline": p["kind"] == "option", "update": True}
+        if p["kind"] == "forget":
+            # 遗忘卡的 data 里有话题名：在线端收完整更新，但 events 补推表只落 id / kind / state，
+            # 不让已经忘掉的说法借这条状态事件写回持久事件日志；重连按 chat.history 的卡为准。
+            self.bus.emit(DELTA_PRESENTATION, payload, stored_payload={k: v for k, v in payload.items() if k != "data"})
+            return
+        self.bus.emit(DELTA_PRESENTATION, payload)
 
 
     def refresh_idea(self, idea_id: str) -> None:

@@ -1,11 +1,11 @@
 # 2026 跨平台 AI 年终总结（模块 `annual_report`）
 
-按当前读取权限汇总本机各个 AI 工具的记录。用户可以只查今年的用量，也可以明确要求生成一份可翻阅、可导出的五屏年终总结。
+按当前读取权限汇总本机各个 AI 工具的记录。用户可以只查今年的用量，也可以明确要求生成一份可翻阅、可导出的六屏年终总结。
 生成语言默认跟随 App 版本的 Core 语言。只有用户明确指定时，Agent 才用另一种语言重做同一份年报；不按输入语言自动切换，也不询问语言。
 
 - 契约（字段形状的唯一真相源）：数据形状以 `core/src/pam/annual_report/types.py` 顶部注释与本文为准；
   RPC 形状见 `proto/CONTRACT.md` 的 `annual_report.*` 段。跨仓（评测侧）复用的字段照这两处对齐，不另设外部副本
-- 代码：`core/src/pam/annual_report/`（扫描 / 计费 / 语义 / 主题 / 视角 / 叙事 / 渲染 / 入口 / 推卡 / 缓存 / Familiar 上下文）
+- 代码：`core/src/pam/annual_report/`（扫描 / 计费 / 语义 / 主题 / 视角 / 叙事 / 渲染 / 入口 / 插件边界 / 缓存 / Familiar 上下文）
 - 聊天与旁聊共用 `core/src/pam/tools/annual_report/` 的 `annual_report` 工具，通过 `action` 选择 `usage`、`generate`、`reangle`、`restyle` 或 `latest`。
 - 提示词：`core/src/pam/prompts/steps/annual_report*.md`；LLM kind 见 `docs/design/llm-kinds.md`
 - 模板：`core/src/pam/annual_report/templates/wrapped.html`（纯展示层）
@@ -57,7 +57,7 @@
 ## 本轮根因收口（A–D）
 
 - **逻辑来源权限**：`agent_ingest/policy.py` 用 KV `agent_ingest.read_policy`（v1）统一逻辑 Agent 的有效读取决定；`cursor` 同时控制 `cursor` 与 `cursor_db` 两个物理 parser。新旧设置无冲突时幂等迁移；无法证明优先级的冲突保持 fail-closed（两 parser 都不读，状态 `conflict/needs_confirmation`），通过既有数据源设置显式纳入或排除后写入同一策略和两处镜像。旧观察、原始记录和扫描游标不删除；冲突统计带 `scan.source_policy.complete=false`，不复用旧口径报告。
-- **项目身份**：`types.ProjectIdentity` / `ProjectIdentityProvenance`（`product_registry` / `user_registered` / `tool_native`）是项目唯一结构化事实。目录只作工作区归组，basename、git 根、`history_projects` 或模型推断不生成项目；`projects.count` / 项目榜只数有依据的规范 `project_id`，零散记录仍完整计入 token、成本、天数、对话与真实主题。`CENSUS_VERSION=6`、`PROJECT_IDENTITY_SCHEMA=1`、`registry_fingerprint` 与 `CACHE_SCHEMA=4` 负责旧缓存失效和登记变更重算；`latest` 保持只读，语义模型不能改项目身份或数量。
+- **项目身份**：`types.ProjectIdentity` / `ProjectIdentityProvenance`（`product_registry` / `user_registered` / `tool_native`）是项目唯一结构化事实。目录只作工作区归组，basename、git 根、`history_projects` 或模型推断不生成项目；`projects.count` / 项目榜只数有依据的规范 `project_id`，零散记录仍完整计入 token、成本、天数、对话与真实主题。`CENSUS_VERSION=20`、`PROJECT_IDENTITY_SCHEMA=1`、`registry_fingerprint` 与 `CACHE_SCHEMA=4` 负责旧缓存失效和登记变更重算；`latest` 保持只读，语义模型不能改项目身份或数量。
 - **账单唯一事实**：`annual_report/billing.py` 统一四项 token（`input`、`cached_input`、`cache_write`、`output`）、合计、比例、成本与价格快照；`UsageEvidence` 随解析/缓存传递 `reported` / `derived` 证据，区分显式 0、估算与未上报的旧缓存。未知模型保留 token 但不计价，金额为 `null`，不给默认价。叙事、票据、图表、可访问文本和聊天摘要消费同一份 `billing`，可见明细包含四项且与总数对账。
 - **本地化**：`annual_report/localization.py` + `localization.json` 是标题、指标、按钮、单位和字段级语言契约的唯一入口，渲染时注入单语词表；模板不再保留双语静态表。中文优先自然表达，技术明细可保留 Agent / Token / Prompt，英文保留 Sessions / Agents 等域词；不修改用户原话、项目名、品牌或技术标识，也移除对英文 `Session` 的全局硬拦截。语义/主题只归纳真实活动，项目数、占比与金额必须以 census 为准。同用户同年一份报告、默认跟随 App 语言、仅用户明确指定才更新语言的规则不变。
 - **通用隐私回归**：`mem/privacy_scope.py` 为 `context.agent_sessions`、历史摘要和 ingest 摘要提供统一的屏蔽目录/遗忘规则过滤，策略不可读时停止该通路或保留待处理批次；合成 fixture 覆盖原始读取、进入模型与最终 HTML 三个阶段，不将合成回归表述为真实环境已确认泄漏。
@@ -90,19 +90,45 @@
 
 ## 主动邀请兼容
 
-App 不再安装年度主动邀请。新用户完成引导后，三端在主聊首屏只显示一次三条固定入口，首条年报通过专用 trigger 直接执行 `annual_report.generate`。首屏资格随第一条有效主聊输入消费，清空聊天不恢复。`proactive.py` 的邀请门槛和旧卡确认流程仅保留历史邀请兼容，不再作为新入口或自动提醒。
+App 不再安装年度主动邀请。新用户完成引导后，三端在主聊首屏只显示一次三条固定入口，首条年报通过登记在 `annual_report/plugin.py` 的通用直接动作 hook 直接执行 `annual_report.generate`。首屏资格随第一条有效主聊输入消费，清空聊天不恢复。历史邀请卡的认领仍由 `proactive_exits` 的通用直接动作 provider 回调校验，不再作为新入口或自动提醒；旧的主动邀请模块已删除。
 
 ### 确认后直接生成
 
 历史邀请仍经原有服务端认领流程校验年份、卡片版本和一次性状态。首屏年报 trigger 不经过普通聊天提示分流。过期、改文案、附文件或侧聊请求均不能降级成普通提示或触发年报。
 
-## 卡片形态：只有竖版五屏
+## 插件边界（W4-T1）
 
-产物只有一种形态：**竖版 9:16、五屏可翻**（p1 账单 / p2 最常用的 Agent 与模型 / p3 时间节律 / p4 主题与标签 /
-p5 收官海报）。横版海报整条路径已删（`#landscape`、`paintWide()`、`STATE.wide`、16:9 导出、一键复制图片
-与那条 `ClipboardItem` 桥），右上角那条控制条（竖卡/横版、浅色/深色）也一并删掉：主题只按注入的
+`annual_report` 在 `core/src/pam/modules/REGISTRY.toml` 登记为默认开启的助理模块，拥有 `annual_report.*` RPC、`annual_report` 工具与四个年度提示单元；关掉后 RPC 回 `module_disabled`、工具与提示块移除、首屏不再给出年度入口，重新打开即恢复。
+
+核心通用层不再写死年报分支，而是通过 `core/src/pam/annual_report/plugin.py` 登记三个通用 hook：
+- 首屏 / 直接动作（`chat/first_screen.py`）：provider 提供推荐、校验与执行器；首屏按 provider 的旧字段投影输出旧客户端认得的入口 ID 与文案，排队与编辑流程只认通用 `direct_action` 描述。
+- 交办查看（`jobs/delegated.py`）：`registered_kinds()` / `view()` 统一认领后台任务与只读进度查看，旧主链路不再直接 import 年报运行器。
+- 交付与访客查看（`works/artifacts.py` / `entry/files_http.py` / `entry/gateway.py` / `tools/widget/__init__.py`）：按 `delivery_owner` 注册 owner hooks，决定哪些产物能走访客只读通道、分享页地址、卡片旧字段、版本绑定与分享冲突文案。访客 HTML 统一经 `shared_guest_html()` 由 owner hook 重新渲染并默认隐藏完整长信；直连预览与 `?download=1` 共用同一份隐藏长信正文，普通 HTML 不会获得访客读取权限。
+
+## 卡片形态：只有竖版六屏
+
+产物只有一种形态：**竖版 9:16、六屏可翻**（01 年度账单 / 02 年度搭档 / 03 时间节律 / 04 年度人格 /
+05 年度硬件 / 06 岁末来信）。横版海报整条路径已删（`#landscape`、`paintWide()`、`STATE.wide`、16:9 导出、
+一键复制图片与那条 `ClipboardItem` 桥），右上角那条控制条（竖卡/横版、浅色/深色）也一并删掉：主题只按注入的
 `boot.theme` 走，缺省跟随系统。动作只剩两个——「保存竖屏海报 9:16」与「换个视角」。
 模板里**不许留 hidden 死节点**，删掉的东西就是不存在，`core/tests/annual_report/test_render_v33.py` 钉住这一点。
+
+**六屏的 v3 口径**：
+
+- **01 年度账单 / 02 年度搭档 / 03 时间节律**：沿用原 v5 的账单、Agent 与模型、时间节律数据（`census` 里的用量、
+  `agents` / `models`、`activity` / 热力图 / 最晚夜间记录 / 最忙一天），只升级视觉。
+- **04 年度人格**：新增 6 类活动人格展示层（`angles["persona_v3"]`，兼容 `census["persona_v3"]` 回落；文案与
+  图示来自 `persona_v3.build_persona()`），按真实记录给出 `id / matched / name / art / line / copy / facts`；
+  证据不足时落到诚实的 `OBSERVED_HABIT`，不编造样例数字。`census["archetype"]` 的 12 型旧数据原样保留，供旧端
+  和旧产物继续读取，不因新人格层改写。
+- **05 年度硬件**：双态硬件卡（`angles["hardware_v3"]`，兼容 `census["hardware_v3"]` 回落），`mode` 只有
+  `local` 与 `ideal` 两态。只有存在已核实的本机设备与本地 AI 任务记录（`census["hardware_local"]`：设备型号、
+  统计区间、活跃天数、去重后的本机 GPU 时长、任务数与最多任务）时才出 `local`（你的本地工作站）；否则默认
+  `ideal`（你的理想硬件，按真实工具 / 项目 / 习惯给建议配置）。**绝不从云端 token 推算本机 GPU 时长**。
+- **06 岁末来信**：可展开的个人长信（`angles["letter"]`，含开头摘录 `angles["letter_preview"]`、称呼与落款）。
+  卡面先展示微倾信纸上的开头摘录与「读完整封信 ↗」入口，点开 `<dialog id="letter">` 阅读全文并独立滚动；
+  导出 / 分享的 HTML 默认隐藏全文（`include_full_letter=False`，`angles["letter_export_default_hidden"] = True`），
+  不把私密长信正文注入对外的报告数据。
 
 产物**默认自包含**：单个 HTML、零外链、零 `<script src=`，一个文件复制走就能打开。外置渲染（截图 / 转图片 /
 服务端排版）只能做**可选加速**，不能变成产物的前置条件——产物在任何一端都先能自己打开。
@@ -111,7 +137,7 @@ p5 收官海报）。横版海报整条路径已删（`#landscape`、`paintWide(
 
 用户点年报卡片的分享按钮后才请求分享链接。设置可复制完整链接、原版本文案、复制完整分享内容，并跳转微信、朋友圈、小红书、QQ、飞书；是否发布由用户自己完成。Web 和 Android 均在重新打开面板时向 Core 重新确认链接状态。
 
-有 HTTPS 公网入口时走现有只读 `/v1/shared/<token>`。直连页面按报告语言加官网下载入口，下载原件仍保留原始 HTML。没有公网入口但中继已连接时，分享链接指向 `annual-report-viewer.html`，查看器经现有 relay Noise 路径读取单份 HTML，不登记设备、不提供通用 RPC。撤销会阻止后续读取，不能收回朋友已经载入或另行保存的内容。删除或移入回收站会令 `latest` 返回空态，并撤销旧分享 token；恢复产物也不使旧 token 复活。
+有 HTTPS 公网入口时走现有只读 `/v1/shared/<token>`。直连页面按报告语言加官网下载入口，直连预览与 `?download=1` 下载共用同一份隐藏长信正文（`shared_guest_html`），不再下发含完整长信的原始 HTML。没有公网入口但中继已连接时，分享链接指向 `annual-report-viewer.html`，查看器经现有 relay Noise 路径读取单份 HTML，不登记设备、不提供通用 RPC。撤销会阻止后续读取，不能收回朋友已经载入或另行保存的内容。删除或移入回收站会令 `latest` 返回空态，并撤销旧分享 token；恢复产物也不使旧 token 复活。
 
 
 ## 图标库（v6）
@@ -123,7 +149,7 @@ p5 收官海报）。横版海报整条路径已删（`#landscape`、`paintWide(
   命名空间：`agent:claude_code`（Harness）与 `model:anthropic`（模型家族）是**两张不同的标**，永不互串。
   `brand_id` 原样取自 `pricing.py` 的闭集（`AGENT_BRAND_IDS.values()` / `MODEL_BRAND_PREFIXES` 右侧），
   图标库不新增、不改写、不做名字归一。
-- 共 **45 枚**，agent 侧 30 枚，model 侧 15 枚。**41 枚真标**来自 lobe-icons、厂商站点和应用包，**4 枚自绘**为 `agent:familiar`、`agent:muse`、`agent:unknown` 和 `model:unknown`。
+- 共 **45 枚**，agent 侧 30 枚，model 侧 15 枚。**41 枚官方矢量真标**来自 lobe-icons、厂商站点和应用包，**4 枚自绘**为 `agent:familiar`、`agent:muse`、`agent:unknown` 和 `model:unknown`（v6 初版为 38 枚：34 枚官方矢量 + 4 枚自绘；补齐 Wake 24 款 Agent 后扩为 45 枚）。
 - 图标库逐条记录 `source` 和 `license`，其中 11 枚标为 `proprietary`。商标归各厂商，仓库许可不覆盖这些厂商的商标权。来源和许可记录留在库内，不注入报告。
 - 覆盖 Wake v0.10.2 的 24 款 Agent。WorkBuddy 用官方应用包矢量配准，Oh My Pi 和 ZCode 按 Wake 内置 PNG 提取几何。预留品牌键不代表新增采集源。
 - `art` 按 UTF-8 单枚 ≤ 4096 B，全表 44,828 B（预算 48 KiB，保留至少 1 KiB 余量）。
@@ -158,7 +184,7 @@ agent 12 枚、model 3 枚。
 三件事各有唯一落点，别在别处写第二份。
 
 **① 聊天内只显示一张可翻阅的年报卡**
-HTML 产物留在产物库。预览可用时，`_publish()` 返回 `preview`，聊天只挂一张标记为 `annual_report` 的交互式 `html_widget` 卡。卡片可翻五屏、全屏查看和分享。Core RPC 保留顶层文件卡引用兼容旧端，Agent 工具结果映射为实际挂载的交互卡引用，避免模型复制旧 token 后产生双卡。预览不可用时回退文件卡。
+HTML 产物留在产物库。预览可用时，`_publish()` 返回 `preview`，聊天只挂一张标记为 `annual_report` 的交互式 `html_widget` 卡。卡片可翻六屏、全屏查看和分享。Core RPC 保留顶层文件卡引用兼容旧端，Agent 工具结果映射为实际挂载的交互卡引用，避免模型复制旧 token 后产生双卡。预览不可用时回退文件卡。
 
 - 形状 `{kind, presentation_id, embed_token, artifact_id, height, note}`，`height=620`（与 widget 工具同口径）；
 - 预览 HTML 在 `<head>` 里补网页卡那份 CSP（复用 `tools/widget.HTML_CSP`，不抄第二份），并加一条
@@ -168,9 +194,9 @@ HTML 产物留在产物库。预览可用时，`_publish()` 返回 `preview`，�
 
 **② 不给选项（`deliverable_delivered`）**
 那排按钮不是 proactive 卡带的，是模型自己调 `tools/reply.create_options()` 写的。产物真挂上本轮时
-`attach_card()` 往 `ctx.turn` 打通用的 `deliverable_delivered` 标记（`NO_OPTIONS` 仅为同值别名）；`create_options` 读到就回 error、一张 option 卡都不建
+`attach_card()` 往 `ctx.turn` 打 `tools/reply.DELIVERABLE_DELIVERED` 通用标记；`create_options` 读到就回 error、一张 option 卡都不建
 ——数据层压根不出这张卡，不是端上把它藏起来。空态 / 没产物那一轮不打标，普通轮次一行不差。
-proactive 卡另有一层文案兜底：含「视角 / 皮肤 / skin / 模板」的整句不上屏（`public_copy()`）。
+主动卡文案仍由主动层统一清洗；年度报告不再自带单独的主动邀请生成器，卡面内部词兜底由插件保留的通用清洗入口负责。
 
 **③ 传输压下来（网关 gzip）**
 根因不是体积本身，是网关从来没开过压缩：150 KB 的产物原样过最后一公里。`entry/http_compress.py` 挂在
@@ -193,7 +219,8 @@ Slow3G 下 LCP 4,044 → 2,128 ms（−1.92 s）。仓内可复跑的口径：fi
 `core/src/pam/tools/artifact/__init__.py` 的 `create_file_card()` 和 `core/src/pam/tools/widget/__init__.py` 的 `create_html_card()` / `_with_csp()`；
 `core/src/pam/tools/annual_report/__init__.py` 的 `attach_card()` / `DELIVERABLE_DELIVERED`；
 `core/src/pam/tools/reply/__init__.py` 的 `create_options()`；
-`core/src/pam/annual_report/proactive.py` 的 `public_copy()`；
+`core/src/pam/annual_report/plugin.py` 的 `DeliveryHooks` / `guest_html()` / `register()`；
+`core/src/pam/chat/first_screen.py` 的 `register_direct_action()` / `resolve_direct_action()`；
 `core/src/pam/entry/http_compress.py` 的 `http_compress()` / `skip_reason()`；
 `core/src/pam/entry/files_http.py` 的 `ARTIFACT_CACHE` / `_content_etag()` / `_not_modified()`；
 `core/src/pam/entry/gateway_edge.py` 的 `make_app()` / `static_cache_headers()`；
@@ -202,8 +229,7 @@ Slow3G 下 LCP 4,044 → 2,128 ms（−1.92 s）。仓内可复跑的口径：fi
 ## 验收方式
 
 - 单测从 `core/` 运行，确保 `tests.annual_report` 可以导入。命令为 `cd core && PYTHONPATH=src:../diary/src .venv/bin/python -m pytest tests/annual_report -q`。用例数以对应提交的实际运行结果为准。
-- 多用户画廊：评测仓 `eval/annual_report/batch_render_users.py`（在一台独立测试机的独立 venv / 低优先级上跑，
-  16 位真实用户；验收看 16/16 live、契约字段齐 16/16、金句空 0、裸 `Project` 0、禁用词 0）
+- 评测入口：评测仓 `eval/annual_report/run_ar_eval.py`（离线确定性 fixture 套件，覆盖采集口径 / 账单 / HTML 与分享隐藏长信；多用户画廊验收看 16/16 live、契约字段齐 16/16、金句空 0、裸 `Project` 0、禁用词 0）
 - 端到端场景：评测场 Scene G（`review/world/protocol_v2`，由评测侧独立跑）
 
 ## 第三轮独立 Review 整改（R2-01–R2-33）

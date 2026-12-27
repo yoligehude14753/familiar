@@ -47,6 +47,9 @@ class AuthZException(val status: Int, val code: String?, shown: String? = null) 
 /** 连到的 Core 不是这台设备加入的那台（login / refresh 回 409 wrong_core，或响应的 host_id 对不上）：不签令牌、不换绑定，由 [CoreClient] 停在 [ConnState.WrongCore] 问用户 */
 class WrongCoreException(val hostId: String = "") : Exception("wrong_core")
 
+/** 原生传输桥登录/设备凭据结果：完整凭据只留在原生 pendingAuth，确认 session.save 后才落盘与换票。 */
+data class BridgeAuth(val session: Session, val refreshToken: String, val deviceSecret: String)
+
 class AuthApi(private val http: OkHttpClient) {
     /** 设备绑定的 host_id（SecureStore.boundHost，Graph 接上）：登录 / 刷新 / 申请都带上；空 = 还没绑定，不带 */
     @Volatile var bound: () -> String = { "" }
@@ -56,7 +59,10 @@ class AuthApi(private val http: OkHttpClient) {
         return if (code == 409 && e != null && e.str("code") == "wrong_core") WrongCoreException(e.str("host_id").orEmpty()) else null
     }
     /** 老 Core 不核对 bound：自己对响应里的 host_id，对不上就当被拒（令牌不入库） */
-    private fun checked(s: Session): Session { if (dev.yoli.pam.proto.Proto.wrongCore(bound(), s.hostId)) throw WrongCoreException(s.hostId); return s }
+    private fun checked(s: Session, expected: String?, enforce: Boolean): Session {
+        if (enforce && dev.yoli.pam.proto.Proto.wrongCore(expected, s.hostId)) throw WrongCoreException(s.hostId)
+        return s
+    }
 
     /** device_family 固定 phone（设备页只分手机 / 电脑，settings-devices §8.2）；rejoin：被移除后用户点了重新连接 */
     suspend fun login(coreUrl: String, nodeId: String, displayName: String, rejoin: Boolean = false): Session =
@@ -85,11 +91,50 @@ class AuthApi(private val http: OkHttpClient) {
         }
     }
 
+    /** 原生传输桥（Android WebView 壳）的登录：device_family / bound 可由页面指定；platform 恒为 android。
+     *  候选登录（页面没给 bound）绝不回落到当前绑定、不校验当前绑定、也不提前记票：成功与否交由 GraphTransportHost pendingAuth。 */
+    suspend fun loginBridge(coreUrl: String, nodeId: String, displayName: String, deviceFamily: String?, bound: String?): BridgeAuth {
+        val b = bound?.takeIf { it.isNotBlank() }
+        val body = jsonOf(
+            "node_id" to nodeId, "platform" to "android", "display_name" to displayName,
+            "device_family" to (deviceFamily?.takeIf { it in setOf("phone", "computer") } ?: "phone") as String,
+        ).withBound(b)
+        val (s, obj) = postRaw(coreUrl, "/v1/auth/login", body, expectedBound = b, enforceBound = b != null, noteTicket = false)
+        return BridgeAuth(s, obj.str("refresh_token").orEmpty(), obj.str("device_secret").orEmpty())
+    }
+
+    /** 原生传输桥的设备凭据换令牌：POST /v1/auth/device。 */
+    suspend fun deviceBridge(coreUrl: String, secret: String, nodeId: String, displayName: String, bound: String?): BridgeAuth {
+        val b = bound?.takeIf { it.isNotBlank() }
+        val body = jsonOf(
+            "secret" to secret, "node_id" to nodeId, "platform" to "android",
+            "display_name" to displayName, "device_family" to "phone",
+        ).withBound(b)
+        val (s, obj) = postRaw(coreUrl, "/v1/auth/device", body, expectedBound = b, enforceBound = b != null, noteTicket = false)
+        return BridgeAuth(s, obj.str("refresh_token").orEmpty(), obj.str("device_secret").orEmpty())
+    }
+
+    /** 只接受显式给的 bound；null/空表示候选登录，不回落当前绑定。 */
+    private fun JsonObject.withBound(explicit: String?): JsonObject {
+        val b = explicit?.takeIf { it.isNotBlank() }
+        return b?.let { JsonObject(this + ("bound" to kotlinx.serialization.json.JsonPrimitive(it))) } ?: this
+    }
+
     /** 登录 / 刷新的请求体里带着刷新令牌、回应里带访问令牌：公网明文地址一律不试（[LanOnly]） */
     private inline fun <T> viaAuthBases(coreUrl: String, call: (String) -> T): T =
         tryBases(authBases(coreUrl).filter(LanOnly::allowed).ifEmpty { throw java.io.IOException("plain http:// to a public address refused") }, call)
 
-    private suspend fun post(coreUrl: String, path: String, body: JsonObject): Session = withContext(Dispatchers.IO) { viaAuthBases(coreUrl) { base ->
+    private suspend fun post(coreUrl: String, path: String, body: JsonObject): Session =
+        postRaw(coreUrl, path, body, expectedBound = bound(), enforceBound = true, noteTicket = true).first
+
+    private suspend fun postRaw(
+        coreUrl: String,
+        path: String,
+        body: JsonObject,
+        expectedBound: String?,
+        enforceBound: Boolean,
+        noteTicket: Boolean,
+    ): Pair<Session, JsonObject> = withContext(Dispatchers.IO) { viaAuthBases(coreUrl) { base ->
         val req = Request.Builder()
             .url(base + path)
             .post(body.toString().toRequestBody("application/json".toMediaType()))
@@ -111,12 +156,13 @@ class AuthApi(private val http: OkHttpClient) {
                 }
             }
             if (obj == null) throw AuthException(resp.code, "HTTP ${resp.code}")
-            checked(parseSession(coreUrl, obj))
+            val s = checked(parseSession(coreUrl, obj, noteTicket = noteTicket), expectedBound, enforceBound)
+            s to obj
         }
     } }
 
     /** login / refresh / login_poll / hello_ok.auth（扫码加入、claim 登录、Noise 刷新）的响应 → [Session]（形状相同，CONTRACT「登录」） */
-    fun parseSession(coreUrl: String, obj: JsonObject): Session = sessionOf(coreUrl, obj)
+    fun parseSession(coreUrl: String, obj: JsonObject, noteTicket: Boolean = true): Session = sessionOf(coreUrl, obj, noteTicket)
 
     /**
      * 在候选地址里挑能连的：全部并发探 /v1/health（http 3 s、https 8 s 超时），按 [decideRoute] 选；都不通返回 null。
@@ -213,7 +259,8 @@ class AuthApi(private val http: OkHttpClient) {
         private val ticketLock = Any()
         fun ticket(): Ticket? = ticketValue?.takeIf { it.refreshToken.isNotBlank() || it.deviceSecret.isNotBlank() }
 
-        /** 清会话 / 换主机时把手边票一起清掉：旧主机的 refresh_token / device_secret 不能再经 nextNoiseToken 发出去 */
+        /** 退出登录（契约 session.clear）：内存里的手边票（refresh_token / device_secret）也一起清掉，
+         * 不只是删加密存储里的 device_secret；否则同一进程里下一次 Noise 兜底还能拿旧票换令牌。 */
         fun clearTicket() {
             synchronized(ticketLock) { ticketValue = null }
             lastRefreshUnreachable = false
@@ -253,8 +300,8 @@ class AuthApi(private val http: OkHttpClient) {
 
         /** 响应里的令牌先记进 [ticket]，再按 CONTRACT「登录」拼成 [Session]。
          *  放在 companion：Noise 刷新那条路在 CoreClient 的连接循环里（拿不到 AuthApi 实例），要跟 login / refresh 同一份解析。 */
-        fun sessionOf(coreUrl: String, obj: JsonObject): Session {
-            noteTicket(obj.str("refresh_token"), obj.str("device_secret"))
+        fun sessionOf(coreUrl: String, obj: JsonObject, noteTicket: Boolean = true): Session {
+            if (noteTicket) noteTicket(obj.str("refresh_token"), obj.str("device_secret"))
             return Session(
                 coreUrl = coreUrl,
                 accessToken = obj.str("access_token") ?: throw AuthException(200, "响应里没有 access_token"),

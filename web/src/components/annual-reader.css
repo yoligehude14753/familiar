@@ -17,6 +17,8 @@
   border: none;
   width: min(100vw, max(310px, calc(56.25dvh - 58px)));
   max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   --squircle-radius: 22px;
 }
 .annual-head, .dialog.annual-viewer .dialog-head {
@@ -43,7 +45,7 @@
 .annual-paper[data-turnable=true] iframe { pointer-events: none; }
 .annual-paper[data-pulling] { cursor: grabbing; }
 .annual-paper[data-pulling] iframe { transition: none; }
-.annual-strip { display: grid; grid-template-columns: 12% repeat(5, 1fr) 12%; align-items: center; height: 48px; }
+.annual-strip { display: grid; grid-template-columns: 12% repeat(6, 1fr) 12%; align-items: center; height: 48px; }
 :is(.annual-reader, .dialog.annual-viewer) .annual-turn { background: #ffffff12; width: min(100%, 38px); justify-self: center; }
 .annual-strip .annual-turn[aria-disabled=true] { opacity: .35; cursor: default; }
 :is(.annual-reader, .dialog.annual-viewer) .annual-stop {

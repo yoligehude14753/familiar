@@ -18,6 +18,7 @@ import { grantLabel } from './Permissions'
 import { deleteTask, restoreTask } from '../lib/taskDelete'
 import { DeleteDoing } from '../components/SessionActions'
 import { isRunFinal, isStopping, markStopping, stopStillRunning, unmarkStopping, type StopMarks } from '../lib/jobs'
+import { jobRunText, runTriggerText } from '../lib/goalLoop'
 
 export const taskName = (t: Pick<Task, 'name' | 'is_heartbeat'>) => t.is_heartbeat ? tr('留意清单') : (displayTitle(t.name) || tr('未命名任务'))
 
@@ -45,15 +46,6 @@ export function taskEndLine(t: Task) {
   return t.done_when ? tr('{0}时结束', t.done_when) : tr('{0} 前结束', when(t.until_at!))
 }
 
-// 运行状态（C6，M44 统一词）：Core 只发 13 个词里的几个（queued / running / succeeded / failed / cancelled），细分在 reason_code：
-// failed + timeout = 超时、succeeded + nothing_to_do = 无事可做；认不出的写“未知”
-const RUN: Record<string, [string, string]> = {
-  succeeded: [tr('成功'), 'ok'], failed: [tr('失败'), 'bad'], cancelled: [tr('已取消'), ''],
-  running: [tr('正在运行'), 'accent'], queued: [tr('排队中'), ''],
-}
-const RUN_REASON: Record<string, [string, string]> = {
-  'failed:timeout': [tr('超时'), 'bad'], 'succeeded:nothing_to_do': [tr('无事可做'), ''],
-}
 // 旧 Core 把原因直接写进 status。统一成现行终态，避免已结束的记录仍提供「停止」。
 function normalizeRun(r: TaskRun): TaskRun {
   // stale-status-ok: 只读归一化旧 Core 写进 status 的原因词，归一成现行终态 failed + reason_code
@@ -62,10 +54,7 @@ function normalizeRun(r: TaskRun): TaskRun {
   if (r.status === 'nothing_to_do') return { ...r, status: 'succeeded', reason_code: 'nothing_to_do' }
   return r
 }
-const runStatus = (s: string, reason?: string | null) => RUN_REASON[`${s}:${reason ?? ''}`] ?? RUN[s] ?? [tr('未知@@task'), '']
-// 触发方式（C7）：定时不写；手动 / 第 n 次重试 / 试运行（dependency_probe：自动暂停期间的试运行，不一定恢复）；认不出的不写
-const trigger = (r: TaskRun) => r.trigger === 'manual' ? tr('手动@@task') : r.trigger === 'retry' ? tr('第 {0} 次重试', Math.max(1, (r.attempt ?? 2) - 1))
-  : r.trigger === 'dependency_probe' ? tr('试运行') : ''
+// 运行状态 / 触发方式统一走 lib/goalLoop（C6/C7）：这里不再各存一份标签表。
 
 /** 按错误码给固定文案（F2），不显示 Core 原文 */
 const errText = (e: unknown) => {
@@ -307,9 +296,9 @@ function TaskDialog({ jobId, fallback, hlRun, onClose, onToggle, onRun, onEdit, 
           {loading && !data ? <RunSkeleton /> : err && !data ? <LoadErr onRetry={load} /> : runs.length === 0 ? <p className="t-body muted task-note">{tr('还没有运行过')}</p> : (
             <ul className="task-runs">
               {runs.map((r) => {
-                const [label, tone] = runStatus(r.status, r.reason_code)
+                const [label, tone] = jobRunText(r.status, null, r.reason_code)
                 const at = r.scheduled_for ?? r.started_at
-                const trig = trigger(r)
+                const trig = runTriggerText(r.trigger, r.attempt)
                 // 停止已提交、执行体还在退出：这一行先写「正在停止」；收到 run_finished 才变终态
                 const halting = isStopping(stopping, r.run_id, r.status)
                 return (

@@ -117,3 +117,118 @@ async def test_in_time_reconnect_collects_a_result_finished_while_core_was_down(
     await drain()
     assert phone_use._by_id("prun_d").result["answer"] == "订好了"
     assert phone_tasks.lookup(on, "prun_d")["outcome"] == "done"
+
+
+async def test_recover_bg_handles_status_timeout_without_bg_failure(app, monkeypatch, caplog):
+    """手机刚连上时 phone.task.status 探测超时会抛 OutcomeUnknown（保留任务与恢复凭据），
+    后台恢复任务应记 WARNING 干净退出，不打 ERROR 堆栈、不污染 bg.failures。"""
+    import logging
+    from pam.phone import phone_use
+    from pam.base.outcome import OutcomeUnknown
+
+    called = []
+    async def boom_status(*a, **kw):
+        called.append(a)
+        raise OutcomeUnknown("unknown", "手机任务状态没问到，保留任务和恢复凭据")
+
+    monkeypatch.setattr(phone_use, "_status", boom_status)
+    with caplog.at_level(logging.WARNING, logger="pam.phone.phone_use"):
+        t = app.job_manager.spawn(phone_use._recover_bg(app, "phone-timeout-test", {"phone.task.status"}), name="phone_use.recover")
+        await t
+    assert len(called) == 1
+    assert any(r.levelno == logging.WARNING and "phone-timeout-test" in r.getMessage() for r in caplog.records)
+    assert not [f for f in app.job_manager.bg.failures if f.get("name") == "phone_use.recover"]
+
+
+async def test_wait_user_task_tracked_by_bg_and_cancelled_before_db_close(on):
+    """Physical K20 Pro S12 regression: phone.task.ask 的 wait_user 经 bg.spawn 登记，
+    关停时 bg.stop_all 必须在 db.close 之前取消并收尾（不留到 asyncio.run 收尾时写已关闭数据库炸 ProgrammingError）。"""
+    import asyncio
+    from types import SimpleNamespace
+    from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolContext
+    from pam.phone import llm_proxy, phone_tasks, phone_use
+    from pam.runtime import shutdown
+
+    rid = "prun_bg_ask_1"
+    phone_tasks.record(on, rid, "phone-1", "main", "chat", "打开设置", "设置")
+    tok = llm_proxy.grant("phone-1", rid, 300)
+    run = phone_use.Run(
+        token=tok, run_id=rid, node_id="phone-1", goal="打开设置",
+        ctx=ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL),
+        message_id=None, params={},
+    )
+    run._app = on
+    run.job = asyncio.create_task(asyncio.sleep(60))
+    phone_use.RUNS[tok] = run
+    ask_route = next(r.fn for r in phone_use.routes(on) if r.name == "phone.task.ask")
+    caller = asyncio.create_task(ask_route(
+        {"run_token": tok, "ask_key": "k-bg-1", "question": "现在占用屏幕可以吗？", "options": ["可以", "稍后"], "consent": True},
+        None,
+    ))
+    for _ in range(30):
+        if "phone_use.wait_user" in on.job_manager.bg.names("task"):
+            break
+        await asyncio.sleep(0.02)
+    assert "phone_use.wait_user" in on.job_manager.bg.names("task")
+    shutdown.begin()
+    try:
+        left = await on.job_manager.stop_all(2.0)
+        assert "phone_use.wait_user" not in left
+        assert "phone_use.wait_user" not in on.job_manager.bg.names("task")
+        res = await asyncio.gather(caller, return_exceptions=True)
+        assert isinstance(res[0], asyncio.CancelledError)  # 关停时不回 {"stop": True} 给手机，避免误杀在跑任务
+    finally:
+        shutdown.reset()
+        run.job.cancel(); phone_use.RUNS.pop(tok, None)
+        llm_proxy.revoke(tok)
+
+
+async def test_approve_task_shutdown_raises_cancelled_without_voiding_stopped(on):
+    """Codex P1 regression: Core 正常关停取消 phone_use.approve 时，
+    (1) 不把待批审批卡错标成 via=stopped 作废；(2) 不回 stopped/denied 给仍在连接的手机。"""
+    import asyncio
+    from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolContext
+    from pam.phone import llm_proxy, phone_tasks, phone_use
+    from pam.runtime import shutdown
+
+    rid = "prun_bg_apr_1"
+    phone_tasks.record(on, rid, "phone-1", "main", "chat", "发微信", "微信")
+    tok = llm_proxy.grant("phone-1", rid, 300)
+    run = phone_use.Run(
+        token=tok, run_id=rid, node_id="phone-1", goal="发微信",
+        ctx=ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL),
+        message_id=None, params={},
+    )
+    run._app = on
+    run.job = asyncio.create_task(asyncio.sleep(60))
+    phone_use.RUNS[tok] = run
+    apr_route = next(r.fn for r in phone_use.routes(on) if r.name == "phone.task.approve")
+    caller = asyncio.create_task(apr_route(
+        {
+            "run_token": tok, "approve_key": "k-apr-bg-1",
+            "app": "com.tencent.mm", "app_name": "微信", "label": "发送",
+            "detail": "发消息给张三", "reason": "对外发送需确认", "risk": "outbound", "risk_source": "model",
+        },
+        None,
+    ))
+    for _ in range(50):
+        if "phone_use.approve" in on.job_manager.bg.names("task") and on.sentinel.list("pending"):
+            break
+        await asyncio.sleep(0.02)
+    assert "phone_use.approve" in on.job_manager.bg.names("task")
+    pending = on.sentinel.list("pending")
+    assert pending
+    aid = pending[0]["approval_id"]
+    shutdown.begin()
+    try:
+        left = await on.job_manager.stop_all(2.0)
+        assert "phone_use.approve" not in left
+        res = await asyncio.gather(caller, return_exceptions=True)
+        assert isinstance(res[0], asyncio.CancelledError)
+        row = on.db.one("SELECT status FROM approvals WHERE approval_id=?", (aid,))
+        assert row["status"] == "pending"  # 关停时不标成 stopped 作废，交由重启 expire_stale 统一收口
+    finally:
+        shutdown.reset()
+        run.job.cancel()
+        phone_use.RUNS.pop(tok, None)
+        llm_proxy.revoke(tok)

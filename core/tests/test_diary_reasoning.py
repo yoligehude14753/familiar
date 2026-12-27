@@ -2,6 +2,7 @@
 import types
 
 from pam.mem.diary import PamDiaryGenerator
+from pam.mem import privacy_scope
 from pam.model import kind_call, llm_kinds
 from pam.model.llm import LLMResult
 
@@ -12,6 +13,13 @@ async def _complete(monkeypatch, res: LLMResult) -> str:
 
     monkeypatch.setattr(kind_call, "chat", fake_chat)
     monkeypatch.setattr(llm_kinds, "kind_cfg", lambda app, kind: None)
+
+    class Scope:
+        def scrub_messages(self, messages):
+            return messages
+
+    # 日记生成现在在模型输入边界共用 PrivacyScope（Wave 3 T4）；这个最小替身不需要真实 App 的库。
+    monkeypatch.setattr(privacy_scope, "load", lambda app: Scope())
     gen = object.__new__(PamDiaryGenerator)
     gen.app = types.SimpleNamespace(llm=None)
     return await gen.complete([])

@@ -10,9 +10,11 @@ const JOIN_PREFIX = 'familiar://join#'
 import type { ClaimSocket } from '../src/lib/ownMachine'
 
 const b64u = (s: string | Uint8Array) => Buffer.from(s).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-const RELAY = 'https://relay.example/h/aaaaaaaaaaaaaaaa'
+const RELAY = 'https://relay.example/h/mmg42klgyqzwneis'
 const LAN = 'http://192.168.1.20:8443'
-const link = (roster: string[], t = 'ppt_abc') => JOIN_PREFIX + b64u(JSON.stringify({ v: 1, t, r: roster.map((url) => ({ url })), k: b64u(Uint8Array.from({ length: 32 }, (_, i) => i)), h: 'h1' }))
+const host = 'mmg42klgyqzwneis'
+const pub = b64u(Uint8Array.from({ length: 32 }, (_, i) => i))
+const link = (roster: string[], t = 'ppt_abc') => JOIN_PREFIX + b64u(JSON.stringify({ v: 1, t, r: roster.map((url) => ({ url })), k: pub, h: host }))
 
 type Fake = ClaimSocket & { url: string; sent: string[]; closed: boolean; open(): void; reply(o: unknown): void }
 let socks: Fake[] = []
@@ -29,7 +31,7 @@ const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve()
 // 每一拍先 flush 一次：阶段 1 的探路是微任务，握手计时器是在 flush 之后才挂上的（顺序反过来会少算一整段等待）
 const tick = async (ms: number) => { await flush(); mock.timers.tick(ms); await flush() }
 const settled = (p: Promise<unknown>) => { const r: { v?: unknown; e?: unknown; done: boolean } = { done: false }; p.then((v) => { r.v = v; r.done = true }, (e) => { r.e = e; r.done = true }); return r }
-const OK = { type: 'hello_ok', auth: { access_token: 'tok', refresh_token: 'r', expires_in: 3600 } }
+const OK = { type: 'hello_ok', host_id: host, auth: { host_id: host, core_pub: pub, access_token: 'tok', refresh_token: 'r', expires_in: 3600 } }
 
 beforeEach(() => { socks = []; localStorage.removeItem('pam.session'); mock.timers.enable({ apis: ['setTimeout'] }) })
 afterEach(() => mock.timers.reset())

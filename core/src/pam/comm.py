@@ -64,6 +64,16 @@ def _meta(row: dict) -> dict:
         return {}
 
 
+def _scrub_meta(scope, meta: dict) -> dict:
+    """把 comm 元数据里可能带用户原文的字段按当前策略清一遍（summary / comm.*）。"""
+    out = dict(meta) if isinstance(meta, dict) else {}
+    if isinstance(out.get("summary"), str):
+        out["summary"] = scope.sanitize_text(out["summary"])
+    if isinstance(out.get("comm"), dict):
+        out["comm"] = scope.scrub_value(out["comm"])
+    return out
+
+
 class Comm:
     def __init__(self, app: "App"):
         self.app = app
@@ -198,6 +208,16 @@ class Comm:
         text = str(text or "").strip()
         if not text:
             raise CommError("bad_request", "缺少 text")
+        from .mem import privacy_scope
+
+        scope = privacy_scope.load(self.app)  # 跨会话投递的单一隐私输入边界：策略不可读直接抛出（fail closed），不落库
+        text = scope.sanitize_text(text)
+        if not text.strip():
+            raise CommError("bad_request", "内容命中已遗忘或屏蔽规则")  # 全部被屏蔽/遗忘：不写 comm_deliveries、不开轮
+        if meta.get("summary"):
+            meta["summary"] = scope.sanitize_text(str(meta["summary"]))
+        if isinstance(meta.get("comm"), dict):
+            meta["comm"] = scope.scrub_value(meta["comm"])
         src = self._session(str(from_session or ""))
         if not src:
             raise CommError("bad_request", "发送方会话不存在")
@@ -221,6 +241,7 @@ class Comm:
                 "from_address": self.address_of(src["session_id"]), "hop": hop,
                 **({"from_bot": meta["from_bot"]} if meta.get("from_bot") else {}),
                 **({"summary": str(meta["summary"])[:200]} if meta.get("summary") else {})}
+        info = scope.scrub_value(info)  # 标题 / 地址 / 摘要也是用户内容，不能把遗忘或屏蔽词带进库里
         origin = "workflow_done" if meta.get("origin") == "workflow_done" else "comm"
         self._enqueue(did, cmid, src["session_id"], dst["session_id"], text, info, hop, origin, bool(meta.get("hidden")))
         if meta.get("notify_when_idle"):
@@ -253,13 +274,24 @@ class Comm:
                 c.execute("UPDATE comm_deliveries SET status='failed', error=? WHERE delivery_id=?", (f"{err.code}: {err}", row["delivery_id"]))
             return self.pump(sid)
         meta = _meta(row)
+        from .mem import privacy_scope
+
+        scope = privacy_scope.load(self.app)  # 排队之后规则可能变了：转成回合输入前按当前策略再洗一遍（fail closed）
+        meta = _scrub_meta(scope, meta)
+        text = scope.sanitize_text(row["text"] or "")
+        if not text.strip():
+            with self.db.write() as c:
+                c.execute("UPDATE comm_deliveries SET status='failed', error='forgotten', text='', meta=? WHERE delivery_id=?",
+                          (dumps(meta), row["delivery_id"]))
+            return self.pump(sid)  # 这条永久失败，继续看下一条排队消息
         with self.db.write() as c:
-            c.execute("UPDATE comm_deliveries SET status='delivered', delivered_at=? WHERE delivery_id=?", (now(), row["delivery_id"]))
+            c.execute("UPDATE comm_deliveries SET status='delivered', delivered_at=?, text=?, meta=? WHERE delivery_id=?",
+                      (now(), text, dumps(meta), row["delivery_id"]))
         role = "subagent" if dst["kind"] == "subagent" else "chat"
         # 工作流做完经这里交回（client_msg_id = run_id）：谁派的跟谁（workflows.dispatch_tier），不固定按交办
         wf = getattr(self.app, "workflows", None)
         tier = wf.dispatch_tier(row["client_msg_id"]) if row["origin"] == "workflow_done" and wf is not None and row.get("client_msg_id") else None
-        t = asyncio.ensure_future(ag.queue.submit(row["text"], session_id=sid, origin=row["origin"] or "comm", input_message_id=row["message_id"],
+        t = asyncio.ensure_future(ag.queue.submit(text, session_id=sid, origin=row["origin"] or "comm", input_message_id=row["message_id"],
                                               input_meta=meta, hidden_input=bool(meta.get("hidden")), role=role, tier=tier))
         self._bg.add(t)
         t.add_done_callback(self._bg.discard)
@@ -342,16 +374,30 @@ class Comm:
 
     # ---------- 给模型看的前缀、关联会话 ----------
     def model_rows(self, rows: list[dict]) -> list[dict]:
-        """只在发给模型时改写：跨会话消息前拼「来自 <标题>（<address>）：」一行（库里正文不变）。空闲通知本身就是一句说明，不加。"""
+        """只在发给模型时改写：跨会话消息前拼「来自 <标题>（<address>）：」一行（库里正文不变）。空闲通知本身就是一句说明，不加。
+        当前策略快照再过一遍 comm / workflow_done 的正文（纵深防御：库里旧行、规则刚改都挡得住；策略读坏 fail closed）。"""
+        from .mem import privacy_scope
+
+        scope = privacy_scope.load(self.app)
         lang = self._lang()
         out = []
         for r in rows:
             if r.get("role") == "user":
-                m = _meta(r)
+                raw_meta = r.get("meta")
+                m = raw_meta if isinstance(raw_meta, dict) else _meta(r)
                 c = m.get("comm")
-                if c and m.get("origin") in ("comm", "workflow_done"):
-                    head = PREFIX.get(lang, PREFIX["zh"]).format(title=c.get("from_title") or "", address=c.get("from_address") or c.get("from_session") or "")
-                    r = {**r, "content": head + "\n" + (r.get("content") or "")}
+                if c:
+                    clean_meta = _scrub_meta(scope, m)
+                    origin = m.get("origin")
+                    content = scope.sanitize_text(r.get("content") or "")
+                    if origin != "comm_idle":
+                        head = PREFIX.get(lang, PREFIX["zh"]).format(
+                            title=scope.sanitize_text(c.get("from_title") or ""),
+                            address=scope.sanitize_text(c.get("from_address") or c.get("from_session") or ""))
+                        head = scope.sanitize_text(head)  # 整个前缀再过一遍，地址 slug 也不能漏
+                        content = (head + "\n" + content) if content else head
+                    meta_out = clean_meta if isinstance(raw_meta, dict) else dumps(clean_meta)
+                    r = {**r, "content": content, "meta": meta_out}
             out.append(r)
         return out
 

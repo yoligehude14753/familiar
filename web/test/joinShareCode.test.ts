@@ -20,7 +20,7 @@ const CODE = `${PREFIX}-E8NV-PH5G-R4XP-2HH6`
 if (findCode(CODE) !== CODE) throw new Error(`codes.generated 不认识这条测试码（前缀 ${PREFIX}）：${CODE}`)
 
 const link = (o: unknown) => 'familiar://join#' + b64u(JSON.stringify(o))
-const base = { v: 1, t: 'ppt_abc', r: [{ url: 'http://192.168.1.2:18810/', kind: 'lan' }], k: pub, h: 'h1' }
+const base = { v: 1, t: 'ppt_abc', r: [{ url: 'http://192.168.1.2:18810/', kind: 'lan' }], k: pub, h: 'mmg42klgyqzwneis' }
 
 type Fake = ClaimSocket & { url: string }
 function sockets(reply: (s: Fake) => void) {
@@ -66,7 +66,7 @@ test('§3.1：s 不是算力链接（乱码 / 空 / 非字符串）时只是没�
 
 test('§3.1：加入成功 → 算力链接进既有待兑换队列（pam.share.pending）；没成功就不写', async () => {
   forget()
-  const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) }))
+  const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', host_id: base.h, auth: { host_id: base.h, core_pub: pub, access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) }))
   await joinWithLink(link({ ...base, s: CODE }), factory, OFF)
   assert.equal(getPendingCode(), CODE, '复用 stashPendingCode 的那一个键，不再新增第二套暂存')
 
@@ -78,7 +78,7 @@ test('§3.1：加入成功 → 算力链接进既有待兑换队列（pam.share.
 
 test('§3.1：载荷没有 s 时加入成功也不碰待兑换队列（老链接行为不变）', async () => {
   forget()
-  const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) }))
+  const { factory } = sockets((s) => s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', host_id: base.h, auth: { host_id: base.h, core_pub: pub, access_token: 'pat', refresh_token: 'prt', expires_in: 60 } }) }))
   await joinWithLink(link(base), factory, OFF)
   assert.equal(getPendingCode(), null)
 })

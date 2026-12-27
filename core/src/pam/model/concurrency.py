@@ -1,9 +1,11 @@
-# 「这台机器的模型同时能处理几个请求」一个数推出三件事（pam-muse-ref CONCURRENCY.md，用户 11-12 定）：
-#   模型门名额 N（其中闲时档最多 max(1, N−1)，pam.model_gate）；后台同时几件事 runs.background = max(3, N+1)；
-#   分给朋友合计 share_host = N≥2 时 N // 2，N = 1 时不分（0）。N 取「这台机器的模型」= 聊天链里第一个自己的后端（本机 / 局域网 / 自己的服务器）。
-# 运行时覆盖文件（~/.pam/design/policies/runs.toml）里写了 runs.background / runs.share_host 的照写的（高级覆盖）；
-# 没有自己的后端（只用朋友分享、付费云端）时不推，照 runs.toml 的默认。能开几个目标不设上限，同时推进几个由这几个数和排队决定。
-# 用法：concurrency.attach(app)（App 建好 model_sources 时）；concurrency.background()；concurrency.friends(app)
+# 「这台机器的模型同时能处理几个请求」一个数推出所有动态上限（W2-T3 动态并发契约）：
+#   模型容量 M = min(已知物理上限, 用户设定/估算并发, 当前降档后并发)，取「这台机器的模型」= 聊天链里第一个自己的后端；
+#   模型门名额（其中闲时档最多 max(1, M−1)）；后台同时几件事 = M（不再有 max(3, N+1)）；
+#   子任务 / 工作流 / 摘要上限都从 M 派生；分给朋友合计 share_host = M≥2 时 M // 2，M = 1 时不分（0）。
+# 运行时覆盖文件（~/.pam/design/policies/runs.toml）里写了对应键的照写的（高级覆盖优先）；
+# 没有自己的后端（只用朋友分享、付费云端）时返回 None，让调用方使用 runs.toml 默认。
+# 用法：concurrency.attach(app)（App 建好 model_sources 时）；concurrency.background()；concurrency.friends(app)；
+#       concurrency.model_capacity()；concurrency.available(...)；concurrency.derived_limits()
 from __future__ import annotations
 
 import weakref
@@ -54,12 +56,96 @@ def n_of(app: "App | None") -> int | None:
     return capacity_of(p)
 
 
+def model_capacity(app: "App | None" = None) -> int | None:
+    """这台机器的模型有效容量 M（已考虑显式物理资源上限与模型门动态降档）；没有自己的后端为 None。"""
+    target = app if app is not None else current()
+    p = main_backend(target)
+    if p is None:
+        return None
+    try:
+        n = n_of(target)
+    except Exception:  # noqa: BLE001  配置还没齐：按没有自己的后端
+        return None
+    if n is None:
+        return None
+    cap = max(1, int(n))
+    try:
+        from . import model_gate
+
+        res = model_gate.explicit_resource(p)
+        if res is not None:
+            cap = min(cap, int(res.max_inflight))
+    except Exception:  # noqa: BLE001  模型门还没装配 / 测试替身：配置值仍可用
+        pass
+    try:
+        gate = getattr(getattr(target, "llm", None), "gate", None)
+        if gate is not None and hasattr(gate, "effective_cap") and hasattr(gate, "lanes"):
+            for ln in gate.lanes.values():
+                prov = getattr(ln, "prov", None)
+                if prov is p or (getattr(ln, "key", None) == getattr(p, "name", None)
+                                 and getattr(ln, "resource", None) == getattr(p, "resource", None)):
+                    reduced = int(gate.effective_cap(ln))
+                    if reduced > 0:
+                        cap = min(cap, reduced)
+                    break
+    except Exception:  # noqa: BLE001  读不到门的当前降档：按配置容量
+        pass
+    return max(1, cap)
+
+
+def available(app: "App | None" = None, *, active: int = 0, shared_active: int = 0, fg_reserve: int = 0) -> int:
+    """此刻还能再发几个模型请求：max(0, M − 本机在途 − 分享在途 − 前台预留)。"""
+    m = model_capacity(app)
+    try:
+        used = int(active) + int(shared_active) + int(fg_reserve)
+    except (TypeError, ValueError):
+        used = 0
+    return max(0, (m or 0) - used)
+
+
+class _DerivedLimits(dict):
+    """派生上限表：键是 runs.toml [runs] 下的名字，也支持用 run_center 的 runs.<name> 形式读取。"""
+
+    def _key(self, key: Any) -> Any:
+        if isinstance(key, str) and key.startswith("runs.") and dict.__contains__(self, key[5:]):
+            return key[5:]
+        return key
+
+    def __getitem__(self, key: Any) -> Any:
+        return super().__getitem__(self._key(key))
+
+    def get(self, key: Any, default: Any = None) -> Any:
+        try:
+            return self[key]
+        except KeyError:
+            return default
+
+    def __contains__(self, key: Any) -> bool:
+        return dict.__contains__(self, self._key(key))
+
+
+def derived_limits(app: "App | None" = None) -> dict[str, int | None]:
+    """从有效的模型容量 M 派生的模型相关运行上限；M 不存在时对应项为 None（share_host 按契约给 0）。"""
+    m = model_capacity(app)
+    if not m:
+        return _DerivedLimits({"background": None, "subagents": None, "subagents_per_session": None,
+                               "workflow_agents": None, "summarize": None, "share_host": 0})
+    return _DerivedLimits({
+        "background": m,
+        "subagents": max(1, m * 2),
+        "subagents_per_session": max(1, m),
+        "workflow_agents": max(1, m),
+        "summarize": max(1, m),
+        "share_host": (m // 2) if m >= 2 else 0,
+    })
+
+
 def background(app: "App | None" = None) -> int | None:
-    """后台同时几件事：覆盖文件写了 runs.background 或没有自己的后端时 None（照 runs.toml）；否则 max(3, N+1)。"""
+    """后台同时几件事：覆盖文件写了 runs.background 或没有自己的后端时 None（照 runs.toml）；否则 max(1, M)。"""
     if design.overridden("runs", "runs.background"):
         return None
-    n = n_of(app if app is not None else current())
-    return None if n is None else max(3, n + 1)
+    m = model_capacity(app)
+    return None if m is None else max(1, m)
 
 
 OVERRIDE_REL = "policies/runs.toml"

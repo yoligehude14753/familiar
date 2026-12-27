@@ -6,12 +6,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCore, useEvents, useQuery } from '../lib/core'
 import { Icon } from '../components/Icon'
+import { BrandMark } from '../components/BrandMark'
 import { Dialog, ErrorState, toast } from '../components/ui'
 import { Switch } from '../components/ui'
 import { lang, num, t } from '../lib/i18n'
 import { when } from '../lib/format'
 import { userMessage } from '../lib/errors'
-import { LIST_PARAMS, SOURCES_UPDATED, createSourcesRefresh, deviceRows, groupSources, hasRead, imageSetting, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
+import { LIST_PARAMS, SOURCES_UPDATED, createSourcesRefresh, deviceRows, groupSources, hasRead, imageSetting, sourceAgentBrand, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
 import { cacheKey } from '../lib/jobs'
 import { flight } from '../lib/queryFlight'
 // WP-3：3 步导览第 1 步（计划 §三 WP-3）。演示态只在前端内存里（lib/tourPreview.ts 纯只读），开关全部禁用、一个字节都不写 Core；
@@ -247,9 +248,10 @@ function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
     const platform = PLATFORM_TEXT[devicePlatform.get(d.id) ?? ''] ?? devicePlatform.get(d.id) ?? ''
     return { ...d, name: d.name === d.id ? t('未命名设备') : d.name, platform }
   })
+  const agentBrand = sourceAgentBrand(s)
   return (<>
     <div className="set-row ds-row">
-      <Icon name={sourceIcon(s)} size={20} />
+      {agentBrand ? <BrandMark kind="agent" brandId={agentBrand} size={24} className="ds-brand" /> : <Icon name={sourceIcon(s)} size={20} />}
       <div className="grow ds-main">
         <span className="t-body ds-name">{name}</span>
         <span className={`t-caption ds-sub ${st.tone === 'warn' ? 'warn' : ''}`}>{st.text}{s.last_synced_at ? ` · ${t('更新于 {0}', when(s.last_synced_at))}` : ''}</span>

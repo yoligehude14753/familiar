@@ -150,7 +150,7 @@ function ItemBody({ it, head, onUpdate }: { it: ExitItem; head?: boolean; onUpda
           </span>
         ))}
       </div>}
-      {vf && <InlineVideo url={fileUrl(vf)} mtime={vf.mtime} title={displayTitle(vf.title) || titleText} onPlay={played} onDownload={() => download(c.httpUrl.bind(c), vf)} />}
+      {vf && <InlineVideo url={fileUrl(vf)} mtime={vf.mtime} title={displayTitle(vf.title) || titleText} onPlay={played} onDownload={() => download(c, vf)} />}
       <div className="pw-actions">
         {!vf && it.button.label && r.review && (
           <button type="button" className="btn sm pw-primary" disabled={busy} aria-busy={busy} onClick={review}>{tr('查看最新内容')}</button>

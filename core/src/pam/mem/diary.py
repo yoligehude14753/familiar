@@ -124,8 +124,11 @@ class PamDiaryGenerator(DiaryGenerator):
     async def complete(self, messages: list[dict]) -> str:
         from ..model import kind_call
         from ..model.llm_kinds import kind_cfg
+        from . import privacy_scope
 
         cfg = kind_cfg(self.app, "diary.write")  # temperature 0.7 等现状值在 llm_kinds 的登记里；每次现取，改配置立即生效
+        # 日记模型输入边界：当天 transcript 在 messages 里，发出去前按当前 PrivacyScope 逐句剔除；策略读坏 fail closed。
+        messages = privacy_scope.load(self.app).scrub_messages(messages)
         res = await kind_call.chat(self.app.llm, cfg, messages, role="diary_writer")
         # 模型没给正文时 LLM 层会拿推理过程顶上当 text（from_reasoning）：日记不能用它，返回空 → generate 当这天没写成
         return "" if res.from_reasoning else res.text
@@ -137,6 +140,10 @@ class Diary:
         self.bus = bus
         self.store = DiaryStore(cfg.data_dir / "diary.db")
         self.gen = PamDiaryGenerator(app, self.store)
+
+    def close(self) -> None:
+        """关 diary.db（可重复调用）：lifecycle 没有 diary 服务，由 App.close 兜底收尾。"""
+        self.store.close()
 
     async def generate(self, day: str, *, force: bool = False, auto: bool = False):
         try:

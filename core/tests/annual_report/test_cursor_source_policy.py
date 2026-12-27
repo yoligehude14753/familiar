@@ -90,13 +90,16 @@ def _new_ai(app, home: Path) -> AgentIngest:
 
 def _set_legacy_row(app, source: str, read: bool, *, cursor: dict | None = None, updated_at: float = 1.0) -> None:
     """直接写旧 ingest_sources 行，模拟升级前的历史状态（不经过新设置入口）。"""
-    with app.db.write() as c:
+    is_agent = source.startswith("agent.")
+    db = app.agent_db if is_agent else app.db
+    table = "agent_ingest_sources" if is_agent else "ingest_sources"
+    with db.write() as c:
         c.execute(
-            "INSERT INTO ingest_sources(source, platform, origin, state, permission, read_enabled, sync_enabled, "
+            f"INSERT INTO {table}(source, platform, origin, state, permission, read_enabled, sync_enabled, "
             "cursor, last_synced_at, items_count, error, created_at, updated_at, deleted_at) "
             "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
             "ON CONFLICT(source) DO UPDATE SET read_enabled=excluded.read_enabled, sync_enabled=excluded.sync_enabled, "
-            "cursor=COALESCE(excluded.cursor, ingest_sources.cursor), updated_at=excluded.updated_at",
+            f"cursor=COALESCE(excluded.cursor, {table}.cursor), updated_at=excluded.updated_at",
             (source, "core", f"agent_runtime:{source}", "idle", "not_required", int(read), int(read),
              json.dumps(cursor, ensure_ascii=False) if cursor is not None else None,
              None, 0, None, updated_at, updated_at, None),
@@ -108,7 +111,9 @@ def _set_agents_kv(app, agents: dict[str, bool], **extra) -> None:
 
 
 def _cursor_obs(app) -> int:
-    return int(app.db.one("SELECT COUNT(*) AS n FROM observations WHERE source='agent.cursor'")["n"])
+    adb = getattr(app, "agent_db", None) or app.db
+    table = "agent_observations" if adb is not app.db else "observations"
+    return int(adb.one(f"SELECT COUNT(*) AS n FROM {table} WHERE source='agent.cursor'")["n"])
 
 
 def _scan_cursor(app, home: Path) -> int:
@@ -210,10 +215,10 @@ def test_bidirectional_conflict_fails_closed_and_is_persisted(app, tmp_path, mon
     assert status["source_policy"]["status"] == "blocked"
     assert status["source_policy"].get("needs_confirmation") is not True
     from pam.agent_ingest import policy as agent_policy
-    public = agent_policy.public_decision(app.db, "cursor")
+    public = agent_policy.public_decision(app.db, "cursor", sources_db=app.agent_db)
     assert public["read"] is False and public["status"] == "blocked"
     assert "needs_confirmation" not in public
-    assert app.db.one("SELECT cursor FROM ingest_sources WHERE source='agent.cursor'")["cursor"] == '{"keep": 7}'
+    assert app.agent_db.one("SELECT cursor FROM agent_ingest_sources WHERE source='agent.cursor'")["cursor"] == '{"keep": 7}'
 
     ctx = _ctx_scope(app)
     _assert_policy_incomplete(ctx)
@@ -309,7 +314,7 @@ def test_both_parsers_share_one_switch_and_same_session_is_deduped(app, tmp_path
     assert stats["errors"] == 0 and stats["observations"] > 0
     # 同会话先从 transcript 读过，cursor_db 不应再产一份（常规采集去重）。
     assert _cursor_obs(app) > 0
-    sids = app.db.all("SELECT source_id, json_extract(state, '$.sid') AS sid FROM agent_ingest_files")
+    sids = app.agent_db.all("SELECT source_id, json_extract(state, '$.sid') AS sid FROM agent_ingest_files")
     assert {r["source_id"] for r in sids if r["sid"] == "same-session"} == {"cursor"}
     # 年报层也按 transcript 覆盖 cursor_db（同会话只算一次）。
     ctx = _ctx_scope(app)
@@ -320,7 +325,7 @@ def test_both_parsers_share_one_switch_and_same_session_is_deduped(app, tmp_path
     # 只有 IDE 聊天库的一条新会话由 cursor_db 自己读出，证明第二个物理 parser 不是摆设。
     _write_cursor_db(home, "db-only", "只有 IDE 聊天库里的一条会话")
     assert ai.scanner.scan(["cursor", "cursor_db"])["observations"] > 0
-    sids = app.db.all("SELECT source_id, json_extract(state, '$.sid') AS sid FROM agent_ingest_files")
+    sids = app.agent_db.all("SELECT source_id, json_extract(state, '$.sid') AS sid FROM agent_ingest_files")
     assert {r["source_id"] for r in sids if r["sid"] == "db-only"} == {"cursor_db"}
     data2 = census.scan(home=home, year=YEAR, tz=TZ, workers=1, ctx=ctx, cache=False)
     assert data2["sessions"]["total"] == 2  # 同会话仍只一份 + db-only 一份
@@ -330,12 +335,12 @@ def test_both_parsers_share_one_switch_and_same_session_is_deduped(app, tmp_path
     assert boot["source"]["source_policy"]["status"] == "resolved"
     _write_cursor_transcript(home, "after-off-tx", "OFF_TX_SHOULD_NOT_READ")
     _write_cursor_db(home, "after-off-db", "OFF_DB_SHOULD_NOT_READ")
-    obs_count, file_count = _cursor_obs(app), int(app.db.one("SELECT COUNT(*) AS n FROM agent_ingest_files")["n"])
+    obs_count, file_count = _cursor_obs(app), int(app.agent_db.one("SELECT COUNT(*) AS n FROM agent_ingest_files")["n"])
     assert _scan_cursor(app, home) == 0 and _cursor_obs(app) == obs_count
-    assert int(app.db.one("SELECT COUNT(*) AS n FROM agent_ingest_files")["n"]) == file_count
+    assert int(app.agent_db.one("SELECT COUNT(*) AS n FROM agent_ingest_files")["n"]) == file_count
     asyncio.run(_rpc(app, "sources.set", {"source": "agent.cursor", "read_enabled": True}))
     assert _scan_cursor(app, home) > 0
-    new_sids = app.db.all("SELECT source_id, json_extract(state, '$.sid') AS sid FROM agent_ingest_files")
+    new_sids = app.agent_db.all("SELECT source_id, json_extract(state, '$.sid') AS sid FROM agent_ingest_files")
     assert {r["source_id"] for r in new_sids if r["sid"] == "after-off-tx"} == {"cursor"}
     assert {r["source_id"] for r in new_sids if r["sid"] == "after-off-db"} == {"cursor_db"}
 
@@ -471,12 +476,12 @@ def test_resolution_never_deletes_history_observations_raw_files_or_scan_cursors
     raw_file.parent.mkdir(parents=True, exist_ok=True)
     raw_file.write_text("raw-kept", encoding="utf-8")
     obs_before = _cursor_obs(app)
-    files_before = app.db.all("SELECT path, offset, state FROM agent_ingest_files ORDER BY path")
+    files_before = app.agent_db.all("SELECT path, offset, state FROM agent_ingest_files ORDER BY path")
     # 通过显式排除从开切到关：观察、原始文件、parser 水位、ingest 游标全部保留。
     asyncio.run(_rpc(app, "sources.set", {"source": "agent.cursor", "read_enabled": False}))
     assert ai.agent_on("cursor") is False
     assert _cursor_obs(app) == obs_before
-    assert app.db.all("SELECT path, offset, state FROM agent_ingest_files ORDER BY path") == files_before
+    assert app.agent_db.all("SELECT path, offset, state FROM agent_ingest_files ORDER BY path") == files_before
     assert app.ingest.get_source("agent.cursor")["cursor"] == {"offset": 42, "history": {"cur-policy": 9}}
     assert raw_file.read_text(encoding="utf-8") == "raw-kept"
     # 再开回来也不从头抹掉游标。
@@ -568,7 +573,7 @@ def test_explicit_canonical_decision_wins_over_stale_mirrors_and_is_idempotent(a
     assert app.ingest.get_source("agent.cursor")["read_enabled"] is read
     assert app.ingest.get_source("agent.cursor_db")["read_enabled"] is read
     from pam.agent_ingest import policy as agent_policy
-    public = agent_policy.public_decision(app.db, "cursor")
+    public = agent_policy.public_decision(app.db, "cursor", sources_db=app.agent_db)
     assert public["read"] is read and public["status"] == "resolved"
     assert "needs_confirmation" not in public
 

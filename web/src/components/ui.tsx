@@ -10,6 +10,7 @@ import { useModulesKnown } from '../lib/modules'
 import { isDevMode } from '../lib/devMode'
 import { LOAD, type LoadPhase } from '../lib/loadGuard'
 import { go } from '../lib/core'
+import { onRouteChange } from '../lib/router'
 import { createToastClock } from '../lib/toastClock'
 import { useLayer } from '../lib/useLayer'
 import { layerManager } from '../lib/layerManager'
@@ -38,6 +39,22 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 }
 export function dismissToast(id: number) { tset(toasts.filter((t) => t.id !== id)) }
 export const currentToasts = (): readonly ToastItem[] => toasts
+/** 清掉所有临时提示条（保留带操作按钮的，比如「撤销」）：路由切换、弹层打开、模型恢复成功时用，
+ *  避免旧的红色报错条跟着用户跨页 / 压在 QuotaPanel 这类底部弹层上。 */
+export function clearStatusToasts() {
+  const keep = toasts.filter((t) => !!t.action)
+  if (keep.length !== toasts.length) tset(keep)
+}
+/** 只清红色报错条（保留成功回执和可撤销提示）：模型已就绪 / 新一操作成功时用。 */
+export function clearErrorToasts() {
+  const keep = toasts.filter((t) => t.tone !== 'bad' || !!t.action)
+  if (keep.length !== toasts.length) tset(keep)
+}
+export function clearAllToasts() {
+  if (toasts.length) tset([])
+}
+// 路由切换后旧页面的状态 / 错误提示条不再保留；可撤销提示条留给用户点「撤销」。
+onRouteChange(() => { clearStatusToasts() })
 /** 没有操作的提示条：给它挂一个消失定时器；同一条又被说一次就从头计时（旧的先撤掉，否则它会把新的这条提前关掉） */
 function armPlain(id: number, ms: number) {
   const old = plainTimers.get(id)
@@ -93,6 +110,8 @@ export function Dialog({ title, onClose, children, wide, side, variant, actions 
   const ref = useRef<HTMLDivElement>(null)
   const closeLabel = useCanHover() ? t('关闭（Esc）') : t('关闭') // 触屏没有 Esc 键
   const id = useId()
+  // 弹层打开时收起底层页面的临时状态 / 错误提示条，别让旧 toast 压在弹层底部（如运行中心的 QuotaPanel）上。
+  useEffect(() => { clearStatusToasts() }, [])
   // React 子控件的 autoFocus 会先于父组件的 layout effect 执行，需在挂载前记住入口。
   const [opener] = useState(() => typeof document === 'undefined' ? null : document.activeElement as HTMLElement | null)
   const z = useLayer(true, {

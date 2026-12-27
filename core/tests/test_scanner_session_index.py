@@ -10,12 +10,12 @@ import pytest
 from pam.agent_ingest.scanner import IDLE_S, Scanner
 from pam.agent_ingest.sources import BY_ID
 from pam.ingest import Accept, insert_observation
-from pam.store.db import DB
+from pam.store.agent_sessions import AgentSessionsDB
 
 
 @pytest.fixture
 def scanner(tmp_path):
-    db = DB(tmp_path / "scanner.db")
+    db = AgentSessionsDB(tmp_path / "scanner.db")
     try:
         yield Scanner(db, lambda rows, **kwargs: Accept("committed"), device_id="mac")
     finally:
@@ -24,7 +24,7 @@ def scanner(tmp_path):
 
 def _seed(c, key, ref, *, source="agent.claude_code", device="mac", sid="s"):
     entities = json.dumps([{"type": "privacy_session", "sid": sid, "files": []}, {"type": "tool", "value": "read"}])
-    c.execute("INSERT INTO observations(id,source,kind,observed_at,entities,raw_ref,device_id,content_hash,created_at) "
+    c.execute("INSERT INTO agent_observations(id,source,kind,observed_at,entities,raw_ref,device_id,content_hash,created_at) "
               "VALUES(?,?,'agent.intent',0,?,?,?,?,0)", (key, source, entities, ref, device, key))
 
 
@@ -49,12 +49,12 @@ def test_session_ref_range_preserves_path_device_and_sid(scanner, path):
             scanner._sync_session_meta(c, BY_ID["claude"], path, {"sid": "s", "privacy_files": ["/private"]})
         finally:
             c.set_trace_callback(None)
-        queries = [sql for sql in statements if sql.startswith("SELECT") and "FROM observations" in sql]
+        queries = [sql for sql in statements if sql.startswith("SELECT") and "FROM agent_observations" in sql]
         assert len(queries) == 2
         for sql in queries:
             plan = " ".join(r["detail"] for r in c.execute("EXPLAIN QUERY PLAN " + sql))
-            assert "ix_observations_session_ref" in plan and "raw_ref>?" in plan and "raw_ref<?" in plan, plan
-        for key, entities in c.execute("SELECT id,entities FROM observations"):
+            assert "ix_agent_observations_session_ref" in plan and "raw_ref>?" in plan and "raw_ref<?" in plan, plan
+        for key, entities in c.execute("SELECT id,entities FROM agent_observations"):
             meta, tool = json.loads(entities)
             assert meta["files"] == (["/private"] if key in {"legacy", "segment", "uri", "ascii_segment"} else [])
             assert tool == {"type": "tool", "value": "read"}
@@ -86,7 +86,7 @@ def test_sqlite_late_session_privacy_is_scoped_to_one_sid(app):
                                       1, 1, {"page": page - 1})
         assert result.committed
     assert scan.checkpoint(path + "#a")["state"]["privacy_files"] == ["/private"]
-    stored = app.db.all("SELECT entities FROM observations WHERE raw_ref=? AND kind='agent.intent'", ("file://" + path + "#seg0.0",))
+    stored = app.agent_db.all("SELECT entities FROM agent_observations WHERE raw_ref=? AND kind='agent.intent'", ("file://" + path + "#seg0.0",))
     meta = [json.loads(r["entities"])[0] for r in stored]
     files = {m["sid"]: m["files"] for m in meta}
     assert len(meta) == 2 and files["b"] == []
@@ -101,16 +101,16 @@ def test_sqlite_lookup_uses_sid_index_and_checks_path_and_device(scanner):
         for key, raw, device in (("right", ref, "mac"), ("device", ref, "other"),
                                  ("other_db", "file:///elsewhere/opencode.db#seg0.0", "mac"), ("bad", ref, "mac")):
             _seed(c, key, raw, source="agent.opencode", device=device)
-        c.execute("UPDATE observations SET entities='[' WHERE id='bad'")
+        c.execute("UPDATE agent_observations SET entities='[' WHERE id='bad'")
         c.set_trace_callback(statements.append)
         try:
             scanner._sync_session_meta(c, BY_ID["opencode"], path, {"sid": "s", "privacy_files": ["/late"]})
         finally:
             c.set_trace_callback(None)
-        query, = [sql for sql in statements if sql.startswith("SELECT") and "FROM observations" in sql]
+        query, = [sql for sql in statements if sql.startswith("SELECT") and "FROM agent_observations" in sql]
         plan = " ".join(r["detail"] for r in c.execute("EXPLAIN QUERY PLAN " + query))
-        assert "ix_observations_agent_sid" in plan and "<expr>=?" in plan, plan
-        for key, entities in c.execute("SELECT id,entities FROM observations"):
+        assert "ix_agent_observations_agent_sid" in plan and "<expr>=?" in plan, plan
+        for key, entities in c.execute("SELECT id,entities FROM agent_observations"):
             if key == "bad":
                 assert entities == "["
             else:
@@ -146,15 +146,15 @@ def test_multibatch_late_privacy_updates_project_and_intent_after_restart(app, p
     first = _push_lines(scan, src, path, [_claude_user_line("s1", "/work/proj", "第一批原话")], now - IDLE_S - 60)
     assert first.committed
     uri = "file://" + path.replace("\\", "/")
-    old = app.db.all("SELECT kind, raw_ref, entities FROM observations WHERE source='agent.claude_code' ORDER BY kind")
+    old = app.agent_db.all("SELECT kind, raw_ref, entities FROM agent_observations WHERE source='agent.claude_code' ORDER BY kind")
     assert {r["kind"] for r in old} == {"agent.intent", "agent.project", "agent.transcript"}
     assert {r["raw_ref"] for r in old} == {uri, uri + "#seg0.0"}
     assert all(json.loads(r["entities"])[0]["files"] == [] for r in old)
 
-    restarted = Scanner(app.db, app.agent_ingest.accept)  # 进程重启后的新 Scanner，设备/前缀不变
+    restarted = Scanner(app.agent_db, app.agent_ingest.accept)  # 进程重启后的新 Scanner，设备/前缀不变
     late = _push_lines(restarted, src, path, [_claude_tool_line("s1", "/work/proj", "/secret/private.txt")], now)
     assert late.committed and late.added == 0
-    after = app.db.all("SELECT kind, raw_ref, entities FROM observations WHERE source='agent.claude_code' ORDER BY kind")
+    after = app.agent_db.all("SELECT kind, raw_ref, entities FROM agent_observations WHERE source='agent.claude_code' ORDER BY kind")
     assert len(after) == len(old)
     for r in after:
         meta = json.loads(r["entities"])[0]
@@ -169,7 +169,7 @@ def test_same_sid_isolated_by_device_and_path_for_late_privacy(app):
     src = BY_ID["claude"]
     now = time.time()
     local = app.agent_ingest.scanner
-    remote = Scanner(app.db, app.agent_ingest.accept, device_id="mac", prefix="node:mac:")
+    remote = Scanner(app.agent_db, app.agent_ingest.accept, device_id="mac", prefix="node:mac:")
     shared = "/work/shared.jsonl"
     other = "/work/other.jsonl"
     for scan, path, text in ((local, shared, "本机共享路径"), (remote, shared, "远端共享路径"),
@@ -178,8 +178,8 @@ def test_same_sid_isolated_by_device_and_path_for_late_privacy(app):
 
     def files_for(device, path):
         uri = "file://" + path.replace("\\", "/")
-        rows = app.db.all("SELECT entities FROM observations WHERE source='agent.claude_code' AND device_id IS ? "
-                          "AND (raw_ref=? OR raw_ref LIKE ?)", (device, uri, uri + "#%"))
+        rows = app.agent_db.all("SELECT entities FROM agent_observations WHERE source='agent.claude_code' AND device_id IS ? "
+                                "AND (raw_ref=? OR raw_ref LIKE ?)", (device, uri, uri + "#%"))
         assert rows
         return [json.loads(r["entities"])[0]["files"] for r in rows]
 
@@ -215,10 +215,10 @@ def test_historical_entity_shapes_are_preserved_and_not_cross_updated(scanner, s
     with scanner.db.write() as c:
         for i, (key, entities) in enumerate(shapes.items()):
             ref = uri if key == "legacy_dicts" else f"{uri}#seg{i}.0"
-            c.execute("INSERT INTO observations(id,source,kind,observed_at,entities,raw_ref,device_id,content_hash,created_at) "
+            c.execute("INSERT INTO agent_observations(id,source,kind,observed_at,entities,raw_ref,device_id,content_hash,created_at) "
                       "VALUES(?,?,'agent.intent',0,?,?,?,?,0)", (key, source, entities, ref, "mac", key))
         scanner._sync_session_meta(c, src, path, {"sid": "s", "privacy_files": ["/late"]})
-        rows = {r["id"]: r["entities"] for r in c.execute("SELECT id, entities FROM observations")}
+        rows = {r["id"]: r["entities"] for r in c.execute("SELECT id, entities FROM agent_observations")}
         for key in ("legacy_strings", "legacy_dicts", "malformed", "object", "other_sid"):
             assert rows[key] == shapes[key]
         meta, tool = json.loads(rows["current"])
@@ -233,7 +233,7 @@ def test_deferred_and_stale_batches_do_not_rewrite_privacy(scanner):
         _seed(c, "old", "file://" + path + "#seg0.0")
 
     def old_files():
-        return json.loads(scanner.db.one("SELECT entities FROM observations WHERE id='old'")["entities"])[0]["files"]
+        return json.loads(scanner.db.one("SELECT entities FROM agent_observations WHERE id='old'")["entities"])[0]["files"]
 
     scanner.sink = lambda rows, *, source=None, device_id=None, conn=None: Accept("deferred", 0, "read_disabled")
     deferred = scanner.commit_chunk(BY_ID["claude"], path, before, [], after)
@@ -259,7 +259,7 @@ def test_sync_failure_rolls_back_observations_and_after_commit(scanner):
             "entities": json.dumps([{"type": "privacy_session", "sid": "s", "files": []}]),
             "raw_ref": "file://" + path + "#seg1.0", "device_id": None, "content_hash": "new-hash",
             "created_at": 0, "ttl_until": None, "event_class": None, "event": None, "text": "new",
-        })
+        }, agent=True)
         scanner.db.after_commit(lambda: fired.append(True))
         return Accept("committed", 1)
 
@@ -270,8 +270,8 @@ def test_sync_failure_rolls_back_observations_and_after_commit(scanner):
     with pytest.raises(sqlite3.OperationalError):
         scanner.commit_chunk(BY_ID["claude"], path, before, [], after)
     assert scanner.checkpoint(path) == before
-    assert scanner.db.one("SELECT COUNT(*) AS n FROM observations WHERE id='new'")["n"] == 0
-    assert scanner.db.one("SELECT COUNT(*) AS n FROM observations WHERE id='old'")["n"] == 1
+    assert scanner.db.one("SELECT COUNT(*) AS n FROM agent_observations WHERE id='new'")["n"] == 0
+    assert scanner.db.one("SELECT COUNT(*) AS n FROM agent_observations WHERE id='old'")["n"] == 1
     assert fired == []
 
 
@@ -289,7 +289,7 @@ def test_sqlite_close_syncs_prior_observations_from_db_path(scanner):
     scanner.sink = lambda rows, *, source=None, device_id=None, conn=None: Accept("committed", len(rows))
     scanner.now = lambda: now
     assert scanner.close_idle() == 1  # 收尾产生 project 观察；关键还在旧观察的隐私回写
-    meta = json.loads(scanner.db.one("SELECT entities FROM observations WHERE id='old'")["entities"])[0]
+    meta = json.loads(scanner.db.one("SELECT entities FROM agent_observations WHERE id='old'")["entities"])[0]
     assert meta["files"] == ["/late"]
 
 
@@ -314,13 +314,13 @@ def test_commit_page_deferred_rolls_back_prior_parts(scanner):
                 "entities": json.dumps([{"type": "privacy_session", "sid": "a", "files": []}]),
                 "raw_ref": "file://" + head + "#seg0.0", "device_id": None, "content_hash": "part1",
                 "created_at": 0, "ttl_until": None, "event_class": None, "event": None, "text": "a",
-            })
+            }, agent=True)
             return Accept("committed", 1)
         return Accept("deferred", 0, "read_disabled")
 
     scanner.sink = sink
     receipt = scanner.commit_page(src, head, expected, parts, nxt_head)
     assert receipt.status == "deferred"
-    assert scanner.db.one("SELECT COUNT(*) AS n FROM observations WHERE id='part1'")["n"] == 0
+    assert scanner.db.one("SELECT COUNT(*) AS n FROM agent_observations WHERE id='part1'")["n"] == 0
     assert scanner.db.one("SELECT COUNT(*) AS n FROM agent_ingest_files WHERE path LIKE ?", (head + "#%",))["n"] == 0
     assert scanner.checkpoint(head) == expected

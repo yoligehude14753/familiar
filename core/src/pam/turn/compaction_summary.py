@@ -198,7 +198,8 @@ def _decision_list(value: Any) -> list[tuple[str, str]]:
 
 
 def render_summary(data: dict, lang: str) -> str:
-    """六节结构 → 文字：## 目标 / ## 约束与偏好 / ## 进度（### 已完成 / ### 进行中 / ### 受阻）/ ## 关键决定 / ## 下一步 / ## 关键上下文；空节写（无）。"""
+    """六节结构 → 文字：## 目标 / ## 约束与偏好 / ## 进度（### 已完成 / ### 进行中 / ### 受阻）/ ## 关键决定 / ## 下一步 / ## 关键上下文；空节写（无）。
+    全部六节（含进度三小项和关键决定）规范化后都为空时返回空串：空摘要不能当检查点把历史悄悄清掉。"""
     headings = _HEADINGS["en" if lang == "en" else "zh"]
     none_line = headings["none"]
 
@@ -206,19 +207,27 @@ def render_summary(data: dict, lang: str) -> str:
         return [marker + line for line in lines] if lines else [none_line]
 
     progress = data.get("progress") if isinstance(data.get("progress"), dict) else {}
+    goal = _string_list(data.get("goal"))
+    constraints = _string_list(data.get("constraints_preferences"))
+    done = _string_list(progress.get("done"))
+    in_progress = _string_list(progress.get("in_progress"))
+    blocked = _string_list(progress.get("blocked"))
     decisions = _decision_list(data.get("key_decisions"))
     next_steps = _string_list(data.get("next_steps"))
+    critical = _string_list(data.get("critical_context"))
+    if not any((goal, constraints, done, in_progress, blocked, decisions, next_steps, critical)):
+        return ""
     decision_lines = [f"- **{decision}**: {rationale}" if rationale else f"- **{decision}**" for decision, rationale in decisions]
     sections = [
-        f"## {headings['goal']}", *bullets(_string_list(data.get("goal"))), "",
-        f"## {headings['constraints_preferences']}", *bullets(_string_list(data.get("constraints_preferences"))), "",
+        f"## {headings['goal']}", *bullets(goal), "",
+        f"## {headings['constraints_preferences']}", *bullets(constraints), "",
         f"## {headings['progress']}",
-        f"### {headings['done']}", *bullets(_string_list(progress.get("done")), "- [x] "), "",
-        f"### {headings['in_progress']}", *bullets(_string_list(progress.get("in_progress")), "- [ ] "), "",
-        f"### {headings['blocked']}", *bullets(_string_list(progress.get("blocked"))), "",
+        f"### {headings['done']}", *bullets(done, "- [x] "), "",
+        f"### {headings['in_progress']}", *bullets(in_progress, "- [ ] "), "",
+        f"### {headings['blocked']}", *bullets(blocked), "",
         f"## {headings['key_decisions']}", *(decision_lines or [none_line]), "",
         f"## {headings['next_steps']}", *([f"{index}. {step}" for index, step in enumerate(next_steps, 1)] or [none_line]), "",
-        f"## {headings['critical_context']}", *bullets(_string_list(data.get("critical_context"))),
+        f"## {headings['critical_context']}", *bullets(critical),
     ]
     return "\n".join(sections).strip()
 
@@ -248,7 +257,10 @@ def _reject_truncated(result: LLMResult) -> None:
 
 
 async def _summarize_segment(app: "App", items: list[str], previous_summary: str | None, lang: str) -> str:
-    """一段一次调用：经 kind_call.ask_json（选模型、能带 schema 就带、不能就写进提示词、取 JSON 按 schema 校验、不合格重问）→ 拼文字。"""
+    """一段一次调用：经 kind_call.ask_json（选模型、能带 schema 就带、不能就写进提示词、取 JSON 按 schema 校验、不合格重问）→ 拼文字。
+    空输入不调模型；每段拼出来为空立即失败（不能把第 1 段丢掉、拿第 2 段的结果当整段摘要继续压）。"""
+    if not items:
+        raise LLMError("压缩摘要是空的")
     kcfg = kind_cfg(app, KIND)
     messages = [{"role": "system", "content": _system_prompt(previous_summary)}, {"role": "user", "content": _user_message(items)}]
     data = await kind_call.ask_json(app, kcfg, messages, role=kcfg.role or ROLE, schema=RESPONSE_FORMAT, on_result=_reject_truncated)
@@ -256,6 +268,8 @@ async def _summarize_segment(app: "App", items: list[str], previous_summary: str
         raise LLMError("压缩摘要没有交出合格的 JSON 对象")
     summary_text = render_summary(data, lang)
     log.info("压缩摘要：%d 条输入、%s上一次摘要 → %d 字", len(items), "带" if previous_summary else "不带", len(summary_text))
+    if not summary_text:
+        raise LLMError("压缩摘要是空的")
     return summary_text
 
 
@@ -270,6 +284,8 @@ async def _segment_budget(app: "App", previous_summary: str | None) -> int:
 async def summarize(app: "App", items: list[str], previous_summary: str | None, *, lang: str) -> str:
     """items = serialize_rows 的结果。首次用 steps/compaction，有上一次摘要用 steps/compaction_update；
     放不下 input_max 时分段，逐段增量更新（第 i 段的上一次摘要是第 i-1 段的结果）。失败抛 LLMError（含输出被截断）。"""
+    if not items:
+        raise LLMError("压缩摘要是空的")
     segments = split_by_budget(items, await _segment_budget(app, previous_summary)) or [[]]
     if len(segments) > 1:
         log.info("压缩输入放不下摘要模型的预算，分 %d 段逐段增量摘要", len(segments))

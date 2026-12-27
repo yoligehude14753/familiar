@@ -45,9 +45,9 @@ def test_discovery_and_census_dedup(tmp_path, monkeypatch):
     for extra in ("one.meta.json", "one.file-rollback.ndjson", "sessions/pid.json", "traces/span.jsonl",
                   "workspace/aux.jsonl", "audit-log/log.jsonl", "tool-results/tool.jsonl"):
         write_log(new / "demo" / extra, user("ignored"))
-    files = list(iter_files(tmp_path, since=0, until=float("inf")))
+    files = list(iter_files(tmp_path, since=0, until=float("inf"), only_source_ids=None))
     assert files == [(SOURCE, path) for path in paths]
-    assert not list(iter_files(tmp_path, since=0, until=float("inf"), disabled=frozenset({"workbuddy"})))
+    assert not list(iter_files(tmp_path, since=0, until=float("inf"), disabled=frozenset({"workbuddy"}), only_source_ids=None))
     for _ in range(2):
         sessions = census._collect(files, year=2026, tz_name="Asia/Shanghai", workers=1, progress=None,
                                    cache=str(tmp_path / "scan.sqlite"))

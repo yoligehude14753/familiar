@@ -23,7 +23,7 @@ from pam.jobs.boot import Boot
 from pam.base.tool_api import Tool
 
 BEFORE = ["report.drop_old_key", "policy.old_keys", "sentinel.expire_stale", "phone_use.boot", "subagents.recover", "procs.recover", "browser.register", "runtime.reconcile", "forget.cards", "backfill.stored"]
-AFTER_NET = ["comm.resume", "triggers.resume", "turn.resume_after_restart", "turn.handoff_ready", "workflows.after_restart"]
+AFTER_NET = ["comm.resume", "triggers.resume", "turn.resume_after_restart", "turn.handoff_ready", "workflows.after_restart", "annual_report.pending"]
 AFTER_SCHED = ["jobs.reconcile", "jobs.reconcile_hourly", "read.beats"]
 
 
@@ -36,6 +36,8 @@ def _clean_policy():
 
 def spy(app, monkeypatch) -> list[str]:
     """把各属主的恢复函数换成只记名字的桩（属主自己的函数不在这里测）。"""
+    from pam.annual_report import runner
+
     calls: list[str] = []
 
     def stub(name, ret=None):
@@ -51,6 +53,7 @@ def spy(app, monkeypatch) -> list[str]:
     monkeypatch.setattr(app.agent.recovery, "resume_after_restart", stub("turn.resume_after_restart", {}))
     monkeypatch.setattr(app.agent.recovery, "handoff_ready", lambda sid: calls.append(f"turn.handoff_ready:{sid}"))
     monkeypatch.setattr(app.workflows, "after_restart", stub("workflows.after_restart", {}))
+    monkeypatch.setattr(runner, "schedule_pending_recovery", stub("annual_report.pending"))
     monkeypatch.setattr(app.job_manager, "reconcile", lambda why="boot": calls.append(f"jobs.reconcile:{why}"))
     return calls
 
@@ -77,7 +80,7 @@ def test_phase_run_calls_owners_in_table_order_and_hands_procs_back_to_handoff(a
     jm.boot(phase="after_sched")
     assert calls == ["sentinel.expire_stale", "phone_use.boot", "subagents.recover", "procs.recover", "runtime.reconcile",
                      "comm.resume", "triggers.resume", "turn.resume_after_restart", "turn.handoff_ready:s1", "turn.handoff_ready:s2",
-                     "workflows.after_restart", "jobs.reconcile:boot"]
+                     "workflows.after_restart", "annual_report.pending", "jobs.reconcile:boot"]
 
 
 def test_results_are_per_step_and_a_failing_step_does_not_stop_the_rest(app, monkeypatch):

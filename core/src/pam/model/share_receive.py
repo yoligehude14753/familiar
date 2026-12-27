@@ -304,7 +304,7 @@ class ShareRelay:
         if c is not None and not c.is_closed:
             try:
                 await c.aclose()
-            except Exception:  # noqa: BLE001 —— 关连接失败不影响任何用户可见的东西
+            except (httpx.HTTPError, OSError, RuntimeError):  # 关连接失败不影响任何用户可见的东西
                 pass
 
     @staticmethod

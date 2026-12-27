@@ -2,6 +2,7 @@ import { Tray, Menu, app, BrowserWindow, nativeImage } from 'electron'
 import type { MenuItemConstructorOptions } from 'electron'
 import * as path from 'path'
 import { logLine } from './exit-log'
+import { FIRST_OPEN_URL } from './host'
 import { VARIANT } from './variant'
 import { GROUP_ENABLED } from './features'
 import { NEW_SIDE_SCRIPT, SETTINGS_SCRIPT, trayIconFile, trayItems, trayLabels, type TrayItem } from './tray-menu'
@@ -27,8 +28,9 @@ function reveal(w: BrowserWindow): void {
   w.focus()
 }
 
-/** 窗口里是入口页面（http/https）才有「新旁聊 / 设置」：分流页（app:）和启动底（data:，见 splash.ts）上没有 */
-const onEntryPage = (url: string): boolean => /^https?:\/\//i.test(url)
+// 首启和已连接页面共用同一 URL。只有已绑定的首页才接收菜单动作。
+let hasSession = () => false
+const onEntryPage = (url: string): boolean => url.split(/[?#]/, 1)[0] === FIRST_OPEN_URL && hasSession()
 
 function toPage(script: string): void {
   const w = win
@@ -63,7 +65,7 @@ export function refreshTrayMenu(): void {
 }
 
 /** 返回托盘是否建成（图标缺失时会失败） */
-export function createTray(mainWindow: BrowserWindow, opts: { locale?: string } = {}): boolean {
+export function createTray(mainWindow: BrowserWindow, opts: { locale?: string; hasSession: () => boolean }): boolean {
   const icon = nativeImage.createFromPath(trayIconFile(path.join(__dirname, '..', 'resources'), process.platform))
   // 空图标也能建出托盘，但看不见，关窗收进去就再也点不回来
   if (icon.isEmpty()) return false
@@ -72,6 +74,7 @@ export function createTray(mainWindow: BrowserWindow, opts: { locale?: string } 
     tray = new Tray(icon)
     win = mainWindow
     locale = opts.locale
+    hasSession = opts.hasSession
     tray.setToolTip(VARIANT.productName)
     refreshTrayMenu()
     tray.on('click', () => reveal(mainWindow))

@@ -128,7 +128,7 @@ async def test_send_arriving_during_final_step_resumes_same_child(app, fake_llm)
     fake_llm.hook = hook
     fake_llm.responder = lambda messages, role, tools: "补充已处理" if "[补充指示]" in str(messages[-1]["content"]) else "初稿"
     ctx = ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    spawned = await app.subagents.spawn(ctx, "整理已有资料")
+    spawned = await app.subagents.spawn(ctx, "整理已有资料", target_node_id=None)
     aid = spawned["agent_id"]
     await asyncio.wait_for(started.wait(), 2)
     sent = app.subagents.send(ctx, aid, "补上第二项")
@@ -169,7 +169,7 @@ async def test_close_stops_child_without_delivery(app, fake_llm):
 
     fake_llm.hook = hook
     ctx = ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    row = await app.subagents.spawn(ctx, "等待取消")
+    row = await app.subagents.spawn(ctx, "等待取消", target_node_id=None)
     aid = row["agent_id"]
     await asyncio.wait_for(started.wait(), 2)
     assert "error" in app.subagents.close(ToolContext(app.session_store.new_session(), origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), aid)

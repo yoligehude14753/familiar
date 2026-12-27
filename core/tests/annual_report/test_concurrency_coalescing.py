@@ -934,6 +934,91 @@ def test_route_cancel_or_timeout_abandons_old_flight_for_retry(tmp_path, monkeyp
     assert rpc.state_path(app).is_file()
 
 
+@pytest.mark.parametrize("cancel_mode", ["cancel", "timeout"])
+def test_route_cancel_follower_releases_waiter_thread_without_cancelling_leader(tmp_path, monkeypatch, cancel_mode):
+    """只取消等待者：它的工作线程要立刻出账，领头扫描与 token 不受影响；最后只产出一份成品。"""
+    app = fake_app(tmp_path)
+    seen = install(monkeypatch, llm_on=False)
+    bg = jobs_bg.Bg(None)
+    monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
+    started = threading.Event()
+    release = threading.Event()
+    follower = threading.Event()
+    scans: list[int] = []
+    real_scan = annual_report_pkg.census.scan
+
+    def blocking_scan(**kw):
+        scans.append(1)
+        if len(scans) == 1:
+            started.set()
+            release.wait(20)
+        return real_scan(**kw)
+
+    monkeypatch.setattr(annual_report_pkg.census, "scan", blocking_scan)
+    _claim_watch(monkeypatch, rpc, follower)
+    first_route = {x.name: x for x in rpc.routes(app)}["annual_report.generate"]
+    second_route = {x.name: x for x in rpc.routes(app)}["annual_report.generate"]
+
+    async def scenario():
+        first = asyncio.create_task(first_route.fn({"force": True}, None))
+        second = None
+        try:
+            for _ in range(500):
+                if started.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert started.is_set(), "第一位工作线程应进入扫描"
+            second = asyncio.create_task(second_route.fn({"force": True}, None))
+            for _ in range(500):
+                if follower.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert follower.is_set(), "第二位应挂为 follower"
+            assert bg.count(kind="thread") == 2, "领头的扫描线程与等待者线程都应在账"
+            flight_key = next(iter(rpc._FLIGHTS))
+            flight = rpc._FLIGHTS[flight_key]
+            token = flight.token
+            assert token is not None and not token.cancelled, "第一位 token 初始应有效"
+
+            if cancel_mode == "cancel":
+                second.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await second
+            else:
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(second, 0.05)
+
+            deadline = time.monotonic() + 1.0
+            while time.monotonic() < deadline and bg.count(kind="thread") != 1:
+                await asyncio.sleep(0.01)
+            assert bg.count(kind="thread") == 1, "等待者取消后其线程应在 1 秒内出账"
+            assert len(scans) == 1, "取消等待者不得增加扫描尝试"
+            assert not release.is_set() and not first.done(), "第一位仍应暂停不释放"
+            assert rpc._FLIGHTS.get(flight_key) is flight, "第一位的在途登记应保留"
+            assert not token.cancelled, "取消第二位不得吊销第一位 token"
+        finally:
+            release.set()
+            if second is not None and not second.done():
+                second.cancel()
+                try:
+                    await asyncio.wait_for(second, 1.0)
+                except (asyncio.CancelledError, TimeoutError):
+                    pass
+            result = await asyncio.wait_for(first, 5.0)
+            deadline = time.monotonic() + 5.0
+            while time.monotonic() < deadline and bg.count(kind="thread") > 0:
+                await asyncio.sleep(0.01)
+        return result
+
+    result = asyncio.run(scenario())
+    assert result["ok"] and result["artifact_id"] == "art_1"
+    assert len(scans) == 1, "整个过程只应有领头一次扫描尝试"
+    assert len(seen.render) == 1 and len(app.artifacts.creates) == 1, "只应产出一份成品"
+    assert bg.count(kind="thread") == 0, "所有线程都应出账"
+    assert rpc._FLIGHTS == {}
+    assert census_mod._SCAN_FLIGHTS == {}
+
+
 def test_tool_cancel_shares_real_cancellation_and_reentry_rescans_independently(tmp_path, monkeypatch):
     """chat tool 入口也绑定真实取消标记：取消后的旧工作不得发布，同意图再入自行重扫而不是挂旧在途。"""
     from pam.tools import annual_report as tool_mod

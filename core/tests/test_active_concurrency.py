@@ -286,7 +286,7 @@ def agate(app, monkeypatch):
     这一组测的是「活跃并发怎么数、准入怎么按它放行」：后台让路那两条（admission.user_priority / max_background_concurrent）
     在这里关掉，免得同时压着两套规则看不清是哪一条在拦；它们自己的用例在 test_admission_user_priority.py。"""
     real = design.policy("runs").get
-    monkeypatch.setattr(admission, "pol", lambda k, d: 0 if k in ("user_priority", "max_background_concurrent") else real(f"admission.{k}", d))
+    monkeypatch.setattr(admission, "pol", lambda k, d: 0 if k == "user_priority" else 99 if k == "max_background_concurrent" else real(f"admission.{k}", d))
     monkeypatch.setattr(concurrency, "n_of", lambda a: 4)
     app.compute_share.shared_cap = 2
     g = mg.ModelGate()
@@ -320,40 +320,40 @@ def close_call(tg: Admission, e: mg.Entry) -> None:
 
 
 def test_active_cap_follows_how_many_friends_are_really_using(agate):
-    """静态公式 best_own=2 → 最大并发 4 是下限；朋友没在用（也没排）自己借走全部（best 4 → 8）；朋友在用多少就让出多少。"""
+    """静态公式 best_own=2 → 最大并发 2 是下限（不再 × max_factor）；朋友没在用自己的上限可借到 best 4；朋友在用多少就让出多少。"""
     cap = agate.capacity()
-    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (2, 4, 8)
-    assert agate.active_cap(cap, agate.engine()) == 8  # 朋友没人用：借走
+    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (2, 2, 4)
+    assert agate.active_cap(cap, agate.engine()) == 4  # 朋友没人用：借走（best）
     f1 = open_call(agate, None, friend=True)
-    assert agate.active_cap(cap, agate.engine()) == 6  # 朋友用 1 个：自己 3 → 6
+    assert agate.active_cap(cap, agate.engine()) == 3  # 朋友用 1 个：自己 3
     f2 = open_call(agate, None, friend=True)
-    assert agate.active_cap(cap, agate.engine()) == 4  # 朋友用满他们的 2 个：回到静态公式
+    assert agate.active_cap(cap, agate.engine()) == 2  # 朋友用满他们的 2 个：回到静态公式
     close_call(agate, f1)
     close_call(agate, f2)
-    assert agate.active_cap(cap, agate.engine()) == 8  # 还回来又能借
+    assert agate.active_cap(cap, agate.engine()) == 4  # 还回来又能借
 
 
 def test_borrowing_can_be_switched_off_back_to_the_static_formula(agate, acts):
     acts["borrow"] = False
     cap = agate.capacity()
-    assert agate.active_cap(cap, agate.engine()) == 4
+    assert agate.active_cap(cap, agate.engine()) == 2
     assert agate.friends_cap(2) == 2
 
 
 def test_busy_admission_looks_at_active_requests_and_waits_with_a_reason(agate, app):
     open_call(agate, None, friend=True)
-    open_call(agate, None, friend=True)  # 朋友用满：自己最大并发 4
+    open_call(agate, None, friend=True)  # 朋友用满：自己最大并发 2
     es = {}
-    for i in range(4):
+    for i in range(2):
         assert agate.request("loop", f"t{i}", f"t{i}", rank="routine") is True
         es[i] = open_call(agate, f"t{i}")
-    assert agate.in_flight() == 4 < agate.capacity().total_cap  # 总数还没到 8
-    assert agate.request("loop", "t4", "t4", rank="routine") is False  # 但 4 个都在占模型：第 5 个等
-    row = next(r for r in ui_rows(app) if r["key"] == "t4")
-    assert row["state"] == "queued" and "正忙" in row["why"] and "上限 4" in row["why"]
+    assert agate.in_flight() == 2 < agate.capacity().total_cap  # 总数还没到 4
+    assert agate.request("loop", "t2", "t2", rank="routine") is False  # 但 2 个都在占模型：第 3 个等
+    row = next(r for r in ui_rows(app) if r["key"] == "t2")
+    assert row["state"] == "queued" and "正忙" in row["why"] and "上限 2" in row["why"]
     app.cfg.language = "en"
     try:
-        assert "busy" in next(r for r in ui_rows(app) if r["key"] == "t4")["why"]
+        assert "busy" in next(r for r in ui_rows(app) if r["key"] == "t2")["why"]
     finally:
         app.cfg.language = "zh"
 
@@ -362,38 +362,36 @@ def test_a_task_waiting_on_tool_or_approval_does_not_crowd_new_compute_tasks_but
     open_call(agate, None, friend=True)
     open_call(agate, None, friend=True)
     es = []
-    for i in range(4):
+    for i in range(2):
         assert agate.request("loop", f"t{i}", f"t{i}", rank="routine") is True
         es.append(open_call(agate, f"t{i}"))
-    assert agate.request("loop", "t4", "t4", rank="routine") is False
+    assert agate.request("loop", "t2", "t2", rank="routine") is False
     close_call(agate, es[0])  # t0 去等工具 / 审批了：没有开着的请求
-    close_call(agate, es[1])
-    assert agate.split()["parked"] == 2 and agate.split()["computing"] == 2
-    assert agate.request("loop", "t4", "t4", rank="routine") is True  # 它们不占活跃名额：新的算力型任务进来
-    assert agate.request("loop", "t5", "t5", rank="routine") is True
-    assert agate.in_flight() == 6  # 等工具的照样算在总任务数里
-    e4, e5 = open_call(agate, "t4"), open_call(agate, "t5")
-    assert agate.request("loop", "t6", "t6", rank="routine") is False  # 又有 4 个在占模型：再来的等
-    for e in (*es[2:], e4, e5):
+    assert agate.split()["parked"] == 1 and agate.split()["computing"] == 1
+    assert agate.request("loop", "t2", "t2", rank="routine") is True  # t0 不占活跃名额：新的算力型任务进来
+    assert agate.in_flight() == 3  # 等工具的照样算在总任务数里
+    e2 = open_call(agate, "t2")
+    assert agate.request("loop", "t3", "t3", rank="routine") is False  # 2 个在占模型：再来的等
+    assert agate.tickets["t3"].reason == "busy" and agate.in_flight() == 3 < agate.capacity().total_cap
+    for e in (es[1], e2):
         close_call(agate, e)  # 全都去等工具了
-    assert agate.split()["parked"] == 6
-    assert agate.request("loop", "t6", "t6", rank="routine") is True
-    assert agate.request("loop", "t7", "t7", rank="routine") is True  # 凑到总数 8
-    assert agate.in_flight() == 8
-    assert agate.request("loop", "t8", "t8", rank="routine") is False  # 总数到了：不论在等什么都排队（防堆积）
-    assert "已经有 8 件" in next(r for r in ui_rows(agate.app) if r["key"] == "t8")["why"]
+    assert agate.split()["parked"] == 3 and agate.split()["computing"] == 0
+    assert agate.request("loop", "t3", "t3", rank="routine") is True
+    assert agate.in_flight() == 4  # 凑到总数 4
+    assert agate.request("loop", "t4", "t4", rank="routine") is False  # 总数到了：不论在等什么都排队（防堆积）
+    assert "已经有 4 件" in next(r for r in ui_rows(agate.app) if r["key"] == "t4")["why"]
 
 
 def test_just_admitted_task_holds_a_slot_until_it_calls_the_model_or_the_grace_runs_out(agate):
     open_call(agate, None, friend=True)
     open_call(agate, None, friend=True)
-    for i in range(4):
+    for i in range(2):
         assert agate.request("loop", f"t{i}", f"t{i}", rank="routine") is True  # 刚放行，还没调过模型
-    assert agate.split()["starting"] == 4
-    assert agate.request("loop", "t4", "t4", rank="routine") is False  # 先各按占 1 个算：不然一口气放出去一堆
+    assert agate.split()["starting"] == 2
+    assert agate.request("loop", "t2", "t2", rank="routine") is False  # 先各按占 1 个算：不然一口气放出去一堆
     agate.test_clock.t += 31  # 放行 30 s 都没调模型：它在等别的（工具 / 审批 / 手机）
-    assert agate.split() == {"computing": 0, "starting": 0, "parked": 4}
-    assert agate.request("loop", "t4", "t4", rank="routine") is True
+    assert agate.split() == {"computing": 0, "starting": 0, "parked": 2}
+    assert agate.request("loop", "t2", "t2", rank="routine") is True
 
 
 def test_waiting_in_the_model_gate_counts_as_wanting_compute(agate):
@@ -444,13 +442,13 @@ def test_run_center_shows_active_slots_total_and_queued_per_source(agate, app):
     open_call(agate, "a2", streaming=False)
     open_call(agate, None, friend=True)
     agate.request("loop", "a1", "a1")
-    agate.request("loop", "a2", "a2")
+    agate.called("a1")
     agate.request("loop", "tool", "tool")
     agate.test_clock.t += 31  # tool 没调过模型：在等别的
     st = run_center.status(app)["gate"]
     a = st["active"]
     assert (a["mine"], a["friends"], a["prefill"], a["streaming"]) == (2, 1, 1, 2)
-    assert a["cap"] == 6 and a["slots"] == 4 and a["parked"] == 1 and a["computing"] == 2
-    assert (st["total_cap"], st["in_flight"], st["queued"]) == (8, 3, 0)
+    assert a["cap"] == 3 and a["slots"] == 4 and a["parked"] == 1 and a["computing"] == 1
+    assert (st["total_cap"], st["in_flight"], st["queued"]) == (4, 2, 0)
     src = st["sources"][0]
     assert src["active"]["mine"] == 2 and src["active"]["friends"] == 1 and src["slots"] == 4

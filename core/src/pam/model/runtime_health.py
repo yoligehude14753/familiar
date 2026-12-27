@@ -6,20 +6,70 @@
 """
 from __future__ import annotations
 
+import ipaddress
+import inspect
 import time
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 from .model_errors import share_code
 
 NETWORK_COOL_S = 60.0
+NETWORK_COOL_S_LOCAL = 30.0  # 本机 / 自有引擎恢复快：冷却短一半，尽快让单飞探测确认端口是否已就绪
 DEFAULT_COOL_S = {"auth": 1800.0, "forbidden": 1800.0, "quota": 3600.0, "rate": 30.0}
-PROBE_TTL_S = 30.0
+PROBE_TIMEOUT_S = 2.0  # 与 conf.config.probe_timeout_s 默认一致；PROBE_TTL_S 按它推导，探测超时变长时租约跟着变长
+PROBE_TTL_MIN_S = 30.0
+TIMEOUT_KINDS = ("timeout", "read_timeout", "write_timeout", "pool_timeout")
+
+
+def probe_ttl_s(probe_timeout_s: float | None = None) -> float:
+    """探测租约至少 30 秒、且至少覆盖 3 次完整探测超时（避免慢网络下租约先过期被别的请求抢走）。"""
+    timeout = PROBE_TIMEOUT_S if probe_timeout_s is None else float(probe_timeout_s)
+    return max(PROBE_TTL_MIN_S, 3.0 * timeout)
+
+
+PROBE_TTL_S = probe_ttl_s()
 # 真实成功只解除本次确实证明可用的暂时故障；撤销 / 失效 / 额度限制不能被另一次成功顺带清掉。
 HARD_REASONS = frozenset({"auth", "forbidden", "quota", "revoked", "kicked", "expired", "invalid_token",
                           "daily_limit", "device_daily_limit", "total_limit", "vision"})
+
+
+def is_local_host(host: str) -> bool:
+    """回环 / 私网 / 链路本地 / .local / 单段局域网主机名都算本机或自有局域网。"""
+    h = str(host or "").strip().strip("[]").lower()
+    if not h:
+        return False
+    if h in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+        return True
+    try:
+        ip = ipaddress.ip_address(h)
+        return bool(ip.is_loopback or ip.is_private or ip.is_link_local)
+    except ValueError:
+        return h.endswith(".local") or "." not in h
+
+
+def is_local_url(url: str) -> bool:
+    try:
+        host = (urlsplit(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return False
+    return is_local_host(host)
+
+
+def is_local_provider(provider: Any) -> bool:
+    """本机 / 自有局域网 / 引擎自报本机事实的 Provider；共享来源（sign）和非直连代理不算。"""
+    if provider is None or getattr(provider, "sign", None):
+        return False
+    proxy = str(getattr(provider, "proxy", "") or "").strip().lower()
+    if proxy not in ("", "direct"):
+        return False
+    if any(getattr(provider, attr, None) not in (None, "", 0, False)
+           for attr in ("engine_ctx", "engine_gpus", "auto_concurrency", "engine_kind", "engine")):
+        return True
+    return is_local_url(str(getattr(provider, "base_url", "") or ""))
 
 
 @dataclass(frozen=True)
@@ -45,6 +95,7 @@ def classify_failure(err: BaseException, *, provider: Any, model: str, has_alt: 
     status = getattr(err, "status", None)
     if err.__class__.__name__ == "CancelledError":
         return None
+    network_cool = NETWORK_COOL_S_LOCAL if is_local_provider(provider) else NETWORK_COOL_S
     # 共享来源：冷却秒数来自中继错误（owner_offline / revoked / daily_limit / busy ...）。
     cool = getattr(err, "cool", None)
     if cool is not None and isinstance(cool, (int, float)) and cool > 0:
@@ -69,6 +120,11 @@ def classify_failure(err: BaseException, *, provider: Any, model: str, has_alt: 
                    "owner_limit": 60.0, "owner_error": 60.0, "revoked": 0.0, "kicked": 0.0, "expired": 0.0,
                    "invalid_token": 60.0}.get(code, 60.0)
             return FailureEffect(code, sec if sec > 0 else None, "source") if sec > 0 else None
+    # 普通超时 / 读超时 / 写超时只是慢或卡，不凭一次慢响应判死（连接超时 ConnectTimeout 是明确的连接失败，下面照常算网络）。
+    if kind in TIMEOUT_KINDS:
+        return None
+    if isinstance(err, (TimeoutError, httpx.ReadTimeout, httpx.WriteTimeout)):
+        return None
     if isinstance(err, httpx.PoolTimeout):
         return None
     if kind in ("auth", "forbidden", "quota"):
@@ -76,32 +132,64 @@ def classify_failure(err: BaseException, *, provider: Any, model: str, has_alt: 
     if kind == "rate":
         return FailureEffect("rate", DEFAULT_COOL_S["rate"], "route")
     if kind == "vision":
-        return FailureEffect("vision", NETWORK_COOL_S, "route")
+        return FailureEffect("vision", network_cool, "route")
     if kind == "image" or kind in ("context", "too_long", "model", "bad_request", "source_gone", "config", "region",
                                    "paid_fallback_needs_ok", "plain_http", "empty_reply", "unsupported"):
         return None
     # 普通超时、读超时、模型加载慢：不凭一次慢响应判死。明确的连接失败 / 连接中断才算。
     if kind in ("connect", "proxy", "network"):
-        return FailureEffect("network", NETWORK_COOL_S, "backend")
+        # 单一来源没有可切换的备选：瞬断不写后端级冷却，下次用户重试 / 下一轮直接再试已恢复的来源。
+        return None if not has_alt else FailureEffect("network", network_cool, "backend")
     if isinstance(err, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ProxyError, httpx.ReadError,
                         httpx.RemoteProtocolError, httpx.WriteError)):
-        return FailureEffect("network", NETWORK_COOL_S, "backend")
+        return None if not has_alt else FailureEffect("network", network_cool, "backend")
     if status in (502, 503):
-        return FailureEffect("upstream", NETWORK_COOL_S, "backend" if has_alt else "route")
+        return FailureEffect("upstream", network_cool, "backend" if has_alt else "route")
     if status == 429:
         return FailureEffect("rate", DEFAULT_COOL_S["rate"], "route")
     if kind in ("upstream",) and status in (502, 503):
-        return FailureEffect("upstream", NETWORK_COOL_S, "backend")
+        return FailureEffect("upstream", network_cool, "backend")
     return None
 
 
 class RuntimeHealth:
     """共享的冷却表（键与 LLMClient._down / down_why 共用）+ 元数据。"""
 
-    def __init__(self, down: dict[str, float], why: dict[str, str]):
+    def __init__(self, down: dict[str, float], why: dict[str, str], *, cfg: Any = None,
+                 probe_timeout_s: float | None = None):
         self.down = down
         self.why = why
+        # 探测租约要跟着实时 probe_timeout_s 走：显式传入 cfg / probe_timeout_s，或从 LLMClient 构造处捕获 cfg 引用
+        #（LLMClient 把 self.health 建在这里时不带配置；租约每次领取都重新读 cfg.probe_timeout_s，运行中改配置也生效）。
+        if cfg is None and probe_timeout_s is None:
+            try:
+                frame = inspect.currentframe()
+                caller = frame.f_back if frame is not None else None
+                owner = (caller.f_locals or {}).get("self") if caller is not None else None
+                candidate = getattr(owner, "cfg", None) if owner is not None else None
+                if candidate is not None and hasattr(candidate, "probe_timeout_s"):
+                    cfg = candidate
+                del frame, caller
+            except (AttributeError, TypeError, ValueError, RuntimeError, NameError):
+                pass
+        self._cfg = cfg
+        self.probe_timeout_s = probe_timeout_s
         self.meta: dict[str, dict[str, Any]] = {}
+
+    def _live_probe_timeout_s(self, probe_timeout_s: float | None = None) -> float:
+        value: Any = probe_timeout_s
+        if value is None:
+            value = self.probe_timeout_s
+            if callable(value):
+                value = value()
+        if value is None and self._cfg is not None:
+            value = getattr(self._cfg, "probe_timeout_s", None)
+        if value is None:
+            value = PROBE_TIMEOUT_S
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return float(PROBE_TIMEOUT_S)
 
     def until(self, key: str) -> float:
         return float(self.down.get(key, 0.0) or 0.0)
@@ -197,13 +285,25 @@ class RuntimeHealth:
         rec = self.meta.get(key) or {}
         return bool(rec.get("reason")) and self.until(key) <= now
 
-    def acquire_probes(self, keys: list[str], generation: str, owner: str, ttl: float = PROBE_TTL_S) -> list[ProbeLease] | None:
-        """一次性领取一组键的租约：任一键被别的所有者占着就一个都不领，不留半份资格。"""
+    def acquire_probes(self, keys: list[str], generation: str, owner: str, ttl: float | None = None, *,
+                       probe_timeout_s: float | None = None) -> list[ProbeLease] | None:
+        """一次性领取一组键的租约：任一键被别的所有者占着就一个都不领，不留半份资格。
+        ttl 未显式给出时按领取当时的实时 probe_timeout_s 推导（至少 3 个完整探测超时、且不低于 30s）。"""
         keys = list(dict.fromkeys(keys))
         if not keys:
             return []
         if not owner:
             return None
+        live_ttl = probe_ttl_s(self._live_probe_timeout_s(probe_timeout_s))
+        if ttl is None:
+            ttl = live_ttl
+        elif probe_timeout_s is not None:
+            ttl = max(float(ttl), live_ttl)
+        elif float(ttl) >= PROBE_TTL_S:
+            # LLMClient.acquire_route 默认传 30s；实时 probe_timeout_s 变大时把租约抬到覆盖 3 次探测
+            ttl = max(float(ttl), live_ttl)
+        else:
+            ttl = float(ttl)
         now = time.monotonic()
         expires = now + float(ttl)
         for key in keys:

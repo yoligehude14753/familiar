@@ -20,6 +20,7 @@ from .. import prompts
 from ..runtime import capabilities
 from ..guard import safety, shell_warn, substitution
 from ..tools import unknown as tool_unknown, allowed, authorize, stage, widget as widget_tools
+from ..tools.mcp.mcp_client import MCPError
 from . import honest
 from ..tasking import lan_guard
 from . import loopguard, outcome
@@ -311,6 +312,11 @@ class ToolExecutor:
 
     async def exec_tool(self, call_id: str, name: str, args: dict, ctx: ToolContext, message_id: str, *,
                         progress: TurnProgress | None = None) -> dict:
+        if ctx.origin == "participant":  # Participant 只参与对话：执行入口自身硬拦，不能靠上层不下发工具
+            fail = toolfail.make(toolfail.Kind.DENIED, tool=name, detail="Participant 不能调用工具")
+            result = {**self._fail_result(fail), "not_run": True}
+            content = json.dumps(self._seal_exit(name, result), ensure_ascii=False, default=str)
+            return {"id": call_id, "name": name, "args": {}, "status": "denied", "content": content}
         args = self.app.tools.fill_action(name, args)  # 漏填 action（exec{command}、file{path}、file{read:{…}}）：从参数认出动作，不白走一步
         self.note_phone_use(name, args, ctx)
         reg = self.app.tools
@@ -625,59 +631,66 @@ class ToolExecutor:
 
                 status, result = "error", {**self.app.modules.off_result(off), "error": f"{halt_reason(self.app)}（{off}）"}
             else:
-                if k := self._idem_key(tool_for_gate, ctx, cname, args):
-                    run_ledger.record(self.db, k[0], k[1], cname, args, "待执行：" + cname, state=tool_unknown.STATE, pending=True)
-                try:
-                    if gate.approval_id:
-                        ctx.turn["approved_dispatch"] = {"request_id": gate.approval_id, "invocation_id": call_id,
-                                                         "execution": ctx.turn["approval_execution"]}
-                    limit = tool.timeout_s or self.cfg.tool_timeout_s
-                    # 执行前强验一致（C5-15）：卡上 / 审批记录里那份「工具 + 参数模板 + 密文引用集」必须与此刻要执行的一模一样
-                    mismatch = self._approval_digest_problem(cname, gate.args, gate.approval_id)
-                    if mismatch:
-                        status, result = "denied", {"error": mismatch, "not_run": True, "approval_id": gate.approval_id}
-                    else:
-                        # 这次调用自己的钟：只扣它自己里面等审批 / 等资源的时间（danger.gate 在 exec.run 里等卡），本轮之前批卡等的时间不顺延它
-                        # 真值只走受控环境变量（shell 工具的命令文本里是 "${PAM_SECRET_…}" 槽），不再把明文插进参数（C5-15）
-                        live = self.app.redactor.bind(cname, gate.args)  # 按最终批准的参数重绑：编辑过的卡拿到的是编辑后的真值
-                        # 密文真值只在这条执行链自己的 task 上生效（R5）：作用域在子任务内部挂（secret_call），
-                        # 所以创建子任务的那一层从头到尾没有真值——作用域里 await 期间 bg.spawn / 看门狗起的后台作业
-                        # 拿到的是 ContextVar 副本，但持有者不是它们，child_env 不给真值。
-                        target_app = self.app
-                        if ctx.turn.get("project_id"):
-                            from ..project.chat import file_app
-                            target_app = file_app(self.app, ctx, cname, live.exec_args)
-                        result = await run_clock.run_child(lambda: oscompat.secret_call(live.env, lambda: tool.handler(target_app, ctx, live.exec_args)), limit)
-                        if target_app is not self.app and isinstance(result, dict) and result.get("path") and not outcome.failed(result):
-                            ctx.turn["project_reads" if cname == "file.read" else "project_writes"].add(result["path"])
-                        # 唯一出口盖业务层信封（X2-04）：节点 / 手机 / 命令三条路径同一判据，Mac 的 exec 回包也能被判成 failed
-                        result = self._seal_exit(cname, result)
-                    # 顶层 error 有内容就算失败（带不带别的说明键都一样）：见 outcome.failed
-                    # （bugs-0.3.8 C5：节点工具全部离线时工具卡显示成功；goal.loop_start / browser.stop 同类）
-                    if outcome.failed(result):
-                        status = "error"
-                except (GroupError, RpcError) as exc:
-                    status, result = "denied", {"code": exc.code, "error": exc.message if isinstance(exc, GroupError) else str(exc)}
-                except run_clock.Overdue:
-                    status, result = "error", tool_unknown.timeout(cname, limit, tool_unknown.outward(tool_for_gate, approval))
-                except OutcomeUnknown as e:
-                    status, result = tool_unknown.replay({"state": tool_unknown.STATE, "label": cname}, cname)
-                    result["error"] = str(e)
-                except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 原 best-effort 捕获，收窄后保持静默
-                    status, result = "error", {"error": f"{type(e).__name__}: {e}"}
-                if isinstance(result, dict) and result.get("not_run") and result.get("decision"):
-                    # 工具内的审批发生在外层放行之后，这次实际决定要跟随内层卡。
-                    status = "denied"
-                    extra["approval"] = {k: result[k] for k in ("decision", "reason", "approval_id")}
-                    stop_report.gated(act, result["decision"], False, result["approval_id"])
+                k = self._idem_key(tool_for_gate, ctx, cname, gate.args)
+                claimed = run_ledger.claim(self.db, k[0], k[1], cname, gate.args, "待执行：" + cname, state=tool_unknown.STATE) if k else None
+                if claimed is not None:  # 闸门等批期间账上已有异 run 记录或 pending：不执行、不覆盖赢家，走原 replay
+                    status, result = tool_unknown.replay(claimed, cname)
+                    stop_report.finished(act, status, result)
                 else:
-                    stop_report.finished(act, status, result)
-                try:
-                    self._idem_record(tool_for_gate, ctx, cname, args, status, shown_args, result)
-                except OperationFailed as e:
-                    status, result = tool_unknown.replay({"state": tool_unknown.STATE, "label": cname}, cname)
-                    result["error"] = f"{e}；动作可能已执行，本次运行禁止自动重试，请用户确认"
-                    stop_report.finished(act, status, result)
+                    try:
+                        if gate.approval_id:
+                            ctx.turn["approved_dispatch"] = {"request_id": gate.approval_id, "invocation_id": call_id,
+                                                             "execution": ctx.turn["approval_execution"]}
+                        limit = tool.timeout_s or self.cfg.tool_timeout_s
+                        # 执行前强验一致（C5-15）：卡上 / 审批记录里那份「工具 + 参数模板 + 密文引用集」必须与此刻要执行的一模一样
+                        mismatch = self._approval_digest_problem(cname, gate.args, gate.approval_id)
+                        if mismatch:
+                            status, result = "denied", {"error": mismatch, "not_run": True, "approval_id": gate.approval_id}
+                        else:
+                            # 这次调用自己的钟：只扣它自己里面等审批 / 等资源的时间（danger.gate 在 exec.run 里等卡），本轮之前批卡等的时间不顺延它
+                            # 真值只走受控环境变量（shell 工具的命令文本里是 "${PAM_SECRET_…}" 槽），不再把明文插进参数（C5-15）
+                            live = self.app.redactor.bind(cname, gate.args)  # 按最终批准的参数重绑：编辑过的卡拿到的是编辑后的真值
+                            # 密文真值只在这条执行链自己的 task 上生效（R5）：作用域在子任务内部挂（secret_call），
+                            # 所以创建子任务的那一层从头到尾没有真值——作用域里 await 期间 bg.spawn / 看门狗起的后台作业
+                            # 拿到的是 ContextVar 副本，但持有者不是它们，child_env 不给真值。
+                            target_app = self.app
+                            if ctx.turn.get("project_id"):
+                                from ..project.chat import file_app
+                                target_app = file_app(self.app, ctx, cname, live.exec_args)
+                            result = await run_clock.run_child(lambda: oscompat.secret_call(live.env, lambda: tool.handler(target_app, ctx, live.exec_args)), limit)
+                            if target_app is not self.app and isinstance(result, dict) and result.get("path") and not outcome.failed(result):
+                                ctx.turn["project_reads" if cname == "file.read" else "project_writes"].add(result["path"])
+                            # 唯一出口盖业务层信封（X2-04）：节点 / 手机 / 命令三条路径同一判据，Mac 的 exec 回包也能被判成 failed
+                            result = self._seal_exit(cname, result)
+                        # 顶层 error 有内容就算失败（带不带别的说明键都一样）：见 outcome.failed
+                        # （bugs-0.3.8 C5：节点工具全部离线时工具卡显示成功；goal.loop_start / browser.stop 同类）
+                        if outcome.failed(result):
+                            status = "error"
+                    except (GroupError, RpcError) as exc:
+                        status, result = "denied", {"code": exc.code, "error": exc.message if isinstance(exc, GroupError) else str(exc)}
+                    except run_clock.Overdue:
+                        status, result = "error", tool_unknown.timeout(cname, limit, tool_unknown.outward(tool_for_gate, approval))
+                    except OutcomeUnknown as e:
+                        status, result = tool_unknown.replay({"state": tool_unknown.STATE, "label": cname}, cname)
+                        result["error"] = str(e)
+                    except MCPError as e:
+                        status, result = "error", {"error": str(e) or "MCP 工具调用失败", "code": "mcp_error",
+                                                   "reason": getattr(e, "kind", "other")}
+                    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 原 best-effort 捕获，收窄后保持静默
+                        status, result = "error", {"error": f"{type(e).__name__}: {e}"}
+                    if isinstance(result, dict) and result.get("not_run") and result.get("decision"):
+                        # 工具内的审批发生在外层放行之后，这次实际决定要跟随内层卡。
+                        status = "denied"
+                        extra["approval"] = {k: result[k] for k in ("decision", "reason", "approval_id")}
+                        stop_report.gated(act, result["decision"], False, result["approval_id"])
+                    else:
+                        stop_report.finished(act, status, result)
+                    try:
+                        self._idem_record(tool_for_gate, ctx, cname, gate.args, status, shown_args, result)
+                    except OperationFailed as e:
+                        status, result = tool_unknown.replay({"state": tool_unknown.STATE, "label": cname}, cname)
+                        result["error"] = f"{e}；动作可能已执行，本次运行禁止自动重试，请用户确认"
+                        stop_report.finished(act, status, result)
                 try:
                     self.app.sentinel.after_run(gate.approval_id, status, result)  # 卡上「已批准」后面写结果（T-184）
                 except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 写不上卡不影响这次调用

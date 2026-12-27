@@ -1,4 +1,4 @@
-# 库版本（one-core-p2 T-287）：新库打上 SCHEMA_VERSION；旧库升级前先留副本、补到一半失败换回去；旧 Core 打开新库、导入新版本的包都拒绝并说明。
+# 库版本（one-core-p2 T-287）：新库打上 SCHEMA_VERSION；旧库升级前先留副本、备份失败中止升级、补到一半失败换回去；旧 Core 打开新库、导入新版本的包都拒绝并说明。
 import json
 import sqlite3
 import zipfile
@@ -6,7 +6,7 @@ import zipfile
 import pytest
 
 import pam.datalife.data_controls as dc
-from pam.store.db import DB, SCHEMA_VERSION, SchemaTooNew
+from pam.store.db import DB, SCHEMA_VERSION, PreUpgradeBackupError, SchemaTooNew
 
 
 def old_db(path):
@@ -130,9 +130,11 @@ def test_export_records_schema_and_newer_package_refused(app, tmp_path):
 
     with pytest.raises(dc.Unsupported, match="更新版本"):
         dc.validate(repack("m.zip", {**m, "schema": SCHEMA_VERSION + 1}, SCHEMA_VERSION))
-    with pytest.raises(dc.Unsupported, match="更新版本"):
-        dc.validate(repack("d.zip", {k: v for k, v in m.items() if k != "schema"}, SCHEMA_VERSION + 1))
-    dc.validate(repack("o.zip", {k: v for k, v in m.items() if k != "schema"}, 0))  # 加版本号之前导出的包照常能恢复
+        with pytest.raises(dc.Unsupported, match="更新版本"):
+            dc.validate(repack("d.zip", {k: v for k, v in m.items() if k != "schema"}, SCHEMA_VERSION + 1))
+        old_m = {k: v for k, v in m.items() if k not in ("schema", "agent_schema", "contents")}
+        old_m["contents"] = {k: v for k, v in (m.get("contents") or {}).items() if k != "agent_sessions"}
+        dc.validate(repack("o.zip", old_m, 0))  # 加版本号之前导出的包照常能恢复
 
 
 # ---------- T-288：导出包超过恢复上限时导出页先说明 ----------
@@ -149,10 +151,9 @@ def test_export_reports_whether_restore_fits(app, monkeypatch):
     assert dc.make_export(app)["restore"]["ok"] is False
 
 
-# ---------- 资源审计 A4：写大文件前先查空间、失败不留半截、升级副本不拦 Core 启动 ----------
+# ---------- 资源审计 A4：写大文件前先查空间、失败不留半截、升级前副本失败即中止（不静默跳过） ----------
 
-def test_pre_upgrade_copy_skipped_when_disk_is_low(tmp_path, monkeypatch):
-    import shutil
+def test_upgrade_fails_closed_when_disk_is_low_for_pre_upgrade_copy(tmp_path, monkeypatch):
     from collections import namedtuple
 
     import pam.store.db as dbm
@@ -161,13 +162,13 @@ def test_pre_upgrade_copy_skipped_when_disk_is_low(tmp_path, monkeypatch):
     old_db(p)
     du = namedtuple("du", "total used free")
     monkeypatch.setattr(dbm.shutil, "disk_usage", lambda _: du(10, 10, 0))
-    DB(p).close()  # 照常升级、照常打开
-    assert version(p) == SCHEMA_VERSION
+    with pytest.raises(PreUpgradeBackupError, match="磁盘只剩"):
+        DB(p)
+    assert version(p) == 0 and "kv" not in _tables(p)
     assert not list((tmp_path / "backups").glob("pre-upgrade-*"))
-    monkeypatch.setattr(dbm.shutil, "disk_usage", shutil.disk_usage)
 
 
-def test_pre_upgrade_copy_failure_does_not_block_open(tmp_path, monkeypatch):
+def test_upgrade_fails_closed_when_pre_upgrade_copy_write_fails(tmp_path, monkeypatch):
     p = tmp_path / "pam.db"
     old_db(p)
     real = sqlite3.connect
@@ -178,10 +179,12 @@ def test_pre_upgrade_copy_failure_does_not_block_open(tmp_path, monkeypatch):
         return real(path, *a, **k)
 
     monkeypatch.setattr(sqlite3, "connect", boom)
-    DB(p).close()
+    with pytest.raises(PreUpgradeBackupError, match="没写成"):
+        DB(p)
     monkeypatch.setattr(sqlite3, "connect", real)
-    assert version(p) == SCHEMA_VERSION
+    assert version(p) == 0 and "kv" not in _tables(p)
     assert not list((tmp_path / "backups").glob("*.part"))
+    assert not list((tmp_path / "backups").glob("pre-upgrade-*"))
 
 
 def test_export_and_backup_refuse_when_disk_is_low(app, monkeypatch):

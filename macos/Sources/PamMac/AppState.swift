@@ -113,31 +113,40 @@ final class AppState: ObservableObject {
 
     enum Conn: Equatable { case offline, connecting, connected(String) }
 
-    @Published var conn: Conn = .offline
+    @Published var conn: Conn = .offline { didSet { if oldValue != conn { transportBridge?.pushState(transportStateSnapshot()) } } }
     /// 本次运行连上过：菜单栏没连上时据此分“正在连接…”（从没连上过）和“正在重新连接…”（断开后），同 web ConnBar（§4.2）
     @Published private(set) var everConnected = false
     /// 计划内重启（core.restarting，proto/CONTRACT.md「计划内重启」）：Core 说要重启后断开的时刻；菜单状态行这段说「正在升级」，重新连上清掉
     @Published private(set) var upgradingSince: Date?
     private var restartAnnounced = false
-    @Published var activeURL: String?       // WKWebView 加载 activeURL + "/"
+    @Published var activeURL: String?       // 连接地址，与包内页面来源无关
     @Published var accessToken: String?
     @Published var sessionVersion = 0       // 令牌变化时 +1，WebView 据此推 setSession
-    /// 首次打开：没有已连上过的自有机器、无 session、凭据文件里没有刷新令牌、无 Core 名册时为 true；
-    /// RootView 据此显示 FirstRunView 代替 CoreWebView。设为 false 后不可逆。
-    /// 已在用的 Mac 从设置里「帮我装到服务器」：整页显示原生安装流程（OwnMachineSetupHost），点「开始使用」或「返回」后回到 WebView
-    @Published var ownMachineSetup = false
-    @Published var firstRun: Bool = false
+    /// 在读绑定、名册、公钥之前恢复同一份快照。未配置时直接显示包内分流页，不发登录请求。
+    @Published var firstRun = ShellBinding.restore(defaults: .standard,
+        bundleID: FirstRun._testBundleID ?? Bundle.main.bundleIdentifier ?? "", dataDir: SoloCore.dataURL) == .unconfigured
+
+    var pendingCoreBase: String? {
+        guard !showsFirstOpen else { return nil }
+        if Store.firstOpenPending, let entry = Store.customEntry { return entry.url }
+        return activeURL ?? loginBase ?? ShellBinding.current.base
+    }
+    var shouldClearWebStorage: Bool { firstRun && !Store.firstOpenPending }
 
     private var refreshToken: String? = nil
     /// HTTP / Noise 刷新令牌正在进行：WebView 在没有会话时据此给一轮有限连接遮罩，而不是直接判定被清空
     private var refreshInFlight = false
     /// 原生最近一次 apply（拿到新令牌）的时刻（ms）：web 页回传的会话比它旧就是过期副本（adoptWebSession）
     private var appliedAtMs: Int = 0
+    /// 上一次 hello_ok 的数据纪元：换了纪元 / Core 报 reset 时让网页清掉事件去重表（transport.hello.resync）。
+    private var lastTransportEpoch: String?
     private var ownerID = ""
     private var corePub = Store.corePub  // Core 的 Noise 静态公钥（登录时拿到，落盘；对不上时重新登录）
     private var expiresIn = 3600
 
-    private var client: CoreClient?
+    private(set) var client: CoreClient?
+    /// 统一原生传输桥（WebView 持有；AppState 只弱引用推送事件 / 状态 / 会话）。
+    weak var transportBridge: ShellTransportBridge?
     private var refreshTask: Task<Void, Never>?
     private var loopTask: Task<Void, Never>?
     private var failures = 0
@@ -174,7 +183,8 @@ final class AppState: ObservableObject {
     private var cloud: [RosterEntry] {
         if let p = Store.pinEntry { return [RosterEntry(core_id: "pin", url: p, priority: 0)] }
         let base = Store.roster.filter { !$0.isLocal && (!Store.publicOnly || RosterEntry.isPublic($0.url)) && !(lanOnly && RosterEntry.isPublic($0.url)) }
-        return OwnMachineEntry.connectionPlan(adopted: OwnMachineEntry.load(), roster: base, bootstrap: Store.bootstrap)
+        let plan = OwnMachineEntry.connectionPlan(adopted: OwnMachineEntry.load(), roster: base, bootstrap: Store.bootstrap)
+        return plan.filter { ShellBinding.usable($0.url) && (Store.boundLocal || RosterEntry.isRelay($0.url) || !RosterEntry.isLoopback($0.url)) }
     }
     private var local: RosterEntry {
         Store.roster.first(where: \.isLocal) ?? RosterEntry(core_id: RosterEntry.localID, url: Store.localURL, priority: 99)
@@ -188,7 +198,7 @@ final class AppState: ObservableObject {
         let adopted = OwnMachineEntry.load()
         let creds = FirstRun.credentialState()
         let hasSession = creds.hasAny
-        let hasRoster = UserDefaults.standard.data(forKey: "roster") != nil
+        let hasRoster = !ShellBinding.current.roster.isEmpty || UserDefaults.standard.data(forKey: "roster") != nil
         let hasExternalBinding = Self.hasExternalBinding()
         let localPresent = Self.localCorePresentOnDisk()
         let cleanFirstRun = OwnMachineEntry.isFirstRun(hasSession: hasSession, hasRefreshToken: creds.hasRefreshToken, hasRoster: hasRoster,
@@ -215,8 +225,9 @@ final class AppState: ObservableObject {
 
     /// 是否存在外部绑定：bound_host 非空且非仅本机 bound_local，或保存的 roster 含非 loopback 入口，或自选入口非空。
     nonisolated static func hasExternalBinding() -> Bool {
-        let rosterURLs = UserDefaults.standard.data(forKey: "roster")
+        let legacy = UserDefaults.standard.data(forKey: "roster")
             .flatMap { try? JSONDecoder().decode([RosterEntry].self, from: $0) }?.map(\.url) ?? []
+        let rosterURLs = ShellBinding.current.roster.map(\.url) + legacy
         return OwnMachineEntry.hasExternalBinding(boundHost: Store.boundHost, boundLocal: Store.boundLocal,
                                                   rosterURLs: rosterURLs, hasCustomEntry: Store.customEntry != nil)
     }
@@ -241,10 +252,11 @@ final class AppState: ObservableObject {
     /// 公网入口一律不免登录（401 / 503）：这台设备要么手里有令牌（刷新），要么用加入链接重新加入。
     @discardableResult
     func autoLogin() async -> Bool {
-        if removed { return false }
+        if firstRun || removed || Task.isCancelled { return false }
         var needsJoin = false, sawWrongCore = false
         var targets = authTargets(), tried = Set<String>()
         while !targets.isEmpty {
+            guard !Task.isCancelled, !firstRun else { return false }
             let base = targets.removeFirst()
             guard tried.insert(base).inserted else { continue }
             let r: AuthResult
@@ -261,18 +273,19 @@ final class AppState: ObservableObject {
             guard apply(r, from: base) else { loginBase = prev; sawWrongCore = true; continue }
             return true
         }
+        guard !Task.isCancelled, !firstRun else { return false }
         if needsJoin { reverify = true }  // 兜底页给「在已登录的设备上生成加入链接」这一条路
         if sawWrongCore { wrongCore = true }
         return false
     }
 
     /// 登录被拒但不是令牌问题：lan_only（只允许局域网）/ too_many（太频繁）；兜底页照实说，主循环照常退避重试；登录成功清掉
-    @Published private(set) var loginIssue: String? { didSet { if loginIssue != oldValue { NotificationCenter.default.post(name: Self.reloadWebNote, object: nil) } } }
+    @Published private(set) var loginIssue: String?
 
     /// 这台 Mac 手里的刷新令牌被 Core 拒绝、已清掉（LoginRecovery.verdict），或者 Core 不再认这台设备（/v1/auth/login 回 401 / 503）：
     /// 兜底页整页换成「需要重新加入」——只说一件事：在已登录的设备上生成一条加入链接贴回来（不再有确认码 / 口令登录）。
     /// 加入成功（apply）或回分流页 / 退出登录时清掉
-    @Published private(set) var reverify = false { didSet { if reverify != oldValue { NotificationCenter.default.post(name: Self.reloadWebNote, object: nil) } } }
+    @Published private(set) var reverify = false
 
     /// 「重新连接」（被移除后）：带 rejoin 登录（Core 清掉移除标记后照常签发，宽松的是本机回环这一条路）。
     /// 公网入口不再有「别的设备允许」这条通道：Core 回 401 / 503 就整页转「需要重新加入」，让用户贴一条加入链接
@@ -286,24 +299,24 @@ final class AppState: ObservableObject {
             catch CoreError.lanOnly { loginIssue = "lan_only"; continue }
             catch CoreError.tooMany { loginIssue = "too_many"; continue }
             catch { continue }
-            loginBase = base
-            removed = false
-            apply(r)
+            guard !firstRun, apply(r, from: base) else { return false }
             NotificationCenter.default.post(name: Self.reloadWebNote, object: nil)
             return true
         }
-        if needsJoin { reverify = true }
+        if needsJoin && !firstRun { reverify = true }
         return false
     }
 
     /// 登录 / 刷新试哪些地址：当前的在前；中继不转 HTTP（/v1/auth/* 也不走 Noise 隧道），换成两条公网入口（同 Android AuthApi.authBases）
     /// 还没连上时：冷启动并发探到的入口在前，其次上次连上的，记过不通的放最后（ColdStart.authOrder）
     private func authTargets() -> [String] {
-        var targets = (cloud + (Store.publicOnly ? [] : [local])).map(\.url)
+        var targets = cloud.map(\.url)
+        if !Store.publicOnly, Store.boundLocal { targets.append(local.url) }
+        if Store.firstOpenPending, let entry = Store.customEntry { targets = [entry.url] }
         if let a = activeURL { targets.insert(a, at: 0) }
         var seen = Set<String>()
-        let bases = targets.flatMap { RosterEntry.httpBases($0) }.filter { seen.insert($0).inserted }
-        let prefer = [activeURL, warm?.entry.url, ColdStart.lastGood].compactMap { $0 }.flatMap { RosterEntry.httpBases($0) }
+        let bases = targets.flatMap { RosterEntry.httpBases($0, known: targets) }.filter { !RosterEntry.isRelay($0) && seen.insert($0).inserted }
+        let prefer = [activeURL, warm?.entry.url, ShellBinding.current.lastGood].compactMap { $0 }.flatMap { RosterEntry.httpBases($0) }
         return ColdStart.authOrder(bases, prefer: prefer, unreachable: routeStats.skip)
     }
 
@@ -326,15 +339,17 @@ final class AppState: ObservableObject {
 
     /// Core 没配 public_url 时名册里是它自己的 127.0.0.1；从别的机器登录时那是本机地址，换成实际登录地址。
     /// 再并入默认的局域网 / tailnet 地址，按 URL 去重。
-    private func normalized(_ given: [RosterEntry]) -> [RosterEntry] {
-        let base = loginBase ?? activeURL ?? Store.roster.first(where: { !$0.isLocal })?.url
+    private func normalized(_ given: [RosterEntry], from source: String? = nil, switching: Bool = false) -> [RosterEntry] {
+        let base = source ?? loginBase ?? activeURL ?? Store.roster.first(where: { !$0.isLocal })?.url
         var out: [RosterEntry] = []
         for var e in given {
             if e.core_id != RosterEntry.localID, RosterEntry.isLoopback(e.url), let base, !RosterEntry.isLoopback(base) { e.url = base }
             out.append(e)
         }
         if let base, !out.contains(where: { $0.url == base }) { out.insert(RosterEntry(core_id: "primary", url: base, priority: -1), at: 0) }
-        for d in Store.defaultRoster where !out.contains(where: { $0.url == d.url }) { out.append(d) }
+        if !switching {
+            for d in Store.defaultRoster where !out.contains(where: { $0.url == d.url }) { out.append(d) }
+        }
         var seen = Set<String>()
         return out.filter { seen.insert($0.url).inserted }.sorted { $0.priority < $1.priority }
     }
@@ -355,29 +370,61 @@ final class AppState: ObservableObject {
     /// rebind：用户明确选了要加入这台 Familiar（加入链接 / web 的「换到这个 Familiar」）：覆盖绑定，并把本机上不是它的 Core 退休。
     /// 其余情况（自动登录 / 刷新 / 选路）host_id 对不上就不收这份会话、不改绑定，返回 false（Core 已回 wrong_core，这里是老 Core 的兜底）
     @discardableResult
-    private func apply(_ r: AuthResult, from base: String? = nil, rebind: Bool = false) -> Bool {
+    private func apply(_ r: AuthResult, from base: String? = nil, rebind: Bool = false,
+                       adopting machine: AdoptedMachine? = nil, entry: Store.CustomEntry? = nil, nodeID: String? = nil) -> Bool {
+        guard !Task.isCancelled, !r.refresh.isEmpty, !r.access.isEmpty else { return false }
         let host = r.hostID.lowercased()
         if !rebind, Binding.mismatch(bound: Store.boundHost, got: host) { wrongCore = true; return false }
-        if Binding.valid(host), rebind || Store.boundHost.isEmpty {
-            Store.boundHost = host
-            Store.boundLocal = RosterEntry.isLoopback(base ?? loginBase ?? activeURL ?? "")
-            if rebind { retireStrayLocalCores() }
+        let source = base ?? (rebind ? nil : loginBase ?? activeURL) ?? r.roster.min(by: { $0.priority < $1.priority })?.url
+        guard let source, ShellBinding.usable(source) else { return false }
+        let roster = normalized(r.roster, from: source, switching: rebind)
+        let node = nodeID ?? Store.nodeID
+        Keychain.flush()
+        guard ShellBinding.update(refresh: r.refresh, secret: r.deviceSecret.isEmpty ? nil : r.deviceSecret,
+                                  replace: rebind || firstRun || Store.firstOpenPending, { profile in
+            if rebind {
+                profile = ShellBinding()
+            }
+            if let machine { profile.adopted = machine }
+            if let entry { profile.customEntry = entry; profile.lastGood = entry.url }
+            if Binding.valid(host), rebind || profile.boundHost.isEmpty { profile.boundHost = host }
+            profile.coreURL = source
+            if rebind || profile.boundHost.isEmpty || profile.adopted == nil && !profile.boundLocal {
+                profile.boundLocal = LocalAuth.isLocalCore(source)
+            }
+            if let machine = profile.adopted, OwnMachineEntry.accepts(machine, hostId: host, url: source) {
+                profile.adopted?.lastOkURL = source
+            }
+            profile.nodeID = node
+            profile.deviceRemoved = false
+            profile.firstOpenPending = false
+            if !r.corePub.isEmpty { profile.corePub = r.corePub }
+            profile.roster = roster.filter { $0.core_id != Store.customID && $0.url != profile.customEntry?.url }
+        }) else {
+            // 换机失败由调用方呈现。原生连接仍持有上一台机器的有效令牌。
+            if !rebind && entry == nil && accessToken == nil {
+                loginIssue = "save_failed"
+                reverify = true
+            }
+            return false
         }
+        if let nodeID, nodeID != Store.nodeID { Store.rotateNodeID(to: nodeID) }
+        loginBase = source
+        if rebind, !Store.boundLocal, Binding.valid(host) { retireStrayLocalCores() }
         wrongCore = false
         removed = false
         reverify = false
         httpRefreshUnreachable = false  // 又有可用令牌了：HTTP 刷新这条路恢复了（下一轮不可达时再置位）
         appliedAtMs = Int(Date().timeIntervalSince1970 * 1000)
         loginIssue = nil
-        Keychain.set(r.refresh)
-        if !r.deviceSecret.isEmpty { Keychain.setDeviceSecret(r.deviceSecret) }  // 契约 2 的 4401 回退要用它
         refreshToken = r.refresh
         accessToken = r.access
+        client?.updateAccessToken(r.access)
         ownerID = r.ownerID
-        if !r.corePub.isEmpty { corePub = r.corePub; Store.corePub = r.corePub }
+        corePub = Store.corePub
         expiresIn = r.expiresIn
         sessionVersion += 1
-        Store.roster = normalized(r.roster)
+        NotificationCenter.default.post(name: Notification.Name("pam.sessionRotated"), object: nil)
         refreshTask?.cancel()
         let wait = UInt64(max(60, r.expiresIn - 120)) * 1_000_000_000
         refreshTask = Task { [weak self] in
@@ -385,10 +432,6 @@ final class AppState: ObservableObject {
             guard !Task.isCancelled else { return }
             _ = await self?.refresh()
         }
-        // 连上了：记住**这次真正连上的那个地址**（入参 base：刷新 / 登录用的地址，不是名册里另外挑的），
-        // 并且只有接管的那台 Familiar 才记（OwnMachineEntry.markReachable 里严校 host_id）
-        let okBase = base ?? loginBase ?? activeURL ?? ""
-        if !okBase.isEmpty { OwnMachineEntry.markReachable(base: okBase, hostId: host) }
         // 首次流程里 claim 登录也走这里（OwnMachineCore.adopt → adoptWebSession），但不在这退出首次：
         // 用户还要看引擎页 / 就绪页，点「开始使用」（OwnMachineModel.finish → completeFirstRun）才切到 WebView
         return true
@@ -401,7 +444,7 @@ final class AppState: ObservableObject {
         guard !bound.isEmpty else { return }
         Task.detached {
             var answers: [(LocalCoreService, String?)] = []
-            for s in LocalCoreService.all() {
+            for s in LocalCoreService.all(home: URL(fileURLWithPath: SecretFile.home)) {
                 let h = await CoreHTTP.health("http://127.0.0.1:\(s.port)", timeout: 1)
                 answers.append((s, h.flatMap { $0.hostID.isEmpty ? nil : $0.hostID }))
             }
@@ -411,6 +454,13 @@ final class AppState: ObservableObject {
 
     private nonisolated static func retire(_ s: LocalCoreService, to bound: String) async {
         let fm = FileManager.default
+        let home = URL(fileURLWithPath: SecretFile.home)
+        // 旧登录任务可能在用户已换回本机后才返回。退休前再次确认绑定与登录项的归属。
+        guard Store.boundHost == bound, !Store.boundLocal else { return }
+        switch s.agentVerdict(home: home) {
+        case .absent, .foreign: return
+        case .healthy, .dead: break
+        }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
         p.arguments = ["bootout", "gui/\(getuid())/\(s.label)"]
@@ -418,19 +468,10 @@ final class AppState: ObservableObject {
         p.standardError = FileHandle.nullDevice
         try? p.run()
         p.waitUntilExit()
-        let plist = s.plist()
-        // 只挪我们写的那份：PAMManagedBy 不是 Familiar（本版或改名前的旧品牌）的 plist 一条都不动——
-        // label 撞上了也不是我们的登记（同 install_core.py::owned_service 的口径）
-        switch s.agentVerdict() {
-        case .absent:
-            break
-        case .foreign(let why):
-            NSLog("本机核 \(s.label) 的 plist 不是我们写的（\(why)）：不挪动它")
-        default:
-            let aside = plist.appendingPathExtension("retired")
-            try? fm.removeItem(at: aside)
-            try? fm.moveItem(at: plist, to: aside)
-        }
+        let plist = s.plist(home: home)
+        let aside = plist.appendingPathExtension("retired")
+        try? fm.removeItem(at: aside)
+        try? fm.moveItem(at: plist, to: aside)
         // 端口还在答话：不是 launchd 管的那个（开发进程），数据不动
         var stopped = false
         for _ in 0..<20 {
@@ -438,24 +479,25 @@ final class AppState: ObservableObject {
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
         guard stopped else { NSLog("本机核 \(s.label) 停不下来，没有退休它的数据"); return }
+        guard Store.boundHost == bound, !Store.boundLocal else { return }
         do { try RetireMarker.retire(s.dataDir, to: bound) } catch { NSLog("本机核 \(s.label) 数据存档失败：\(error.localizedDescription)") }
-        if s.label == AppVariant.current.soloLabel, OwnMachineEntry.load()?.hostId == OwnMachineEntry.soloHostID { OwnMachineEntry.clear() }
     }
 
-    /// 用刷新令牌换新令牌；挨个试名册里的核心（主核挂了时备核/本地核也能换）。刷新令牌没有或失效就自动登录。
-    /// 令牌确实作废（LoginRecovery.verdict：Core 明确 401 / 403，不是断网、也不是只有本机核拒绝）：清掉内存和凭据文件里的作废令牌，标记重新验证，
-    /// 再走 autoLogin——Core 本机免登录照旧，别处转入「需要重新加入」（贴一条加入链接），不再留着废令牌反复空登录。
+    /// 试连新入口才走免登录。已绑定的会话优先刷新，明确作废回到重新验证，离线保留绑定。
     @discardableResult
     func refresh() async -> Bool {
-        if removed { return false }
+        if firstRun || removed || Task.isCancelled { return false }
         refreshInFlight = true
         defer { refreshInFlight = false }
         var rt = refreshToken
+        if Store.firstOpenPending { return await autoLogin() }
         if rt == nil { rt = await Keychain.get() }  // 后台队列读凭据文件，不卡主线程
-        guard let rt else { return await autoLogin() }
+        guard !Task.isCancelled, !firstRun else { return false }
+        guard let rt else { reverify = true; return false }
         var tries: [RefreshTry] = []
         var sawWrongCore = false
         for base in authTargets() {
+            guard !Task.isCancelled, !firstRun else { return false }
             let loopback = RosterEntry.isLoopback(base)
             do {
                 let auth = try await CoreHTTP.refresh(base, token: rt)
@@ -484,8 +526,9 @@ final class AppState: ObservableObject {
                 tries.append(RefreshTry(loopback: loopback, outcome: .unreachable))
             }
         }
-        if LoginRecovery.verdict(tries) == .tokenDead { dropDeadToken() }
-        if LoginRecovery.anyRejected(tries) { return await autoLogin() }
+        guard !Task.isCancelled, !firstRun else { return false }
+        if LoginRecovery.verdict(tries) == .tokenDead { dropDeadToken(); return false }
+        if LoginRecovery.anyRejected(tries), Store.boundLocal { return await autoLogin() }
         if sawWrongCore { wrongCore = true }  // 连到的都不是设备加入的那台：停在选择页，不当成令牌作废、也不重新登录
         // 契约 2：每条入口都只是连不上（没有一条给出令牌的结论）—— HTTP 刷新这条路此刻走不通，
         // 让选路循环改用 Noise WS 的 hello 换令牌（能连上中继就还能连上，不用等回家连 Wi-Fi）
@@ -517,43 +560,123 @@ final class AppState: ObservableObject {
 
     // MARK: 与 web 前端共享会话（web/src/lib/bridge.ts 的 StoredSession）
 
-    func webSession() -> [String: Any]? {
-        guard let a = accessToken, let base = activeURL, let rt = refreshToken else { return nil }
-        return ["access_token": a, "refresh_token": rt, "expires_in": expiresIn, "owner_id": ownerID,
+    /// 统一原生传输桥用的 NativeSession：refresh_token 不交给页面（原生是唯一刷新者）。
+    func nativeSession() -> [String: Any]? {
+        guard !showsFirstOpen, let a = accessToken, let base = pendingCoreBase, refreshToken != nil else { return nil }
+        var out: [String: Any] = ["transport_protocol": 1,
+                "access_token": a, "expires_in": expiresIn, "owner_id": ownerID,
                 "roster": ColdStart.webRoster(Store.roster, onLocal: RosterEntry.isLoopback(base),
                                               isLocal: { $0.isLocal || RosterEntry.isLoopback($0.url) }).map { e -> [String: Any] in
                     var o: [String: Any] = ["core_id": e.core_id, "url": e.url, "priority": e.priority]
                     if let k = e.kind { o["kind"] = k }  // web 选路按名册类型分档（net.ts routeTier）
                     return o
                 },
-                "base": base, "node_id": Store.nodeID, "saved_at": Int(Date().timeIntervalSince1970 * 1000)]
-            .merging(Store.boundHost.isEmpty ? [:] : ["host_id": Store.boundHost]) { a, _ in a }  // web 据此带 bound，落到别的 Familiar 时停下问用户
+                "base": base, "node_id": Store.nodeID,
+                "saved_at": appliedAtMs > 0 ? appliedAtMs : Int(Date().timeIntervalSince1970 * 1000)]
+        if !corePub.isEmpty { out["core_pub"] = corePub }
+        if !Store.boundHost.isEmpty { out["host_id"] = Store.boundHost }  // web 据此带 bound，落到别的 Familiar 时停下问用户
+        if let c = Store.customEntry, let d = try? JSONEncoder().encode(c),
+           let o = try? JSONSerialization.jsonObject(with: d) { out["custom_entry"] = o }
+        return out
     }
+
+    /// 兼容旧名字：库内只保留 NativeSession（不含 refresh_token）。
+    func webSession() -> [String: Any]? { nativeSession() }
 
     /// web 层自己刷新令牌后 session.save：刷新令牌已轮换，原生层跟着换，否则下次原生刷新会用作废的旧令牌。
     /// 但页面手里的会话也可能是过期副本（原生已经轮换过、页面还没收到推送，Core 重启后 hello_ok 名册变了又会把整份会话原样存回来）：
     /// 这种回传的 saved_at 早于原生最近一次拿到令牌的时刻，不能拿它覆盖凭据文件——否则下次启动用作废的刷新令牌被 401，
     /// 免登录又只在 Core 本机成立，设备就卡在「暂时连不上」（11-16 0.3.9.80 发布后 Mac 的实际故障）。
-    func adoptWebSession(_ s: [String: Any]) {
+    @discardableResult
+    func adoptWebSession(_ s: [String: Any], adopting machine: AdoptedMachine? = nil) -> Bool {
         // 缺失或空串令牌的 session.save 直接忽略：绝不能用它把原生有效的 session.json 覆写成无令牌文件。
         guard let access = s["access_token"] as? String, !access.isEmpty,
               let refresh = s["refresh_token"] as? String, !refresh.isEmpty else {
             NSLog("忽略缺少令牌的页面回传会话")
-            return
+            return false
         }
-        guard let o = try? CoreHTTP.parseAuth(s) else { return }
-        // web 层 session.save：带的 host_id 和绑定的不同 = 用户在 web 的选择页点了「换到这个 Familiar」（或 web 自己加入了别的 Familiar）：按明确选择改绑
-        let switched = Binding.mismatch(bound: Store.boundHost, got: o.hostID)
-        // 用户在选择页点了「继续用原来的」「换到这个」：标记清掉，选路循环按新的绑定重新连
-        if wrongCore { wrongCore = false; failures = 0; backoff?.cancel() }
-        guard o.refresh != refreshToken else { return }
+        guard let o = try? CoreHTTP.parseAuth(s), !o.access.isEmpty, !o.refresh.isEmpty,
+              let base = s["base"] as? String, ShellBinding.usable(base) else { return false }
+        let host = o.hostID.lowercased()
+        let entry: Store.CustomEntry?
+        if let raw = s["custom_entry"], !(raw is NSNull) {
+            guard let verified = Store.CustomEntry.verified(raw, host: host, pub: o.corePub, base: base) else { return false }
+            entry = verified
+        } else { entry = nil }
+        if let machine {
+            guard machine.hostId == host, machine.corePub == o.corePub else { return false }
+        }
+        // 只有配对、认领或换机明确提交的新入口可以切换主机。旧页面的后台刷新不能反向改绑。
+        let switched = machine != nil || (!Store.boundHost.isEmpty && Store.boundHost != host)
+        guard !switched || machine != nil || entry != nil else { return false }
+        if o.refresh == refreshToken && entry == nil && machine == nil { return !choosingHost }
         let savedAt = (s["saved_at"] as? NSNumber)?.intValue
         guard Self.shouldAdoptWebSession(savedAtMs: savedAt, hasNativeToken: refreshToken != nil, nativeAppliedAtMs: appliedAtMs) else {
             NSLog("忽略页面回传的过期会话（saved_at \(savedAt ?? 0) < 原生 \(appliedAtMs)）")
-            return
+            return false
         }
-        // session.save 先于 firstopen.done 到达。新会话一经采纳，旧安装就不能再接管。
-        if apply(o, rebind: switched) { installingLocal?.cancel() }
+        let fromFirstOpen = showsFirstOpen
+        guard apply(o, from: base, rebind: switched, adopting: machine, entry: entry) else { return false }
+        // 写盘后再交接。包内分流页要等 firstopen.done 才换文档，否则 session.save 的回执会丢失。
+        if fromFirstOpen { firstRun = true; choosingHost = false }
+        if switched || entry != nil || fromFirstOpen {
+            closePreviousConnection()
+            activeURL = base
+            if !firstRun { startConnection() }
+        }
+        installingLocal?.cancel()
+        return true
+    }
+
+    /// 统一传输桥的 session.save：带 refresh_token 的走 adoptWebSession（首次 / 换机 / 登录）；
+    /// 已经是原生会话（NativeSession，无 refresh_token）只更新访问令牌 / 名册 / 自选入口，不覆盖原生持有的刷新令牌。
+    @discardableResult
+    func saveNativeSession(_ session: [String: Any], customEntry: Any?) -> Bool {
+        var s = session
+        let ce: [String: Any]? = (customEntry as? [String: Any]) ?? (s["custom_entry"] as? [String: Any])
+        if let ce { s["custom_entry"] = ce }
+        else if s["custom_entry"] is NSNull { s.removeValue(forKey: "custom_entry") }
+        if let rt = s["refresh_token"] as? String, !rt.isEmpty { return adoptWebSession(s) }
+        guard let a = s["access_token"] as? String, !a.isEmpty,
+              (s["node_id"] as? String)?.isEmpty == false,
+              let baseRaw = s["base"] as? String, ShellBinding.usable(baseRaw),
+              refreshToken != nil else { return false }
+        let host = (s["host_id"] as? String ?? Store.boundHost).lowercased()
+        if !host.isEmpty, Binding.mismatch(bound: Store.boundHost, got: host) { wrongCore = true; return false }
+        let base = baseRaw
+        let savedAt = (s["saved_at"] as? NSNumber)?.intValue
+        guard Self.shouldAdoptWebSession(savedAtMs: savedAt, hasNativeToken: refreshToken != nil, nativeAppliedAtMs: appliedAtMs) else {
+            NSLog("忽略页面回传的过期会话（saved_at \(savedAt ?? 0) < 原生 \(appliedAtMs)）")
+            return false
+        }
+        if let ce {
+            let pub = (s["core_pub"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? Store.corePub
+            guard let verified = Store.CustomEntry.verified(ce, host: host.isEmpty ? Store.boundHost : host,
+                                                            pub: pub, base: base) else { return false }
+            guard Store.saveCustomEntry(verified) else { return false }
+        }
+        if let raw = s["roster"] as? [[String: Any]] {
+            let roster = raw.compactMap { e -> RosterEntry? in
+                guard let id = e["core_id"] as? String, let u = e["url"] as? String else { return nil }
+                return RosterEntry(core_id: id, url: u, priority: e["priority"] as? Int ?? 9, kind: e["kind"] as? String)
+            }
+            if !roster.isEmpty { Store.roster = normalized(roster, from: base, switching: false) }
+        }
+        wrongCore = false
+        removed = false
+        reverify = false
+        loginIssue = nil
+        accessToken = a
+        client?.updateAccessToken(a)
+        if let o = s["owner_id"] as? String { ownerID = o }
+        if let e = s["expires_in"] as? Int { expiresIn = e }
+        if let pub = s["core_pub"] as? String, !pub.isEmpty { corePub = pub; Store.corePub = pub }
+        if let saved = savedAt { appliedAtMs = max(appliedAtMs, saved) }
+        else { appliedAtMs = max(appliedAtMs, Int(Date().timeIntervalSince1970 * 1000)) }
+        sessionVersion += 1
+        NotificationCenter.default.post(name: Notification.Name("pam.sessionRotated"), object: nil)
+        if !firstRun && loopTask == nil { startConnection() }
+        return true
     }
 
     /// 页面回传的会话要不要采纳：原生还没有令牌（首次 / 退出登录后）或回传不带 saved_at（配对流程 OwnMachineModel.adopt）照收；
@@ -566,7 +689,7 @@ final class AppState: ObservableObject {
     // MARK: 连接主循环
 
     func start() {
-        if firstRun { return }  // 首次打开：不连任何入口，等 FirstRunView 完成
+        if firstRun { return }  // 首次打开：不连任何入口，等 React 首屏 / 本机核交接完成
         // 乙链路（2.4）：启动时读剪贴板，识别 FAMILIAR 算力链接存 UserDefaults；处理过的链接不记（同一条只问一次，页面那边也再查一遍自己的清单）
         let clip = NSPasteboard.general.string(forType: .string)
         if let code = FirstOpen.pendingCode(fromClipboard: clip, handled: Store.handledShareCodes) {
@@ -585,7 +708,7 @@ final class AppState: ObservableObject {
         if FirstOpen.parseJoin(url.absoluteString) != nil {
             Shell.open()
             // 深链不切换已登录账户，也不清已有会话；换入口必须由用户在应用里主动操作。
-            guard firstRun else {
+            guard firstRun || choosingHost else {
                 let alert = NSAlert()
                 alert.messageText = L("这台电脑已经连接了 Familiar")
                 alert.informativeText = L("加入链接用于添加新设备，请在还未登录的设备上打开。")
@@ -629,29 +752,16 @@ final class AppState: ObservableObject {
         Task { _ = await AppLock.shared.present(a) }
     }
 
-    /// 首次流程点「开始使用」后调用（OwnMachineDeps.finishFirstRun）；幂等
-    func openOwnMachineSetup() { if !firstRun { ownMachineSetup = true } }
-    func cancelOwnMachineSetup() { ownMachineSetup = false }
-
     func completeFirstRun() {
         installingLocal?.cancel()  // 改选了别的入口，迟到的本机就绪不得再接管
-        if ownMachineSetup {  // 设置里装的新机器：入口和令牌已由 OwnMachineCore.adopt 换好，断开旧连接按新名册重连
-            ownMachineSetup = false
-            client?.close()
-            startConnection()
-            return
-        }
         guard firstRun else { return }
-        // 点「连接」后分流页立刻换成主窗口，WebView 要几秒才有内容：先盖上「正在连接…」，不让窗口空白（页面或兜底页出来后遮罩自己撤）
-        ShellModel.shared.coverNow = true
-        ShellModel.shared.loading = true
         firstRun = false
         startConnection()
     }
 
     /// 分流页「我已经有 Familiar 入口」：地址存成自选入口（同 设置 › 用我自己的机器），结束首次页，交给正常的登录 / 连接流程
     /// （局域网免登录；公网入口一律不免登录，兜底页转「需要重新加入」贴一条加入链接）。不先等检查：同时探一次入口，探不通就自己回到填地址页，不让人干等 15 s
-    func connectEntry(_ e: Store.CustomEntry) {
+    private func connectEntry(_ e: Store.CustomEntry) {
         // 中继入口（host_id != nil）不托管 HTTP、也不做免登录：无会话且没有可用的刷新令牌 + Noise 公钥时，
         // 直接 completeFirstRun() 会把人推进连接遮罩死锁；留在首屏给出明确错误，改走加入链接 / 本机安装。
         if FirstOpen.relayEntryNeedsSession(hostId: e.host_id,
@@ -662,8 +772,7 @@ final class AppState: ObservableObject {
             NSLog("拒绝无会话的中继入口：%@", e.url)
             return
         }
-        Store.customEntry = e
-        Store.firstOpenPending = true
+        ShellBinding.stage(ShellBinding(customEntry: e))
         firstOpenNotice = nil
         completeFirstRun()
         guard e.host_id == nil else { return }  // 中继链接不托管 HTTP，探不了，交给连接流程
@@ -685,71 +794,147 @@ final class AppState: ObservableObject {
     /// 连接页 / 「需要重新加入」页上能不能「换一个入口」：入口是这次在分流页填的、还一次都没连上过（公开包才有分流页）
     var canReturnToFirstOpen: Bool { !firstRun && ((Store.firstOpenPending && !everConnected && Store.customEntry != nil) || reverify || removed) }
 
+    /// 仅切换包内页面。保留旧绑定和原生连接，直至 session.save 写盘成功。
+    @Published private var choosingHost = false
+    func chooseHost() {
+        installingLocal?.cancel()
+        if !firstRun && !Store.firstOpenPending { choosingHost = true }
+        else { returnToFirstOpen(force: true) }
+    }
+
     /// 停掉对那个入口的登录 / 重新加入 / 重连，清掉自选入口，整页回到分流页（notice 有值时直接进填地址页并显示说明）
     /// force = 连接失败页的「换个地址」：不管入口是不是这次在分流页填的，都放用户回分流页（不再只有「立即重试」这一条死路）
     func returnToFirstOpen(_ notice: FirstOpenNotice? = nil, force: Bool = false) {
         guard canReturnToFirstOpen || (force && !firstRun) else { return }
-        loopTask?.cancel(); loopTask = nil
-        removed = false; loginIssue = nil; reverify = false  // 已移除 / 需要重新加入：换入口或粘贴加入链接重新开始
-        backoff?.cancel()
-        client?.close(); client = nil
-        accessToken = nil; activeURL = nil; loginBase = nil; warm = nil
-        conn = .offline
-        Store.customEntry = nil
-        Store.firstOpenPending = false
+        stopConnection()
+        ShellBinding.stage()
+        removed = false
         firstOpenNotice = notice
-        entryInvite = false
-        firstRun = true
     }
 
-    /// 设置 › 设备「退出登录」：Core 已作废这台的令牌（auth.logout），页面发 session.clear 来：丢掉本机存的令牌，断开后重新走登录
-    /// （本机免登录 / 局域网免登录照旧自动回来，别处只会停在「需要重新加入」）。入口、名册不动；设备仍在名册里
-    func signedOutByWeb() {
-        guard !firstRun else { return }
-        loopTask?.cancel(); loopTask = nil
-        backoff?.cancel(); refreshTask?.cancel()
-        client?.close(); client = nil
-        accessToken = nil; refreshToken = nil; loginBase = nil; warm = nil
-        conn = .offline
-        removed = false; loginIssue = nil; reverify = false
-        Keychain.clearSession()  // 登出：凭据文件里的刷新令牌 + 设备凭据一起清
-        startConnection()
+    /// 页面确认退出后不能再自动免登录，重新选择入口才建立下一份会话。
+    func signedOutByWeb() { resetThisMac() }
+
+    /// 统一传输桥的 session.clear：停连接（WS / 隧道 / 在途请求一起关）+ 清绑定 / 刷新令牌 / 设备凭据。
+    /// 返回是否落盘成功；失败时由页面按 clear_failed 重试本机清理（不重复 auth.logout）。
+    @discardableResult
+    func clearSessionForBridge() -> Bool {
+        stopConnection()
+        lastTransportEpoch = nil
+        let ok = Store.forgetCore()
+        removed = false
+        return ok
     }
 
-    /// 被移除页「用我自己的 Familiar」：不再连原来那台 Core（多半是别人转来的安装包带进去的）。清掉会话、名册、自选入口和刷新令牌，
-    /// 包里的入口随之不再生效（Store.bootstrap 只认这台 Mac 自己连过的地址），回分流页直接到「在这台 Mac 上运行」。
-    /// 这里显式换设备标识：语义就是「这台 Mac 归自己、不再是那台 Core 上的设备」——旧 node_id 在那台 Core 上还留着有效令牌，
-    /// 不换的话以后再用加入链接连回去必撞 node_taken。换核 / 换机只有这一处和 node_taken 重试按钮会换（Store.rotateNodeID 的注释）。
-    /// 之前问过的算力链接重新记成待兑换（Store.pendingShareCode），本机核就绪后页面再问一次要不要加为模型来源。
-    func useOwnFamiliar() {
-        guard !firstRun else { return }
+    /// 统一传输桥 transport.start：已有会话但连接循环没跑起来时拉起它。
+    func ensureTransportStarted() {
+        guard !firstRun, !removed, !reverify, !wrongCore else { return }
+        if loopTask == nil { startConnection() }
+    }
+
+    /// transport.stop / session.clear：只停连接和隧道，不动凭据（凭据由 session.clear 清）。
+    func pauseTransport() {
         loopTask?.cancel(); loopTask = nil
-        backoff?.cancel(); refreshTask?.cancel()
-        client?.close(); client = nil
-        accessToken = nil; refreshToken = nil; activeURL = nil; loginBase = nil; warm = nil
-        conn = .offline
-        removed = false; loginIssue = nil; reverify = false
-        Keychain.set(nil)
-        Store.forgetCore()
-        Store.rotateNodeID()  // 换核 / 被移除后换机：旧 Core 上的设备行属于别人那台，换新身份（forgetCore 自己不再换）
+        closePreviousConnection()
+    }
+
+    /// 统一传输桥的 TransportStatePayload（transport.state / transport.status）。
+    func transportStateSnapshot() -> [String: Any] {
+        let state: String
+        switch conn {
+        case .offline: state = (failures > 0 || everConnected) ? "reconnecting" : (loopTask != nil && !firstRun ? "connecting" : "idle")
+        case .connecting: state = everConnected ? "reconnecting" : "connecting"
+        case .connected: state = onLocal || (client?.entry.isLocal ?? false) ? "local" : "connected"
+        }
+        var out: [String: Any] = [
+            "state": state,
+            "via_relay": RosterEntry.isRelay(activeURL ?? ""),
+            "uses_relay_http": Tunnel.current != nil && RosterEntry.isRelay(activeURL ?? ""),
+            "http_base": activeURL ?? client?.entry.url ?? ShellBinding.current.base ?? "",
+            "seq": Store.lastSeq,
+        ]
+        if let c = client, !c.coreID.isEmpty { out["coreId"] = c.coreID }
+        if let v = activeURL, !v.isEmpty { out["via"] = v }
+        if let e = transportErrorCode() { out["error"] = e }
+        if failures > 0 { out["fails"] = failures }
+        let role = onLocal || (client?.entry.isLocal ?? false) ? "local" : "primary"
+        out["role"] = role
+        if upgradingSince != nil { out["restarting"] = "soon" }
+        if let issue = loginIssue, !issue.isEmpty { out["issue"] = issue }
+        return out
+    }
+
+    private func transportErrorCode() -> String? {
+        if removed { return "removed" }
+        if wrongCore { return "wrong_core" }
+        if reverify { return "needs_join" }
+        if let issue = loginIssue {
+            switch issue {
+            case "lan_only": return "lan_only"
+            case "too_many": return "too_many"
+            default: break
+            }
+        }
+        if versionHold { return "core_too_old" }
+        if conn == .offline && failures > 0 && !everConnected { return "lost" }
+        return nil
+    }
+
+    func transportStatusReply() -> [String: Any] {
+        let via = activeURL ?? ""
+        let sessionValue: Any = nativeSession().map { $0 as Any } ?? NSNull()
+        return [
+            "ok": true,
+            "state": transportStateSnapshot(),
+            "session": sessionValue,
+            "via": via,
+            "via_relay": RosterEntry.isRelay(via),
+            "uses_relay_http": Tunnel.current != nil && RosterEntry.isRelay(via),
+            "http_base": via,
+        ]
+    }
+
+    /// hello_ok → transport.hello（顺序、游标和协商出的 client_config 交给 NativeTransport）。
+    func forwardTransportHello(_ f: [String: Any]) {
+        var h: [String: Any] = [
+            "coreId": f["core_id"] as? String ?? client?.coreID ?? "",
+            "seq": (f["seq"] as? NSNumber)?.intValue ?? 0,
+            "last_seq": Store.lastSeq,
+            "platform": "macos",
+        ]
+        let epoch = (f["epoch"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var epochChanged = false
+        if !epoch.isEmpty {
+            if let prev = lastTransportEpoch, !prev.isEmpty, prev != epoch { epochChanged = true }
+            lastTransportEpoch = epoch
+        }
+        if f["reset"] as? Bool == true || f["resync"] as? Bool == true || epochChanged {
+            h["resync"] = true
+            transportBridge?.resetEventReplay()
+        }
+        if let v = f["client_config"] { h["client_config"] = v }
+        if let v = f["naming_asked"] as? Bool { h["naming_asked"] = v }
+        if let v = f["credential_masking"] as? Bool { h["credential_masking"] = v }
+        if let v = f["restarting"] as? String { h["restarting"] = v }
+        if let v = f["now_ms"] { h["now_ms"] = v }
+        if let v = f["started_at"] { h["started_at"] = v }
+        if let v = f["role"] as? String, !v.isEmpty { h["role"] = v }
+        transportBridge?.pushHello(h)
+    }
+
+    private func requeueShareCode() {
         // 上一次问过的算力链接在换核后重新问一次——但用户明确点过「不用这条算力」的不再打扰（判断在 FirstOpen.requeueAfterCoreSwitch）
         if Store.pendingShareCode == nil,
            let code = FirstOpen.requeueAfterCoreSwitch(handled: Store.handledShareCodes, rejected: Store.rejectedShareCodes) {
             Store.pendingShareCode = code
         }
-        firstOpenNotice = nil
-        firstRun = true
     }
     /// 连接失败页「重置本机设置」：忘掉这台 Mac 记住的入口、会话和名册，回到最开始的分流页（不碰本机上已装好的数据和别的设备）
     /// 保持设备标识不变：重置后用加入链接连回同一台 Familiar，Core 认的还是原来那台设备，
-    /// 设备列表不会多出重复条目、perm.* 和配对也不会丢（换身份只在 useOwnFamiliar 与 node_taken 重试）。
+    /// 设备列表不会多出重复条目、perm.* 和配对也不会丢（换身份只在被移除后成功切到本机与 node_taken 重试）。
     func resetThisMac() {
-        guard !firstRun else { return }
-        loopTask?.cancel(); loopTask = nil
-        backoff?.cancel(); refreshTask?.cancel()
-        client?.close(); client = nil
-        accessToken = nil; refreshToken = nil; activeURL = nil; loginBase = nil; warm = nil
-        conn = .offline
+        let reload = showsFirstOpen
+        stopConnection()
         removed = false; wrongCore = false; loginIssue = nil; entryInvite = false; reverify = false
         corePub = ""
         OwnMachineEntry.clear()
@@ -757,6 +942,33 @@ final class AppState: ObservableObject {
         Store.forgetCore()  // 清入口 / 名册（roster）/ 绑定（bound_host / bound_local），不换 node_id：重连同一台 Familiar 仍是原来那台设备
         firstOpenNotice = nil
         firstRun = true
+        if reload { NotificationCenter.default.post(name: Self.reloadWebNote, object: nil) }
+    }
+
+    private func closePreviousConnection() {
+        loopTask?.cancel(); loopTask = nil
+        localStartTask?.cancel(); localStartTask = nil
+        SoloCore.cancelRecovery()
+        backoff?.cancel()
+        attemptAborted = true
+        for racer in racers { racer.close() }
+        racers = []
+        client?.close(); client = nil
+        warm = nil; switchTarget = nil; wrongCore = false
+        everConnected = false; failures = 0; lanOnly = false; httpRefreshUnreachable = false; routeStats.clear()
+        conn = .offline
+    }
+
+    private func stopConnection() {
+        firstRun = true
+        choosingHost = false
+        installingLocal?.cancel()
+        refreshTask?.cancel()
+        closePreviousConnection()
+        accessToken = nil; refreshToken = nil; activeURL = nil; loginBase = nil
+        corePub = ""; ownerID = ""
+        loginIssue = nil; entryInvite = false; reverify = false
+        firstOpenNotice = nil
     }
     /// 菜单里「移除这台 Mac 上的 Familiar」：入口只在这台 Mac 装过本机服务、并记成了自己的 Familiar 时出现（SoloRemoval.available）。
     /// plist 文件在就算装过（哪怕它指向的 .app 已经被移走、launchd 起不来）：数据还在，用户要能把它清掉
@@ -777,17 +989,37 @@ final class AppState: ObservableObject {
         return o
     }
 
-    /// 情况 D「在这台 Mac 上运行」：独立本机核装好并就绪后，记成已接管的自有机器（只连它，不再起 HA 本地核），结束首次页，自动登录连上
-    func adoptSoloCore(url: String) {
-        OwnMachineEntry.adoptSolo(url: url)
-        KeepAwake.shared.start()  // 刚装好本机核：登记一次登录项（不让睡眠由本机核自己持有，run_core.sh）
-        completeFirstRun()
+    /// 本机安装和版本提示共用这次交接。健康检查只表示可试连，原会话要保留到新绑定写盘。
+    func adoptSoloCore(url: String, host: String = "") async throws {
+        guard LocalAuth.isLocalCore(url) else { throw CoreError.wrongCore(host) }
+        let wasRemoved = removed
+        let node = wasRemoved ? Store.newNodeID() : Store.nodeID
+        try Task.checkCancellation()
+        let auth = try await CoreHTTP.login(url, nodeID: node, bound: host)
+        try Task.checkCancellation()
+        guard host.isEmpty || auth.hostID == host else { throw CoreError.wrongCore(auth.hostID) }
+        try await CoreHTTP.verifyLocalSession(auth, url: url, nodeID: node)
+        try Task.checkCancellation()
+        let machine = AdoptedMachine(hostId: OwnMachineEntry.soloHostID, corePub: auth.corePub, relayURL: "",
+            coreId: SoloIdentity.nodeID, adoptedAt: Date().timeIntervalSince1970 * 1000, lastOkURL: url)
+        guard apply(auth, from: url, rebind: true, adopting: machine, nodeID: node) else {
+            throw CoreError.bad(L("无法保存登录信息"))
+        }
+        if wasRemoved { requeueShareCode() }
+        closePreviousConnection()
+        activeURL = url
+        firstRun = false
+        choosingHost = false
+        entryInvite = false
+        firstOpenNotice = nil
+        KeepAwake.shared.start()
+        startConnection()
     }
 
     /// 用加入链接换到的会话（令牌和名册形状同 Core 登录回复）：交给同一条会话路径后结束首次页
     func adoptAccountSession(_ s: [String: Any]) throws {
         let r = try CoreHTTP.parseAuth(s)
-        apply(r, rebind: true)  // 加入链接：明确加入这台 Familiar
+        guard apply(r, from: s["base"] as? String, rebind: true) else { throw CoreError.bad(L("无法保存登录信息")) }
         completeFirstRun()
     }
 
@@ -795,7 +1027,7 @@ final class AppState: ObservableObject {
 
     /// 正在跑的那一次「在这台电脑上装 Familiar」（桥 localcore.install）：同一时刻只跑一次，重复点击共用同一次
     @MainActor private var installingLocal: Task<String, Error>?
-    var showsFirstOpen: Bool { firstRun || reverify || removed }
+    var showsFirstOpen: Bool { firstRun || choosingHost || reverify || removed }
     /// 进度与安装任务同寿命，重新加载页面或再次点击不会重置步骤。
     private(set) var localCoreProgress: [String: Any]?
     var localCoreInstalling: Bool { installingLocal != nil }
@@ -815,16 +1047,9 @@ final class AppState: ObservableObject {
                 }
                 try Task.checkCancellation()
                 guard self.showsFirstOpen else { throw CancellationError() }
+                try await self.adoptSoloCore(url: url)
                 self.installingLocal = nil
-                // 正确的本机核已经就绪，才结束原来的连接并切换绑定。
-                if !self.firstRun {
-                    if self.removed { self.useOwnFamiliar() } else { self.resetThisMac() }
-                    self.corePub = ""
-                    self.wrongCore = false
-                    Keychain.clearSession()
-                }
                 self.localCoreProgress = ["step": "wait", "state": "done"]
-                self.adoptSoloCore(url: url)
                 return url
             } catch {
                 self.installingLocal = nil
@@ -849,7 +1074,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func finishFirstOpenByWeb() -> Bool {
         // 会话刚由 session.save 交过来：这时 activeURL 可能还没定（连接主循环还没跑到），所以只判令牌到手
-        guard accessToken != nil, refreshToken != nil else { return false }
+        guard !choosingHost, accessToken != nil, refreshToken != nil else { return false }
         reverify = false
         removed = false
         entryInvite = false
@@ -865,14 +1090,17 @@ final class AppState: ObservableObject {
 
     /// 包内首屏「连接我已有的 Agent Computer」填的入口（桥 firstopen.entry）：存成自选入口并按正常流程连它。
     /// 只收 http(s)：包内页不能借这条把壳带到别的 scheme 去。解析统一走 FirstOpen.parseEntry（与原生分流页同一口径：
-    /// 去掉 query / fragment，中继链接 <relay>/h/<host_id> 带出 host_id，不拿中继地址去探 HTTP health）。
+    /// 去掉 query / fragment。裸中继地址没有加入凭据，要求改用完整加入链接）。
     /// 返回 nil = 地址不收，字符串 = 收到的入口。
     @MainActor
     func connectEntryFromWeb(_ base: String) -> String? {
+        // 已有会话只能用带握手结果的 session.save 交接。旧桥不能凭一个地址替换绑定。
+        guard firstRun, accessToken == nil, refreshToken == nil else { return nil }
         let text = base.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = text.lowercased()
         firstOpenNotice = nil
-        guard lower.hasPrefix("https://") || lower.hasPrefix("http://"), let e = FirstOpen.parseEntry(text) else { return nil }
+        guard lower.hasPrefix("https://") || lower.hasPrefix("http://"), let e = FirstOpen.parseEntry(text),
+              ShellBinding.usable(e.url) else { return nil }
         if FirstOpen.relayEntryNeedsSession(hostId: e.hostId,
                                             hasSession: webSession() != nil || accessToken != nil,
                                             hasRefreshToken: hasRefreshCredential,
@@ -945,7 +1173,7 @@ final class AppState: ObservableObject {
     private func startConnection() {
         startNetworkWatch()
         // 本机核常驻待命；App 退出不停止（launchd 管）。装过才管它（换掉更新前的旧代码 / 没在跑就拉起来 / 等就绪），没装不替用户装；
-        // 接管了自己的机器（adopted）或设备绑在别处时都不起：一台设备只连一台 Core（docs/design/one-core-per-user.md A6/P4）。
+        // mac-solo 和已确认的本机绑定才可自愈，断网不能把远端绑定换成本机核。
         // 唯一实现是 SoloCore（18820）；旧 HA 本地核的 18810 回落已经彻底废弃
         let adopted = OwnMachineEntry.load()
         let soloAdopted = adopted?.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == OwnMachineEntry.soloHostID
@@ -953,11 +1181,11 @@ final class AppState: ObservableObject {
         let wantsLocal = soloAdopted || Store.boundLocal ||
             (OwnMachineEntry.allowsLocalCore(adopted: adopted) &&
              Binding.allowsStartingLocal(bound: Store.boundHost, boundViaLoopback: Store.boundLocal, hasOtherEntries: !cloud.isEmpty))
-        if localStartTask == nil, !Store.publicOnly, wantsLocal {
+        if localStartTask == nil, !Store.publicOnly, !removed, wantsLocal {
             localStartTask = Task {
-                if await SoloCore.ensureRunning() { return }
+                defer { if !Task.isCancelled { localStartTask = nil } }
+                if await SoloCore.ensureRunning() || Task.isCancelled { return }
                 NSLog("本机核未就绪：\(SoloCore.logURL.path)")  // 原因（端口被占 / 刚起就退 / 没就绪）在日志尾巴里
-                localStartTask = nil
             }
         }
         loopTask?.cancel()
@@ -1008,7 +1236,6 @@ final class AppState: ObservableObject {
             let addrs = ConnTimings.ipv4Signature()
             Task { @MainActor in
                 guard let self else { return }
-                ShellModel.shared.online = path.status == .satisfied
                 let addrChanged = ConnTimings.addressChanged(prev: self.lastAddrs, now: addrs)  // 同一块网卡换了 IPv4（换子网 / DHCP 换址）：接口名不变，路径签名看不出来
                 if (self.lastPath != nil && self.lastPath != sig) || addrChanged {
                     self.routeStats.clear()  // 上一个网络里的质量（如出门前的局域网）和「最近连上的入口」不作数，重新量
@@ -1048,8 +1275,9 @@ final class AppState: ObservableObject {
     }
 
     private func runLoop() async {
-        if accessToken == nil {
+        if accessToken == nil, !removed {
             await warmUp()
+            guard !Task.isCancelled else { return }
             // 令牌到手就让页面从探通的入口开始加载，跟下面的原生长连接同时进行（连上后 onReady 再按实际入口设）
             if await refresh(), activeURL == nil, let w = warm { activeURL = w.entry.url }
         }
@@ -1078,7 +1306,14 @@ final class AppState: ObservableObject {
             }
             conn = .connecting
             let target = await pickTarget()
-            if let target, accessToken == nil || RosterEntry.isLoopback(loginBase ?? "") != target.isLocal {
+            guard !Task.isCancelled else { return }
+            if let target, !RosterEntry.isRelay(target.url), accessToken == nil, !Store.firstOpenPending, httpRefreshUnreachable {
+                // 离线冷启后入口重新可达，先拿原凭据刷新，避免空登录的 401 把有效远端绑定打回首启。
+                _ = await refresh()
+                guard !Task.isCancelled else { return }
+            }
+            if let target, !RosterEntry.isRelay(target.url), !httpRefreshUnreachable, !reverify, !removed,
+               accessToken == nil || RosterEntry.isLoopback(loginBase ?? "") != target.isLocal {
                 do {
                     // 中继不转 HTTP：登录走公网入口（以前直接 POST 中继，404，令牌没了就一直连不上）
                     var auth: AuthResult?, base = target.url, lastErr: Error = CoreError.bad("login")
@@ -1122,6 +1357,7 @@ final class AppState: ObservableObject {
                 }()
                 let secretFallback = auth.needsRefresh ? await Keychain.deviceSecret() : nil  // 4401 回退用（契约 2）
                 let (why, used) = await connectOnce(target, hello: auth, secretFallback: secretFallback, alt: altEntry)  // used = 连上的那条入口（没连上 = 最后失败的那条）
+                guard !Task.isCancelled else { return }
                 NSLog("核心 \(used.core_id) 断开：\(why.text)")
                 // 纯中继没有 HTTP 刷新可打：Noise hello 被拒（unauthorized / 401 / 4401）就是令牌问题的直接结论。
                 // 与 HTTP 401 同一口径：访问令牌被拒先丢掉它，下一轮用刷新令牌 / 设备凭据在 Noise 里换新会话；
@@ -1182,6 +1418,7 @@ final class AppState: ObservableObject {
 
     private func shouldUseLocalHybrid() async -> Bool {
         guard !Store.publicOnly, let health = await CoreHTTP.health(Store.localURL, timeout: 1), health.role == "hybrid", health.serving,
+              Binding.allowsLocal(bound: Store.boundHost, localHostID: health.hostID, hasOtherEntries: !cloud.isEmpty),
               let result = try? await CoreHTTP.desktop("desktop.status") else { return false }
         desktopState = result
         return DesktopStatus(body: result).prefersLocal
@@ -1210,11 +1447,12 @@ final class AppState: ObservableObject {
     }
 
     /// 设置 › 用我自己的机器：写入 / 清掉自选入口，断开当前连接，由选路循环按新名册（自选入口排第一）重连
-    func setCustomEntry(_ e: Store.CustomEntry?) {
-        Store.customEntry = e
+    func setCustomEntry(_ e: Store.CustomEntry?) -> Bool {
+        guard Store.saveCustomEntry(e) else { return false }
         failures = 0
         backoff?.cancel()
         client?.close()
+        return true
     }
 
     /// 云端按 RoutePick 选（firstReachable）；云端全挂且已失败 ≥3 轮则拉起本地核（design.md §5.1）。
@@ -1250,18 +1488,13 @@ final class AppState: ObservableObject {
         let localAllowed = soloAdopted || Store.boundLocal ||
             Binding.allowsStartingLocal(bound: Store.boundHost, boundViaLoopback: Store.boundLocal, hasOtherEntries: others)
         guard failures >= 3, localAllowed else { return nil }
-        do {
-            // 回退的唯一目标就是本机核（SoloCore / 18820）：装过就拉起来等就绪，没装就什么都不做
-            if let localStartTask { await localStartTask.value } else { _ = await SoloCore.ensureRunning() }
-            guard let h = await CoreHTTP.health(local.url, timeout: 1), h.serving else { return nil }
-            if h.role == "hybrid", !(await shouldUseLocalHybrid()) { return nil }
-            if h.role == "local", !Binding.allowsLocal(bound: Store.boundHost, localHostID: h.hostID, hasOtherEntries: others) { return nil }
-            onLocal = h.role == "local"
-            return local
-        } catch {
-            NSLog("云端不可用，本地核未能启动：\(error.localizedDescription)")
-            return nil
-        }
+        // 已绑定的本机核正在自愈时复用同一次任务，不触发第二次安装。
+        if let localStartTask { await localStartTask.value } else { _ = await SoloCore.ensureRunning() }
+        guard !Task.isCancelled, soloAdopted || Store.boundLocal, let h = await CoreHTTP.health(local.url, timeout: 1), h.serving,
+              Binding.allowsLocal(bound: Store.boundHost, localHostID: h.hostID, hasOtherEntries: others) else { return nil }
+        if h.role == "hybrid", !(await shouldUseLocalHybrid()) { return nil }
+        onLocal = h.role == "local"
+        return local
     }
 
     /// 全部地址同时探，按 RoutePick 选（EntryHealth.swift，三端同一套）：局域网通就用；tailnet 和公网同档按最近的成功率和延迟；中继前两档都不通才用。
@@ -1321,10 +1554,12 @@ final class AppState: ObservableObject {
                 c.resume(returning: (why, entry))
             }
             @MainActor func start(_ e: RosterEntry) {
-                let cl = CoreClient(entry: e, hello: hello, pin: NoiseXX.pin(fromB64url: pub), fallbackSecret: secretFallback)  // 有 Core 公钥就走 Noise
+                let cl = CoreClient(entry: e, hello: hello, pin: NoiseXX.pin(fromB64url: pub), fallbackSecret: secretFallback, transport: transportBridge)  // 有 Core 公钥就走 Noise
                 live.append(cl); racers = live
+                cl.onHello = { [weak self] f in self?.forwardTransportHello(f) }
                 cl.onReady = { [weak self, weak cl] coreID in
                     guard let self, let cl else { return }
+                    guard !self.firstRun, !done, !self.attemptAborted else { cl.close(); return }
                     // 赛跑：已经有赢家（这条来晚了）就关掉；否则它是赢家，其余在途的关掉（它们的 onClose 因 winner !== 自己被忽略）
                     if winner != nil { cl.close(); return }
                     winner = cl; raceTask?.cancel()
@@ -1350,7 +1585,7 @@ final class AppState: ObservableObject {
                     self.upgradingSince = nil
                     Store.firstOpenPending = false
                     self.activeURL = e.url
-                    if !e.isLocal { ColdStart.lastGood = e.url }
+                    if !e.isLocal { ShellBinding.update { $0.lastGood = e.url } }
                     // 契约 2：这条连接是用刷新令牌 / 设备凭据握进来的 —— hello_ok.auth 当场带回新会话：
                     // 收下并落盘（apply 会换掉内存令牌、写凭据文件、起下一次刷新的定时器），连接照旧用这一条，不断线
                     if let a = cl.auth, let r = try? CoreHTTP.parseAuth(a) {
@@ -1395,10 +1630,16 @@ final class AppState: ObservableObject {
                         }
                     }
                 }
-                cl.onTopology = { [weak self] topology in self?.adoptTopology(topology) }
+                cl.onTopology = { [weak self, weak cl] topology in
+                    guard let self, let cl, !self.firstRun, self.client === cl else { return }
+                    self.adoptTopology(topology)
+                }
                 cl.onBye = { [weak self] in self?.routeStats.holdForRestart() }
                 if !e.isLocal { cl.onPong = { [weak self] rtt in if let rtt { self?.routeStats.echo(e.url, rtt: rtt) } else { self?.routeStats.ok(e.url) } } }
-                cl.onEvent = { [weak self] name, frame in self?.handleEvent(name, frame) }
+                cl.onEvent = { [weak self] name, frame in
+                    self?.handleEvent(name, frame)
+                    self?.transportBridge?.pushEvent(frame)
+                }
                 cl.onClose = { [weak self, weak cl] why in
                     if let w = winner, w !== cl { return }  // 输掉赛跑被关的：和这次连接无关
                     if why == .wrongCore { wrongSeen = true }
@@ -1445,12 +1686,8 @@ final class AppState: ObservableObject {
     private var versionHintMuted = false
     private var hintProbe: Task<Void, Never>?
 
-    /// 本机核的候选地址：PamSoloPort（AppVariant，渠道包换了端口就用它）在前，local_url 有值时补在后；只认回环地址。
-    /// 顺序就是「先问真正跑在这台 Mac 上的那个核」
-    static var localCoreBases: [String] {
-        var seen = Set<String>()
-        return [AppVariant.current.soloURL, Store.localURL].filter { RosterEntry.isLoopback($0) && seen.insert($0).inserted }
-    }
+    /// 只认本渠道管理的回环端口，历史 local_url 不能把本机操作改投到另一台 Core。
+    static var localCoreBases: [String] { [Store.localURL] }
 
     /// 本机核的 health：只认答话的就是本机核（SoloIdentity.nodeID，同「在这台 Mac 上运行」的核对）且 serving。
     /// 端口上答话的是别的 Familiar（开发时另起的核）就不算——那台不是「本机 Familiar Core」
@@ -1501,29 +1738,27 @@ final class AppState: ObservableObject {
         versionHint = nil
     }
 
-    /// 提示上「切到本机」：core_url / bound_* 指向本机核，丢掉远端那套会话，按新入口重连并重载页面。
-    /// 本机核的令牌是它自己发的：远端令牌留着只会在本机核上 401，直接清掉，交给主循环对回环地址免登录。
+    /// 提示上「切到本机」也要完成试连。现有会话和页面一直可用，直至本机绑定写盘。
     func switchToLocalCore() {
-        guard let hint = versionHint, !hint.localBase.isEmpty else { return }
-        dismissVersionHint()
-        let base = hint.localBase
-        UserDefaults.standard.set(base, forKey: "core_url")  // Store.defaultCoreURL 优先读它
-        Store.roster = [RosterEntry(core_id: OwnMachineEntry.soloHostID, url: base, priority: 0, kind: "local")]
-        OwnMachineEntry.adoptSolo(url: base)  // 记成「这台 Mac 自己的 Familiar」：只连它，不再起别的本地核，也不回落出厂入口
-        Store.boundHost = hint.localHostID   // 绑到本机核报的 host_id（认不出时清空：不拿远端的绑定去拦本机核）
-        Store.boundLocal = true
-        Store.corePub = ""                   // 换了一台 Core：原来钉的 Noise 公钥对不上，登录 / 刷新时重新拿
-        loopTask?.cancel(); loopTask = nil
-        backoff?.cancel(); refreshTask?.cancel()
-        client?.close(); client = nil
-        accessToken = nil; refreshToken = nil; loginBase = nil; warm = nil
-        conn = .offline
-        removed = false; wrongCore = false; loginIssue = nil; reverify = false
-        Keychain.set(nil)
-        NSLog("切到本机核 %@（原来是 %@ 的 Core %@，本机 %@）", base, hint.host, hint.remoteVersion, hint.localVersion)
-        Shell.open()
-        startConnection()
-        NotificationCenter.default.post(name: Self.reloadWebNote, object: nil)  // 页面跟着换到本机核（会话到手后 loadIfNeeded 走本机入口）
+        guard let hint = versionHint, !hint.localBase.isEmpty, installingLocal == nil, !showsFirstOpen else { return }
+        installingLocal = Task { @MainActor in
+            defer { self.installingLocal = nil }
+            do {
+                try await self.adoptSoloCore(url: hint.localBase, host: hint.localHostID)
+                self.dismissVersionHint()
+                Shell.open()
+                NotificationCenter.default.post(name: Self.reloadWebNote, object: nil)
+                return hint.localBase
+            } catch {
+                if !Task.isCancelled {
+                    let alert = NSAlert()
+                    alert.messageText = L("未能切到本机，已保留原连接")
+                    alert.informativeText = error.localizedDescription
+                    _ = await AppLock.shared.present(alert)
+                }
+                throw error
+            }
+        }
     }
 
     // MARK: 事件

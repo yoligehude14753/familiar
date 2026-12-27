@@ -27,8 +27,9 @@ from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-SCHEMA_VERSION = 2  # 2：观察正文移到冷表 observation_bodies，热表去掉 text；旧观察在升级时整表重建为空（DB.__init__ 的升级分支）
-RAW_KEEP = ("chat.uploads",)  # raw/ 下不属于观察的子目录（ingest/media_text.UPLOAD_QUEUE：聊天附件的转写队列），升级清空观察时留着
+from ..base import oscompat
+
+SCHEMA_VERSION = 3  # 3：agent.* 观察 / 正文 / 来源与 agent_ingest_files 拆进 agent_sessions.db；messages.session_seq / sessions 序号列 / compactions 边界列 / memory_fts 五列
 PRE_UPGRADE_KEPT = 2
 PRE_UPGRADE_MARGIN = 256 * 1024 * 1024  # 留升级前副本时在库大小之外还要剩的空间（自定）
 NO_PARAMS: tuple = ()
@@ -69,6 +70,10 @@ class SchemaTooNew(RuntimeError):
                          f"请把 Familiar 升级到新版本；{back}")
 
 
+class PreUpgradeBackupError(RuntimeError):
+    """升级前整库副本没做成或没通过校验：升级中止，原库保持不动。"""
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS events (
@@ -80,15 +85,20 @@ CREATE TABLE IF NOT EXISTS sessions (
   context TEXT NOT NULL DEFAULT '{}', summary TEXT NOT NULL DEFAULT '',
   pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0,
   created_at REAL NOT NULL, updated_at REAL NOT NULL,
-  depth INTEGER NOT NULL DEFAULT 0, seen_at REAL, manual_unread INTEGER NOT NULL DEFAULT 0, archived_at REAL, pinned_at REAL);
+  depth INTEGER NOT NULL DEFAULT 0, seen_at REAL, manual_unread INTEGER NOT NULL DEFAULT 0, archived_at REAL, pinned_at REAL,
+  next_message_seq INTEGER NOT NULL DEFAULT 1, settled_turn_seq INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS messages (
   message_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, role TEXT NOT NULL,
   content TEXT NOT NULL DEFAULT '', tool_calls TEXT, tool_call_id TEXT, name TEXT,
   reply_to TEXT, meta TEXT NOT NULL DEFAULT '{}', compacted INTEGER NOT NULL DEFAULT 0,
   created_at REAL NOT NULL,
-  reply_target TEXT, updated_at REAL NOT NULL DEFAULT 0);
+  reply_target TEXT, updated_at REAL NOT NULL DEFAULT 0,
+  session_seq INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS ix_messages_session ON messages(session_id, created_at);
+CREATE INDEX IF NOT EXISTS ix_messages_active_session ON messages(session_id, created_at) WHERE compacted=0;
 CREATE INDEX IF NOT EXISTS ix_messages_user_at ON messages(created_at) WHERE role='user';
+CREATE INDEX IF NOT EXISTS ix_messages_session_seq ON messages(session_id, session_seq);
+CREATE INDEX IF NOT EXISTS ix_messages_active_seq ON messages(session_id, session_seq) WHERE compacted=0;
 CREATE TABLE IF NOT EXISTS usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, role TEXT, model TEXT,
   prompt_tokens INTEGER, completion_tokens INTEGER, ts REAL,
@@ -216,7 +226,7 @@ CREATE TABLE IF NOT EXISTS memory_items (
   source_ref TEXT, observed_at REAL, kind TEXT,
   consolidation_state TEXT NOT NULL DEFAULT 'pending' CONSTRAINT ck_memory_items_state
     CHECK (consolidation_state IN ('pending', 'extracted', 'dropped_judge', 'blocked_secret', 'skipped_no_quote')));
-CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(ref, kind, text, tokenize='trigram');
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(ref, kind, text, topic, bigrams, tokenize='trigram');
 -- 纠正回写（C0 §4.3）：用户在记忆页删 / 改了一条推断 → 同 origin 同主题的后续推断置信度封顶、标 hypothesis；
 -- 删除（action=forget）只留主题词不留原文；改写（action=edit）留旧文字按字面比
 CREATE TABLE IF NOT EXISTS memory_corrections (
@@ -233,7 +243,7 @@ CREATE INDEX IF NOT EXISTS ix_memory_changes_at ON memory_changes(created_at);
 CREATE TABLE IF NOT EXISTS compactions (
   compaction_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, first_message_id TEXT, last_message_id TEXT,
   replaced INTEGER NOT NULL, summary_message_id TEXT, summary_text TEXT NOT NULL, flushed INTEGER NOT NULL DEFAULT 0,
-  model TEXT, created_at REAL NOT NULL);
+  model TEXT, created_at REAL NOT NULL, first_seq INTEGER, last_seq INTEGER);
 CREATE TABLE IF NOT EXISTS todos (session_id TEXT PRIMARY KEY, items TEXT NOT NULL DEFAULT '[]', updated_at REAL NOT NULL);
 -- 手机上替用户付款（phone_pay.py）：pay_orders = 手机任务到过的确认订单 / 收银台页（用来核对「用户看过哪一单」）；
 -- pay_consents = 对某一单的批准（source=card：付款卡上批的；source=message：用户在对话里说的，这里只为记下已经点过几次付款按钮）
@@ -250,6 +260,7 @@ CREATE TABLE IF NOT EXISTS presentations (
   presentation_id TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, session_id TEXT, message_id TEXT,
   state TEXT NOT NULL DEFAULT '{}', created_at REAL NOT NULL,
   updated_at REAL NOT NULL DEFAULT 0, state_seq INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS ix_presentations_message ON presentations(message_id);
 -- 云电脑窗口元数据（docs/cloudpc-usability-1107.md 问题 2）：Chromium / 租约本身在进程里，Core 重启就没了；这张表让重启后还能列出窗口、把卡片标成「已关闭」而不是凭空消失
 CREATE TABLE IF NOT EXISTS browser_windows (
   task_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, worker_session_id TEXT, presentation_id TEXT, title TEXT NOT NULL,
@@ -476,14 +487,10 @@ CREATE TABLE IF NOT EXISTS observations (
 CREATE TABLE IF NOT EXISTS observation_bodies (obs_id TEXT PRIMARY KEY, text TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS ix_observations_source ON observations(source, observed_at);
 CREATE INDEX IF NOT EXISTS ix_observations_tally ON observations(source, device_id, summarized_at, observed_at);
-CREATE INDEX IF NOT EXISTS ix_observations_agent_kind ON observations(source, kind) WHERE source GLOB 'agent.*';
 CREATE INDEX IF NOT EXISTS ix_observations_session_ref ON observations(source, raw_ref COLLATE NOCASE) WHERE raw_ref IS NOT NULL;
-CREATE INDEX IF NOT EXISTS ix_observations_agent_sid ON observations(source, CASE WHEN json_valid(entities) THEN json_extract(entities,'$[0].sid') END)
-  WHERE kind GLOB 'agent.*' AND raw_ref IS NOT NULL;
 CREATE INDEX IF NOT EXISTS ix_observations_pending ON observations(summarized_at);
 CREATE INDEX IF NOT EXISTS ix_observations_ttl ON observations(ttl_until);
 CREATE INDEX IF NOT EXISTS ix_observations_created ON observations(created_at);
-CREATE INDEX IF NOT EXISTS ix_observations_transcript ON observations(raw_ref) WHERE kind='agent.transcript';
 CREATE INDEX IF NOT EXISTS ix_observations_visit_ref ON observations(source, raw_ref) WHERE kind='browser.visit';
 -- 图片观察按 raw_ref 查（ingest/images.py by_content：重复上传的图，删之前问一句还有没有观察引用它）：没有它就是整表扫 observations（线上 2 GB+）；
 -- 只索引图片行（几十万行里的一部分），建索引是一次性的，在打开库时做（此时还没有写入方）
@@ -842,7 +849,31 @@ class ColdInit:
         return False
 
 
-class DB:
+class _DBShared:
+    """DB 与 AgentSessionsDB 共用的轻量接口（提交后回调 / 独占区 / 表结构查看），避免两处各写一份同构实现。"""
+
+    def after_commit(self, callback: Callable[[], None]) -> None:
+        """在当前线程最外层写事务提交后执行；没有写事务时立即执行。"""
+        if self.in_write():
+            self._after_commit.append(callback)
+        else:
+            callback()
+
+    @contextmanager
+    def exclusive(self) -> Iterator[sqlite3.Connection]:
+        """拿着库锁用写连接做整段操作（ATTACH 换库这类要独占写连接的）；别的线程的读不受影响。"""
+        with self._lock:
+            yield self.conn
+
+    def table_defs(self) -> list[tuple[str, str]]:
+        """[(表名, 建表语句)]，含虚表和内部表（修库用）。"""
+        return [(r["name"], r["sql"]) for r in self.all("SELECT name, sql FROM sqlite_master WHERE type='table'")]
+
+    def table_columns(self, table: str) -> list[str]:
+        return [r["name"] for r in self.all(f'PRAGMA table_info("{table}")')]
+
+
+class DB(_DBShared):
     """1 个写连接（线程锁）+ READ_POOL 个只读连接：写走 write()，读走 all() / one()，读不等写事务提交（WAL 快照读）。
     网关和调度器的控制读取经 control_read 在登记线程执行，排队与查询共用一个截止时间。"""
 
@@ -865,6 +896,7 @@ class DB:
         self._fts_check = False  # 要做一遍段数检查（开库 / 写前发现偏高 / 写失败）：后台线程见到就做
         self._fts_checked = 0.0
         self._closed = False
+        self._close_done = False  # close() 幂等：lifecycle 的 db.close 跑过之后 App.close 再关一次直接返回
         self._lock = _TimedLock(self._stats)  # 写入口（write / exclusive / 事务里的读 / close）经它拿锁，等锁在这一处计时
         self._after_commit: list[Callable[[], None]] = []
         self._cold: ColdInit | None = None  # 正在进行的冷初始化事务（没有就是 None）
@@ -883,39 +915,92 @@ class DB:
         self._loop_sites: dict[str, float] = {}
         self._loop_warned_at: list[float] = []
         with DB._init_lock:  # WAL 初始化加锁（retro G8 / commit 5c395f5）
-            self.conn = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30)
-            self.conn.row_factory = sqlite3.Row
-            self.conn.execute("PRAGMA journal_mode=WAL")
-            self.conn.execute(f"PRAGMA journal_size_limit={journal_size_limit()}")
-            self.conn.execute("PRAGMA busy_timeout=30000")
-            self.conn.execute("PRAGMA synchronous=NORMAL")
-            self.conn.execute("PRAGMA secure_delete=ON")  # 删掉的行连同页里的字节清零：忘掉 / 删会话 / 重置之后，空闲页里不再留着原文
+            self.conn = self._open_write_conn()
             found = self.conn.execute("PRAGMA user_version").fetchone()[0]
             if found > SCHEMA_VERSION:
                 self.conn.close()
                 raise SchemaTooNew(self.path, found)
             pre = None
-            upgrading = found < SCHEMA_VERSION and bool(self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone())
-            if upgrading:
-                pre = self._pre_upgrade_backup(found)
+            has_sessions = bool(self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone())
+            has_tables = bool(self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1").fetchone())
+            fresh = found == 0 and not has_tables
+            upgrading = found < SCHEMA_VERSION and has_sessions
+            # W3-T1：既有 pam.db 每次重开（包括已是 v3 的重开）都要过 agent_sessions.migrate——收尾残留 journal、
+            # 复核外库还在且匹配，缺外库时恢复成对迁移快照或 fail closed 抛错，绝不静默造空 agent_sessions.db。
+            if not fresh and self.path.name == "pam.db":
+                try:
+                    if upgrading and found < 2:  # v0/v1 沿用旧 pre-upgrade-v*.db（既有测试与旧流程），成对副本由 migrate 另外建立
+                        pre = self._pre_upgrade_backup(found)
+                    # 迁移 / 回滚可能直接换库文件：先关写连接，避免在打开的连接上替换主库 / WAL
+                    self.conn.close()
+                    self.conn = None
+                    from . import agent_sessions
+                    agent_sessions.migrate(self.path.parent, legacy_pre=pre)
+                    self.conn = self._open_write_conn()
+                    if found < SCHEMA_VERSION:
+                        found = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+                except BaseException:
+                    if self.conn is not None:
+                        try:
+                            self.conn.close()
+                        except (sqlite3.DatabaseError, OSError, AttributeError):
+                            pass
+                        self.conn = None
+                    raise
             history: list[str] = []
             try:
                 history = self._create_schema(found, upgrading)
             except Exception:
-                if pre is not None:
-                    log.exception("库从版本 %s 升到 %s 失败，换回升级前的 %s", found, SCHEMA_VERSION, pre.name)
-                    self.conn.close()
-                    for suf in ("-wal", "-shm"):
-                        Path(str(self.path) + suf).unlink(missing_ok=True)
-                    shutil.copy2(pre, self.path)
+                if upgrading:
+                    log.exception("库从版本 %s 升到 %s 失败，换回升级前副本", found, SCHEMA_VERSION)
+                    if self.conn is not None:
+                        self.conn.close()
+                        self.conn = None
+                    try:
+                        from . import agent_sessions
+                        agent_sessions.rollback(self.path.parent, mode="snapshot")
+                    except (RuntimeError, sqlite3.DatabaseError, OSError, ValueError, KeyError, TypeError):
+                        if pre is not None and pre.exists():
+                            try:
+                                from . import agent_sessions
+                                agent_sessions._sqlite_restore_file(pre, self.path)
+                            except (sqlite3.DatabaseError, OSError, RuntimeError, ValueError, TypeError):
+                                for suf in ("-wal", "-shm"):
+                                    Path(str(self.path) + suf).unlink(missing_ok=True)
+                                shutil.copy2(pre, self.path)
+                        else:
+                            raise
                 raise
-            if upgrading:
-                self._drop_observation_raw()
+            if fresh and self.path.name == "pam.db":  # 真正新建的 pam.db 才配建空外库；既有 v3 缺外库由 migrate fail closed
+                try:
+                    from . import agent_sessions
+                    agent_path = self.path.parent / agent_sessions.AGENT_DB_NAME
+                    with agent_sessions.AgentSessionsDB._init_lock:
+                        if not agent_path.exists():
+                            agent_sessions.AgentSessionsDB(agent_path).close()
+                except BaseException:
+                    if self.conn is not None:
+                        try:
+                            self.conn.close()
+                        except (sqlite3.DatabaseError, OSError, AttributeError):
+                            pass
+                        self.conn = None
+                    raise
         self._open_readers()
         if history:  # 这次才开 secure-delete 且索引里已有数据：记欠账、交后台重建（不在上面那笔事务里做，别拖长建库）
             self.fts_owe(history)
         self._fts_check = True  # 开库检查一遍段数（欠账标记之外的另一条路：段数异常不一定有标记）
         self._fts_start()  # 上次遗忘后的索引合并没做完（有标记）也在这里接着做（合并进度记在索引里，不用从头来）
+
+    def _open_write_conn(self) -> sqlite3.Connection:
+        c = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute(f"PRAGMA journal_size_limit={journal_size_limit()}")
+        c.execute("PRAGMA busy_timeout=30000")
+        c.execute("PRAGMA synchronous=NORMAL")
+        c.execute("PRAGMA secure_delete=ON")  # 删掉的行连同页里的字节清零：忘掉 / 删会话 / 重置之后，空闲页里不再留着原文
+        return c
 
     def _create_schema(self, found: int, upgrading: bool) -> list[str]:
         """建表 + 迁移合成一笔：BEGIN IMMEDIATE → 逐条 SCHEMA → 迁移 → 写 user_version → 单次 COMMIT，异常整体 ROLLBACK。
@@ -928,12 +1013,17 @@ class DB:
         self.conn.execute("BEGIN IMMEDIATE")
         try:
             if upgrading:
-                self.conn.execute("DROP TABLE IF EXISTS observations")  # 旧观察不迁移：连同 text 列整表删掉，下面的 SCHEMA 按新结构重建
+                # 旧库残留的僵尸触发器会在任何 DML 准备阶段报 no such table；先按既有口径摘掉再迁 v3。
+                self._drop_stale_triggers()
+                self._migrate_observations_to_cold()
+                # v3 的列 / memory_fts 五列 / 索引对非 pam.db 的旧库（测试夹具、单库升级路径）同样要补；
+                # pam.db 已经由 agent_sessions.migrate 升到 v3 时（found==3）不再重复回填。
+                if found < SCHEMA_VERSION:
+                    from . import agent_sessions
+                    agent_sessions._apply_v3_schema(self.conn)
             for stmt in self._statements(SCHEMA):
                 self.conn.execute(stmt)
             self._migrate()
-            if upgrading:
-                self._reset_observation_counts()
             history = self._fts_secure_delete_marks()
             if found != SCHEMA_VERSION:
                 self.conn.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -948,12 +1038,14 @@ class DB:
         """WAL 初始化、建表迁移之后开只读连接。:memory: 库（每个连接各是一份库）和没有文件的路径不开，读写仍是同一个连接。"""
         if str(self.path) == ":memory:" or not self.path.exists():
             return
-        pool: queue.Queue = queue.Queue()
+        pool: queue.Queue = queue.LifoQueue()
         reserve: queue.Queue = queue.Queue(maxsize=1)
         for target in [pool] * READ_POOL + [reserve]:
             c = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30 if target is pool else 0)
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA query_only=1")
+            c.execute("PRAGMA cache_size=-8000")
+            c.execute("PRAGMA temp_store=MEMORY")
             target.put(c)
         self._loop_reader = reserve
         self._readers_n = READ_POOL
@@ -983,67 +1075,91 @@ class DB:
         self._close_readers()
         self._open_readers()
 
-    def _reset_observation_counts(self) -> None:
-        """升级到版本 2 时观察整表重建为空：从观察数出来的计数一起清零（docs/design/observation-cold-storage.md §3）。
-        各源条数、AI 工具会话文件的观察数、按人计数（连同两个读到哪儿的游标，重建后 rowid 从头算）、设备媒体的识别引用。
-        后三张表由属主模块 ensure 建，没跑过那个模块的库里没有。"""
-        have = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        self.conn.execute("UPDATE ingest_sources SET items_count=0")
-        if "agent_ingest_files" in have:
-            self.conn.execute("UPDATE agent_ingest_files SET observations=0")
-        if "people_seen" in have:
-            self.conn.execute("DELETE FROM people_seen")
-            self.conn.execute("DELETE FROM kv WHERE key IN ('people_graph.obs_rowid', 'people_graph.msg_rowid')")
-        if "media_refs" in have:
-            self.conn.execute("DELETE FROM media_refs WHERE owner='device'")
-
-    def _drop_observation_raw(self) -> None:
-        """升级成功后删 raw/ 下属于观察的原始文件（每个数据源一个子目录；聊天附件的队列 RAW_KEEP 留着）。删不掉的只记一行，不影响开库。"""
-        from .workspace import remove_path
-
-        root = self.path.parent / "raw"
-        if not root.is_dir():
+    def _migrate_observations_to_cold(self) -> None:
+        """v1 -> v2 的无损结构迁移：旧 observations.text 正文复制到冷表 observation_bodies，热表只去掉 text 列。
+        观察行、计数、raw/ 下原件都不删（旧实现升级时清空整表与 raw 文件，会把用户数据毁掉）。"""
+        if not self._has_table("observations"):
             return
-        for d in root.iterdir():
-            if d.name in RAW_KEEP:
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(observations)")}
+        if "text" not in cols:
+            return
+        self._add_columns(self.conn, {"observations": {
+            "entities": "TEXT NOT NULL DEFAULT '[]'", "raw_ref": "TEXT", "device_id": "TEXT",
+            "ttl_until": "REAL", "summarized_at": "REAL", "event_class": "TEXT", "event": "TEXT"}})
+        for stmt in self._statements(SCHEMA):
+            if "observation_bodies" in stmt and stmt.lstrip().startswith("CREATE TABLE"):
+                self.conn.execute(stmt)
+                break
+        self.conn.execute("INSERT OR IGNORE INTO observation_bodies(obs_id, text) "
+                          "SELECT id, COALESCE(text, '') FROM observations")
+        for idx in self.conn.execute("PRAGMA index_list(observations)").fetchall():
+            if idx["origin"] != "c":
                 continue
-            try:
-                remove_path(d)
-            except OSError:
-                log.warning("升级清空观察：原始文件 %s 没删掉", d, exc_info=True)
-        log.warning("库升到版本 %s：旧观察已清空，raw/ 下观察的原始文件已删", SCHEMA_VERSION)
+            used = {r["name"] for r in self.conn.execute(f'PRAGMA index_info("{idx["name"]}")')}
+            if "text" in used:
+                self.conn.execute(f'DROP INDEX IF EXISTS "{idx["name"]}"')
+        self.conn.execute("ALTER TABLE observations DROP COLUMN text")
 
-    def _pre_upgrade_backup(self, found: int) -> Path | None:
+    def _pre_upgrade_backup(self, found: int) -> Path:
         """升级前的整库副本（sqlite backup，WAL 里没落盘的也带上）；只留最近 PRE_UPGRADE_KEPT 份。
-        空间不够或写失败：跳过副本、照常升级，记一行警告（资源审计 A4：这里抛错 Core 就起不来，launchd / systemd 还会反复重拍）。"""
+        空间不够 / 写失败 / 校验不通过：抛 PreUpgradeBackupError 中止升级，绝不静默跳过副本。"""
         d = self.path.parent / "backups"
         need = sum(Path(str(self.path) + suf).stat().st_size for suf in ("", "-wal") if Path(str(self.path) + suf).exists())
         try:
             d.mkdir(parents=True, exist_ok=True)
             free = shutil.disk_usage(d).free
-        except OSError:
-            free = 0
+        except OSError as e:
+            raise PreUpgradeBackupError(f"库从版本 {found} 升到 {SCHEMA_VERSION}：无法确认备份目录 / 磁盘空间（{e}），已中止升级") from e
         if free < need + PRE_UPGRADE_MARGIN:
-            log.warning("库从版本 %s 升到 %s：磁盘只剩 %d MB，不够留升级前副本（要 %d MB），跳过副本直接升级", found, SCHEMA_VERSION,
-                        free >> 20, (need + PRE_UPGRADE_MARGIN) >> 20)
-            return None
+            raise PreUpgradeBackupError(
+                f"库从版本 {found} 升到 {SCHEMA_VERSION}：磁盘只剩 {free >> 20} MB，不够留升级前副本（要 {(need + PRE_UPGRADE_MARGIN) >> 20} MB），已中止升级")
         dst = d / f"pre-upgrade-v{found}-{time.strftime('%Y%m%d-%H%M%S')}.db"
         tmp = dst.with_suffix(".part")
+        source = None
         try:
             out = sqlite3.connect(str(tmp))
             try:
-                self.conn.backup(out)
+                source = self._backup_source()
+                source.backup(out)
             finally:
                 out.close()
+                if source is not None and source is not self.conn:
+                    source.close()
+            if not tmp.is_file() or tmp.stat().st_size == 0:
+                raise PreUpgradeBackupError(f"库从版本 {found} 升到 {SCHEMA_VERSION}：升级前副本为空，已中止升级")
+            check = sqlite3.connect(str(tmp))
+            try:
+                result = [tuple(r) for r in check.execute("PRAGMA quick_check").fetchall()]
+            finally:
+                check.close()
+            if result != [("ok",)]:
+                raise PreUpgradeBackupError(f"库从版本 {found} 升到 {SCHEMA_VERSION}：升级前副本校验失败（{result[:3]}），已中止升级")
             tmp.replace(dst)
-        except (OSError, sqlite3.Error):
+        except PreUpgradeBackupError:
             tmp.unlink(missing_ok=True)
-            log.warning("库从版本 %s 升到 %s：升级前副本没写成，跳过副本直接升级", found, SCHEMA_VERSION, exc_info=True)
-            return None
+            raise
+        except (OSError, sqlite3.Error) as e:
+            tmp.unlink(missing_ok=True)
+            raise PreUpgradeBackupError(f"库从版本 {found} 升到 {SCHEMA_VERSION}：升级前副本没写成，已中止升级（{e}）") from e
         for old in sorted(d.glob("pre-upgrade-v*.db"), key=lambda x: x.stat().st_mtime)[:-PRE_UPGRADE_KEPT]:
             old.unlink(missing_ok=True)
         log.info("库从版本 %s 升到 %s，先留了一份 %s", found, SCHEMA_VERSION, dst.name)
         return dst
+
+    def _backup_source(self) -> sqlite3.Connection:
+        """sqlite backup 的数据源连接：写连接在事务里时不能拿它自己当源（backup 会在同一连接上一直等写事务结束）；
+        另开一条只读连接，读已经提交到磁盘的快照，冷初始化里尚未提交的建表改动不进升级前副本。"""
+        if not self.conn.in_transaction:
+            return self.conn
+        if str(self.path) == ":memory:" or not self.path.exists():
+            raise PreUpgradeBackupError("升级前副本没写成：写事务进行中且库不是磁盘文件")
+        source = sqlite3.connect(self.path.resolve().as_uri() + "?mode=ro", uri=True, timeout=30)
+        try:
+            source.execute("PRAGMA query_only=1")
+        except sqlite3.Error:
+            source.close()
+            raise
+        return source
 
     def _migrate_memory_state(self) -> None:
         """块 3b：记忆的状态列（老库补列 + 回填 + 存储层的「忘掉是终点」）。
@@ -1360,13 +1476,6 @@ class DB:
         for callback in callbacks:
             callback()
 
-    def after_commit(self, callback: Callable[[], None]) -> None:
-        """在当前线程最外层写事务提交后执行；没有写事务时立即执行。"""
-        if self.in_write():
-            self._after_commit.append(callback)
-        else:
-            callback()
-
     def cold_init(self) -> ColdInit:
         """冷初始化事务（可重入，`with db.cold_init():` 或 begin()/done()）：建库 / 迁移 / 各模块 ensure 合成一笔，
         期间关掉 WAL 自动检查点。整段成功才 COMMIT，异常整体 ROLLBACK。见 ColdInit。"""
@@ -1389,19 +1498,6 @@ class DB:
     def in_write(self) -> bool:
         """当前线程是否正在写事务里（发事件的一方还在写事务里，要稍后再处理的地方用）。"""
         return self._tx_owner == threading.get_ident()
-
-    @contextmanager
-    def exclusive(self) -> Iterator[sqlite3.Connection]:
-        """拿着库锁用写连接做整段操作（ATTACH 换库这类要独占写连接的）；别的线程的读不受影响。"""
-        with self._lock:
-            yield self.conn
-
-    def table_defs(self) -> list[tuple[str, str]]:
-        """[(表名, 建表语句)]，含虚表和内部表（修库用）。"""
-        return [(r["name"], r["sql"]) for r in self.all("SELECT name, sql FROM sqlite_master WHERE type='table'")]
-
-    def table_columns(self, table: str) -> list[str]:
-        return [r["name"] for r in self.all(f'PRAGMA table_info("{table}")')]
 
     async def control_read(self, read: Callable, /, *args, **kwargs):
         """只运行无副作用的同步读取。等候者可以离开，槽位和线程票由执行者归还。"""
@@ -1652,6 +1748,21 @@ class DB:
         """在调用方自己的写事务里写一个键（提交段要把标记和业务变更放在同一笔里）。"""
         c.execute("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
 
+    @staticmethod
+    def kv_del_tx(c, key: str) -> None:
+        """在调用方自己的写事务里删一个键（键不存在也不报错）。"""
+        c.execute("DELETE FROM kv WHERE key=?", (key,))
+
+    def kv_get_or_set(self, key: str, value: str | Callable[[], str]) -> str:
+        """原子读取或写入默认值：键已存在（非空）直接返回，否则在同一写事务里生成并写入。"""
+        with self.write() as c:
+            row = c.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
+            if row is not None and row["value"] not in (None, ""):
+                return str(row["value"])
+            out = str(value() if callable(value) else value)
+            self.kv_set_tx(c, key, out)
+            return out
+
     def kv_set(self, key: str, value: str | None) -> None:
         if value is None:
             self.kv_del(key)
@@ -1703,15 +1814,28 @@ class DB:
             return int(c.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()[0])
 
     def drop_upgrade_copies(self) -> int:
-        """删升级前的整库副本（backups/pre-upgrade-v*.db，里面是升级那一刻的全部聊天原文）。忘掉 / 删会话 / 重置之后留着它们，等于原文原样还在盘上：
-        副本只是升级失败时回退用的，遗忘优先。备份包（bak_*.zip / exp_*.zip）不重写，恢复后按 forget_block 再删（forget_block.reapply）。"""
+        """删升级前 / 迁移前整库副本（backups/pre-upgrade-v*.db* 与 backups/migration-v2-v3-* 目录，里面是升级那一刻的全部原文）。
+        忘掉 / 删会话 / 重置之后留着它们，等于原文原样还在盘上：副本只是升级失败时回退用的，遗忘优先。
+        备份包（bak_*.zip / exp_*.zip）不重写，恢复后按 forget_block 再删（forget_block.reapply）。"""
         n = 0
         for f in (self.path.parent / "backups").glob("pre-upgrade-v*.db*"):
             try:
-                f.unlink()
+                if f.is_dir() and not f.is_symlink():
+                    oscompat.rmtree(f)
+                else:
+                    f.unlink()
                 n += 1
             except OSError:
                 log.warning("升级前副本 %s 删不掉", f.name, exc_info=True)
+        for d in (self.path.parent / "backups").glob("migration-v2-v3-*"):
+            try:
+                if d.is_dir() and not d.is_symlink():
+                    oscompat.rmtree(d)
+                else:
+                    d.unlink()
+                n += 1
+            except OSError:
+                log.warning("迁移前快照 %s 删不掉", d.name, exc_info=True)
         return n
 
     def scrub(self, vacuum: bool = False, fts_budget_s: float = 0.0) -> bool:
@@ -1986,7 +2110,10 @@ class DB:
         while True:
             with self._fts_guard:
                 holds, last = self._fts_holds, self._fts_last
-            wait = 0.25 if holds > 0 else last + FTS_QUIET_S - time.monotonic()
+            if self._cold_depth > 0 or self._tx_owner is not None:
+                wait = 0.05
+            else:
+                wait = 0.25 if holds > 0 else last + FTS_QUIET_S - time.monotonic()
             if wait <= 0:
                 return True
             if self._fts_stop.wait(min(wait, 0.25)):
@@ -2032,6 +2159,8 @@ class DB:
                     for name in self._fts_names_locked():
                         if name in tended:
                             continue
+                        if not self._fts_wait_quiet():
+                            break
                         self._fts_tend(name, purge=in_debt and (owed is None or name in owed))
                         tended.add(name)
                         if self._closed:
@@ -2105,6 +2234,8 @@ class DB:
         return False
 
     def close(self) -> None:
+        if self._close_done:
+            return
         self._closed = True
         self._fts_stop.set()
         with self._fts_guard:
@@ -2129,5 +2260,6 @@ class DB:
             except sqlite3.Error as e:
                 log.warning("关库前 checkpoint 失败（%s）：%s", int((time.monotonic() - t0) * 1000), e)
             self.conn.close()
+            self._close_done = True
         finally:
             self._lock.release()

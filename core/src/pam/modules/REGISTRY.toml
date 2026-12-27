@@ -15,7 +15,7 @@
 #             默认关（default = false）的一律归折叠的「实验」组，不看 group（T-524：不在支持范围内，打开前先确认）；sensitive = true 的除外
 #   sensitive true = 高敏手机能力（用户 11-30：正式版最小权限）：默认关但不是实验功能，照 group 正常显示在功能开关页；
 #             无限制模式开着时由派生层打开（不写用户选择，Modules.layered_value），打开时一次开全。要和 default = false 一起写（不这样写加载时报错）
-#   platforms 只在这些端上有用（android / macos / web）；不写 = 各端都有。客户端在管理页只列本端用得上的
+#   platforms 只在这些端上有用（android / macos / windows / linux / web）；不写 = 各端都有。客户端在管理页只列本端用得上的
 #   [module.owns]
 #     rpc      RPC 方法：以 "." 结尾按前缀匹配（"feed." 管 feed.*），否则精确匹配
 #     tools    模型工具：组名（"feed"）管 feed 和 feed.<动作>（显示名）；以 "." 结尾按前缀匹配（旧写法 workflows.run）
@@ -722,8 +722,8 @@ id = "computer_use"
 name_zh = "操作电脑"
 name_en = "Computer control"
 group = "assistant"
-summary_zh = "在开着的 Mac 上截屏、点按、打字，读写 Mac 或手机上复制的内容"
-summary_en = "Take screenshots, click and type on a Mac that is on; read and write what is copied on the Mac or phone"
+summary_zh = "在开着的 Mac / Windows / Linux 电脑上截屏、点按、打字，读写电脑或手机上复制的内容"
+summary_en = "Take screenshots, click and type on a Mac, Windows or Linux computer that is on; read and write what is copied on the computer or phone"
 default = true
 [module.owns]
 # 另按用途归它（modules.call_owner，T-108）：device.invoke 发给 Mac 的命令和剪贴板命令、带 device_id 的 file / exec
@@ -861,6 +861,7 @@ sensitive = false
 rpc = [
   "projects.page", "projects.get", "projects.create", "projects.update", "projects.delete",
   "projects.members.list", "projects.members.add", "projects.members.remove", "projects.members.role",
+  "project.worker_nodes.get", "project.worker_nodes.set",
   # projects.acl.list / projects.acl.set 已下线（WP-02：project_acl 与路径级 ACL 一起移除，方法不再登记）
   "projects.doctor",
 ]
@@ -925,3 +926,17 @@ summary_zh = "整机多用户时的统一巡检与留痕：实例与设备总览
 summary_en = "Unified inspection and records on multi-user machines: instance and device overview, read-only access to colleagues' projects with a record of every view, plus a machine-wide compliance policy"
 core = true
 edition = "enterprise"
+
+[[module]]
+id = "annual_report"
+name_zh = "年度总结"
+name_en = "Year in Review"
+group = "assistant"
+summary_zh = "按本机的 AI 用量做一份年度总结，只读汇总，不修改你的文件"
+summary_en = "A year in review from your local AI usage, read-only summary without changing your files"
+default = true
+[module.owns]
+rpc = ["annual_report."]
+tools = ["annual_report"]
+prompts = ["annual_report.narrative", "annual_report.semantic", "annual_report.themes", "annual_report.angles"]
+[module.client]

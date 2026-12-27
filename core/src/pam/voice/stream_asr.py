@@ -267,6 +267,14 @@ class Session:
         self.closed = True
         self.q.put_nowait(None)  # 只关输入；工作协程和解码完成后归还名额
 
+    async def cancel(self) -> None:
+        """关输入并等工作协程归还名额，避免紧接下一次 start 误报 busy。"""
+        self.close()
+        try:
+            await asyncio.shield(self.job)
+        except asyncio.CancelledError:
+            pass
+
 
 class _Off(Exception):
     pass

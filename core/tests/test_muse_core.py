@@ -609,7 +609,7 @@ async def test_subagent_depth_limit(app, fake_llm):
     from pam.base.tool_api import ToolContext
 
     ctx = ToolContext(session_id="main", depth=2, audience="subagent", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    assert "嵌套到此为止" in (await app.subagents.spawn(ctx, "x"))["error"]
+    assert "嵌套到此为止" in (await app.subagents.spawn(ctx, "x", target_node_id=None))["error"]
     fake_llm.push(tool_call("subagent.spawn", task="再派"), "ok")
     sid = app.session_store.new_session("subagent", depth=2)
     r = await app.agent.run_turn("[子任务] 试试再派", session_id=sid)

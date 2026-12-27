@@ -75,19 +75,21 @@ class SecureStore(private val ctx: Context) {
         set(v) = prefs.edit { if (v.isBlank()) remove("bound_host") else putString("bound_host", v.lowercase()) }
 
     /** rebind：用户明确加入这台 Familiar（扫码加入 / 首开页填入口并登录）：覆盖绑定；其余保存（刷新令牌、自动登录）只在还没绑定时记下 */
-    fun saveSession(s: Session, rebind: Boolean = false) = prefs.edit {
-        putString("host_id", s.hostId)
-        putString("core_url", s.coreUrl)
-        putString("access_token", s.accessToken)
-        putString("refresh_token", s.refreshToken)
-        putLong("expires_at_ms", s.expiresAtMs)
-        putString("owner_id", s.ownerId)
-        putString("roster", s.roster.joinToString("\n"))
-        putString("core_pub", s.corePub)
-        putString("roster_kinds", s.rosterKinds.entries.joinToString("\n") { "${it.key}\t${it.value}" })
-    }.also {
+    fun saveSession(s: Session, rebind: Boolean = false) {
+        prefs.edit {
+            putString("host_id", s.hostId)
+            putString("core_url", s.coreUrl)
+            putString("access_token", s.accessToken)
+            putString("refresh_token", s.refreshToken)
+            putLong("expires_at_ms", s.expiresAtMs)
+            putString("owner_id", s.ownerId)
+            putString("roster", s.roster.joinToString("\n"))
+            putString("core_pub", s.corePub)
+            putString("roster_kinds", s.rosterKinds.entries.joinToString("\n") { "${it.key}\t${it.value}" })
+        }
         if (s.hostId.isNotBlank() && (rebind || boundHost.isBlank())) boundHost = s.hostId
         refreshSeedTrust()
+        onSessionChanged?.invoke(s)
     }
 
     /** 种子只对连过种子那台 Core 的设备生效（AuthApi.BOOTSTRAP） */
@@ -105,6 +107,9 @@ class SecureStore(private val ctx: Context) {
         get() = prefs.getString("device_secret", "") ?: ""
         set(v) = prefs.edit { putString("device_secret", v) }
 
+    /** 会话变化通知（原生传输桥推送 transport.session 用）：登录 / 刷新 / 清空会话后触发；参数为最新会话或 null。 */
+    @Volatile var onSessionChanged: ((Session?) -> Unit)? = null
+
     /** 契约 2 的 device_secret 落盘口交给 [AuthApi]：那张手边票在 AuthApi 的 companion 里（CoreClient 的连接循环拿不到
      *  本实例），所以由这里注册——Graph 里 store 先于 auth 建，注册时顺手把上次存着的凭据装回手边票。
      *  手机冷重启后直连 HTTP 被掐、只剩 Noise WS 时，靠它换令牌，不用重新登记设备（D12）。
@@ -120,12 +125,14 @@ class SecureStore(private val ctx: Context) {
      * 避免切到新主机时撞上旧 boundHost 陷入 WrongCoreScreen 死循环，也避免旧票经 nextNoiseToken 继续发出。
      * last_seq、自选入口、其他本机数据都留着。
      */
-    fun clearSession(keepBinding: Boolean = true) = prefs.edit {
-        for (k in listOf("core_url", "access_token", "refresh_token", "device_secret", "expires_at_ms", "owner_id", "roster", "core_pub", "roster_kinds", "host_id")) remove(k)
-        if (!keepBinding) remove("bound_host")
-    }.also {
+    fun clearSession(keepBinding: Boolean = true) {
+        prefs.edit {
+            for (k in listOf("core_url", "access_token", "refresh_token", "device_secret", "expires_at_ms", "owner_id", "roster", "core_pub", "roster_kinds", "host_id")) remove(k)
+            if (!keepBinding) remove("bound_host")
+        }
         AuthApi.clearTicket()
         refreshSeedTrust()
+        onSessionChanged?.invoke(null)
     }
 
     /** 主动退出 / 切换主机 / 回首开重置：会话、手边票和设备绑定一起清零 */

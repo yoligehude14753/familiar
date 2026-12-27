@@ -8,7 +8,7 @@
 怎么跑：python3 web/scripts/gen_settings_keys.py            # 生成（覆盖）
         python3 web/scripts/gen_settings_keys.py --check    # 只校验：文件过期退出码 1（给 CI 门禁用）
         cd web && npm run gen:settings                      # 等价于第一条
-需要：Python 3.11+（tomllib）。不连 Core、不读环境。
+需要：Python 3.11+（tomllib）；Python 3.10 走内置的精简 TOML 子集解析。不连 Core、不读环境。
 口径：
   - platforms 缺省 = ["all"]（老行现在都没写，端上不能因此漏画）；
   - Web 端要实现的键 = platforms 含 "web" 或 "all"；
@@ -18,9 +18,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
-import tomllib
 from pathlib import Path
+
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10：只解析 settings_rows.toml 用到的 TOML 子集（表头 / 字符串 / 布尔 / 数组 / 内联表）
+    tomllib = None
 
 ROOT = Path(__file__).resolve().parents[2]
 TOML_PATH = ROOT / "core" / "src" / "pam" / "modules" / "settings_rows.toml"
@@ -34,13 +39,141 @@ class Bad(Exception):
     """toml 里的契约字段不合法。"""
 
 
+def _strip_comment(line: str) -> str:
+    quote = ""
+    escaped = False
+    for i, ch in enumerate(line):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\" and quote == '"':
+                escaped = True
+            elif ch == quote:
+                quote = ""
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch == "#":
+            return line[:i]
+    return line
+
+
+def _split_top(text: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    depth = 0
+    quote = ""
+    escaped = False
+    for i, ch in enumerate(text):
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\" and quote == '"':
+                escaped = True
+            elif ch == quote:
+                quote = ""
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch in "[{(":
+            depth += 1
+        elif ch in "]})":
+            depth -= 1
+        elif ch == "," and depth == 0:
+            parts.append(text[start:i].strip())
+            start = i + 1
+    tail = text[start:].strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _balanced(text: str) -> bool:
+    depth = 0
+    quote = ""
+    escaped = False
+    for ch in text:
+        if quote:
+            if escaped:
+                escaped = False
+            elif ch == "\\" and quote == '"':
+                escaped = True
+            elif ch == quote:
+                quote = ""
+        elif ch in ('"', "'"):
+            quote = ch
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth -= 1
+    return depth == 0 and not quote
+
+
+def _parse_value(text: str):
+    text = text.strip()
+    if not text:
+        raise Bad("空的 TOML 值")
+    if text[0] == '"':
+        return json.loads(text)
+    if text[0] == "'":
+        return text[1:-1]
+    if text == "true":
+        return True
+    if text == "false":
+        return False
+    if text[0] == "[" and text[-1] == "]":
+        inner = text[1:-1].strip()
+        return [] if not inner else [_parse_value(p) for p in _split_top(inner)]
+    if text[0] == "{" and text[-1] == "}":
+        out: dict = {}
+        inner = text[1:-1].strip()
+        if inner:
+            for pair in _split_top(inner):
+                k, sep, v = pair.partition("=")
+                if not sep:
+                    raise Bad(f"内联表条目缺少 =：{pair!r}")
+                out[k.strip().strip('"')] = _parse_value(v)
+        return out
+    try:
+        return int(text)
+    except ValueError:
+        raise Bad(f"不支持的 TOML 值：{text!r}") from None
+
+
+def _parse_toml_fallback(text: str) -> dict:
+    raw: dict = {}
+    current: dict | None = None
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = _strip_comment(lines[i]).strip()
+        i += 1
+        if not line:
+            continue
+        if line.startswith("[[") and line.endswith("]]"):
+            name = line[2:-2].strip()
+            current = {}
+            raw.setdefault(name, []).append(current)
+            continue
+        key, sep, value = line.partition("=")
+        if not sep:
+            raise Bad(f"无法解析 TOML 行：{line!r}")
+        value = value.strip()
+        while not _balanced(value) and i < len(lines):
+            value += " " + _strip_comment(lines[i]).strip()
+            i += 1
+        if current is None:
+            current = raw.setdefault("", {})
+        current[key.strip().strip('"')] = _parse_value(value)
+    return raw
+
+
 def ts_list(items: list[str]) -> str:
     return " | ".join(f"'{x}'" for x in items)
 
 
 def read_rows(path: Path) -> list[dict]:
     """读 toml：按 分区顺序 + 子页顺序 返回每行 {key, section, kind, platforms}。字段不合法直接抛。"""
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    text = path.read_text(encoding="utf-8")
+    raw = tomllib.loads(text) if tomllib is not None else _parse_toml_fallback(text)
     rows: list[dict] = []
     seen: set[str] = set()
 
@@ -161,9 +294,6 @@ def main(argv: list[str]) -> int:
     args = ap.parse_args(argv)
 
     toml_path, out_path = Path(args.toml), Path(args.out)
-    if sys.version_info < (3, 11):
-        print("需要 Python 3.11+（tomllib）", file=sys.stderr)
-        return 2
     try:
         rows = read_rows(toml_path)
     except Bad as e:

@@ -1,11 +1,449 @@
-// 读这台 Mac 上其他 AI 工具（Claude Code / Codex / Cursor …）的会话，传给 Core 解析（proto/CONTRACT.md「其他 agent 会话摄取」、docs/design/agent-ingest-client.md）。
-// 本机只做：按 Core 下发的发现表找文件 → 按 Core 给的偏移读新增的整行 → 按 Core 给的规则裁剪 → raw deflate 后上传；
-//   SQLite 来源（Cursor IDE 聊天库、OpenCode、Devin）复制快照后只读执行 Core 给的 SELECT，把结果行原样传回。解析、分段、去重、水位都在 Core。
-// 和 Windows 壳 windows/src/agent-ingest.ts 是同一套步骤（那边的遍历 / 最新文件 / 区间读取搬自 Orca，MIT），这里按 Swift 重写。
-// 节奏：从新到旧；每批之间歇 Core 给的 wait_ms；Core 说 yield、或本机有进行中的回合（IngestFlags.busy）就结束这一轮，过一会儿接着读。
+// 读这台 Mac 上其他 AI 工具（Claude Code / Codex / Cursor …）的会话。
+// 年报计量由随包 Python worker 在本机解析，只经 agents.ingest.aggregate 上传匿名统计。
+// 会话正文沿 Core 的 agents.ingest.plan → diff → push 路径上传，Core 解析并写入 agent.transcript observations；
+// 两条路径共用 plan 的来源开关、发现根目录和让路策略。
+// local_worker v1 经 stdin/stdout JSONL 运行，只接收 plan 下发的 identity_secret；结果只含匿名 session_key 和计量字段。
+// 本机运行时复用与 uv.lock 匹配的 runtime env，不联网安装依赖或启动完整 Core；缺失时 annual aggregate 明确报错，
+// 已有 transcript 文件仍可经既有 Core ingestion path 同步。
+// 节奏：按来源分页、按偏移续传、压缩归档流式解压、SQLite 只读分页；Core advice.wait_ms / yield 和本机 busy 会让路。
+// local_worker 取消 / 超时时杀进程并等它退出、清理临时目录。
 // 触发：连上 Core 20 s 后跑一轮；之后会话目录有变化（FSEvents）至少隔 60 s 再跑，没有变化每 5 分钟跑；没读完的 1 分钟后接着读。
 // Core 就在这台 Mac 上（本机核自己读盘）时 plan 回 on:false / core_reads_local，这里不读。
+import CoreFoundation
+import CryptoKit
+import Darwin
 import Foundation
+
+/// 解析 worker 的本机运行时：解释器 + 包内 Core/src 与 diary/src（PYTHONPATH）。
+/// 选择规则与 macos/scripts/run_core.sh:151-155 一致：<PAM_RUNTIME_DIR>/envs/<uv.lock 哈希前 12 位>/bin/python，
+/// 必须有 .ready 且解释器可执行；不联网、不装依赖、不解压 seed。
+struct AgentWorkerRuntime: Equatable {
+    let python: URL
+    let coreSrc: URL
+    let diarySrc: URL
+    var parserAvailable: Bool = true
+
+    init(python: URL, coreSrc: URL, diarySrc: URL, parserAvailable: Bool = true) {
+        self.python = python
+        self.coreSrc = coreSrc
+        self.diarySrc = diarySrc
+        self.parserAvailable = parserAvailable
+    }
+}
+
+enum AgentRuntimeSelector {
+    /// uv.lock 的 sha256 前 6 字节 = 12 位十六进制（run_core.sh 用 shasum -a 256 | cut -c1-12）
+    static func lockHash(_ lockURL: URL) -> String? {
+        guard let data = try? Data(contentsOf: lockURL) else { return nil }
+        return SHA256.hash(data: data).prefix(6).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func select(bundleCore: URL, runtimeRoot: URL, fileManager: FileManager = .default) -> AgentWorkerRuntime? {
+        let lock = bundleCore.appendingPathComponent("core/uv.lock")
+        guard let hash = lockHash(lock) else { return nil }
+        let env = runtimeRoot.appendingPathComponent("envs").appendingPathComponent(hash)
+        let ready = env.appendingPathComponent(".ready")
+        let python = env.appendingPathComponent("bin/python")
+        guard fileManager.fileExists(atPath: ready.path), fileManager.isExecutableFile(atPath: python.path) else { return nil }
+        let coreSrc = bundleCore.appendingPathComponent("core/src")
+        let diarySrc = bundleCore.appendingPathComponent("diary/src")
+        let parser = coreSrc.appendingPathComponent("pam/agent_ingest/local_worker.py")
+        return AgentWorkerRuntime(python: python, coreSrc: coreSrc, diarySrc: diarySrc,
+                                  parserAvailable: fileManager.isReadableFile(atPath: parser.path))
+    }
+}
+
+enum AgentWorkerError: Error, Equatable {
+    case runtimeMissing
+    case parserUnavailable
+    case permissionDenied
+    case timedOut
+}
+
+struct AgentWorkerProcessResult: Sendable {
+    let status: Int32
+    let stdout: Data
+    let stderrBytes: Int
+}
+
+private final class AgentWorkerProcessState: @unchecked Sendable {
+    let lock = NSLock()
+    var continuation: CheckedContinuation<AgentWorkerProcessResult, Error>?
+    var started = false
+    var exited = false
+    var finished = false
+    var cancelled = false
+    var timedOut = false
+    var pid: Int32 = -1
+    var status: Int32 = -1
+    var stdout = Data()
+    var stderrBytes = 0
+}
+
+enum AgentWorkerProcess {
+    static let defaultTimeout: TimeInterval = 600
+
+    /// 用三条 pipe 跑 `python -m pam.agent_ingest.local_worker`：stdin 写请求并关闭，stdout 收 JSONL，stderr 只计数丢弃
+    /// （不保留、不打印正文）；超时 / 取消直接 SIGKILL，等进程退出、管道 EOF、临时目录删掉后才返回 / 抛错。
+    static func run(runtime: AgentWorkerRuntime, request: Data, timeout: TimeInterval = defaultTimeout) async throws -> AgentWorkerProcessResult {
+        if Task.isCancelled { throw CancellationError() }
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory.appendingPathComponent("pam-agent-worker-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+        } catch {
+            throw AgentWorkerError.runtimeMissing
+        }
+        defer { try? fm.removeItem(at: tmp) }
+
+        let p = Process()
+        p.executableURL = runtime.python
+        p.arguments = ["-m", "pam.agent_ingest.local_worker"]
+        p.environment = [
+            "PYTHONPATH": runtime.coreSrc.path + ":" + runtime.diarySrc.path,
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONPYCACHEPREFIX": tmp.appendingPathComponent("pycache", isDirectory: true).path,
+            "TMPDIR": tmp.path,
+            "HOME": tmp.path,
+            "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+            "LANG": "en_US.UTF-8",
+            "LC_ALL": "en_US.UTF-8",
+        ]
+        let inPipe = Pipe(), outPipe = Pipe(), errPipe = Pipe()
+        p.standardInput = inPipe
+        p.standardOutput = outPipe
+        p.standardError = errPipe
+        let state = AgentWorkerProcessState()
+
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<AgentWorkerProcessResult, Error>) in
+                state.lock.lock()
+                if state.cancelled {
+                    state.lock.unlock()
+                    c.resume(throwing: CancellationError())
+                    return
+                }
+                state.continuation = c
+                state.lock.unlock()
+                let group = DispatchGroup()
+                group.enter()
+                p.terminationHandler = { proc in
+                    state.lock.lock()
+                    state.status = proc.terminationStatus
+                    state.exited = true
+                    state.lock.unlock()
+                    group.leave()
+                }
+                do {
+                    try p.run()
+                } catch {
+                    p.terminationHandler = nil
+                    group.leave()
+                    let ns = error as NSError
+                    let posix = ns.domain == NSPOSIXErrorDomain ? ns : (ns.userInfo[NSUnderlyingErrorKey] as? NSError)
+                    let denied = posix?.domain == NSPOSIXErrorDomain && (posix?.code == Int(EACCES) || posix?.code == Int(EPERM))
+                    state.lock.lock()
+                    state.finished = true
+                    state.exited = true
+                    let cont = state.continuation
+                    state.continuation = nil
+                    state.lock.unlock()
+                    cont?.resume(throwing: denied ? AgentWorkerError.permissionDenied : AgentWorkerError.runtimeMissing)
+                    return
+                }
+                state.lock.lock()
+                state.started = true
+                state.pid = p.processIdentifier
+                let cancelledEarly = state.cancelled
+                state.lock.unlock()
+                if cancelledEarly { kill(state.pid, SIGKILL) }
+
+                DispatchQueue.global().async {
+                    let h = inPipe.fileHandleForWriting
+                    _ = fcntl(h.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    do {
+                        try h.write(contentsOf: request)
+                        try h.close()
+                    } catch {
+                        try? h.close()
+                    }
+                }
+
+                group.enter()
+                DispatchQueue.global().async {
+                    let data = outPipe.fileHandleForReading.readDataToEndOfFile()
+                    state.lock.lock()
+                    state.stdout = data
+                    state.lock.unlock()
+                    group.leave()
+                }
+                group.enter()
+                DispatchQueue.global().async {
+                    let h = errPipe.fileHandleForReading
+                    var count = 0
+                    while true {
+                        let d = h.availableData
+                        if d.isEmpty { break }
+                        count += d.count
+                    }
+                    state.lock.lock()
+                    state.stderrBytes = count
+                    state.lock.unlock()
+                    group.leave()
+                }
+                if timeout > 0 {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                        state.lock.lock()
+                        if state.finished || state.exited || state.timedOut || state.cancelled {
+                            state.lock.unlock()
+                            return
+                        }
+                        state.timedOut = true
+                        let pid = state.pid
+                        state.lock.unlock()
+                        if pid > 0 { kill(pid, SIGKILL) }
+                    }
+                }
+                group.notify(queue: .global()) {
+                    state.lock.lock()
+                    if state.finished {
+                        state.lock.unlock()
+                        return
+                    }
+                    state.finished = true
+                    let cancelled = state.cancelled
+                    let timedOut = state.timedOut
+                    let status = state.status
+                    let stdout = state.stdout
+                    let errBytes = state.stderrBytes
+                    let cont = state.continuation
+                    state.continuation = nil
+                    state.lock.unlock()
+                    if cancelled {
+                        cont?.resume(throwing: CancellationError())
+                    } else if timedOut {
+                        cont?.resume(throwing: AgentWorkerError.timedOut)
+                    } else {
+                        cont?.resume(returning: AgentWorkerProcessResult(status: status, stdout: stdout, stderrBytes: errBytes))
+                    }
+                }
+            }
+        } onCancel: {
+            state.lock.lock()
+            var killPid: Int32 = -1
+            if !state.finished {
+                state.cancelled = true
+                if state.started { killPid = state.pid }
+            }
+            state.lock.unlock()
+            if killPid > 0 { kill(killPid, SIGKILL) }
+        }
+    }
+}
+
+private func agentJSONInt(_ v: Any?) -> Int? {
+    guard let n = v as? NSNumber else { return nil }
+    if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
+    return n.intValue
+}
+
+private func agentJSONBool(_ v: Any?) -> Bool? {
+    guard let n = v as? NSNumber else { return nil }
+    if CFGetTypeID(n) != CFBooleanGetTypeID() { return nil }
+    return n.boolValue
+}
+
+private func agentJSONDouble(_ v: Any?) -> Double? {
+    guard let n = v as? NSNumber else { return nil }
+    if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
+    return n.doubleValue
+}
+
+struct AgentWorkerScan {
+    let year: Int
+    let timezone: String
+    let parserVersion: String
+    let coverage: [String: Any]
+    let sessions: [[String: Any]]
+}
+
+/// 请求构造 + 响应白名单校验：只留协议允许的字段，任何正文 / 路径 / cwd / 标题 / 工具 / 原始 id / 额外字段都丢弃。
+enum AgentWorkerProtocol {
+    static let protocolVersion = 1
+    static let forbiddenFields: Set<String> = ["text", "transcript", "path", "cwd", "title", "tool", "raw_session_id",
+                                               "session_id", "project", "user_texts", "user_times", "activity_cwds"]
+    static let usageDims: Set<String> = ["input", "cached_input", "cache_write", "output"]
+
+    static func scanRequest(identitySecret: String, home: String, year: Int, timezone: String,
+                            sources: [String], blocked: [String], parserVersion: String?) -> [String: Any] {
+        var req: [String: Any] = [
+            "op": "scan", "protocol_version": protocolVersion, "identity_secret": identitySecret,
+            "home": home, "year": year, "timezone": timezone, "sources": sources,
+        ]
+        if !blocked.isEmpty { req["blocked"] = blocked }
+        if let pv = parserVersion, !pv.isEmpty { req["parser_version"] = pv }
+        return req
+    }
+
+    static func encode(_ obj: [String: Any]) throws -> Data {
+        var data = try JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
+        data.append(0x0a)
+        return data
+    }
+
+    private static func responseObject(_ data: Data) -> [String: Any]? {
+        if let obj = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? [String: Any] { return obj }
+        for line in String(decoding: data, as: UTF8.self).split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+            if let d = String(line).data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: d, options: [.fragmentsAllowed]) as? [String: Any],
+               obj["ok"] != nil { return obj }
+        }
+        return nil
+    }
+
+    private static func isPermissionError(_ obj: [String: Any]) -> Bool {
+        let err = obj["error"] as? [String: Any] ?? [:]
+        let code = (err["code"] as? String ?? "").lowercased()
+        let msg = (err["message"] as? String ?? "").lowercased()
+        return code.contains("permission") || code.contains("denied")
+            || msg.contains("permission denied") || msg.contains("operation not permitted") || msg.contains("permission")
+    }
+
+    private static func sanitizeDims(_ raw: Any?) -> [String]? {
+        guard let arr = raw as? [Any] else { return nil }
+        var out: [String] = []
+        for x in arr {
+            guard let s = x as? String, usageDims.contains(s), !out.contains(s) else { return nil }
+            out.append(s)
+        }
+        return out
+    }
+
+    private static func sanitizeCoverage(_ raw: Any?) -> [String: Any]? {
+        guard let d = raw as? [String: Any] else { return nil }
+        var out: [String: Any] = [:]
+        let status = (d["status"] as? String) ?? "complete"
+        guard ["complete", "partial", "failed", "unsupported"].contains(status) else { return nil }
+        out["status"] = status
+        if let single = d["source"] as? String, !single.isEmpty { out["source"] = single }
+        if let sources = d["sources"] as? [Any] {
+            var seen = Set<String>(), list: [String] = []
+            for x in sources {
+                guard let s = x as? String, !s.isEmpty else { return nil }
+                if seen.insert(s).inserted { list.append(s) }
+            }
+            out["sources"] = list
+        }
+        for key in ["files", "sessions", "skipped", "errors"] {
+            if let v = d[key] {
+                guard let i = agentJSONInt(v), i >= 0 else { return nil }
+                out[key] = i
+            }
+        }
+        for key in ["started_at", "finished_at"] {
+            if let v = d[key] {
+                guard let n = agentJSONDouble(v), n >= 0 else { return nil }
+                out[key] = n
+            }
+        }
+        if let s = out["started_at"] as? Double, let e = out["finished_at"] as? Double, e < s { return nil }
+        if let reason = d["reason"] {
+            guard let s = reason as? String else { return nil }
+            out["reason"] = String(s.prefix(500))
+        }
+        return out
+    }
+
+    private static func sanitizeUsage(_ raw: Any?) -> [String: Any]? {
+        guard let d = raw as? [String: Any] else { return nil }
+        var out: [String: Any] = [:]
+        for key in ["input", "cached_input", "cache_write", "output"] {
+            guard let v = d[key], let i = agentJSONInt(v), i >= 0 else { return nil }
+            out[key] = i
+        }
+        if let v = d["reasoning"] {
+            guard let i = agentJSONInt(v), i >= 0 else { return nil }
+            out["reasoning"] = i
+        }
+        return out
+    }
+
+    private static func sanitizeEvidence(_ raw: Any?) -> [String: Any]? {
+        guard let d = raw as? [String: Any] else { return nil }
+        var out: [String: Any] = [:]
+        for key in ["reported", "derived", "conflicts"] {
+            guard let dims = sanitizeDims(d[key]) else { return nil }
+            out[key] = dims
+        }
+        return out
+    }
+
+    private static func sanitizeSlice(_ raw: Any?) -> [String: Any]? {
+        guard let d = raw as? [String: Any],
+              let model = d["model"] as? String,
+              let tier = d["service_tier"] as? String,
+              let longContext = agentJSONBool(d["long_context"]),
+              let usage = sanitizeUsage(d["usage"]),
+              let evidence = sanitizeEvidence(d["evidence"]) else { return nil }
+        var out: [String: Any] = [
+            "model": String(model.prefix(128)), "service_tier": String(tier.prefix(64)),
+            "long_context": longContext, "usage": usage, "evidence": evidence,
+        ]
+        if let rk = d["replay_key"] as? String, !rk.isEmpty { out["replay_key"] = String(rk.prefix(128)) }
+        return out
+    }
+
+    private static func sanitizeSession(_ raw: Any?) -> [String: Any]? {
+        guard let d = raw as? [String: Any],
+              let key = d["session_key"] as? String, !key.isEmpty, key.count <= 128,
+              let source = d["source"] as? String, !source.isEmpty,
+              let started = agentJSONDouble(d["started_at"]), started >= 0,
+              let ended = agentJSONDouble(d["ended_at"]), ended >= started,
+              let human = agentJSONBool(d["human"]),
+              let turns = agentJSONInt(d["turns"]), turns >= 0,
+              let model = d["model"] as? String,
+              let rawSlices = d["slices"] as? [Any] else { return nil }
+        var slices: [[String: Any]] = []
+        for rs in rawSlices {
+            guard let s = sanitizeSlice(rs) else { return nil }
+            slices.append(s)
+        }
+        var out: [String: Any] = [
+            "session_key": key, "source": source, "started_at": started, "ended_at": ended,
+            "human": human, "turns": turns, "model": String(model.prefix(128)), "slices": slices,
+        ]
+        if let v = d["estimated"], let b = agentJSONBool(v) { out["estimated"] = b }
+        if let v = d["usage_missing"], let i = agentJSONInt(v), i >= 0 { out["usage_missing"] = i }
+        return out
+    }
+
+    static func parse(_ data: Data) throws -> AgentWorkerScan {
+        guard let obj = responseObject(data) else { throw AgentWorkerError.parserUnavailable }
+        if let pv = obj["protocol_version"], agentJSONInt(pv) != protocolVersion {
+            throw AgentWorkerError.parserUnavailable
+        }
+        if let op = obj["op"] {
+            guard let s = op as? String, s == "scan" else { throw AgentWorkerError.parserUnavailable }
+        }
+        guard agentJSONBool(obj["ok"]) == true else {
+            throw isPermissionError(obj) ? AgentWorkerError.permissionDenied : AgentWorkerError.parserUnavailable
+        }
+        guard let result = obj["result"] as? [String: Any],
+              let year = agentJSONInt(result["year"]), (1970...9999).contains(year),
+              let timezone = result["timezone"] as? String, !timezone.isEmpty,
+              let parserVersion = result["parser_version"] as? String, !parserVersion.isEmpty,
+              let coverage = sanitizeCoverage(result["coverage"]),
+              let rawSessions = result["sessions"] as? [Any] else { throw AgentWorkerError.parserUnavailable }
+        var sessions: [[String: Any]] = []
+        for rs in rawSessions {
+            guard let s = sanitizeSession(rs) else { throw AgentWorkerError.parserUnavailable }
+            sessions.append(s)
+        }
+        return AgentWorkerScan(year: year, timezone: timezone, parserVersion: parserVersion,
+                               coverage: coverage, sessions: sessions)
+    }
+}
 
 struct AgentMatch {
     let exts: [String], seg: String, names: Set<String>, prefix: String, skipDirs: Set<String>
@@ -201,83 +639,21 @@ final class ZstSegments {
     }
 }
 
-final class AgentReader: @unchecked Sendable {
-    typealias Call = @Sendable (String, [String: Any]) async throws -> [String: Any]
-    struct Round { var on = false, reason = "", added = 0, pushes = 0, more = false, yielded = false, roots: [String] = [], denied = false }
 
-    static let idle: UInt64 = 300, retry: UInt64 = 60, minGap: UInt64 = 60, firstDelay: UInt64 = 20
-    /// 一轮里每个来源最多传几批就换下一个：几个 AI 工具轮着读，不是 Claude 读完才轮到 Codex、Cursor（T-358）
+final class AgentTranscriptSync: @unchecked Sendable {
+    typealias Call = @Sendable (String, [String: Any]) async throws -> [String: Any]
+    struct Round { var added = 0, pushes = 0, more = false, yielded = false, roots: [String] = [], denied = false }
+
     static let turn = 3
 
     var busy: () -> Bool = { false }
-    var onPermission: () -> Void = {}
     private let lock = NSLock()
-    private var task: Task<Void, Never>?
-    private var watcher: FSEventsWatcher?
-    private var watched: [String] = []
-    private var kicked = false
-    /// 这次连接里 Core 已经不要了的文件（路径 → 大小、修改时间）：没变的下一轮不再报给 diff；每小时全量报一次
     private var settled: [String: (Int, Double)] = [:]
     private var settledAt = Date.distantPast
-    /// SQLite 库上次看到的（库、-wal 的大小和修改时间）以及 Core 说还有没有下一批：没变又读完了就不再复制快照
     private var dbSeen: [String: (String, Bool)] = [:]
-    /// 跨来源公平轮转：下一轮从哪个来源接着推（上轮让路/用完份额后游标停在下一个来源，后序来源不会被饿死）
     private var nextSource: String?
     private var cursorDevice: String?
-    /// 同一来源里按「增量明文 / 历史压缩归档」交替：记住下一轮先推哪一类，避免活跃 .jsonl 一直占满份额把 .zst backlog 饿死
     private var preferArchive: [String: Bool] = [:]
-
-    func start(deviceID: String, call: @escaping Call) {
-        stop()
-        lock.lock(); settled = [:]; dbSeen = [:]; zstKeep = nil; nextSource = nil; cursorDevice = nil; preferArchive = [:]; lock.unlock()
-        task = Task.detached(priority: .background) { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.firstDelay * 1_000_000_000)  // 连上先让页面、审批和别的源跑
-            while !Task.isCancelled {
-                guard let self else { return }
-                var wait = Self.idle
-                do {
-                    let r = try await self.round(deviceID: deviceID, home: NSHomeDirectory(), env: ProcessInfo.processInfo.environment, call: call)
-                    if r.reason == "core_reads_local" { return }
-                    if !r.on { wait = 6 * Self.idle }  // 模块关着：过一阵再问
-                    if r.more { wait = Self.retry }
-                    if r.denied { self.onPermission() }
-                    self.watch(r.roots)
-                } catch {
-                    wait = Self.retry
-                }
-                var slept: UInt64 = 0
-                while slept < wait, !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 5_000_000_000)
-                    slept += 5
-                    if slept >= Self.minGap, self.takeKick() { break }
-                }
-            }
-        }
-    }
-
-    func stop() {
-        task?.cancel(); task = nil
-        lock.lock(); let w = watcher; watcher = nil; watched = []; lock.unlock()
-        w?.stop()
-    }
-
-    private func takeKick() -> Bool { lock.lock(); defer { lock.unlock() }; let k = kicked; kicked = false; return k }
-
-    private func watch(_ roots: [String]) {
-        let dirs = roots.filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }.sorted()
-        lock.lock()
-        guard dirs != watched else { lock.unlock(); return }
-        watched = dirs
-        let old = watcher
-        let w = dirs.isEmpty ? nil : FSEventsWatcher { [weak self] _ in
-            guard let self else { return }
-            self.lock.lock(); self.kicked = true; self.lock.unlock()
-        }
-        watcher = w
-        lock.unlock()
-        old?.stop()
-        w?.start(paths: dirs, since: nil)
-    }
 
     // MARK: 一轮
 
@@ -302,14 +678,8 @@ final class AgentReader: @unchecked Sendable {
         return dedup
     }
 
-    func round(deviceID: String, home: String, env: [String: String], call: Call) async throws -> Round {
+    func round(deviceID: String, home: String, env: [String: String], plan: [String: Any], call: Call) async throws -> Round {
         var r = Round()
-        var plan = try await call("agents.ingest.plan", ["device_id": deviceID, "platform": "macos", "home": home])
-        let want = (plan["env_keys"] as? [String] ?? []).reduce(into: [String: String]()) { m, k in if let v = env[k], !v.isEmpty { m[k] = v } }
-        if !want.isEmpty { plan = try await call("agents.ingest.plan", ["device_id": deviceID, "platform": "macos", "home": home, "env": want]) }
-        r.on = plan["on"] as? Bool ?? false
-        r.reason = plan["reason"] as? String ?? ""
-        guard r.on else { return r }
         let L = plan["limits"] as? [String: Any] ?? [:]
         let chunk = L["chunk_bytes"] as? Int ?? 4 << 20, pushBytes = L["push_bytes"] as? Int ?? 2 << 20
         let pushFiles = L["push_files"] as? Int ?? 40, page = L["diff_page"] as? Int ?? 500, whole = L["whole_bytes"] as? Int ?? 8 << 20
@@ -524,5 +894,314 @@ final class AgentReader: @unchecked Sendable {
         }
         lock.withLock { dbSeen[root] = (sig, !(confirmed && !more)) }  // 只有明确已提交且 more=false 才算读完
         return false
+    }
+}
+
+final class AgentReader: @unchecked Sendable {
+    typealias Call = @Sendable (String, [String: Any]) async throws -> [String: Any]
+    struct Round {
+        var on = false, reason = "", added = 0, pushes = 0, more = false, yielded = false
+        var roots: [String] = [], denied = false
+    }
+
+    static let idle: UInt64 = 300, retry: UInt64 = 60, minGap: UInt64 = 60, firstDelay: UInt64 = 20
+    static let turn = AgentTranscriptSync.turn
+
+    /// 兼容入口：DSH 根目录补全与 zstd 判据的唯一实现都在 AgentTranscriptSync，外部 / 测试可直接经 AgentReader 访问。
+    static func sourceRoots(id: String, agent: String?, roots: [String], home: String, env: [String: String]) -> [String] {
+        AgentTranscriptSync.sourceRoots(id: id, agent: agent, roots: roots, home: home, env: env)
+    }
+    static func isZstdPath(_ path: String) -> Bool { AgentTranscriptSync.isZstdPath(path) }
+
+    var busy: () -> Bool = { false }
+    var onPermission: () -> Void = {}
+    /// 本机 runtime 选择器：生产在 IngestRuntime 注入（LocalCore.runtimeURL + PAM_RUNTIME_DIR），测试注入假选择器。
+    var selectRuntime: () -> AgentWorkerRuntime? = { nil }
+    var blockedPaths: () -> [String] = { [] }
+    var generationProvider: () -> String = { UUID().uuidString }
+    var workerTimeout: TimeInterval = AgentWorkerProcess.defaultTimeout
+    var now: () -> Date = Date.init
+    var timeZoneIdentifier: () -> String = { TimeZone.current.identifier }
+    let transcriptSync = AgentTranscriptSync()
+
+    private let lock = NSLock()
+    private var task: Task<Void, Never>?
+    private var watcher: FSEventsWatcher?
+    private var watched: [String] = []
+    private var kicked = false
+
+    func start(deviceID: String, call: @escaping Call) {
+        stop()
+        task = Task.detached(priority: .background) { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.firstDelay * 1_000_000_000)  // 连上先让页面、审批和别的源跑
+            while !Task.isCancelled {
+                guard let self else { return }
+                var wait = Self.idle
+                do {
+                    let r = try await self.round(deviceID: deviceID, home: NSHomeDirectory(), env: ProcessInfo.processInfo.environment, call: call)
+                    if r.reason == "core_reads_local" { return }
+                    if r.reason == "local_parser_unavailable" || r.reason == "runtime_missing" {
+                        wait = Self.retry  // 缺本地解析器 / 运行时：过一会儿再试，不联网装、不回落原文
+                    } else if !r.on {
+                        wait = 6 * Self.idle  // 模块关着：过一阵再问
+                    }
+                    if r.more { wait = Self.retry }
+                    if r.denied { self.onPermission() }
+                    self.watch(r.roots)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    if Task.isCancelled { return }
+                    wait = Self.retry
+                }
+                var slept: UInt64 = 0
+                while slept < wait, !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 5_000_000_000)
+                    slept += 5
+                    if slept >= Self.minGap, self.takeKick() { break }
+                }
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel(); task = nil
+        lock.lock(); let w = watcher; watcher = nil; watched = []; lock.unlock()
+        w?.stop()
+    }
+
+    private func takeKick() -> Bool { lock.lock(); defer { lock.unlock() }; let k = kicked; kicked = false; return k }
+
+    private func watch(_ roots: [String]) {
+        let dirs = roots.filter { var d: ObjCBool = false; return FileManager.default.fileExists(atPath: $0, isDirectory: &d) && d.boolValue }.sorted()
+        lock.lock()
+        guard dirs != watched else { lock.unlock(); return }
+        watched = dirs
+        let old = watcher
+        let w = dirs.isEmpty ? nil : FSEventsWatcher { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock(); self.kicked = true; self.lock.unlock()
+        }
+        watcher = w
+        lock.unlock()
+        old?.stop()
+        w?.start(paths: dirs, since: nil)
+    }
+
+    // MARK: 一轮
+
+    private static func allowedSources(plan: [String: Any], planSources: [[String: Any]]) -> [String]? {
+        if let raw = plan["allowed_sources"] as? [String] {
+            var seen = Set<String>(), out: [String] = []
+            for s in raw where !s.isEmpty && seen.insert(s).inserted { out.append(s) }
+            return out
+        }
+        if let raw = plan["sources"] as? [String] {
+            var seen = Set<String>(), out: [String] = []
+            for s in raw where !s.isEmpty && seen.insert(s).inserted { out.append(s) }
+            return out
+        }
+        if let raw = plan["sources"] {
+            guard raw is [[String: Any]] else { return nil }
+        } else if plan["allowed_sources"] == nil {
+            return nil  // plan 没下发允许来源 = parser 不可用
+        }
+        var seen = Set<String>(), out: [String] = []
+        for src in planSources {
+            guard let id = src["id"] as? String, !id.isEmpty else { return nil }
+            if seen.insert(id).inserted { out.append(id) }
+        }
+        return out
+    }
+
+    private static func roots(planSources: [[String: Any]]) -> [String] {
+        var out: [String] = []
+        for src in planSources {
+            out += (src["roots"] as? [String] ?? [])
+        }
+        return out
+    }
+
+    func round(deviceID: String, home: String, env: [String: String], call: Call) async throws -> Round {
+        var r = Round()
+        if Task.isCancelled { r.yielded = true; r.more = true; return r }
+        var plan = try await call("agents.ingest.plan", ["device_id": deviceID, "platform": "macos", "home": home])
+        let requestedEnv = (plan["env_keys"] as? [String] ?? []).reduce(into: [String: String]()) {
+            if let value = env[$1], !value.isEmpty { $0[$1] = value }
+        }
+        if !requestedEnv.isEmpty {
+            plan = try await call("agents.ingest.plan", [
+                "device_id": deviceID, "platform": "macos", "home": home, "env": requestedEnv,
+            ])
+        }
+        r.on = agentJSONBool(plan["on"]) ?? false
+        r.reason = plan["reason"] as? String ?? ""
+        let planSources = plan["sources"] as? [[String: Any]] ?? []
+        let allowed = Self.allowedSources(plan: plan, planSources: planSources)
+        // 来源白名单（allowed_sources）同样约束本机 transcript 同步：plan 里即使带了别的来源，
+        // 也不读它的根目录、不 push 它的文件；annual worker 的 sources 也只用这份允许列表。
+        var effectiveSources = planSources
+        var transcriptPlan = plan
+        if let allowed {
+            let allowedSet = Set(allowed)
+            effectiveSources = planSources.filter { src in
+                guard let id = src["id"] as? String else { return false }
+                return allowedSet.contains(id)
+            }
+            transcriptPlan["sources"] = effectiveSources
+        }
+        r.roots = Self.roots(planSources: effectiveSources)
+        guard r.on else { return r }
+
+        transcriptSync.busy = busy
+        let transcript = try await transcriptSync.round(deviceID: deviceID, home: home, env: env, plan: transcriptPlan, call: call)
+        r.added += transcript.added
+        r.pushes += transcript.pushes
+        r.more = transcript.more
+        r.yielded = transcript.yielded
+        r.denied = transcript.denied
+        r.roots = Array(Set(r.roots + transcript.roots)).sorted()
+        if transcript.yielded || Task.isCancelled { return r }
+
+        guard let allowed else {
+            r.reason = "local_parser_unavailable"
+            return r
+        }
+        guard let secret = plan["identity_secret"] as? String, (16...256).contains(secret.count) else {
+            r.reason = "local_parser_unavailable"
+            return r
+        }
+        guard let runtime = selectRuntime() else {
+            r.reason = "runtime_missing"
+            return r
+        }
+        guard runtime.parserAvailable else {
+            r.reason = "local_parser_unavailable"
+            return r
+        }
+
+        var advice = plan["advice"] as? [String: Any] ?? [:]
+        func pace(_ extra: Any? = nil) async -> Bool {
+            if let a = extra as? [String: Any] { advice = a }
+            if advice["yield"] as? Bool == true || busy() || Task.isCancelled { return true }
+            let ms = min(max(agentJSONInt(advice["wait_ms"]) ?? 0, 0), 120_000)
+            if ms > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+            }
+            return advice["yield"] as? Bool == true || busy() || Task.isCancelled
+        }
+        if await pace() {
+            r.yielded = true
+            r.more = true
+            return r
+        }
+
+        let year = agentJSONInt(plan["year"]) ?? agentJSONInt(plan["parser_year"])
+            ?? Calendar(identifier: .gregorian).component(.year, from: now())
+        let tz = (plan["timezone"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (plan["parser_timezone"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? timeZoneIdentifier()
+        let planParserVersion = (plan["parser_version"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        var blocked = blockedPaths()
+        if let extraBlocked = plan["blocked"] as? [String] { blocked += extraBlocked }
+        let req = AgentWorkerProtocol.scanRequest(identitySecret: secret, home: home, year: year, timezone: tz,
+                                                  sources: allowed, blocked: blocked, parserVersion: planParserVersion)
+        let reqData = try AgentWorkerProtocol.encode(req)
+
+        let out: AgentWorkerProcessResult
+        do {
+            out = try await AgentWorkerProcess.run(runtime: runtime, request: reqData, timeout: workerTimeout)
+        } catch AgentWorkerError.runtimeMissing {
+            r.reason = "runtime_missing"
+            return r
+        } catch AgentWorkerError.parserUnavailable {
+            r.reason = "local_parser_unavailable"
+            return r
+        } catch AgentWorkerError.permissionDenied {
+            r.denied = true
+            r.reason = "local_parser_unavailable"
+            return r
+        } catch is CancellationError {
+            throw CancellationError()
+        }
+
+        let scan: AgentWorkerScan
+        do {
+            scan = try AgentWorkerProtocol.parse(out.stdout)
+        } catch AgentWorkerError.permissionDenied {
+            r.denied = true
+            r.reason = "local_parser_unavailable"
+            return r
+        } catch {
+            r.reason = "local_parser_unavailable"
+            return r
+        }
+        guard out.status == 0 else {
+            r.reason = "local_parser_unavailable"
+            return r
+        }
+
+        let allowedSet = Set(allowed)
+        for s in scan.sessions {
+            guard let src = s["source"] as? String, allowedSet.contains(src) else {
+                r.reason = "local_parser_unavailable"
+                return r
+            }
+        }
+        var grouped: [String: [[String: Any]]] = [:]
+        for s in scan.sessions {
+            if let src = s["source"] as? String { grouped[src, default: []].append(s) }
+        }
+        var batches: [(source: String?, sessions: [[String: Any]])] = []
+        for src in allowed {
+            let items = grouped[src] ?? []
+            var start = 0
+            while start < items.count {
+                let end = min(start + 500, items.count)
+                batches.append((src, Array(items[start..<end])))
+                start = end
+            }
+        }
+        if batches.isEmpty { batches.append((nil, [])) }
+        let workerComplete = (scan.coverage["status"] as? String) == "complete"
+        let generation = generationProvider()
+        let totalSessions = scan.sessions.count
+
+        for (idx, batch) in batches.enumerated() {
+            if Task.isCancelled || busy() {
+                r.yielded = true
+                r.more = true
+                return r
+            }
+            let isLast = idx == batches.count - 1
+            var coverage = scan.coverage
+            var complete = false
+            if isLast {
+                complete = workerComplete
+                coverage["status"] = workerComplete ? "complete" : (coverage["status"] as? String ?? "partial")
+                if !allowed.isEmpty { coverage["sources"] = allowed }
+                coverage["sessions"] = totalSessions
+                if !workerComplete { r.more = true }
+            } else {
+                coverage["status"] = "partial"
+                coverage["sources"] = batch.source.map { [$0] } ?? []
+                coverage["sessions"] = batch.sessions.count
+            }
+            let params: [String: Any] = [
+                "device_id": deviceID, "year": scan.year, "timezone": scan.timezone,
+                "parser_version": scan.parserVersion, "generation": generation, "complete": complete,
+                "coverage": coverage, "sessions": batch.sessions,
+            ]
+            let resp = try await call("agents.ingest.aggregate", params)
+            r.pushes += 1
+            if let n = agentJSONInt(resp["accepted"]) { r.added += n }
+            else if let n = agentJSONInt(resp["added"]) { r.added += n }
+            if !isLast, await pace(resp["advice"]) {
+                r.yielded = true
+                r.more = true
+                return r
+            }
+        }
+        return r
     }
 }

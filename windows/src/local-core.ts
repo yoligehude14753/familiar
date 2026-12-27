@@ -762,8 +762,12 @@ export function hostIdOfHome(home: string): string {
     // X25519 的 PKCS#8 / SPKI 前缀定长：公钥在最后 32 字节
     const key = createPrivateKey({ key: Buffer.concat([Buffer.from('302e020100300506032b656e04220420', 'hex'), priv]), format: 'der', type: 'pkcs8' })
     const spki = createPublicKey(key).export({ format: 'der', type: 'spki' })
-    return base32(Buffer.from(createHash('sha256').update(spki.subarray(spki.length - 32)).digest().subarray(0, 10)))
+    return hostIdOfPublicKey(spki.subarray(spki.length - 32))
   } catch { return '' }
+}
+
+export function hostIdOfPublicKey(pub: Buffer): string {
+  return pub.length === 32 ? base32(createHash('sha256').update(pub).digest().subarray(0, 10)) : ''
 }
 
 /** RFC 4648 base32（小写，同 Python 的 base64.b32encode(...).lower()）。10 字节正好 16 位、没有填充 */
@@ -1499,6 +1503,7 @@ export class LocalCore {
   get port(): number { return layoutPort(this.layout, this.baseEnv) }
   /** 这一份实例的本机核地址（端口同上） */
   get url(): string { return soloUrl(this.port) }
+  get hostId(): string { return hostIdOfHome(this.layout.home) }
 
   /** 归属证据：这个数据目录记着的 pid（壳写的 pam-core.pid + Core 写的 core.json 持有者）、目录本身、这一轮起的子进程。
    *  清理残留时只认这些——按端口 / 命令行形状扫着杀会停掉同一台机器上另一个 PAM_HOME 的 Familiar（P1） */
@@ -1526,17 +1531,29 @@ export class LocalCore {
 
   /** 设备绑定了 bound（别处 Familiar 的 host_id）：本机核还在答话、host_id 却不是它，就退休本机核——停掉、数据移进存档、不再随登录启动。
    *  本机核没在答话 / 老核没有 host_id / 就是它：不动。返回是否退休了 */
-  async retireIfOther(bound: unknown): Promise<boolean> {
+  async retireIfOther(bound: unknown, stillBound = () => true): Promise<boolean> {
     if (!this.installed || !hostIdOk(bound)) return false
     const body = await this.runner.health(this.url)
     const got = body && typeof body === 'object' ? (body as Record<string, unknown>).host_id : undefined
-    if (!hostMismatch(bound, got)) return false
+    // 探测、停机期间可能重置或再次切换主机，旧回调不能停用、归档当前数据。
+    if (!hostMismatch(bound, got) || await this.foreignCore(body) || !stillBound()) return false
     // 先停看护再停核：看护每 10 秒一拍，核先停了它下一拍又把本机 18820 拉起来，端口永远放不开、retired.json 也写不下去
     try { await this.haltKeeper() } catch (e) { console.warn(`切远程前停本机看护失败：${e instanceof Error ? e.message : String(e)}`) }
-    await this.quiesce(10_000, 250, true)
-    if (await this.serving()) return false  // 停不下来（不是我们起的）：数据不动
+    if (!stillBound()) return false
+    await this.quiesce(10_000, 250, true, stillBound)
+    if (await this.serving() || !stillBound()) return false  // 停不下来（不是我们起的）：数据不动
     retireDir(this.layout.home, String(bound).toLowerCase())
     return true
+  }
+
+  /** 本机核运行环境（PAM_HOME / PYTHONPATH / 端口 / PAM_GROUP 等）：NodeService 起 DSH Worker、解析本地模型事实时用同一份。 */
+  runtimeEnv(): Record<string, string> {
+    return this.env()
+  }
+
+  /** 已装好的依赖环境里的 Python；还没 prepare 过时返回空串（调用方回退 PATH 上的 python，或等待安装完成）。 */
+  pythonExecutable(): string {
+    return this.envPy()
   }
 
   private async uv(): Promise<string> {
@@ -2008,13 +2025,6 @@ export class LocalCore {
     return pamLocalHeaders(this.layout.home)
   }
 
-  /** 「本机默认端口上已经有一只在正常答话的健康核」：启动时的活核快路径用它，直接进主界面、不绕道分流页（P9）。
-   *  先探端口（400ms，没人在听就立刻回 false）再问 /v1/health：登录自启的看护常常已经把核起好了。 */
-  async liveNow(): Promise<boolean> {
-    if (!(await portOpen(this.port))) return false
-    return this.serving()
-  }
-
   /** 端口上答话的 Core 属于**另一个数据目录**时，返回它的 host_id / pid（判不出返回 undefined）：
    *  这是「别人的 core 活着」的唯一证据，据此不杀、只告警 */
   async foreignCore(body?: unknown): Promise<{ hostId: string; pid?: number } | undefined> {
@@ -2141,9 +2151,10 @@ export class LocalCore {
    *  1) 端口上答话的是别的数据目录的 Core（host_id 对不上）→ 不杀、不等，只 warn（带 host_id / pid / 端口）；
    *  2) 没有归属证据（pid 文件里没有、env 里的 PAM_HOME 不是我的）的进程 → 不管它长得多像我的核，都不杀；
    *  3) 端口的运行期值以这一份实例的 PAM_PORT 为准，不再拿 build-info 里那个写死的数去扫全场。 */
-  async quiesce(waitMs = 10_000, stepMs = 250, force = false): Promise<void> {
+  async quiesce(waitMs = 10_000, stepMs = 250, force = false, stillWanted = () => true): Promise<void> {
     if (!force && this.installed && await this.serving()) return
     const foreign = await this.foreignCore()
+    if (!stillWanted()) return
     if (foreign) {
       // 这个端口上是另一个数据目录的 Familiar：不是我的，绝不动它（用了 PAM_PORT 的话它和我各在一头，不该撞上）
       console.warn(`端口 ${this.port} 上答话的是另一个数据目录的 Familiar（host_id=${foreign.hostId}${foreign.pid ? `，pid ${foreign.pid}` : ''}）：`
@@ -2196,7 +2207,7 @@ export class LocalCore {
    *  - 心跳停了（noProgressMs 里一点没动）→ 判失败，理由与日志尾巴一起交给调用方；
    *  - onTick 每次把真实子阶段（「正在初始化数据库…」）回显给页面。
    *  慢机器上「装完依赖正在建库」不再被当成失败，真卡死也不会拖满 15 分钟。 */
-  async waitServingConverge(opts: { timeoutMs?: number; stepMs?: number; noProgressMs?: number; maxMs?: number; onStall?: () => void; onTick?: (note: string) => void } = {}): Promise<boolean> {
+  async waitServingConverge(opts: { timeoutMs?: number; stepMs?: number; noProgressMs?: number; maxMs?: number; onTick?: (note: string) => void; onStall?: () => void } = {}): Promise<boolean> {
     const stepMs = opts.stepMs ?? 500
     const noProgressMs = opts.noProgressMs ?? SERVE_HEARTBEAT.noProgressMs
     const maxMs = opts.maxMs ?? SERVE_HEARTBEAT.maxMs
@@ -2205,14 +2216,17 @@ export class LocalCore {
     let end = Math.min(start + (opts.timeoutMs ?? 120_000), hardEnd)
     let mark = this.progressMark()
     let lastGrow = start
+    const timedOut = async (): Promise<boolean> => {
+      if (await this.serving()) return true
+      // 首次等待预算可能短于心跳阈值。只有实际停滞够久才能报告「没有进展」。
+      if (Date.now() - lastGrow >= noProgressMs) opts.onStall?.()
+      return false
+    }
     for (;;) {
       if (await this.serving()) return true
       if (this.crashed) return false
       const now = Date.now()
-      if (now >= end) {
-        if (now - lastGrow >= noProgressMs) opts.onStall?.()
-        return await this.serving()
-      }
+      if (now >= end) return timedOut()
       const next = this.progressMark()
       // !== 而不是 >：两行日志里有一份轮转 / 被截短时数字会变小，那不是「卡住了」，照旧算有进展
       if (next !== mark) {
@@ -2220,9 +2234,8 @@ export class LocalCore {
         lastGrow = now
         end = Math.min(now + noProgressMs, hardEnd)
       } else if (now - lastGrow >= noProgressMs) {
-        opts.onStall?.()
         // 心跳停了：判失败前再问一次端口，别把「刚起好但心跳没记上」报成失败
-        return await this.serving()
+        return timedOut()
       }
       opts.onTick?.(this.stageNote())
       await new Promise((r) => setTimeout(r, stepMs))
@@ -2320,8 +2333,9 @@ export class LocalCore {
       // timeoutMs 从「一刀切的死线」变成「第一段心跳预算」：慢机器上正在建库不再被 120s 判死。
       let stalled = false
       const wait = () => this.waitServingConverge({
-        timeoutMs, onStall: () => { stalled = true },
+        timeoutMs,
         onTick: (note) => onStep({ step: 'wait', state: 'running', note }),
+        onStall: () => { stalled = true },
       })
       let ok = await wait()
       if (!ok) {
@@ -2336,9 +2350,7 @@ export class LocalCore {
           ok = await wait()
         }
       }
-      if (!ok) {
-        throw await this.waitFailed(timeoutMs, stalled)
-      }
+      if (!ok) throw await this.waitFailed(timeoutMs, stalled)
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e)
       rmSync(this.p.installing, { force: true })

@@ -29,6 +29,7 @@ FIRST_START_TIMEOUT = 180
 ERRLOG_MAX = 1 << 20
 
 log = logging.getLogger("pam.mcp_client")
+_CONFIG_CACHE: dict[tuple[str, int, int], dict[str, dict]] = {}
 
 # 起 stdio 服务要现找可执行文件：Core 由 .app / launchd 拉起时 PATH 常常只有 /usr/bin:/bin:/usr/sbin:/sbin
 # （用户的 Homebrew、~/.local/bin 都不在里面），按名字直接找 `uvx` 就找不到 —— 服务卡于是写「没启动：找不到启动命令」，
@@ -210,24 +211,50 @@ class MCPClient:
             raise ValueError(f"Unknown MCP transport: {self.transport}")
         self._stop, self._eof = asyncio.Event(), False
         ready: asyncio.Future = asyncio.get_running_loop().create_future()
+        ready.add_done_callback(self._consume_ready)
         self._runner = asyncio.create_task(self._run(ready), name=f"mcp:{self.server_id}")
         try:
             await asyncio.wait_for(asyncio.shield(ready), timeout=max(self.timeout, FIRST_START_TIMEOUT))
         except asyncio.TimeoutError:
-            await self.stop()
+            await self._abort_start(ready)
             raise MCPError(f"MCP server {self.server_id}: start / initialize timeout", "timeout") from None
-        except MCPError:
-            await self.stop()
+        except BaseException:
+            await self._abort_start(ready)
             raise
         self._started = True
 
-    async def stop(self) -> None:
+    @staticmethod
+    def _consume_ready(fut: asyncio.Future) -> None:
+        """Mark a startup exception as retrieved even if start() already exited before awaiting it."""
+        if not fut.cancelled():
+            fut.exception()
+
+    @staticmethod
+    def _retire_ready(ready: asyncio.Future) -> None:
+        """start() owns ready until it returns: on any exit before handshake it marks the future done
+        so _run() cannot later set an exception on a future nobody will await."""
+        if ready.done():
+            if not ready.cancelled():
+                ready.exception()
+            return
+        ready.cancel()
+
+    async def _abort_start(self, ready: asyncio.Future) -> None:
+        self._retire_ready(ready)
+        await self.stop(immediate=True)
+
+    async def stop(self, *, immediate: bool = False) -> None:
         if self._stop is not None:
             self._stop.set()
         if self._runner is not None and not self._runner.done():
-            try:
-                await asyncio.wait_for(asyncio.shield(self._runner), timeout=10)
-            except (asyncio.TimeoutError, Exception):  # noqa: BLE001  关不干净也要往下走
+            if immediate:
+                self._runner.cancel()
+            else:
+                try:
+                    await asyncio.wait_for(asyncio.shield(self._runner), timeout=10)
+                except (asyncio.TimeoutError, Exception):  # noqa: BLE001  关不干净也要往下走
+                    self._runner.cancel()
+            if not self._runner.done():
                 self._runner.cancel()
                 with contextlib.suppress(BaseException):
                     await self._runner
@@ -374,16 +401,23 @@ class MCPClient:
 
 def load_mcp_config(config_path: Path) -> dict[str, dict]:
     """加载 mcp_servers.toml，返回 {server_id: config_dict}"""
-    if not config_path.exists():
+    try:
+        st = config_path.stat()
+    except OSError:
         return {}
+    key = (str(config_path), st.st_mtime_ns, st.st_size)
+    if key in _CONFIG_CACHE:
+        return _CONFIG_CACHE[key]
     try:
         data = tomllib.loads(config_path.read_text(encoding="utf-8"))
         servers = data.get("servers", {})
-        if not isinstance(servers, dict):
-            return {}
-        return servers
+        out = servers if isinstance(servers, dict) else {}
     except (OSError, tomllib.TOMLDecodeError):
-        return {}
+        out = {}
+    if len(_CONFIG_CACHE) >= 32:
+        _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
+    _CONFIG_CACHE[key] = out
+    return out
 
 
 def secret_files(data_dir: Path) -> list[Path]:

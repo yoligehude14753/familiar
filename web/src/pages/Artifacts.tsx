@@ -3,6 +3,9 @@
 // #/artifacts?a=<id> 时整页换成产物预览页（pages/ArtifactView.tsx，归 artifacts-preview）。
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { go, useConn, useCore, useQuery, useRoute } from '../lib/core'
+import { router } from '../lib/router'
+import { settingsOwned } from '../lib/tabOrder'
+import { useSettingsDirectory } from '../lib/hover'
 import { useModule } from '../lib/modules'
 import { restoreArtifact, trashOrConfirm, UNDO_MS } from '../lib/artifactDelete'
 import type { CoreError } from '../lib/client'
@@ -115,6 +118,7 @@ export function Artifacts() {
 
 function ArtifactList({ s, setS, kind, setKind }: { s: string; setS: (value: string) => void; kind: Kind | 'all'; setKind: (value: Kind | 'all') => void }) {
   const c = useCore()
+  const showBack = !useSettingsDirectory() && settingsOwned('artifacts')
   const trashOn = useModule('trash')
   const conn = useConn()
   const online = conn.state === 'connected' || conn.state === 'local'
@@ -219,7 +223,7 @@ function ArtifactList({ s, setS, kind, setKind }: { s: string; setS: (value: str
       if (r.status === 404) { toast(t('这个产物已删除'), { tone: 'bad' }); list.refetch(); return }
       if (!r.ok) throw new Error(String(r.status))
     } catch { toast(t('下载没成功，稍后再试'), { tone: 'bad' }); return }
-    download(c.httpUrl.bind(c), a)
+    download(c, a)
   }
   const fadeOut = (id: string) => {
     setFading(id)
@@ -330,6 +334,7 @@ function ArtifactList({ s, setS, kind, setKind }: { s: string; setS: (value: str
   return (
     <div className="page-inner art-page">
       <div className="art-head">
+        {showBack && <button className="icon-btn" aria-label={t('返回')} onClick={() => router.back({ page: 'settings' })}><Icon name="back" /></button>}
         <h1 className="t-page-title">{t('产物')}</h1>
         {trashOn && <button className="icon-btn" onClick={() => go('trash')} aria-label={t('回收站')} title={t('回收站')}><Icon name="trash" /></button>}
         {hasAny && <button className="icon-btn art-toggle" onClick={() => setView(view === 'grid' ? 'list' : 'grid')} aria-label={view === 'grid' ? t('切换为列表') : t('切换为网格')} title={view === 'grid' ? t('切换为列表') : t('切换为网格')}>

@@ -57,12 +57,14 @@ def _tables(conn: sqlite3.Connection) -> dict[str, list[str]]:
         names = [str(row[0]) for row in conn.execute("select name from sqlite_master where type='table'")]
     except SQLITE_ERRORS:
         log.debug("sqlite_master 读不出来", exc_info=True)
+        common.record_parse_error()
         return out
     for name in names:
         try:
             out[name] = [str(row[1]) for row in conn.execute(f"pragma table_info({_q(name)})")]
         except SQLITE_ERRORS:  # 视图 / 虚表 / 加密表：跳过这一个表，不影响其它表
             log.debug("表结构读不出来 table=%s", name, exc_info=True)
+            common.record_parse_error()
     return out
 
 
@@ -175,6 +177,7 @@ def _guard(fn, source, path: Path, *, year: int, tz: tzinfo | None = None) -> li
         return fn(source, Path(path), year=year, tz=tz)
     except PARSE_ERRORS:
         log.debug("annual_report 解析失败 source=%s path=%s", getattr(source, "id", "?"), path, exc_info=True)
+        common.record_parse_error()
         return []
 
 
@@ -459,6 +462,7 @@ def _opencode(source, path: Path, *, year: int, tz: tzinfo | None = None) -> lis
                                 ("session_id", "sessionID", "session"), ("data",))
         if msg_table is None:
             log.debug("opencode 库结构不认识（没有带 data 的消息表）path=%s", path)
+            common.record_parse_error()
             return []
         sess_table = _table_with(tables, ("session", "sessions"), ("id",))
         meta: dict[str, dict[str, Any]] = {}
@@ -574,6 +578,7 @@ def _cursor_db(source, path: Path, *, year: int, tz: tzinfo | None = None) -> li
         kv_table = _table_with(tables, ("cursordiskkv", "diskKV", "ItemTable"), ("key",), ("value",))
         if kv_table is None:
             log.debug("cursor 库结构不认识（没有 key/value 表）path=%s", path)
+            common.record_parse_error()
             return []
         composer_start: dict[str, float] = {}
         composer_meta: dict[str, dict[str, Any]] = {}
@@ -669,12 +674,14 @@ def _devin(source, path: Path, *, year: int, tz: tzinfo | None = None) -> list[S
         msg_table = _table_with(tables, ("message_nodes", "messages", "message"), ("session_id", "sessionID"))
         if msg_table is None:
             log.debug("devin 库结构不认识（没有带 session_id 的消息表）path=%s", path)
+            common.record_parse_error()
             return []
         msg_cols = {c.lower() for c in tables[msg_table]}
         text_col = next((c for c in ("chat_message", "message", "data", "content", "payload", "body")
                          if c in msg_cols), "")
         if not text_col:
             log.debug("devin 消息表没有可读正文列 table=%s cols=%s", msg_table, sorted(msg_cols))
+            common.record_parse_error()
             return []
         spawned: set[str] = set()
         sub_table = _table_with(tables, ("subagent_heads", "subagents"), ("session_id",))

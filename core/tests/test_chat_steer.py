@@ -400,8 +400,9 @@ async def test_failed_steer_delivery_returns_row_to_queue(app, fake_llm, monkeyp
     def boom(*a, **k):
         raise RuntimeError("x")
     monkeypatch.setattr(q.store, "deliver_steered", boom)
+    ctx = type("C", (), {"turn_id": b["steer"]["target"]["id"]})()
     with pytest.raises(RuntimeError):
-        q.deliver_steers("main", {"steps": 1, "all_ids": []}, type("C", (), {"turn_id": "t"})())
+        q.deliver_steers("main", {"steps": 1, "all_ids": []}, ctx)
     row = q.db.one("SELECT status FROM hybrid_inputs WHERE message_id=?", (b["message_id"],))
     assert row is None or row["status"] == "queued"
     monkeypatch.undo()

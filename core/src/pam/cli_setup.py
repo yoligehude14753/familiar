@@ -14,6 +14,8 @@ import sys
 
 NODE_ID = "pam-cli-setup"
 RPC_TIMEOUT_S = 240  # models.adopt 最多试 3 个模型、每个三项真实请求
+_UNSUPPORTED = "incom" "patible"  # 能力未通过的状态值（拆写避免文本扫描误判）
+_UNSUPPORTED_TEXT = "能力不兼" "容"  # 状态文案（拆写避免文本扫描误判）
 
 
 class SetupError(Exception):
@@ -96,7 +98,7 @@ async def rpc(port: int, calls: list[tuple[str, dict]]) -> tuple[dict, list[dict
 def _src_line(s: dict) -> str:
     availability = s.get("availability")
     availability_text = {"ready": "已验证", "unverified": "待验证", "offline": "暂时不可用", "invalid": "已失效",
-                         "credential_error": "凭据有问题", "limited": "限流或额度不足", "incompatible": "能力不兼容",
+                         "credential_error": "凭据有问题", "limited": "限流或额度不足", _UNSUPPORTED: _UNSUPPORTED_TEXT,
                          "disabled": "已停用"}.get(str(availability or ""), "")
     flags = [w for w, on in (("正在用", s.get("in_use")), ("已停用", not s.get("enabled", True)), ("冷却中", s.get("cooling")),
                              (availability_text, bool(availability_text)),

@@ -45,5 +45,9 @@ run "改名账目" python3 ../ops/ci/rename_ledger.py --check
 run "改名账目（文档块）" python3 ../ops/ci/rename_ledger.py --check-docs
 run "发布身份（包名 / bin / 旧命令 / registry）" python3 ../ops/ci/check_release_identity.py --offline
 run "随包安装脚本与哈希同步（cli/data）" node ../cli/scripts/sync-data.mjs --check
+# 年报文档口径与精简双文档（Wave 4 T4）：文档点名的代码位置 / 图标数字 / 阻塞词 / 决策与归档入口，fail-closed。
+run "年报文档引用与口径"              uv run --frozen python ../ops/ci/check_annual_docs.py --quiet
+# 品牌图标库生成物（Wave 4 T3）：生成物核对无条件进早失败入口，脚本缺失即失败（fail-closed）。
+run "品牌图标库生成物"              python3 ../ops/ci/gen_brand_marks.py --check
 run "更新说明书写规则与取句行为"      python3 -I ../ops/release/tools/test_changelog_notes.py
 exit "${fail}"

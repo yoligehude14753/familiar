@@ -70,16 +70,25 @@ def add_upload(app, file_id: str = "upl_fs1") -> str:
     return app.uploads.resolve([file_id])[0]["file_id"]
 
 
-async def test_only_first_pending_starter_generates_annual_report(app, fake_llm, offline_census):
+@pytest.fixture
+def new_install_profile(monkeypatch, tmp_path):
+    # 首次安装使用随包的 open 策略。无种子的开发树沿用旧版首屏自动生成动态的行为。
+    from test_profile_seed import point_at
+
+    point_at(monkeypatch, tmp_path, "open")
+
+
+async def test_only_first_pending_starter_generates_annual_report(new_install_profile, app, fake_llm, offline_census):
     """引导完成前没有首屏入口；完成后的首个 pending 年报 starter 直跑工具一次，交付一张年报卡，不调主模型。"""
     client = rpc(app)
     year = clock.now_local().year
     assert not (await client.call("home.first_screen", {}))["starters"]
-    assert not app.first_screen.is_annual_report_trigger("main", "fs_annual_000000000000", f"帮我生成 {year} AI 年报")
+    assert not app.first_screen.resolve_direct_action("main", "fs_annual_000000000000", f"帮我生成 {year} AI 年报")
     assert fake_llm.calls == []
 
     await client.call("onboarding.complete", {"version": 2})
     out = await client.call("home.first_screen", {})
+    assert out["doing"] is None
     starters = out["starters"]
     assert len(starters) == 3 and [s["kind"] for s in starters] == ["annual_report", "pick", "pick"]
     assert [s["by"] for s in starters] == ["trigger", "pick", "pick"]

@@ -1,4 +1,4 @@
-// 入口：读已保存的登录态，没有就免口令自动登录（Core 地址 = 当前 origin），连不上每 3 s 重试。
+// 入口：读已保存的登录态，没有则按浏览器当前站点或壳指定的 Core 地址登录，连不上每 3 s 重试。
 // 进门只有 4 条路（全端 0 口令 / 0 恢复码 / 0 6 位确认）：本机免登录 auto_login → Noise 加入链接（含 H5 的 #join=）→
 // POST /v1/auth/device（设备凭据 pds_ + HttpOnly cookie pam_device）→ refresh。要加入链接的整屏门是 components/ReconnectGate.tsx。
 // 首次体验（2026-11-11）：会话没建好时不再整屏遮罩，400 ms 后先给能打字的聊天页（components/PreChat），连接状态放在输入框上方。
@@ -7,13 +7,14 @@ import { createRoot } from 'react-dom/client'
 import { installTunnelBridge } from './lib/tunnel'
 import './styles.css'
 import './desktop.css'
-import { clearSession, isNative, isShellFirstOpen, loadSession, nativeCall, nativePost, type StoredSession } from './lib/bridge'
-import { CoreClient, deviceLogin, DeviceRemovedError, NeedsJoinError, WrongCoreError, autoLogin, defaultBase, failureReason, type ConnError } from './lib/client'
+import { clearSession, isNative, isNativeTransportShell, isShellFirstOpen, isElectronShell, persistSession, SessionSaveError, loadSession, nativePost, nativeSessionPending, notifyPageReady, onNativeSession, type StoredSession } from './lib/bridge'
+import { CoreClient, deviceLogin, DeviceRemovedError, NeedsJoinError, WrongCoreError, autoLogin, loginCandidate, defaultBase, failureReason, type ConnError } from './lib/client'
 import { backoffDelay } from './lib/net'
 import { bootClear } from './lib/bootCache'
-import { FIRSTOPEN_EVENT } from './components/OtherEntry'
+import { browserResetPending, finishBrowserSetup } from './lib/deviceSecret'
+import { ConnExits, FIRSTOPEN_EVENT, goOtherEntry } from './components/OtherEntry'
 import type { EventFrame } from './lib/types'
-import { FirstOpen } from './components/FirstOpen'
+import { FirstOpen, finishShellFirstOpen } from './components/FirstOpen'
 import { ReconnectGate, reconnectFailText } from './components/ReconnectGate'
 import { App } from './App'
 import { ChatStore } from './lib/chat'
@@ -29,7 +30,7 @@ import { attachClientConfig } from './lib/clientConfig'
 import { attachDeps } from './lib/deps'
 import { attachNavBar } from './lib/tabOrder'
 import { attach } from './lib/attach'
-import { Toasts, Loading, BootHold, toast } from './components/ui'
+import { Toasts, Loading, BootHold, PageState, toast } from './components/ui'
 import { ShareAccept } from './components/ShareAccept'
 import { PreChat } from './components/PreChat'
 import { backTarget, holdBoot, lastHealth, rememberHealth, type BackTo } from './lib/privateGate'
@@ -42,6 +43,8 @@ import { t } from './lib/i18n'
 import { reloadOnReplaced } from './lib/dataOps'
 import { setHttpHandlers } from './lib/http'
 import { AppErrorBoundary, installChunkReload } from './components/AppErrorBoundary'
+import { ParticipantPage } from './pages/Participant'
+import { startupMode } from './lib/participant'
 
 let wake: (() => void) | null = null
 /** 首次连接的失败计数（「立即重试」中止的那次不算），PreChat 据此判断连续 3 次失败（onboarding-empty §8.1 S5） */
@@ -49,20 +52,34 @@ const failSubs = new Set<(why?: ConnError) => void>()
 const onLoginFail = (f: (why?: ConnError) => void) => { failSubs.add(f); return () => { failSubs.delete(f) } }
 /** 「立即重试」分两半：wake 中止挂着的那次请求 / 跳过正在等的退避；Root 里另外再让连接 effect 真跑一遍
  *  （ensureSession 已经因为非重试类错误结束时 wake 是 null，只 wake 的话按钮点了什么都不会发生）。 */
-async function ensureSession(signal?: AbortSignal): Promise<StoredSession> {
+async function ensureSession(signal?: AbortSignal): Promise<StoredSession | null> {
+  if (!isNative() && browserResetPending()) return null
   const saved = await loadSession()
   if (saved) return saved
-  // 令牌丢了的同一台设备：先用本地凭据（pds_ / pam_device cookie）自己换一对，换不到再走本机免登录
-  const byDevice = await deviceLogin(defaultBase(), signal)
-  if (byDevice) return byDevice
+  const base = defaultBase()
+  if (!base) return null
+  // 浏览器凭据按站点隔离。包内页面共用一个源，不能把上一台主机的设备凭据交给新选的地址。
+  if (location.protocol.startsWith('http')) {
+    const byDevice = await deviceLogin(base, signal)
+    if (byDevice) return byDevice
+  }
   for (let n = 0; ; n++) {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     const ac = new AbortController()
     const abort = () => ac.abort()
     signal?.addEventListener('abort', abort, { once: true })
     wake = abort
-    try { return await autoLogin(defaultBase(), { signal: ac.signal }) } catch (e) {
-      if (signal?.aborted || e instanceof NeedsJoinError || e instanceof DeviceRemovedError) throw e
+    try {
+      // Electron 在换地址和本机安装期间只注入候选地址，原绑定仍在磁盘上。
+      if (isElectronShell()) {
+        const s = await loginCandidate(base, ac.signal)
+        if (ac.signal.aborted) throw new DOMException('Aborted', 'AbortError')
+        await persistSession(s, { url: s.base, host_id: s.host_id, core_pub: s.core_pub, saved_at: s.saved_at })
+        return s
+      }
+      return await autoLogin(base, { signal: ac.signal })
+    } catch (e) {
+      if (signal?.aborted || e instanceof NeedsJoinError || e instanceof DeviceRemovedError || e instanceof WrongCoreError || e instanceof SessionSaveError) throw e
       if (!ac.signal.aborted) {
         const why = failureReason(e)
         failSubs.forEach((f) => f(why))
@@ -81,6 +98,7 @@ async function ensureSession(signal?: AbortSignal): Promise<StoredSession> {
  *  /v1/health 不是 Core 的 JSON（404、网页回退）才算；网络出错按是 Core 处理，交给原来的重试循环 */
 async function needFirstOpen(): Promise<boolean> {
   if (isNative() || !location.protocol.startsWith('http')) return false
+  if (browserResetPending()) return true
   if (await loadSession()) return false
   const ac = new AbortController()
   const to = setTimeout(() => ac.abort(), 5000)
@@ -164,6 +182,12 @@ function Root() {
   const [session, setSession] = useState<StoredSession | null>(null)
   const [joinReason, setJoinReason] = useState<'needs_join' | 'removed' | null>(null)
   const reconnect = joinReason !== null
+  const pending = !session && !isShellFirstOpen() && nativeSessionPending()
+  useEffect(() => {
+    const off = pending ? onNativeSession(setSession) : undefined
+    notifyPageReady()
+    return off
+  }, [pending])
   // 分流页：null = 还在判断（needFirstOpen），true = 显示，false = 照常自动连接
   // 无团队版碰到团队邀请时先停在固定页（noGroupJoin），此时连 /v1/health 都不探：不进任何联网分支
   const [noCore, setNoCore] = useState<boolean | null>(bootNoGroup ? true : hashJoin ? false : isShellFirstOpen() ? true : isNative() ? false : null)
@@ -181,6 +205,22 @@ function Root() {
   const [joining, setJoining] = useState(!!hashJoin) // 地址栏带来的加入链接正在兑换
   // 地址栏 #join= 兑换失败的原因（P1-10）：原样交给 ReconnectGate，过期 / 已用 / 设备标识冲突 / 线路全不通各说各的
   const [joinFail, setJoinFail] = useState<{ link: string; error: unknown } | null>(null)
+  const [finishing, setFinishing] = useState<'waiting' | 'failed' | null>(null)
+  const cancelFinish = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelFinish.current?.(), [])
+  const completeJoin = (s?: StoredSession) => {
+    setJoining(false); setJoinFail(null); setJoinReason(null); setLoginFailed(false); setBackTo(null)
+    if (isShellFirstOpen()) {
+      setNoCore(true); setFinishing('waiting')
+      cancelFinish.current?.()
+      cancelFinish.current = finishShellFirstOpen(() => setFinishing('failed'))
+      return
+    }
+    if (s) {
+      if (!isNative()) finishBrowserSetup()
+      setSession(s); setNoCore(false)
+    } else setNoCore(true)
+  }
   const viewRef = useRef({ reconnect })
   viewRef.current = { reconnect }
   // 已经连着一台 Familiar（App 正在跑）：热启动时又来一条加入链接，失败的说明没法交给整屏门（它只在没有 client 时才画），改成弹一句
@@ -228,10 +268,7 @@ function Root() {
       (s) => {
         if (!live || !joinRoundActive(hashJoinRound)) return
         carryJoinShareCode(hashJoin) // WP-2：载荷带 s 时算力链接已经进待兑换队列（见 lib/join 的那一处）
-        setSession(s); setNoCore(false); setJoining(false); setJoinFail(null)
-        // Windows 壳把自家 scheme 的加入链接变成 app://familiar/index.html#join=…（windows/src/entry.ts joinLoadUrl）：包内分流页
-        // 连不了 Core 的登录接口，加入成功后交给壳换到会话的入口（同 FirstOpen 的 onDone）。不在壳里时是 null 调用，无副作用。
-        if (isShellFirstOpen()) void nativeCall({ type: 'firstopen.done' })
+        completeJoin(s)
       },
       (error: unknown) => { if (!live || error instanceof JoinCancelled || !joinRoundActive(hashJoinRound)) return; setJoining(false); setJoinFail({ link: hashJoin, error }); setJoinReason('needs_join') },
     )
@@ -253,8 +290,7 @@ function Root() {
         endJoin(true, round)
         if (!joinRoundActive(round)) return
         carryJoinShareCode(link) // WP-2：同上——一条加入链接把算力一起带进来，不再让用户贴第二条
-        setSession(s); setNoCore(false); setJoining(false); setJoinFail(null)
-        if (isShellFirstOpen()) void nativeCall({ type: 'firstopen.done' })
+        completeJoin(s)
       },
       (error: unknown) => {
         endJoin(false, round)
@@ -275,12 +311,16 @@ function Root() {
     return () => { live = false }
   }, [publicPreview, noCore])
   useEffect(() => {
-    if (publicPreview || hashJoin) return
+    if (publicPreview || hashJoin || pending || session) return
     if (noCore !== false) return          // 分流页还没走完：不往当前网址自动登录
     if (reconnect) return                 // 已经在加入页：不再反复重试（重试＝重新申请，没意义）
     const ac = new AbortController()
     setLoginErr(null)                     // 这一轮重新开始：旧的那条错误不再挂着
-    ensureSession(ac.signal).then(setSession, (e) => {
+    ensureSession(ac.signal).then((s) => {
+      if (ac.signal.aborted) return
+      if (s) setSession(s)
+      else setNoCore(true)
+    }, (e) => {
       if (ac.signal.aborted) return
       if (e instanceof NeedsJoinError || e instanceof DeviceRemovedError) {
         bootClear()
@@ -292,18 +332,21 @@ function Root() {
       setLoginFailed(true)
     })
     return () => ac.abort()
-  }, [publicPreview, noCore, reconnect, retryTick])
-  // 「没有其他设备？扫码、粘贴加入链接或换个地址」（components/OtherEntry.tsx）：浏览器里回首次分流页，旧会话丢掉
+  }, [publicPreview, noCore, reconnect, retryTick, pending, session])
+  // 「没有其他设备？扫码、粘贴加入链接或换个地址」（components/OtherEntry.tsx）：浏览器里回首次分流页，明确重置才丢弃磁盘上的旧会话
   // 兑换闸（lib/join 的 beginJoin / endJoin）也在这里拨回初始（P2）：闸只防**同一次**加入重入（一次性令牌不兑第二遍），
   // 不阻止换会话之后的新加入。不拨的话 joinedOnce 跟着整个 SPA 生命周期不放——加入成功后点「换个地址」回首屏、
   // 或者热启动再点一条新 #join=，watchHashJoin 先擦掉 hash 又被 joinBlocked() 静默丢掉，看起来就是「点了没反应」。
   useEffect(() => {
     const on = () => {
-      setBackTo(backTarget(viewRef.current))
+      const reset = browserResetPending()
+      setBackTo(reset ? null : backTarget(viewRef.current))
+      if (reset) setJoinReason(null)
       resetJoinGate()
       setJoining(false); setJoinFail(null)
       // 分流页打开期间保留加入原因，返回时仍能说明设备被移除。
-      clearSession(); bootClear(); setSession(null); setNoCore(true)
+      if (reset) { clearSession(); bootClear() }
+      setSession(null); setNoCore(true)
     }
     window.addEventListener(FIRSTOPEN_EVENT, on)
     return () => window.removeEventListener(FIRSTOPEN_EVENT, on)
@@ -368,15 +411,38 @@ function Root() {
   // 无团队版（VITE_GROUP=0）碰到 #join= / familiar://invite#…：地址栏已经擦干净，这里只画一页固定说明，不连、不兑、不弹。
   // 「返回首页」= 放掉这一页，照常走「这台页是不是 Core 托管的」判断再自动连接（首页就是聊天）。
   if (noGroupJoin) return <><NoGroupJoin onBack={() => { setNoGroupJoin(false); setNoCore(null) }} /><Toasts /></>
+  if (finishing) return <PageState fill="screen" graceMs={0} kind={finishing === 'failed' ? 'error' : 'connecting'}
+    title={finishing === 'failed' ? t('这次登录没有进行下去，请重试') : t('正在连接…')}
+    action={finishing === 'failed' ? t('重试') : undefined} onAction={() => completeJoin()}>
+    <button className="btn ghost" onClick={() => {
+      cancelFinish.current?.(); setFinishing(null); resetJoinGate(); goOtherEntry()
+    }}>{t('其他连接方式')}</button>
+  </PageState>
+  // 探测与握手可能跨过多条线路。用户退出后让旧轮次失效，迟到的结果不能覆盖下一次选择。
+  if (!client && joining) return <PageState kind="connecting" fill="screen" graceMs={0} title={t('正在加入…')}
+    action={t('其他连接方式')} onAction={() => {
+      if (isNative()) { resetJoinGate(); setJoining(false); setJoinFail(null); setNoCore(true) }
+      goOtherEntry()
+    }} />
   if (hold) return <BootHold />
-  // Windows 壳的分流页在 app://familiar，连不了 Core 的登录接口：配对完成交给壳换到会话的入口（bridge firstopen.done）
+  // Mac 正在恢复已绑定的会话。原生负责刷新令牌，页面不再发起第二次登录。
+  if (pending && !reconnect && !noCore) return (
+    <main className="first-run entry-page">
+      <h1 className="t-page-title" role="status">{t('正在连接…')}</h1>
+      <div className="entry-actions">
+        <button className="btn block primary" onClick={() => nativePost({ type: 'session.retry' })}>{t('立即重试')}</button>
+        <ConnExits />
+      </div>
+    </main>
+  )
+  // 配对完成后通知壳注入新会话，页面仍从本地加载。
   if (noCore && !session && !joining) return <><FirstOpen onDone={() => {
-    if (isShellFirstOpen()) { void nativeCall({ type: 'firstopen.done' }); return }
-    void loadSession().then((s) => { setBackTo(null); setJoinReason(null); if (s) setSession(s); setNoCore(false) })
-  }} onExit={backTo === 'reconnect' && !isNative() ? () => {
+    if (isShellFirstOpen()) completeJoin()
+    else void loadSession().then((s) => completeJoin(s ?? undefined))
+  }} onExit={backTo && !isNative() ? () => {
     setBackTo(null); setNoCore(false)
   } : undefined} /><Toasts /></>
-  if (!client && reconnect) return <><ReconnectGate failed={joinFail} removed={joinReason === 'removed'} onDone={(s) => { setJoinReason(null); setLoginFailed(false); setJoinFail(null); setSession(s) }} /><Toasts /></>
+  if (!client && reconnect) return <><ReconnectGate failed={joinFail} removed={joinReason === 'removed'} onDone={completeJoin} /><Toasts /></>
   // 同一个 PreChat 实例从「连接中 / 连不上」一直留到淡出结束（不重挂，状态不跳）；App 外层结构固定，leaving 结束时不重挂
   return (
     <div className="app-stack">
@@ -395,6 +461,13 @@ function Root() {
   )
 }
 
+/** Branch at the component boundary so moving between a public invite and Core routes never changes Root's hook order. */
+function Entry() {
+  const route = useRoute()
+  if (startupMode(route.page) === 'participant_public') return <ParticipantPage />
+  return <Root />
+}
+
 installChunkReload() // 部署后旧 chunk 404：自动整页刷新一次
-installTunnelBridge() // Service Worker：数据请求转进 Noise 加密连接（lib/tunnel.ts）
-createRoot(document.getElementById('root')!).render(<StrictMode><AppErrorBoundary><Root /></AppErrorBoundary></StrictMode>)
+if (!isNativeTransportShell()) installTunnelBridge() // Service Worker：数据请求转进 Noise 加密连接（lib/tunnel.ts）；native transport 模式由原生命中隧
+createRoot(document.getElementById('root')!).render(<StrictMode><AppErrorBoundary><Entry /></AppErrorBoundary></StrictMode>)

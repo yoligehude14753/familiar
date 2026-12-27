@@ -14,6 +14,7 @@ import { Switch } from './ui'
 import { loopError } from './GoalLoop'
 import { envKind, envLimit, envMeta, residueDone, residueLine } from '../lib/runtimeEnv'
 import { usePoll } from '../lib/poll'
+import { QuotaPanel, type CapabilitySnapshotView } from './QuotaPanel'
 
 /** 运行中心的行（runs.status.jobs_ui，始终带，端上只读它）：行里的话、能做的操作都是 Core 写好的；生成卡片汇总一行、点开才是逐条。 */
 function JobsRows({ ui, busy, onAct }: { ui: JobsUi; busy: string | null; onAct: (r: JobRow, id: string) => void }) {
@@ -85,6 +86,7 @@ export function BackgroundPanel({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const d = q.data
   const model = rq.data ? [gateLine(rq.data.gate), sourceLine(rq.data.gate), modelLine(rq.data.model)].filter(Boolean).join(' · ') : ''
+  const snapshot = (rq.data as (RunsStatus & { capability_snapshot?: CapabilitySnapshotView }) | null | undefined)?.capability_snapshot
   const failed = rq.data?.failed ?? []
   const envs = rq.data?.envs
   const setPaused = async (paused: boolean) => {
@@ -176,6 +178,8 @@ export function BackgroundPanel({ onClose }: { onClose: () => void }) {
           {model && <p className="t-caption muted bg-sub">{model}</p>}
           {rq.data?.jobs_ui ? <JobsRows ui={rq.data.jobs_ui} busy={stopping} onAct={(r, id) => void actJob(r, id)} /> : <p className="t-body muted goals-note">{tr('现在没有在跑的')}</p>}
         </section>
+
+        <QuotaPanel snapshot={snapshot} />
 
         {envs && <section className="bg-sec" aria-labelledby="bg-env">
           <h3 id="bg-env" className="t-section">{tr('占着的环境')}</h3>

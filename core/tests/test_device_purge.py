@@ -22,7 +22,7 @@ def obs(app, oid, device, source="mac.chrome_history", raw=None, text="x"):
 
 def session(app, device, sid, cwd):
     st = {"sid": sid, "cwd": cwd, "title": sid, "turns": 2, "last_ts": now()}
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                   (f"node:{device}:/home/{sid}.jsonl", "claude", "claude", 1, now(), 1, json.dumps(st), 1, now(), now()))
 
@@ -49,7 +49,7 @@ def snapshot(app):
     q = lambda sql, *a: sorted(tuple(r.values()) for r in app.db.all(sql, a))
     return {
         "obs": q("SELECT id FROM observations WHERE device_id IS NOT ? OR device_id IS NULL", F),
-        "files": q("SELECT path FROM agent_ingest_files WHERE path NOT LIKE ?", f"node:{F}:%"),
+        "files": sorted(tuple(r.values()) for r in app.agent_db.all("SELECT path FROM agent_ingest_files WHERE path NOT LIKE ?", (f"node:{F}:%",))),
         "items": q("SELECT item_id, consolidated FROM memory_items WHERE item_id NOT IN ('i_f')"),
         "claims": q("SELECT claim_id FROM memory_claims"),
         "projects": q("SELECT project FROM history_projects WHERE project NOT IN ('/Users/f/proj', ?)", f"node:{F}:/f2"),

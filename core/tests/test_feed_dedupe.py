@@ -244,3 +244,75 @@ async def test_cancelling_context_prep_abandons_thread_and_frees_quota(app, fake
         await _threads_empty(app)
     usage = resources.shared().usage("goal_read")
     assert usage.occupied == 0 and usage.waiting == 0
+
+
+@pytest.mark.parametrize("entry", ["auto_start", "start", "generate"])
+@pytest.mark.cfg(modules={"feed": True})
+async def test_stop_all_stops_inflight_feed_generation(app, fake_llm, entry):
+    """关停 stop_all 必须收掉三种入口起的动态生成：它们常驻在 feed/plan 模型调用里，
+    只登记外层任务或只收 bg 已登记任务时，shutdown 在 db.close 之后还会被 _inflight 迟到写库。"""
+    from pam.jobs import pipeline
+
+    app.feed.set_prompt("AI 测试")
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def hook(messages):
+        if step_of(messages) == "feed/plan":
+            entered.set()
+            await release.wait()
+
+    fake_llm.hook = hook
+    fake_llm.responder = _responder(["轻量模型发布"])
+    own = []
+
+    def background(coro):
+        task = app.job_manager.spawn(coro, name="feed.auto")
+        own.append(task)
+        return task
+
+    caller = None
+    try:
+        if entry == "auto_start":
+            assert app.feed.auto_start(background) is True
+        elif entry == "start":
+            assert app.feed.start(kind="adhoc", trigger="manual") is True
+        else:
+            caller = asyncio.create_task(app.feed.generate(kind="adhoc", trigger="manual"))
+            own.append(caller)
+        await asyncio.wait_for(entered.wait(), 5)  # 已进模型（不靠固定睡眠）
+        inflight = app.feed._inflight
+        assert inflight is not None and not inflight.done()
+        own.append(inflight)
+        assert app.db.one("SELECT COUNT(*) AS n FROM workflow_runs WHERE workflow='feed' AND status='running'")["n"] == 1
+
+        left = await app.job_manager.stop_all(2.0)
+
+        assert left == []
+        assert app.feed._inflight is inflight and inflight.done()
+        assert not [w for w in pipeline.ACTIVE.values() if w.app is app and w.workflow == "feed"]
+        assert not app.db.all("SELECT run_id FROM workflow_runs WHERE workflow='feed' AND status='running'")
+        assert not [t for t in app.job_manager.bg.pending() if t in own or t is inflight]
+        assert not app.job_manager.bg.pending("feed")
+        assert not [j for j in app.job_manager.registry.jobs.values()
+                    if j.live and (j.label == "feed" or str(j.label).startswith("feed/"))]
+        assert not [t for t in app.job_manager.gate.tickets.values() if str(t.label).startswith("feed/")]
+        assert not app.db.all("SELECT 1 AS x FROM editions")
+        assert not app.db.all("SELECT 1 AS x FROM units")
+        assert app.db.one("SELECT 1 AS x")["x"] == 1  # DB 仍可查，且取消没留下迟到写入
+        outcome = (await asyncio.gather(inflight, return_exceptions=True))[0]
+        assert isinstance(outcome, FeedUnavailable)  # 原 FeedUnavailable 协议不变
+        if caller is not None:
+            (call_outcome,) = await asyncio.wait_for(asyncio.gather(caller, return_exceptions=True), 2.0)
+            assert isinstance(call_outcome, FeedUnavailable)
+    finally:
+        release.set()
+        fake_llm.hook = None
+        live = list({id(t): t for t in [*own, *app.job_manager.bg.pending("feed")]
+                     if t is not None and not t.done()}.values())
+        for task in live:
+            task.cancel()
+        if live:
+            await asyncio.gather(*live, return_exceptions=True)
+    assert not app.db.all("SELECT 1 AS x FROM editions")
+    assert not app.db.all("SELECT 1 AS x FROM units")
+    assert app.db.one("SELECT 1 AS x")["x"] == 1

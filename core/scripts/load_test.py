@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 干什么：本机压测 pam serve（子进程，临时 PAM_HOME，端口由测试 Familiar 助手选（tests/support/temp_core.py，避开线上口），地址全是假的），模型走 scripts/mock_llm.py 假模型；结果写 ../docs/load-test.md 与 ../docs/bench/load-test.json。
+# 干什么：本机压测 pam serve（子进程，临时 PAM_HOME / HOME，端口由测试 Familiar 助手选（tests/support/temp_core.py，避开线上口），地址全是假的），模型走 scripts/mock_llm.py 假模型；结果每次写到独立目录（默认 .familiar-bench/load-test/<时间>-<pid>-<随机>，可用 --output-dir 指定），不合并旧结果、不写 docs。
 # 怎么跑：cd core && uv run --with psutil python scripts/load_test.py [--only chat,long,replay,sched,pipe,nodes,browser,slow] [--quick] [--smoke-real]
 # 需要什么：只用本机回环；不连 heyi 实例、不调真模型（--smoke-real 例外：用默认 provider 跑 2 轮并发 ≤2）。云端浏览器用本机 headless Chromium（playwright）。
 from __future__ import annotations
@@ -18,6 +18,7 @@ import sys
 import textwrap
 import threading
 import time
+import uuid
 from pathlib import Path
 
 import aiohttp
@@ -28,15 +29,19 @@ sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "tests" / "support"))
 from mock_llm import MockLLM  # noqa: E402
 import temp_core  # noqa: E402  测试 Familiar 助手：选端口、建目录、假地址、删前记 host_id、只清自己登记的（运行环境管理步 8）
+from pam.identity.trust import LOCAL_CLI_HEADER  # noqa: E402
+from pam.runtime.core_lock import read_info  # noqa: E402
 
 CONCURRENCY = [int(x) for x in os.environ.get("LOAD_CONCURRENCY", "1,5,20,50").split(",")]
 TURNS_PER_CLIENT = int(os.environ.get("LOAD_TURNS", 3))
 TTFT_MS, TOKEN_MS, TOKENS = float(os.environ.get("MOCK_TTFT_MS", 300)), float(os.environ.get("MOCK_TOKEN_MS", 15)), int(os.environ.get("MOCK_TOKENS", 60))
 LONG_TURNS = int(os.environ.get("LOAD_LONG_TURNS", 500))
 REPLAY_N = int(os.environ.get("LOAD_REPLAY_N", 5000))
+REPLAY_WINDOW = REPLAY_N + 128  # 另外容纳真实客户端上线、下线等事件，不删设备或截掉测试批次
 SCHED_N = int(os.environ.get("LOAD_SCHED_N", 50))
-OUT_MD = ROOT.parent / "docs" / "load-test.md"
-OUT_JSON = ROOT.parent / "docs" / "bench" / "load-test.json"
+SCHED_CHAT_TURNS = int(os.environ.get("LOAD_SCHED_CHAT_TURNS", 3))  # 0 = 持续施压，不留排空窗口
+DEFAULT_OUTPUT_ROOT = ROOT.parent / ".familiar-bench" / "load-test"
+COMPACTION_POLICY = "[compaction]\ntrigger_ratio = 0.08\nkeep_recent_tokens = 2000\n"
 FAKE_SEARCH = textwrap.dedent('''
     import json, sys
     q = sys.argv[sys.argv.index("--query") + 1]
@@ -138,7 +143,7 @@ def core_child() -> None:
 
 # ---------------- 启动 Core（子进程）----------------
 class Core:
-    def __init__(self, llm_port: int | None, *, scheduler: bool = False, extra_toml: str = "", real: bool = False, env: dict | None = None):
+    def __init__(self, llm_port: int | None, *, scheduler: bool = False, extra_toml: str = "", context_policy: str = "", replay_window: int = 5000, real: bool = False, env: dict | None = None):
         self.home = temp_core.make_home("pam-load-")
         self.dir, self.port = self.home.path, self.home.port
         self.stats_path = self.dir / "stats.json"
@@ -150,26 +155,42 @@ class Core:
             prov = (f'[[providers]]\nname = "mock"\nbase_url = "http://127.0.0.1:{llm_port}/v1"\ntoken_file = ""\nmodels = ["*"]\n\n'
                     '[relay]\nconnect_timeout_s = 5\nread_timeout_s = 60\ntotal_timeout_s = 300\nmax_retries = 1\n\n'
                     '[models]\nchat = "mock-model"\nfallback = []\n\n[models.effort]\n\n')
+        policy_dir = self.dir / "design" / "policies"
+        policy_dir.mkdir(parents=True, exist_ok=True)
+        (policy_dir / "update.toml").write_text("enabled = false\n", encoding="utf-8")
+        if context_policy:
+            (policy_dir / "context.toml").write_text(context_policy, encoding="utf-8")
+            # 本地假模型按压缩器的六段 JSON 契约返回，不用自由文本冒充结构化摘要。
+            (policy_dir / "llm_kinds.toml").write_text(
+                '[kinds."chat.compaction"]\nrequire = ["json_schema"]\n', encoding="utf-8")
         sched = "" if "[schedule]" in extra_toml else "[schedule]\ntick_s = 1\n\n"
+        isolation = ("[sources]\ndefault_read = false\ndefault_sync = false\nmedia_text_default = false\n\n"
+                     f"[gateway]\nlan_auto = false\nrelay_auto = false\nreplay_max = {replay_window}\n\n"
+                     "[engines]\nautosetup = false\n\n")
         toml = (prov + f'[search]\nscript = "{search}"\npython = "{sys.executable}"\n\n'
-                '[feed]\ninclude_machine_status = false\n\n' + sched + extra_toml)
+                '[feed]\ninclude_machine_status = false\n\n' + isolation + sched + extra_toml)
         if not real:
             (self.dir / "config.toml").write_text(toml, encoding="utf-8")
         self.scheduler = scheduler
         self.env = env or {}
         self.proc: subprocess.Popen | None = None
 
+    def child_env(self, **extra: str) -> dict:
+        env = temp_core.env_for(self.home, HOME=str(self.dir), **{**self.env, **extra})
+        env["HOME"] = env["PAM_HOME"] = str(self.dir)
+        return env
+
     async def start(self) -> "Core":
         if not (self.dir / "config.toml").exists():  # --smoke-real：先让 pam 写默认配置
             subprocess.run([sys.executable, "-m", "pam.cli", "--data-dir", str(self.dir), "doctor"], cwd=ROOT, capture_output=True,
-                           env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+                           env=self.child_env(PYTHONPATH=str(ROOT / "src")))
         args = [sys.executable, __file__, "--core-child", "--data-dir", str(self.dir), "serve", "--host", "127.0.0.1", "--port", str(self.port)]
         if not self.scheduler:
             args.append("--no-scheduler")
         self.log = open(self.dir / "core.log", "w", encoding="utf-8")
         temp_core.check(self.dir)  # 带真地址的不许起
         self.proc = subprocess.Popen(args, cwd=ROOT, stdout=self.log, stderr=subprocess.STDOUT,
-                                     env=temp_core.env_for(self.home, LOAD_STATS=str(self.stats_path), PYTHONPATH=str(ROOT / "src"), **self.env))
+                                     env=self.child_env(LOAD_STATS=str(self.stats_path), PYTHONPATH=str(ROOT / "src")))
         temp_core.register_proc(self.home, self.proc.pid)
         async with aiohttp.ClientSession() as s:
             for _ in range(200):
@@ -197,9 +218,30 @@ class Core:
         return c
 
     async def token(self, node_id: str) -> str:
+        info = read_info(self.dir)
+        if self.proc is None or info.get("pid") != self.proc.pid:
+            raise RuntimeError("core.json 的 pid 与临时 Core 进程不匹配，拒绝发送登录请求")
+        if info.get("port") != self.port:
+            raise RuntimeError("core.json 的 port 与临时 Core 端口不匹配，拒绝发送登录请求")
+        if not info.get("ready"):
+            raise RuntimeError("core.json 尚未标记 ready，拒绝发送登录请求")
+        local_token = info.get("token")
+        if not isinstance(local_token, str) or not local_token:
+            raise RuntimeError("core.json 缺少本机凭据，拒绝发送登录请求")
         async with aiohttp.ClientSession() as s:
-            async with s.post(f"{self.url}/v1/auth/login", json={"node_id": node_id, "platform": "web", "display_name": node_id}) as r:
-                return (await r.json())["access_token"]  # 不打印
+            async with s.post(f"http://127.0.0.1:{self.port}/v1/auth/login",
+                              json={"node_id": node_id, "platform": "web", "display_name": node_id},
+                              headers={LOCAL_CLI_HEADER: local_token}, allow_redirects=False) as r:
+                if r.status != 200:
+                    raise RuntimeError(f"Core 登录失败（HTTP {r.status}）")
+                try:
+                    data = await r.json()
+                except (aiohttp.ClientError, ValueError):
+                    raise RuntimeError("Core 登录响应无法解析") from None
+                access = data.get("access_token") if isinstance(data, dict) else None
+                if not isinstance(access, str) or not access:
+                    raise RuntimeError("Core 登录响应缺少 access_token")
+                return access  # 不打印
 
     def reset_stats(self) -> None:
         os.kill(self.proc.pid, signal.SIGUSR1)
@@ -272,16 +314,25 @@ class Client:
         self.n = 0
         self.closed = False
         self.on_frame = None
+        self.sess = None
+        self.ws = None
+        self.reader = None
 
-    async def connect(self, last_seq: int = 0, epoch: str | None = None) -> dict:
-        self.sess = aiohttp.ClientSession()
-        self.ws = await self.sess.ws_connect(f"{self.core.url}/v1/ws", max_msg_size=64 * 2**20, heartbeat=None)
-        hello = {"type": "hello", "access_token": await self.core.token(self.node_id), "node_id": self.node_id, "platform": "web", "last_seq": last_seq}
-        if epoch:
-            hello["epoch"] = epoch
-        await self.ws.send_json(hello)
-        self.reader = asyncio.create_task(self._read())
-        return await self.wait(lambda f: f.get("type") in ("hello_ok", "error"), 10)
+    async def connect(self, last_seq: int = 0, epoch: str | None = None, *, access_token: str | None = None) -> dict:
+        try:
+            self.sess = aiohttp.ClientSession()
+            self.ws = await self.sess.ws_connect(f"{self.core.url}/v1/ws", max_msg_size=64 * 2**20, heartbeat=None)
+            token = access_token if access_token is not None else await self.core.token(self.node_id)
+            hello = {"type": "hello", "stream_modes": ["v2"], "access_token": token,
+                     "node_id": self.node_id, "platform": "web", "last_seq": last_seq}
+            if epoch:
+                hello["epoch"] = epoch
+            await self.ws.send_json(hello)
+            self.reader = asyncio.create_task(self._read())
+            return await self.wait(lambda f: f.get("type") in ("hello_ok", "error"), 10)
+        except BaseException:
+            await self.close()
+            raise
 
     async def _read(self):
         try:
@@ -324,10 +375,21 @@ class Client:
         del self.frames[:len(self.frames) - keep_last]
 
     async def close(self) -> None:
-        if not self.closed:
-            await self.ws.close()
-        self.reader.cancel()
-        await self.sess.close()
+        self.closed = True
+        ws, self.ws = self.ws, None
+        reader, self.reader = self.reader, None
+        sess, self.sess = self.sess, None
+        if ws is not None and not getattr(ws, "closed", False):
+            try:
+                await ws.close()
+            except Exception:
+                pass
+        if reader is not None:
+            if not reader.done():
+                reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
+        if sess is not None and not getattr(sess, "closed", False):
+            await sess.close()
 
 
 def pct(xs: list[float], p: float) -> float | None:
@@ -338,7 +400,7 @@ def pct(xs: list[float], p: float) -> float | None:
 
 
 async def turn(cl: Client, text: str, sid: str | None = None, side: bool = False, timeout: float = 180) -> dict:
-    """一轮 chat.stream：返回 {ok, sid, ttft_ms, total_ms, status, err}。TTFT = 发送 → 该会话首个 delta.text_append。"""
+    """一轮 chat.stream。只统计真实可见的 v2 正文，流已结束且没拿到正文时不报 TTFT。"""
     t0 = time.monotonic()
     p = {"text": text, **({"session_id": sid} if sid else {}), **({"side": True} if side else {})}
     try:
@@ -346,11 +408,23 @@ async def turn(cl: Client, text: str, sid: str | None = None, side: bool = False
         if not r["ok"]:
             return {"ok": False, "err": r["error"]["code"], "sid": sid}
         sid = r["result"]["session_id"]
-        first = await cl.wait(lambda f: f.get("event") in ("delta.text_append", "delta.turn_done") and f["payload"]["session_id"] == sid
-                              and f["_t"] >= t0, timeout)  # 出错的轮没有正文：turn_done 先到就不必等满超时
+        first = await cl.wait(lambda f: f["_t"] >= t0 and f.get("payload", {}).get("session_id") == sid and (
+            f.get("event") == "delta.turn_done" or
+            (f.get("event") == "delta.message_start" and f["payload"].get("role") == "assistant")), timeout)
+        seen = []
+        if first["event"] == "delta.message_start":
+            mid = first["payload"]["message_id"]
+            snapshot = await cl.req("chat.stream.snapshot", {
+                "session_id": sid, "message_id": mid, "request_id": f"load-{mid}"}, timeout)
+            if snapshot.get("result", {}).get("channels", {}).get("text", {}).get("text"):
+                seen.append(snapshot["_t"])
         done = await cl.wait(lambda f: f.get("event") == "delta.turn_done" and f["payload"]["session_id"] == sid and f["_t"] >= t0, timeout)
+        if first["event"] == "delta.message_start":
+            seen.extend(f["_t"] for f in cl.frames if f.get("type") == "stream.frame" and f.get("message_id") == mid
+                        and f.get("channel") == "text" and f.get("text") and t0 <= f["_t"] <= done["_t"])
+        ttft = (min(seen) - t0) * 1000 if seen and min(seen) <= done["_t"] else None
         st = done["payload"]["status"]
-        return {"ok": st == "done", "sid": sid, "ttft_ms": (first["_t"] - t0) * 1000, "total_ms": (done["_t"] - t0) * 1000, "status": st,
+        return {"ok": st == "done", "sid": sid, "ttft_ms": ttft, "total_ms": (done["_t"] - t0) * 1000, "status": st,
                 "err": None if st == "done" else st}
     except (asyncio.TimeoutError, ConnectionError) as e:
         return {"ok": False, "err": type(e).__name__, "sid": sid}
@@ -358,24 +432,35 @@ async def turn(cl: Client, text: str, sid: str | None = None, side: bool = False
 
 def summarize(results: list[dict]) -> dict:
     ok = [r for r in results if r["ok"]]
-    tt, tot = [r["ttft_ms"] for r in ok], [r["total_ms"] for r in ok]
+    tt, tot = [r["ttft_ms"] for r in ok if r["ttft_ms"] is not None], [r["total_ms"] for r in ok]
     errs: dict[str, int] = {}
     for r in results:
         if not r["ok"]:
             errs[str(r["err"])] = errs.get(str(r["err"]), 0) + 1
     return {"turns": len(results), "errors": len(results) - len(ok), "error_rate": round((len(results) - len(ok)) / max(1, len(results)), 4),
-            "error_kinds": errs, "ttft_p50": pct(tt, 50), "ttft_p95": pct(tt, 95), "ttft_p99": pct(tt, 99),
+            "error_kinds": errs, "ttft_samples": len(tt), "ttft_p50": pct(tt, 50), "ttft_p95": pct(tt, 95), "ttft_p99": pct(tt, 99),
             "turn_p50": pct(tot, 50), "turn_p95": pct(tot, 95), "turn_p99": pct(tot, 99)}
 
 
 # ---------------- 场景 1：并发聊天（含旁聊） ----------------
 async def scenario_chat(llm: MockLLM, quick: bool) -> list[dict]:
-    core = await Core(llm.port).start()
+    core = Core(llm.port)
+    # 各批使用不同设备 ID，断开 WS 后仍计入登录设备数。只给临时核预留本次用量。
+    capacity = sum(CONCURRENCY)
+    if capacity > 16:
+        (core.dir / "design/policies/gateway.toml").write_text(f"[limits]\ndevices_max_per_host = {capacity}\n", encoding="utf-8")
+    await core.start()
     out = []
+    clients = []
     try:
         for n in CONCURRENCY:
             clients = [Client(core, f"c{n}_{i}") for i in range(n)]
-            await asyncio.gather(*(c.connect() for c in clients))
+            connected = await asyncio.gather(*(c.connect() for c in clients), return_exceptions=True)
+            for hello in connected:
+                if isinstance(hello, BaseException):
+                    raise hello
+                if hello.get("type") != "hello_ok":
+                    raise RuntimeError("chat WS handshake failed")
             db0, frames0 = core.db_size(), 0
             core.reset_stats()
             await asyncio.sleep(0.6)
@@ -397,6 +482,7 @@ async def scenario_chat(llm: MockLLM, quick: bool) -> list[dict]:
             st, db1 = core.stats(), core.db_size()
             frames = sum(len(c.frames) for c in clients)
             await asyncio.gather(*(c.close() for c in clients))
+            clients = []
             row = {"clients": n, **summarize(results), "wall_s": round(m.wall, 1), "cpu_pct": m.cpu_pct, "harness_cpu_pct": harness, "rss_peak_mb": m.peak,
                    "events_added": db1["events"] - db0["events"], "events_per_turn": round((db1["events"] - db0["events"]) / max(1, len(results)), 1),
                    "event_bytes_added": db1["event_bytes"] - db0["event_bytes"], "db_mb": db1["db_files_mb"],
@@ -409,6 +495,7 @@ async def scenario_chat(llm: MockLLM, quick: bool) -> list[dict]:
                 print(f"   writes/turn {cnt / max(1, len(results)):5.2f}  {site_}", flush=True)
             out.append(row)
     finally:
+        await asyncio.gather(*(c.close() for c in clients))
         await core.stop()
     return out
 
@@ -416,16 +503,21 @@ async def scenario_chat(llm: MockLLM, quick: bool) -> list[dict]:
 # ---------------- 场景 2：长会话 500 轮，触发多次 compaction ----------------
 async def scenario_long(llm: MockLLM, quick: bool) -> dict:
     n = 60 if quick else LONG_TURNS
-    core = await Core(llm.port, extra_toml="[agent]\ncompaction_chars = 6000\ncompaction_keep_recent = 10\n").start()
+    core = Core(llm.port, context_policy=COMPACTION_POLICY)
+    await core.start()
+    cl = Client(core, "long")
     try:
-        cl = Client(core, "long")
-        await cl.connect()
+        if (await cl.connect()).get("type") != "hello_ok":
+            raise RuntimeError("long WS handshake failed")
         calls0 = len(llm.prompt_chars)
         rss, lens, res = [], [], []
         t0 = time.monotonic()
         sid = None
         for k in range(n):
-            r = await turn(cl, f"第{k}轮：记一下，今天第{k}件事是测压缩。" + "补充说明" * 20, sid=sid, side=sid is None)
+            # 60 轮也要跨越压缩阈值。原 80 字短输入在消息窗口裁剪后达不到 20,971 tokens。
+            r = await turn(cl, f"第{k}轮：记一下，今天第{k}件事是测压缩。" + "补充说明" * 256, sid=sid, side=sid is None)
+            if sid and r.get("sid") != sid:
+                raise RuntimeError("long session changed")
             sid = r.get("sid") or sid
             res.append(r)
             cl.drop()
@@ -433,75 +525,136 @@ async def scenario_long(llm: MockLLM, quick: bool) -> dict:
                 rss.append((k, core.resources()["rss_mb"]))
         c = core.db()
         try:
-            comp = c.execute("SELECT COUNT(*) FROM compactions WHERE session_id=?", (sid,)).fetchone()[0]
+            deadline = time.monotonic() + 30
+            while not c.execute("SELECT 1 FROM compactions WHERE session_id=? LIMIT 1", (sid,)).fetchone():
+                if time.monotonic() >= deadline or not sid:
+                    break
+                await asyncio.sleep(0.2)
+            c.execute("BEGIN")
+            comp = c.execute("SELECT COUNT(*) FROM compactions WHERE session_id=? AND replaced>0 AND trim(summary_text)!=''", (sid,)).fetchone()[0]
+            user_turns = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=? AND role='user' AND NOT COALESCE(json_extract(meta,'$.hidden'),0)", (sid,)).fetchone()[0]
+            failures = c.execute("SELECT COUNT(*) FROM events WHERE type='delta.compaction_done' AND json_extract(payload,'$.session_id')=? "
+                                 "AND json_extract(payload,'$.failed')=1", (sid,)).fetchone()[0]
             live = c.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(content)),0) FROM messages WHERE session_id=? AND compacted=0", (sid,)).fetchone()
             total = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=?", (sid,)).fetchone()[0]
         finally:
             c.close()
         lens = llm.prompt_chars[calls0:]
-        out = {"turns": n, **summarize(res), "wall_s": round(time.monotonic() - t0, 1), "compactions": comp, "messages_total": total,
+        out = {"planned_turns": n, "user_turns": user_turns, **summarize(res), "wall_s": round(time.monotonic() - t0, 1),
+               "compactions": comp, "compaction_failures": failures, "messages_total": total,
                "messages_live": live[0], "live_chars": live[1], "prompt_chars_max": max(lens) if lens else None,
                "prompt_chars_last50_max": max(lens[-50:]) if lens else None, "rss_mb": rss,
                "rss_growth_mb": round(rss[-1][1] - rss[0][1], 1) if rss else None}
         print("long", out, flush=True)
-        await cl.close()
         return out
     finally:
+        await cl.close()
         await core.stop()
 
 
 # ---------------- 场景 3：离线事件续推 ----------------
-def insert_events(core: Core, n: int, sid: str = "replay") -> None:
-    """模拟“客户端离线期间 Core 产生的事件”：另一个进程直接写 events 表（Core 设计上支持跨进程写，见 gateway 注释）。"""
+def insert_events(core: Core, n: int, sid: str = "replay") -> list[int]:
+    """模拟“客户端离线期间 Core 产生的事件”：另一个进程直接写 events 表（Core 设计上支持跨进程写，见 gateway 注释）。
+    返回本轮实际写入的精确 seq 列表（按插入顺序），测试只按这个批次核对与统计，不把连接等产生的非测试事件算进来。"""
     c = core.db()
     try:
+        seqs: list[int] = []
         rows = [("local", "delta.text_append", json.dumps({"session_id": sid, "message_id": f"m{i // 50}", "text": f"第{i}块：" + "离线文字" * 20},
-                                                       ensure_ascii=False), time.time()) for i in range(n)]
+                                                           ensure_ascii=False), time.time()) for i in range(n)]
         for i in range(0, n, 1000):
+            chunk = rows[i:i + 1000]
             with c:
-                c.executemany("INSERT INTO events(origin_core,type,payload,ts) VALUES(?,?,?,?)", rows[i:i + 1000])
+                c.executemany("INSERT INTO events(origin_core,type,payload,ts) VALUES(?,?,?,?)", chunk)
+                end = c.execute("SELECT MAX(seq) FROM events").fetchone()[0]
+            seqs.extend(range(end - len(chunk) + 1, end + 1))
+        return seqs
     finally:
         c.close()
 
 
 async def scenario_replay(llm: MockLLM, quick: bool) -> dict:
-    core = await Core(llm.port).start()
-    out: dict = {}
+    core = Core(llm.port, replay_window=REPLAY_WINDOW)
+    # 测试配置：20 个并发 web 客户端 + 前两轮和初始连接共 23 台设备，默认上限 16 会 403。
+    # 只写 temp_core 新建临时数据目录里的策略覆盖，不修改产品默认值 / 真实安装。
+    policy = core.dir / "design" / "policies" / "gateway.toml"
+    policy.parent.mkdir(parents=True, exist_ok=True)
+    policy.write_text("[limits]\ndevices_max_per_host = 32\n", encoding="utf-8")
+    core = await core.start()
+    out: dict = {"test_config": {"gateway_policy": "design/policies/gateway.toml", "devices_max_per_host": 32, "web_clients": 20,
+                                 "replay_max": REPLAY_WINDOW, "scope": "temp_core_only"}}
+    print("replay config", out["test_config"], flush=True)
     try:
         cl = Client(core, "rp")
-        ok = await cl.connect()
-        epoch, base = ok["epoch"], ok["seq"]
-        await cl.close()
+        try:
+            ok = await cl.connect()
+            epoch, base = ok["epoch"], ok["seq"]
+        finally:
+            await cl.close()
         for label, n, conc in (("5000", REPLAY_N, 1), ("20000_cap", REPLAY_N * 4, 1), ("5000x20", REPLAY_N, 20)):
+            node_ids = [f"rp{label}_{i}" for i in range(conc)]
+            # 先为本轮每个客户端用临时 Core.token / 本机登录预注册并预签，WS 直接复用（不在插入事件后再登录）
+            tokens: list[str] = []
+            for nid in node_ids:
+                tokens.append(await core.token(nid))
             c = core.db()
-            last = c.execute("SELECT MAX(seq) FROM events").fetchone()[0] or 0
-            c.close()
+            try:
+                last = c.execute("SELECT MAX(seq) FROM events").fetchone()[0] or 0
+            finally:
+                c.close()
             core.reset_stats()
             await asyncio.sleep(0.6)
-            insert_events(core, n)
-            c = core.db()
-            top = c.execute("SELECT MAX(seq) FROM events").fetchone()[0]
-            c.close()
-            expect = list(range(max(last, top - 5000) + 1, top + 1))
+            batch = insert_events(core, n)
+            batch_set = set(batch)
+            top = batch[-1] if batch else last
+            expect_reset = n > REPLAY_WINDOW  # 按已知批次大小判预期，不能跟着握手结果改答案
 
-            async def one(i):
-                cl = Client(core, f"rp{label}_{i}")
+            async def one(i, nid, token):
+                cl = Client(core, nid)
                 t0 = time.monotonic()
-                await cl.connect(last_seq=last, epoch=epoch)
-                await cl.wait(lambda f: f.get("type") == "event" and f.get("seq") == top, 120)  # hello_ok 也带 seq，要排除
-                dt = time.monotonic() - t0
-                got = [f["seq"] for f in cl.frames if f.get("type") == "event"]
-                await cl.close()
-                return dt, got
+                try:
+                    hello = await cl.connect(last_seq=last, epoch=epoch, access_token=token)
+                    if hello.get("type") != "hello_ok":
+                        raise RuntimeError("replay WS handshake failed")
+                    got_reset = bool(hello.get("reset"))
+                    if got_reset != expect_reset:
+                        raise AssertionError(
+                            f"离线 {label} reset 状态不符预期：期望 reset={expect_reset}，实际 reset={got_reset} reason={hello.get('reset_reason')}")
+                    if expect_reset:
+                        assert hello.get("reset_reason") == "gap", f"离线 {n} 条应触发 reset_reason=gap，实际 {hello.get('reset_reason')}"
+                        await cl.ws.send_json({"type": "ping"})
+                        await cl.wait(lambda f: f.get("type") == "pong", 10)
+                        got = [f.get("seq") for f in cl.frames if f.get("type") == "event" and f.get("seq") in batch_set]
+                        leaked = list(got)
+                        assert not leaked, f"gap reset 后仍部分补推了 {len(leaked)} 条（首条 seq={leaked[0]}）"
+                        return time.monotonic() - t0, got, hello
+                    await cl.wait(lambda f: f.get("type") == "event" and f.get("seq") == top, 120)  # hello_ok 也带 seq，要排除
+                    got = [f.get("seq") for f in cl.frames if f.get("type") == "event" and f.get("seq") in batch_set]
+                    return time.monotonic() - t0, got, hello
+                finally:
+                    await cl.close()
 
             async with CpuMeter(core) as m:
-                res = await asyncio.gather(*(one(i) for i in range(conc)))
-            correct = all(g == expect for _, g in res)
+                gathered = await asyncio.gather(*(one(i, node_ids[i], tokens[i]) for i in range(conc)), return_exceptions=True)
+            failures = [x for x in gathered if isinstance(x, BaseException)]
+            if failures:
+                raise failures[0]
+            res = gathered
+            resets = [bool(h.get("reset")) for _, _, h in res]
+            assert all(r == expect_reset for r in resets), f"离线 {label} 各连接 reset 状态与预期不符：期望 {expect_reset}，实际 {resets}"
+            if expect_reset:
+                assert all(h.get("reset_reason") == "gap" for _, _, h in res)
+                expect = []
+            else:
+                expect = batch
+            correct = all(g == expect for _, g, _ in res)
+            assert correct, f"离线 {label} 补推不符合预期：expected {len(expect)} 条，实际 {[len(g) for _, g, _ in res]}"
             await asyncio.sleep(0.6)  # 统计文件每 0.5 s 落盘
             st = core.stats()
-            out[label] = {"offline_events": n, "replayed": len(res[0][1]), "expected": len(expect), "correct_order_no_dup": correct,
-                          "first_seq": res[0][1][0] if res[0][1] else None, "clients": conc,
-                          "p50_s": round(statistics.median(d for d, _ in res), 2), "max_s": round(max(d for d, _ in res), 2),
+            got0 = res[0][1]
+            extra = {"reset": True, "reset_reason": "gap", "no_partial_replay": not got0} if expect_reset else {}
+            out[label] = {"offline_events": n, "replayed": len(got0), "expected": len(expect), "correct_order_no_dup": correct,
+                          "first_seq": got0[0] if got0 else None, "clients": conc, **extra,
+                          "p50_s": round(statistics.median(d for d, _, _ in res), 2), "max_s": round(max(d for d, _, _ in res), 2),
                           "cpu_pct": m.cpu_pct, "rss_peak_mb": m.peak, "loop_lag_max_ms": round(st.get("lag_max_ms", 0), 1)}
             print("replay", label, out[label], flush=True)
         out["base_seq"] = base
@@ -511,56 +664,164 @@ async def scenario_replay(llm: MockLLM, quick: bool) -> dict:
 
 
 # ---------------- 场景 4：50 个定时任务同时到点 + 对话并发 ----------------
+SCHED_QUICK_TIMEOUT_S = 90
+SCHED_NORMAL_TIMEOUT_S = 600
+
+
+def sched_terminal_states() -> frozenset[str]:
+    from pam.jobs.registry import TERMINAL
+
+    return TERMINAL
+
+
+def sched_timeout_s(quick: bool) -> float:
+    return float(SCHED_QUICK_TIMEOUT_S if quick else SCHED_NORMAL_TIMEOUT_S)
+
+
+def sched_expected_job_ids(n: int) -> list[str]:
+    return [f"job_load_{i}" for i in range(n)]
+
+
+def sched_run_complete(row: dict) -> bool:
+    finished = row.get("finished_at")
+    return row.get("status") in sched_terminal_states() and finished is not None and finished != ""
+
+
+def sched_group_by_job(rows: list[dict], expected_job_ids: list[str]) -> dict[str, list[dict]]:
+    expected = list(dict.fromkeys(expected_job_ids))
+    grouped: dict[str, list[dict]] = {jid: [] for jid in expected}
+    for row in rows:
+        jid = row.get("job_id")
+        if jid in grouped:
+            grouped[jid].append(row)
+    return grouped
+
+
+def sched_progress(rows: list[dict], expected_job_ids: list[str]) -> dict:
+    from pam.jobs.vocab import R
+
+    expected = list(dict.fromkeys(expected_job_ids))
+    grouped = sched_group_by_job(rows, expected)
+    status_counts: dict[str, int] = {}
+    succeeded = failed = unfinished = delivered = jobs_run_twice = 0
+    for jid in expected:
+        runs = grouped[jid]
+        if len(runs) > 1:
+            jobs_run_twice += 1
+        for run in runs:
+            status = str(run.get("status") or "unknown")
+            status_counts[status] = status_counts.get(status, 0) + 1
+        if not runs or not all(sched_run_complete(run) for run in runs):
+            unfinished += 1
+            continue
+        if all(run.get("status") == R.SUCCEEDED for run in runs):
+            succeeded += 1
+            if any(str(run.get("message_id") or "").strip() for run in runs):
+                delivered += 1
+        else:
+            failed += 1
+    return {"tasks": len(expected), "done": bool(expected) and unfinished == 0, "succeeded": succeeded, "failed": failed,
+            "unfinished": unfinished, "delivered": delivered, "jobs_run_twice": jobs_run_twice, "status_counts": status_counts}
+
+
+def sched_should_stop(progress: dict, *, timed_out: bool = False) -> bool:
+    return bool(timed_out or progress.get("done"))
+
+
 async def scenario_sched(llm: MockLLM, quick: bool) -> dict:
     n = 10 if quick else SCHED_N
+    expected = sched_expected_job_ids(n)
+    timeout_s = sched_timeout_s(quick)
     core = Core(llm.port, scheduler=True)
     await core.start()
+    cl = None
     try:
         c = core.db()
-        with c:
-            c.execute("UPDATE tasks SET enabled=0 WHERE is_heartbeat=1")  # 只看我们插的任务
-            t = time.time()
-            c.executemany("INSERT INTO tasks(job_id,title,kind,prompt,schedule_key,next_run_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
-                          [(f"job_load_{i}", f"压测任务{i}", "agent", f"压测任务{i}：总结一句话", "daily@09:00", t - 1, t, t) for i in range(n)])
-        c.close()
+        try:
+            with c:
+                c.execute("UPDATE tasks SET enabled=0 WHERE is_heartbeat=1")  # 只看我们插的任务
+                t = time.time()
+                c.executemany("INSERT INTO tasks(job_id,title,kind,prompt,schedule_key,next_run_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+                              [(f"job_load_{i}", f"压测任务{i}", "agent", f"压测任务{i}：总结一句话", "daily@09:00", t - 1, t, t) for i in range(n)])
+        finally:
+            c.close()
         cl = Client(core, "sched-chat")
-        await cl.connect()
+        if (await cl.connect()).get("type") != "hello_ok":
+            raise RuntimeError("sched WS handshake failed")
         chat: list[dict] = []
         t0 = time.monotonic()
+        deadline = t0 + timeout_s
+        rows: list[dict] = []
+        timed_out = False
+        after_burst = None
+
+        def fetch_rows() -> list[dict]:
+            cx = core.db()
+            try:
+                return [dict(r) for r in cx.execute(
+                    "SELECT r.job_id, r.status, r.started_at, r.finished_at, m.message_id FROM task_runs r "
+                    "LEFT JOIN messages m ON m.message_id=r.message_id AND m.role='assistant' AND trim(m.content)!='' "
+                    "WHERE r.job_id GLOB 'job_load_*'").fetchall()]
+            finally:
+                cx.close()
+
         async with CpuMeter(core) as m:
             while True:
-                r = await turn(cl, "调度进行中聊一句", sid="main")
-                chat.append(r)
-                if r.get("err") == "busy":
-                    await asyncio.sleep(0.2)
-                cl.drop()
-                c = core.db()
-                rows = c.execute("SELECT status, started_at, finished_at FROM task_runs WHERE job_id LIKE 'job_load_%'").fetchall()
-                c.close()
-                done = [r for r in rows if r["status"] != "running"]
-                if len(done) >= n or time.monotonic() - t0 > 600:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
                     break
-        starts = sorted(r["started_at"] for r in rows)
-        ends = sorted(r["finished_at"] for r in rows if r["finished_at"])
+                # 默认 user_priority 在连续前台回合中暂停后台准入。先压前台，再观察不干预的排空过程。
+                if SCHED_CHAT_TURNS == 0 or len(chat) < SCHED_CHAT_TURNS:
+                    try:
+                        async with asyncio.timeout(remaining):
+                            r = await turn(cl, "调度进行中聊一句", sid="main", timeout=min(180.0, remaining))
+                    except TimeoutError:
+                        timed_out = True
+                        break
+                    chat.append(r)
+                    cl.drop()
+                else:
+                    await asyncio.sleep(min(0.25, remaining))
+                rows = fetch_rows()
+                progress = sched_progress(rows, expected)
+                if len(chat) == SCHED_CHAT_TURNS and after_burst is None:
+                    after_burst = progress["status_counts"]
+                timed_out = not progress["done"] and time.monotonic() >= deadline
+                if sched_should_stop(progress, timed_out=timed_out):
+                    break
+        rows = fetch_rows()
+        progress = sched_progress(rows, expected)
+        if time.monotonic() >= deadline:
+            timed_out = True
+        starts = sorted(float(r["started_at"]) for r in rows if r.get("started_at") is not None and r["status"] != "queued")
+        ends = sorted(float(r["finished_at"]) for r in rows if r.get("finished_at") not in (None, ""))
         ev = sorted([(s, 1) for s in starts] + [(e, -1) for e in ends])
         cur = peak = 0
         for _, d in ev:
             cur += d
             peak = max(peak, cur)
         c = core.db()
-        nxt = c.execute("SELECT COUNT(*) FROM tasks WHERE job_id LIKE 'job_load_%' AND next_run_at > ?", (time.time(),)).fetchone()[0]
-        dup = c.execute("SELECT COUNT(*) FROM (SELECT job_id, COUNT(*) n FROM task_runs WHERE job_id LIKE 'job_load_%' GROUP BY job_id HAVING n>1)").fetchone()[0]
-        c.close()
-        out = {"tasks": n, "succeeded": sum(1 for r in rows if r["status"] == "succeeded"), "failed": sum(1 for r in rows if r["status"] == "failed"),
-               "first_start_after_s": round(starts[0] - (t0 + time.time() - time.monotonic()), 2) if starts else None,
-               "all_done_s": round(ends[-1] - starts[0], 1) if ends else None, "peak_concurrent_runs": peak,
-               "rescheduled_next_run": nxt, "jobs_run_twice": dup, "chat_during": summarize(chat), "cpu_pct": m.cpu_pct, "rss_peak_mb": m.peak,
-               "loop_lag_max_ms": round(core.stats().get("lag_max_ms", 0), 1)}
+        try:
+            nxt = c.execute("SELECT COUNT(*) FROM tasks WHERE job_id LIKE 'job_load_%' AND next_run_at > ?", (time.time(),)).fetchone()[0]
+        finally:
+            c.close()
+        out = {"tasks": n, "succeeded": progress["succeeded"], "failed": progress["failed"],
+               "status_counts": progress["status_counts"], "timed_out": timed_out, "unfinished": progress["unfinished"],
+               "delivered": progress["delivered"], "delivery_ids": len({r["message_id"] for r in rows if r.get("message_id")}),
+               "chat_mode": "continuous" if SCHED_CHAT_TURNS == 0 else "burst_then_drain",
+               "after_chat_burst": after_burst, "first_start_after_s": round(starts[0] - t, 2) if starts else None,
+               "all_done_s": round(ends[-1] - starts[0], 1) if progress["done"] and starts and ends else None, "peak_concurrent_runs": peak,
+               "rescheduled_next_run": nxt, "jobs_run_twice": progress["jobs_run_twice"], "chat_during": summarize(chat),
+               "cpu_pct": m.cpu_pct, "rss_peak_mb": m.peak, "loop_lag_max_ms": round(core.stats().get("lag_max_ms", 0), 1)}
         print("sched", out, flush=True)
-        await cl.close()
         return out
     finally:
-        await core.stop()
+        try:
+            if cl is not None:
+                await cl.close()
+        finally:
+            await core.stop()
 
 
 # ---------------- 场景 5：feed / ideas 管线与对话并发 ----------------
@@ -777,7 +1038,7 @@ def fmt(v) -> str:
 
 def render(res: dict) -> str:
     L = [f"## 结果（{res['when']}，mock 模型 TTFT {TTFT_MS:.0f} ms / 每 token {TOKEN_MS:.0f} ms × {TOKENS}）", ""]
-    if "chat" in res:
+    if isinstance(res.get("chat"), list) and res["chat"]:
         L += ["### 并发聊天（每客户端 %d 轮；客户端 0 用主聊天，其余开旁聊）" % TURNS_PER_CLIENT, "",
               "| 客户端 | 轮数 | 错误率 | TTFT p50/p95/p99 ms | 整轮 p50/p95/p99 ms | Core CPU %（压测进程 %） | RSS 峰值 MB | 事件/轮 | 事件字节 | DB 写锁等待 max ms | 写持有 max ms | 循环卡顿 max/p99 ms |",
               "|---|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -786,6 +1047,8 @@ def render(res: dict) -> str:
                      f"{fmt(r['turn_p50'])}/{fmt(r['turn_p95'])}/{fmt(r['turn_p99'])} | {r['cpu_pct']}（{r.get('harness_cpu_pct', '-')}） | {r['rss_peak_mb']} | {r['events_per_turn']} | "
                      f"{r['event_bytes_added']} | {r['lock_wait_max_ms']} | {r['hold_max_ms']} | {r['loop_lag_max_ms']}/{r['loop_lag_p99_ms']} |")
         L.append("")
+    elif "chat" in res:
+        L += ["### 并发聊天", "", "```json", json.dumps(res["chat"], ensure_ascii=False, indent=1), "```", ""]
     for key, title in (("long", "长会话"), ("replay", "离线事件续推"), ("sched", "定时任务同时到点"), ("pipe", "feed / ideas 管线与对话并发"),
                        ("nodes", "节点并发 invoke"), ("browser", "云端浏览器 3 并发（headless）"), ("slow", "慢客户端"), ("smoke_real", "真模型冒烟（并发 2）")):
         if key in res:
@@ -793,45 +1056,86 @@ def render(res: dict) -> str:
     return "\n".join(L)
 
 
-def write_report(res: dict) -> None:
-    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    old = json.loads(OUT_JSON.read_text(encoding="utf-8")) if OUT_JSON.exists() else {}
-    old.update(res)  # --only 跑部分场景时保留其他场景上次的结果
-    OUT_JSON.write_text(json.dumps(old, ensure_ascii=False, indent=1), encoding="utf-8")
-    head = OUT_MD.read_text(encoding="utf-8").split("<!-- results -->")[0] if OUT_MD.exists() else "# 压测\n\n"
-    OUT_MD.write_text(head.rstrip() + "\n\n<!-- results -->\n<!-- 以下由 scripts/load_test.py 生成，重跑会覆盖 -->\n\n" + render(old) + "\n", encoding="utf-8")
+def default_output_dir() -> Path:
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    return DEFAULT_OUTPUT_ROOT / f"{stamp}-{os.getpid()}-{uuid.uuid4().hex[:8]}"
+
+
+def write_report(res: dict, out_dir: Path) -> tuple[Path, Path]:
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_json = out_dir / "load-test.json"
+    out_md = out_dir / "load-test.md"
+    out_json.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    out_md.write_text(render(res) + "\n", encoding="utf-8")
+    return out_md, out_json
 
 
 SCENARIOS = {"chat": scenario_chat, "long": scenario_long, "replay": scenario_replay, "sched": scenario_sched, "pipe": scenario_pipe,
              "nodes": scenario_nodes, "browser": scenario_browser, "slow": scenario_slow}
 
 
-async def main() -> None:
+def business_passed(name: str, result: dict, quick: bool) -> bool:
+    """不以“脚本没抛异常”代替业务验收。失败仍保留原始指标。"""
+    if name == "sched":
+        n = 10 if quick else SCHED_N
+        chat = result["chat_during"]
+        return (n > 0 and result["tasks"] == result["succeeded"] == result["delivered"] == result["delivery_ids"] == result["rescheduled_next_run"] == n
+                and result["failed"] == result["unfinished"] == result["jobs_run_twice"] == 0
+                and not result["timed_out"] and chat["turns"] > 0 and chat["errors"] == 0)
+    if name == "long":
+        n = 60 if quick else LONG_TURNS
+        return (n > 0 and result["turns"] == result["user_turns"] == n and result["errors"] == result["compaction_failures"] == 0
+                and result["compactions"] > 0 and 0 < result["messages_live"] < result["messages_total"])
+    if name == "replay":
+        gap = result["20000_cap"]
+        return (gap.get("reset_reason") == "gap" and gap.get("no_partial_replay") is True and gap["replayed"] == 0
+                and all(result[k]["correct_order_no_dup"] and result[k]["replayed"] == REPLAY_N and result[k]["clients"] == clients
+                        for k, clients in (("5000", 1), ("5000x20", 20))))
+    return True
+
+
+async def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default=",".join(SCENARIOS))
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--smoke-real", action="store_true")
-    a = ap.parse_args()
+    ap.add_argument("--output-dir", default=None, help="结果目录（默认每次新建 .familiar-bench/load-test/<时间>-<pid>-<随机>）")
+    a = ap.parse_args(argv)
+    out_dir = Path(a.output_dir).expanduser() if a.output_dir else default_output_dir()
     llm = await MockLLM(0, TTFT_MS, TOKEN_MS, TOKENS).start()
     res: dict = {"when": time.strftime("%Y-%m-%d %H:%M")}
+    failed = False
     try:
         for name in [x for x in a.only.split(",") if x]:
             try:
                 res[name] = await SCENARIOS[name](llm, a.quick)
+                if not business_passed(name, res[name], a.quick):
+                    res[name]["business_failed"] = True
+                    failed = True
+                    print(name, "business validation failed", flush=True)
             except Exception as e:  # noqa: BLE001  一个场景挂了不影响其余
                 res[name] = {"crashed": f"{type(e).__name__}: {e}"}
+                failed = True
                 print(name, "crashed", repr(e), flush=True)
-            write_report(res)
+            write_report(res, out_dir)
         if a.smoke_real:
-            res["smoke_real"] = await smoke_real()
-            write_report(res)
+            try:
+                res["smoke_real"] = await smoke_real()
+            except Exception as e:  # noqa: BLE001
+                res["smoke_real"] = {"crashed": f"{type(e).__name__}: {e}"}
+                failed = True
+                print("smoke_real", "crashed", repr(e), flush=True)
+            write_report(res, out_dir)
     finally:
         await llm.stop()
-    print(f"写入 {OUT_MD} / {OUT_JSON}")
+    out_md, out_json = write_report(res, out_dir)
+    print(f"写入 {out_md} / {out_json}")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":
     if "--core-child" in sys.argv:
         core_child()
     else:
-        asyncio.run(main())
+        sys.exit(asyncio.run(main()))

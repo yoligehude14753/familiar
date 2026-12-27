@@ -142,6 +142,40 @@ const OFFLINE_CODES = new Set(['network', 'upstream', 'owner_offline', 'relay_do
 const UNSUPPORTED_CODES = new Set(['unknown_method', 'method_not_found', 'not_implemented', 'not_supported', 'unsupported'])
 const UNCERTAIN_CODES = new Set(['timeout', 'disconnected', 'offline', 'too_large', 'overloaded', 'in_progress'])
 const CONFLICT_CODES = new Set(['conflict', 'config_changed'])
+const TOOLS_FAILURE_CODES = new Set(['unsupported', 'tools', 'tool_call', 'tool_failed', 'tools_failed', 'tool', 'tools_unsupported'])
+const TOOLS_FAILURE_RE = /没有按要求调用工具|不支持工具调用|不支持工具|tool.?call(?:ing)?.*(?:not|fail|unsupported)|does not support tool|tools?.*not supported/i
+
+/** 接入时模型缺少 tool calling 能力：说明原因并给出下一步（换一个支持工具调用的模型或引擎）。 */
+export const toolsCapabilityNextStep = () => t('请换一个支持工具调用的模型或引擎，再接入。')
+export const toolsCapabilityMessage = () => t('这个模型不支持工具调用，不能作为主力模型，Familiar 的很多功能用不了。请换一个支持工具调用的模型或引擎，再接入。')
+
+function toolsChecksFailed(checks: unknown): boolean {
+  if (!Array.isArray(checks)) return false
+  return checks.some((c) => {
+    if (!c || typeof c !== 'object') return false
+    const x = c as { id?: unknown; ok?: unknown; required?: unknown; state?: unknown }
+    return x.id === 'tools' && x.ok === false && x.required !== false && (x.state === undefined || x.state === 'fail')
+  })
+}
+
+/** 失败 / 阻塞原因是否属于「模型不支持工具调用」：认 Core 的 reason_code、检查项和说明文本。 */
+export function isToolsCapabilityFailure(input: unknown): boolean {
+  if (typeof input === 'string') {
+    const s = input.trim()
+    return TOOLS_FAILURE_CODES.has(s.toLowerCase()) || TOOLS_FAILURE_RE.test(s)
+  }
+  if (!input || typeof input !== 'object') return false
+  const x = input as {
+    code?: unknown; reason_code?: unknown; message?: unknown; error?: unknown; text?: unknown
+    checks?: unknown; test?: { checks?: unknown; error?: unknown; message?: unknown } | null
+    recovery?: { reason_code?: unknown } | null; sources?: unknown[]
+  }
+  const code = String(x.reason_code ?? x.code ?? x.recovery?.reason_code ?? '').trim().toLowerCase()
+  if (TOOLS_FAILURE_CODES.has(code)) return true
+  if (toolsChecksFailed(x.checks) || toolsChecksFailed(x.test?.checks)) return true
+  const texts = [x.message, x.error, x.text, x.test?.error, x.test?.message]
+  return texts.some((v) => typeof v === 'string' && TOOLS_FAILURE_RE.test(v))
+}
 
 export function isAvailability(v: unknown): v is SourceAvailability {
   return typeof v === 'string' && AVAIL_SET.has(v)
@@ -248,6 +282,13 @@ export function reasonText(code: string | null | undefined): string {
     case 'manual_model': return t('这块显卡要先自己准备模型文件')
     case 'startup': return t('引擎装好了，但没能启动')
     case 'cancelled': return t('已取消安装')
+    case 'unsupported': case 'tools': case 'tool_call': case 'tool_failed': case 'tools_failed': case 'tool': case 'tools_unsupported':
+      return toolsCapabilityMessage()
+    case 'verify_timeout': return t('验证超时，请稍后再试。')
+    case 'ambiguous_target': return t('这个引擎里有多个模型，请先选择一个具体模型再接入。')
+    case 'engine_not_found': return t('没有找到这个本机引擎实例，请重新查找本机引擎。')
+    case 'operation_changed': return t('已有新的恢复操作，请重新检查模型状态。')
+    case 'save_failed': return t('保存模型配置失败，请再试一次。')
     case 'not_found': return t('目标不存在，请重新检查')
     case 'conflict': return t('状态刚在别处更新，请刷新后再试')
     case 'unknown': return t('暂时无法确认状态，请重新检测')
@@ -381,9 +422,22 @@ export function localSourceIds(discover: { engines?: { where?: string; source_id
   return out
 }
 
+function isLoopbackUrl(raw: string): boolean {
+  try {
+    const h = new URL(raw.trim()).hostname.replace(/^\[|\]$/g, '').toLowerCase()
+    return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '0.0.0.0'
+  } catch {
+    return false
+  }
+}
+
 export function isLocalSource(s: RecoverySource, localIds?: Set<string>): boolean {
-  if (s.where === 'local' || s.local === true) return true
-  return !!localIds?.has(s.id)
+  if (s.where === 'local') return true
+  if (s.where && s.where !== 'local') return false
+  if (localIds?.has(s.id)) return true
+  const baseUrl = (s as { base_url?: string }).base_url
+  if (baseUrl) return isLoopbackUrl(baseUrl)
+  return s.local === true
 }
 
 export type SourceRowAction = { kind: 'verify_and_use' | 'test' | 'refresh_share' | 'edit' | 'enable'; label: string; primary?: boolean }
@@ -404,12 +458,14 @@ export function sourceRowActions(
     out.push({ kind: 'verify_and_use', label: t('启用并使用'), primary: true })
   } else if (canRecover && acts.includes('verify_and_use') && av !== 'invalid') {
     let label = t('验证并使用')
+    const otherActive = !!v.active_id && v.active_id !== s.id
     if (av === 'ready') {
       if (!sourceIsPreferred(v, s)) label = !sourceIsActive(v, s) && local ? t('切回本机') : t('设为首选')
-      else if (!sourceIsActive(v, s)) label = t('验证并使用')
+      else if (otherActive) label = local ? t('切回本机') : t('验证并使用')
       else label = t('重新验证')
     }
-    out.push({ kind: 'verify_and_use', label, primary: av === 'unverified' || av === 'offline' || av === 'limited' || av === 'incompatible' || (av === 'ready' && !sourceIsActive(v, s)) })
+    const needPromote = av === 'ready' && (!sourceIsPreferred(v, s) || otherActive)
+    out.push({ kind: 'verify_and_use', label, primary: av === 'unverified' || av === 'offline' || av === 'limited' || av === 'incompatible' || needPromote })
   }
   if (acts.includes('refresh_share') && (av === 'offline' || av === 'limited' || av === 'unverified')) {
     out.push({ kind: 'refresh_share', label: av === 'limited' ? t('刷新额度') : t('刷新状态') })
@@ -447,10 +503,10 @@ export function recoveryStateText(v: ModelRecoveryView | null | undefined): stri
   if (!r) return ''
   if (r.state === 'running') return recoveryStageText(r.stage) || t('正在恢复模型')
   if (r.state === 'awaiting_confirmation') return recoveryStageText('awaiting_confirmation')
-  if (r.state === 'failed') return reasonText(r.reason_code) || t('恢复没有成功，请查看原因后重试')
+  if (r.state === 'failed') return recoveryErrorText(r) || t('恢复没有成功，请查看原因后重试')
   if (r.state === 'cancelled') return t('上次恢复已取消')
   if (r.state === 'ready') return t('模型已可使用')
-  if (r.state === 'blocked') return reasonText(r.reason_code) || t('等待你处理模型配置')
+  if (r.state === 'blocked') return recoveryErrorText(r) || t('等待你处理模型配置')
   return ''
 }
 
@@ -550,6 +606,15 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : ''
 }
 
+/** Core 的 recovery.error 是可直接展示的可执行原因；没有时按稳定 reason_code 映射，
+ *  绝不把 tools_unsupported 之类的明确失败退回到通用「恢复没有成功」。 */
+export function recoveryErrorText(r: ModelRecoveryState | null | undefined): string {
+  if (!r) return ''
+  const err = str(r.error)
+  if (err) return err
+  return reasonText(r.reason_code)
+}
+
 /** 从 running 响应建立等待身份；没有 operation_id 时不伪造等待对象。 */
 export function pendingFromResponse(
   raw: RecoverResponse | null | undefined,
@@ -629,12 +694,13 @@ export function pendingRecoveryOutcome(
   }
   if (r.state === 'failed') {
     const rc = r.reason_code ?? null
+    const text = recoveryErrorText(r)
     return {
       kind: 'failed', waiting: false, clear: true, refresh: true, done: false,
       conflicts: !!rc && CONFLICT_CODES.has(rc),
       reasonCode: rc,
       stage: r.stage ?? null,
-      message: reasonText(rc) || t('恢复没有成功，请查看原因后重试。'),
+      message: text || t('恢复没有成功，请查看原因后重试。'),
     }
   }
   if (r.state === 'cancelled') {
@@ -646,7 +712,7 @@ export function pendingRecoveryOutcome(
   if (r.state === 'blocked') {
     return {
       kind: 'blocked', waiting: false, clear: true, refresh: true, done: false, conflicts: false,
-      reasonCode: r.reason_code ?? null, stage: r.stage ?? null, message: reasonText(r.reason_code) || t('等待你处理模型配置。'),
+      reasonCode: r.reason_code ?? null, stage: r.stage ?? null, message: recoveryErrorText(r) || t('等待你处理模型配置。'),
     }
   }
   return {
@@ -699,15 +765,27 @@ export async function adoptAndUse(c: CoreClient, baseUrl: string, model?: string
 
 function errorFromResponse(r: RecoverResponse, fallback: string): string {
   const testErr = typeof r.test?.error === 'string' ? r.test.error.trim() : ''
-  if (testErr) return testErr
-  for (const x of [r.message, r.error, r.reason, r.recovery?.message, r.recovery?.error]) {
-    if (typeof x === 'string' && x.trim()) {
-      const s = x.trim()
-      return reasonText(s) || s
+  let base = testErr
+  if (!base) {
+    for (const x of [r.message, r.error, r.reason, r.recovery?.message, r.recovery?.error]) {
+      if (typeof x === 'string' && x.trim()) {
+        const s = x.trim()
+        base = reasonText(s) || s
+        break
+      }
     }
   }
-  const rc = r.reason_code || r.recovery?.reason_code
-  return reasonText(rc) || fallback
+  if (!base) {
+    const rc = r.reason_code || r.recovery?.reason_code
+    base = reasonText(rc) || fallback
+  }
+  if (isToolsCapabilityFailure(r)) {
+    const next = toolsCapabilityNextStep()
+    if (!base) return toolsCapabilityMessage()
+    if (base.includes(next) || base.includes(toolsCapabilityMessage()) || /换一个[^。；]*支持工具调用/.test(base)) return base
+    return `${base} ${next}`
+  }
+  return base
 }
 
 /** 发一次 models.recover 并把响应规整为“明确成功 / 等待 / 待确认 / 失败 / 旧版不支持 / 结果未知”。 */
@@ -768,9 +846,9 @@ export async function recoverModels(c: CoreClient, payload: Record<string, unkno
 }
 
 export const inspectRecovery = (c: CoreClient) => recoverModels(c, inspectRequest())
-export const verifyAndUse = (c: CoreClient, sourceId: string, rev?: number) => recoverModels(c, verifyRequest(sourceId, rev))
-export const startAndUse = (c: CoreClient, engineId: string, rev?: number) => recoverModels(c, startRequest(engineId, rev))
-export const installAndUse = (c: CoreClient, model?: string | null, rev?: number) => recoverModels(c, installRequest(model, rev))
+export const verifyAndUse = (c: CoreClient, sourceId: string, rev?: number, timeoutMs = 300_000) => recoverModels(c, verifyRequest(sourceId, rev), timeoutMs)
+export const startAndUse = (c: CoreClient, engineId: string, rev?: number, timeoutMs = 300_000) => recoverModels(c, startRequest(engineId, rev), timeoutMs)
+export const installAndUse = (c: CoreClient, model?: string | null, rev?: number, timeoutMs = 300_000) => recoverModels(c, installRequest(model, rev), timeoutMs)
 
 export function choiceLabel(choice: RecoveryChoice): string {
   if (choice.action === 'start_and_use') return t('启动并使用')
@@ -808,7 +886,7 @@ export function recoverySummary(v: ModelRecoveryView | null | undefined): Recove
     return { tone: 'warn', title: t('需要你确认下一步'), detail: t('检查已完成，请选择下面的一项操作。') }
   }
   if (r?.state === 'failed') {
-    return { tone: 'bad', title: t('恢复没有成功'), detail: reasonText(r.reason_code) || t('请查看原因后重试。') }
+    return { tone: 'bad', title: t('恢复没有成功'), detail: recoveryErrorText(r) || t('请查看原因后重试。') }
   }
   if (r?.state === 'cancelled') {
     return { tone: 'warn', title: t('上次恢复已取消'), detail: t('没有改动模型配置，可以重新检查。') }

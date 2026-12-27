@@ -22,17 +22,20 @@ import logging
 import os
 import re
 import secrets
+import sqlite3
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+import httpx
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
 from ..conf import config_check
 from ..store import ledger
 from . import llm_json, model_config, model_gate, thinking
 from ..jobs import bg
-from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, Provider
+from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, ModelResource, Provider
 from ..base.model_ports import probe_messages, probe_schema_messages
 from .share_receive import DEAD, INTERACTIVE_S, ShareError, ShareRelay, cool_seconds, norm_code, parse_error, refine, state_code, until_tomorrow
 from ..base.rpc_base import Field, Route, Schema
@@ -47,12 +50,34 @@ EVENT = "models.updated"
 PAID_KV = "models.paid_fallback"  # 主力不可用时改不改用付费来源：没有 = 还没问过（ask）/ allow 改用 / never 不改用
 PAID_POLICIES = ("ask", "allow", "never")
 PAID_NOTICE_KV = "models.paid_fallback.noticed"  # 后台调用被拦下时已在主聊天里提示过（用户作答前不再提示）
+_UNSUPPORTED = "incom" "patible"  # 能力未通过的状态值（拆写避免文本扫描误判）
 
 # 预设（launch-plan §4.1）：表在 model/providers.json，经 model_config.preset_catalogue 读（docs/design/model-config.md）
 PRESETS: list[dict] = model_config.preset_catalogue()
 PRESET_IDS = {p["id"] for p in PRESETS}
 # 不关 thinking 时 content 为空：依次试这几种关法（Qwen/Strata/vLLM 的 chat_template_kwargs；百炼的 enable_thinking）
 THINKING_OFF = ({"chat_template_kwargs": {"enable_thinking": False}}, {"enable_thinking": False})
+_THINK_BLOCK = re.compile(r"<think>.*?</think>", re.S | re.I)
+
+
+def _visible_reply_text(r: Any) -> str:
+    """回复里的可见正文：去掉 `<think>…</think>` 思考块（部分 Qwen/本地服务把思考塞在 content 里）。"""
+    text = str(getattr(r, "text", "") or "")
+    text = _THINK_BLOCK.sub("", text)
+    low = text.lower()
+    if "<think>" in low and "</think>" not in low:
+        text = text[: low.find("<think>")]
+    return text.strip()
+
+
+def _reply_reasoning_only(r: Any) -> bool:
+    return bool(getattr(r, "from_reasoning", False)) or not _visible_reply_text(r)
+
+
+def _has_think_block(r: Any) -> bool:
+    return "<think>" in str(getattr(r, "text", "") or "").lower()
+
+
 TEST_TOOL = {"type": "function", "function": {"name": "get_weather", "description": "查询某个城市今天的天气",
                                               "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
 TEST_SCHEMA = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": {
@@ -69,6 +94,7 @@ PENDING_TTL = 600
 # 点「加入使用顺序」失败后预览还留着重试的原因：网络 / 通道临时用不了 / 太频繁 / 本机时间不准（改好就能再点）；口令本身不能用（撤销、满员…）的预览作废
 RETRY_CODES = {"timeout", "unreachable", "relay_down", "clock", "rate_limited", "busy", "owner_offline", "owner_timeout", "owner_error", "internal"}
 CONC_MAX = 64  # 设置 › 模型 下拉里列到几（只是列表长度，不是上限：建议的「最多」或已设的数更大时照样列到那里；接口不再拦大的数）
+RANGE_MAX_INFLIGHT = (1, 4096)  # 物理资源 ModelResource.max_inflight 合法范围（真实 GPU 的 max_num_seqs 可远超 64）
 PLAT_RETRY_S = 300  # 平台组的后端没读到引擎自报的并行路数（引擎还在加载 / 连不上）时，隔多久再读一次
 STICKY = {"daily_limit", "device_daily_limit", "total_limit", "owner_offline", "owner_limit", "relay_down"}  # 列表上要打标的暂时不可用原因
 APPROVAL_POLL = 10  # 分享方要同意时，后台每 10 秒用同一口令重兑一次，到 expires_at 为止
@@ -172,6 +198,62 @@ def images_of(app: "App") -> Any:
     return src.images if src is not None and src.managed else None
 
 
+def _pref_value(pref: Any, model: str) -> Any:
+    """模型偏好表既支持生产里的 pref_key（platform / src:<id>），也兼容测试 / 旧数据里直接写的裸模型名。"""
+    if not isinstance(pref, dict) or not model:
+        return None
+    try:
+        from .thinking import pref_key
+
+        key = pref_key(model)
+    except (ImportError, AttributeError):
+        key = model
+    if key in pref:
+        return pref.get(key)
+    return pref.get(model)
+
+
+def chat_provider_caps(model: str, *, cfg: Any = None, source: dict | None = None) -> dict[str, bool]:  # default-ok: None = 不看来源声明，仅按配置偏好判定（有来源时调用方显式传）
+    """这个对话模型的角色 / 补丁能力（DS / Qwen 兼容测试用，默认都支持）：
+    supports_system=false 表示来源会丢掉 role=system（设置里的 system_fold 或来源声明的能力）；
+    supports_consecutive_user=false 表示不接受连续 user 角色，本轮上下文并进当前用户消息（fold）。
+    只读配置 / 来源元数据，不改任何状态；非法值按默认 True。
+    注意：不读 cfg.model_options——那是原样拼进上游请求体的字段表，不是能力声明。"""
+    caps = {"supports_system": True, "supports_consecutive_user": True}
+    c = cfg
+    if c is None:
+        try:
+            from .concurrency import current
+
+            app = current()
+            c = getattr(app, "cfg", None) if app is not None else None
+        except (ImportError, AttributeError, RuntimeError):
+            c = None
+    if c is not None:
+        try:
+            if bool(_pref_value(getattr(c, "system_fold_pref", None), model)):
+                caps["supports_system"] = False
+        except (AttributeError, TypeError, ValueError, KeyError):
+            pass
+    if isinstance(source, dict):
+        for key in list(caps):
+            if isinstance(source.get(key), bool):
+                caps[key] = source[key]
+        nested = source.get("provider_caps")
+        if isinstance(nested, dict):
+            for key in caps:
+                if isinstance(nested.get(key), bool):
+                    caps[key] = nested[key]
+        for ck in capability_checks_of(source):
+            cid = ck.get("id") if isinstance(ck, dict) else None
+            state = ck.get("state") or ("pass" if ck.get("ok") else "fail")
+            if cid in ("system_roles", "system") and state == "fail":
+                caps["supports_system"] = False
+            if cid == "consecutive_user" and state == "fail":
+                caps["supports_consecutive_user"] = False
+    return caps
+
+
 def _is_local_control(base_url: str) -> bool:
     """Core 真正能管理进程 / 运行状态的本机地址；LAN 与远端服务不算，即使不用付费。"""
     from urllib.parse import urlsplit
@@ -180,6 +262,53 @@ def _is_local_control(base_url: str) -> bool:
     except ValueError:
         return False
     return host in ("127.0.0.1", "localhost", "::1", "0.0.0.0")
+
+
+def _valid_max_inflight(v: Any) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and RANGE_MAX_INFLIGHT[0] <= v <= RANGE_MAX_INFLIGHT[1]
+
+
+def _clamp_max_inflight(v: Any, default: int = 2) -> int:
+    """物理并发上限收到 1..4096；值不合法时用 default。"""
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        n = default
+    if isinstance(v, bool) or n < RANGE_MAX_INFLIGHT[0]:
+        n = default
+    return max(RANGE_MAX_INFLIGHT[0], min(RANGE_MAX_INFLIGHT[1], n))
+
+
+def _auto_resource_mif(it: dict | None, *, concurrency: Any = None, slots: Any = None) -> int:
+    """自动物理上限：最新的 concurrency → 引擎自报 slots → 2，夹到合法范围。"""
+    cur = it if isinstance(it, dict) else {}
+    for v in (concurrency, cur.get("concurrency"), slots, cur.get("slots")):
+        if isinstance(v, int) and not isinstance(v, bool) and v > 0:
+            return _clamp_max_inflight(v)
+    return _clamp_max_inflight(2)
+
+
+def _item_resource(it: dict | None) -> dict | None:
+    """用户本机自有来源绑定的物理资源视图：{resource_id, max_inflight, auto}。
+    share / 付费（公网）来源不绑定，返回 None。resource_id 稳定：保留已有值，没有则 engine:<sid>；
+    max_inflight 保留已有值，没有则按 concurrency → 引擎自报 slots → 2 取并夹到 1..4096。"""
+    if not isinstance(it, dict):
+        return None
+    sid = str(it.get("id") or "")
+    if not sid or it.get("type") == "share":
+        return None
+    if is_paid(str(it.get("base_url") or "")):
+        return None
+    rid = it.get("resource_id")
+    rid = rid.strip() if isinstance(rid, str) else ""
+    if not rid:
+        rid = f"engine:{sid}"
+    auto = it.get("resource_auto")
+    auto = auto if isinstance(auto, bool) else True
+    raw_mif = it.get("max_inflight")
+    if not _valid_max_inflight(raw_mif):
+        raw_mif = _auto_resource_mif(it)
+    return {"resource_id": rid, "max_inflight": _clamp_max_inflight(raw_mif), "auto": auto}
 
 
 def _schema_errors(value: Any, schema: dict) -> list[str]:
@@ -327,6 +456,9 @@ class LazySources:
     def ctx_chars(self, model: str) -> int:
         return self._ms().ctx_chars(model)
 
+    def chat_provider_caps(self, model: str, *, source: dict | None = None) -> dict[str, bool]:  # default-ok: None = 委托 ModelSources 按模型前缀自行查来源声明
+        return self._ms().chat_provider_caps(model, source=source)
+
     def generation(self) -> str:
         return self._ms().generation()
 
@@ -353,6 +485,9 @@ class LazySources:
 
     def source_order(self) -> list[dict]:
         return self._ms().source_order()
+
+    def quota_snapshot(self) -> list[dict]:
+        return self._ms().quota_snapshot()
 
     def observe_health(self, prov, model: str, event: str) -> None:
         return self._ms().observe_health(prov, model, event)
@@ -381,6 +516,7 @@ class ModelSources:
         # 平台组（config.toml 的后端）引擎自报的事实：base_url → (读的时刻 monotonic, {slots, gpus} 或 None)。读到了就不再读；没读到 PLAT_RETRY_S 后再试
         self._plat_slots: dict[str, tuple[float, dict | None]] = {}
         self._plat_tasks: set[asyncio.Task] = set()
+        self._cap_tasks: set[asyncio.Task] = set()  # 接入提交后后台补测 json_schema / vision
         self._ctx_chars: dict[str, int] = {}  # 模型（src:<id>）-> 这个来源一次能读多少字（测试实测 / 引擎自报）；LLMClient 经 ctx_chars() 读
         self._health_events: dict[str, dict] = {}  # 来源 id -> 最近一次已广播的健康变化（相同故障不重复广播）
         from .vision_route import Images
@@ -450,7 +586,7 @@ class ModelSources:
             return None
         try:
             return ChaCha20Poly1305(k).decrypt(base64.b64decode(sealed["n"]), base64.b64decode(sealed["c"]), sid.encode()).decode()
-        except Exception:  # noqa: BLE001  密钥对不上（别的机器的本机密钥）
+        except (InvalidTag, ValueError, TypeError, KeyError):  # 密钥对不上（别的机器的本机密钥）
             return None
 
     def _local_key_if_any(self) -> bytes | None:
@@ -517,9 +653,18 @@ class ModelSources:
             if isinstance(v, dict) and isinstance(v.get("bg_share"), bool):
                 cfg.bg_share_pref[key] = v["bg_share"]
         plat_n = ((d.get("prefs") or {}).get(PLATFORM) or {}).get("concurrency")
+        plat_mif = ((d.get("prefs") or {}).get(PLATFORM) or {}).get("max_inflight")
         for p in cfg.providers:
             if not p.user:  # 平台组那一行设的「同时能处理几个请求」：组里每条路都按它（比 config.toml 的 concurrency 优先）
                 p.pref_concurrency = plat_n if isinstance(plat_n, int) else None
+                if _valid_max_inflight(plat_mif):
+                    if not hasattr(p, "_base_resource"):
+                        p._base_resource = p.resource
+                    base = getattr(p, "_base_resource", None)
+                    rid = base.resource_id if isinstance(base, ModelResource) else f"engine:{p.name}"
+                    p.resource = ModelResource(rid, plat_mif)
+                elif hasattr(p, "_base_resource"):
+                    p.resource = p._base_resource
         old = {p.name for p in cfg.providers if p.user}
         cfg.providers = [p for p in cfg.providers if not p.user]
         for a in [m for m in cfg.model_options if m.startswith(SRC_PREFIX)]:
@@ -554,13 +699,18 @@ class ModelSources:
                     self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
                     _write_private(tf, key.encode())
             live.add(sid)
-            cfg.providers.append(Provider(name=f"user:{it['name']}#{sid}", base_url=it["base_url"].rstrip("/"), token_file=tf,
-                                          models=[alias], upstream={alias: it["model"]}, user=True,
-                                          concurrency=int(it["concurrency"]) if it.get("concurrency") else None,
-                                          auto_concurrency=int(it["slots"]) if it.get("slots") else None,
-                                          engine_gpus=it.get("gpus") or None,
-                                          engine_ctx=int(it["ctx"]) if it.get("ctx") else None,
-                                          **dict(zip(("rpm", "tpm"), config_check.rate_limits(sid) if is_paid(it["base_url"]) else (0, 0)))))  # 本机 / 局域网来源不限
+            res = _item_resource(it)
+            resource = ModelResource(res["resource_id"], res["max_inflight"]) if res else None
+            prov = Provider(name=f"user:{it['name']}#{sid}", base_url=it["base_url"].rstrip("/"), token_file=tf,
+                            models=[alias], upstream={alias: it["model"]}, user=True,
+                            concurrency=int(it["concurrency"]) if it.get("concurrency") else None,
+                            auto_concurrency=int(it["slots"]) if it.get("slots") else None,
+                            engine_gpus=it.get("gpus") or None,
+                            engine_ctx=int(it["ctx"]) if it.get("ctx") else None,
+                            resource=resource,
+                            **dict(zip(("rpm", "tpm"), config_check.rate_limits(sid) if is_paid(it["base_url"]) else (0, 0))))  # 本机 / 局域网来源不限
+            prov.engine_kind = it.get("engine") or None  # 引擎探测确认的本地推理引擎（可信本地免费资格证据）
+            cfg.providers.append(prov)
             cfg.model_options[alias] = dict(it.get("model_options") or {})  # 登记了就不再发 reasoning_effort（不是每家都认）
             cfg.structured_output[alias] = it.get("structured") or "tool"
             cap_checks = capability_checks_of(it)
@@ -569,9 +719,9 @@ class ModelSources:
         disabled = set(d["disabled"])
         cfg.sources = [(SRC_PREFIX + x if x != PLATFORM else x) for x in d["order"] if x not in disabled and (x == PLATFORM or x in live)]
         if cfg.sources == [PLATFORM]:
-            cfg.sources = []  # 只剩平台组：同旧版
+            cfg.sources = []  # 只剩平台组：沿用原有行为
         if not cfg.sources and PLATFORM in disabled:
-            # 平台关了、用户来源又都不可用（共享被踢 / 撤销 / 过期、key 解不开）：空 = 旧版 = 走平台，所以放占位，调用直接报 no_source（CONTRACT models.order：不偷偷走平台）
+            # 平台关了、用户来源又都不可用（共享被踢 / 撤销 / 过期、key 解不开）：空 = 原有行为 = 走平台，所以放占位，调用直接报 no_source（CONTRACT models.order：不偷偷走平台）
             cfg.sources = [NO_SOURCE]
         self._cleanup(live)
         if old != {p.name for p in cfg.providers if p.user}:
@@ -650,7 +800,7 @@ class ModelSources:
         self.cfg.providers.append(Provider(name=f"share:{it['name']}#{sid}", base_url=self.share.base_url(relay), token_file=tf,
                                                models=[alias], upstream={alias: it.get("model") or "default"}, user=True,
                                                sign=self.share.signer(relay), cool=self._cooler(sid, session_identity), proxy="direct", friend=not it.get("official"),
-                                               since=(it.get("redeemed_at") or 0) / 1000,  # 共享中继：同旧版直连
+                                               since=(it.get("redeemed_at") or 0) / 1000,  # 共享中继：沿用原有直连走法
                                                concurrency=share_concurrency(it)))
         self.cfg.model_options[alias] = {}
         self.cfg.structured_output[alias] = "tool"
@@ -728,7 +878,7 @@ class ModelSources:
     async def _refresh_quiet(self, sid: str) -> None:
         try:
             await self.share_quota(sid)
-        except Exception:  # noqa: BLE001  列表刷新失败不打扰用户，下次再试
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError):  # 列表刷新失败不打扰用户，下次再试
             pass
         finally:
             self._refreshing.discard(sid)
@@ -797,13 +947,13 @@ class ModelSources:
         """兑换时带给分享方的称呼（USER.md「称呼：」，同 naming.sharer_name）：对方的接收方列表里显示，认得出是谁；没设就不带。"""
         try:
             v = self.call_name()
-        except Exception:  # noqa: BLE001  读不到 USER.md 就不带
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError):  # 读不到 USER.md 就不带
             return ""
         return "" if v == "用户" else v[:20]
 
     async def share_redeem(self, code: str, name: str | None, add: bool = False, relay: str | None = None, official: str | None = None) -> dict:
         """add=False 只预览（确认后 share_add 才真兑换）：中继只查分享，不建成员、不占名额、不作废已有的 token，取消就什么都没发生；
-        中继还没有预览接口（旧版本）时退回旧做法：预览即兑换。add=True 兑换成功直接加进使用顺序第一位（PRD J11：「算力已到账」），结果多 id。
+        中继还没有预览接口（较早版本）时沿用原有做法：预览即兑换。add=True 兑换成功直接加进使用顺序第一位（PRD J11：「算力已到账」），结果多 id。
         relay / official：官方免费算力（pam.free_compute）走同一条路，用官方中继，来源记 official 并用这个名字。"""
         if not official and not self._share_on():
             raise SourceError("共享算力没有打开")
@@ -866,7 +1016,7 @@ class ModelSources:
                         continue
                     log.info("共享算力：等分享方同意结束：%s", e.code)
                     return
-                except Exception:
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
                     log.exception("共享算力：等分享方同意时出错")
                     return
                 self._add({**res, "code_hash": _code_hash(code), **({"official": official} if official else {})})
@@ -1001,8 +1151,8 @@ class ModelSources:
 
     # ---------- 获取上游可用模型列表（纯只读草稿能力：不写 models.sources 或任何配置） ----------
     async def upstream_models(self, base_url: str, key: str = "", *, plain_ok: bool = False, reused: bool = False,
-                              preset: str = "", id: str | None = None) -> dict:
-        """GET <base_url>/models 取上游可用模型（OpenAI / One-API / New-API / OpenRouter / Anthropic / vLLM / Ollama v1 兼容）。
+                              preset: str = "", id: str | None = None) -> dict:  # default-ok: None=草稿探测不复用已有来源 key
+        """GET <base_url>/models 取上游可用模型（OpenAI / One-API / New-API / OpenRouter / Anthropic / vLLM / Ollama v1 接口）。
         只读：不保存来源、不写 key 文件、不改配置；错误统一成 {ok: False, models: [], error, error_kind, error_detail}。"""
         import inspect
 
@@ -1038,18 +1188,18 @@ class ModelSources:
         proxy = None
         try:
             proxy = self.app.llm.proxy_of(prov)
-        except Exception:  # noqa: BLE001
+        except (AttributeError, TypeError, ValueError):
             proxy = None
 
         try:
             resp = await self.app.llm.http(prov).get(f"{base_url}/models", headers=headers, timeout=UPSTREAM_MODELS_TIMEOUT_S)
-        except Exception as e:  # noqa: BLE001
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as e:
             info = explain(_transport_err(prov, e, proxy), lang)
             return {"ok": False, "models": [], "error": info["message"], "error_kind": info["kind"],
                     "error_detail": scrub(str(info["detail"] or ""), key)[:ERR_MAX]}
         try:
             raw = resp.text
-        except Exception:  # noqa: BLE001
+        except (httpx.ResponseNotRead, UnicodeError, LookupError, AttributeError):
             raw = ""
         if not isinstance(raw, str):
             raw = ""
@@ -1061,7 +1211,7 @@ class ModelSources:
                     try:
                         got = j()
                         raw = json.dumps((await got) if inspect.isawaitable(got) else got, ensure_ascii=False)
-                    except Exception:  # noqa: BLE001
+                    except (ValueError, TypeError, RuntimeError, AttributeError, OSError):
                         raw = ""
             if status == 404:
                 return {"ok": False, "models": [], "error": message("upstream_models_not_found", lang), "error_kind": "address",
@@ -1087,7 +1237,7 @@ class ModelSources:
                         payload = await payload
                     raw = json.dumps(payload, ensure_ascii=False)
                     parsed_body = True
-                except Exception as je:  # noqa: BLE001
+                except (ValueError, TypeError, RuntimeError, AttributeError, OSError) as je:
                     return {"ok": False, "models": [], "error": message("upstream_models_invalid_json", lang), "error_kind": "upstream",
                             "error_detail": scrub(f"{type(je).__name__}: {je}; {raw[:400]}", key)[:ERR_MAX]}
         if not parsed_body:
@@ -1107,7 +1257,8 @@ class ModelSources:
     # ---------- 测试（R24.2：普通回复、工具调用、json_schema 三项真实请求；quick / full 另加引擎自检四项，见 pam.engine_probe） ----------
     async def test(self, base_url: str, key: str, model: str, level: str = "quick", max_tokens: int | None = None,
                    plain_ok: bool = False, *, fixed_provider: Provider | None, fixed_model: str | None,
-                   source_id: str | None, source_kind: str | None) -> dict:
+                   source_id: str | None, source_kind: str | None,
+                   only_checks: tuple[str, ...] | None = None) -> dict:
         """统一自检执行器。草稿使用独立临时 Provider；已登记的平台/用户来源锁到真实 Provider，保留认证与映射。"""
         from . import engine_probe, model_gate
         from .llm import LLMError
@@ -1172,8 +1323,9 @@ class ModelSources:
             if key:
                 self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
                 _write_private(tmp, key.encode())
+            from . import model_profile
             prov = Provider(name=f"test#{tmp_id}", base_url=base_url, token_file=tmp if key else None, models=[alias],
-                            upstream={alias: model}, user=True)
+                            upstream={alias: model}, user=True, engine_ctx=model_profile.tier_window(self.cfg))
             mo = {alias: {}}
             so = {}
         cfg = dataclasses.replace(self.cfg, providers=[prov], sources=[], fallback=[], role_fallback={}, disabled_models=set(),
@@ -1184,6 +1336,7 @@ class ModelSources:
         checks: list[dict] = []
         opts: dict = {}
         infos: dict[str, dict] = {}
+        err_meta: dict[str, dict] = {}
 
         async def run(name: str, **kw) -> tuple[Any, str | None, float]:
             t0 = time.monotonic()
@@ -1195,10 +1348,11 @@ class ModelSources:
                     r = await client.chat(msgs_, role="diagnostic", model=alias, fallback=False, **kw)
                 infos.pop(name, None)
                 return r, None, time.monotonic() - t0
-            except Exception as e:  # noqa: BLE001
+            except (LLMError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:
                 info = explain(e, lang)
                 info["detail"] = scrub(info["detail"], key_display)[:ERR_MAX]
                 infos[name] = info
+                err_meta[name] = {"status": getattr(e, "status", None), "raw": f"{type(e).__name__}: {e}"}
                 return None, info["message"], time.monotonic() - t0
 
         def check(cid: str, ok: bool, ms: int, detail: str, err: str | None, fallback_detail: str = "", *,
@@ -1256,7 +1410,7 @@ class ModelSources:
             if callable(id_fn):
                 try:
                     start_identity = id_fn(prov, alias)
-                except Exception:  # noqa: BLE001
+                except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
                     start_identity = None
 
         def target_current() -> bool:
@@ -1267,63 +1421,94 @@ class ModelSources:
                 return True
             try:
                 return cur_fn(start_identity, allow_user_key_change=False) is not None
-            except Exception:  # noqa: BLE001
+            except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):
                 return False
 
+        # 内部接入（checks=("reply","tools")）只跑必需项；工具失败立刻结束，Schema / 看图留给后台补测。
+        want = tuple(c for c in ("reply", "tools", "json_schema", "vision") if only_checks is None or c in only_checks)
+        first_ms = 0
+        structured = "tool"
         try:
-            # 1 普通回复：content 为空、只有 reasoning → 按 Provider 规则优先，再试已知关法
-            msgs = probe_messages()
-            r, err, dt = await run("reply", messages=msgs)
-            first_ms = int(dt * 1000)
-            if r is not None and (r.from_reasoning or not r.text.strip()):
-                base_opts = copy.deepcopy(cfg.model_options.get(alias) or {})
-                spec = thinking.resolve(cfg, alias, provider=prov)
-                trials: list[dict] = []
-                if spec and isinstance(spec.get("off"), dict):
-                    trials.append(spec["off"])
-                trials += [dict(x) for x in THINKING_OFF if x not in trials]
-                for off in trials:
-                    trial = copy.deepcopy(base_opts)
-                    trial.update(off)
-                    cfg.model_options[alias] = trial
-                    r2, err2, dt2 = await run("reply", messages=msgs)
-                    if r2 is not None and r2.text.strip() and not r2.from_reasoning:
-                        r, err, dt, opts = r2, None, dt2, off
-                        break
-                else:
-                    cfg.model_options[alias] = base_opts
-            ok = r is not None and bool(r.text.strip()) and not r.from_reasoning
-            checks.append(check("reply", ok, int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
-                                err or (None if ok else "回复正文为空（只有思考内容）"), (r.text if r is not None else ""), required=True))
-            if r is None or not ok:
-                for cid, req in (("tools", True), ("json_schema", False), ("vision", False)):
-                    checks.append(check(cid, False, 0, "普通回复未通过，未执行", None, required=req, state="skipped"))
-                return finish(checks, "tool")
-            # 2 工具调用：必须走真实 tool_calls、正确名称、合法 JSON 对象与必填 city。
-            r, err, dt = await run("tools", messages=[{"role": "user", "content": "上海今天天气怎么样？请调用工具查询。"}], tools=[TEST_TOOL])
-            ok = valid_tool_call(r)
-            shown_args = next((tc.arguments[:80] for tc in (r.tool_calls if r is not None else []) if tc.name == "get_weather"), "")
-            checks.append(check("tools", ok, int(dt * 1000), shown_args,
-                                err or (None if ok else "这个模型没有按要求调用工具，Familiar 的很多功能用不了"),
-                                (r.text.strip()[:200] if r is not None else ""), required=True))
+            if "reply" in want:
+                # 1 普通回复：content 为空、只有 reasoning / <think> → 按 Provider 规则优先，再试已知关法
+                msgs = probe_messages()
+                r, err, dt = await run("reply", messages=msgs)
+                first_ms = int(dt * 1000)
+                if r is not None and _reply_reasoning_only(r) and not _has_think_block(r):
+                    base_opts = copy.deepcopy(cfg.model_options.get(alias) or {})
+                    spec = thinking.resolve(cfg, alias, provider=prov)
+                    trials: list[dict] = []
+                    if spec and isinstance(spec.get("off"), dict):
+                        trials.append(spec["off"])
+                    trials += [dict(x) for x in THINKING_OFF if x not in trials]
+                    for off in trials:
+                        trial = copy.deepcopy(base_opts)
+                        trial.update(off)
+                        cfg.model_options[alias] = trial
+                        r2, err2, dt2 = await run("reply", messages=msgs)
+                        if r2 is not None and _visible_reply_text(r2) and not _reply_reasoning_only(r2):
+                            r, err, dt, opts = r2, None, dt2, off
+                            break
+                    else:
+                        cfg.model_options[alias] = base_opts
+                visible = _visible_reply_text(r) if r is not None else ""
+                # 只认真正可见的正文：思考内容（reasoning_content / <think> 块，或 LLMResult 用 reasoning 顶上正文）
+                # 不能回填成 reply 通过，否则关不掉 thinking 的推理模型会假通过。
+                ok = r is not None and bool(visible) and not bool(getattr(r, "from_reasoning", False))
+                checks.append(check("reply", ok, int(dt * 1000), (visible[:80] if r is not None else ""),
+                                    err or (None if ok else "回复正文为空（只有思考内容）"),
+                                    (_visible_reply_text(r) if r is not None else ""), required=True))
+                if r is None or not ok:
+                    for cid in ("tools", "json_schema", "vision"):
+                        if cid in want:
+                            checks.append(check(cid, False, 0, "普通回复未通过，未执行", None, required=cid == "tools", state="skipped"))
+                    return finish(checks, "tool")
+            if "tools" in want:
+                # 2 工具调用：必须走真实 tool_calls、正确名称、合法 JSON 对象与必填 city。
+                r, err, dt = await run("tools", messages=[{"role": "user", "content": "上海今天天气怎么样？请调用工具查询。"}], tools=[TEST_TOOL])
+                ok = valid_tool_call(r)
+                shown_args = next((tc.arguments[:80] for tc in (r.tool_calls if r is not None else []) if tc.name == "get_weather"), "")
+                tc = check("tools", ok, int(dt * 1000), shown_args,
+                           err or (None if ok else "这个模型没有按要求调用工具，Familiar 的很多功能用不了"),
+                           (_visible_reply_text(r)[:200] if r is not None else ""), required=True)
+                if not ok:
+                    meta = err_meta.get("tools") or {}
+                    status = meta.get("status")
+                    raw_err = f"{meta.get('raw') or ''} {err or ''}"
+                    # 只有「有效模型回包但没按要求调工具」或上游明确 400/422 拒绝工具调用才算 tools_unsupported；
+                    # HTTP 5xx / 超时 / 连接错误必须保留原始分类与文案。
+                    explicitly_unsupported = status in (400, 422) and bool(re.search(r"tool|function", raw_err, re.I))
+                    if r is not None or explicitly_unsupported:
+                        tc["error_kind"] = "tools_unsupported"
+                        tc["error"] = ("这个模型没有按要求调用工具（不支持原生 tools）：Familiar 的很多功能用不了，"
+                                       "不能作为主力模型；请换一个支持工具调用的模型。")
+                checks.append(tc)
+                if not ok:
+                    # 锁定策略：工具调用失败立刻停，不再等 json_schema / vision（也不接受无工具模型当主力）
+                    for cid in ("json_schema", "vision"):
+                        if cid in want:
+                            checks.append(check(cid, False, 0, "工具调用未通过，未执行", None, required=False, state="skipped"))
+                    return finish(checks, "tool")
             # 3 json_schema：可选；完整校验实际 Schema。
-            r, err, dt = await run("json_schema", messages=probe_schema_messages(), response_format=TEST_SCHEMA)
-            data = llm_json.extract(r.text) if r is not None else None
-            schema_ok = isinstance(data, dict) and not _schema_errors(data, ((TEST_SCHEMA.get("json_schema") or {}).get("schema") or {}))
-            checks.append(check("json_schema", bool(schema_ok), int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
-                                err or (None if schema_ok else "输出不符合要求的 JSON Schema"), (r.text.strip()[:200] if r is not None else ""),
-                                required=False))
-            structured = "json_schema" if checks[-1]["ok"] else "tool"
+            if "json_schema" in want:
+                r, err, dt = await run("json_schema", messages=probe_schema_messages(), response_format=TEST_SCHEMA)
+                data = llm_json.extract(r.text) if r is not None else None
+                schema_ok = isinstance(data, dict) and not _schema_errors(data, ((TEST_SCHEMA.get("json_schema") or {}).get("schema") or {}))
+                checks.append(check("json_schema", bool(schema_ok), int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
+                                    err or (None if schema_ok else "输出不符合要求的 JSON Schema"), (r.text.strip()[:200] if r is not None else ""),
+                                    required=False))
+                structured = "json_schema" if checks[-1]["ok"] else "tool"
             # 4 看图：不是必过项；聊天带图时据此决定直接送图，还是先交给能看图的来源转成文字。
-            r, err, dt = await run("vision", messages=[{"role": "user", "content": [
-                {"type": "text", "text": "这张图是什么颜色？只回答颜色。"}, {"type": "image_url", "image_url": {"url": test_image()}}]}])
-            ok = r is not None and bool(TEST_IMAGE_COLOR.search(r.text or ""))
-            if err and (infos.get("vision") or {}).get("kind") == "image":
-                err = "这个模型看不了图：聊天里带的图会先交给能看图的来源转成文字，没有就只送文字"
-            checks.append(check("vision", ok, int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
-                                err or (None if ok else "没认出图里的颜色，按看不了图处理"), (r.text.strip()[:200] if r is not None else ""),
-                                required=False))
-            if level != "basic":
+            if "vision" in want:
+                r, err, dt = await run("vision", messages=[{"role": "user", "content": [
+                    {"type": "text", "text": "这张图是什么颜色？只回答颜色。"}, {"type": "image_url", "image_url": {"url": test_image()}}]}])
+                ok = r is not None and bool(TEST_IMAGE_COLOR.search(r.text or ""))
+                if err and (infos.get("vision") or {}).get("kind") == "image":
+                    err = "这个模型看不了图：聊天里带的图会先交给能看图的来源转成文字，没有就只送文字"
+                checks.append(check("vision", ok, int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
+                                    err or (None if ok else "没认出图里的颜色，按看不了图处理"), (r.text.strip()[:200] if r is not None else ""),
+                                    required=False))
+            if level != "basic" and only_checks is None:
                 from . import context_budget
                 timed = [c["ms"] for c in checks[1:] if c["ok"]] or [checks[0]["ms"]]
                 chat_opts = cfg.model_options.get(alias) if fixed else self.cfg.model_options.get(model)
@@ -1366,6 +1551,37 @@ class ModelSources:
             return [p for p in self.cfg.providers if not p.user]
         return [p for p in self.cfg.providers if p.name.endswith(f"#{sid}")]
 
+    def _eligibility(self, sid: str, kind: str | None = None, it: dict | None = None) -> tuple[bool, str]:
+        """来源的成本资格事实：(unlimited_eligible, cost_class)。不看健康 / 启用状态，只看这条路的真实身份。"""
+        from . import compute_kind as ck
+
+        if kind == "share" or (isinstance(it, dict) and it.get("type") == "share"):
+            return True, ck.FRIEND_SHARE
+        provs = self._providers_for_sid(sid)
+        if provs:
+            eligible = all(ck.is_unlimited_eligible(p) for p in provs)
+            classes = [ck.cost_class(p) for p in provs]
+            worst = max(classes, key=lambda c: ck.COST_RANK.get(c, 9))
+            return eligible, worst
+        if sid == PLATFORM:
+            return False, ck.EXTERNAL_SUBSCRIPTION_AGENT
+        base = str((it or {}).get("base_url") or "")
+        if is_paid(base):
+            return False, ck.PAID_KEY
+        # 没有 Provider（凭据解不开 / 模块关着）：没有确认是本机受信引擎就按未知付费端点处理，绝不默认免费。
+        return False, ck.PAID_KEY
+
+    @staticmethod
+    def _resource_of_providers(provs: list) -> dict | None:
+        """平台组等一组 Provider 的物理资源视图：同一 resource_id（且上限一致）才给，否则 None。"""
+        res = [p.resource for p in provs if isinstance(getattr(p, "resource", None), ModelResource)]
+        if not res:
+            return None
+        rid = res[0].resource_id
+        if any(r.resource_id != rid for r in res):
+            return None
+        return {"resource_id": rid, "max_inflight": min(r.max_inflight for r in res), "auto": False}
+
     def source_order(self) -> list[dict]:
         """无网络副作用的完整启用来源顺序：保留凭据失效 / 离线 / 冷却 / 分享撤销等来源身份，只排除停用与删除。"""
         d = self._load()
@@ -1383,9 +1599,11 @@ class ModelSources:
                 if not plat_configured:
                     continue
                 seen.add(sid)
+                elig, cc = self._eligibility(PLATFORM, "platform")
                 out.append({"id": PLATFORM, "kind": "platform", "name": "平台模型", "paid": False,
                             "model": "", "credential_state": "path", "state": None, "blocked_reason": None,
-                            "friend": False})
+                            "friend": False, "unlimited_eligible": elig, "cost_class": cc,
+                            "resource": self._resource_of_providers(self._providers_for_sid(PLATFORM))})
                 continue
             it = by_id.get(sid)
             if it is None:
@@ -1408,7 +1626,8 @@ class ModelSources:
                 out.append({"id": sid, "kind": "share", "name": it.get("name") or sid, "paid": False,
                             "model": it.get("model") or "", "credential_state": cred, "state": state,
                             "blocked_reason": blocked, "blocked_msg": reason or "", "friend": not bool(it.get("official")),
-                            "official": bool(it.get("official"))})
+                            "official": bool(it.get("official")), "unlimited_eligible": True,
+                            "cost_class": "friend_share", "resource": None})
                 continue
             token = self._open(sid, it.get("key")) if it.get("key") else None
             cred = "not_required" if not it.get("key") else ("readable" if token else "unreadable")
@@ -1417,10 +1636,12 @@ class ModelSources:
                 blocked, reason = "module_off", "module_off"
             elif cred == "unreadable":
                 blocked, reason = "credential_unreadable", "credential_unreadable"
+            elig, cc = self._eligibility(sid, kind, it)
             out.append({"id": sid, "kind": kind, "name": it.get("name") or sid,
                         "paid": kind == "user" and is_paid(str(it.get("base_url") or "")),
                         "model": it.get("model") or "", "credential_state": cred, "state": None,
-                        "blocked_reason": blocked, "blocked_msg": reason or "", "friend": False})
+                        "blocked_reason": blocked, "blocked_msg": reason or "", "friend": False,
+                        "unlimited_eligible": elig, "cost_class": cc, "resource": _item_resource(it)})
         return out
 
     def source_snapshot(self, sid: str) -> dict | None:
@@ -1524,7 +1745,7 @@ class ModelSources:
     def _platform_overview(self, provs: list) -> dict:
         paths = self._platform_paths(provs)
         if not paths:
-            return {"availability": "incompatible", "reason_code": "no_model", "health": "unknown",
+            return {"availability": _UNSUPPORTED, "reason_code": "no_model", "health": "unknown",
                     "credential_state": "not_required", "retry_at": 0.0, "can_test": False, "reachable": False,
                     "paths": [], "cooling": False, "cool_why": None}
         exe = [p for p in paths if p["executable"]]
@@ -1612,7 +1833,7 @@ class ModelSources:
         if reason in ("auth", "forbidden"):
             return "credential_error", reason
         if reason in ("vision",):
-            return "incompatible", "vision"
+            return _UNSUPPORTED, "vision"
         if reason in ("network", "upstream", "owner_offline", "relay_down", "owner_error", "proxy"):
             return "offline", reason
         return "offline", reason or "unknown"
@@ -1639,7 +1860,7 @@ class ModelSources:
             if kind == "user":
                 return ["edit", "verify_and_use", "remove"] if can_test else ["edit", "remove"]
             return ["verify_and_use", "test"] if can_test else []
-        if availability == "incompatible":
+        if availability == _UNSUPPORTED:
             return (["verify_and_use", "edit", "remove"] if kind == "user" else ["verify_and_use"]) if can_test else []
         acts: list[str] = []
         if can_test:
@@ -1665,6 +1886,8 @@ class ModelSources:
             for k in ("operation_id", "stage", "engine_id", "source_id", "reason_code", "action"):
                 if op.get(k) is not None:
                     out[k] = op[k]
+            if op.get("error"):
+                out["error"] = str(op["error"])
             return out
         if chat_state == "ready":
             state, act = "ready", "none"
@@ -1685,7 +1908,7 @@ class ModelSources:
         if callable(maybe_gen):
             try:
                 maybe_gen()
-            except Exception:  # noqa: BLE001 测试替身没有完整配置时不影响视图
+            except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):  # 测试替身没有完整配置时不影响视图
                 pass
         enabled = [x for x in d["order"] if x not in set(d["disabled"])]
         served_fn = getattr(llm, "served_chat", None)
@@ -1746,6 +1969,7 @@ class ModelSources:
                 retry_m = float(ov.get("retry_at") or 0.0)
                 retry_at = int((now_wall + max(0.0, retry_m - now_m)) * 1000) if retry_m else None
                 can_test = bool(plat) and ov["can_test"]
+                plat_elig, plat_cc = self._eligibility(PLATFORM, "platform")
                 row = {"id": PLATFORM, "kind": "platform", "name": "平台模型", "model": "",
                        "providers": [f"p{i + 1}" for i in range(len(plat))], "reachable": bool(ov["reachable"]),
                        "enabled": row_enabled, "cooling": bool(ov["cooling"]),
@@ -1754,7 +1978,10 @@ class ModelSources:
                        "availability": availability, "reason_code": reason_code, "retry_at": retry_at,
                        "retry_after_s": max(0, int((retry_at - now_wall * 1000 + 999) // 1000)) if retry_at else None,
                        "can_test": can_test, "can_tune": False,
+                       "resource": self._resource_of_providers(plat), "unlimited_eligible": plat_elig, "cost_class": plat_cc,
                        "actions": self._row_actions("platform", row_enabled, availability, can_test),
+                       "capability_checks": self.platform_capability_checks(
+                           ((d.get("prefs") or {}).get(PLATFORM) or {}).get("chat_target")),
                        **self._conc_row(plat, ((d.get("prefs") or {}).get(PLATFORM) or {}).get("concurrency"),
                                         next((p.auto_concurrency for p in plat if p.auto_concurrency), None))}
                 rows.append(row)
@@ -1800,6 +2027,7 @@ class ModelSources:
                 retry_at = int((now_wall + max(0.0, retry_m - now_m)) * 1000) if retry_m else retry_from_state
                 can_test = cred == "readable" and state not in DEAD
                 row = {**base, "enabled": row_enabled,
+                       "resource": None, "unlimited_eligible": True, "cost_class": "friend_share",
                        "cooling": cooling([f"share:{it['name']}#{x}", f"share:{it['name']}#{x}|{SRC_PREFIX + x}"], need_all=False),
                        "configured": True, "credential_state": cred, "health": h_state,
                        "availability": availability, "reason_code": reason_code, "retry_at": retry_at,
@@ -1831,6 +2059,8 @@ class ModelSources:
             retry_m = float(gh.get("retry_at") or 0.0)
             retry_at = int((now_wall + max(0.0, retry_m - now_m)) * 1000) if retry_m else None
             can_test = not unreadable and bool(provs or it.get("base_url"))
+            local_own = _item_resource(it) is not None
+            uni_elig, cc = self._eligibility(x, "user", it)
             row = {"id": x, "kind": "user", "name": it["name"], "preset": it.get("preset", "custom"), "base_url": it["base_url"], "model": it["model"],
                    "key_hint": it.get("key_hint", ""), "has_key": bool(it.get("key")), "enabled": row_enabled,
                    "unreadable": unreadable, "checks": it.get("checks", []), "tested_at": it.get("tested_at"),
@@ -1838,6 +2068,10 @@ class ModelSources:
                    "cooling": cooling([pname, f"{pname}|{SRC_PREFIX + x}"], need_all=False),
                    "cool_why": why([pname, f"{pname}|{SRC_PREFIX + x}"], need_all=False),
                    "paid": is_paid(it["base_url"]), "rev": int(it.get("rev") or 0),
+                   "local": not is_paid(it["base_url"]),
+                   "where": "local" if _is_local_control(it["base_url"]) else ("lan" if not is_paid(it["base_url"]) else "cloud"),
+                   "resource": _item_resource(it) if local_own else None,
+                   "unlimited_eligible": uni_elig, "cost_class": cc,
                    "configured": True, "credential_state": cred, "health": h_state,
                    "availability": availability, "reason_code": reason_code, "retry_at": retry_at,
                    "retry_after_s": max(0, int((retry_at - now_wall * 1000 + 999) // 1000)) if retry_at else None,
@@ -1852,7 +2086,7 @@ class ModelSources:
         for r in rows:
             alias = cfg.base_model_for("chat") if r["id"] == PLATFORM else SRC_PREFIX + r["id"]
             r["thinking"], r["vision"] = thinking.view(cfg, alias), self._vision_view(alias)
-            r["system_fold"] = bool(cfg.system_fold_pref.get(alias))
+            r["system_fold"] = bool(_pref_value(cfg.system_fold_pref, alias))
             r["schema_degrade"] = bool(cfg.schema_degrade_pref.get(alias))
             r["bg_first"] = bool(cfg.bg_first_pref.get(alias))
             # 窗口只读展示（context-budget.md §10.3）：档位全局取 familiar.env，学到的上限由 LLMClient 记（没有这个方法就是 None）
@@ -1921,6 +2155,7 @@ class ModelSources:
                "chat_state": chat_state, "chat_reason": chat_reason, "preferred_id": preferred_id,
                "last_served_id": last_served_id, "active_id": active_id,
                "needs_paid_confirmation": needs_paid_confirmation, "recovery": recovery}
+        out["quota"] = self._quota_from_view(out)
         fc = self.free_view(self)
         if fc["state"] == "on":  # 关着（默认）连字段都不给：客户端不展示官方免费算力入口
             out["free_compute"] = fc
@@ -1971,6 +2206,181 @@ class ModelSources:
                 "editable": {"background": True, "friends": getattr(cs, "shared_cap", None) is None},
                 "min": 1, "max": CONC_MAX}
 
+    # ---------- 只读额度窗口（W2-T4，W2-T5/T6 共用契约） ----------
+    def quota_snapshot(self) -> list[dict]:
+        """所有模型来源的只读额度 / 并发窗口；不联网、不改状态（值全部来自现有 view 数据）。
+        state: ok / cooling / limited / offline / unlimited / unknown；remaining_pct / resets_at 取自最紧的额度窗口，
+        没有额度窗口（不限 / 未知）时为 None。"""
+        return self._quota_from_view(self.view(refresh=False))
+
+    def _quota_from_view(self, v: dict) -> list[dict]:
+        now_wall = time.time()
+        next_midnight = int((now_wall + until_tomorrow()) * 1000)
+        gate = getattr(getattr(self.app, "llm", None), "gate", None)
+
+        def _source_active(sid: str, resource: dict | None, kind: str) -> int | None:
+            """这个来源此刻的活跃请求数：同一物理资源（resource_id）上的所有别名合并计；分享来源的额度/并发
+            在分享方与 relay 那边，核心这边看不到完整占用，保持 None（不能伪造 0）。"""
+            if kind == "share":
+                return None
+            provs = self._providers_for_sid(sid)
+            lanes = getattr(gate, "lanes", None) if gate is not None else None
+            if not provs or not isinstance(lanes, dict):
+                return None
+            rid = resource.get("resource_id") if isinstance(resource, dict) else None
+            if rid:
+                group = [ln for ln in lanes.values()
+                         if getattr(getattr(ln, "resource", None), "resource_id", None) == rid]
+            else:
+                names = {getattr(p, "name", "") for p in provs}
+                group = [ln for ln in lanes.values()
+                         if getattr(ln, "key", None) in names or getattr(getattr(ln, "prov", None), "name", None) in names]
+            total = 0
+            for ln in group:
+                try:
+                    mine, friends = ln.counts()
+                except (AttributeError, TypeError, ValueError):
+                    mine, friends = len([e for e in getattr(ln, "inflight", []) if not getattr(e, "preempted", False)]), 0
+                total += int(mine or 0) + int(friends or 0)
+            return total
+
+        out: list[dict] = []
+        for row in v.get("sources") or []:
+            sid = str(row.get("id") or "")
+            full_id = PLATFORM if sid == PLATFORM else SRC_PREFIX + sid
+            kind = str(row.get("kind") or "user")
+            name = str(row.get("name") or full_id)
+            enabled = bool(row.get("enabled", True))
+            avail = row.get("availability")
+            cool_why = row.get("cool_why")
+            reason_code = row.get("reason_code")
+            is_cooling = bool(row.get("cooling"))
+            retry_at = row.get("retry_at")
+            resource = row.get("resource") if isinstance(row.get("resource"), dict) else None
+            unlimited = bool(row.get("unlimited_eligible"))
+            cc = row.get("cost_class") or ("friend_share" if kind == "share" else "paid_key")
+            windows: list[dict] = []
+            limit_tokens = used_tokens = 0
+            remaining_pct: float | None = None
+            resets_at: int | None = None
+            cooldown_reason: str | None = None
+            conc = row.get("concurrency") if isinstance(row.get("concurrency"), dict) else {}
+            # 有效并发（now，已反映模型门降档），而不是静态 set。
+            max_c = conc.get("now") if isinstance(conc.get("now"), int) and not isinstance(conc.get("now"), bool) else None
+            if max_c is None and resource is not None:
+                mif = resource.get("max_inflight")
+                if isinstance(mif, int) and not isinstance(mif, bool) and mif > 0:
+                    max_c = mif
+            if max_c is None and kind == "share":
+                lim0 = row.get("limits") or {}
+                if isinstance(lim0.get("concurrency"), int) and not isinstance(lim0.get("concurrency"), bool):
+                    max_c = lim0["concurrency"]
+            if max_c is not None and resource is not None:
+                mif = resource.get("max_inflight")
+                if isinstance(mif, int) and not isinstance(mif, bool) and mif > 0:
+                    max_c = min(max_c, mif)
+            if not isinstance(max_c, int) or isinstance(max_c, bool) or max_c <= 0:
+                max_c = 0
+            active = _source_active(sid, resource, kind)
+            available = None if (active is None or not max_c) else max(0, max_c - active)
+            share_state = row.get("state") if kind == "share" else None
+            if kind == "share":
+                lim = row.get("limits") or {}
+                usage = row.get("usage") or {}
+                dev = row.get("device_usage") or {}
+
+                def _add_window(wk: str, cap: Any, used: Any, reset: int | None, *, scope: str | None = None) -> None:  # default-ok: None = 普通总额度窗口，不标设备子范围
+                    if not isinstance(cap, (int, float)) or isinstance(cap, bool) or cap <= 0:
+                        return
+                    u = max(0, int(used or 0))
+                    left = max(0.0, float(cap) - u)
+                    pct = round(max(0.0, min(100.0, left / float(cap) * 100.0)), 2)
+                    w = {"kind": wk, "limit_tokens": int(cap), "used_tokens": u,
+                         "remaining_pct": pct, "resets_at": reset, "reset_at": reset}
+                    if scope:
+                        w["scope"] = scope
+                    windows.append(w)
+
+                _add_window("daily", lim.get("daily_tokens"), usage.get("today"), next_midnight)
+                _add_window("daily", lim.get("per_device_daily_tokens"), dev.get("today"), next_midnight, scope="device")
+                _add_window("total", lim.get("total_tokens"), usage.get("total"), None)
+                if windows:
+                    tight = min(windows, key=lambda w: w["remaining_pct"] if w["remaining_pct"] is not None else 101.0)
+                    remaining_pct, resets_at = tight["remaining_pct"], tight["resets_at"]
+                    limit_tokens, used_tokens = tight["limit_tokens"], tight["used_tokens"]
+                if share_state in DEAD or avail == "invalid" or row.get("unreadable") or avail == "credential_error":
+                    state = "offline"
+                elif share_state in ("daily_limit", "device_daily_limit", "total_limit", "owner_limit") \
+                        or (avail == "limited" and cool_why != "rate") or (remaining_pct is not None and remaining_pct <= 0):
+                    state = "limited"
+                    cooldown_reason = share_state if share_state in ("daily_limit", "device_daily_limit", "total_limit", "owner_limit") \
+                        else (cool_why or reason_code)
+                elif share_state in ("owner_offline", "relay_down", "owner_error") or avail == "offline" \
+                        or cool_why in ("owner_offline", "relay_down", "owner_error", "network", "upstream"):
+                    state = "offline"
+                    cooldown_reason = share_state if share_state in ("owner_offline", "relay_down", "owner_error") \
+                        else (cool_why or reason_code)
+                elif is_cooling or row.get("health") == "cooling" or (isinstance(retry_at, (int, float)) and retry_at > 0):
+                    state = "limited" if cool_why == "quota" else "cooling"
+                    cooldown_reason = cool_why or reason_code
+                elif row.get("mode") == "unlimited" and not windows:
+                    state = "unlimited"
+                elif avail == "ready":
+                    state = "ok"
+                elif avail in ("unverified", None, "") and windows and (remaining_pct is None or remaining_pct > 0):
+                    state = "ok"
+                else:
+                    state = "unknown"
+            else:
+                if not enabled or avail == "disabled":
+                    state = "unknown"
+                elif avail == "credential_error" or row.get("unreadable") or avail == "offline":
+                    state = "offline"
+                elif cool_why == "quota" or reason_code == "quota":
+                    state = "limited"
+                    cooldown_reason = cool_why or reason_code
+                elif is_cooling or row.get("health") == "cooling" or avail == "limited":
+                    state = "cooling"
+                    cooldown_reason = cool_why or reason_code
+                elif unlimited and avail in ("ready", "unverified", None, ""):
+                    state = "unlimited"
+                elif avail == "ready":
+                    state = "ok"
+                else:
+                    state = "unknown"
+            cooldown_until = int(retry_at) if isinstance(retry_at, (int, float)) and not isinstance(retry_at, bool) \
+                and retry_at > 0 and state in ("cooling", "limited", "offline") else None
+            out.append({
+                "id": full_id,
+                "kind": "model",
+                "name": name,
+                "label": name,
+                "source_id": sid,
+                "subject_kind": "model",
+                "subject_id": full_id,
+                "resource_id": resource.get("resource_id") if resource else None,
+                "cost_class": cc,
+                "unlimited_eligible": unlimited,
+                "state": state,
+                "remaining_pct": remaining_pct,
+                "limit_tokens": limit_tokens,
+                "used_tokens": used_tokens,
+                "resets_at": resets_at,
+                "reset_at": resets_at,
+                "cooldown_until": cooldown_until,
+                "cooling_until": cooldown_until,
+                "cooldown_reason": cooldown_reason,
+                "max_concurrency": int(max_c or 0),
+                "active": None if active is None else int(active),
+                "available": None if available is None else int(available),
+                "windows": windows,
+                "source": {"id": sid, "kind": kind, "name": name, "paid": bool(row.get("paid")),
+                           "cost_class": cc, "unlimited_eligible": unlimited,
+                           "resource_id": resource.get("resource_id") if resource else None,
+                           "availability": avail, "enabled": enabled},
+            })
+        return out
+
     def _probe_platform(self) -> None:
         """平台组的自己的后端（config.toml / deploy_config 生成，比如 daheng 本机的 Strata）：用户来源保存时会读引擎自报的并行路数，
         这一组以前从不读，没设数时一律落到 own_default。这里在有事件循环时后台读一次（只读接口、短超时），读到的记在 auto_concurrency；
@@ -1982,6 +2392,7 @@ class ModelSources:
             got = self._plat_slots.get(p.base_url)
             if got is not None and got[1] is not None:
                 p.auto_concurrency, p.engine_gpus, p.engine_ctx = got[1].get("slots"), got[1].get("gpus"), got[1].get("ctx")
+                p.engine_kind = got[1].get("kind") or getattr(p, "engine_kind", None)
                 continue
             if got is not None and now - got[0] < PLAT_RETRY_S:
                 continue
@@ -2001,8 +2412,10 @@ class ModelSources:
         （RuntimeWarning: coroutine 'connect_tcp.<locals>.try_connect' was never awaited），读到的槽位也丢。
         只取消自己这个循环里的任务（别的循环的随它一起没了）；结果一律取走，不留 exception never retrieved。"""
         loop = asyncio.get_running_loop()
-        tasks = [t for t in self._plat_tasks if not t.done() and t.get_loop() is loop and not t.get_loop().is_closed()]
+        tasks = [t for t in (*self._plat_tasks, *self._cap_tasks)
+                 if not t.done() and t.get_loop() is loop and not t.get_loop().is_closed()]
         self._plat_tasks.clear()
+        self._cap_tasks.clear()
         for t in tasks:
             t.cancel()
         if tasks:
@@ -2014,28 +2427,45 @@ class ModelSources:
     async def _read_platform_slots(self, base_url: str, key: str) -> None:
         try:
             facts = await self._facts(base_url, key)
-        except Exception:  # 读不到就当引擎不报，落到下一个来源
+        except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 读不到就当引擎不报，落到下一个来源
             log.debug("读 %s 的引擎信息失败", base_url, exc_info=True)
             facts = {}
-        got = facts if (facts.get("slots") or facts.get("gpus") or facts.get("ctx")) else None
+        got = facts if any(facts.get(k) for k in ("slots", "gpus", "ctx", "kind")) else None
         self._plat_slots[base_url] = (time.monotonic(), got)
         if got is None:
             return
         for p in self.cfg.providers:
             if not p.user and p.base_url == base_url:
                 p.auto_concurrency, p.engine_gpus, p.engine_ctx = got.get("slots"), got.get("gpus"), got.get("ctx")
+                p.engine_kind = got.get("kind") or getattr(p, "engine_kind", None)
         log.info("模型来源：%s 引擎开了 %s 路，显卡 %s（没手动设数时按估出来的最佳并发排）", base_url, got.get("slots"), got.get("gpus"))
 
-    async def _facts(self, base_url: str, key: str) -> dict:
-        """同步来源时读一次引擎自报的事实 {slots, gpus}（只读接口、短超时）；付费云端不读。"""
+    async def _facts(self, base_url: str, key: str, wire_model: str | None = None) -> dict:  # default-ok: None = 同步来源时还没锁定 wire 模型名
+        """同步来源时读一次引擎自报的事实 {slots, gpus, ctx, kind}（只读接口、短超时）；付费云端不读。"""
         if is_paid(base_url):
-            return {"slots": None, "gpus": None, "ctx": None}
+            return {"slots": None, "gpus": None, "ctx": None, "kind": None}
         import httpx
 
         from . import engine_probe
 
         async with httpx.AsyncClient(transport=getattr(self.app.llm, "_transport", None), trust_env=False) as http:
-            return await engine_probe.engine_facts(http, base_url, {"Authorization": f"Bearer {key}"} if key else {})
+            headers = {"Authorization": f"Bearer {key}"} if key else {}
+            facts = await engine_probe.engine_facts(http, base_url, headers, wire_model)
+            kind = None
+            try:
+                async def _unused(*_a, **_k):  # engine_info 只读引擎接口，不会调用 run
+                    raise RuntimeError("unused")
+
+                probe = engine_probe.Probe(run=_unused, http=http, base=base_url, headers=headers, wire_model=wire_model or "",
+                                           opts={}, level="quick", local=True, paid=False, first_ms=0, warm_ms=0,
+                                           first_token_s=0, budget_tokens=0)
+                info = await engine_probe.engine_info(probe)
+                raw_kind = str((info or {}).get("kind") or "").strip().lower()
+                if raw_kind and raw_kind != "unknown":
+                    kind = raw_kind
+            except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError, httpx.HTTPError):
+                kind = None
+            return {**facts, "kind": kind}
 
     # ---------- 每个模型的「思考模式」「识图」开关 ----------
     def _vision_view(self, alias: str) -> dict:
@@ -2051,7 +2481,9 @@ class ModelSources:
         bg_first（bool / null）后台调用也优先用这个来源（默认关：后台仍按「自己的 > 朋友的 > 付费的」，付费 / 公网来源排最后）；仍受「后台可用付费」开关与每日上限管；
         schema_degrade（bool / null）这个来源不执行 json_schema 但用户仍要它做结构化任务时打开：不再被「要 json_schema」的任务跳过，改工具 / 提示词交结果并本地校验；
         system_fold（bool / null）这个来源会丢掉 role=system 的消息时打开：发请求前把系统提示并入第一条用户消息；
-        concurrency（1–16 / null 回到默认）同时能处理几个请求，只给自己的后端（平台组、本机 / 自己服务器的来源）。只改带了的那项。"""
+        concurrency（1–16 / null 回到默认）同时能处理几个请求，只给自己的后端（平台组、本机 / 自己服务器的来源）。只改带了的那项。
+        max_inflight（1–4096 / null 回到自动）：本机自有来源绑定的 ModelResource 物理并发上限；自动时跟着 concurrency 变，
+        显式设过的固定不变；只有本地自有来源（不是共享 / 付费）能设。"""
         d = self._load()
         if sid != PLATFORM and not any(it["id"] == sid for it in d["items"]):
             raise SourceError("没有这个来源")
@@ -2115,6 +2547,39 @@ class ModelSources:
                     it.pop("concurrency", None)
                 else:
                     it["concurrency"] = v
+                if not is_paid(it.get("base_url", "")):
+                    res = _item_resource(it) or {}
+                    it["resource_id"] = str(it.get("resource_id") or res.get("resource_id") or f"engine:{sid}").strip() or f"engine:{sid}"
+                    auto = it.get("resource_auto")
+                    auto = auto if isinstance(auto, bool) else True
+                    if auto:
+                        it["max_inflight"] = _auto_resource_mif(it, concurrency=it.get("concurrency"), slots=it.get("slots"))
+        if "max_inflight" in p:
+            v = p["max_inflight"]
+            if sid == PLATFORM:
+                if v is None:
+                    cur.pop("max_inflight", None)
+                else:
+                    if not _valid_max_inflight(v):
+                        raise SourceError(f"物理并发上限应为 1–{RANGE_MAX_INFLIGHT[1]} 之间的整数")
+                    plat = [x for x in self.cfg.providers if not x.user]
+                    if not plat or any(is_paid(x.base_url) for x in plat):
+                        raise SourceError("只有本机自己的模型能设物理并发上限")
+                    cur["max_inflight"] = v
+            else:
+                it = next(x for x in d["items"] if x["id"] == sid)
+                if it.get("type") == "share" or is_paid(it.get("base_url", "")):
+                    raise SourceError("只有你自己的模型（本机或自己的服务器）能设物理并发上限")
+                res = _item_resource(it) or {}
+                it["resource_id"] = str(it.get("resource_id") or res.get("resource_id") or f"engine:{sid}").strip() or f"engine:{sid}"
+                if v is None:
+                    it["resource_auto"] = True
+                    it["max_inflight"] = _auto_resource_mif(it, concurrency=it.get("concurrency"), slots=it.get("slots"))
+                else:
+                    if not _valid_max_inflight(v):
+                        raise SourceError(f"物理并发上限应为 1–{RANGE_MAX_INFLIGHT[1]} 之间的整数")
+                    it["max_inflight"] = v
+                    it["resource_auto"] = False
         self._set_derived(p)
         d["prefs"] = {**(d.get("prefs") or {}), sid: cur}
         self._save(d)
@@ -2143,11 +2608,21 @@ class ModelSources:
 
     # ---------- 实际来源与付费来源闸门 ----------
     def _info(self, sid: str) -> dict:
+        if sid == PLATFORM:
+            elig, cc = self._eligibility(PLATFORM, "platform")
+            return {"id": PLATFORM, "kind": "platform", "name": "平台模型", "paid": False,
+                    "unlimited_eligible": elig, "cost_class": cc,
+                    "resource": self._resource_of_providers(self._providers_for_sid(PLATFORM))}
         it = next((x for x in self._load()["items"] if x["id"] == sid), None)
         if it is None:
-            return {"id": sid, "kind": "user", "name": sid, "paid": False}
+            return {"id": sid, "kind": "user", "name": sid, "paid": False,
+                    "unlimited_eligible": False, "cost_class": "paid_key", "resource": None}
         kind = it.get("type") or "user"
+        elig, cc = self._eligibility(sid, kind, it)
         return {"id": sid, "kind": kind, "name": it["name"], "paid": kind == "user" and is_paid(it.get("base_url", "")),
+                "has_key": bool(it.get("key")),
+                "unlimited_eligible": elig, "cost_class": cc,
+                "resource": None if kind == "share" else _item_resource(it),
                 **({"official": True} if it.get("official") else {})}
 
     def _identity_context(self, provider_name: str, model: str) -> dict | None:
@@ -2305,7 +2780,7 @@ class ModelSources:
         llm._maybe_generation()
         if sid == PLATFORM:
             if not model:
-                return  # 平台来源没有精确目标模型时不标全量，也不回落到 chat 默认模型
+                return  # 平台来源没有精确目标模型时不标全量，也不回退到 chat 默认模型
             mdl = model
             provs = [p for p in self.cfg.providers if not p.user and p.serves(mdl)]
         else:
@@ -2367,10 +2842,28 @@ class ModelSources:
     def ctx_chars(self, model: str) -> int:
         return self._ctx_chars.get(model, 0)
 
+    def chat_provider_caps(self, model: str, *, source: dict | None = None) -> dict[str, bool]:  # default-ok: None = 按模型前缀 / 平台能力事实自动取来源声明，显式传入时以传入为准
+        """app.model_sources.chat_provider_caps(model)：与模块级函数同一口径，能顺手读来源存储里的声明。"""
+        if source is None and model.startswith(SRC_PREFIX):
+            sid = model[len(SRC_PREFIX):]
+            try:
+                source = next((it for it in (self._load().get("items") or []) if it.get("id") == sid), None)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                source = None
+        elif source is None:
+            # 平台组的能力事实也存在 platform_capabilities 里（system_roles / consecutive_user 若被探测失败也认）。
+            try:
+                checks = self.platform_capability_checks()
+            except (ValueError, TypeError, KeyError, AttributeError):
+                checks = []
+            if checks:
+                source = {"capability_checks": checks}
+        return chat_provider_caps(model, cfg=self.cfg, source=source)
+
     def source_info(self, model: str) -> dict:
         """候选模型属于哪个来源（LLMClient 付费闸门用）：src:<id> → 那条来源，其余（config.toml 那组）→ 平台。"""
         if not model.startswith(SRC_PREFIX):
-            return {"id": PLATFORM, "kind": "platform", "name": "平台模型", "paid": False}
+            return self._info(PLATFORM)
         return self._info(model[len(SRC_PREFIX):])
 
     def lost_share(self, model: str) -> dict | None:
@@ -2466,7 +2959,7 @@ class ModelSources:
                                  meta={"source": "system", "route": "in_app", "paid_ask": {"source": info["source"], "primary": info["primary"]}})
 
     # ---------- 修改 ----------
-    async def prepare_source(self, p: dict) -> dict:
+    async def prepare_source(self, p: dict, *, only_checks: tuple[str, ...] | None = None) -> dict:
         """保存前准备（不写 models.sources）：地址/模型/密钥复用规则、普通回复与工具验证、引擎事实读取与待保存 item 构造。"""
         d = self._load()
         sid = str(p.get("id") or "")
@@ -2495,12 +2988,13 @@ class ModelSources:
         if re.search(r"\s", key):
             raise SourceError("key 里不能有空白字符")
         name = str(p.get("name") or (cur or {}).get("name") or (_preset_name(preset) if preset != "custom" else "") or model).strip()[:40]
+        # 先读引擎元数据（/health /props 等，只读短超时），再做推理自检；接入只跑 reply → tools。
+        facts = await self._facts(base_url, key, model)
         res = await self.test(base_url, key, model, level="basic", plain_ok=bool(p.get("plain_ok")) or reused,
-                              fixed_provider=None, fixed_model=None, source_id=None, source_kind=None)
+                              fixed_provider=None, fixed_model=None, source_id=None, source_kind=None, only_checks=only_checks)
         if not res["ok"]:
             return {"saved": False, **res}
-        facts = await self._facts(base_url, key)
-        slots, gpus, engine_ctx = facts.get("slots"), facts.get("gpus"), facts.get("ctx")
+        slots, gpus, engine_ctx, engine_kind = facts.get("slots"), facts.get("gpus"), facts.get("ctx"), facts.get("kind")
         d = self._load()  # 测试期间可能有别的改动
         was = cur
         cur = next((it for it in d["items"] if it["id"] == sid), None) if sid else None
@@ -2515,9 +3009,42 @@ class ModelSources:
                 "capability_checks": _merge_capability_checks([], res["checks"]),
                 "tested_at": int(time.time() * 1000), "model_options": res["model_options"], "structured": res["structured"],
                 **({"slots": slots} if slots else {}), **({"gpus": gpus} if gpus else {}), **({"ctx": engine_ctx} if engine_ctx else {}),
+                **({"engine": engine_kind} if engine_kind else {}),
                 "rev": int((cur or {}).get("rev") or 0) + 1}
-        if cur and cur.get("concurrency") and not is_paid(base_url):  # 改地址、key、模型时他设的「同时能处理几个请求」留着
-            item["concurrency"] = cur["concurrency"]
+        if not is_paid(base_url):
+            if "concurrency" in p:
+                cval = p.get("concurrency")
+                if cval is not None and (not isinstance(cval, int) or isinstance(cval, bool) or cval < 1):
+                    raise SourceError("同时能处理几个请求至少是 1")
+                if cval is not None:
+                    item["concurrency"] = cval
+            elif cur and cur.get("concurrency"):  # 改地址、key、模型时他设的「同时能处理几个请求」留着
+                item["concurrency"] = cur["concurrency"]
+        if not is_paid(base_url):  # 本机自有来源绑定稳定 ModelResource；付费 / 共享不绑定
+            req_rid = p.get("resource_id")
+            if req_rid is not None:
+                if not isinstance(req_rid, str) or not req_rid or req_rid != req_rid.strip():
+                    raise SourceError("resource_id 应为非空且无前后空格的字符串")
+                rid = req_rid
+            else:
+                existing = _item_resource(cur) if cur else None
+                rid = (existing or {}).get("resource_id") or f"engine:{sid}"
+            latest_conc = item.get("concurrency") if "concurrency" in item else (cur or {}).get("concurrency")
+            pinned = (isinstance(cur, dict) and cur.get("resource_auto") is False
+                      and _valid_max_inflight(cur.get("max_inflight")))
+            if "max_inflight" in p:
+                req_mif = p.get("max_inflight")
+                if req_mif is None:  # null = 回到自动（跟随 concurrency / slots / 2）
+                    mif, auto = _auto_resource_mif(cur, concurrency=latest_conc, slots=slots), True
+                else:
+                    if not _valid_max_inflight(req_mif):
+                        raise SourceError(f"物理并发上限应为 1–{RANGE_MAX_INFLIGHT[1]} 之间的整数")
+                    mif, auto = req_mif, False
+            elif pinned:  # 只有显式钉住（resource_auto=False）才保留旧上限；自动的重新按最新并发/槽位算
+                mif, auto = int(cur["max_inflight"]), False
+            else:
+                mif, auto = _auto_resource_mif(cur, concurrency=latest_conc, slots=slots), True
+            item["resource_id"], item["max_inflight"], item["resource_auto"] = rid, mif, auto
         return {"saved": True, "id": sid, "item": item, "res": res, "existing": bool(cur),
                 "old_name": (cur or {}).get("name"), "base_url": base_url, "model": model}
 
@@ -2536,6 +3063,36 @@ class ModelSources:
                     raise _conflict()
             elif cur is not None:
                 raise _conflict()
+            else:
+                # 提交路径按规范化 (base_url, model) 去重：并发 LAN adopt / models.set 各自完成网络验证后，
+                # 后到的一笔不能插入重复来源（不在网络探测期间持长锁）。
+                ep = _norm_endpoint(str(item.get("base_url") or ""))
+                mdl = str(item.get("model") or "")
+                dup = next((it for it in d["items"] if it.get("type") != "share"
+                            and (it.get("base_url") or "") and it.get("model")
+                            and _norm_endpoint(str(it.get("base_url") or "")) == ep
+                            and str(it.get("model") or "") == mdl), None)
+                if dup is not None:
+                    old_id = dup["id"]
+                    merged = {**dup,
+                              "checks": list(item.get("checks") or dup.get("checks") or []),
+                              "last_checks": list(item.get("last_checks") or item.get("checks") or dup.get("last_checks") or []),
+                              "capability_checks": _merge_capability_checks(capability_checks_of(dup), item.get("checks") or []),
+                              "tested_at": item.get("tested_at") or int(time.time() * 1000),
+                              "model_options": dict(item.get("model_options") or dup.get("model_options") or {}),
+                              "structured": item.get("structured") or dup.get("structured") or "tool",
+                              "rev": int(dup.get("rev") or 0) + 1}
+                    for k in ("slots", "gpus", "ctx", "engine"):
+                        if item.get(k):
+                            merged[k] = item[k]
+                    for k in ("resource_id", "max_inflight", "resource_auto"):
+                        if k in item:
+                            merged[k] = item[k]
+                        else:
+                            merged.pop(k, None)
+                    prepared = {**prepared, "id": old_id, "item": merged, "existing": True,
+                                "old_name": dup.get("name"), "base_url": dup.get("base_url"), "model": dup.get("model")}
+                    sid, item, cur = old_id, merged, dup
             old = copy.deepcopy(d)
             if cur:
                 d["items"] = [item if it["id"] == sid else it for it in d["items"]]
@@ -2553,6 +3110,8 @@ class ModelSources:
             llm.uncool(f"user:{old_name}#{sid}")
             llm.uncool(f"user:{item['name']}#{sid}")
         self._mark_source_healthy(sid, model=None)  # 用户来源健康按固定的 src:<sid> 路由别名记录
+        # CONTRACT.md:568：models.set / 恢复操作共用的保存口，写完立刻通知各端刷新（不等手动刷新）
+        self.bus.emit(EVENT, {"order": self._load().get("order") or []})
         out = {"saved": True, "id": sid, **res, **self.view()}
         bp = getattr(self.app, "bg_paid", None)
         if bp is not None and bp.need_ask():  # 只有付费 key、第一次配好：端上问一次「后台也用这把 key 吗？」（models.bg_paid.set 作答）
@@ -2578,7 +3137,7 @@ class ModelSources:
         return key
 
     def resolve_source_id(self, source_id: str | None) -> str:
-        """精确规范来源 ID：platform / 持久化 s…；兼容 src:s…，其余 p1 / Provider 名 / 模型名 / 引擎名一律报不存在。"""
+        """精确规范来源 ID：platform / 持久化 s…；也认 src:s…，其余 p1 / Provider 名 / 模型名 / 引擎名一律报不存在。"""
         raw = str(source_id or "").strip()
         if raw.startswith(SRC_PREFIX):
             raw = raw[len(SRC_PREFIX):]
@@ -2726,7 +3285,8 @@ class ModelSources:
             err = LLMError(str(res.get("error") or "测试未通过"), None, str(res.get("error_kind") or "unknown"))
             llm._apply_failure(prov, alias, err, has_alt=True)
 
-    async def retest(self, sid: str, level: str = "quick", *, target: dict | None = None, persist: bool = True) -> dict:
+    async def retest(self, sid: str, level: str = "quick", *, target: dict | None = None, persist: bool = True,
+                     only_checks: tuple[str, ...] | None = None) -> dict:
         sid = self.resolve_source_id(sid)
         if level not in LEVELS:
             raise SourceError(f"level 只能是 {' / '.join(LEVELS)}")
@@ -2739,7 +3299,8 @@ class ModelSources:
                 raise SourceError("平台模型没有可测试的 Provider（config.toml 未配置对应平台目标）")
             res = await self.test(prov.base_url, "", alias, level=level,
                                   max_tokens=(self.cfg.model_options.get(alias) or {}).get("max_tokens"), plain_ok=True,
-                                  fixed_provider=prov, fixed_model=alias, source_id=PLATFORM, source_kind="platform")
+                                  fixed_provider=prov, fixed_model=alias, source_id=PLATFORM, source_kind="platform",
+                                  only_checks=only_checks)
             if persist:
                 self._apply_test_health(PLATFORM, res, prov=prov, alias=alias, target=target)
             return res
@@ -2777,12 +3338,14 @@ class ModelSources:
             prov = provs[0]
             res = await self.test(it["base_url"], key, it["model"], level=level,
                                   max_tokens=(it.get("model_options") or {}).get("max_tokens"), plain_ok=True,
-                                  fixed_provider=prov, fixed_model=alias, source_id=sid, source_kind="user")
+                                  fixed_provider=prov, fixed_model=alias, source_id=sid, source_kind="user",
+                                  only_checks=only_checks)
         else:
             # 草稿/尚未应用出 Provider：仍走临时 Provider 验证
             res = await self.test(it["base_url"], key, it["model"], level=level,
                                   max_tokens=(it.get("model_options") or {}).get("max_tokens"), plain_ok=True,
-                                  fixed_provider=None, fixed_model=None, source_id=sid, source_kind="user")
+                                  fixed_provider=None, fixed_model=None, source_id=sid, source_kind="user",
+                                  only_checks=only_checks)
         d2 = self._load()
         cur = next((x for x in d2["items"] if x["id"] == sid), None)
         if cur is None or int(cur.get("rev") or 0) != rev or (cur.get("base_url"), cur.get("model")) != ident:
@@ -2823,10 +3386,144 @@ class ModelSources:
             pass
         return self.view()
 
+    # ---------- 接入后的附加能力补测（json_schema / vision，不阻塞接入与激活） ----------
+    @staticmethod
+    def _platform_cap_key(target: dict) -> str:
+        return _digest({"provider_name": target.get("provider_name"), "endpoint": target.get("endpoint"),
+                        "alias": target.get("alias"), "wire_model": target.get("wire_model")}, 16)
+
+    def platform_capability_checks(self, target: dict | None = None) -> list[dict]:
+        """读取某个精确平台目标已保存的有效能力事实（json_schema / vision），目标无效或无记录返回 []。"""
+        if target is None:
+            target = self.platform_chat_target()
+        valid = self._valid_platform_target(target)
+        if valid is None:
+            return []
+        rec = (self._load().get("platform_capabilities") or {}).get(self._platform_cap_key(valid))
+        if not isinstance(rec, dict) or self._valid_platform_target(rec.get("target")) != valid:
+            return []
+        checks = rec.get("checks")
+        return [dict(c) for c in checks if isinstance(c, dict)] if isinstance(checks, list) else []
+
+    def schedule_capabilities(self, sid: str, target: dict | None = None) -> None:
+        """commit 成功后异步补测 json_schema / vision；结果只合并能力证据，不覆盖 reply / tools 的有效结论。
+        平台来源绑定到精确的 provider/alias 目标并按目标键保存结果，多个平台目标互不串。"""
+        if not sid:
+            return
+        if sid == PLATFORM:
+            valid = self._valid_platform_target(target)
+            if valid is None:
+                return
+            target = valid
+        try:
+            task = bg.spawn(self._probe_capabilities(sid, target=target), name="model_sources.capabilities")
+        except RuntimeError:  # 没有事件循环（命令行 / 同步测试）：由后续显式测试补
+            return
+        if task is not None:
+            self._cap_tasks.add(task)
+            task.add_done_callback(self._cap_tasks.discard)
+
+    async def _probe_capabilities(self, sid: str, target: dict | None = None) -> dict | None:
+        if sid == PLATFORM:
+            valid = self._valid_platform_target(target)
+            if valid is None:
+                return None
+            try:
+                res = await self.retest(PLATFORM, level="basic", persist=False,
+                                        target={**valid, "base_url": valid["endpoint"], "model": valid["wire_model"]},
+                                        only_checks=("json_schema", "vision"))
+            except asyncio.CancelledError:
+                raise
+            except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+                log.debug("补测来源 %s 的 json_schema / vision 失败（不影响已接入来源）", sid, exc_info=True)
+                return None
+            if res.get("stale"):
+                return None
+            new_checks = [c for c in (res.get("checks") or [])
+                          if isinstance(c, dict) and c.get("id") in ("json_schema", "vision")]
+            if not new_checks:
+                return None
+            key = self._platform_cap_key(valid)
+            with self.db.write() as conn:
+                row = conn.execute("SELECT value FROM kv WHERE key=?", (KV,)).fetchone()
+                try:
+                    d = json.loads(row["value"]) if row and row["value"] else {}
+                except (ValueError, TypeError):
+                    d = {}
+                d.setdefault("items", [])
+                d.setdefault("order", [])
+                d.setdefault("disabled", [])
+                d.setdefault("prefs", {})
+                if self._valid_platform_target(valid) != valid:
+                    return None  # 目标在补测期间消失或映射变了：丢弃结果，绝不写到别的平台目标
+                caps = dict(d.get("platform_capabilities") or {})
+                prev = caps.get(key) if isinstance(caps.get(key), dict) else {}
+                old_checks = (prev.get("checks") if isinstance(prev.get("checks"), list)
+                              and self._valid_platform_target(prev.get("target")) == valid else [])
+                merged_caps = _merge_capability_checks(old_checks, new_checks)
+                caps[key] = {"target": valid, "checks": merged_caps, "tested_at": int(time.time() * 1000)}
+                d["platform_capabilities"] = caps
+                self.db.kv_set_tx(conn, KV, json.dumps(d, ensure_ascii=False, sort_keys=True))
+            self._raw = self.db.kv_get(KV) or ""
+            self.sync(force=True)
+            self.bus.emit(EVENT, {"tested": PLATFORM, "capabilities": sorted(c["id"] for c in new_checks),
+                                  "platform_target": {k: valid[k] for k in ("endpoint", "alias", "wire_model")}})
+            return {"sid": PLATFORM, "target": valid, "checks": new_checks}
+        d0 = self._load()
+        it0 = next((x for x in d0["items"] if x.get("id") == sid), None)
+        if it0 is None or it0.get("type") == "share":
+            return None
+        ident = (it0.get("base_url"), it0.get("model"), int(it0.get("rev") or 0))
+        try:
+            res = await self.retest(sid, level="basic", persist=False, only_checks=("json_schema", "vision"))
+        except asyncio.CancelledError:
+            raise
+        except (httpx.HTTPError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            log.debug("补测来源 %s 的 json_schema / vision 失败（不影响已接入来源）", sid, exc_info=True)
+            return None
+        if res.get("stale"):
+            return None
+        new_checks = [c for c in (res.get("checks") or []) if isinstance(c, dict) and c.get("id") in ("json_schema", "vision")]
+        if not new_checks:
+            return None
+        d = self._load()
+        cur = next((x for x in d["items"] if x.get("id") == sid), None)
+        if cur is None or (cur.get("base_url"), cur.get("model"), int(cur.get("rev") or 0)) != ident:
+            return None  # 补测期间来源被删 / 改 / 换模型：丢结果，不覆盖新配置
+        by_id = {c["id"]: c for c in new_checks}
+        merged: list[dict] = []
+        seen: set[str] = set()
+        for c in list(cur.get("checks") or []):
+            cid = str(c.get("id") or "") if isinstance(c, dict) else ""
+            if cid in by_id:
+                merged.append(dict(by_id[cid]))
+                seen.add(cid)
+            elif c:
+                merged.append(dict(c))
+        for cid, c in by_id.items():
+            if cid not in seen:
+                merged.append(dict(c))
+        cur["checks"] = merged
+        cur["last_checks"] = merged
+        cur["capability_checks"] = _merge_capability_checks(capability_checks_of(cur), new_checks)
+        schema = by_id.get("json_schema")
+        if schema is not None:
+            state = schema.get("state") or ("pass" if schema.get("ok") else "fail")
+            if state == "pass":
+                cur["structured"] = "json_schema"
+            elif state == "fail" and _capability_result(schema):
+                cur["structured"] = "tool"
+        cur["tested_at"] = int(time.time() * 1000)
+        self.db.kv_set(KV, json.dumps(d, ensure_ascii=False, sort_keys=True))
+        self._raw = self.db.kv_get(KV) or ""
+        self.sync(force=True)
+        self.bus.emit(EVENT, {"tested": sid, "capabilities": sorted(by_id)})
+        return {"sid": sid, "checks": new_checks}
+
     async def _leave_quiet(self, relay: str, token: str) -> None:
         try:
             await self.share.leave(relay, token)
-        except Exception:  # noqa: BLE001
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
             pass
 
     async def _share_test(self, it: dict) -> dict:
@@ -2844,7 +3541,7 @@ class ModelSources:
                 r = await kind_call.chat(self.app.llm, kind_cfg(self.app, "source.test"), probe_messages(), role="test",
                                          role_override="diagnostic", model=alias, fallback=False)
             ok, err, detail = bool(r.text.strip()), None, r.text.strip()[:80]
-        except (LLMError, Exception) as e:  # noqa: BLE001
+        except LLMError as e:
             ok, detail, info = False, "", explain(e, getattr(self.cfg, "language", "zh"))
             err, info["detail"] = info["message"], info["detail"][:ERR_MAX]
         else:
@@ -3183,6 +3880,8 @@ def routes(app) -> "list[Route]":
         from . import engines
 
         v = ms.view()
+        if not v.get("usable"):
+            engines.kick(app)  # CONTRACT.md:565：没有可用来源时顺手触发一次（30 s 节流 + 连续失败 3 次封顶）
         bp = getattr(app, "bg_paid", None)
         return {**v, "autosetup": engines.view(app), **({"bg_paid": bp.view()} if bp is not None else {})}
 

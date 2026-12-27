@@ -129,12 +129,49 @@ _NAME_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|\d+")
 _SECRET_WORDS = ("key", "token", "secret", "password", "passwd")
 # 小写连写的名字（apikey、accesstoken）只认这些前缀：monkey、turkey、hockey 也以 key 结尾
 _COMPOUND = re.compile(r"(?:api|access|auth|app|client|secret|private|refresh|session|master|signing|encryption|bearer|admin|root|db|user)(?:key|token|secret|password|passwd)")
+# 名字以这些词收尾时，值通常是路径 / 环境变量名 / 配置项 / 计数而非密钥本身（如 secret_path=/Users/...、api_key_env=OPENAI_API_KEY、token_count=12345）
+_NON_SECRET_TAIL = frozenset({
+    "path", "paths", "file", "files", "dir", "dirs", "folder", "root", "env", "var",
+    "name", "names", "field", "header", "prefix", "suffix", "url", "uri", "endpoint",
+    "host", "port", "hint", "count", "counts", "limit", "max", "min", "len", "length",
+    "size", "budget", "usage", "cost", "rate", "ratio", "pct", "share", "mode", "type",
+    "kind", "format", "status", "state", "error", "reason", "label", "title", "enabled",
+    "disabled", "timeout", "ttl", "at", "ts", "ms", "sec", "seconds", "version", "ver",
+    "repo", "branch", "module", "package", "keyfile", "filepath",
+})
+_PATH_PREFIX_RE = re.compile(r"^(?:/|~/|\./|\.\./|[A-Za-z]:[/\\])")
+_FILE_EXT_RE = re.compile(
+    r"\.(?:py|pyi|ts|tsx|js|jsx|mjs|cjs|md|json|jsonl|toml|yaml|yml|sh|bash|zsh|"
+    r"swift|kt|kts|java|go|rs|c|h|cc|cpp|hpp|css|scss|html|htm|xml|svg|sql|sqlite|db|"
+    r"txt|log|csv|env|lock|webp|png|jpg|jpeg|gif|ico|pdf|zip|tar|gz|zst|zstd|plist|conf|cfg|ini)$",
+    re.I,
+)
+_PATH_SEG_RE = re.compile(r"(?:^|[/\\])(?:Users|home|var|tmp|opt|etc|usr|src|lib|core|web|docs|tests|guard|pam|Library|Applications|Documents|Desktop|Downloads)[/\\]")
+_SLUG_RE = re.compile(r"^[a-z]{2,}(?:-[a-z]{2,})+$")
+
+
+def looks_non_secret_path_or_slug(v: str) -> bool:
+    """文件系统路径、代码/配置相对路径，或纯小写连字符项目/目录名（如 personal-ai-muse、guard/credpaths.py）：
+    绝不当成机器密钥封存或扩散，避免把工作区路径打码进 secrets.vault 导致整库会话被误判隐私屏蔽。"""
+    if not isinstance(v, str) or not v:
+        return True
+    if _PATH_PREFIX_RE.match(v):
+        return True
+    if ("/" in v or "\\" in v) and (_FILE_EXT_RE.search(v) or _PATH_SEG_RE.search(v)):
+        return True
+    if _FILE_EXT_RE.search(v) and not any(c.isdigit() for c in v):
+        return True
+    if _SLUG_RE.fullmatch(v):
+        return True
+    return False
 
 
 def _secret_name(name: str) -> tuple[str, bool] | None:
     """名字按 _ - . 和大小写分节，有一节是密钥词就回（那个词, 是不是最后一节）（keyword、keyboard、tokens、secretary 不算）；
-    全大写的环境变量写法（APIKEY）照旧按包含算。"""
+    全大写的环境变量写法（APIKEY）照旧按包含算；末尾是路径/文件名/计数等非密文尾节时直接忽略。"""
     parts = _NAME_PARTS.findall(name)
+    if parts and parts[-1].lower() in _NON_SECRET_TAIL:
+        return None
     for i, part in enumerate(parts):
         low, last = part.lower(), i == len(parts) - 1
         if low in _SECRET_WORDS:
@@ -149,8 +186,10 @@ def _secret_name(name: str) -> tuple[str, bool] | None:
 
 
 def secretish(v: str) -> bool:
-    """串本身像机器生成的密钥：带数字，或至少 16 个字符。普通单词、蛇形命名的标识符（search、created_at）不算。"""
-    return len(v) >= 6 and (any(c.isdigit() for c in v) or len(v) >= 16)
+    """串本身像机器生成的密钥：带数字，或至少 16 个字符；排除文件路径、源码文件名和纯小写连字符目录/仓库名。"""
+    if len(v) < 6 or looks_non_secret_path_or_slug(v):
+        return False
+    return any(c.isdigit() for c in v) or len(v) >= 16
 
 
 def _assign_spans(text: str) -> list[tuple[int, int]]:
@@ -158,8 +197,11 @@ def _assign_spans(text: str) -> list[tuple[int, int]]:
     for m in _ASSIGN.finditer(text):
         hit = _secret_name(m.group("name"))
         g = "v" if m.group("v") is not None else "w"
+        val = m.group(g)
+        if not hit or looks_non_secret_path_or_slug(val):
+            continue
         # 口令可以是普通单词（DB_PASSWORD=hunter），名字以 password 结尾时照旧遮这一处（password_hint 这类不算）；其余的值要像密钥
-        if hit and (secretish(m.group(g)) or (hit[0] in ("password", "passwd") and hit[1])):
+        if secretish(val) or (hit[0] in ("password", "passwd") and hit[1]):
             out.append(m.span(g))
     return out
 

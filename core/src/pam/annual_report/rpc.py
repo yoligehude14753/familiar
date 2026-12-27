@@ -1,10 +1,11 @@
 # 年度报告入口：annual_report.usage / .generate / .reangle / .restyle / .latest。
 #
-# 编排口径（CONTRACT-v3.3 §2 的 D-rpc-v3 一行 + §3 payload）：
+# 编排口径（CONTRACT-v3.3 §2 的 D-rpc-v3 一行 + §3 payload，v3 扩展为 6 屏）：
 #   census.scan →（llm.available() 时才把 llm.call 传下去）
 #   semantics.build(call=…) → themes.build(call=…) → angles.match(census)（轻量 skin）
 #   → narrative.build(…, angle=轻量 skin, …) 出 P1–P4 → angles.build(…, themes=…, narrative=…, assistant_name=…) 出 P5 来信
-#   → render.render_html(census, narrative, semantic=…, themes=…, angles=…)
+#   → persona_v3.build_persona(…) / hardware_v3.build_hardware(…) 出 P4 人格展示层 / P5 硬件卡，挂进 angles
+#   → render.render_html(census, narrative, semantic=…, themes=…, angles=…) 出 6 屏自包含 HTML
 #   → privacy.audit({...}) 只取「扫了多少段 / 有几处」的计数 → 落成自包含 HTML 产物并挂文件卡。
 #
 # 与 v1 的三处硬差别：
@@ -13,8 +14,8 @@
 #      privacy.audit 只用来记账（返回体与落盘 meta 里的 audit_checked / audit_leaks），不参与要不要交产物。
 #   2. **真模型是常态**：llm.available() 为真就把 llm.call 传给三段生成；某一段的模型回包不合用（None / 空串）
 #      时那一段自己退回确定性兜底，rpc 只负责把「发了几次 / 成几次」记成 llm=live|offline 与三段耗时。
-#   3. **reangle**：只重算 P5 视角，复用落盘 census（不重扫盘）、复用落盘 semantics / themes（不重打模型），
-#      换出新叙事 + 新 HTML 产物；不传 angle 就按四个视角的顺序取下一个。
+#   3. **reangle**：只重算 P5/P6 视角（含 persona_v3 / hardware_v3），复用落盘 census（不重扫盘）、
+#      复用落盘 semantics / themes（不重打模型），换出新叙事 + 新 6 屏 HTML 产物；不传 angle 就按四个视角的顺序取下一个。
 #
 # 落盘状态（<数据目录>/annual_report/state.json）是这几条方法共用的一份：census + narrative + semantics + themes
 # + angles + labels + 最近一次产物 + 记账 meta，所以进程重启后 reangle 照样不用再扫一遍盘。
@@ -31,7 +32,7 @@ import sqlite3
 import sys
 import threading
 import time
-from concurrent.futures import CancelledError as _FutureCancelledError
+from concurrent.futures import CancelledError as _FutureCancelledError, wait as _wait_futures
 from contextlib import contextmanager
 from contextvars import ContextVar
 from functools import partial
@@ -40,10 +41,10 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import clock, oscompat
 from ..base.rpc_base import Route, RpcError, need
-from ..jobs import bg as jobs_bg
+from ..jobs import bg as jobs_bg, policy as jobs_policy
 from . import billing, localization
 from .census import (UNNAMED_PROJECT_LABEL, _REQUEST_TOKEN, _RequestToken, _drop_scan_flights_for_token,
-                     _exclude_key, _request_cancelled)
+                     _exclude_key, _request_cancelled, _wait_for_flight)
 from .familiar_context import PrivacyPolicyUnavailable
 from .privacy import PROMPT_EVENT_INDEX_KEY
 from .types import cutoff_metadata
@@ -129,6 +130,15 @@ LLM_NOT_CONFIGURED_NOTE_EN = "Configure an available model in Settings › Model
 LLM_FAILED_NOTE = "模型调用失败，未生成年度总结（不使用兜底模板），请检查模型配置后重试。"
 LLM_FAILED_NOTE_EN = ("Model call failed; no annual report was generated (offline fallback templates are disabled). "
                       "Check your model settings and try again.")
+LLM_OUTPUT_INVALID_NOTE = "模型已连通，但这次生成的内容未通过完整性校验，请点重试再生成一次。"
+LLM_OUTPUT_INVALID_NOTE_EN = ("The model is connected, but this response failed the completeness check. "
+                              "Tap retry to generate again.")
+LLM_STAGE_REJECTED_NOTE = "模型已连通，但这次生成的内容未通过内容校验，请点重试再生成一次。"
+LLM_STAGE_REJECTED_NOTE_EN = ("The model is connected, but this response failed the content check. "
+                              "Tap retry to generate again.")
+LLM_PRIVACY_REJECTED_NOTE = "模型调用被隐私护栏拦截，未生成年度总结（不使用兜底模板），请调整隐私范围后重试。"
+LLM_PRIVACY_REJECTED_NOTE_EN = ("The model call was blocked by the privacy guard; no annual report was generated "
+                                "(offline fallback templates are disabled). Adjust your privacy scope and try again.")
 NARRATIVE_MISSING_NOTE = "年终总结的叙事模块不在，这次生不出报告"
 NARRATIVE_MISSING_NOTE_EN = "The annual report narrative module isn't available, so the report can't be generated"
 RENDER_MISSING_NOTE = "年终总结的渲染模块不在，这次生不出报告"
@@ -138,7 +148,7 @@ VERIFY_HINT_EN = ("Project names are display names (humanized or chosen by the u
                   "census_digest instead of searching the HTML for a directory name. Billing follows billing.*: "
                   "top-level tokens_total / cost_usd are numbers only when complete and priced; incomplete or "
                   "unpriced values are null, and known subtotals stay under billing.total / billing.cost. This "
-                  "report marks when the scan started at census.generated_at (local time); figures reflect the "
+                  "report marks when the scan started at census.generated_at (local time); figures reflect the "  # annual-words: ignore 核对提示字段名（T-01 契约）
                   "records that scan actually read. It is not a strict cutoff at that timestamp or a final live "
                   "total for the year; usage recorded later is not automatically added to this report.")
 DERIVED_RULES_NOTE_EN = ("Derived documents such as a Word export or a summary follow the same list: refer to the "
@@ -230,6 +240,10 @@ _TEXTS: dict[str, dict[str, str]] = {
     "fail_note": {"zh": FAIL_NOTE, "en": FAIL_NOTE_EN},
     "rescan_note": {"zh": CENSUS_RESCAN_NOTE, "en": CENSUS_RESCAN_NOTE_EN},
     "privacy_scope_rescan_note": {"zh": PRIVACY_SCOPE_RESCAN_NOTE, "en": PRIVACY_SCOPE_RESCAN_NOTE_EN},
+    "remote_sync_rescan_note": {
+        "zh": "检测到远端同步或汇总数据已更新，重新扫描",
+        "en": "Remote sync or aggregate usage data updated; scanning again",
+    },
     "rescan_failed_note": {"zh": CENSUS_RESCAN_FAILED_NOTE, "en": CENSUS_RESCAN_FAILED_NOTE_EN},
     "year_changed_note": {"zh": CENSUS_YEAR_CHANGED_NOTE, "en": CENSUS_YEAR_CHANGED_NOTE_EN},
     "year_blocked_note": {"zh": CENSUS_YEAR_BLOCKED_NOTE, "en": CENSUS_YEAR_BLOCKED_NOTE_EN},
@@ -241,6 +255,9 @@ _TEXTS: dict[str, dict[str, str]] = {
     "privacy_blocked_note": {"zh": PRIVACY_BLOCKED_NOTE, "en": PRIVACY_BLOCKED_NOTE_EN},
     "llm_not_configured_note": {"zh": LLM_NOT_CONFIGURED_NOTE, "en": LLM_NOT_CONFIGURED_NOTE_EN},
     "llm_failed_note": {"zh": LLM_FAILED_NOTE, "en": LLM_FAILED_NOTE_EN},
+    "llm_output_invalid_note": {"zh": LLM_OUTPUT_INVALID_NOTE, "en": LLM_OUTPUT_INVALID_NOTE_EN},
+    "stage_rejected_note": {"zh": LLM_STAGE_REJECTED_NOTE, "en": LLM_STAGE_REJECTED_NOTE_EN},
+    "llm_privacy_rejected_note": {"zh": LLM_PRIVACY_REJECTED_NOTE, "en": LLM_PRIVACY_REJECTED_NOTE_EN},
     "source_conflict_note": {
         "zh": "部分内部来源的读取状态未明确，本次已保守排除；统计仅覆盖已确认授权且可读取的范围，完整数据源设置仍可在 设置 › 数据源 调整。",
         "en": "Some internal sources have no resolved read status and were excluded. These figures cover only confirmed, readable sources; data-source settings remain available in Settings › Data Sources.",
@@ -472,7 +489,7 @@ def _rebuild_derived(census: dict, state: dict, *, lang: str, ctx: Any) -> tuple
     census_mod = _module("census")
     current = str(version) == str(getattr(census_mod, "CENSUS_VERSION", getattr(_PRODUCT_CENSUS_MODULE, "CENSUS_VERSION", "")))
     # 隐私范围也必须是当前上下文认可的那份。孤立单测的 state 没有 census 时沿用显式传入的 census，
-    # 但仍要求它是当前口径；真实落盘 state 永远带 census，因此旧版本不会借重绘复活引文。
+    # 但仍要求它是当前口径；真实落盘 state 永远带 census，因此历史记录不会借重绘复活引文。
     reuse = bool(current and (stored is None or _privacy_scope_matches(census, ctx)))
     source = _restore_quotes(census, state) if reuse else census
     semantic, _ = _semantics_of(source, None, ctx=ctx)
@@ -529,6 +546,8 @@ class _Caller:
         self.hits = 0
 
     def __call__(self, prompt: str, **kw: Any) -> str | None:
+        if _request_cancelled():
+            raise _RequestCancelled()
         self.calls += 1
         if self.module:
             kw.setdefault("module", self.module)
@@ -609,6 +628,14 @@ class _KindCaller:
                 kcfg = replace(kcfg, call_retry=replace(kcfg.call_retry, max=max(0, int(retry_override))))
             except (AttributeError, TypeError, ValueError):
                 log.warning("年终总结 %s 的本次 retries=%r 覆盖无效，按登记配置执行", self.kind, retry_override)
+        temp_override = kw.get("temperature")
+        if temp_override is not None:
+            try:
+                from dataclasses import replace
+
+                kcfg = replace(kcfg, params=replace(kcfg.params, temperature=float(temp_override)))
+            except (AttributeError, TypeError, ValueError):
+                log.warning("年终总结 %s 的本次 temperature=%r 覆盖无效，按登记配置执行", self.kind, temp_override)
         system = str(kw.get("system") or "").strip()
         messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
         result = await kind_call.chat(self.app.llm, kcfg, messages, role=kcfg.role or "subagent")
@@ -652,12 +679,24 @@ def _run_in_loop(app: "App", coro: Any, *, timeout: float) -> Any:
     """把协程交给宿主的事件循环并等结果（本线程必须是工作线程，不能是循环线程自己）。"""
     from ..mem.heavy_workers import off_loop
 
+    if _request_cancelled():
+        coro.close()
+        raise _RequestCancelled()
     loop = off_loop(app)
     if loop is None:
         coro.close()  # 没人等它：显式关掉，别留「协程从未被 await」的警告
         raise RuntimeError("没有在跑的事件循环，宿主内模型调用不可用")
     future = asyncio.run_coroutine_threadsafe(coro, loop)
     try:
+        if _REQUEST_TOKEN.get() is not None:
+            end = time.monotonic() + timeout
+            while not future.done():
+                if _request_cancelled():
+                    raise _RequestCancelled()
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise TimeoutError()
+                _wait_futures((future,), timeout=min(left, 0.1))
         return future.result(timeout=timeout)
     except BaseException:
         # 超时或被取消后不再等它，但旧协程不能继续在宿主循环里空跑 / 稍后回包。
@@ -735,15 +774,19 @@ def _host_llm_precheck(app: "App | None", *, year: int, lang: str, timezone_name
     if available:
         return None
     return _blocked_payload(year=year, lang=lang, timezone_name=timezone_name,
-                            note=_text("llm_not_configured_note", lang), reason="llm_unavailable")
+                            note=_text("llm_not_configured_note", lang),
+                            reason="model_not_configured", gate_reason="model_not_configured",
+                            stage_failure_kind="model_not_configured")
 
 
 def _host_generate_llm_gate(census: dict, semantic: dict, themes_doc: dict, angles_doc: dict,
-                            call_sem: Any, call_th: Any, call_ang: Any) -> str:
+                            call_sem: Any, call_th: Any, call_ang: Any,
+                            stage_diags: dict | None = None) -> str:
     """真宿主 `_KindCaller` 模式下的生成阶段硬门禁：绝不能把离线兜底模板当真实模型结果发布。
 
     只严卡宿主总 live 状态、angles 的 engine、themes 的 engine（有真实对话正文时）；
-    不卡 semantics（无具名项目时 accepted_slots=0 正常）与 narrative（避免偶发单句回退误杀）。
+    不卡 semantics（无具名项目时 accepted_slots=0 正常）；narrative 仅在 attempted 且 accepted_slots=0
+    且属于结构性失败时拦截，部分槽位回退仍放行。
     返回空串表示通过，否则是内部失败原因。
     """
     if not isinstance(call_ang, _KindCaller) or census.get("empty"):
@@ -772,6 +815,16 @@ def _host_generate_llm_gate(census: dict, semantic: dict, themes_doc: dict, angl
                 corpus_min = 2
             if corpus_len >= corpus_min:
                 return "themes_offline"
+    if isinstance(stage_diags, dict):
+        narrative_diag = stage_diags.get("narrative")
+        if isinstance(narrative_diag, dict):
+            attempted = narrative_diag.get("attempted") is True
+            accepted = narrative_diag.get("accepted_slots")
+            reason = str(narrative_diag.get("fallback_reason") or "")
+            if attempted and accepted == 0 and reason in {
+                    "empty_body", "truncated", "invalid_json", "schema_mismatch",
+                    "service_error", "privacy_denied"}:
+                return "narrative_offline"
     return ""
 
 
@@ -784,6 +837,88 @@ def _host_reangle_llm_gate(census: dict, angles_doc: dict, call_ang: Any) -> str
     if isinstance(angles_doc, dict) and "engine" in angles_doc and angles_doc.get("engine") != "llm":
         return "angles_offline"
     return ""
+
+
+_LLM_FAILURE_PRIORITY = ("privacy_blocked", "provider_error", "llm_output_invalid",
+                         "stage_rejected", "model_not_configured")
+
+
+def _stage_diag_failure_kind(diag: Any) -> str:
+    """Read the structured failure taxonomy from a stage diagnostic, falling back to its reason fields."""
+    if not isinstance(diag, dict):
+        return ""
+    kind = str(diag.get("stage_failure_kind") or "").strip()
+    if kind:
+        return kind
+    reason = str(diag.get("fallback_reason") or "")
+    parse = str(diag.get("parse_result") or "")
+    llm_mod = _module("llm")
+    classify = getattr(llm_mod, "classify_stage_failure", None) if llm_mod is not None else None
+    if callable(classify):
+        try:
+            return str(classify(reason, parse) or "")
+        except (TypeError, ValueError, KeyError, AttributeError):
+            pass
+    if reason == "not_configured":
+        return "model_not_configured"
+    if reason == "service_error":
+        return "provider_error"
+    if reason == "privacy_denied":
+        return "privacy_blocked"
+    if reason == "fact_rejected":
+        return "stage_rejected"
+    if reason in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
+        return "llm_output_invalid"
+    if parse in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
+        return "llm_output_invalid"
+    return "stage_rejected" if reason else ""
+
+
+def _classify_llm_gate_failure(gate_failure: str, stage_diags: Any) -> tuple[str, str, dict]:
+    """Map a host gate failure plus stage diagnostics to (reason, stage_name, primary_diag)."""
+    stages = {str(key): value for key, value in (stage_diags or {}).items() if isinstance(value, dict)}
+    kinds = {name: _stage_diag_failure_kind(diag) for name, diag in stages.items()}
+    target_stage = {"angles_offline": "angles", "themes_offline": "themes",
+                    "narrative_offline": "narrative"}.get(str(gate_failure or ""))
+    if target_stage:
+        diag = stages.get(target_stage) or {}
+        kind = kinds.get(target_stage) or ""
+        if kind in _LLM_FAILURE_PRIORITY:
+            return kind, target_stage, diag
+        return "stage_rejected", target_stage, diag
+    for reason in _LLM_FAILURE_PRIORITY:
+        for name, diag in stages.items():
+            if kinds.get(name) == reason:
+                return reason, name, diag
+    for name, diag in stages.items():
+        if str(diag.get("parse_result") or "") in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
+            return "llm_output_invalid", name, diag
+    return "provider_error", "", {}
+
+
+def _llm_failure_note(reason: str, lang: str) -> str:
+    key = {
+        "model_not_configured": "llm_not_configured_note",
+        "provider_error": "llm_failed_note",
+        "llm_output_invalid": "llm_output_invalid_note",
+        "stage_rejected": "stage_rejected_note",
+        "privacy_blocked": "llm_privacy_rejected_note",
+    }.get(str(reason or ""), "llm_failed_note")
+    return _text(key, lang)
+
+
+def _llm_gate_blocked_payload(*, year: int, lang: str, timezone_name: str, gate_failure: str,
+                              stage_diags: Any) -> dict:
+    """Build a fail-closed response carrying honest reason/copy plus the stage diagnostics."""
+    reason, _stage_name, diag = _classify_llm_gate_failure(gate_failure, stage_diags)
+    kind = _stage_diag_failure_kind(diag) or reason
+    finish_reason = diag.get("finish_reason") if isinstance(diag, dict) else None
+    parse_result = diag.get("parse_result") if isinstance(diag, dict) else "not_attempted"
+    return _blocked_payload(year=year, lang=lang, timezone_name=timezone_name,
+                            note=_llm_failure_note(reason, lang), reason=reason,
+                            gate_reason=str(gate_failure or ""), stage_failure_kind=kind,
+                            finish_reason=finish_reason, parse_result=str(parse_result or "not_attempted"),
+                            stages=stage_diags)
 
 
 # ───────────────────────── 编排的几步 ─────────────────────────
@@ -847,7 +982,7 @@ def _census_policy_matches(census: dict, ctx: Any) -> bool:
 
 
 def _privacy_scope_matches(census: dict, ctx: Any) -> bool:
-    """落盘 census 的隐私范围指纹是否还等于当前上下文；模块没有该函数时兼容旧式替身。
+    """落盘 census 的隐私范围指纹是否还等于当前上下文；模块没有该函数时放行测试替身。
 
     真实 census 模块带 `privacy_scope_fingerprint(ctx)` 时，missing / 异常 / 不等都判失效：
     generate（含切语言）重扫，reangle 报 conflict，latest 不改写。"""
@@ -862,7 +997,7 @@ def _privacy_scope_matches(census: dict, ctx: Any) -> bool:
         return False
     scan = census.get("scan") if isinstance(census, dict) and isinstance(census.get("scan"), dict) else {}
     stored = str(scan.get("privacy_fingerprint") or "").strip()
-    # 旧式 RPC 单测把真实模块的 scan 换成返回旧形状 fixture 的替身；只在该替身场景兼容缺字段。
+    # 单元测试把真实模块的 scan 换成简化 fixture 替身；只在该替身场景允许缺字段。
     # 真实 scan 路径（或测试显式注入 privacy_scope_fingerprint 时）缺字段仍按失效处理。
     if (not stored and fn is _PRODUCT_PRIVACY_FP and mod is _PRODUCT_CENSUS_MODULE
             and getattr(mod, "scan", None) is not _PRODUCT_CENSUS_SCAN):
@@ -1056,7 +1191,9 @@ def _wake_remote_sync(app: "App | None") -> None:
             if target is ai and getattr(ai, "remote", None) is not None:
                 continue
             break
-    except Exception as exc:  # noqa: BLE001 - 同步唤醒是额外增益，任何失败都不能挡住重扫
+    except (AttributeError, TypeError, ValueError, KeyError, IndexError, OSError, RuntimeError,
+            UnicodeError, LookupError, ArithmeticError, ImportError,
+            sqlite3.DatabaseError, sqlite3.InterfaceError) as exc:  # 同步唤醒是额外增益，已知失败面不能挡住重扫
         log.debug("年终总结：远端同步唤醒失败（忽略）：%r", exc)
     # 客户端监听的事件唤醒：有已登记的 agent.* 来源就按来源发，否则按在线平台发一条通用事件。
     bus = getattr(app, "bus", None)
@@ -1078,8 +1215,55 @@ def _wake_remote_sync(app: "App | None") -> None:
                 targets = [("agent_ingest", plat) for plat in (platforms or ["remote"])]
             for src, plat in targets:
                 emit("ingest.sync_requested", {"source": src, "platform": plat})
-        except Exception as exc:  # noqa: BLE001 - 同上
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError, OSError, RuntimeError,
+                UnicodeError, LookupError, ArithmeticError, ImportError,
+                sqlite3.DatabaseError, sqlite3.InterfaceError) as exc:  # 同上：事件没发出去也不能挡住重扫
             log.debug("年终总结：远端同步唤醒事件没发出去（忽略）：%r", exc)
+
+
+def _remote_data_watermark(app: "App | None", year: int, *, all_off: bool = False) -> str:
+    """远端同步与桌面汇总水位指纹：agent_ingest_files 与 agent_ingest.aggregate 任一更新即触发年报缓存失效。
+    读失败返回显式错误标记（不是空数据），让调用方永远不把未知状态当成可复用缓存。"""
+    if app is None:
+        return ""
+    if not all_off and getattr(app, "ingest", None) is not None:
+        from . import familiar_context
+        try:
+            all_off = bool(familiar_context.scan_scope(app).ingest_all_off)
+        except familiar_context.PrivacyPolicyUnavailable:
+            raise
+        except (ImportError, AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError,
+                sqlite3.DatabaseError, sqlite3.InterfaceError):
+            all_off = False
+    if all_off:
+        # 全关时远端源不在本轮口径里：不能拿远端库状态 / 坏库影响年报缓存与生成。
+        return ""
+    from .parsers import familiar as familiar_parser
+
+    read_error = familiar_parser.REMOTE_READ_ERROR
+    parts: list[str] = []
+    db = getattr(app, "db", None)
+    if db is not None:
+        if callable(getattr(db, "kv_scan", None)):
+            try:
+                from ..agent_ingest import aggregate as ingest_aggregate
+                agg_wm = ingest_aggregate.watermark(db, year=year)
+                if agg_wm:
+                    parts.append(f"agg:{agg_wm}")
+            except (ImportError, AttributeError, TypeError, ValueError, sqlite3.DatabaseError, OSError, RuntimeError):
+                return read_error
+        db_path = getattr(db, "path", None)
+        if db_path:
+            try:
+                adb_path = getattr(getattr(app, "agent_db", None), "path", None) or familiar_parser.familiar_agent_db_path(Path(db_path).parent)
+                rem_wm = familiar_parser.remote_watermark(Path(db_path), agent_db=Path(adb_path))
+                if rem_wm == read_error:
+                    return read_error
+                if rem_wm:
+                    parts.append(f"rem:{rem_wm}")
+            except (ImportError, AttributeError, TypeError, ValueError, sqlite3.DatabaseError, OSError, RuntimeError):
+                return read_error
+    return "|".join(parts)
 
 
 def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | None" = None,
@@ -1109,15 +1293,24 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
     cache_policy_ok = _census_policy_complete(cached) if usable else True
     cache_matches_ctx = _census_policy_matches(cached, ctx_for_check) if usable and ctx_policy_ok else cache_policy_ok
     privacy_ok = _privacy_scope_matches(cached, ctx_for_check) if usable else True
+    from .parsers import familiar as familiar_parser
+    remote_read_error = familiar_parser.REMOTE_READ_ERROR
+    all_off = bool(getattr(ctx_for_check, "ingest_all_off", False))
+    cur_remote_wm = "" if all_off else _remote_data_watermark(app, year)
+    cur_remote_failed = cur_remote_wm == remote_read_error
+    stored_remote_wm = str(state.get("remote_watermark") or "")
+    remote_changed = False if all_off else (cur_remote_failed or cur_remote_wm != stored_remote_wm)
     identity_stale = False
     if not force and usable and same_year and _census_is_current(cached) and ctx_policy_ok and cache_policy_ok \
-            and cache_matches_ctx and privacy_ok:
+            and cache_matches_ctx and privacy_ok and not remote_changed:
         identity_stale = _registry_changed(cached, ctx_for_check)
         if not identity_stale:
             reason = note = ""
             if _norm_lang(cached.get("language") or target) != target:
                 reason, note = "language", _text("language_reused_note", target)
-            return _census_in_language(cached, target), _census_meta(
+            reused = _census_in_language(cached, target)
+            reused = _bind_census_remote_watermark(reused, state, stored_remote_wm)
+            return reused, _census_meta(
                 reused=True, rescanned=False, reason=reason, note=note,
                 censused_with=cached.get("censused_with"))
     mod = _module("census")
@@ -1130,6 +1323,9 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
         reason, note = "source_policy", _text("source_policy_rescan_note", target)
     elif usable and not force and not privacy_ok:
         reason, note = "privacy_scope", _text("privacy_scope_rescan_note", target)
+    elif usable and not force and remote_changed:
+        reason, note = "remote_sync", _text("remote_sync_rescan_note", target)
+        log.info("年终总结：远端同步/汇总数据水位变化（旧=%r，新=%r），自动重扫", stored_remote_wm, cur_remote_wm)
     elif usable and not force:
         reason = "identity" if identity_stale else "version"
         note = _text("rescan_note", target)
@@ -1148,18 +1344,33 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
             scan_kwargs["exclude"] = exclude
         if force and _accepts_kwarg(mod.scan, "bypass_cache"):
             scan_kwargs["bypass_cache"] = True
+        elif force and _accepts_kwarg(mod.scan, "cache"):
+            scan_kwargs["cache"] = False
         progress_cb = _PROGRESS_CB.get()
         if progress_cb is not None and _accepts_kwarg(mod.scan, "progress"):
             scan_kwargs["progress"] = progress_cb
         fresh = mod.scan(**scan_kwargs)
     except PrivacyPolicyUnavailable:
         raise
-    except Exception as exc:
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
+            UnicodeError, LookupError, ArithmeticError, ImportError,
+            sqlite3.DatabaseError, sqlite3.InterfaceError, _FutureCancelledError) as exc:
         log.warning("年终总结：重扫没成功，这轮不出（不退回含旧口径的落盘 census）：%r", exc)
         if reason == "year":
             raise CensusBlocked(_text("year_blocked_note", target)) from exc
         raise CensusBlocked(_text("rescan_failed_note", target)) from exc
     fresh = _census_in_language(fresh, target)
+    fresh_scan = fresh.get("scan") if isinstance(fresh, dict) and isinstance(fresh.get("scan"), dict) else {}
+    if not all_off and (
+            fresh_scan.get("remote_read_failed") is True
+            or fresh_scan.get("remote_watermark") == remote_read_error
+            or (cur_remote_failed and fresh_scan.get("remote_read_failed") is not False)):
+        log.warning("年终总结：远端数据读取失败，本轮不出（不生成少算的报告）")
+        raise CensusBlocked(_text("rescan_failed_note", target))
+    if not isinstance(fresh_scan.get("remote_watermark"), str):
+        fresh = _bind_census_remote_watermark(fresh, {}, cur_remote_wm if not cur_remote_failed else "")
+    else:
+        fresh = _bind_census_remote_watermark(fresh, {}, fresh_scan["remote_watermark"])
     if callable(getattr(mod, "privacy_scope_fingerprint", None)) and not _privacy_scope_matches(fresh, ctx):
         log.warning("年终总结：重扫结果缺少与当前范围一致的隐私指纹，这轮不出")
         raise CensusBlocked(_text("rescan_failed_note", target))
@@ -1168,6 +1379,25 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
         raise CensusBlocked(_text("rescan_failed_note", target))
     return fresh, _census_meta(reused=False, rescanned=True, reason=reason, note=note,
                                censused_with=fresh.get("censused_with") if isinstance(fresh, dict) else None)
+
+
+def _bind_census_remote_watermark(census: dict, state: dict, fallback: str) -> dict:
+    """把这次 census 绑定的远端水位写进返回副本的 scan.remote_watermark，不就地改调用方对象。"""
+    if not isinstance(census, dict):
+        return census
+    scan = census.get("scan")
+    new_scan = dict(scan) if isinstance(scan, dict) else {}
+    if "remote_watermark" not in new_scan or not isinstance(new_scan.get("remote_watermark"), str):
+        stored = state.get("remote_watermark") if isinstance(state, dict) else None
+        if isinstance(stored, str):
+            new_scan["remote_watermark"] = stored
+        else:
+            new_scan["remote_watermark"] = str(fallback or "")
+    if "remote_read_failed" not in new_scan:
+        new_scan["remote_read_failed"] = False
+    out = dict(census)
+    out["scan"] = new_scan
+    return out
 
 
 def _record_privacy_failure(reason: str, exc: BaseException | None = None) -> None:
@@ -1208,7 +1438,9 @@ def _familiar_ctx(app: "App") -> Any:
         return mod.collect(app)
     except PrivacyPolicyUnavailable:
         raise
-    except Exception as exc:
+    except (AttributeError, TypeError, ValueError, KeyError, IndexError, OSError, RuntimeError,
+            UnicodeError, LookupError, ArithmeticError, ImportError,
+            sqlite3.DatabaseError, sqlite3.InterfaceError) as exc:
         _record_privacy_failure("collect_failed", exc)
         raise PrivacyPolicyUnavailable(f"collect_failed: {type(exc).__name__}") from exc
 
@@ -1325,6 +1557,56 @@ def _angles_of(
     return out, _ms(started)
 
 
+def _persona_hardware_of(census: dict, *, semantic: dict, themes: dict, call, lang: str, ctx: Any,
+                         diagnostics: dict[str, Any] | None = None) -> tuple[dict, dict]:
+    """生成 P4 人格展示层（persona_v3）与 P5 硬件卡（hardware_v3），返回 (persona, hardware)。
+
+    两段都用与 angles.build 相同的 `call`（同一套 LLM 调用封装 / 超时），但失败绝不阻断年报：
+    模型不可用 / 回包不合用 / 异常时自动退回 deterministic 离线模式；模块本身缺位时返回空字典，
+    render 端按缺块处理。"""
+    out: dict[str, dict] = {}
+    for key, module_name, builder_name in (
+        ("persona_v3", "persona_v3", "build_persona"),
+        ("hardware_v3", "hardware_v3", "build_hardware"),
+    ):
+        mod = _module(module_name)
+        builder = getattr(mod, builder_name, None) if mod is not None else None
+        if not callable(builder):
+            continue
+        started = time.perf_counter()
+        doc: dict = {}
+        try:
+            doc = _dict(builder(census, semantic, themes, call=call, lang=lang))
+        except (*_failures(), AttributeError, KeyError, IndexError, LookupError, ArithmeticError,
+                UnicodeError, ImportError, sqlite3.DatabaseError, sqlite3.InterfaceError) as exc:  # 一段润色失败只回退离线，不阻断整份报告
+            log.warning("年终总结 %s 生成失败（%s），退回 deterministic 离线模式", module_name, exc)
+            try:
+                doc = _dict(builder(census, semantic, themes, call=None, lang=lang))
+            except (*_failures(), AttributeError, KeyError, IndexError, LookupError, ArithmeticError,
+                    UnicodeError, ImportError, sqlite3.DatabaseError, sqlite3.InterfaceError) as fallback_exc:
+                log.warning("年终总结 %s 离线兜底也失败（%s），本块留空", module_name, fallback_exc)
+                doc = {}
+        if doc:
+            doc = _current_material(doc, ctx)
+            out[key] = doc
+        if diagnostics is not None:
+            diagnostics[module_name] = {"ms": _ms(started), "engine": str(doc.get("engine") or "")}
+    return out.get("persona_v3") or {}, out.get("hardware_v3") or {}
+
+
+def _attach_persona_hardware(angles_doc: dict, census: dict, *, semantic: dict, themes: dict,
+                              call, lang: str, ctx: Any,
+                              diagnostics: dict[str, Any] | None = None) -> dict:
+    """把 persona_v3 / hardware_v3 写进 angles（V3_CONTRACT §2 要求挂在这里，render 另有 census fallback）。"""
+    persona, hardware = _persona_hardware_of(census, semantic=semantic, themes=themes, call=call,
+                                             lang=lang, ctx=ctx, diagnostics=diagnostics)
+    if persona:
+        angles_doc["persona_v3"] = persona
+    if hardware:
+        angles_doc["hardware_v3"] = hardware
+    return angles_doc
+
+
 def _pick_angle(angle: "str | None", current: Any, lang: str = "zh") -> str:
     """这次 reangle 用哪个视角：传了就归一化校验；不传就按 ANGLES 顺序取落盘那个的下一个。
     落盘里没记过视角（或记的不认识）时回空串，交给 angles.match 自己判。"""
@@ -1431,7 +1713,7 @@ def _labels_of(census: dict, ctx: Any = None) -> list:  # default-ok: 可选隐�
 
 
 def _render(census: dict, narrative: dict, *, semantic: dict, themes: dict, angles: dict, lang: str) -> str:
-    """渲染 5 屏自包含 HTML（v3.3 单轨：census + 叙事 + 三段生成结果一次进 payload，没有第二个副本）。"""
+    """渲染 6 屏自包含 HTML（v3.3 单轨：census + 叙事 + 三段生成结果一次进 payload，没有第二个副本）。"""
     mod = _module("render")
     if mod is None:
         raise RpcError("internal", _text("render_missing", lang))
@@ -1479,7 +1761,7 @@ def _audit_complete(audit: Any) -> bool:
 # 为什么不走方案 A（栅格化成 PNG 挂图片卡）：playwright 确实是 core 的依赖，但它只在 pam/browser 那条链路上用
 # （browser/runtime.py 在事件循环里 async 起 chromium，且要先 `playwright install chromium` 把浏览器拉下来）；
 # `_publish` 是同步收尾、跑在 jobs 的工作线程里，为一次收尾再起一个 chromium 去截一张图，成本与失败面都比
-# 「把现成的 HTML 塞进一张网页卡」大得多——而 5 屏本来就是纯 SVG + 内联样式，端上原生渲染得出来。
+# 「把现成的 HTML 塞进一张网页卡」大得多——而 6 屏本来就是纯 SVG + 内联样式，端上原生渲染得出来。
 # 真要做静态图，落点是在这个文件里起一个截图线程再走 artifacts.register + widgets.image 那条路，不是现在这版。
 PREVIEW_HEIGHT = 620  # 预览卡高度（px，与 widget 工具同口径夹在 80–1200）：够看到第一屏，又不至于在聊天里占满一屏
 PREVIEW_MAX = 512 << 10  # 卡内内联 HTML 上限（同 tools/widget.HTML_MAX）：超了就不挂预览，只挂文件卡
@@ -1769,8 +2051,22 @@ def _preview(app: "App", html: str, *, title: str, artifact_id: str, lang: str =
     try:
         with _publication_transaction(app) as conn:
             with _preview_savepoint(conn):
-                card = create_html_card(app, artifact_id, title, body, None, height=PREVIEW_HEIGHT,
-                                        head_extra=PREVIEW_HIDE_ACTIONS, annual_report=True)
+                card_kwargs: dict[str, Any] = {"height": PREVIEW_HEIGHT,
+                                               "head_extra": PREVIEW_HIDE_ACTIONS}
+                try:
+                    card_params = inspect.signature(create_html_card).parameters
+                    accepts_generic = (
+                        "delivery_owner" in card_params
+                        or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in card_params.values())
+                    )
+                except (TypeError, ValueError):
+                    accepts_generic = False
+                if accepts_generic:
+                    card_kwargs["delivery_owner"] = "annual_report"
+                    card_kwargs["delivery"] = {"annual_report": {"delivered": False, "verified": False}}
+                else:
+                    card_kwargs["annual_report"] = True
+                card = create_html_card(app, artifact_id, title, body, None, **card_kwargs)
                 pid = card.get("presentation_id")
                 version_fields = {}
                 if artifact_sha256:
@@ -1821,7 +2117,7 @@ def _emit_report_update(app: "App", artifact_id: str, sha256: str | None, versio
 
 def _call_publish(app: "App", html: str, *, title: str, state: dict, lang: str, guard: dict | None,
                   year: int, rollback: dict, deferred_versions: list) -> dict:
-    """兼容测试/旧调用点对 `_publish` 的替身签名；只有真实发布实现才接收事务上下文参数。"""
+    """支持测试替身对 `_publish` 的简化签名；只有真实发布实现才接收事务上下文参数。"""
     kwargs: dict[str, Any] = {"title": title, "state": state, "lang": lang, "guard": guard, "year": year}
     publisher = _publish
     try:
@@ -1874,12 +2170,29 @@ def _publish(app: "App", html: str, *, title: str, state: dict, lang: str = "zh"
         if aid and row is None:
             return {}
         sync = getattr(app.artifacts, "sync_generated_update", None)
+        def _sync_generated(artifact_id: str, *, title: str, language: str, year: Any,
+                            sha256: str | None) -> Any:
+            if not callable(sync):
+                return None
+            try:
+                sync_params = inspect.signature(sync).parameters
+                accepts_owner = (
+                    "delivery_owner" in sync_params
+                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sync_params.values())
+                )
+            except (TypeError, ValueError):
+                accepts_owner = False
+            kwargs: dict[str, Any] = {"title": title, "language": language, "year": year, "sha256": sha256}
+            if accepts_owner:
+                kwargs["delivery_owner"] = "annual_report"
+            return sync(artifact_id, **kwargs)
+
         report_year = year if year is not None else (state.get("year") if isinstance(state.get("year"), int) else None)
         if row is not None:
             _capture_rollback_file(app, rollback, row["path"])
             app.ws.write(row["path"], html)
             new_sha = artifact_sha(row["path"])
-            synced = sync(aid, title=title, language=lang, year=report_year, sha256=new_sha) if callable(sync) else None
+            synced = _sync_generated(aid, title=title, language=lang, year=report_year, sha256=new_sha)
             if callable(sync) and synced is None:
                 _rollback_workspace_changes(app, rollback)
                 return {}
@@ -1917,7 +2230,7 @@ def _publish(app: "App", html: str, *, title: str, state: dict, lang: str = "zh"
         if rollback is not None:
             rollback.setdefault("files", {}).setdefault(r["path"], {"bytes": None})
         new_sha = artifact_sha(r["path"])
-        synced = sync(new_id, title=title, language=lang, year=report_year, sha256=new_sha) if callable(sync) else None
+        synced = _sync_generated(new_id, title=title, language=lang, year=report_year, sha256=new_sha)
         if callable(sync) and synced is None:
             return {}
         stored_title = synced["title"] if synced else title
@@ -2035,7 +2348,8 @@ def _merge_private_census(public_census: dict, source_census: Any) -> dict:
 
 def _remember(app: "App", state: dict, *, census: dict, narrative: dict, semantic: dict, themes: dict,
               angles: dict, labels: list, art: dict, lang: str, year: int, generated_at: str,
-              meta: dict, state_census: dict | None = None) -> None:
+              meta: dict, state_census: dict | None = None,
+              remote_watermark: str | None = None) -> None:
     """文件和描述属于同一份报告。发布失败时保留完整的上次成品，首次失败才单独缓存统计。"""
     if not art.get("artifact_id") and _dict(state.get("artifact")).get("artifact_id"):
         return
@@ -2043,13 +2357,61 @@ def _remember(app: "App", state: dict, *, census: dict, narrative: dict, semanti
     event_index = _prompt_event_index(state_census if state_census is not None else census)
     if event_index:
         saved_census = {**saved_census, PROMPT_EVENT_INDEX_KEY: event_index}
+    if remote_watermark is None:
+        bound = _census_remote_watermark(census)
+        if bound is None:
+            bound = _census_remote_watermark(state_census)
+        if bound is None:
+            bound = state.get("remote_watermark")
+        remote_watermark = str(bound) if isinstance(bound, str) else ""
     out = {"year": year, "timezone": census.get("timezone") or "",
            "language": lang,
+           "remote_watermark": str(remote_watermark or ""),
            "census": saved_census,
            "semantics": semantic, "themes": themes, "angles": angles, "labels": labels, "meta": meta}
     if art.get("artifact_id"):
         out.update({"generated_at": generated_at, "artifact": art, "narrative": narrative})
     save_state(app, out)
+    if art.get("artifact_id"):
+        _clear_regeneration_pending(app, year=year)
+
+
+def _census_remote_watermark(census: Any) -> str | None:
+    """只读 census 已绑定的 scan.remote_watermark；没有这个键就返回 None（绝不回采当前水位）。"""
+    if not isinstance(census, dict):
+        return None
+    scan = census.get("scan")
+    if not isinstance(scan, dict) or "remote_watermark" not in scan:
+        return None
+    value = scan.get("remote_watermark")
+    return value if isinstance(value, str) else ""
+
+
+def _clear_regeneration_pending(app: "App", *, year: int | None = None) -> None:
+    """显式重新生成成功落盘后，清掉旧口径待交付标记及对应受理记录（保留旧产物文件 / 回执本身）。"""
+    db = getattr(app, "db", None)
+    scan = getattr(db, "kv_scan", None)
+    delete = getattr(db, "kv_del", None)
+    if not callable(scan) or not callable(delete):
+        return
+    try:
+        for key, raw in scan("annual_report.pending:"):
+            try:
+                payload = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(payload, dict) and payload.get("needs_regeneration") is True:
+                try:
+                    if year is not None and payload.get("year") is not None and int(payload["year"]) != int(year):
+                        continue
+                except (TypeError, ValueError):
+                    pass
+                delete(key)
+                suffix = key.removeprefix("annual_report.pending:")
+                if suffix:
+                    delete("annual_report.accepted:" + suffix)
+    except (OSError, AttributeError, TypeError, KeyError, ValueError, sqlite3.DatabaseError, RuntimeError):
+        log.debug("年终总结：清理旧口径待交付标记失败（忽略）", exc_info=True)
 
 
 # 核对口径（v5）：卡片上的项目名是**展示名**（人话化 / 用户自己在 work_graph 里起的名字 / 二级归纳），
@@ -2059,7 +2421,7 @@ VERIFY_HINT = ("项目名是展示名（人话化 / 用户自己起的名字）�
                "核对请用 census_digest 里的 tokens_total / sessions_total / projects_count 这类总数，"
                "不要拿目录名字面去 HTML 里搜；账单以 billing 为准，顶层 tokens_total / cost_usd 只在总额完整时"
                "给数，不完整或未计价为 null，已知小计与是否已计价看 billing.total / billing.cost；"
-               "报告标注扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"
+               "报告标注扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"  # annual-words: ignore 核对提示字段名（T-01 契约）
                "它不是按该时刻严格截取的全量或全年最终实时值，之后新记录的用量不会自动补进这份报告")
 VERIFY_COUNTS_FROM = "scan"  # 所有数字来自这一次（或上次落盘的）census 扫描结果，不来自叙事文本
 _TEXTS["verify_hint"] = {"zh": VERIFY_HINT, "en": VERIFY_HINT_EN}
@@ -2088,33 +2450,32 @@ def _verify_block(lang: str = "zh") -> dict:
 
 
 def _tokens_total_from_billing(census: dict, view: dict) -> int | None:
-    """完整 Token 总额才写入总数；结构化盘面不完整时返回 None，旧形状沿用历史口径。"""
+    """完整 Token 总额才写入总数；不完整 / 旧形状 available=False 一律 None（不回退 tokens.total）。"""
     tokens = census.get("tokens") if isinstance(census, dict) and isinstance(census.get("tokens"), dict) else {}
     total = view.get("total") if isinstance(view, dict) and isinstance(view.get("total"), dict) else {}
     if total.get("available") is True:
         value = total.get("value")
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             return int(value)
+    if not tokens and not (isinstance(census, dict) and census):
+        # 没有任何 census 字段（空盘 / 空态回执）沿用 0 的既有形状。
+        return 0
+    if tokens.get("available") is False:
+        return None
     if isinstance(tokens.get("dimensions"), dict):
         return None
-    return int(tokens.get("total") or 0)
+    # 旧形状没有 dimensions、也没有显式可用性：只有账单视图确实可用才给数；否则不拿 tokens.total 兜底。
+    return None
 
 
 def _cost_usd_from_billing(census: dict, view: dict) -> float | None:
-    """完整费用才写入 cost_usd；未计价/部分账单返回 None，具体已知小计只从 billing.cost 读取。"""
-    tokens = census.get("tokens") if isinstance(census, dict) and isinstance(census.get("tokens"), dict) else {}
-    cost = census.get("cost") if isinstance(census, dict) and isinstance(census.get("cost"), dict) else {}
+    """完整费用才写入 cost_usd；未计价/部分账单（含旧形状 available=False）返回 None。"""
     cost_view = view.get("cost") if isinstance(view, dict) and isinstance(view.get("cost"), dict) else {}
-    structured = isinstance(tokens.get("dimensions"), dict) or (
-        bool(cost) and any(key in cost for key in ("available", "priced", "status", "price_source"))
-    )
-    if structured:
-        if cost_view.get("available") is True:
-            amount = cost_view.get("amount")
-            if isinstance(amount, (int, float)) and not isinstance(amount, bool):
-                return float(amount)
-        return None
-    return float(cost.get("usd") or 0.0)
+    if cost_view.get("available") is True:
+        amount = cost_view.get("amount")
+        if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+            return float(amount)
+    return None
 
 
 def _census_digest(census: dict, billing_view: dict | None = None) -> dict:
@@ -2167,15 +2528,18 @@ def _projects_brief(census: dict) -> dict:
 
 
 def _billing_summary(census: dict, narrative: Any, lang: str) -> dict:
-    """聊天 / 卡片摘要读同一份 billing 视图（叙事已带就用清洗副本，旧替身缺字段时按 census 现算）。
+    """聊天 / 卡片摘要永远从 census 事实现算 billing 视图；叙事里的 billing 不能覆盖真相。
 
-    旧缓存里的 narrative.billing 可能来自未脱敏版本：返回前统一投影所有 price_source，
-    不修改传入的叙事 / 落盘状态；缺字段时仍由 billing.present 从 census 事实重算。
+    旧叙事可能带未脱敏的 price_source / 额外兼容元数据：只保留 billing.present 没有的
+    非权威附加键（如 legacy_meta）并统一投影 price_source，权威字段全部取自 census。
     """
-    if isinstance(narrative, dict) and isinstance(narrative.get("billing"), dict):
-        return billing.scrub_price_sources(narrative["billing"])
     c = census if isinstance(census, dict) else {}
-    return billing.present(c.get("tokens"), c.get("cost"), lang=lang, year=c.get("year"))
+    fresh = billing.present(c.get("tokens"), c.get("cost"), lang=lang, year=c.get("year"))
+    if isinstance(narrative, dict) and isinstance(narrative.get("billing"), dict):
+        extra = {key: value for key, value in narrative["billing"].items() if key not in fresh}
+        if extra:
+            fresh = {**fresh, **billing.scrub_price_sources(extra)}
+    return fresh
 
 
 # ───────────────── 写作规范（v6）：衍生文档也归产品文案管 ─────────────────
@@ -2237,7 +2601,8 @@ def _writing_rules(lang: str = "zh") -> dict:
 
 
 def _payload(*, art: dict, census: dict, narrative: dict, angles: dict, themes: dict, labels: list, audit: dict,
-             llm: str, timings: dict, title: str, generated_at: str, lang: str) -> dict:
+             llm: str, timings: dict, title: str, generated_at: str, lang: str,
+             stages: dict[str, Any] | None = None) -> dict:
     """聊天卡片要用的返回体：v1 的老键一个不少，另加角度 / 判词 / 标签 / 主题 / 三段耗时给卡片用。
 
     v5 再加三块**给核对用**的字段（只加不改，既有键的含义一律不动）：
@@ -2304,7 +2669,9 @@ def _payload(*, art: dict, census: dict, narrative: dict, angles: dict, themes: 
         "angles_ms": int(timings.get("angles_ms") or 0),
         "meta": {"llm": llm, **{k: int(v or 0) for k, v in timings.items()},
                  **({"audit_complete": False} if not audit_ok else {}),
-                 "audit": audit_meta},
+                 "audit": audit_meta,
+                 **({"stages": {str(key): dict(value) for key, value in stages.items()
+                                if isinstance(value, dict)}} if stages else {})},
         # —— v5 新增：核对口径（助手照这三块对账，不必按目录名去 HTML 里搜；见 VERIFY_HINT）——
         "verify": _verify_block(lang),
         "census_digest": _census_digest(census, billing_view),
@@ -2343,12 +2710,19 @@ def _meta(*, llm: str, timings: dict, audit: dict, census: dict | None = None,
     return out
 
 
-def _blocked_payload(*, year: int, lang: str, timezone_name: str, note: str, reason: str = "scan") -> dict:
+def _blocked_payload(*, year: int, lang: str, timezone_name: str, note: str, reason: str = "scan",
+                     gate_reason: str = "", stage_failure_kind: str = "",
+                     finish_reason: str | None = None, parse_result: str = "not_attempted",
+                     stages: dict[str, Any] | None = None) -> dict:
     """重扫失败、这轮不出时的返回体：键的形状照 `_payload`，值一律空/零，`ok:false` + 一句人话 note。
 
     这里**不读落盘 census**（连数字都不从它取）：那份数据含旧口径下的原话池，只要还被拿来出任何一份东西，
     隐私修复就等于没做。所以 artifact / 预览 / 摘要一律空，端上照同一形状渲一个"这轮先不出"。
     """
+    clean_stages = {str(key): dict(value) for key, value in (stages or {}).items()
+                    if isinstance(value, dict)}
+    blocked_finish = finish_reason if isinstance(finish_reason, str) and finish_reason else None
+    blocked_parse = str(parse_result or "not_attempted")
     return {
         "artifact_id": None,
         "presentation_id": None,
@@ -2370,6 +2744,10 @@ def _blocked_payload(*, year: int, lang: str, timezone_name: str, note: str, rea
         "ok": False,
         "business_status": "failed",
         "reason": reason,
+        "gate_reason": str(gate_reason or ""),
+        "stage_failure_kind": str(stage_failure_kind or ""),
+        "finish_reason": blocked_finish,
+        "parse_result": blocked_parse,
         "audit_checked": 0,
         "redacted": False,
         "audit_leaks": 0,
@@ -2388,7 +2766,12 @@ def _blocked_payload(*, year: int, lang: str, timezone_name: str, note: str, rea
         "themes_ms": 0,
         "angles_ms": 0,
         "meta": {"census": _census_meta(reused=False, rescanned=False, reason="rescan_failed", note=note,
-                                        censused_with=None)},
+                                        censused_with=None),
+                 "stages": clean_stages,
+                 "gate_reason": str(gate_reason or ""),
+                 "stage_failure_kind": str(stage_failure_kind or ""),
+                 "finish_reason": blocked_finish,
+                 "parse_result": blocked_parse},
         "verify": _verify_block(lang),
         "census_digest": _census_digest({}),
         "projects": _projects_brief({}),
@@ -2475,7 +2858,7 @@ def _flight_finish(key: tuple, flight: _Flight | None, *, result: Any = None,
         return
     flight.result = result
     flight.error = error
-    flight.retry = retry
+    flight.retry = retry or bool(flight.token is not None and flight.token.cancelled)
     flight.state_digest = state_digest
     with _FLIGHT_LOCK:
         if _FLIGHTS.get(key) is flight:
@@ -2624,7 +3007,7 @@ def _recheck_scope(app: "App", expected_scope: tuple | None) -> Any:
 def _privacy_blocked_generate(year: int, lang: str, state: dict) -> dict:
     timezone_name = str(state.get("timezone") or "") if _matches_year(state, year) else ""
     return _blocked_payload(year=year, lang=lang, timezone_name=timezone_name,
-                            note=_text("privacy_blocked_note", lang), reason="privacy")
+                            note=_text("privacy_blocked_note", lang), reason="privacy_blocked")
 
 
 def _artifact_blocked_generate(year: int, lang: str, state: dict) -> dict:
@@ -2637,7 +3020,7 @@ def _privacy_blocked_reangle(this_year: int, lang: str, state: dict) -> dict:
     cached = state.get("census") if isinstance(state.get("census"), dict) else {}
     return _blocked_payload(year=int(cached.get("year") or state.get("year") or this_year),
                             lang=lang, timezone_name=str(state.get("timezone") or cached.get("timezone") or ""),
-                            note=_text("privacy_blocked_note", lang), reason="privacy")
+                            note=_text("privacy_blocked_note", lang), reason="privacy_blocked")
 
 
 def _artifact_blocked_reangle(this_year: int, lang: str, state: dict) -> dict:
@@ -2700,7 +3083,7 @@ def usage(app: "App") -> dict:
         key = ("usage", year, lang, scope_key, env_key)
         role, flight = _flight_claim(key)
         if role == "follower":
-            flight.event.wait()
+            _wait_for_flight(flight)
             if flight.retry:
                 continue
             if flight.error is not None:
@@ -2782,7 +3165,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
         timezone_name = str(state.get("timezone") or "") if same_year else ""
         log.warning("年终总结这轮不出（隐私策略读取失败）：%s", blocked)
         return _blocked_payload(year=year, lang=lang, timezone_name=timezone_name,
-                                note=_text("privacy_blocked_note", lang), reason="privacy")
+                                note=_text("privacy_blocked_note", lang), reason="privacy_blocked")
     if expected_scope is not None and _scope_key(ctx) != expected_scope:
         raise _ScopeChanged()
     if _request_cancelled():
@@ -2819,24 +3202,31 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     stage_diags: dict[str, Any] = {}
     _emit_progress("analyzing", "正在整理项目主题与叙事…" if lang != "en" else "Analyzing themes and narrative...")
     semantic, semantics_ms = _semantics_of(census, call_sem, ctx=ctx, diagnostics=stage_diags)
+    _analysis_checkpoint(1)
     themes_doc, themes_ms = _themes_of(census, call_th, semantic, ctx=ctx, diagnostics=stage_diags)
+    _analysis_checkpoint(2)
     skin = _match_skin(census)
     narrative = _narrative_of(census, angle=_light_angle(skin), call=call_ang, semantic=semantic,
                               themes=themes_doc, lang=lang, ctx=ctx, diagnostics=stage_diags)
+    _analysis_checkpoint(3)
     angles_doc, angles_ms = _angles_of(census, angle=skin, call=call_ang, semantic=semantic, ctx=ctx,
                                         diagnostics=stage_diags, themes=themes_doc, narrative=narrative,
                                         assistant_name=_assistant_name(app))
+    _attach_persona_hardware(angles_doc, census, semantic=semantic, themes=themes_doc, call=call_ang,
+                             lang=lang, ctx=ctx, diagnostics=stage_diags)
     _sync_p5_from_angles(narrative, angles_doc)
+    _analysis_checkpoint(4)
     gate_failure = _host_generate_llm_gate(census, semantic, themes_doc, angles_doc,
-                                           call_sem, call_th, call_ang)
+                                           call_sem, call_th, call_ang, stage_diags=stage_diags)
     if gate_failure:
         log.warning("年终总结未通过宿主模型硬门禁（%s），不出报告；stages=%s", gate_failure,
                     json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
-        return _blocked_payload(year=year, lang=lang,
-                                timezone_name=str(state.get("timezone") or "") if same_year else "",
-                                note=_text("llm_failed_note", lang), reason="llm_unavailable")
+        return _llm_gate_blocked_payload(
+            year=year, lang=lang,
+            timezone_name=str(state.get("timezone") or "") if same_year else "",
+            gate_failure=gate_failure, stage_diags=stage_diags)
     public_census = _public_census_view(census)
-    _emit_progress("rendering", "正在生成 5 屏年度总结…" if lang != "en" else "Rendering 5-screen report...")
+    _emit_progress("rendering", "正在生成 6 屏年度总结…" if lang != "en" else "Rendering 6-screen report...")
     html = _render(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, lang=lang)
     audit = _audit(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, html=html)
 
@@ -2895,7 +3285,14 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
                               generated_at=generated_at,
                               meta=_meta(llm=llm_flag, timings=timings, audit=audit, census=census_meta,
                                          stages=stage_diags),
-                              state_census=state_census)
+                              state_census=state_census,
+                              remote_watermark=_census_remote_watermark(raw_census))
+                token = _REQUEST_TOKEN.get()
+                if art.get("artifact_id") and token is not None and token.on_publish is not None:
+                    # 在成品写事务内把已受理的后台交付转换成待送，取消时与成品一起回滚。
+                    token.on_publish(art)
+                if _request_cancelled():
+                    raise _RequestCancelled()
     for version_message, version_paths in deferred_versions:
         why = app.ws.version(version_message, paths=version_paths)
         if why and art.get("artifact_id"):
@@ -2903,7 +3300,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     out_title = str(art.get("title") or title) if art.get("artifact_id") else title
     return _payload(art=art, census=public_census, narrative=narrative, angles=angles_doc, themes=themes_doc,
                     labels=labels, audit=audit, llm=llm_flag, timings=timings, title=out_title,
-                    generated_at=generated_at, lang=lang)
+                    generated_at=generated_at, lang=lang, stages=stage_diags)
 
 
 def generate(app: "App", *, force: bool = False, language: str | None = None,
@@ -2937,7 +3334,7 @@ def generate(app: "App", *, force: bool = False, language: str | None = None,
                _exclude_key(exclude), scope, env_key, _snapshot_key(entry_snapshot), entry_digest)
         role, flight = _flight_claim(key)
         if role == "follower":
-            flight.event.wait()
+            _wait_for_flight(flight)
             if flight.retry:
                 continue
             if flight.error is not None:
@@ -3022,7 +3419,7 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
         log.warning("年终总结换视角这轮不出（隐私策略读取失败）：%s", blocked)
         return _blocked_payload(year=int(cached.get("year") or state.get("year") or this_year),
                                 lang=lang, timezone_name=str(state.get("timezone") or cached.get("timezone") or ""),
-                                note=_text("privacy_blocked_note", lang), reason="privacy")
+                                note=_text("privacy_blocked_note", lang), reason="privacy_blocked")
     if expected_scope is None:
         # 入口看到「还没有报告」的早出分支：若在等锁 / 渲染期间别的请求创建了报告，也必须以此刻范围
         # 建立比较基准，后续渲染 / 发布前后复核收紧；不能拿 None 跳过权限比较。
@@ -3074,14 +3471,17 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
     angles_doc, angles_ms = _angles_of(census, angle=skin, call=call_ang, semantic=semantic, ctx=ctx,
                                         diagnostics=stage_diags, themes=themes_doc, narrative=narrative,
                                         assistant_name=_assistant_name(app))
+    _attach_persona_hardware(angles_doc, census, semantic=semantic, themes=themes_doc, call=call_ang,
+                             lang=lang, ctx=ctx, diagnostics=stage_diags)
     _sync_p5_from_angles(narrative, angles_doc)
     gate_failure = _host_reangle_llm_gate(census, angles_doc, call_ang)
     if gate_failure:
         log.warning("年终总结换视角未通过宿主模型硬门禁（%s），不出报告；stages=%s", gate_failure,
                     json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
-        return _blocked_payload(year=int(census.get("year") or state.get("year") or this_year), lang=lang,
-                                timezone_name=str(state.get("timezone") or cached.get("timezone") or ""),
-                                note=_text("llm_failed_note", lang), reason="llm_unavailable")
+        return _llm_gate_blocked_payload(
+            year=int(census.get("year") or state.get("year") or this_year), lang=lang,
+            timezone_name=str(state.get("timezone") or cached.get("timezone") or ""),
+            gate_failure=gate_failure, stage_diags=stage_diags)
     public_census = _public_census_view(census)
     html = _render(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, lang=lang)
     audit = _audit(public_census, narrative, semantic=semantic, themes=themes_doc, angles=angles_doc, html=html)
@@ -3141,7 +3541,16 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
                               generated_at=generated_at,
                               meta=_meta(llm=llm_flag, timings=timings, audit=audit, census=census_meta,
                                          stages=stage_diags),
-                              state_census=state_census)
+                              state_census=state_census,
+                              remote_watermark=(str(tx_state.get("remote_watermark"))
+                                                if isinstance(tx_state.get("remote_watermark"), str)
+                                                else _census_remote_watermark(tx_state.get("census"))))
+                token = _REQUEST_TOKEN.get()
+                if art.get("artifact_id") and token is not None and token.on_publish is not None:
+                    # 在成品写事务内把已受理的后台交付转换成待送，取消时与成品一起回滚。
+                    token.on_publish(art)
+                if _request_cancelled():
+                    raise _RequestCancelled()
     for version_message, version_paths in deferred_versions:
         why = app.ws.version(version_message, paths=version_paths)
         if why and art.get("artifact_id"):
@@ -3149,10 +3558,10 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
     out_title = str(art.get("title") or title) if art.get("artifact_id") else title
     return _payload(art=art, census=public_census, narrative=narrative, angles=angles_doc, themes=themes_doc,
                     labels=labels, audit=audit, llm=llm_flag, timings=timings, title=out_title,
-                    generated_at=generated_at, lang=lang)
+                    generated_at=generated_at, lang=lang, stages=stage_diags)
 
 def reangle(app: "App", *, angle: "str | None" = None) -> dict:
-    """换个视角重出第 5 屏（写盘）：复用落盘 census（绝不重扫），只重算视角 → 重出叙事 → 重渲染 →
+    """换个视角重出第 5/6 屏（写盘）：复用落盘 census（绝不重扫），只重算视角 → 重出叙事 → 重渲染 →
     原地换产物内容。不传 angle 就按四视角顺序取下一个。
     还没生成过这一年的报告时回 not_found——先出一次（那时才扫盘），这里绝不替用户悄悄扫一遍。
 
@@ -3205,7 +3614,7 @@ def reangle(app: "App", *, angle: "str | None" = None) -> dict:
                _snapshot_key(entry_snapshot), entry_digest)
         role, flight = _flight_claim(key)
         if role == "follower":
-            flight.event.wait()
+            _wait_for_flight(flight)
             if flight.retry:
                 continue
             if flight.error is not None:
@@ -3266,6 +3675,30 @@ def restyle(app: "App", *, style: str) -> dict:
     return reangle(app, angle=style_to_angle(style, _language(app)))
 
 
+def _needs_regeneration_state(app: "App", state: dict) -> tuple[bool, str]:
+    """是否需要显式重新生成：旧口径 census / 待交付记录里的 needs_regeneration 标记。"""
+    if isinstance(state, dict):
+        if state.get("needs_regeneration") is True:
+            return True, str(state.get("needs_regeneration_reason") or "census_version")
+        census = state.get("census")
+        if isinstance(census, dict) and not _census_is_current(census):
+            return True, "census_version"
+    db = getattr(app, "db", None)
+    scan = getattr(db, "kv_scan", None)
+    if callable(scan):
+        try:
+            for _key, raw in scan("annual_report.pending:"):
+                try:
+                    payload = json.loads(raw)
+                except (TypeError, ValueError):
+                    continue
+                if isinstance(payload, dict) and payload.get("needs_regeneration") is True:
+                    return True, str(payload.get("reason") or "census_version")
+        except (OSError, AttributeError, TypeError, KeyError, ValueError, sqlite3.DatabaseError, RuntimeError):
+            log.debug("年终总结：检查待交付旧口径标记失败（忽略）", exc_info=True)
+    return False, ""
+
+
 def latest(app: "App") -> dict:
     """看最近一份（只读，不扫盘、不重新渲染）：返回那份产物的 id / embed_token 与当时的头条、视角、标签、主题、
     总量数字、记账计数；从没生成过时回空态（empty=true、其余字段为 0 / 空串），让端上的首屏和对话都能照同一形状渲染。
@@ -3291,6 +3724,7 @@ def latest(app: "App") -> dict:
     themes_doc = state.get("themes") if isinstance(state.get("themes"), dict) else {}
     angles_doc = state.get("angles") if isinstance(state.get("angles"), dict) else {}
     labels = state.get("labels") if isinstance(state.get("labels"), list) else []
+    needs_regeneration, regeneration_reason = _needs_regeneration_state(app, state)
     if not art or not art.get("artifact_id"):
         empty_lang = _language(app)  # 没有产物可如实描述语言：空态回执跟当前实例语言
         return {
@@ -3338,6 +3772,8 @@ def latest(app: "App") -> dict:
             "billing": _billing_summary({}, {}, empty_lang),
             # 空态也给写作规范：用户可能还没出过产物就先把「导出 Word」的模板要求问出来
             "writing_rules": _writing_rules(empty_lang),
+            "needs_regeneration": needs_regeneration,
+            **({"regeneration_reason": regeneration_reason} if needs_regeneration else {}),
         }
     narrative = state.get("narrative") if isinstance(state.get("narrative"), dict) else {}
     # latest 只读：语言如实取落盘产物的语言（旧 state 缺 language 时退回叙事里记的那份），
@@ -3408,12 +3844,22 @@ def latest(app: "App") -> dict:
         "billing": billing_view,
         # 只读这条同样带写作规范：用户常常是看完上次那份才说「把它导成 Word / 写个摘要」
         "writing_rules": _writing_rules(read_lang),
+        "needs_regeneration": needs_regeneration,
+        **({"regeneration_reason": regeneration_reason} if needs_regeneration else {}),
     }
 
 
 # ───────────────────────── RPC 登记 ─────────────────────────
 _PROGRESS_CB: ContextVar[Callable[[str], None] | None] = ContextVar("annual_report_progress_cb", default=None)
 _STAGE_CB: ContextVar[Callable[[str, str], None] | None] = ContextVar("annual_report_stage_cb", default=None)
+
+
+def _analysis_checkpoint(step: int) -> None:
+    if _request_cancelled():
+        raise _RequestCancelled()
+    token = _REQUEST_TOKEN.get()
+    if token is not None:
+        token.advance(1, step)
 
 
 def _accepts_kwarg(fn: Any, name: str) -> bool:
@@ -3451,6 +3897,60 @@ def _run_with_token(token: _RequestToken, fn: Any,
         _REQUEST_TOKEN.reset(tok_reset)
 
 
+async def _generation_thread(token: _RequestToken, fn: Any, *, idle_s: float,
+                             progress_cb: Callable[[str], None] | None = None,
+                             stage_cb: Callable[[str, str], None] | None = None) -> Any:
+    """取得线程名额才开始计时。只有确认的新批次或向前推进的生成步骤能延长截止时间。"""
+    loop = asyncio.get_running_loop()
+    timer = asyncio.timeout(None)
+    watching = True
+
+    def reschedule() -> None:
+        if watching and not timer.expired() and token.deadline is not None:
+            timer.reschedule(loop.time() + (token.deadline - time.monotonic()))
+
+    def renew() -> None:
+        token.deadline = time.monotonic() + idle_s
+        loop.call_soon_threadsafe(reschedule)
+
+    def progress(text: str) -> None:
+        if token.cancelled:
+            return
+        if progress_cb is not None:
+            progress_cb(text)
+
+    def stage(name: str, detail: str) -> None:
+        if token.cancelled:
+            return
+        if name in ("analyzing", "rendering"):
+            token.advance(1 if name == "analyzing" else 2)
+        if stage_cb is not None:
+            stage_cb(name, detail)
+
+    def work() -> Any:
+        token.on_advance = renew
+        try:
+            token.advance(0)
+            return _run_with_token(token, fn, progress, stage)
+        finally:
+            token.on_advance = None
+
+    try:
+        async with timer:
+            # Bg 的固定计时器不再抢先截断有进展的任务，线程和资源票仍归 Bg 管理。
+            result = await jobs_bg.current().thread(work, kind="annual_report", name="annual_report.generate",
+                                                    timeout_s=float("inf"))
+            if token.cancelled:
+                raise TimeoutError("年度总结长时间未取得新进度")
+            return result
+    except (_FutureCancelledError, TimeoutError) as exc:
+        if timer.expired() or token.cancelled:
+            raise TimeoutError("年度总结长时间未取得新进度") from exc
+        raise
+    finally:
+        watching = False
+
+
 async def call_thread(fn: Any, *, kind: str, name: str) -> Any:
     """RPC 与 chat tool 共用的登记工作线程入口：绑定同一份真实取消标记，取消 / 超时时立刻摘掉旧在途登记。
 
@@ -3458,6 +3958,8 @@ async def call_thread(fn: Any, *, kind: str, name: str) -> Any:
     发布或写回；新请求不会再挂在它的在途登记或按年报告锁上。"""
     token = _RequestToken()
     try:
+        if kind == "annual_report" and name == "annual_report.generate":
+            return await _generation_thread(token, fn, idle_s=jobs_policy.spec(kind).timeout_s)
         return await jobs_bg.current().thread(_run_with_token, token, fn, kind=kind, name=name)
     except BaseException:
         token.cancel()
@@ -3532,7 +4034,7 @@ def routes(app: "App") -> "list[Route]":
                                  kind="annual_report", name="annual_report.generate")
 
     async def reangle_rpc(p: dict, conn) -> dict:
-        """换个视角重出第 5 屏（不重扫盘）：angle 不传就换下一个视角。"""
+        """换个视角重出第 5/6 屏（不重扫盘）：angle 不传就换下一个视角。"""
         angle = p.get("angle")
         angle = str(angle).strip() if angle is not None and str(angle).strip() else None
         _pick_angle(angle, None, _language(app))  # 先在这一层把认不出的视角挡掉（bad_request 不该等排到工作线程才报）

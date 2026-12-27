@@ -202,3 +202,23 @@ def test_queue_upsert_row_only_known_columns(app):
     app.session_store.add_message("main", "user", "x", message_id="m_u")
     q.upsert_row({"message_id": "m_u", "session_id": "main", "text": "x", "meta": "{}", "status": "pending", "created_at": now(), "evil": 1})  # 老词的行：落库时换成统一词
     assert _status(app, "m_u") == "queued"
+
+
+def test_reallocate_seq_refreshes_created_at_for_queued_and_steered_input(app):
+    st = app.session_store
+    sid = st.new_session("side", title="reallocate")
+    first = st.add_message(sid, "user", "排队的输入", created_at=1000.0)
+    before = now()
+    assert st.reallocate_seq(first) == 1  # 已在队尾：序号不涨，时间要挪到此刻
+    row = app.db.one("SELECT session_seq, created_at FROM messages WHERE message_id=?", (first,))
+    assert row["session_seq"] == 1 and row["created_at"] >= before
+    # 已在队尾的队列输入在 clear.cut 之后仍能被 since 查到（旧实现 created_at 还是 1000，会被 since 过滤掉）
+    later = app.db.one("SELECT created_at FROM messages WHERE message_id=?", (first,))["created_at"]
+    assert [r["message_id"] for r in st.history(sid, limit=10, since=later - 1.0)] == [first]
+
+    second = st.add_message(sid, "assistant", "夹在中间", created_at=1500.0)
+    moved = st.reallocate_seq(first)
+    assert moved == 3 and st.reallocate_seq(first) == 3  # 再调不白涨序号
+    rows = st.history(sid, limit=10)
+    assert [r["message_id"] for r in rows] == [second, first]
+    assert rows[-1]["created_at"] >= before and rows[-1]["session_seq"] == 3

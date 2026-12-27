@@ -9,7 +9,7 @@ import { useConn, useCore } from '../lib/core'
 import { nodeId } from '../lib/bridge'
 import { t as tr } from '../lib/i18n'
 import type { Presentation } from '../lib/types'
-import { blockLine, catLabel, coldLine, elsewhere, forgottenLine, itemLine, phase, statusLine, summary, type ForgetCategory, type ForgetData, type ForgetState } from '../lib/forgetCard'
+import { blockLine, catLabel, coldLine, elsewhere, forgetIssues, forgetVerifiedClean, forgottenLine, itemLine, phase, residueWarning, statusLine, summary, type ForgetCategory, type ForgetData, type ForgetState } from '../lib/forgetCard'
 
 function Category({ c, open, toggle }: { c: ForgetCategory; open: boolean; toggle: () => void }) {
   if (!c.items.length) return null
@@ -32,6 +32,11 @@ export function ForgetCard({ p }: { p: Presentation }) {
   const [open, setOpen] = useState<string | null>(null)
   if (!d?.plan_id) return null
   const ph = busy === 'forget' && !st?.status ? 'forgetting' : phase(d, st)
+  const clean = forgetVerifiedClean(st)
+  const issues = forgetIssues(st)
+  const errors = issues.filter((x) => x.kind === 'error')
+  const residues = issues.filter((x) => x.kind === 'residue')
+  const resWarn = residueWarning(st)
   const online = conn.state === 'connected' || conn.state === 'local'
   const cats = (d.categories || []).filter((x) => x.count > 0)
   const decide = async (decision: 'forget' | 'cancel' | 'retry') => {
@@ -54,11 +59,20 @@ export function ForgetCard({ p }: { p: Presentation }) {
         {d.followups && <p className="t-caption fg-note">{tr('目标、提醒或点子里还用到它，不会自动改。')}</p>}
         <p className="t-caption fg-note">{blockLine(d.topic, false)}</p>
       </>}
-      {ph === 'forgotten' && <>
+      {ph === 'forgotten' && clean && <>
         <p className="t-body fg-sum">{forgottenLine(cats)}</p>
         {!!st?.cold_until && <p className="t-caption fg-note">{coldLine(st.cold_until)}</p>}
         <p className="t-caption fg-note">{blockLine(d.topic, true)}</p>
       </>}
+      {resWarn && ph !== 'failed' && <p className="t-body fg-status residue" role="status">{resWarn}</p>}
+      {errors.length > 0 && <div className="fg-errors">
+        <p className="t-caption fg-note">{tr('清理出错')}</p>
+        <ul className="t-caption">{errors.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
+      </div>}
+      {residues.length > 0 && <div className="fg-errors">
+        <p className="t-caption fg-note">{tr('还有残留')}</p>
+        <ul className="t-caption">{residues.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
+      </div>}
       {ph !== 'pending' && ph !== 'forgotten' && statusLine(ph, d.topic) && (
         <p className={`t-body fg-status ${ph}`} role="status">
           {ph === 'forgetting' && <span className="spin xs" aria-hidden />}{statusLine(ph, d.topic)}

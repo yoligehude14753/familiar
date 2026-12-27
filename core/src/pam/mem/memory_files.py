@@ -105,10 +105,11 @@ _CMDLIKE = re.compile(r"^[a-z][\w.\-]*(?:\s+(?:-{1,2}[\w\-]+|[|&;<>].*|\S+=\S+))
 PLAIN = {"zh": {"api": "系统接口", "cmd": "一条命令"}, "en": {"api": "a system API", "cmd": "a command"}}
 
 
-def display_text(text: str, lang: str = "zh") -> str:
-    """claim / MEMORY.md 行 → 记忆页上显示的那句：去出处括号和内部 id，路径只留文件名，接口名、命令换成人话。"""
+def display_text(text: str, lang: str = "zh", *, stripped: bool = False) -> str:
+    """claim / MEMORY.md 行 → 记忆页上显示的那句：去出处括号和内部 id，路径只留文件名，接口名、命令换成人话。
+    stripped=True：调用方已经 strip_markers 过，跳过重复的记号清理。"""
     words = PLAIN.get(lang, PLAIN["zh"])
-    s = strip_markers(text or "")
+    s = (text or "") if stripped else strip_markers(text or "")
     s = _API.sub(words["api"], s)
     s = _CODE.sub(lambda m: words["cmd"] if _CMDLIKE.search(m.group(1).strip()) else m.group(1), s)
     s = _PATH.sub(lambda m: m.group(1), s)
@@ -131,16 +132,28 @@ def brief(s: str, lang: str = "zh", key: str = "display") -> str:
 _NUM = re.compile(r"(?<![\d.,A-Za-z:：])(?<!\d-)[¥￥$]?\d[\d,.]*(?![\d,.])(?!-\d)(?!\s*(?:年|月|日|号|点|时|:|：))")
 
 
-def fold_numbers(text: str) -> str | None:
-    """工资、体检这类条目在记忆页上先不露数字（page.fold_numbers_words 命中且有数字）：返回折过的那句，不用折返回 None。"""
+def _fold_rules() -> tuple[list[str], str]:
+    """折数字要用的策略读一次（page.fold_numbers_words / page.fold_mask）：批量渲染时别每行都 deepcopy 策略。"""
     from .memory import pol as mpol
 
     words = [w for w in mpol("page.fold_numbers_words", []) or [] if w]
-    low = (text or "").lower()
-    if not words or not any(w.lower() in low for w in words):
+    return words, str(mpol("page.fold_mask", "••"))
+
+
+def _fold_with(text: str, words: list[str], mask: str) -> str | None:
+    if not words or not text:
         return None
-    out = _NUM.sub(str(mpol("page.fold_mask", "••")), text)
+    low = text.lower()
+    if not any(w.lower() in low for w in words):
+        return None
+    out = _NUM.sub(mask, text)
     return out if out != text else None
+
+
+def fold_numbers(text: str) -> str | None:
+    """工资、体检这类条目在记忆页上先不露数字（page.fold_numbers_words 命中且有数字）：返回折过的那句，不用折返回 None。"""
+    words, mask = _fold_rules()
+    return _fold_with(text, words, mask)
 
 
 def _folded(text: str) -> str:
@@ -204,32 +217,101 @@ def unmute(text: str) -> str:
     return text
 
 
-def page_items(app: "App", short: bool = True) -> dict[str, list[dict]]:
+def _chunks(xs: list, n: int = 500):
+    for i in range(0, len(xs), n):
+        yield xs[i:i + n]
+
+
+def _evidence_counts(app: "App", rv, ids: set[str] | None) -> dict[str, int]:
+    """rv.evidence_counts() 的限定版：只数 ids 里的条目（避免搜索渲染候选时全表分组 memory_evidence）。"""
+    if rv is None:
+        return {}
+    if ids is None:
+        return rv.evidence_counts()
+    out: dict[str, int] = {}
+    for part in _chunks(sorted(ids)):
+        marks = ",".join("?" * len(part))
+        for r in app.db.all(f"SELECT claim_id, COUNT(*) AS n FROM memory_evidence WHERE stance='support'"
+                            f" AND claim_id IN ({marks}) GROUP BY claim_id", part):
+            out[r["claim_id"]] = r["n"]
+    return out
+
+
+def _pending_ids(app: "App", rv, ids: set[str] | None) -> set[str]:
+    """rv.pending() 的限定版：只看 ids 里的条目（口径同 MemoryReview.pending，只是每次查询都带 claim_id IN）。"""
+    if rv is None:
+        return set()
+    if ids is None:
+        return rv.pending()
+    from .memory import ACTIVE
+
+    rows = []
+    active = ",".join("?" * len(ACTIVE))
+    for part in _chunks(sorted(ids)):
+        rows += app.db.all(f"SELECT claim_id, source_ref FROM memory_claims WHERE claim_id IN ({','.join('?' * len(part))})"
+                           f" AND status IN ({active}) AND source_ref LIKE 'obs:%'"
+                           " AND COALESCE(explicit, 0)=0 AND COALESCE(confidence, 0)<1", (*part, *ACTIVE))
+    if not rows:
+        return set()
+    want = sorted({r["claim_id"] for r in rows})
+    evid: dict[str, set[str]] = {}
+    for part in _chunks(want):
+        for r in app.db.all(f"SELECT claim_id, source_ref FROM memory_evidence WHERE stance='support'"
+                            f" AND claim_id IN ({','.join('?' * len(part))})", part):
+            evid.setdefault(r["claim_id"], set()).add(r["source_ref"])
+    chat = rv.chat_refs({r["source_ref"] for r in rows} | {x for v in evid.values() for x in v})
+    return {r["claim_id"] for r in rows if r["source_ref"] in chat and evid.get(r["claim_id"], set()) - {r["source_ref"]} <= chat}
+
+
+def page_items(app: "App", short: bool = True, claim_ids: set[str] | list[str] | None = None) -> dict[str, list[dict]]:  # default-ok: None = 全部可见 claim（既有调用不传；搜索时传候选编号）
     """五节条目：去掉已遗忘 / 被取代 / 已过期（valid_until 早于现在）/ 撤回的；新的在前。G1 的列缺失时降级：日期用 created_at，无到期日。
     每条带 source（出处：memory_source.source_view）和 unverified（依据只有模型自己的说法，旧数据才会有：界面标「未证实」）。
     两层：display 是一行里给他看的短句（brief），收短过的把完整那句放 detail；text（第三人称原文）、quote、source 留给 Familiar 和「修改」。
-    short=False 给搜索用：display 不收短，边界和折数字照旧遮着。"""
+    short=False 给搜索用：display 不收短，边界和折数字照旧遮着。
+    claim_ids 给了就只查这些候选条目（搜索先用 memory_fts 粗筛出的编号；空集合直接返回空五节），
+    证据数 / 待印证 / 出处 / 显示文案都只对候选做。"""
     from .memory_source import SELF_KINDS, source_view
 
+    out: dict[str, list[dict]] = {k: [] for k in SECTIONS}
+    if claim_ids is not None:
+        cand = list(dict.fromkeys(str(x) for x in claim_ids if x))
+        if not cand:
+            return out
+    else:
+        cand = None
     cols = claim_cols(app)
     pick = [c for c in ("first_seen", "reinforced_at", "valid_until", "source_message_id", "explicit", "run_id", "origin", "basis", "evidence",
                         "source_ref", "hypothesis", "confidence") if c in cols]
-    rv = getattr(app, "memory_review", None)
-    evid = rv.evidence_counts() if rv is not None else {}
-    pend = rv.pending() if rv is not None else set()
-    rows = app.db.all(f"SELECT claim_id, kind, text, quote, status, created_at{''.join(', ' + c for c in pick)} FROM memory_claims"
-                      f" WHERE status NOT IN ({','.join('?' * len(HIDDEN_STATUS))}) AND text!=''", HIDDEN_STATUS)
-    out: dict[str, list[dict]] = {k: [] for k in SECTIONS}
+    sel = f"claim_id, kind, text, quote, status, created_at{''.join(', ' + c for c in pick)}"
+    base = f"SELECT rowid AS _rid, {sel} FROM memory_claims WHERE status NOT IN ({','.join('?' * len(HIDDEN_STATUS))}) AND text!=''"
+    if cand is None:
+        rows = app.db.all(base, HIDDEN_STATUS)
+    else:
+        rows = []
+        for part in _chunks(cand):
+            rows += app.db.all(base + f" AND claim_id IN ({','.join('?' * len(part))})", (*HIDDEN_STATUS, *part))
+        rows.sort(key=lambda r: r["_rid"])
+    if not rows:
+        return out
     t = now() * 1000
-    lang = app.memory.lang()
+    kept = []
     for r in rows:
         until = _ms(r.get("valid_until"))
         if until is not None and until < t:
             continue
+        kept.append((r, until))
+    if not kept:
+        return out
+    rv = getattr(app, "memory_review", None)
+    restrict = {r["claim_id"] for r, _ in kept} if cand is not None else None
+    evid = _evidence_counts(app, rv, restrict)
+    pend = _pending_ids(app, rv, restrict)
+    lang = app.memory.lang()
+    for r, until in kept:
         at = _ms(r.get("first_seen")) or _ms(r["created_at"])
         text = strip_markers(r["text"])
         # display：记忆页上给他看的那句（M24：条目是写给模型的第三人称「他偏好…」「助手为用户…」；MC2：路径、接口名、出处编号）；text 原样留给「修改」
-        shown = display_text(text, lang)
+        shown = display_text(text, lang, stripped=True)
         src = source_view(app, r)
         out[KIND_SECTION.get(r["kind"], "fact")].append({"claim_id": r["claim_id"], "kind": r["kind"], "text": text, "display": shown, "quote": r["quote"] or "",
                                                           "at": at, "reinforced_at": _ms(r.get("reinforced_at")), "valid_until": until, "source": src,
@@ -243,13 +325,21 @@ def page_items(app: "App", short: bool = True) -> dict[str, list[dict]]:
     for it in out["boundary"]:  # 边界不露细节：display 换成标签或通用的一句，原文放 detail，点开才看
         it["detail"], it["label"] = unmute(it["display"]), labels.get(it["claim_id"]) or ""
         it["display"] = it["label"] or mask
+    from .memory_portrait import pol as ppol
+
+    en = lang == "en"
+    display_chars = int(ppol("page.display_chars_en" if en else "page.display_chars", 120 if en else 40))
+    fold_words, fold_mask = _fold_rules()
     for sec, v in out.items():  # 工资、体检这类：数字折起来，原文放 detail，点开才看
         for it in v if sec != "boundary" else []:
-            if folded := fold_numbers(it["display"]):
+            if folded := _fold_with(it["display"], fold_words, fold_mask):
                 it["detail"], it["display"] = it["display"], folded
-            if short and (cut := brief(it["display"], lang)) != it["display"]:
-                it.setdefault("detail", it["display"])  # 折过数字的 detail 已经是原文，不换
-                it["display"] = cut
+            if short:
+                cur = it["display"]
+                cut = user_text.fit(cur, display_chars, lang, 1) if display_chars > 0 and cur else cur
+                if cut != cur:
+                    it.setdefault("detail", cur)  # 折过数字的 detail 已经是原文，不换
+                    it["display"] = cut
     for v in out.values():
         v.sort(key=lambda x: -(x["reinforced_at"] or x["at"] or 0))
     return out

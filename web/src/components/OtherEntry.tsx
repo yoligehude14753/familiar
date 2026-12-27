@@ -3,6 +3,7 @@
 // 浏览器回首次分流页（main.tsx 监听 pam:firstopen，FirstOpen 里能粘贴加入链接、扫码、换入口地址）。
 import { isElectronShell, isIosShell, isNative, nativeCall, nativePost } from '../lib/bridge'
 import { t } from '../lib/i18n'
+import { resetBrowserLogin } from '../lib/deviceSecret'
 
 export const FIRSTOPEN_EVENT = 'pam:firstopen'
 
@@ -20,14 +21,16 @@ export function OtherEntry({ lead }: { lead?: boolean }) {
 /** 「重置本机设置」：连不上又不想换地址时的最后一条出路。忘掉这台设备记住的连接和页面缓存，回到最开始的选择页；对话和数据在服务器上，不会删。
  *  桌面壳（Windows / Linux）回包内分流页；Mac 壳让原生先确认（WebView `reset`）；浏览器在这里确认。iOS 壳没有这条路 */
 export function resetThisDevice() {
-  if (isElectronShell()) { if (window.confirm(t('重置这台设备上的设置？会忘掉记住的地址和登录，回到最开始的选择页。你的对话和数据都还在。'))) void nativeCall({ type: 'firstopen.show', drop: true }); return }
+  if (isElectronShell()) { if (window.confirm(t('重置这台设备上的设置？会忘掉记住的地址和登录，回到最开始的选择页。你的对话和数据都还在。'))) void nativeCall({ type: 'firstopen.show', drop: true, reset: true }); return }
   if (isNative()) { nativePost({ type: 'reset' }); return }
   if (!window.confirm(t('重置这台设备上的设置？会忘掉记住的地址和登录，回到最开始的选择页。你的对话和数据都还在。'))) return
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith('pam')) localStorage.removeItem(k)
-    sessionStorage.clear()
   } catch { /* 无痕模式 */ }
+  try { sessionStorage.clear() } catch { /* 无痕模式 */ }
+  const cleared = resetBrowserLogin()
   window.dispatchEvent(new Event(FIRSTOPEN_EVENT))
+  return cleared
 }
 
 /** 连不上时「立即重试」旁边的两条出口：换个地址（回入口页）、重置本机设置。ConnBar 和 PreChat 共用 */

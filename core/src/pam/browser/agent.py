@@ -435,7 +435,8 @@ class Loop:
         return await self._wrap_up()
 
     def _take_steer_notes(self) -> None:
-        """manager 的 steer 给 planner；专家各读自己的 inbox，避免抢走父循环的指令。"""
+        """manager 的 steer 给 planner；专家各读自己的 inbox，避免抢走父循环的指令。
+        取走时按指令携带的 source_message_id 回执 delivered（回执只认来源用户消息 id，不按正文对账）。"""
         if self._specialist_id is None:
             taken: list[str] = []
             while self.entry.task.steer_queue:
@@ -445,8 +446,12 @@ class Loop:
                 if cmd.get("args"):
                     note += f"：{json.dumps(cmd['args'], ensure_ascii=False)}"
                 self.msgs.append({"role": "user", "content": note})
-                self.log("user", note, meta={"steer_id": cmd["id"]})
-                taken.append(str(cmd.get("command", "")))
+                meta = {"steer_id": cmd["id"]}
+                if cmd.get("source_message_id"):
+                    meta["source_message_id"] = str(cmd["source_message_id"])
+                self.log("user", note, meta=meta)
+                if cmd.get("source_message_id"):
+                    taken.append(str(cmd["source_message_id"]))
             if taken and self.entry.task.on_delivered is not None:
                 self.entry.task.on_delivered(taken)
         while self._inbox:

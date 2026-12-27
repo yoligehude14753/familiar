@@ -75,9 +75,9 @@ class BrowserTask:
     lease_ttl_s: float = field(default_factory=lambda: lease_ttl())
     control_ttl_s: float = field(default_factory=lambda: control_ttl())
     # 专家 steer/kill：运行中的浏览器 agent 可被中途指挥（steer）与立即终止（kill）
-    steer_queue: list[dict] = field(default_factory=list)  # 专家指令队列：[{id, command, args, enqueued_at}]
+    steer_queue: list[dict] = field(default_factory=list)  # 专家 / 用户指令队列：[{id, source_message_id, command, args, enqueued_at}]
     kill_requested: bool = False  # kill 标志位
-    on_delivered: Callable[[list[str]], None] | None = None  # agent 取走指令时回调（task_steer：聊天里转来的话改 delivered）；不序列化
+    on_delivered: Callable[[list[str]], None] | None = None  # agent 取走指令时回调，参数是来源用户消息 id（task_steer：改 delivered）；不序列化
     ended_as: str | None = None  # 关窗前已是 completed / failed：关窗后显示态保持它
     clipboard_supported: bool = False  # 接管时能不能和设备双向复制粘贴（有虚拟显示 + 剪贴板助手才行；manager 起运行时后设置）
 

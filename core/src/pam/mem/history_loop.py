@@ -37,6 +37,9 @@ if TYPE_CHECKING:
     from ..tasking.loops import Round
 
 log = logging.getLogger("pam.history_loop")
+
+def _agent_db(app: "App"):
+    return getattr(app, "agent_db", None) or app.db
 PRESET = "projects"
 DEAD_LOOPS = ("stalled", "failing", "finished")  # loop 已停下、不会再自己推进
 ORIGIN = "agent_history"  # 建成的目标：loop_cfg.origin（不占用户 loop 的个数上限，一圈按后台档排队）
@@ -151,7 +154,7 @@ def has_sessions(app: "App") -> bool:
     try:
         for agent in agents:
             lower = ""
-            while row := app.db.one(
+            while row := _agent_db(app).one(
                 "SELECT path FROM agent_ingest_files INDEXED BY ix_agent_session_gate"
                 " WHERE closed=1 AND CASE WHEN json_valid(state) THEN json_extract(state,'$.turns')>0 END"
                 " AND agent=? AND path>=? ORDER BY path LIMIT 1", (agent, lower)
@@ -190,7 +193,7 @@ def _observed_live(st: dict, seen_at: float) -> bool:
 
 
 def _all_session_files(st: dict, cwd: str = "") -> list[str]:
-    """会话状态里出现过的完整文件集合（privacy_files 不截断；兼容只有 files 的旧行与 pending 消息）。
+    """会话状态里出现过的完整文件集合（privacy_files 不截断；包含只有 files 的历史行与 pending 消息）。
     隐私判断必须看全量，展示/摘要再按各自的预算裁剪。"""
     from .privacy_scope import resolve_path
 
@@ -256,7 +259,7 @@ def sessions(app: "App", *, after: float | None = None, before: float | None = N
         where += ["RTRIM(json_extract(state,'$.cwd'),'/\\')=?", q]
         args += [project[1], *a]
     order = "ready ASC" if after is not None and before is None else "ts DESC"
-    rows = app.db.all(f"SELECT path, source_id, agent, state, seen_at, {SESSION_TS} AS ts, {_ready_ts()} AS ready FROM agent_ingest_files WHERE {' AND '.join(where)} ORDER BY {order}",
+    rows = _agent_db(app).all(f"SELECT path, source_id, agent, state, seen_at, {SESSION_TS} AS ts, {_ready_ts()} AS ready FROM agent_ingest_files WHERE {' AND '.join(where)} ORDER BY {order}",
                       tuple(args))
     out = []
     for r in rows:
@@ -279,7 +282,7 @@ def last_activity(app: "App", device: str, path: str) -> float:
     if not path:
         return 0.0
     q, a = _on_device(device)
-    rows = app.db.all(f"SELECT agent, {SESSION_TS} AS t FROM agent_ingest_files WHERE RTRIM(json_extract(state,'$.cwd'),'/\\')=? AND {q}", (path, *a))
+    rows = _agent_db(app).all(f"SELECT agent, {SESSION_TS} AS t FROM agent_ingest_files WHERE RTRIM(json_extract(state,'$.cwd'),'/\\')=? AND {q}", (path, *a))
     return max((float(r["t"] or 0) for r in rows if readable(app, r["agent"], device)), default=0.0)
 
 
@@ -289,7 +292,7 @@ def _next_settle(app: "App", after: float | None) -> float | None:
     if after is not None:  # 游标 new_at 是「可以读的时刻」，同口径比
         where.append(f"{_ready_ts()}>?")
         args.append(after)
-    rows = app.db.all(f"SELECT path, agent, {SESSION_TS} AS t FROM agent_ingest_files WHERE {' AND '.join(where)}", tuple(args))
+    rows = _agent_db(app).all(f"SELECT path, agent, {SESSION_TS} AS t FROM agent_ingest_files WHERE {' AND '.join(where)}", tuple(args))
     nums = [float(r["t"]) for r in rows if r.get("t") and readable(app, r["agent"], _device_of(r["path"]))]
     return min(nums) + _idle_s() + 60 if nums else None
 
@@ -330,15 +333,24 @@ def _transcript_belongs(s: dict, row: dict) -> bool:
     header = str(row.get("text") or "").split("\n", 1)[0]
     return not sid or header.endswith(f" · 会话 {sid}")
 
+
 def session_text(app: "App", s: dict, chars: int | None = None, *, scope: privacy_scope.PrivacyScope | None = None) -> str:  # default-ok: 缺省按当前 app 策略读取，不跳过过滤
     """这段会话的原文（agent.transcript，已脱敏）。
     chars 不给（历史回读）：取这段会话的全部片段、一个字不截——放不下模型窗口由 _one_project 分段，不在这里截（用户 11-25 定）。
     chars 给了（ingest/agent_recent 看最近一个回合，不在这次改动范围）：照旧只取最后 3 片、留末尾 chars 字。"""
-    scope = scope or privacy_scope.load(app)
-    if scope.session_blocked(s):
-        return ""
-    if not readable(app, s.get("agent"), s.get("device")):
-        return ""
+    adb = _agent_db(app)
+    with app.db.snapshot(), adb.snapshot():
+        scope = scope or privacy_scope.load(app)
+        if scope.session_blocked(s) or not readable(app, s.get("agent"), s.get("device")):
+            return ""
+        rows = _transcript_parts(app, s, scope, recent=chars is not None)
+    parts = [t for text, at in reversed(rows) if (t := scope.scrub(text.split("\n\n", 1)[-1], at=at))]
+    body = "\n\n".join(parts)
+    return body[-chars:] if chars is not None and len(body) > chars else body
+
+
+def _transcript_parts(app: "App", s: dict, scope: privacy_scope.PrivacyScope, *, recent: bool) -> list[tuple[str, float]]:
+    """在调用方的读快照中按新到旧取原文，冷表只读已核准的行。"""
     from ..agent_ingest import source_id
 
     source = source_id(f"agent:{s.get('agent') or s.get('source_id') or ''}")
@@ -350,20 +362,61 @@ def session_text(app: "App", s: dict, chars: int | None = None, *, scope: privac
             refs.append(full_ref)
     # raw_ref = "<ref>#<片号>"：按区间取（'$' 紧跟 '#'），走 ix_observations_transcript；LIKE 用不上索引，几万片原文整表扫会卡住事件循环
     spans = " OR ".join("(o.raw_ref>=? AND o.raw_ref<?)" for _ in refs)
-    q = f"SELECT b.text, o.created_at, o.observed_at, o.device_id, o.source, o.raw_ref, o.entities FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.source=? AND o.kind='agent.transcript' AND ({spans})"
-    args: list[Any] = [source]
+    span_args: list[Any] = []
     for ref in refs:
-        args += [ref + "#", ref + "$"]
-    if chars is None:
-        rows = app.db.all(q + " ORDER BY o.observed_at ASC, o.rowid ASC", tuple(args))
-        rows = [r for r in rows if _transcript_belongs(s, r)]
-        parts = [t for r in rows if (t := scope.scrub(r["text"].split("\n\n", 1)[-1], at=r.get("observed_at") or r.get("created_at")))]
-        return "\n\n".join(parts)
-    rows = app.db.all(q + " ORDER BY o.observed_at ASC, o.rowid ASC", tuple(args))
-    rows = [r for r in rows if _transcript_belongs(s, r)][-3:]
-    parts = [t for r in rows if (t := scope.scrub(r["text"].split("\n\n", 1)[-1], at=r.get("observed_at") or r.get("created_at")))]
-    body = "\n\n".join(parts)
-    return body[-chars:] if len(body) > chars else body
+        span_args += [ref + "#", ref + "$"]
+    expected_dev = str(s.get("device") or "")
+    adb = _agent_db(app)
+    scan = ("SELECT o.id, o.created_at, o.observed_at, o.device_id, o.source, o.raw_ref, o.entities, o.rowid AS rowid"
+            " FROM agent_observations o WHERE o.source=? AND o.kind='agent.transcript' AND (" + spans + ") AND COALESCE(o.device_id,'')=?")
+    scan_args = [source, *span_args, expected_dev]
+    sid = str(s.get("sid") or "")
+
+    page_size = 32
+    order = " ORDER BY o.observed_at DESC, o.rowid DESC LIMIT ?"
+
+    def page(last: dict | None) -> list[dict]:
+        if last is None:
+            return adb.all(scan + order, (*scan_args, page_size))
+        at = last["observed_at"]
+        batch = adb.all(scan + " AND o.observed_at=? AND o.rowid<?" + order, (*scan_args, at, last["rowid"], page_size))
+        if len(batch) < page_size:
+            batch.extend(adb.all(scan + " AND o.observed_at<?" + order, (*scan_args, at, page_size - len(batch))))
+        return batch
+
+    chosen: list[tuple[str, float]] = []
+    pending: list[tuple[str, float]] = []
+
+    def fetch_pending() -> None:
+        ids = tuple(mid for mid, _ in pending)
+        rows = adb.all(f"SELECT obs_id, text FROM agent_observation_bodies WHERE obs_id IN ({','.join('?' * len(ids))})", ids)
+        bodies = {r["obs_id"]: r["text"] for r in rows}
+        chosen.extend((bodies[mid], at) for mid, at in pending if mid in bodies)
+        pending.clear()
+
+    last = None
+    while batch := page(last):
+        for row in batch:
+            # 会话文件列表可能在构造 s 后扩充，按热行中的最新归属和路径重新核对。
+            if scope.observation_blocked(row):
+                continue
+            if sid and not _obs_session_meta(row):  # 旧格式只探测首行，确认 sid 后才取正文
+                line = adb.one("SELECT CASE WHEN instr(text, char(10))>0 THEN substr(text, 1, instr(text, char(10))) ELSE text END AS text"
+                               " FROM agent_observation_bodies WHERE obs_id=?", (row["id"],))
+                row = {**row, "text": str((line or {}).get("text") or "")}
+            if not _transcript_belongs(s, row):
+                continue
+            pending.append((row["id"], row["observed_at"] or row["created_at"]))
+            if len(pending) == (3 - len(chosen) if recent else page_size):
+                fetch_pending()
+                if recent and len(chosen) == 3:
+                    return chosen
+        if len(batch) < page_size:
+            break
+        last = batch[-1]
+    if pending:
+        fetch_pending()
+    return chosen
 
 
 # ---------- 一圈 ----------
@@ -972,7 +1025,7 @@ def _check_sources(app: "App", c: dict) -> bool:
     if not unchecked:
         return bool(items)
     q, a = _on_device(c["device"])
-    rows = app.db.all(
+    rows = _agent_db(app).all(
         f"SELECT agent, state, seen_at FROM agent_ingest_files WHERE {q} AND {_TOP}"
         " AND COALESCE(RTRIM(json_extract(state,'$.cwd'),'/\\'),'')=?"
         f" AND json_extract(state,'$.last_ts') IN ({','.join('?' * len(unchecked))})",
@@ -1210,7 +1263,7 @@ def _where(app: "App", g: dict, cfg: dict) -> tuple[str, str]:
         path = m.group(1).strip() if m and m.group(1).strip() not in ("—", "-") else ""
     if not device:
         m = _SID.search(desc)
-        r = app.db.one("SELECT path FROM agent_ingest_files WHERE json_extract(state,'$.sid')=? LIMIT 1", (m.group(1),)) if m else None
+        r = _agent_db(app).one("SELECT path FROM agent_ingest_files WHERE json_extract(state,'$.sid')=? LIMIT 1", (m.group(1),)) if m else None
         device = _device_of(r["path"]) if r else ""
     return path, device
 

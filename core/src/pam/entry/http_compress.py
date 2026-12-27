@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import gzip
 import logging
+import zlib
 
 from aiohttp import hdrs, web
 
@@ -189,7 +190,7 @@ async def http_compress(req: web.Request, handler):
         packed = await _encode(data, coding)
         if len(packed) >= len(data):  # 压完没变小（已压过的正文 / 极小的高熵 JSON）：原样发
             return resp
-    except Exception:  # 压缩是优化，炸了就照原样发，绝不把接口打挂
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, zlib.error):  # 压缩是优化，炸了就照原样发，绝不把接口打挂
         log.debug("http_compress 跳过：%s %s", req.method, req.path, exc_info=True)
         return resp
     try:
@@ -197,7 +198,7 @@ async def http_compress(req: web.Request, handler):
         resp.headers.pop(hdrs.CONTENT_LENGTH, None)  # 旧长度必须删（Handler 可能显式给过），交回框架重算
         resp.headers[hdrs.CONTENT_ENCODING] = coding
         add_vary(resp, hdrs.ACCEPT_ENCODING)
-    except Exception:  # 这一步失败就没法保证正文与头一致：退回原正文
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 这一步失败就没法保证正文与头一致：退回原正文
         log.debug("http_compress 落头失败：%s %s", req.method, req.path, exc_info=True)
         resp.body = data
         resp.headers.pop(hdrs.CONTENT_ENCODING, None)

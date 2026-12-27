@@ -63,10 +63,11 @@ async def test_redo_cap_stops_repeated_kicks(fast):
     assert f.log.count("cancel bg") == 1 and f.log.count("start bg") == 2
     d2 = asyncio.create_task(g.run(p, f.call("d2"), prio=mg.DELEGATED))  # 重做过 1 次了，不再被踢
     await settle()
-    assert f.log.count("cancel bg") == 1 and "start d2" in f.log  # 撤不了也不排队：用户在等的多占一个（waiting_overshoot）
+    assert f.log.count("cancel bg") == 1 and "start d2" not in f.log  # W2-T3：撤不了就排队，不再超额放行
     f.release("bg")
     await settle()
-    f.release("d2")
+    assert "start d2" in f.log
+    f.release("d2"), f.release("d1")
     assert await bg == "bg" and await d1 == "d1" and await d2 == "d2" and g.preempted == 1
 
 

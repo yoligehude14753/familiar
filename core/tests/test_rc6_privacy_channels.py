@@ -80,7 +80,7 @@ def _agent_add(app, agent, path, sid, cwd, ts, title, *, pending=None, done="", 
           "files": files or [f"{cwd}/a.py"], "pending": pending or []}
     if parent:
         st["parent"] = parent
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute(
             "INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
             (path, agent, agent, 10, ts, 10, json.dumps(st, ensure_ascii=False), 0 if pending else 1, ts, ts),
@@ -111,7 +111,7 @@ async def _ask_recent(app, **args):
 
 def _history_add(app, path, sid, cwd, ts, title, tail):
     st = {"sid": sid, "cwd": cwd, "title": title, "turns": 2, "last_ts": ts, "files": [f"{cwd}/release.md"]}
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute(
             "INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
             (path, "claude", "claude", 10, ts, 10, json.dumps(st, ensure_ascii=False), 1, ts, ts),
@@ -222,7 +222,7 @@ async def test_agent_sessions_filters_blocked_paths_and_forgotten_text(app, tmp_
     assert not result.get("read_off")
 
     # 原始存储没有被过滤动作改写：原文 / 屏蔽会话仍在库里，下一次策略变化后仍可恢复读取。
-    stored_states = "\n".join(str(r["state"]) for r in app.db.all("SELECT state FROM agent_ingest_files"))
+    stored_states = "\n".join(str(r["state"]) for r in app.agent_db.all("SELECT state FROM agent_ingest_files"))
     assert FORGOTTEN_MARKER in stored_states and TOMBSTONE_MARKER in stored_states
     assert BLOCKED_SESSION_MARKER in stored_states and BLOCKED_PATH_MARKER in stored_states
 
@@ -274,8 +274,8 @@ async def test_history_summary_task_filters_blocked_and_forgotten_before_model(a
     await history_loop._one_project(app, _Rnd(), ("", str(blocked / "secret-app")), [closed], history_loop.Pull())
     assert len(fake_llm.calls) == before
 
-    stored = "\n".join(str(r["text"]) for r in app.db.all(
-        "SELECT b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.kind='agent.transcript'"))
+    stored = "\n".join(str(r["text"]) for r in app.agent_db.all(
+        "SELECT b.text FROM agent_observations o JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE o.kind='agent.transcript'"))
     assert FORGOTTEN_MARKER in stored and TOMBSTONE_MARKER in stored and BLOCKED_SESSION_MARKER in stored
 
 

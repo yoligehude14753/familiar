@@ -25,7 +25,7 @@ def _write(app, name: str, text: str):
 def test_no_overrides(app):
     o = hotcfg.overrides()
     assert o["overrides"] == [] and hotcfg.fingerprints() == {}
-    assert all(f["enabled"] for f in o["features"]) and o["client_config"]["values"] == {"tunnel": {"deny": list(tunnel.DENY)}, "edition": {"unrestricted": True}, "media": {"bulk_min_mb": 8, "bulk_parallel": 2}}
+    assert all(f["enabled"] for f in o["features"]) and o["client_config"]["values"] == {"tunnel": {"deny": list(tunnel.DENY)}, "edition": {"unrestricted": True}, "media": {"bulk_min_mb": 8, "bulk_parallel": 2}, "orchestration": {"unlimited": True}}
 
 
 def test_lists_applied_and_rejected(app):

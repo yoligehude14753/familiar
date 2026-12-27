@@ -81,6 +81,7 @@ test('下次运行那一格：停着的不写', () => {
 test('为什么醒：七种 trigger，认不出的不写', () => {
   assert.deepEqual(['start', 'schedule', 'wake', 'continue', 'retry', 'resume', 'manual'].map(triggerText),
     ['开始', '到了约定时间', '等的新内容来了', '接着上一圈', '上一圈出错后重试', '重启后接着做', '手动'])
+  assert.equal(triggerText('dependency_probe'), '试运行')
   assert.equal(triggerText('whatever'), '')
 })
 
@@ -108,7 +109,7 @@ test('内置作业名：按 kind；ingest 看 job_id；认不出退回 name', ()
   assert.equal(jobName({ kind: 'ingest', job_id: 'ingest-ttl', name: 'x' }), '清理过期记录')
   assert.equal(jobName({ kind: 'ingest', job_id: 'ingest-other', name: '内部名' }), '内部名')
   assert.equal(jobName({ kind: 'new_kind', job_id: 'j3', name: '新作业' }), '新作业')
-  assert.deepEqual(jobRunText('failed', null, 'timeout'), ['失败', 'bad'])
+  assert.deepEqual(jobRunText('failed', null, 'timeout'), ['超时', 'bad'])
   assert.equal(jobRunText('succeeded', null, 'nothing_to_do')[0], '无事可做')
 })
 

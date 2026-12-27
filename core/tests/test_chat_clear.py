@@ -20,12 +20,11 @@ def _rpc(app):
     return Rpc(app, lambda coro: asyncio.ensure_future(coro))
 
 
-def _msg(app, sid, role, text, at=None, meta=None, mid=None):
-    mid = mid or new_id("msg")
-    with app.db.write() as c:
-        c.execute("INSERT INTO messages(message_id,session_id,role,content,meta,created_at) VALUES(?,?,?,?,?,?)",
-                  (mid, sid, role, text, json.dumps(meta or {}), at or now()))
-    return mid
+def _msg(app, sid, role, text, at=None, meta=None, mid=None, seq=None):
+    """测试里扎一条消息：走正式仓库接口（session_seq / sessions.next_message_seq 一起维护），
+    不再用 raw INSERT 留默认 session_seq=0 把顺序打乱。"""
+    return app.session_store.add_message(sid, role, text, meta=meta or {}, message_id=mid,
+                                         created_at=at or now(), session_seq=seq)
 
 
 def _context_text(fake_llm) -> str:
@@ -237,6 +236,63 @@ async def test_side_fork_after_clear_takes_only_new_messages(app, fake_llm):
     res = sidechat.fork(app, "main")
     texts = [x["content"] for x in app.db.all("SELECT content FROM messages WHERE session_id=? AND role='user'", (res["session_id"],))]
     assert "清空后的事" in " ".join(texts) and "清空前的事" not in " ".join(texts)
+
+
+@pytest.mark.parametrize("mode", ["page", "before"])
+async def test_history_snapshot_does_not_mix_old_and_new_clear(app, fake_llm, monkeypatch, mode):
+    """双连接回归：在旧 SELECT context FROM sessions 读回后，独立写连接立刻提交新清空和新消息；
+    第一页 / 指定 before 锚点两种请求的第一次回执必须整份来自旧快照，第二次整份来自新状态，不能混用。"""
+    import sqlite3
+
+    sid = app.session_store.main_session_id()
+    with app.db.write() as c:
+        row = c.execute("SELECT context FROM sessions WHERE session_id=?", (sid,)).fetchone()
+        ctx = json.loads(row[0] or "{}") if row else {}
+        ctx["clear"] = {"id": "old", "at": 0.5, "t": now() - 700}
+        c.execute("UPDATE sessions SET context=? WHERE session_id=?", (json.dumps(ctx), sid))
+    _msg(app, sid, "user", "m1", at=1, mid="m1")
+    _msg(app, sid, "assistant", "m2", at=2, mid="m2")
+    params = {"session_id": sid}
+    if mode == "before":
+        _msg(app, sid, "user", "anchor", at=5, mid="anchor", seq=10)  # 留出 3..9 给期间插入的消息
+        params["before"] = "anchor"
+    fired = []
+    real_one = app.db.one
+
+    def one(sql, args=()):
+        row = real_one(sql, args)
+        if not fired and "SELECT context FROM sessions" in " ".join(sql.split()):
+            fired.append(sql)
+            conn = sqlite3.connect(app.db.path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                r = conn.execute("SELECT context FROM sessions WHERE session_id=?", (sid,)).fetchone()
+                ctx = json.loads(r[0] or "{}")
+                ctx["clear"] = {"id": "new", "at": 2.5, "t": now()}
+                conn.execute("UPDATE sessions SET context=? WHERE session_id=?", (json.dumps(ctx), sid))
+                if params.get("before") == "anchor":
+                    anchor_seq = int(conn.execute("SELECT session_seq FROM messages WHERE message_id='anchor'").fetchone()[0])
+                    seq = anchor_seq - 1  # 这条按 created_at 排在 anchor 之前
+                else:
+                    seq = int(conn.execute("SELECT COALESCE(MAX(session_seq),0)+1 FROM messages WHERE session_id=?", (sid,)).fetchone()[0])
+                conn.execute("INSERT INTO messages(message_id,session_id,role,content,meta,created_at,session_seq) VALUES(?,?,?,?,?,?,?)",
+                             ("m3", sid, "user", "m3", "{}", 3, seq))
+                conn.execute("UPDATE sessions SET next_message_seq=MAX(COALESCE(next_message_seq,1),?) WHERE session_id=?",
+                             (seq + 1, sid))
+                conn.execute("COMMIT")
+            finally:
+                conn.close()
+        return row
+
+    monkeypatch.setattr(app.db, "one", one)
+    r = _rpc(app)
+    first = await r.call("chat.history", dict(params))
+    assert fired, "注入点没有执行：chat.history 没有读旧 SELECT context FROM sessions"
+    assert [m["text"] for m in first["messages"]] == ["m1", "m2"]
+    assert first["cleared_at"] == 500 and first["clear_id"] == "old" and first["undo_left_ms"] == 0
+    second = await r.call("chat.history", dict(params))
+    assert [m["text"] for m in second["messages"]] == ["m3"]
+    assert second["cleared_at"] == 2500 and second["clear_id"] == "new" and second["undo_left_ms"] > 0
 
 
 @pytest.mark.cfg(modules={"data_controls": True})

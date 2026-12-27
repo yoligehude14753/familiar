@@ -58,7 +58,11 @@ sealed interface Frame {
                        val nowMs: Long? = null,
                        val epoch: String? = null, val proto: Int? = null, val startedAt: Long? = null, val resetReason: String? = null,
                        /** hello_ok.host_id：这台 Familiar 的身份；设备绑定核对用。老 Core 没有就是 null */
-                       val hostId: String? = null) : Frame
+                       val hostId: String? = null) : Frame {
+        /** 原始 hello_ok 对象（含 client_config/disk/deps/voice/soul/modules/status/roster/proto/epoch 等透传字段）；
+         *  放在主构造外，不改变 data class 相等语义。原生传输桥 transport.hello 按合约整份交给页面。 */
+        var raw: JsonObject? = null
+    }
     data class VoiceServer(val available: Boolean, val reason: String?, val model: dev.yoli.pam.voice.AsrRoute.CoreModel? = null)
     /** Core 推的 voice.* 帧（voice.transcript / voice.error 等，CONTRACT「语音」）：[id] 是 dictation_id / call_id / tts_id */
     data class Voice(val type: String, val id: String, val obj: JsonObject) : Frame
@@ -119,7 +123,7 @@ object FrameCodec {
                 dev.yoli.pam.net.depsOkOf(obj["deps"] as? JsonObject),
                 obj["restarting"] is JsonObject,
                 obj.long("now_ms"),
-                obj.str("epoch")?.takeIf { it.isNotBlank() }, obj.long("proto")?.toInt(), obj.long("started_at"), obj.str("reset_reason"), obj.str("host_id"))
+                obj.str("epoch")?.takeIf { it.isNotBlank() }, obj.long("proto")?.toInt(), obj.long("started_at"), obj.str("reset_reason"), obj.str("host_id")).also { it.raw = obj }
             "res" -> {
                 val id = obj.str("id") ?: return Frame.Unknown(text)
                 val ok = obj["ok"]?.jsonPrimitive?.booleanOrNull ?: false

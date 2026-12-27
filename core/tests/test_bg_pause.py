@@ -76,6 +76,89 @@ async def test_pause_halts_familiar_followup_now_and_user_task_keeps_running(app
     assert app.tasks.runs(user["job_id"])[0]["status"] == "succeeded"
 
 
+async def test_repeated_background_pause_beyond_retry_limit_keeps_one_queued_after_reload(app, fake_llm, monkeypatch):
+    """连续总暂停多于失败重试上限：每次都只接一条 interrupted 排队，重启加载后仍恰好一条。"""
+    from pam.app import App
+    from pam.runtime import shutdown
+
+    max_retries = int(tasks_mod.design.policy("goals").get("tasks.max_retries", tasks_mod.MAX_RETRIES))
+    mine = app.tasks.create("跟进报销", "看看报销到没到", "daily@09:00", created_by="assistant")
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET enabled=0 WHERE job_id<>?", (mine["job_id"],))
+    due_now(app, mine["job_id"])
+    sch = mk(app, Scheduler)
+
+    async def slow(task, trigger, rid, *_):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(app.tasks, "_execute", slow)
+    last_rid = None
+    for i in range(max_retries + 2):
+        got = sch.claim()
+        assert len(got) == 1
+        last_rid = got[0]
+        tk = asyncio.create_task(sch._run(last_rid))
+        assert await settle(lambda: mine["job_id"] in sch.jobs)
+        app.background.set_paused(True)
+        await asyncio.wait_for(tk, 5)
+        run = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (last_rid,))
+        assert (run["status"], run["error"]) == ("cancelled", PAUSED)
+        assert run["trigger"] == ("scheduled" if i == 0 else "interrupted")
+        queued = app.db.all("SELECT * FROM task_runs WHERE job_id=? AND status='queued'", (mine["job_id"],))
+        assert len(queued) == 1 and queued[0]["continues_run_id"] == last_rid
+        assert sch.claim() == []
+        app.background.set_paused(False)
+
+    shutdown.reset()
+    a2 = App(app.cfg, llm=fake_llm)
+    a2.init()
+    try:
+        a2.tasks.recover()
+        queued = a2.db.all("SELECT * FROM task_runs WHERE job_id=? AND status='queued'", (mine["job_id"],))
+        assert len(queued) == 1 and queued[0]["continues_run_id"] == last_rid
+        assert queued[0]["trigger"] == "interrupted"
+        assert a2.tasks.add_continuation(last_rid, "interrupted", ready_at=now()) == queued[0]["run_id"]
+        assert len(a2.db.all("SELECT * FROM task_runs WHERE job_id=? AND status='queued'", (mine["job_id"],))) == 1
+    finally:
+        await a2.close()
+
+
+async def test_pause_continuation_does_not_count_but_true_failure_still_does(app, monkeypatch):
+    """总暂停接续不增 attempt / retry_count；紧接着真失败仍按原语义递增。"""
+    mine = app.tasks.create("跟进对账", "对一下账", "interval@1h", created_by="assistant")
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET enabled=0 WHERE job_id<>?", (mine["job_id"],))
+    due_now(app, mine["job_id"])
+    sch = mk(app, Scheduler)
+
+    async def slow(task, trigger, rid, *_):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(app.tasks, "_execute", slow)
+    first = sch.claim()[0]
+    tk = asyncio.create_task(sch._run(first))
+    assert await settle(lambda: mine["job_id"] in sch.jobs)
+    app.background.set_paused(True)
+    await asyncio.wait_for(tk, 5)
+    child = app.db.one("SELECT * FROM task_runs WHERE continues_run_id=? AND status='queued'", (first,))
+    assert child is not None and child["trigger"] == "interrupted" and child["attempt"] == 1
+    assert app.tasks.get(mine["job_id"])["retry_count"] == 0
+    app.background.set_paused(False)
+
+    async def boom(*_):
+        raise RuntimeError("模型挂了")
+
+    monkeypatch.setattr(app.tasks, "_execute", boom)
+    got = sch.claim()
+    assert got == [child["run_id"]]
+    await sch._run(got[0])
+    failed = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (got[0],))
+    assert (failed["status"], failed["trigger"], failed["attempt"]) == ("failed", "interrupted", 1)
+    retry = app.db.one("SELECT * FROM task_runs WHERE continues_run_id=? AND status='queued'", (got[0],))
+    assert retry is not None and retry["trigger"] == "failed" and retry["attempt"] == 2
+    assert app.tasks.get(mine["job_id"])["retry_count"] == 1
+
+
 async def test_background_status_lists_scope_halted_and_paused_rows(app):
     from pam.entry.rpc import Rpc
 
@@ -290,3 +373,186 @@ async def test_solo_route_background_call_not_limited(tmp_path):
 
 def test_solo_first_token_default(tmp_path):
     assert load_config(tmp_path).solo_first_token_timeout_s == 30
+
+
+@pytest.mark.parametrize("mode", ["pause", "external", "pause_then_user"])
+async def test_admission_write_pause_and_external_cancel(app, monkeypatch, mode):
+    """准入落盘等待期间总暂停 / 外部取消：仍 queued 时不得开跑；暂停记 cancelled/paused 并接续，取消保持取消语义。"""
+    from pam.jobs import registry as jobs_registry
+
+    mine = app.tasks.create("跟进对账", "对一下账", "daily@09:00", created_by="assistant")
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET enabled=0 WHERE job_id<>?", (mine["job_id"],))
+    due_now(app, mine["job_id"])
+    sch = mk(app, Scheduler)
+    got = sch.claim()
+    assert len(got) == 1
+    rid = got[0]
+    gkey = f"sched:{mine['job_id']}"
+    release = asyncio.Event()
+    entered = asyncio.Event()
+    calls = []
+
+    async def fake_execute(task, trigger, run_id, *_args, **_kwargs):
+        calls.append((task.get("job_id"), trigger, run_id))
+        return "做完了", None
+
+    monkeypatch.setattr(app.tasks, "_execute", fake_execute)
+    orig_await_writes = jobs_registry._await_writes
+    hit = {"fired": False}
+
+    async def wrapped_await_writes(writes):
+        if not hit["fired"] and rid in app.tasks._gate_users.get(gkey, ()):
+            hit["fired"] = True
+            writes.append(asyncio.create_task(release.wait()))
+            entered.set()
+        await orig_await_writes(writes)
+
+    monkeypatch.setattr(jobs_registry, "_await_writes", wrapped_await_writes)
+    tk = asyncio.create_task(sch._run(rid))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        assert app.db.one("SELECT status FROM task_runs WHERE run_id=?", (rid,))["status"] == "queued"
+        if mode == "pause":
+            app.background.set_paused(True)
+        elif mode == "external":
+            tk.cancel()
+        else:
+            app.background.set_paused(True)
+            app.tasks.stop_run(rid)
+    finally:
+        release.set()
+
+    if mode == "pause":
+        await asyncio.wait_for(tk, 5)
+        run = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (rid,))
+        assert (run["status"], run["error"]) == ("cancelled", PAUSED)
+        children = app.db.all("SELECT * FROM task_runs WHERE continues_run_id=?", (rid,))
+        assert len(children) == 1
+        child = children[0]
+        assert (child["status"], child["trigger"]) == ("queued", "interrupted")
+        assert run["attempt"] == 1 and child["attempt"] == run["attempt"]
+    else:
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(tk, 5)
+        run = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (rid,))
+        if mode == "external":
+            assert run["status"] == "queued"
+        else:
+            assert (run["status"], run["error"]) == ("cancelled", "stopped")
+        assert app.db.all("SELECT * FROM task_runs WHERE continues_run_id=?", (rid,)) == []
+
+    assert calls == []
+    assert app.tasks.run_tasks == {}
+    assert app.tasks._gate_users == {}
+    assert sch.jobs == {} and sch.halting == set()
+
+
+@pytest.mark.parametrize("mode", ["pause", "pause_then_user", "pause_then_external"])
+async def test_running_pause_does_not_swallow_stop(app, monkeypatch, mode):
+    """运行中收到总暂停 / 紧接着用户停止 / 外部取消：暂停按原行为收工并接续，后两种保持取消语义不接续；重复暂停不重复 cancel。"""
+    mine = app.tasks.create("跟进对账", "对一下账", "daily@09:00", created_by="assistant")
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET enabled=0 WHERE job_id<>?", (mine["job_id"],))
+    due_now(app, mine["job_id"])
+    sch = mk(app, Scheduler)
+    got = sch.claim()
+    assert len(got) == 1
+    rid = got[0]
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def fake_execute(task, trigger, run_id, *_args, **_kwargs):
+        calls.append((task.get("job_id"), trigger, run_id))
+        entered.set()
+        await asyncio.wait_for(release.wait(), 5)
+        return "做完了", None
+
+    monkeypatch.setattr(app.tasks, "_execute", fake_execute)
+    tk = asyncio.create_task(sch._run(rid))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        assert app.db.one("SELECT status FROM task_runs WHERE run_id=?", (rid,))["status"] == "running"
+        app.background.set_paused(True)
+        if mode == "pause":
+            assert sch.halt() == []
+            assert tk.cancelling() == 1
+        elif mode == "pause_then_user":
+            app.tasks.stop_run(rid)
+        else:
+            tk.cancel()
+    finally:
+        release.set()
+
+    assert calls == [(mine["job_id"], "scheduled", rid)]
+    if mode == "pause":
+        await asyncio.wait_for(tk, 5)
+        assert tk.cancelling() == 0
+        run = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (rid,))
+        assert (run["status"], run["error"]) == ("cancelled", PAUSED)
+        children = app.db.all("SELECT * FROM task_runs WHERE continues_run_id=?", (rid,))
+        assert len(children) == 1
+        assert (children[0]["status"], children[0]["trigger"]) == ("queued", "interrupted")
+    else:
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(tk, 5)
+        run = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (rid,))
+        assert run["status"] == "cancelled"
+        assert run["error"] == ("stopped" if mode == "pause_then_user" else "cancelled")
+        assert app.db.all("SELECT * FROM task_runs WHERE continues_run_id=?", (rid,)) == []
+    assert app.tasks.run_tasks == {}
+    assert app.tasks._gate_users == {}
+    assert sch.jobs == {} and sch.halting == set()
+
+
+async def test_pause_during_committed_registry_writes_preserves_success(app, monkeypatch):
+    """已提交 succeeded 后在等登记表快照落盘期间收到总暂停：不推翻成功、不接续、不重跑。"""
+    from pam.jobs import registry as jobs_registry
+
+    mine = app.tasks.create("跟进对账", "对一下账", "daily@09:00", created_by="assistant")
+    with app.db.write() as c:
+        c.execute("UPDATE tasks SET enabled=0 WHERE job_id<>?", (mine["job_id"],))
+    due_now(app, mine["job_id"])
+    sch = mk(app, Scheduler)
+    got = sch.claim()
+    assert len(got) == 1
+    rid = got[0]
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    calls = []
+
+    async def fake_execute(task, trigger, run_id, *_args, **_kwargs):
+        calls.append((task.get("job_id"), trigger, run_id))
+        return "做完了", None
+
+    monkeypatch.setattr(app.tasks, "_execute", fake_execute)
+    orig_await_writes = jobs_registry._await_writes
+    hit = {"fired": False}
+
+    async def wrapped_await_writes(writes):
+        row = app.db.one("SELECT status FROM task_runs WHERE run_id=?", (rid,))
+        if not hit["fired"] and row is not None and row["status"] == "succeeded":
+            hit["fired"] = True
+            writes.append(asyncio.create_task(release.wait()))
+            entered.set()
+        await orig_await_writes(writes)
+
+    monkeypatch.setattr(jobs_registry, "_await_writes", wrapped_await_writes)
+    tk = asyncio.create_task(sch._run(rid))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        assert hit["fired"]
+        app.background.set_paused(True)
+    finally:
+        release.set()
+        await asyncio.wait_for(tk, 5)
+
+    assert calls == [(mine["job_id"], "scheduled", rid)]
+    run = app.db.one("SELECT * FROM task_runs WHERE run_id=?", (rid,))
+    assert (run["status"], run["error"]) == ("succeeded", None)
+    assert app.db.all("SELECT * FROM task_runs WHERE continues_run_id=?", (rid,)) == []
+    assert tk.cancelling() == 0
+    assert app.tasks.run_tasks == {}
+    assert app.tasks._gate_users == {}
+    assert sch.jobs == {} and sch.halting == set()

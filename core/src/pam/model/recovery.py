@@ -9,17 +9,20 @@ import asyncio
 import copy
 import json
 import secrets
+import sqlite3
 import time
 from typing import TYPE_CHECKING
 
+from ..base.rpc_base import RpcError
 from ..conf.config import PLATFORM, SRC_PREFIX
-from .model_sources import (SourceError, _conflict, _merge_capability_checks, capability_checks_of)
+from .model_sources import (SourceError, _UNSUPPORTED, _conflict, _merge_capability_checks, capability_checks_of)
 
 if TYPE_CHECKING:
     from ..app import App
 
 RECOVER_ACTIONS = ("inspect", "start_and_use", "verify_and_use", "install_and_use")
-RECOVER_BUDGET_S = 110.0  # 小于外层 RPC 120 秒，留时间发布 verify_timeout
+RECOVER_BUDGET_S = 300.0  # 对齐 DSH 300s 流空闲上限与本地冷加载（分钟级）；外层 models.recover 路由超时留到 360s
+OP_WAIT_POLL_S = 0.15  # 等待已有恢复操作终态的轮询间隔：别 50Hz 空转 315 秒
 _REQUEST_KEYS = ("engine_id", "source_id", "model", "plan_model", "port", "requested_model")
 
 
@@ -83,8 +86,8 @@ def _public_op(app: "App", op: dict) -> dict:
     for k in ("operation_id", "action", "stage", "engine_id", "source_id", "reason_code"):
         if op.get(k) is not None:
             out[k] = op[k]
-    if op.get("choices"):
-        out["choices"] = [dict(c) for c in op["choices"] if isinstance(c, dict)]
+    if op.get("error"): out["error"] = str(op["error"])
+    if op.get("choices"): out["choices"] = [dict(c) for c in op["choices"] if isinstance(c, dict)]
     return out
 
 
@@ -125,6 +128,11 @@ def begin_operation(app: "App", action: str, *, stage: str = "planning", rev: in
     active = _current_op(app)
     if isinstance(active, dict) and active.get("state") == "running":
         if _same_request(active, sig) and active.get("expected_order_rev") == current_rev:
+            # 自动接入正在跑（preserve_order=True）时用户显式点「接入并使用」（keep_order=False）：
+            # 复用同一操作，但把最终意图升级为用户明确的置顶，commit 读取升级后的 preserve_order。
+            if fields.get("preserve_order") is False and active.get("preserve_order"):
+                active = {**active, "preserve_order": False}
+                _emit(app, active)
             return active, True
         raise _OpBusy(active)
     op = {"version": 1, "operation_id": _new_op_id(), "action": action,
@@ -338,10 +346,13 @@ def _commit_verified_target_tx(app: "App", operation_id: str, prepared: dict) ->
                     if current != sorted(op["expected_matches"]):
                         _conflict(cur_rev)
                 d["items"].append(item)
+                if op.get("preserve_order"):
+                    from .model_sources import place_new
+                    d["order"] = place_new(d.get("order") or [], d["items"], item)
             else:
                 _conflict(cur_rev)
             # 启用并置首（和其他配置变更同一笔事务）
-            if sid:
+            if sid and not op.get("preserve_order"):
                 d["disabled"] = [x for x in d.get("disabled") or [] if x != sid]
                 order = [x for x in d.get("order") or [] if x != sid]
                 if sid != PLATFORM or any(not getattr(p, "user", False) for p in ms.cfg.providers):
@@ -358,7 +369,7 @@ def _commit_verified_target_tx(app: "App", operation_id: str, prepared: dict) ->
                 "operation_id": operation_id, "engine_id": (op or {}).get("engine_id"),
                 "source_id": (op or {}).get("source_id"),
                 "saved": False, "recovery": _public_op(app, op) if isinstance(op, dict) else None}
-    except Exception as e:
+    except (sqlite3.DatabaseError, AttributeError, KeyError, RuntimeError, TypeError, ValueError) as e:
         op = finish_operation(app, operation_id, "failed", reason_code="save_failed", stage="saving")
         raise _SaveFailed({
             "ok": False, "state": "failed", "stage": "saving", "reason_code": "save_failed",
@@ -374,12 +385,12 @@ def _commit_verified_target_tx(app: "App", operation_id: str, prepared: dict) ->
             ms._raw = new_json
         ms.sync(force=True)
         ms.bus.emit("models.updated", {"order": ms._load().get("order") or []})
-    except Exception:  # noqa: BLE001
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
         ms._raw = None
         try:
             ms.sync(force=True)
             ms.bus.emit("models.updated", {"order": ms._load().get("order") or []})
-        except Exception as e:  # noqa: BLE001
+        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
             op = finish_operation(app, operation_id, "failed", reason_code="sync_failed", stage="saving")
             return {"ok": False, "state": "failed", "stage": "saving", "reason_code": "sync_failed",
                     "saved": True, "order_rev": _revision(app), "error": f"{type(e).__name__}: {e}",
@@ -392,14 +403,22 @@ def _commit_verified_target_tx(app: "App", operation_id: str, prepared: dict) ->
             _mark_verified_health(app, sid, provider_name=platform_target.get("provider_name"), alias=platform_target.get("alias"))
         elif kind in ("existing_user", "existing_share", "new_user"):
             _mark_verified_health(app, sid, provider_name=None, alias=None)
-    except Exception:  # noqa: BLE001 健康通知失败不影响已保存的配置结果
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):  # 健康通知失败不影响已保存的配置结果
         pass
     rev = _revision(app)
     op = finish_operation(app, operation_id, "ready", stage="done", source_id=sid, revision=rev,
-                          target=target or None, platform_target=platform_target)
+                          target=target or None, platform_target=platform_target,
+                          **({"test": prepared["test"]} if isinstance(prepared.get("test"), dict) else {}))
+    if prepared.get("defer_capabilities") and sid:
+        try:
+            ms.schedule_capabilities(sid, target=platform_target if sid == PLATFORM else None)
+        except (AttributeError, RuntimeError, OSError, ValueError, TypeError):
+            pass
     return {"ok": True, "state": "ready", "stage": "done", "operation_id": operation_id,
             "engine_id": (op or {}).get("engine_id"), "source_id": sid, "order_rev": rev,
-            "revision": rev, "saved": True, "recovery": _public_op(app, op) if isinstance(op, dict) else None}
+            "revision": rev, "saved": True, "recovery": _public_op(app, op) if isinstance(op, dict) else None,
+            **({"test": prepared["test"]} if isinstance(prepared.get("test"), dict) else {}),
+            **({"checks": (prepared["test"].get("checks") or [])} if isinstance(prepared.get("test"), dict) else {})}
 
 
 def commit_verified_target(app: "App", operation_id: str, prepared: dict) -> dict:
@@ -424,20 +443,21 @@ async def _run_verify(app: "App", op: dict, sid: str, *, target: dict | None = N
     op_id = op["operation_id"]
     try:
         async with asyncio.timeout(RECOVER_BUDGET_S):
-            res = await ms.retest(sid, level="basic", target=_retest_target_for(sid, target), persist=False)
+            res = await ms.retest(sid, level="basic", target=_retest_target_for(sid, target), persist=False,
+                                  only_checks=("reply", "tools"))
     except asyncio.CancelledError:
         finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
         raise
     except TimeoutError:
         return _fail(app, op_id, "verifying", "verify_timeout")
-    except Exception as e:  # noqa: BLE001
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
         reason = str(getattr(e, "kind", None) or getattr(e, "code", None) or "verify_failed")
         return _fail(app, op_id, "verifying", reason, error=str(e))
     if res.get("stale"):
         return _fail(app, op_id, "verifying", "config_changed")
     if not res.get("ok"):
         reason = str(res.get("error_kind") or res.get("error_code") or "verify_failed")
-        return _fail(app, op_id, "verifying", reason, test=res)
+        return _fail(app, op_id, "verifying", reason, test=res, error=res.get("error"))
     advance_operation(app, op_id, "saving")
     checks = res.get("checks") or []
     if sid == PLATFORM:
@@ -447,24 +467,25 @@ async def _run_verify(app: "App", op: dict, sid: str, *, target: dict | None = N
             # 没有显式目标时以刚锁定并验证的 provider 为准（从 op 里取不到则用 retest 前的目标）
             pt = op.get("platform_target")
         prepared = {"kind": "existing_platform", "sid": PLATFORM, "target": op.get("target"),
-                    "platform_target": pt, "checks": checks}
+                    "platform_target": pt, "checks": checks, "defer_capabilities": True, "test": res}
     else:
         prepared = {"kind": "existing_share" if op.get("source_kind") == "share" else "existing_user",
                     "sid": sid, "target": op.get("target"), "checks": checks,
-                    "expected_rev": (op.get("expected_source_identity") or {}).get("rev")}
+                    "expected_rev": (op.get("expected_source_identity") or {}).get("rev"),
+                    "defer_capabilities": True, "test": res}
     try:
         result = commit_verified_target(app, op_id, prepared)
     except asyncio.CancelledError:
         finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="saving")
         raise
-    except Exception as e:  # noqa: BLE001
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
         return _fail(app, op_id, "saving", "save_failed", error=str(e))
     result["test"] = res
     return result
 
 
 async def _verify_and_use(app: "App", sid: str, *, target: dict | None = None, rev: int | None = None,
-                          engine_id: str | None) -> dict:
+                          engine_id: str | None, wait: bool = False) -> dict:
     ms = app.model_sources
     row = next((r for r in ms.view(refresh=False)["sources"] if r["id"] == sid), None)
     if row is None:
@@ -502,8 +523,57 @@ async def _verify_and_use(app: "App", sid: str, *, target: dict | None = None, r
     except _OpBusy as e:
         return _busy_result(app, e.op)
     if existing:
-        return _running_result(app, op)
-    return await _run_verify(app, op, sid, target=target_for_retest)
+        return await _wait_for_op_result(app, op["operation_id"]) if wait else _running_result(app, op)
+    if wait:
+        return await _run_verify(app, op, sid, target=target_for_retest)
+    _spawn_recovery(app, _background_verify(app, op["operation_id"], sid, target_for_retest))
+    return _running_result(app, op)
+
+
+def _spawn_recovery(app: "App", coro) -> None:
+    from ..jobs import bg
+    bg.spawn(coro, name="engines.recovery")
+
+
+async def _background_verify(app: "App", op_id: str, sid: str, target: dict | None) -> None:
+    try:
+        await _run_verify(app, {"operation_id": op_id}, sid, target=target)
+    except asyncio.CancelledError:
+        finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
+        raise
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
+        finish_operation(app, op_id, "failed", stage="verifying", reason_code="verify_failed", error=str(exc))
+
+
+async def _wait_for_op_result(app: "App", op_id: str) -> dict:
+    """models.adopt / autosetup 入口等待同一个 recovery 操作到达终态，共用一次验证和一个最终结果。"""
+    deadline = time.monotonic() + RECOVER_BUDGET_S + 15.0
+    while time.monotonic() < deadline:
+        op = _current_op(app)
+        if not isinstance(op, dict) or op.get("operation_id") != op_id:
+            return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "operation_changed",
+                    "operation_id": op_id, "saved": False, "order_rev": _revision(app)}
+        if op.get("state") != "running":
+            ready = op.get("state") == "ready"
+            extra = {"ok": ready, "saved": ready}
+            if not ready and op.get("reason_code"):
+                extra["reason_code"] = op["reason_code"]
+            if op.get("error"):
+                extra["error"] = op["error"]
+            if op.get("choices"):
+                extra["choices"] = op["choices"]
+            if isinstance(op.get("test"), dict):
+                extra["test"] = op["test"]
+                if isinstance(op["test"].get("checks"), list):
+                    extra["checks"] = op["test"]["checks"]
+            sid = op.get("source_id")
+            if sid:
+                extra["id"] = sid
+                extra["source_id"] = sid
+            return _result_from_op(app, op, **extra)
+        await asyncio.sleep(OP_WAIT_POLL_S)
+    return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "verify_timeout",
+            "operation_id": op_id, "saved": False, "order_rev": _revision(app)}
 
 
 def engines_endpoint(base_url: str) -> str:
@@ -520,8 +590,134 @@ def _engine_target_fields(app: "App", e: dict, model: str | None) -> dict:
                        "alias": model, "wire_model": model}}
 
 
+def _result_from_current_op(app: "App", op_id: str, *, ok: bool) -> dict:
+    op = _current_op(app)
+    if not isinstance(op, dict) or op.get("operation_id") != op_id:
+        return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "operation_changed",
+                "operation_id": op_id, "saved": False, "order_rev": _revision(app)}
+    ready = op.get("state") == "ready"
+    extra: dict = {"ok": bool(ok and ready), "saved": bool(ok and ready)}
+    if not ready and op.get("reason_code"):
+        extra["reason_code"] = op["reason_code"]
+    if op.get("error"):
+        extra["error"] = op["error"]
+    if op.get("choices"):
+        extra["choices"] = op["choices"]
+    if isinstance(op.get("test"), dict):
+        extra["test"] = op["test"]
+        if isinstance(op["test"].get("checks"), list):
+            extra["checks"] = op["test"]["checks"]
+    sid = op.get("source_id")
+    if sid:
+        extra["id"] = sid
+        extra["source_id"] = sid
+    return _result_from_op(app, op, **extra)
+
+
+def _engine_connect_fields(app: "App", e: dict, model: str | None, *, keep_order: bool) -> dict:
+    from . import engines
+    ms = app.model_sources
+    wire = str(model).strip() if model is not None and str(model).strip() else None
+    fields = {**_engine_target_fields(app, e, wire), "model": wire, "expected_target_enabled": None,
+              "expected_matches": None, "accept_snapshots": _endpoint_snapshots(app, e.get("base_url") or ""),
+              "defer_capabilities": True, "preserve_order": bool(keep_order)}
+    matches = _endpoint_matches(app, e.get("base_url") or "", wire) if wire else []
+    uniq: list[dict] = []
+    for ref in matches:
+        k = (ref.get("id"), ref.get("provider_name"), ref.get("alias"), ref.get("wire_model"))
+        if all((x.get("id"), x.get("provider_name"), x.get("alias"), x.get("wire_model")) != k for x in uniq):
+            uniq.append(ref)
+    matches = uniq
+    if len(matches) == 1:
+        ref = matches[0]
+        if ref["id"] == PLATFORM:
+            ep = engines.normalize_endpoint(e.get("base_url") or "")
+            pt = {"provider_name": ref.get("provider_name"), "endpoint": ep,
+                  "alias": ref.get("alias"), "wire_model": ref.get("wire_model")}
+            fields.update(_context_snapshot(app, sid=PLATFORM, base_url=e.get("base_url")))
+            fields["platform_target"] = pt
+            fields["target"] = {**fields.get("target", {}), "endpoint": ep, "provider_name": pt["provider_name"],
+                                "alias": pt["alias"], "wire_model": pt["wire_model"]}
+            fields["expected_matches"] = _match_keys(app, e.get("base_url") or "", wire)
+        else:
+            sid0 = ref["id"]
+            fields.update(_context_snapshot(app, sid=sid0, base_url=e.get("base_url")))
+            fields["expected_matches"] = _match_keys(app, e.get("base_url") or "", wire)
+    elif wire:
+        fields["expected_matches"] = _match_keys(app, e.get("base_url") or "", wire)
+    return fields
+
+
+async def connect_engine(app: "App", e: dict, model: str | None, *, rev: int | None = None,
+                         wait: bool = False, allow_disabled: bool = False, keep_order: bool = False) -> dict:
+    """运行中本机引擎的统一接入入口：归到 verify_and_use 操作，同一目标并发请求复用同一操作。
+    wait=False（models.recover）：受理后立即返回 running + operation_id；wait=True（models.adopt / autosetup 入口）：等同一操作终态。"""
+    from . import engines
+    ms = app.model_sources
+    eid = str(e.get("engine_id") or "").strip()
+    if not eid:
+        return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "engine_not_found",
+                "saved": False, "error": "缺少引擎实例，无法绑定", "order_rev": _revision(app)}
+    wire = str(model).strip() if model is not None and str(model).strip() else None
+    if keep_order:
+        matches = _endpoint_matches(app, e.get("base_url") or "", wire) if wire else []
+        uniq: list[dict] = []
+        for ref in matches:
+            k = (ref.get("id"), ref.get("provider_name"), ref.get("alias"), ref.get("wire_model"))
+            if all((x.get("id"), x.get("provider_name"), x.get("alias"), x.get("wire_model")) != k for x in uniq):
+                uniq.append(ref)
+        matches = uniq
+        if len(matches) == 1 and not allow_disabled:
+            ref = matches[0]
+            disabled = set(ms._load().get("disabled") or [])
+            if ref["id"] == PLATFORM and PLATFORM in disabled:
+                return {"ok": False, "saved": False, "state": "failed", "stage": "verifying",
+                        "reason_code": "disabled", "disabled": True, "id": PLATFORM, "source_id": PLATFORM,
+                        "engine_id": eid, "error": "平台模型来源已停用，需用户明确启用后再验证",
+                        "order_rev": _revision(app)}
+            if ref["id"] != PLATFORM and ref["id"] in disabled:
+                item = next((x for x in ms._load()["items"] if x.get("id") == ref["id"]), {})
+                return {"ok": False, "saved": False, "state": "failed", "stage": "verifying",
+                        "reason_code": "disabled", "disabled": True, "id": ref["id"], "source_id": ref["id"],
+                        "engine_id": eid,
+                        "error": f"来源「{item.get('name') or ref['id']}」已停用，需用户明确启用后再验证",
+                        "order_rev": _revision(app)}
+    fields = _engine_connect_fields(app, e, wire, keep_order=keep_order)
+    try:
+        op, existing = begin_operation(app, "verify_and_use", stage="verifying", rev=rev, **fields)
+    except _OpBusy as exc:
+        return _busy_result(app, exc.op, saved=False)
+    op_id = op["operation_id"]
+    if existing:
+        return await _wait_for_op_result(app, op_id) if wait else _running_result(app, op)
+    if wait:
+        try:
+            ok = await complete_engine_use(app, engine_id=eid, port=e.get("port"), operation_id=op_id,
+                                           model=wire, engine=e)
+        except asyncio.CancelledError:
+            finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
+            raise
+        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
+            finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying", error=str(exc))
+            ok = False
+        return _result_from_current_op(app, op_id, ok=ok)
+    _spawn_recovery(app, _background_complete_engine(app, eid, e.get("port"), op_id, wire, e))
+    return _running_result(app, op)
+
+
+async def _background_complete_engine(app: "App", eid: str, port: int | None, op_id: str,
+                                      model: str | None, engine: dict) -> None:
+    try:
+        await complete_engine_use(app, engine_id=eid, port=port, operation_id=op_id, model=model, engine=engine)
+    except asyncio.CancelledError:
+        finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
+        raise
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
+        finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying", error=str(exc))
+
+
 async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, operation_id: str,
-                              model: str | None) -> bool:
+                              model: str | None, engine: dict | None = None) -> bool:
     """目标引擎就绪后：核对操作归属与目标身份 → 定向验证/复用来源 → 原子启用置顶。失败落在正式终态。
     engine_id / operation_id 必须非空且与操作记录的精确目标一致；不再按操作记录或端口猜实例。"""
     from . import engines
@@ -540,9 +736,13 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
     if (expected_eid and expected_eid != eid) or (op_eid and op_eid != eid):
         _fail(app, op_id, "verifying", "config_changed")
         return False
-    found = await engines.discover(app)
-    cand = [e for e in found.get("engines") or [] if e.get("where") == "local" and e.get("state") == "running"]
-    e = next((x for x in cand if x.get("engine_id") == eid), None)
+    if isinstance(engine, dict) and engine.get("where", "local") == "local" and engine.get("state") == "running" \
+            and str(engine.get("engine_id") or "") == eid:
+        e = dict(engine)
+    else:
+        found = await engines.discover(app)
+        cand = [e for e in found.get("engines") or [] if e.get("where") == "local" and e.get("state") == "running"]
+        e = next((x for x in cand if x.get("engine_id") == eid), None)
     if e is None:
         _fail(app, op_id, "verifying", "engine_not_found")
         return False
@@ -609,25 +809,27 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
                 return False
             try:
                 async with asyncio.timeout(RECOVER_BUDGET_S):
-                    res = await ms.retest(PLATFORM, level="basic", target=target, persist=False)
+                    res = await ms.retest(PLATFORM, level="basic", target=target, persist=False, only_checks=("reply", "tools"))
             except asyncio.CancelledError:
                 finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
                 raise
             except TimeoutError:
                 _fail(app, op_id, "verifying", "verify_timeout")
                 return False
-            except Exception as exc:  # noqa: BLE001
+            except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
                 _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
                 return False
             if res.get("stale"):
                 _fail(app, op_id, "verifying", "config_changed")
                 return False
             if not res.get("ok"):
-                _fail(app, op_id, "verifying", str(res.get("error_kind") or "verify_failed"))
+                _fail(app, op_id, "verifying", str(res.get("error_kind") or "verify_failed"),
+                      test=res, error=res.get("error"))
                 return False
             advance_operation(app, op_id, "saving")
             prepared = {"kind": "existing_platform", "sid": PLATFORM, "target": target_snap,
-                        "platform_target": ms._valid_platform_target(target), "checks": res.get("checks") or []}
+                        "platform_target": ms._valid_platform_target(target), "checks": res.get("checks") or [],
+                        "defer_capabilities": True, "test": res}
             out = commit_verified_target(app, op_id, prepared)
             return bool(out.get("ok"))
         sid = ref["id"]
@@ -655,26 +857,28 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
                 res = await ms.retest(sid, level="basic",
                                       target={"model": mdl, "wire_model": mdl, "endpoint": actual_endpoint,
                                               "base_url": e["base_url"], "alias": ref.get("alias")},
-                                      persist=False)
+                                      persist=False, only_checks=("reply", "tools"))
         except asyncio.CancelledError:
             finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
             raise
         except TimeoutError:
             _fail(app, op_id, "verifying", "verify_timeout")
             return False
-        except Exception as exc:  # noqa: BLE001
+        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
             _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
             return False
         if res.get("stale"):
             _fail(app, op_id, "verifying", "config_changed")
             return False
         if not res.get("ok"):
-            _fail(app, op_id, "verifying", str(res.get("error_kind") or "verify_failed"))
+            _fail(app, op_id, "verifying", str(res.get("error_kind") or "verify_failed"),
+                  test=res, error=res.get("error"))
             return False
         advance_operation(app, op_id, "saving")
         prepared = {"kind": "existing_share" if item.get("type") == "share" else "existing_user",
                     "sid": sid, "target": target_snap, "checks": res.get("checks") or [],
-                    "expected_rev": (snap or {}).get("rev") if isinstance(snap, dict) else None}
+                    "expected_rev": (snap or {}).get("rev") if isinstance(snap, dict) else None,
+                    "defer_capabilities": True, "test": res}
         out = commit_verified_target(app, op_id, prepared)
         return bool(out.get("ok"))
     # 未登记：按普通保存前验证逻辑准备，成功后按本次操作意图原子提交一条新来源
@@ -692,22 +896,25 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
     advance_operation(app, op_id, "verifying")
     try:
         async with asyncio.timeout(RECOVER_BUDGET_S):
-            prep = await ms.prepare_source({"name": engines.label(e), "base_url": e["base_url"], "model": mdl})
+            prep = await ms.prepare_source({"name": engines.label(e), "base_url": e["base_url"], "model": mdl},
+                                           only_checks=("reply", "tools"))
     except asyncio.CancelledError:
         finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
         raise
     except TimeoutError:
         _fail(app, op_id, "verifying", "verify_timeout")
         return False
-    except Exception as exc:  # noqa: BLE001
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
         _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
         return False
     if not prep.get("saved"):
-        _fail(app, op_id, "verifying", str(prep.get("error_kind") or "verify_failed"), test=prep)
+        _fail(app, op_id, "verifying", str(prep.get("error_kind") or "verify_failed"),
+              test=prep, error=prep.get("error"))
         return False
     advance_operation(app, op_id, "saving")
     prepared = {"kind": "new_user", "sid": prep["id"], "item": prep["item"], "checks": prep["item"].get("checks") or [],
-                "target": {**target_snap, "alias": SRC_PREFIX + prep["id"], "wire_model": mdl}}
+                "target": {**target_snap, "alias": SRC_PREFIX + prep["id"], "wire_model": mdl},
+                "defer_capabilities": True, "test": prep.get("res") or prep}
     out = commit_verified_target(app, op_id, prepared)
     return bool(out.get("ok"))
 
@@ -777,50 +984,7 @@ async def complete_install_use(app: "App", *, operation_id: str, port: int | Non
               choices=[{"action": "verify_and_use", "model": m, "engine_id": e.get("engine_id")} for m in choices])
         return False
     return await complete_engine_use(app, engine_id=str(e.get("engine_id") or ""), port=target_port,
-                                     operation_id=operation_id, model=actual)
-
-
-async def _verify_new_with_engine(app: "App", e: dict, model: str, *, rev: int | None = None) -> dict:
-    from . import engines
-    ms = app.model_sources
-    target_engine = {"engine_id": e.get("engine_id"), "endpoint": engines.normalize_endpoint(e.get("base_url") or ""),
-                     "service_kind": e.get("kind"), "installation": e.get("_installation") or "external",
-                     "alias": model, "wire_model": model}
-    fields = {**_engine_target_fields(app, e, model), "model": model,
-              "expected_matches": _match_keys(app, e.get("base_url") or "", model),
-              "accept_snapshots": _endpoint_snapshots(app, e.get("base_url") or ""),
-              "expected_target_enabled": True}
-    try:
-        op, existing = begin_operation(app, "verify_and_use", stage="verifying", rev=rev, **fields)
-    except _OpBusy as exc:
-        return _busy_result(app, exc.op)
-    if existing:
-        return _running_result(app, op)
-    op_id = op["operation_id"]
-    try:
-        async with asyncio.timeout(RECOVER_BUDGET_S):
-            prep = await ms.prepare_source({"name": engines.label(e), "base_url": e["base_url"], "model": model})
-    except asyncio.CancelledError:
-        finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
-        raise
-    except TimeoutError:
-        return _fail(app, op_id, "verifying", "verify_timeout")
-    except Exception as exc:  # noqa: BLE001
-        return _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
-    if not prep.get("saved"):
-        return _fail(app, op_id, "verifying", str(prep.get("error_kind") or "verify_failed"), test=prep)
-    advance_operation(app, op_id, "saving")
-    prepared = {"kind": "new_user", "sid": prep["id"], "item": prep["item"], "checks": prep["item"].get("checks") or [],
-                "target": {**target_engine, "alias": SRC_PREFIX + prep["id"], "wire_model": model}}
-    try:
-        out = commit_verified_target(app, op_id, prepared)
-    except asyncio.CancelledError:
-        finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="saving")
-        raise
-    except Exception as e:  # noqa: BLE001
-        return _fail(app, op_id, "saving", "save_failed", error=str(e))
-    out["test"] = {k: prep.get("res", {}).get(k) for k in ("ok", "checks", "error", "error_kind", "summary") if k in (prep.get("res") or {})}
-    return out
+                                     operation_id=operation_id, model=actual, engine=e)
 
 
 async def _inspect(app: "App") -> dict:
@@ -843,7 +1007,7 @@ async def _inspect(app: "App") -> dict:
             try:
                 await ms.share_quota(r["id"])
                 refreshed = True
-            except Exception:  # noqa: BLE001 刷新失败保留原状态，inspect 继续
+            except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):  # 刷新失败保留原状态，inspect 继续
                 pass
     if refreshed:
         v = ms.view(refresh=False)
@@ -894,7 +1058,7 @@ async def _inspect(app: "App") -> dict:
         state = "awaiting_confirmation" if choices else "blocked"
     else:
         for r in rows:
-            if r.get("can_test") and (not r.get("enabled") or r.get("availability") in ("offline", "limited", "credential_error", "incompatible")):
+            if r.get("can_test") and (not r.get("enabled") or r.get("availability") in ("offline", "limited", "credential_error", _UNSUPPORTED)):
                 _source_choice(str(r["id"]))
         for e in found["engines"]:
             if e.get("state") == "stopped" and e.get("_start_ok") and e.get("_managed"):
@@ -902,7 +1066,7 @@ async def _inspect(app: "App") -> dict:
         if not choices or not any(c["action"] in ("start_and_use", "verify_and_use") for c in choices):
             try:
                 plan = await engines.install_plan(None)
-            except Exception as e:  # noqa: BLE001
+            except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
                 plan = {"ok": False, "reason": f"读取安装计划失败：{type(e).__name__}"}
             if plan.get("ok"):
                 _add_choice({"action": "install_and_use", "model": plan.get("model") or "", "revision": rev})
@@ -931,9 +1095,11 @@ async def recover(app: "App", params: dict) -> dict:
         return await _inspect(app)
     if action == "verify_and_use":
         raw_sid = params.get("source_id")
+        raw_sid_text = str(raw_sid).strip() if raw_sid is not None else ""
         raw_eid = str(params.get("engine_id") or "").strip()
         model = str(params.get("model") or "").strip() or None
-        if raw_eid and (raw_sid is None or not str(raw_sid).strip() or str(raw_sid) == PLATFORM):
+        explicit_platform = raw_sid_text in (PLATFORM, SRC_PREFIX + PLATFORM)
+        if raw_eid and (not raw_sid_text or explicit_platform):
             found = await engines.discover(app, lan=False)
             e = next((x for x in found.get("engines") or [] if x.get("engine_id") == raw_eid and x.get("where") == "local"), None)
             if e is None:
@@ -957,31 +1123,27 @@ async def recover(app: "App", params: dict) -> dict:
                         "recovery": _public_op(app, {"state": "failed", "stage": "verifying",
                         "engine_id": raw_eid, "reason_code": "ambiguous_target", "revision": _revision(app)}),
                         "order_rev": _revision(app)}
-            matches = _endpoint_matches(app, e["base_url"], target_model)
-            uniq: list[dict] = []
-            for ref in matches:
-                k = (ref.get("id"), ref.get("provider_name"), ref.get("alias"), ref.get("wire_model"))
-                if all((x.get("id"), x.get("provider_name"), x.get("alias"), x.get("wire_model")) != k for x in uniq):
-                    uniq.append(ref)
-            matches = uniq
-            if len(matches) > 1:
-                return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "ambiguous_target",
-                        "engine_id": raw_eid, "source_ids": list(dict.fromkeys(r.get("id") for r in matches)),
-                        "recovery": _public_op(app, {"state": "failed", "stage": "verifying", "engine_id": raw_eid,
-                                                     "reason_code": "ambiguous_target", "revision": _revision(app)}),
-                        "order_rev": _revision(app)}
-            if not matches:
-                return await _verify_new_with_engine(app, e, target_model, rev=rev)
-            ref = matches[0]
-            if ref["id"] == PLATFORM:
-                t = {"base_url": e["base_url"], "endpoint": engines.normalize_endpoint(e["base_url"]),
-                     "provider_name": ref.get("provider_name"), "alias": ref.get("alias"),
-                     "wire_model": ref.get("wire_model"), "model": ref.get("wire_model") or target_model}
-                return await _verify_and_use(app, PLATFORM, target=t, rev=rev, engine_id=raw_eid)
-            raw_sid = ref["id"]
-            target = {"base_url": e["base_url"], "endpoint": engines.normalize_endpoint(e["base_url"]),
-                      "model": target_model, "wire_model": target_model, "alias": ref.get("alias")}
-            return await _verify_and_use(app, str(raw_sid), target=target, rev=rev, engine_id=raw_eid)
+            if explicit_platform:
+                # 用户显式指定 platform：必须唯一匹配到该引擎端点的平台目标；绝不能悄悄丢掉 platform
+                # 退回 connect_engine 后新建一条重复的用户来源。
+                matches = _endpoint_matches(app, e.get("base_url") or "", target_model)
+                uniq: list[dict] = []
+                for ref in matches:
+                    k = (ref.get("id"), ref.get("provider_name"), ref.get("alias"), ref.get("wire_model"))
+                    if all((x.get("id"), x.get("provider_name"), x.get("alias"), x.get("wire_model")) != k for x in uniq):
+                        uniq.append(ref)
+                plat = [r for r in uniq if r.get("id") == PLATFORM]
+                if len(plat) != 1:
+                    reason = "ambiguous_target" if len(plat) > 1 else "not_found"
+                    msg = ("平台配置里有多个目标都匹配这个引擎，无法唯一判定；请重新选择具体目标" if len(plat) > 1
+                           else "这个引擎没有匹配的平台目标；不会改建成用户来源")
+                    cur = {"state": "failed", "stage": "verifying", "engine_id": raw_eid, "source_id": PLATFORM,
+                           "reason_code": reason, "revision": _revision(app)}
+                    return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": reason,
+                            "engine_id": raw_eid, "source_id": PLATFORM, "error": msg,
+                            "recovery": _public_op(app, cur), "order_rev": _revision(app)}
+                return await connect_engine(app, e, target_model, rev=rev, wait=False, keep_order=False)
+            return await connect_engine(app, e, target_model, rev=rev, wait=False, keep_order=False)
         if raw_sid is None or not str(raw_sid).strip():
             raise SourceError("缺少参数：source_id")
         sid = ms.resolve_source_id(str(raw_sid))
@@ -1029,7 +1191,18 @@ async def recover(app: "App", params: dict) -> dict:
                 raise SourceError("指定的模型不是这个引擎的聊天模型候选")
             target = {"base_url": e["base_url"], "endpoint": engines.normalize_endpoint(e["base_url"]),
                       "model": target_model, "wire_model": target_model}
-        return await _verify_and_use(app, sid, target=target, rev=rev, engine_id=raw_eid or None)
+            if sid != PLATFORM:
+                item = next((x for x in ms._load()["items"] if x.get("id") == sid), None)
+                if target and item is not None:
+                    same_target = (engines_endpoint(str(target.get("endpoint") or target.get("base_url") or ""))
+                                   == engines_endpoint(str(item.get("base_url") or ""))
+                                   and str(target.get("wire_model") or target.get("model") or "") == str(item.get("model") or ""))
+                    if not same_target:
+                        raise SourceError("目标来源与引擎的实际地址或模型不一致")
+                if isinstance(e, dict) and e.get("where") == "local" and e.get("state") == "running" and item is not None:
+                    # 已有本机来源的「验证并使用」和 autosetup 走同一个 connect_engine 操作，避免重复探测
+                    return await connect_engine(app, e, str(target_model), rev=rev, wait=False, keep_order=False)
+        return await _verify_and_use(app, sid, target=target, rev=rev, engine_id=raw_eid or None, wait=False)
     if action == "start_and_use":
         engine_id = str(params.get("engine_id") or "").strip()
         if not engine_id:
@@ -1082,7 +1255,7 @@ async def recover(app: "App", params: dict) -> dict:
             except asyncio.CancelledError:
                 finish_operation(app, op["operation_id"], "cancelled", reason_code="cancelled", stage="verifying")
                 raise
-            except Exception as e:  # noqa: BLE001
+            except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as e:
                 finish_operation(app, op["operation_id"], "failed", reason_code="verify_failed", stage="verifying")
                 return _result_from_op(app, _current_op(app), ok=False, reason_code="verify_failed", error=str(e))
             cur_op = _current_op(app)
@@ -1134,7 +1307,7 @@ async def recover(app: "App", params: dict) -> dict:
         except asyncio.CancelledError:
             finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="starting")
             raise
-        except Exception as e:  # noqa: BLE001
+        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as e:
             cur = finish_operation(app, op_id, "failed", reason_code="start_failed", stage="starting")
             return {"ok": False, "state": "failed", "stage": "starting", "reason_code": "start_failed",
                     "operation_id": op_id, "engine_id": engine_id, "error": f"{type(e).__name__}: {e}",
@@ -1198,7 +1371,7 @@ async def recover(app: "App", params: dict) -> dict:
     except asyncio.CancelledError:
         finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="installing")
         raise
-    except Exception as e:  # noqa: BLE001
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as e:
         cur = finish_operation(app, op_id, "failed", reason_code="install_start_failed", stage="installing")
         return {"ok": False, "state": "failed", "stage": "installing", "reason_code": "install_start_failed",
                 "operation_id": op_id, "error": f"{type(e).__name__}: {e}",

@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import sqlite3
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Callable
 
@@ -29,7 +30,15 @@ _META_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\Z")
 # 消息不属于被用户停止的那一轮输入（messages 别名 m；meta.stopped 由 _mark_stopped 写）。meta 读坏的行（world 种子把它砍在半截）按「没记 stopped」算，
 # 不让裸 json_extract 抛 sqlite3.OperationalError: malformed JSON（2026-12-10 ds 线跑批：这种行冒成 turn error 记成环境错误）
 STOPPED_SQL = f"COALESCE({jsonx.sql_meta('m.meta', '$.stopped')},0)=0"
-HISTORY_ALL = 100_000  # history 一次最多读多少行：负数当「全部」（turn_compaction 用 -1 读整段），其余钳到 [1, 这个数]；端上一页的上限在 rpc.py 的 Schema(page_max)
+HISTORY_ALL = 100_000  # 单次 history 的行数上限，压缩用 before 逐页读取；端上一页的上限在 rpc.py 的 Schema(page_max)
+
+
+def _table_columns(cx, table: str) -> set[str]:
+    """当前表实际有哪些列（写事务里用连接查；T1 的 session_seq/next_message_seq/... 未落地时静态回退）。"""
+    try:
+        return {str(r[1]) for r in cx.execute(f"PRAGMA table_info({table})").fetchall()}
+    except (sqlite3.DatabaseError, AttributeError, TypeError):
+        return set()
 
 
 def _history_limit(limit: "int | None") -> int:
@@ -153,11 +162,39 @@ class SessionStore:
             return
         with self._w(c) as cx:
             have = {r[1] for r in cx.execute(f"PRAGMA table_info({table})")}
-            keys = [k for k in keys if k in have]
+            # 序列列是 schema 新增列：表里已有就收下（T1 把列加进 mirror 白名单前也能镜像 / 分配）。
+            seq_cols = {"session_seq", "next_message_seq", "settled_turn_seq"} if table in ("messages", "sessions") else set()
+            keys = [k for k in [*keys, *(k for k in seq_cols if k in row and k not in keys)] if k in have]
+            if table == "messages" and "session_seq" in have:
+                sid = row.get("session_id")
+                seq = row.get("session_seq")
+                if seq is None and sid:
+                    seq = self._allocate_seq(cx, sid, have_sessions="next_message_seq" in _table_columns(cx, "sessions"))
+                    if "session_seq" not in keys:
+                        keys.append("session_seq")
+                    row = {**row, "session_seq": seq}
+                elif seq is not None and sid:
+                    ses_cols = _table_columns(cx, "sessions")
+                    if "next_message_seq" in ses_cols:
+                        cx.execute("UPDATE sessions SET next_message_seq=MAX(COALESCE(next_message_seq,1),?) WHERE session_id=?",
+                                   (int(seq) + 1, sid))
+            if not keys:
+                return
             if table == "sessions":
                 cx.execute(f"INSERT OR REPLACE INTO sessions({','.join(keys)}) VALUES({','.join('?' for _ in keys)})", [row[k] for k in keys])
             else:
                 cx.execute(f"INSERT OR REPLACE INTO messages({','.join(keys)}) VALUES({','.join('?' for _ in keys)})", [row[k] for k in keys])
+
+    def _allocate_seq(self, cx, sid: str, *, have_sessions: bool) -> int:
+        """会话内分配下一个 session_seq（调用方已在 BEGIN IMMEDIATE 写事务里）。"""
+        if have_sessions:
+            row = cx.execute("SELECT next_message_seq FROM sessions WHERE session_id=?", (sid,)).fetchone()
+            if row is not None:
+                seq = max(1, int(row[0] or 1))
+                cx.execute("UPDATE sessions SET next_message_seq=? WHERE session_id=?", (seq + 1, sid))
+                return seq
+        row = cx.execute("SELECT COALESCE(MAX(session_seq),0) FROM messages WHERE session_id=?", (sid,)).fetchone()
+        return int(row[0] or 0) + 1
 
     def _side_visible(self, sid: str, text: str) -> None:
         """旁聊写入一条可见用户消息：标题为空就按首句补（titled）；这是第一条可见消息就通知列表（listed，sidechat S-15）。"""
@@ -246,34 +283,45 @@ class SessionStore:
         """since：只取 created_at 大于它的；不给时模型上下文（include_compacted=False）从清空对话的分界点之后取（chat_clear），全量读取不限。
         before：上一页最早那一条的 message_id，按 (created_at, rowid) 复合比较往前翻——同一秒入库的多条消息不会在页边界上被跳过，
         也不再重复（C6-11）。before 在这个会话里查不到（被删 / 拼错 / 游标过期）→ KeyError（网关映射 not_found），
-        绝不退化成「第一页」（C6-12）。limit：负数 = 内部一次读完（turn_compaction 用），其余钳到 [1, HISTORY_ALL]。"""
+        绝不退化成「第一页」（C6-12）。limit：负值钳到 HISTORY_ALL，其余钳到 [1, HISTORY_ALL]（压缩已改用 before 分页，不靠负值一次读完）。"""
         from .chat_clear import cut
 
         n = _history_limit(limit)
-        sql, args = "SELECT * FROM messages WHERE session_id=?", [sid]
-        if not include_compacted:
-            sql += " AND compacted=0"
-        if since is None and not include_compacted:
-            since = cut(self.db, sid)
-        if since:
-            sql += " AND created_at>?"
-            args.append(since)
-        if before:
-            b = self.db.one("SELECT created_at, rowid AS at_row FROM messages WHERE message_id=? AND session_id=?",
-                            (str(before).removeprefix("msg:"), sid))  # 对外句柄是 msg:<message_id>（comm.read 回的那一列），游标两种写法都收
-            if not b:
-                raise KeyError("往前翻的那条消息不在了")
-            sql += " AND (created_at < ? OR (created_at = ? AND rowid < ?))"
-            args.extend((b["created_at"], b["created_at"], b["at_row"]))
-        if query:
-            sql += " AND content LIKE ? ESCAPE '\\'"
-            args.append(f"%{esc_like(query)}%")
-        rows = self.db.all(sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", (*args, n))
-        return list(reversed(rows))
+        with self.db.snapshot():
+            cols = tables.columns_of(self.db, "messages")
+            seq_mode = "session_seq" in cols
+            order_key = "session_seq" if seq_mode else "created_at"
+            sql, args = "SELECT * FROM messages WHERE session_id=?", [sid]
+            if not include_compacted:
+                sql += " AND compacted=0"
+            if since is None and not include_compacted:
+                since = cut(self.db, sid)
+            if since:
+                sql += " AND created_at>?"
+                args.append(since)
+            if query:
+                sql += " AND content LIKE ? ESCAPE '\\'"
+                args.append(f"%{esc_like(query)}%")
+            if before:
+                # 同一时间/同一序号先按 rowid 定位，再取更早的消息，避免遇到大量同时间戳时每页从头扫描。
+                b = self.db.one(f"SELECT {order_key} AS key_val, rowid AS at_row FROM messages WHERE message_id=? AND session_id=?",
+                                (str(before).removeprefix("msg:"), sid))  # 对外句柄是 msg:<message_id>（comm.read 回的那一列），游标两种写法都收
+                if not b:
+                    raise KeyError("往前翻的那条消息不在了")
+                rows = self.db.all(sql + f" AND {order_key} = ? AND rowid < ? ORDER BY {order_key} DESC, rowid DESC LIMIT ?",
+                                   (*args, b["key_val"], b["at_row"], n))
+                if len(rows) < n:
+                    rows.extend(self.db.all(sql + f" AND {order_key} < ? ORDER BY {order_key} DESC, rowid DESC LIMIT ?",
+                                            (*args, b["key_val"], n - len(rows))))
+            else:
+                rows = self.db.all(sql + f" ORDER BY {order_key} DESC, rowid DESC LIMIT ?", (*args, n))
+        rows.reverse()
+        return rows
 
     def add_message(self, sid: str, role: str, content: str = "", *, tool_calls: list | None = None, tool_call_id: str | None = None,
                     name: str | None = None, meta: dict | None = None, message_id: str | None = None, reply_to: str | None = None,
-                    created_at: float | None = None, reply_target: str | None = None, touch: bool = True, on_conflict: str | None = None, c=None) -> str:
+                    created_at: float | None = None, reply_target: str | None = None, touch: bool = True, on_conflict: str | None = None,
+                    session_seq: int | None = None, c=None) -> str:  # default-ok: None = 自动分配下一个 session_seq（要固定序号时调用方显式传）
         """reply_to = 本轮在回哪条输入（轮次链接）；reply_target = 引用的那条消息（B:react-core RC-DATA-2）。
         touch：同时更新会话的 updated_at；on_conflict：同一个 message_id 已有时 "ignore" 跳过、"update" 只改 content 和 meta（混合执行补写工具结果用）；
         c：调用方已经开着的写事务（和别的表的写入放在一起）。"""
@@ -285,25 +333,76 @@ class SessionStore:
         verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT"
         tail = " ON CONFLICT(message_id) DO UPDATE SET content=excluded.content,meta=excluded.meta" if on_conflict == "update" else ""
         with self._w(c) as cx:
-            cx.execute(f"{verb} INTO messages(message_id,session_id,role,content,tool_calls,tool_call_id,name,reply_to,meta,created_at,reply_target)"
-                       f" VALUES(?,?,?,?,?,?,?,?,?,?,?){tail}",
-                       (mid, sid, role, content, dumps(tool_calls) if tool_calls else None, tool_call_id, name, reply_to, dumps(meta or {}), t, reply_target))
+            msg_cols = _table_columns(cx, "messages")
+            if "session_seq" in msg_cols:
+                have_ses = "next_message_seq" in _table_columns(cx, "sessions")
+                if session_seq is not None:
+                    seq = int(session_seq)
+                    if have_ses:
+                        cx.execute("UPDATE sessions SET next_message_seq=MAX(COALESCE(next_message_seq,1),?) WHERE session_id=?",
+                                   (seq + 1, sid))
+                else:
+                    seq = self._allocate_seq(cx, sid, have_sessions=have_ses)
+                cx.execute(f"{verb} INTO messages(message_id,session_id,role,content,tool_calls,tool_call_id,name,reply_to,meta,created_at,reply_target,session_seq)"
+                           f" VALUES(?,?,?,?,?,?,?,?,?,?,?,?){tail}",
+                           (mid, sid, role, content, dumps(tool_calls) if tool_calls else None, tool_call_id, name, reply_to, dumps(meta or {}), t, reply_target, seq))
+            else:
+                cx.execute(f"{verb} INTO messages(message_id,session_id,role,content,tool_calls,tool_call_id,name,reply_to,meta,created_at,reply_target)"
+                           f" VALUES(?,?,?,?,?,?,?,?,?,?,?){tail}",
+                           (mid, sid, role, content, dumps(tool_calls) if tool_calls else None, tool_call_id, name, reply_to, dumps(meta or {}), t, reply_target))
             if touch:
                 cx.execute("UPDATE sessions SET updated_at=? WHERE session_id=?", (now(), sid))
         return mid
 
-    def deliver_steered(self, sid: str, mids: list[str], steer: dict, note: str) -> list[str]:
+    def reallocate_seq(self, mid: str, *, c=None) -> int | None:
+        """把一条已有消息挪到会话序列的尾巴（排队输入开轮 / steer 并入 / T5 复用已有输入时调用）；返回新的 session_seq。
+        顺序键是 session_seq，创建时间 created_at 也一并挪到此刻：chat_clear 的 since=cut 和按 created_at 的旧路径
+        才不会把排过队的这条输入当成清空前的旧消息过滤掉。表还没有 session_seq 列（T1 未落地的老 schema）时返回 None；
+        已经在队尾只把时间推到此刻并返回原序号（重复调用不白涨序号）。"""
+        with self._w(c) as cx:
+            if "session_seq" not in _table_columns(cx, "messages"):
+                return None
+            row = cx.execute("SELECT session_id, session_seq, rowid, created_at FROM messages WHERE message_id=?", (mid,)).fetchone()
+            if row is None:
+                return None
+            sid, current, own_row = row[0], int(row[1] or 0), row[2]
+            old_t = float(row[3] or 0)
+            # 时间只往前推：离线合并的消息 created_at 已经排在会话尾部（可能比此刻大一个缓冲量），
+            # 挪到队尾时不能把它改回此刻而插到前面那段离线消息之前。
+            t = max(now(), old_t)
+            tail = cx.execute("SELECT session_seq, rowid FROM messages WHERE session_id=? ORDER BY session_seq DESC, rowid DESC LIMIT 1",
+                              (sid,)).fetchone()
+            if tail is not None and int(tail[0] or 0) == current and tail[1] == own_row:
+                if t > old_t:
+                    cx.execute("UPDATE messages SET created_at=? WHERE message_id=?", (t, mid))
+                return current
+            ses_cols = _table_columns(cx, "sessions")
+            seq = self._allocate_seq(cx, sid, have_sessions="next_message_seq" in ses_cols)
+            cx.execute("UPDATE messages SET session_seq=?, created_at=? WHERE message_id=?", (seq, t, mid))
+            return seq
+
+    def deliver_steered(self, sid: str, mids: list[str], steer: dict, note: str, *, c=None) -> list[str]:
         """排着的用户消息并进了正在跑的这一轮（M39）：时间改成此刻（排在上一步的工具结果之后），meta.steer 记下并进哪一轮的哪一步；
-        随后补一条隐藏的运行时说明。返回按顺序写入的消息 id（并入的几条 + 说明）。"""
+        随后补一条隐藏的运行时说明。给了 c 就和调用方（队列认领）在同一笔写事务里提交，任一步失败整批回滚；
+        只按 message_id 改行，不按正文匹配。返回按顺序写入的消息 id（并入的几条 + 说明）。"""
         done = []
-        for mid in mids:
-            row = self.db.one("SELECT meta FROM messages WHERE message_id=?", (mid,))
-            if not row:
-                continue
-            with self.db.write() as c:
-                c.execute("UPDATE messages SET created_at=?, meta=? WHERE message_id=?", (now(), dumps({**jsonx.loads_obj(row["meta"], {}), "steer": steer}), mid))
-            done.append(mid)
-        return done + [self.add_message(sid, "user", note, meta={"hidden": True, "runtime": "steer"})]
+        with self._w(c) as cx:
+            has_seq = "session_seq" in _table_columns(cx, "messages")
+            have_ses = "next_message_seq" in _table_columns(cx, "sessions")
+            for mid in mids:
+                row = cx.execute("SELECT meta FROM messages WHERE message_id=?", (mid,)).fetchone()
+                if not row:
+                    continue
+                if has_seq:
+                    seq = self._allocate_seq(cx, sid, have_sessions=have_ses)
+                    cx.execute("UPDATE messages SET created_at=?, meta=?, session_seq=? WHERE message_id=?",
+                               (now(), dumps({**jsonx.loads_obj(row["meta"], {}), "steer": steer}), seq, mid))
+                else:
+                    cx.execute("UPDATE messages SET created_at=?, meta=? WHERE message_id=?",
+                               (now(), dumps({**jsonx.loads_obj(row["meta"], {}), "steer": steer}), mid))
+                done.append(mid)
+            note_id = self.add_message(sid, "user", note, meta={"hidden": True, "runtime": "steer"}, c=cx)
+        return done + [note_id]
 
     def mark_stopped(self, mids: list[str]) -> None:
         """这些用户消息记 meta.stopped（用户停止的那一轮里并进来的消息跟着这一轮一起算被停）。"""
@@ -321,12 +420,14 @@ class SessionStore:
 
     def compaction_add(self, row: dict, *, c=None) -> None:
         """记一次压缩（早前对话换成摘要）：compaction_id / session_id / first_message_id / last_message_id / replaced / summary_message_id / summary_text / flushed / model / created_at。"""
-        bad = set(row) - set(tables.TABLES["compactions"].mirror_cols)
-        if bad:
-            raise ValueError(f"compactions 没有这些列：{sorted(bad)}")
-        ks = list(row)
         with self._w(c) as cx:
-            cx.execute(f"INSERT INTO compactions({','.join(ks)}) VALUES({','.join('?' * len(ks))})", tuple(row.values()))
+            have = _table_columns(cx, "compactions")
+            allowed = set(tables.TABLES["compactions"].mirror_cols) | {"first_seq", "last_seq"}
+            bad = set(row) - allowed
+            if bad:
+                raise ValueError(f"compactions 没有这些列：{sorted(bad)}")
+            ks = [k for k in row if k in have]  # 老 schema（T1 未落地）没有 first_seq/last_seq 时跳过这两列
+            cx.execute(f"INSERT INTO compactions({','.join(ks)}) VALUES({','.join('?' * len(ks))})", tuple(row[k] for k in ks))
 
     def message_patch_many(self, mids: list[str], *, c=None, db=None, **cols) -> int:
         """同一组列值写给多条消息（compacted=1、content='' 这类）。"""

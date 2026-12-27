@@ -344,12 +344,17 @@ class BrowserManager:
                                  f"要用别的档案或设备就 task_id=\"new\" 开新窗口"}
             if e.run and not e.run.done():
                 if self._user_steering(ctx):  # 用户说了话（聊天框 / 浏览器窗口，统一收话口）且窗口还在干：把这句送进它的指令队列，同一件任务接着做
+                    raw_src = str(a.get("source_message_id") or "").strip() or None
+                    src, src_err = task_steer.resolve_source_message_for_steer(self.app, ctx, raw_src)
+                    if src_err:
+                        return src_err
                     target = BrowserSteerTarget(self.app, e, self)
-                    state = await target.steer(str(a["task"]))
+                    state = await target.steer(str(a["task"]), source_message_id=src)
                     if state == task_steer.REJECTED:
                         return self.steer_refusal(e) or {"error": f"窗口 {tid} 现在收不了话"}
-                    task_steer.mark(self.app, ctx, target, str(a["task"]), task_steer.STEER, state)
-                    return {"task_id": tid, "queued": len(e.task.steer_queue), "steer": {"target": {"kind": "browser", "id": tid}, "state": state}}
+                    task_steer.mark(self.app, ctx, target, str(a["task"]), task_steer.STEER, state, source_message_id=src)
+                    return {"task_id": tid, "queued": len(e.task.steer_queue), "reused": True,
+                            "steer": {"target": {"kind": "browser", "id": tid}, "state": state}}
                 return {"error": f"窗口 {tid} 还在工作；等它的结果回来，不要重复派"}
         unverified = tid != "new" and e.task.status == "needs_user" and not e.took_over
         # 每次派活都记下这次的来源与发起消息（同一窗口的后续指令可能来自新的一轮）
@@ -752,8 +757,9 @@ class BrowserManager:
             return {"error": f"窗口 {e.task.task_id} 当前状态 {e.task.status} 不支持 steer"}
         return None
 
-    async def steer(self, task_id: str, command: str, args: dict | None = None) -> dict:
-        """专家中途指挥：向 agent 循环注入一条指令，agent 下一轮拿到后执行。"""
+    async def steer(self, task_id: str, command: str, args: dict | None = None, *, source_message_id: str | None = None) -> dict:  # default-ok: None = 这条指令没有对应本轮用户消息，不写回执
+        """专家中途指挥 / 用户插话：向 agent 循环注入一条指令，agent 下一轮拿到后执行。
+        source_message_id：这句话来自本轮哪条用户消息（agent 取走时按 id 回执 delivered）。"""
         e = self.entry(task_id)
         if (why := self.steer_refusal(e)) is not None:
             return why
@@ -761,6 +767,7 @@ class BrowserManager:
         steer_id = f"steer_{uuid.uuid4().hex[:8]}"
         steer_cmd = {
             "id": steer_id,
+            "source_message_id": str(source_message_id) if source_message_id else None,
             "command": command,
             "args": args or {},
             "enqueued_at": now()
@@ -1871,13 +1878,13 @@ class BrowserSteerTarget:
     def accepts(self) -> bool:
         return self.mgr.steer_refusal(self.entry) is None and bool(self.entry.run and not self.entry.run.done())
 
-    async def steer(self, text: str) -> str:
+    async def steer(self, text: str, *, source_message_id: str | None = None) -> str:  # default-ok: None = 调用方没有来源用户消息，回执只走普通任务状态
         if not self.accepts():
             return task_steer.NEXT_TURN if self.entry.task.status in ("completed", "failed", "stopped", "closed") else task_steer.REJECTED
-        out = await self.mgr.steer(self.id, text)
+        out = await self.mgr.steer(self.id, text, source_message_id=source_message_id)
         if out.get("error"):
             return task_steer.REJECTED
-        self.entry.task.on_delivered = lambda texts: task_steer.delivered(self.app, "browser", self.id, texts)  # agent 取走时推 delivered
+        self.entry.task.on_delivered = lambda mids: task_steer.delivered(self.app, "browser", self.id, mids)  # agent 取走时推 delivered（来源消息 id）
         return task_steer.QUEUED
 
     async def stop(self, why: str) -> dict:

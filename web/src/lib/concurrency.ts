@@ -3,7 +3,10 @@
 import { t } from './i18n'
 
 export type Conc = { value: number | null; auto: number | null; set: number; now: number; why: 'error' | 'slow' | null; min?: number; max?: number; measured?: { best: number | null; at_least: number | null; samples: number } | null; active?: { mine: number; friends: number } | null }
-export type ConcView = { main: string | null; background: number; friends: number | null; fixed?: { background?: boolean; friends?: boolean }; editable?: { background?: boolean; friends?: boolean }; min?: number; max?: number }
+export type ConcView = { main: string | null; background: number; friends: number | null; fixed?: { background?: boolean; friends?: boolean }; editable?: { background?: boolean; friends?: boolean }; min?: number; max?: number; total?: number }
+
+/** 模型来源绑定的物理资源视图（ModelResource，W2-T4 `models.list.sources[].resource`） */
+export type ResourceView = { resource_id: string; max_inflight: number; auto?: boolean }
 
 export const CONC_TITLE = t('同时能处理几个请求')
 export const CONC_INTRO = t('我会按这个数安排自己的活：你说话、你交给我的事永远先做；剩下的空位我才拿来整理记忆、推进长期目标、帮朋友跑分享。')
@@ -47,13 +50,32 @@ export function derivedOptions(v: ConcView, n: number | null): number[] {
   return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
 }
 
+/** 物理并发上限可选值 1–64（W2-T4 `models.prefs.set max_inflight`） */
+export function maxInflightOptions(cur?: number | null): number[] {
+  const n = typeof cur === 'number' && Number.isFinite(cur) && cur > 64 ? Math.round(cur) : 64
+  return Array.from({ length: n }, (_, i) => i + 1)
+}
+
+/** 一行物理资源说明：「物理资源 engine:xxx · 同时最多 N 个」/ 自动上限；没有 resource 返回空串 */
+export function resourceLine(s: { resource?: ResourceView | null } | null | undefined): string {
+  const r = s?.resource
+  if (!r || !r.resource_id) return ''
+  return r.auto
+    ? t('物理资源 {0} · 上限自动（当前 {1} 个）', r.resource_id, r.max_inflight)
+    : t('物理资源 {0} · 同时最多 {1} 个', r.resource_id, r.max_inflight)
+}
+
 /** 跟着这一项变的两件事 */
 export function derivedRows(v: ConcView): DerivedRow[] {
   const fixed = t('这个数现在是单独定的，不跟着上面变')
   const friends = v.friends === 0 ? t('不分') : v.friends == null ? t('不限') : t('{0} 个', v.friends)
+  // W2-T3：后台并发按实际模型容量派生；没单独定过时不超过总容量（避免旧 Core 的 max(3, N+1) 在容量 1 时显示 3）
+  const total = typeof v.total === 'number' && Number.isFinite(v.total) && v.total > 0 ? Math.round(v.total) : null
+  const bg = !v.fixed?.background && total != null ? Math.min(v.background, total) : v.background
+  const bgSub = v.fixed?.background ? fixed : t('跟着实际模型容量自动调整，不会超过总容量')
   return [
-    { key: 'background', label: t('我在后台同时做几件事'), value: t('{0} 件', v.background), sub: v.fixed?.background ? fixed : t('比上面的数多 1 个（至少 3 个）'),
-      n: v.background, fixed: !!v.fixed?.background, editable: v.editable?.background ?? false },
+    { key: 'background', label: t('我在后台同时做几件事'), value: t('{0} 件', bg), sub: bgSub,
+      n: bg, fixed: !!v.fixed?.background, editable: v.editable?.background ?? false },
     { key: 'friends', label: t('最多分给朋友几个'), value: friends, sub: v.fixed?.friends ? fixed : t('上面的数的一半（只有 1 个时不分），永远给你自己留一半'),
       n: v.friends || null, fixed: !!v.fixed?.friends, editable: v.editable?.friends ?? false },
   ]

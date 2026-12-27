@@ -182,6 +182,16 @@ def _extract(t: str, want: str, repair: bool) -> Any:
                 if _fits(v, want):
                     return v
     if first < 0:
+        # 本地模型（如 Qwen3.8 nothink）偶发吞掉开头 "{"，形如 '"outcome": "no_change"}'；严格 json.loads 通过才认
+        if t.startswith('"') and want in ("any", "object"):
+            end = t.rfind("}")
+            if end > 0:
+                try:
+                    v = json.loads("{" + t[:end + 1])
+                except ValueError:
+                    v = _NO
+                if _fits(v, want):
+                    return v
         return None
     if repair:
         v = _repair(t, first)

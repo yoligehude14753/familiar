@@ -1129,7 +1129,28 @@
     "PAM_REPLAY_OUT",
     "PAM_REPLAY_SPEC",
     "PAM_TEST_NO_WEB",
+    "PAM_TEST_PARTICIPANT_WEB",
     "FAMILIAR_GROUP_RUNTIME"
+   ]
+  },
+  {
+   "id": "e2e_desktop_shell_scripts",
+   "title": "桌面壳与 E2E 验收脚本的测试参数（仅验收脚本读，不是产品配置）",
+   "why": "e2e/own_machine/shell_transport.py、windows/acceptance/{shell,keeper}.cjs、macos/scripts/smoke_shell_webview.{sh,swift} 在本地 / CI 验收时传测试目录、构建产物、截图目录、启动时间戳与协议名；产品运行时不读，也不进 familiar.env。",
+   "names": [
+    "FAMILIAR_E2E_CORE",
+    "FAMILIAR_E2E_JOIN",
+    "FAMILIAR_E2E_RELAY",
+    "FAMILIAR_E2E_SESSION",
+    "FAMILIAR_ELECTRON",
+    "FAMILIAR_PYTHON",
+    "FAMILIAR_SHOTS",
+    "FAMILIAR_VARIANT",
+    "FAMILIAR_WEB_DIST",
+    "PAM_WK_DIST",
+    "PAM_WK_EVIDENCE",
+    "PAM_WK_SCHEME",
+    "PAM_WK_START"
    ]
   },
   {
@@ -1300,7 +1321,8 @@
     "FAMILIAR_DIR",
     "PAM_FILE",
     "PAM_HOME_EXPECT",
-    "PAM_WRAPPED_COPY"
+    "PAM_WRAPPED_COPY",
+    "PAM_WRAPPED_ASSETS"
    ]
   },
   {

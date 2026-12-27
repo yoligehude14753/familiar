@@ -22,6 +22,7 @@ MAX_LIMIT = 90  # Today: limit 1..90
 class DiaryStore:
     def __init__(self, path: str | Path):
         self._lock = threading.Lock()
+        self._closed = False
         self._conn = sqlite3.connect(str(path), check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.executescript(SCHEMA)
@@ -76,3 +77,14 @@ class DiaryStore:
     def delete(self, owner: str, date: str) -> bool:
         with self._lock, self._conn:
             return self._conn.execute("DELETE FROM diaries WHERE owner=? AND date=?", (owner, date)).rowcount > 0
+
+    def close(self) -> None:
+        """关库（可重复调用）：把 WAL 并回主库再关连接。"""
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            try:
+                self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                self._conn.close()

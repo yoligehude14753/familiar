@@ -33,6 +33,6 @@ async def test_windows_cursor_push_does_not_raise(remote_app):
     r = await rpc.call("agents.ingest.push", {"device_id": WIN, "files": [
         {"source": "cursor", "path": path, "size": len(line), "mtime": 1778488100.0, "offset": 0, "end": len(line), "z": deflate(line)}]}, conn)
     assert r["files"] and r["files"][0]["path"] == path
-    sid_cwd = remote_app.db.one("SELECT state FROM agent_ingest_files WHERE path LIKE ?", (f"node:{WIN}:%",))
+    sid_cwd = remote_app.agent_db.one("SELECT state FROM agent_ingest_files WHERE path LIKE ?", (f"node:{WIN}:%",))
     st = json.loads(sid_cwd["state"])
     assert st["sid"] == "abc" and st["cwd"]

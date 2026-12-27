@@ -73,7 +73,13 @@ class Retry:
     switch_model: bool | None = None  # 同一个模型修完还不行，要不要换回退模型从头再来一遍（只在 max ≥ 1 时有意义）；None = 沿用调用点
 
 
-REQUIRES = ("json_schema", "vision", "tools")  # require 的合法取值
+CAPABILITY_REQUIRES = ("json_schema", "vision", "tools")  # 模型能力 require 的合法取值
+# 对话协议层能力（与 model_sources 来源能力检查的 id 对齐：supports_system / supports_consecutive_user）。
+# 它们不是模型能力 require 的合法取值：kind_call._meets 只判真实能力项，写进 require 会静默选中任意模型。
+PROVIDER_CAPABILITIES = ("system_roles", "consecutive_user")
+REQUIRES = CAPABILITY_REQUIRES  # require 的合法取值
+# OpenAI 兼容线上只允许这四种角色；永远不发 developer（DeepSeek / Qwen 旧模板会拒或忽略）。
+WIRE_ROLES = ("system", "user", "assistant", "tool")
 
 
 NEVER_CALL_RETRY = ("auth", "quota", "context", "paid_fallback_needs_ok")  # 整次调用重试永远不碰的错误类型：重试只会重复一次必败的请求

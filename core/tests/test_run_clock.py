@@ -202,8 +202,8 @@ async def test_subagent_cap_queues_instead_of_error(app, fake_llm):
 
 
 async def _two_in_one_slot(app, ctx, release):
-    r1 = await app.subagents.spawn(ctx, "第一件")
-    r2 = await app.subagents.spawn(ctx, "第二件")
+    r1 = await app.subagents.spawn(ctx, "第一件", target_node_id=None)
+    r2 = await app.subagents.spawn(ctx, "第二件", target_node_id=None)
     assert r1["status"] == "running"
     assert "error" not in r2 and r2["status"] == "queued" and r2["position"] == 1
     await asyncio.sleep(0.1)
@@ -228,7 +228,7 @@ async def test_subagent_overdue_is_reported_as_too_long(app, fake_llm):
         await asyncio.sleep(5)
 
     fake_llm.hook = hook
-    r = await app.subagents.spawn(ToolContext(session_id="main", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "很慢的事")
+    r = await app.subagents.spawn(ToolContext(session_id="main", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "很慢的事", target_node_id=None)
     await asyncio.wait_for(app.subagents.tasks[r["agent_id"]], 5)
     row = app.db.one("SELECT status, error FROM subagents WHERE agent_id=?", (r["agent_id"],))
     assert row["status"] == "failed" and row["error"].startswith("做太久"), dict(row)

@@ -35,7 +35,7 @@ EVAL_SANDBOX_ENV = "PAM_EVAL_SANDBOX"
 #   审批与授权（approvals / grants 的会话级授权）、手机与付款（phone_runs / pay_consents / pay_orders）、
 #   后台件与运行（bg_procs / hook_runs / subagents / outbox / wf_runs / wf_steps / workflow_runs / workflow_steps / task_runs / goal_loop_runs）、
 #   主动消息与通知（proactive_* / push_log / tell_requests）、记忆写入台账（memory_changes / memory_claims / memory_evidence /
-#   memory_corrections / memory_recall_log / memory_vectors / memory_fts / message_reactions / events / usage / browser_windows）。
+#   memory_corrections / memory_recall_log / memory_fts / message_reactions / events / usage / browser_windows）。
 # 默认保留 kv（模块开关、本机设置、忘掉名单都在里面）、记忆本体（memory_items / work_* / people_*）、
 # 用户攒下来的内容与配置（goals / tasks / ideas / units / editions / hooks / bots / groups / devices / auth_* / share_* / ingest 源）。
 # grants 只清会话级的那部分（store/tables.py 里这张表的 session_where 写的就是这个条件）。
@@ -47,7 +47,7 @@ RUNTIME_TABLES: tuple[str, ...] = (
     "task_runs", "goal_loop_runs",
     "proactive_exits", "proactive_action_attempts", "proactive_action_requests", "proactive_log", "proactive_plans",
     "proactive_triggers", "proactive_work", "push_log", "tell_requests",
-    "memory_changes", "memory_claims", "memory_evidence", "memory_corrections", "memory_recall_log", "memory_vectors",
+    "memory_changes", "memory_claims", "memory_evidence", "memory_corrections", "memory_recall_log",
     "memory_fts",
     "events", "usage", "browser_windows",
 )
@@ -183,10 +183,14 @@ def _reset_case(app, keep_modules: list[str], clear_world: bool = False) -> dict
                 counts[name] = tb.clear_rows(app, name, c=c)
             # 这些游标属于刚才删除的数据。保留设置、遗忘名单及所有未列出的键。
             for key in ("memory.watermark", "memory.overdue_day", people_graph.KV_OBS,
+                        getattr(people_graph, "KV_OBS_AGENT", "people_graph.agent_obs_rowid"),
                         people_graph.KV_MSG, people_graph.KV_REDO):
                 tb.delete_where(app, "kv", {"key": key}, c=c)
 
     if clear_world:
+        from ..store import agent_sessions
+
+        agent_sessions.clear_world(app)
         people_graph._bump(app)  # 使同一进程缓存的人物视图失效
 
     app.db.scrub(vacuum=False, fts_budget_s=FTS_REBUILD_BUDGET_S)  # 重建 FTS（store/db.py 的 scrub：被删行的词项不再留在索引段里）
@@ -326,6 +330,8 @@ def _seed_statement(table: str, cols: list[str], cutoff: float, limit_msgs: int 
                    if {"source", "created_at"} <= set(cols) else "")
         where.append(f'("observed_at" <= ?{planned})')
         args.append(as_of)
+    if table == "observations" and "source" in cols:
+        where.append('"source" NOT GLOB \'agent.*\'')  # agent.* 观察灌进 agent_sessions.db（见下方 _seed_agent_world）
     if table in ("memory_evidence", "memory_changes") and "claim_id" in cols:
         where.append('"claim_id" IN (SELECT claim_id FROM main."memory_claims")')
     if table == "messages" and "session_id" in cols:
@@ -412,6 +418,20 @@ def _world_seed(app, path: Path, days: int, limit_msgs: int | None) -> dict:
                 counts["memory_fts"] = rebuild_index(c)
     finally:
         _detach_world(app)  # 提交或回滚之后都要拆：留下挂着的 world，下一例的 ATTACH 直接失败
+    try:
+        from ..store import agent_sessions
+
+        acounts = agent_sessions.seed_world(app, path, cutoff, as_of)
+    except sqlite3.OperationalError as e:
+        from ..store.db import missing_table
+        if not missing_table(e):
+            raise
+        acounts = {}
+    for k, v in acounts.items():
+        if k in ("observations", "observation_bodies") and counts.get(k):
+            counts[k] = int(counts[k]) + int(v)
+        elif v or k not in counts:
+            counts[k] = v
     if counts.get("people_seen") or counts.get("people_same"):
         people_graph._bump(app)
     # 事务外重建一次 FTS：触发器已经把这一批写入的索引段写好了，但批量插入会留下一堆小段，

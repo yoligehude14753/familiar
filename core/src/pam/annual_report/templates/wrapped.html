@@ -7,104 +7,344 @@
 <title>Familiar Replay</title>
 <style>
 *{box-sizing:border-box}
-:root{--stage:#efece4;--stage-ink:#241b32;--tone:#513376;--card-h:min(calc(100dvh - 148px),88vw);--card-w:calc(var(--card-h)*.5625);--side:36%;--surface:#00000010;--f:"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif}
+:root{--stage:#efece4;--stage-ink:#241b32;--tone:#241439;--card-h:min(calc(100dvh - 148px),88vw);--card-w:calc(var(--card-h)*.5625);--side:36%;--surface:#00000010;--f:"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;--num:"Helvetica Neue",Arial,sans-serif;--ser:"Songti SC","STSong","SimSun",serif;--s:1}
 :root.dark{--stage:#0c0b11;--stage-ink:#f9f5ff;--surface:#ffffff12}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--stage);color:var(--stage-ink);font:500 14px/1.3 var(--f);-webkit-font-smoothing:antialiased}
-/* 浅色舞台：暖灰底 + 深字，亮/暗切换肉眼分明；底部动作栏同步换成浅底深字。 */
 html:not(.dark) #stage{background:radial-gradient(ellipse 57% 78% at 50% 47%,color-mix(in srgb,var(--tone) 18%,var(--stage)),transparent 92%),var(--stage)}
 html:not(.dark) #stage::before{background:#00000014}
-html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038;box-shadow:inset 0 0 0 1px #00000016}
-html:not(.dark) #actions button:hover{background:#fff;color:#241b32}
-html:not(.dark) #actions button[data-reangle]{background:transparent;color:#5a3fa8}
 html:not(.dark) #empty-guide{color:#4a3b5c}html:not(.dark) #empty-guide h1{color:#241b32}
 button{appearance:none;background:none;font:inherit;color:inherit;cursor:pointer;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;touch-action:manipulation;transition:background .18s,transform .18s,color .18s}
 button:focus-visible,.slide:focus-visible{outline:2px solid #dcc7ff;outline-offset:3px}
 button:active{transform:scale(.95)}[hidden]{display:none!important}
 #stage{position:absolute;inset:0;display:grid;place-items:center;isolation:isolate;overflow:hidden;touch-action:pan-y;overscroll-behavior:contain;user-select:none;-webkit-user-select:none;background:radial-gradient(ellipse 57% 78% at 50% 47%,color-mix(in srgb,var(--tone) 46%,var(--stage)),transparent 90%),var(--stage)}
 #stage::before{content:"";position:absolute;width:67%;height:22%;bottom:-9%;border-radius:50%;background:#0008;filter:blur(45px);z-index:-1}
-#spill{display:none}
 #deck{width:var(--card-w);height:var(--card-h);position:relative}
-.slide{overflow:hidden;border-radius:clamp(13px,2.5vmin,26px);box-shadow:0 24px 45px #03010982,0 3px 6px #0005;isolation:isolate;background:#1a1133}
+.slide{overflow:hidden;border-radius:30px;box-shadow:0 24px 45px #03010940,0 3px 6px #0003;isolation:isolate;background:transparent}
 .slide{position:absolute;inset:0;cursor:pointer;transition:transform .48s cubic-bezier(.2,.78,.24,1),filter .38s,opacity .35s;transform-origin:50% 59%;will-change:transform;backface-visibility:hidden}
-.slide>svg{width:100%;height:100%;display:block;pointer-events:none}
-.slide::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #fff2,inset 0 1px 3px #fff2;pointer-events:none}
-.slide[data-pos="-2"]{transform:translate(-57%,2.4%) rotate(-14deg) scale(.78);filter:brightness(.45) saturate(.83);z-index:1}
+.slide::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #fff2,inset 0 1px 3px #fff2;pointer-events:none;z-index:12}
+.slide[data-pos="-2"],.slide[data-pos="3"]{transform:translate(-57%,2.4%) rotate(-14deg) scale(.78);filter:brightness(.45) saturate(.83);z-index:1}
 .slide[data-pos="2"]{transform:translate(57%,2.4%) rotate(14deg) scale(.78);filter:brightness(.45) saturate(.83);z-index:1}
 .slide[data-pos="-1"]{transform:translate(calc(-1 * var(--side)),.6%) rotate(-8deg) scale(.89);filter:brightness(.65);z-index:2}
 .slide[data-pos="1"]{transform:translate(var(--side),.6%) rotate(8deg) scale(.89);filter:brightness(.65);z-index:2}
 .slide[data-pos="0"]{transform:none;z-index:4;cursor:default}
 .slide:not(.active):hover{filter:brightness(.87)}
-.slide text,#actions{font-variant-numeric:tabular-nums}
-#bill-receipt{font-variant-numeric:tabular-nums}#day-latest{font-variant-numeric:tabular-nums}#mini-stats{font-variant-numeric:tabular-nums}#agent-ranking,#model-ranking{font-variant-numeric:tabular-nums}
-#actions{display:flex;align-items:center;gap:6px}
-#actions button:hover{background:#ffffff23;color:#fff}
-button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
-#actions{position:fixed;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:7;gap:8px}
-#actions button{font-size:13px;height:39px;min-width:40px;border-radius:25px;padding:0 16px;background:#ffffff10;color:#eee9f9;box-shadow:inset 0 0 0 1px #ffffff0b}
-#actions button[data-reangle]{border-radius:9px;background:transparent;box-shadow:none;padding:0 8px;color:#d9c4ff}
-#actions button[data-reangle]:hover{color:white}
 #empty-guide{max-width:500px;padding:40px;text-align:center;line-height:1.6;color:#d8cbe8}
 #empty-guide h1{font-size:clamp(26px,5vw,48px);line-height:1.15;letter-spacing:-.035em;color:white;text-wrap:balance}
 #empty-guide svg{width:72px;display:block;margin:0 auto 30px}
 #empty-guide .cutoff-note{margin:20px 0 0;font-size:13px;font-weight:600;letter-spacing:.02em;opacity:.82}
 @media(max-aspect-ratio:1/1),(max-width:930px){
   :root{--card-h:min(calc(100dvh - 127px),calc(100vw * 16/9))}
-  #deck{transform:none}#actions{bottom:max(12px,env(safe-area-inset-bottom))}
+  #actions{bottom:max(12px,env(safe-area-inset-bottom))}
 }
 @media(max-aspect-ratio:3/4),(max-width:600px){
-  #actions{width:100%;justify-content:center;gap:6px;padding:0 8px}
-  #actions button{padding:0 11px;height:40px;font-size:12px;gap:4px}#actions button[data-reangle]{padding:0 6px}
-  #actions button svg{width:16px;height:16px}#actions button[data-reangle] svg{display:none}
   .slide{border-radius:0;box-shadow:none}.slide:not(.active){opacity:0;pointer-events:none}.slide::after{display:none}
-  #spill{display:block;position:absolute;z-index:-1;width:108vw;height:112dvh;filter:blur(16px);opacity:.86}
-  body.empty #spill{display:none}
   #stage{background:var(--tone)}#stage::before{display:none}
-  #actions button[data-reangle]{color:#fff}#actions button{background:#100f1c70;color:white}
-  body[data-card="4"] #actions button,body.pale #actions button{color:#241634;background:#28173b1a}
 }
-@media(max-height:510px) and (orientation:landscape){:root{--card-h:calc(100dvh - 52px)}#deck{transform:translateY(-17px)}#actions{bottom:5px}#actions button{height:30px;font-size:11px;padding:0 10px}}
-/* 浅色模式在窄屏（手机）里的同一套深字浅底：媒体查询里的 id 权重更高，这里必须用 id + 类压住。 */
-html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
+@media(max-height:510px) and (orientation:landscape){:root{--card-h:calc(100dvh - 52px)}#deck{transform:translateY(-8px)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ── Familiar v3 405x720 卡片 ── */
+.card{position:absolute;left:50%;top:50%;width:405px;height:720px;overflow:hidden;transform:translate(-50%,-50%) scale(var(--s));transform-origin:center;border-radius:30px;box-shadow:0 16px 28px -16px #18223720,0 2px 5px #2536500a,inset 0 0 0 1px #5c472308;text-align:center;isolation:isolate;font:500 14px/1.45 var(--f)}
+.card *{box-sizing:border-box}
+.brand,.foot{position:absolute;display:flex;align-items:center;justify-content:space-between;left:27px;right:27px;z-index:10}
+.brand{top:27px;font-weight:500;font-size:13px}
+.brand .mark{display:flex;align-items:center}
+.brand svg{width:85px;height:auto;display:block}
+.brand .group{font-weight:550;letter-spacing:.6px;opacity:.82}
+.foot{bottom:23px;letter-spacing:1.35px;font:bold 10.5px/1.3 var(--num);opacity:.75}
+.foot,.heat .facts b,.p4 .facts b,.panel .facts b{font-variant-numeric:tabular-nums}
+.foot b{font-size:12px;letter-spacing:1.8px;font-weight:bold}
+.grain{position:absolute;inset:0;width:100%;height:100%;z-index:30;pointer-events:none;mix-blend-mode:soft-light;opacity:.55}
+.shine{position:absolute;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+.shine i{position:absolute;width:var(--r);height:var(--r);background:var(--c,#fff);clip-path:polygon(50% 0,56% 29%,68% 42%,100% 50%,70% 56%,57% 69%,50% 100%,43% 70%,33% 59%,0 50%,31% 42%,43% 30%);transform:rotate(var(--t))}
+.shine i.round{clip-path:circle(40%)}
+h1,h2,p{margin:0}
+h1{font-size:42px;line-height:1.15;letter-spacing:-1.7px;font-weight:730}
+h2{font-size:25px;letter-spacing:-.7px}
+.top{position:absolute;top:87px;left:0;width:100%;z-index:3}
+.lead{font-size:16px;line-height:1.6;margin-top:12px;font-weight:450}
+.eyebrow{font-size:14px;font-weight:550;letter-spacing:2px;margin-bottom:11px}
+.glass{background:linear-gradient(135deg,#ffffffee,#ffffffac);border:1px solid #fffffff5;box-shadow:0 10px 34px #30333b0b;border-radius:24px}
+.mili{width:var(--d);height:var(--d);display:block;background-image:var(--mili-sprite,none);background-position:0 0;background-size:200% 200%;background-repeat:no-repeat;position:relative;z-index:1}
+.mili.night{background-position:100% 0}
+.mili.artist{background-position:0 100%}
+.mili.post{background-position:100% 100%}
+.mili.dispatch,.mili.collect,.mili.lab{background-image:var(--mili-extra,none);background-size:300% 100%}
+.mili.collect{background-position:50% 0}
+.mili.lab{background-position:100% 0}
+img{user-select:none;-webkit-user-drag:none}
+
+/* P1 年度账单 */
+.p1{background:radial-gradient(ellipse at 20% 0%,#fff7db,transparent 56%),linear-gradient(146deg,#fff4d3,#ffbf74 46%,#ffe1ad 74%,#fff3d4);color:#3a271b}
+.p1 .top{top:90px}
+.p1 .lead{font-size:14px;letter-spacing:1px}
+.p1 .amount{font:700 83px/.96 var(--num);letter-spacing:-5.5px;margin:11px auto}
+.peek{position:absolute;top:229px;right:36px;width:93px;transform:rotate(11deg);z-index:2}
+.meter{position:absolute;top:253px;left:40px;width:210px;font-size:12px;display:flex;justify-content:space-between;border-top:7px solid #fffc;padding-top:8px;z-index:3}
+.meter::before{content:"";position:absolute;top:-7px;left:0;width:var(--in,0%);border-top:7px solid #cb5f26}
+.bill{width:328px;min-height:246px;max-height:396px;height:auto;position:absolute;top:308px;left:38px;padding:20px 23px 16px;background:#fffef7;transform:rotate(-3deg);border-radius:4px;box-shadow:0 13px 30px #97552329;text-align:left;z-index:3;display:flex;flex-direction:column;overflow:hidden}
+.bill[data-billing-state="partial"],.bill[data-billing-state="unpriced"]{padding:18px 23px 14px}
+.bill[data-billing-state="partial"] .row,.bill[data-billing-state="unpriced"] .row{line-height:2.05}
+.bill[data-billing-state="partial"] .row.hd,.bill[data-billing-state="unpriced"] .row.hd{margin-top:10px;padding-top:8px}
+.bill[data-billing-state="partial"] .sum,.bill[data-billing-state="unpriced"] .sum{margin-top:8px;padding-top:7px}
+.bill > h2,.bill > #bill-rows,.bill > .sum{flex:none}
+.bill #bill-note{margin:6px 0 10px;font-size:11.5px;line-height:1.4;flex:0 1 auto;min-height:0;overflow:hidden}
+.bill .barcode{margin-top:auto;flex:none}
+.bill::after{position:absolute;content:"";bottom:-9px;left:0;width:100%;height:10px;background:linear-gradient(-45deg,transparent 50%,#fffef7 50%) 0 0/14px 15px,linear-gradient(45deg,transparent 50%,#fffef7 50%) 0 0/14px 15px}
+.bill h2{font-size:20px}
+.bill .row{display:grid;grid-template-columns:1fr 65px 75px;align-items:center;font:500 13px/2.3 var(--num)}
+.bill .row,.bill .sum,.facts b,.p1 .amount,.p3 h1,.pair{font-variant-numeric:tabular-nums}
+.bill .row{font-variant-numeric:tabular-nums}
+.bill .sum{font-variant-numeric:tabular-nums}
+.facts b{font-variant-numeric:tabular-nums}
+.p1 .amount{font-variant-numeric:tabular-nums}
+.p3 h1{font-variant-numeric:tabular-nums}
+.pair{font-variant-numeric:tabular-nums}
+.bill .row span{text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bill .row span:first-child{text-align:left}
+.bill .row.hd{border-top:1px dashed #c3bdae;padding-top:10px;margin-top:15px;color:#8f7966;font-size:12px}
+.bill .sum{display:flex;justify-content:space-between;align-items:center;font-weight:600;margin-top:11px;border-top:1px dashed #c3bdae;padding-top:9px}
+.bill .sum b{font:700 28px var(--num);letter-spacing:-1px}
+.bill p{margin-top:5px;color:#927358;font-size:12px;line-height:1.45}
+.barcode{width:100%;height:24px;margin-top:16px;background:repeating-linear-gradient(90deg,#4e423b 0 2px,transparent 2px 4px,#4e423b 4px 5px,transparent 5px 10px,#4e423b 10px 14px,transparent 14px 17px,#4e423b 17px 18px,transparent 18px 20px)}
+
+/* P2 年度搭档 */
+.p2{background:radial-gradient(ellipse at 50% 51%,white,transparent 60%),linear-gradient(164deg,#f1f4ff,#c3cbfc 47%,#ecefff 93%);color:#212a50}
+.p2 .top{top:87px}
+.duo{display:flex;justify-content:center;align-items:center;position:absolute;top:197px;left:0;right:0;z-index:3}
+.logo{display:flex;align-items:center;justify-content:center;width:29px;height:29px;border-radius:8px;flex:none;overflow:hidden}
+.logo svg{width:75%;height:75%}
+.duo .logo{width:104px;height:104px;border-radius:27px;box-shadow:inset 0 0 0 3px #fff9,0 8px 0 #f4d8c6,0 13px 24px #64527d32;transform:rotate(-12deg)}
+.duo .logo:last-child{transform:rotate(12deg)}
+.duo img{width:90px;z-index:2;margin:0 -11px;filter:drop-shadow(0 5px 8px #39335a28);display:block}
+.chart{position:absolute;left:20px;right:20px;top:341px;padding:18px 14px 12px;text-align:left;z-index:3}
+.pair{display:grid;grid-template-columns:26px 35px 98px 35px 1fr;align-items:center;font:550 13px var(--num);height:51px}
+.pair+.pair{border-top:1px solid #2524460e}
+.pair small{display:block;color:#686c85;font-size:11.5px;margin-top:5px;font-weight:450;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pair b{font-size:11px;color:#7d8294}
+.pair:nth-child(2) b{color:#e36623}
+.pair .pname{min-width:0;overflow:hidden}
+.pair .pname span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pairhead{display:flex;justify-content:space-between;padding:0 47px 8px 26px;color:#5c6480;font-size:12px}
+.pairhead span.is-empty{font-weight:450;color:#8b92ad;opacity:.85}
+.pair .pname.empty span{color:#98a0b9;font-weight:450}
+.pair-empty{padding:28px 8px;text-align:center;color:#8b92ad;font-size:12.5px;font-weight:450;line-height:1.5}
+
+/* P3 时间节律 */
+.p3{background:radial-gradient(ellipse at 55% 59%,#fed5ab,transparent 31%),linear-gradient(180deg,#1b2956,#435b9b 33%,#ffa390 68%,#343963);color:white}
+.p3 .top{top:85px}
+.p3 h1{font:600 83px/1 var(--num);letter-spacing:-4.5px}
+.p3 .lead{font-size:14px}
+.moon{position:absolute;width:40px;height:40px;box-shadow:-10px 6px 0 #fff2c5;top:254px;left:296px;transform:rotate(-23deg);border-radius:50%;filter:drop-shadow(0 0 13px #fffbde69);z-index:1}
+.city{position:absolute;top:278px;left:0;right:0;bottom:0;overflow:hidden;z-index:0}
+.city i{position:absolute;background:linear-gradient(#49436f,#292f55);bottom:244px}
+.city i::after{content:"";position:absolute;inset:6px 4px 5px;background:radial-gradient(ellipse at center,#fff6bd 0 22%,transparent 25%) 0 0/9px 13px;opacity:.46}
+.desk{position:absolute;top:431px;left:0;right:0;bottom:0;background:linear-gradient(#3b395e,#1e2546 55%);border-top:5px solid #e3a28f;z-index:2}
+.desk::after{content:"";position:absolute;top:-4px;left:65px;width:115px;height:11px;border-radius:50%;background:radial-gradient(ellipse,#1b153d80,transparent 69%);filter:blur(2px)}
+.p3 .mili{position:absolute;top:303px;left:55px;--d:143px;filter:drop-shadow(0 6px 7px #21174455);z-index:3}
+.heat{position:absolute;top:473px;left:28px;right:28px;text-align:left;z-index:4}
+.spread{display:flex;justify-content:space-between;align-items:baseline}
+.heat .spread{font-size:14px}
+.months{font-size:10.5px!important;opacity:.7;margin:13px 1px 6px}
+.grid{display:grid;grid-template-rows:repeat(7,5px);grid-auto-flow:column;grid-auto-columns:1fr;gap:1.68px}
+.grid i{border-radius:1.3px;display:block;height:5px}
+.heat .facts{margin-top:19px;border-top:1px solid #ffffff27;padding-top:13px;display:flex;gap:9px}
+.heat .facts div{flex:1;display:flex;flex-direction:column-reverse;font-size:12.5px;gap:4px;min-width:0}
+.heat .facts div+div{padding-left:17px;border-left:1px solid #fff3}
+.heat .facts b{font:650 23px/1.04 var(--num);letter-spacing:-.7px}
+
+/* P4 年度人格 */
+.p4{background:radial-gradient(ellipse 65% 28% at 48% 61%,#fffdf0,transparent),radial-gradient(ellipse at 60% -10%,#fff8da,transparent 56%),linear-gradient(165deg,#ffd38e,#ffbf88 44%,#ffe3bc 72%,#fff3df);color:#41261c}
+.p4[data-look=night]{background:radial-gradient(ellipse 64% 30% at 45% 58%,#f5f0ff,transparent),linear-gradient(180deg,#eae2ff,#a9b6f8 52%,#eee6fc);color:#262052}
+.p4[data-look=maker]{background:radial-gradient(ellipse 67% 28% at 45% 60%,#f6fff5,transparent),linear-gradient(164deg,#ecfff3,#95d9cb 54%,#e7faeb);color:#153d3d}
+.p4[data-look=dispatch]{background:radial-gradient(ellipse 65% 29% at 50% 60%,#fffdeb,transparent),linear-gradient(155deg,#fff2cd,#ffc378 47%,#ffebcd 90%);color:#432b18}
+.p4[data-look=collect]{background:radial-gradient(ellipse 70% 33% at 50% 62%,#fffdeb,transparent),linear-gradient(152deg,#f6ffe1,#c9e49f 47%,#f7f6d5 95%);color:#233b24}
+.p4[data-look=artist]{background:radial-gradient(ellipse 66% 30% at 47% 62%,#fff8ea,transparent),linear-gradient(169deg,#fff1de,#ffb698 45%,#fff0d9 92%);color:#41261c}
+.p4[data-look=lab]{background:radial-gradient(ellipse 68% 29% at 52% 63%,#fff7ee,transparent),linear-gradient(155deg,#fff1fb,#ddbbf3 48%,#fbefff 96%);color:#43274e}
+.p4 .top{top:82px}
+.p4 h1{font-size:46px}
+.p4 .lead{font-size:17px;margin-top:9px}
+.p4 .hero{position:absolute;top:211px;left:50%;transform:translateX(-50%);--d:214px;z-index:2}
+.p4[data-look=dispatch] .hero,.p4[data-look=collect] .hero,.p4[data-look=lab] .hero{--d:205px;top:211px}
+.p4[data-look=artist] .hero,.p4[data-look=maker] .hero{left:48.5%}
+.p4[data-look=night] .hero{left:51.8%}
+.p4[data-look=dispatch] .hero{left:49.2%}
+.hero::before,.device::before{content:"";position:absolute;bottom:2px;left:18%;width:66%;height:20px;border-radius:100%;background:#99451245;filter:blur(9px)}
+.hero::after{content:"";position:absolute;left:35%;bottom:10px;width:34%;height:9px;background:#5e301e50;border-radius:100%;filter:blur(5px)}
+.p4 .hero::before{bottom:-1px;height:15px;background:#87461536;filter:blur(7px)}
+.p4 .hero::after{height:8px;bottom:9px}
+.p4:is([data-look=collect],[data-look=dispatch],[data-look=lab]) .hero::after{bottom:2px}
+.halo{position:absolute;top:261px;left:42px;width:321px;height:121px;transform:rotate(-17deg);border:1.6px solid #fff9;border-radius:50%;z-index:1}
+.halo::before{content:"";position:absolute;left:59px;bottom:-1px;width:10px;height:10px;border-radius:50%;background:radial-gradient(circle at 34% 25%,white,#fff4cc 47%,#e8ad6d);box-shadow:0 2px 5px #b8805333}
+.halo::after{content:"";position:absolute;right:18px;top:19px;width:14px;height:14px;background:radial-gradient(circle at 34% 29%,#fff7bf,#ffa12e 61%,#db7223);border-radius:50%;box-shadow:1px 3px 6px #80451f1c}
+.p4 .explain{position:absolute;left:24px;width:357px;top:451px;height:202px;padding:22px 20px;display:flex;flex-direction:column;justify-content:space-between;text-align:left;z-index:3}
+.p4 .explain p{font-size:15px;line-height:1.74;letter-spacing:.05px;text-wrap:pretty;overflow:hidden}
+.facts{padding-top:13px;display:flex;gap:9px;border-top:1px solid #5c42201c}
+.facts div{flex:1;display:flex;flex-direction:column-reverse;font-size:12.5px;gap:4px;min-width:0}
+.facts b{font:650 24px/1.04 var(--num);letter-spacing:-.7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.facts div+div{padding-left:17px;border-left:1px solid #5c42201c}
+.p4 .facts div{white-space:nowrap;font-size:12px}
+
+/* P5 年度硬件 */
+.p5{background:radial-gradient(ellipse 110% 32% at 50% 54%,#ffffffed 12%,transparent 85%),radial-gradient(ellipse at 0 0,#fff,transparent 50%),linear-gradient(157deg,#d0eafc,#a8ccf5 44%,#e9f3fc 80%,#f2f7ff);color:#162e48}
+.p5[data-state="1"]{background:radial-gradient(ellipse 87% 42% at 50% 62%,white,transparent),linear-gradient(165deg,#eff8f8,#b0d9d8 48%,#edf8f5 90%)}
+.p5 .top{top:86px}
+.p5 .lead{color:#324960}
+.device{position:absolute;width:322px;left:42px;top:188px;z-index:2}
+.device::before{left:9%;width:86%;height:34px;bottom:14px;background:#1a375756;filter:blur(13px)}
+.device img{display:block;width:100%;position:relative;filter:drop-shadow(0 8px 5px #1f36592b)}
+.p5 .panel{position:absolute;left:24px;right:24px;top:419px;height:235px;text-align:left;padding:20px 20px;overflow:hidden;z-index:3}
+.panel h2{font-size:20px}
+.panel .facts{border:0;margin:5px 0 16px;padding:14px 0 16px;border-bottom:1px solid #49607c22}
+.panel .facts div+div{padding-left:12px;border-color:#13274316}
+.panel .facts div{font-size:12px;color:#52687e;white-space:nowrap}
+.panel .facts b{font-size:23px;color:#192d47}
+.panel p{white-space:pre-line;font-size:14.5px;line-height:1.65;color:#34485c}
+.panel .footnote{font-size:11.5px;color:#5a6f84;margin-top:6px;white-space:pre-line}
+
+/* P6 岁末来信 */
+.p6{color:#4a2926;background:radial-gradient(ellipse 67% 58% at 35% 0%,#fff6e4,transparent),linear-gradient(152deg,#ffe3ca,#ffbcae 54%,#ffe7dc)}
+.p6 .top{top:87px}
+.p6 h1{font-size:39px;letter-spacing:-1.7px}
+.p6 .top p{margin-top:11px;font-size:14px;letter-spacing:1px}
+.p6 .mili{position:absolute;--d:210px;left:96px;top:174px;filter:drop-shadow(1px 6px 8px #96382524);z-index:2}
+.env{position:absolute;left:22px;right:22px;top:370px;height:284px;border-radius:9px 9px 22px 22px;background:#e78960;box-shadow:0 10px 32px #a2463b2b}
+.paper{position:absolute;top:347px;left:37px;width:331px;height:269px;background:#fffcf4;z-index:2;transform:rotate(-3.5deg);box-shadow:0 1px 8px #9b513435;padding:22px 25px;text-align:left;border-radius:5px;font:600 17px/1.88 var(--ser);overflow:hidden}
+.paper p{margin-top:11px;overflow:hidden}
+.paper time{float:right;font:italic 14px Georgia;color:#9f7160;margin-top:8px}
+.flap{position:absolute;inset:0;z-index:4;overflow:hidden;border-radius:inherit;filter:drop-shadow(0 -3px 5px #96372a14);pointer-events:none}
+.flap i{position:absolute;inset:0;clip-path:polygon(0 46%,52% 75%,100% 46%,100% 100%,0 100%);background:linear-gradient(145deg,#ffa07c 53%,#ff896a 53%)}
+.flap i+i{background:linear-gradient(180deg,#ffc28a,#ff9773);clip-path:polygon(0 100%,44% 65%,48% 63%,52% 63%,56% 65%,100% 100%);filter:drop-shadow(0 -2px 4px #0003)}
+.read{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);height:48px;width:161px;z-index:5;background:#fffdf7;border-radius:50px;color:#482c23;box-shadow:0 4px 12px #a7442920;font-size:16px;font-weight:600}
+.read:active{transform:translateX(-50%) scale(.97)}
+.read span{font-size:19px;margin-left:10px}
+.private-note{position:absolute;bottom:24px;left:50%;transform:translateX(-50%);z-index:5;background:#fffdf7d9;border-radius:50px;padding:0 18px;height:40px;display:inline-flex;align-items:center;font-size:12.5px;font-weight:600;color:#6b3d32;white-space:nowrap;max-width:calc(100% - 24px)}
+.p6 .foot{color:#5c342e}
+
+/* 独立完整来信弹窗 */
+dialog{color:inherit;border:0;padding:0;border-radius:26px;width:min(610px,94vw);max-height:89svh;box-shadow:0 20px 90px #18213234;overscroll-behavior:contain}
+dialog::backdrop{background:#19202b5c;backdrop-filter:blur(9px)}
+#letter{background:#fffaf0;color:#49382d;overflow:auto}
+#letter .close{position:sticky;top:14px;float:right;background:#efede7d9;border-radius:50%;width:35px;height:35px;font-size:22px;margin:14px;z-index:4;color:#49382d}
+#letter article{padding:44px 9%;font:550 18px/1.95 var(--ser)}
+#letter article p{margin:1em 0}
+#letter article .by{text-align:right;margin:26px 0 0;white-space:pre-line}
+#letter article b{font:600 12px var(--num);color:#97502a;letter-spacing:2px}
+@media print{#letter{display:none!important}}
 </style>
 </head>
 <body>
 <main id="stage" tabindex="-1">
-  <svg id="spill" aria-hidden="true" viewBox="0 0 540 960" preserveAspectRatio="none"><use/></svg>
   <div id="deck">
     <section class="slide" id="p1" data-screen="1" aria-hidden="true">
-      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img" aria-labelledby="bill-a11y-title bill-a11y-desc"><title id="bill-a11y-title">年度账单</title><desc id="bill-a11y-desc"></desc><g id="art1"></g><g id="bill-receipt"></g><g id="finish1"></g></svg>
+      <div class="card p1">
+        <div class="brand"></div>
+        <div class="top">
+          <div class="eyebrow" id="p1-eyebrow"></div>
+          <div class="amount" id="p1-amount"></div>
+          <p class="lead" id="p1-lead"></p>
+        </div>
+        <div class="meter" id="p1-meter"><span id="p1-in"></span><span id="p1-out"></span></div>
+        <img class="peek" id="p1-peek" alt="">
+        <div class="bill" id="bill-receipt">
+          <h2 id="bill-title"></h2>
+          <div id="bill-rows"></div>
+          <div class="sum" id="bill-sum"></div>
+          <p id="bill-note"></p>
+          <div class="barcode" id="bill-barcode"></div>
+        </div>
+        <div class="foot"><span class="foot-left"></span><b>01 / 06</b></div>
+      </div>
     </section>
     <section class="slide" id="p2" data-screen="2" aria-hidden="true">
-      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art2"></g><g id="agent-ranking"></g><g id="model-ranking"></g><g id="finish2"></g></svg>
+      <div class="card p2">
+        <div class="brand"></div>
+        <div class="top"><h1 id="p2-title"></h1><p class="lead" id="p2-lead"></p></div>
+        <div class="duo" id="p2-duo">
+          <span class="logo" id="p2-agent-logo"></span>
+          <img id="p2-duo-img" alt="">
+          <span class="logo" id="p2-model-logo"></span>
+        </div>
+        <div class="chart glass" id="p2-chart">
+          <div class="pairhead"><span id="p2-col-tools"></span><span id="p2-col-models"></span></div>
+          <div id="p2-pairs"></div>
+        </div>
+        <div class="foot"><span class="foot-left"></span><b>02 / 06</b></div>
+      </div>
     </section>
     <section class="slide" id="p3" data-screen="3" aria-hidden="true">
-      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art3"></g><g id="day-latest"></g><g id="heatmap"></g><g id="day-busiest"></g><g id="finish3"></g></svg>
+      <div class="card p3">
+        <div class="brand"></div>
+        <div class="top"><div class="eyebrow" id="p3-eyebrow"></div><h1 id="p3-clock"></h1><p class="lead" id="p3-lead"></p></div>
+        <div class="moon" id="p3-moon"></div>
+        <div class="city" id="p3-city"></div>
+        <div class="desk" id="p3-desk"></div>
+        <div class="mili night" id="p3-mili"></div>
+        <div class="heat" id="p3-heatmap">
+          <div class="spread"><strong id="p3-heat-title"></strong><span id="p3-days"></span></div>
+          <div class="spread months" id="p3-months"></div>
+          <div class="grid" id="p3-grid"></div>
+          <div class="facts">
+            <div><span id="p3-streak-label"></span><b id="p3-streak"></b></div>
+            <div><span id="p3-busy-label"></span><b id="p3-busy"></b></div>
+          </div>
+        </div>
+        <div class="foot"><span class="foot-left"></span><b>03 / 06</b></div>
+      </div>
     </section>
     <section class="slide" id="p4" data-screen="4" aria-hidden="true">
-      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art4"></g><g id="labels"></g><g id="themes"></g><g id="prompts"></g><g id="finish4"></g></svg>
+      <div class="card p4" id="p4-card">
+        <div class="brand"></div>
+        <div class="top"><h1 id="p4-title"></h1><p class="lead" id="p4-lead"></p></div>
+        <div class="halo"></div>
+        <div class="hero"><div class="mili" id="p4-mili"></div></div>
+        <div class="explain glass"><p id="p4-copy"></p><div class="facts" id="p4-facts"></div></div>
+        <div class="foot"><span class="foot-left"></span><b>04 / 06</b></div>
+      </div>
     </section>
     <section class="slide" id="p5" data-screen="5" aria-hidden="true">
-      <svg viewBox="0 0 540 960" width="1080" height="1920" role="img"><g id="art5"></g><g id="angle"></g><g id="golden-quote"></g><g id="insights"></g><g id="mini-stats"></g><g id="finish5"></g></svg>
+      <div class="card p5" id="p5-card" data-state="0">
+        <div class="brand"></div>
+        <div class="top"><h1 id="p5-title"></h1><p class="lead" id="p5-lead"></p></div>
+        <div class="device"><img id="p5-device" alt=""></div>
+        <div class="panel glass"><h2 id="p5-panel-title"></h2><div class="facts" id="p5-facts"></div><p id="p5-body"></p><p class="footnote" id="p5-note"></p></div>
+        <div class="foot"><span class="foot-left"></span><b>05 / 06</b></div>
+      </div>
+    </section>
+    <section class="slide" id="p6" data-screen="6" aria-hidden="true">
+      <div class="card p6">
+        <div class="brand"></div>
+        <div class="top"><h1 id="p6-title"></h1><p id="p6-sub"></p></div>
+        <div class="mili post" id="p6-mili"></div>
+        <div class="env">
+          <div class="flap"><i></i><i></i></div>
+          <button class="read" id="letter-open" type="button" hidden></button>
+          <span class="private-note" id="letter-private" hidden></span>
+        </div>
+        <div class="paper" id="p6-paper">
+          <time id="p6-date"></time><span id="p6-salutation"></span><p id="p6-preview"></p>
+        </div>
+        <div class="foot"><span class="foot-left"></span><b>06 / 06</b></div>
+      </div>
     </section>
   </div>
   <div id="empty-guide" hidden></div>
 </main>
-<div id="actions">
-  <button data-reangle hidden><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6m-5 5a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></svg><span></span></button>
-</div>
+<dialog id="letter">
+  <button class="close" id="letter-close" type="button" aria-label="">×</button>
+  <article id="letter-body"></article>
+</dialog>
 <script id="pam-wrapped-data" type="application/json">__PAM_WRAPPED_DATA__</script>
 <script id="pam-wrapped-copy">window.PAM_WRAPPED_COPY = __PAM_WRAPPED_COPY__;</script>
+<script id="pam-wrapped-assets">window.PAM_WRAPPED_ASSETS = {"sprite2x2":"__PAM_ASSET_MILI_2X2__","extra3x1":"__PAM_ASSET_MILI_EXTRA__","peek":"__PAM_ASSET_MILI_PEEK__","duo":"__PAM_ASSET_MILI_DUO__","device":"__PAM_ASSET_DEVICE_MILI__"};</script>
 <script id="pam-wrapped-render" data-sidecar="__PAM_WRAPPED_SIDECAR__">
 /*@pam-render:src-begin*/
-/* 5 屏渲染 + 交互。所有数字只来自注入 JSON，这里不写死任何业务数值。
+/* 6 屏渲染 + 交互。所有数字只来自注入 JSON，这里不写死任何业务数值。
    这份源码是**唯一源**：落盘时 render.py 从下面两个标记之间原样切出一份 `<hash>.render.js`，
    内联的这份和拆出去的那份逐字节相同，谁执行由脚本尾部的引导决定。 */
 (function () {
   "use strict";
 
-  // 整段渲染收进 `paint()`：内联的这份在被外置脚本顶替时**不会被执行**（只被语法预解析），
-  // 所以「单文件自包含」和「外置脚本可缓存」是同一份代码的两种执行方式，不是两套逻辑。
   function paint() {
 
   var boot = {};
@@ -121,9 +361,10 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
   var SEM = boot.semantics || {};
   var THM = boot.themes || {};
   var ANG = boot.angles || {};
-  var STATE = { i: 1, theme: boot.theme || 'auto' };
-  // 可见文案统一由 localization.py 注入；这里只消费目标语言的一份词表，不保留双语文案。
+  var STATE = { i: 1, theme: boot.theme || "auto" };
   var T = window.PAM_WRAPPED_COPY || {};
+  var ASSETS = window.PAM_WRAPPED_ASSETS || {};
+  function pick(zh, en) { return LANG === "en" ? en : zh; }
 
   /* ------------------------------------------------------------ 取值与格式化 */
   function get(obj, path, fallback) {
@@ -136,11 +377,6 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     return cur == null ? fallback : cur;
   }
   function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
-  function tokenUnit(n) { return LANG === 'en' && num(n) !== 1 ? T.unitTokens : T.unitToken; }
-  function sessionUnit(n) { return LANG === 'en' && num(n) !== 1 ? T.unitSessions : T.unitSession; }
-  function sessionCount(n) { return int(n) + (LANG === 'en' ? ' ' + sessionUnit(n) : T.unitSessionSuffix); }
-  function dayUnit(count) { return count === 1 ? T.dayUnit : T.daysUnit; }
-  function dayCount(count) { return int(count) + dayUnit(count); }
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -161,6 +397,7 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
   }
   function cash(v) {
     var n = num(v);
+    if (n < 0) { return "-" + cash(-n); }
     var d = n >= 1000 ? 0 : 2;
     return "$" + n.toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
   }
@@ -173,48 +410,29 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
     if (Math.abs(n * 100) < 0.05 && digits < 2) { text = (n * 100).toFixed(2); }
     return trimZero(text) + "%";
   }
+  function pad2(n) { return String(n).padStart(2, "0"); }
   function exactUsage() {
-    const usage = CEN.tokens || {};
-    return !(usage.estimated || usage.estimated_sessions || get(CEN,'scan.estimated_sessions',0) ||
-      ['estimated','partial','missing','unverified'].includes(usage.status)) &&
-      NARR.billing?.total?.available === true && num(NARR.billing.total.value) > 0;
+    var usage = CEN.tokens || {};
+    return !(usage.estimated || usage.estimated_sessions || get(CEN, "scan.estimated_sessions", 0) ||
+      ["estimated", "partial", "missing", "unverified"].includes(usage.status)) &&
+      NARR.billing && NARR.billing.total && NARR.billing.total.available === true &&
+      num(NARR.billing.total.value) > 0;
   }
   function exactCost() {
-    const cost = NARR.billing?.cost;
-    return exactUsage() && cost?.available === true && num(cost.amount) > 0 &&
-      !cost.unpriced_tokens && !cost.unpriced_models?.length;
+    var cost = (NARR.billing && NARR.billing.cost) || null;
+    return exactUsage() && cost && cost.available === true && num(cost.amount) > 0 &&
+      !cost.unpriced_tokens && !(cost.unpriced_models && cost.unpriced_models.length);
   }
-  const excluded = /估算|实估|示例|样例|示意|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|仅统计|部分记录|无法计算/;
-  const billContext = /\b(?:bills?|billing|costs?|pricing|prices?|spend(?:ing)?|charges?|tokens?|usage|usd|unpriced)\b|\$\d/i;
-  const disclaimer = /\b(?:estimat(?:e|ed|es|ion)|examples?|sample data|unpriced|missing|partial|incomplete|unreported|not reported|for reference only)\b/i;
+  var excluded = /估算|实估|示例|样例|示意|仅供参考|未计价|未(?:完整)?上报|账单不完整|暂无法|不能当|仅统计|部分记录|无法计算/;
+  var billContext = /\b(?:bills?|billing|costs?|pricing|prices?|spend(?:ing)?|charges?|tokens?|usage|usd|unpriced)\b|\$\d/i;
+  var disclaimer = /\b(?:estimat(?:e|ed|es|ion)|examples?|sample data|unpriced|missing|partial|incomplete|unreported|not reported|for reference only)\b/i;
   function isExcluded(value) {
-    return excluded.test(value) || (disclaimer.test(value) && (LANG !== 'en' || String(value).split(/[.!?\n]/).some(
-      sentence => billContext.test(sentence) && disclaimer.test(sentence))));
+    return excluded.test(value) || (disclaimer.test(value) && (LANG !== "en" || String(value).split(/[.!?\n]/).some(
+      function (sentence) { return billContext.test(sentence) && disclaimer.test(sentence); })));
   }
   function text(v) {
     var s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
     return isExcluded(s) ? "" : s;
-  }
-  // 用户原话 / 真实引用上屏前只做合理空白归一：按字面保留所有字符。
-  // `__init__`、`2*3*4`、项目名和代码都是内容，不能当 Markdown 标记剥掉。
-  // p3 原话、p4 气泡、p5 金句三个出口都走这一个函数。
-  function plainQuote(v) {
-    return String(v == null ? "" : v).replace(/\s+/g, " ").trim();
-  }
-  // 只有模型新写的正文才允许脱去真正的强调标记，而且必须避开代码、标识符与算式。
-  function plainCopy(v) {
-    const codes = [];
-    let s = String(v == null ? "" : v).replace(/`[^`\n]*`/g, m => {
-      codes.push(m);
-      return "\u0002" + (codes.length - 1) + "\u0003";
-    });
-    s = s
-      .replace(/(?<![A-Za-z0-9*])\*\*\*(?!\s)([^*\n]*?\S)\*\*\*(?![A-Za-z0-9*])/g, "$1")
-      .replace(/(?<![A-Za-z0-9*])\*\*(?!\s)([^*\n]*?\S)\*\*(?![A-Za-z0-9*])/g, "$1")
-      .replace(/(^|[^A-Za-z0-9_])__(?!\s)([^_\n]*?(?:\s|[\u3400-\u9fff])[^_\n]*?\S)__(?![A-Za-z0-9_])/g, "$1$2")
-      .replace(/(^|[^A-Za-z0-9*])\*(?!\s)([^*\n]*?(?:\s|[\u3400-\u9fff])[^*\n]*?\S)\*(?![A-Za-z0-9*])/g, "$1$2");
-    for (let i = 0; i < codes.length; i++) s = s.replace("\u0002" + i + "\u0003", codes[i]);
-    return s.replace(/\s+/g, " ").trim();
   }
   function nar(path) { return text(get(NARR, path, "")); }
   function el(id) { return document.getElementById(id); }
@@ -223,1812 +441,603 @@ html:not(.dark) #actions button{background:#ffffffd9;color:#2b2038}
       return values && values[key] != null ? String(values[key]) : "";
     });
   }
-  // `generated_at` 是扫描开始所在的本地时间（带偏移的 ISO 串）：直接取它的本地墙钟展示，
-  // 不按浏览器时区重算。旧数据缺时间时 Python 层保留空串，这里省略日期，不造当前时间。
   function cutoffLabel() {
-    var raw = text(get(CEN, 'generated_at', ''));
+    var raw = text(get(CEN, "generated_at", ""));
     var match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2})?)/.exec(raw);
-    if (!match) return '';
-    return fmt(T.cutoffLabel, {time: match[1] + ' ' + match[2]});
+    if (!match) return "";
+    return fmt(T.cutoffLabel || "{time}", { time: match[1] + " " + match[2] });
   }
   function html(id, value) { var e = el(id); if (e) { e.innerHTML = value; } return e; }
-  const YEAR = String(CEN.year || "");
-  const YY = YEAR.slice(-2);
-  const SANS = "'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei',sans-serif";
-  const MONO = "'SF Mono',Menlo,Consolas,monospace";
-  const SERIF = "Georgia,'Songti SC',serif";
-  const dark = () => document.documentElement.classList.contains('dark');
-  const measure = document.createElement('canvas').getContext('2d');
-  // 测量缓存：canvas 的 `font` 是**上下文状态**，切走再切回来不会让已经量过的结果变味，
-  // 所以键里必须带全字体签名（weight / size / family），否则「同字号不同字重」会串味；
-  // tracking 不进字体，但它加在返回值上，同样进键。
-  // 失效只有一处：字体迟到（`document.fonts` 的 loadingdone）——同一串在新字体下的宽度会变，
-  // 那时整表清空、并把 `measureFont` 复位成空串，逼下一次调用重新 `measure.font = …`。
-  const widthCache = new Map();
-  let measureFont = '';
-  try {
-    document.fonts.addEventListener('loadingdone', () => { widthCache.clear(); measureFont = ''; });
-  } catch (err) { /* 老 WebView 没有 FontFaceSet：没有迟到字体，也就不需要失效 */ }
-  // 命中判定用 `Map.has`（不用「不等于某空值」的写法）：产物 HTML 有静态检查
-  // （test_no_dirty_numbers）不许出现那几个空值字面量，用来抓 JS 拼串漏值。
-  function widthOf(value, size, weight, family, tracking = 0) {
-    const word = String(value);
-    const key = size + '\u0000' + weight + '\u0000' + tracking + '\u0000' + family + '\u0000' + word;
-    if (widthCache.has(key)) return widthCache.get(key);
-    const font = `${weight} ${size}px ${family}`;
-    if (measureFont !== font) { measure.font = font; measureFont = font; }
-    const width = measure.measureText(word).width + Math.max(0, Array.from(word).length - 1) * tracking;
-    widthCache.set(key, width);
-    return width;
+  function setText(id, value) { var e = el(id); if (e) { e.textContent = value == null ? "" : String(value); } return e; }
+  var YEAR = String(CEN.year || "");
+  var YY = YEAR.slice(-2);
+  var SANS = "'Helvetica Neue',Arial,'PingFang SC','Microsoft YaHei',sans-serif";
+  var MONO = "'SF Mono',Menlo,Consolas,monospace";
+  var SERIF = "Georgia,'Songti SC',serif";
+  var dark = function () { return document.documentElement.classList.contains("dark"); };
+
+  function tokenUnit(n) { return LANG === "en" && num(n) !== 1 ? (T.unitTokens || "tokens") : (T.unitToken || "Token"); }
+  function sessionUnit(n) { return LANG === "en" && num(n) !== 1 ? (T.unitSessions || "sessions") : (T.unitSession || "对话"); }
+  function sessionCount(n) { return int(n) + (LANG === "en" ? " " + sessionUnit(n) : (T.unitSessionSuffix || " 个对话")); }
+  function dayUnit(count) { return count === 1 ? (T.dayUnit || " 天") : (T.daysUnit || " 天"); }
+  function dayCount(count) { return int(count) + dayUnit(count); }
+  function dateLabel(value) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ""));
+    if (!m) return text(value);
+    var month = Number(m[2]), day = Number(m[3]);
+    if (LANG === "en") {
+      var months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      return (months[month - 1] || m[2]) + " " + day;
+    }
+    return month + " 月 " + day + " 日";
   }
-  function txt(value, x, y, size, fill, weight = 500, anchor = 'start', family = SANS, tracking = 0, maxWidth = 0) {
-    const word = isExcluded(value) ? '' : String(value ?? '');
-    if (!word) return '';
-    if (maxWidth > 0) {
-      const scale = Math.min(1, maxWidth / Math.max(1, widthOf(word, size, weight, family, tracking)));
-      size *= scale;
-      tracking *= scale;
-    }
-    return `<text x="${x}" y="${y}" font-family="${esc(family)}" font-size="${size}" font-weight="${weight}" text-anchor="${anchor}" letter-spacing="${tracking}" fill="${fill}">${esc(word)}</text>`;
-  }
-  // 分行只插入换行，不消费、不改写、不静默丢弃原字符。数字千分位由 breakUnits 整词处理（旧实现用 \u0001 占位）。旧实现用“非标点 + 一个可选标点”
-  // 切句，且按 UTF-16 slice(0,-1) 截断，`!!flag` / `a ?? b` 会少一个标点；下面统一按
-  // 字素遍历，并在文字超宽时逐字素拆英文长词，任何返回值的 join('') 都与输入逐字一致。
-  let graphemeSegmenter = null;
-  try {
-    if (typeof Intl === 'object' && Intl && typeof Intl.Segmenter === 'function') {
-      graphemeSegmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' });
-    }
-  } catch (err) { graphemeSegmenter = null; }
-  function graphemes(value) {
-    const s = String(value == null ? '' : value);
-    if (!s) return [];
-    if (graphemeSegmenter) return Array.from(graphemeSegmenter.segment(s), part => part.segment);
-    return Array.from(s);
-  }
-  function breakUnits(value) {
-    const gs = graphemes(value), units = [];
-    let word = '';
-    const isWordChar = g => /^[A-Za-z0-9$_]$/.test(g);
-    const isJoin = g => /^[.,'’\-:]$/.test(g);
-    for (let i = 0; i < gs.length; i++) {
-      const g = gs[i];
-      if (isWordChar(g)) { word += g; continue; }
-      if (word && isJoin(g) && i + 1 < gs.length && isWordChar(gs[i + 1])) { word += g; continue; }
-      if (word) { units.push(word); word = ''; }
-      if (/\s/.test(g)) {
-        if (units.length && /^\s+$/.test(units[units.length - 1])) units[units.length - 1] += g;
-        else units.push(g);
-      } else {
-        units.push(g);
-      }
-    }
-    if (word) units.push(word);
-    return units;
-  }
-  function wrapExact(value, width, size, weight = 500, family = SANS, tracking = 0) {
-    const raw = String(value == null ? '' : value);
-    if (!raw) return [];
-    const units = [];
-    for (const unit of breakUnits(raw)) {
-      if (graphemes(unit).length > 1 && widthOf(unit, size, weight, family, tracking) > width) {
-        units.push(...graphemes(unit));
-      } else {
-        units.push(unit);
-      }
-    }
-    const out = [];
-    let line = '';
-    for (const unit of units) {
-      if (line && widthOf(line + unit, size, weight, family, tracking) > width) {
-        out.push(line);
-        line = unit;
-      } else {
-        line += unit;
-      }
-    }
-    if (line || !out.length) out.push(line);
+  function factRows(rows) {
+    var out = "";
+    (Array.isArray(rows) ? rows : []).slice(0, 2).forEach(function (row) {
+      if (!Array.isArray(row) || row.length < 2) return;
+      var label = text(row[0]), value = text(row[1]);
+      if (!label || !value) return;
+      out += "<div>" + esc(label) + "<b>" + esc(value) + "</b></div>";
+    });
     return out;
   }
-  function lines(value, width, size, weight = 500, maxLines = 3, family = SANS) {
-    const wrapped = wrapExact(text(value), width, size, weight, family);
-    if (!Number.isFinite(maxLines) || wrapped.length <= maxLines) return wrapped;
-    const kept = wrapped.slice(0, Math.max(0, maxLines - 1));
-    const rest = wrapped.slice(Math.max(0, maxLines - 1)).join('');
-    const chars = graphemes(rest);
-    let prefix = '';
-    for (let n = chars.length; n >= 0; n--) {
-      const candidate = chars.slice(0, n).join('');
-      if (widthOf(candidate + '…', size, weight, family) <= width || n === 0) {
-        prefix = candidate;
-        break;
+
+  // ---------- 品牌标 / 卡片装饰 ----------
+  var WORDMARK_PATH = "M0 1560V70H965V296H267V734H901V957H267V1560ZM1378 1582Q1272 1582 1187.5 1544.0Q1103 1506 1054.0 1432.0Q1005 1358 1005 1249Q1005 1155 1040.0 1094.0Q1075 1033 1135.5 996.5Q1196 960 1272.0 941.0Q1348 922 1429 914Q1527 903 1587.0 895.0Q1647 887 1674.5 869.0Q1702 851 1702 814V808Q1702 755 1679.5 717.5Q1657 680 1614.0 660.0Q1571 640 1507 640Q1444 640 1396.5 659.5Q1349 679 1319.5 711.5Q1290 744 1278 783L1037 745Q1064 644 1130.5 576.5Q1197 509 1293.5 474.5Q1390 440 1508 440Q1592 440 1672.5 460.0Q1753 480 1818.0 524.5Q1883 569 1921.5 641.5Q1960 714 1960 819V1560H1711V1407H1702Q1678 1454 1635.0 1494.0Q1592 1534 1528.5 1558.0Q1465 1582 1378 1582ZM1444 1390Q1524 1390 1582.5 1358.5Q1641 1327 1672.5 1275.0Q1704 1223 1704 1161V1033Q1691 1043 1662.5 1051.5Q1634 1060 1597.5 1066.5Q1561 1073 1524.5 1078.5Q1488 1084 1460 1087Q1403 1095 1356.5 1113.5Q1310 1132 1283.0 1163.5Q1256 1195 1256 1246Q1256 1293 1280.0 1325.0Q1304 1357 1346.0 1373.5Q1388 1390 1444 1390ZM2158 1560V456H2402L2408.3 661.4Q2431.2 601.5 2466.5 558.5Q2517 497 2584.5 467.0Q2652 437 2726 437Q2847 437 2924.5 512.0Q2985.8 571.3 3016.2 670.8Q3038.7 612.1 3076.0 567.5Q3130 503 3206.0 470.0Q3282 437 3369 437Q3469 437 3549.5 481.0Q3630 525 3676.5 609.5Q3723 694 3723 819V1560H3465V858Q3465 754 3408.0 705.5Q3351 657 3271 657Q3208 657 3162.0 684.0Q3116 711 3091.5 759.0Q3067 807 3067 870V1560H2815V846Q2815 760 2761.5 708.5Q2708 657 2625 657Q2568 657 2520.5 683.5Q2473 710 2444.5 761.0Q2416 812 2416 887V1560ZM4653 70V1560H4395V70ZM5635 1582Q5529 1582 5444.5 1544.0Q5360 1506 5311.0 1432.0Q5262 1358 5262 1249Q5262 1155 5297.0 1094.0Q5332 1033 5392.5 996.5Q5453 960 5529.0 941.0Q5605 922 5686 914Q5784 903 5844.0 895.0Q5904 887 5931.5 869.0Q5959 851 5959 814V808Q5959 755 5936.5 717.5Q5914 680 5871.0 660.0Q5828 640 5764 640Q5701 640 5653.5 659.5Q5606 679 5576.5 711.5Q5547 744 5535 783L5294 745Q5321 644 5387.5 576.5Q5454 509 5550.5 474.5Q5647 440 5765 440Q5849 440 5929.5 460.0Q6010 480 6075.0 524.5Q6140 569 6178.5 641.5Q6217 714 6217 819V1560H5968V1407H5959Q5935 1454 5892.0 1494.0Q5849 1534 5785.5 1558.0Q5722 1582 5635 1582ZM5701 1390Q5781 1390 5839.5 1358.5Q5898 1327 5929.5 1275.0Q5961 1223 5961 1161V1033Q5948 1043 5919.5 1051.5Q5891 1060 5854.5 1066.5Q5818 1073 5781.5 1078.5Q5745 1084 5717 1087Q5660 1095 5613.5 1113.5Q5567 1132 5540.0 1163.5Q5513 1195 5513 1246Q5513 1293 5537.0 1325.0Q5561 1357 5603.0 1373.5Q5645 1390 5701 1390ZM6415 1560V456H6665V640H6675Q6705 544 6777.0 493.0Q6849 442 6947 442Q6970 442 6995.5 443.5Q7021 445 7039 448V684Q7023 680 6987.5 676.0Q6952 672 6917 672Q6848 672 6792.5 702.0Q6737 732 6705.0 786.5Q6673 841 6673 916V1560ZM3930 458h258v1102h-258ZM4860 458h258v1102h-258Z";
+  function wordmark() {
+    return '<svg class="wm" viewBox="0 0 7039 1582" role="img" aria-label="Familiar"><path fill="currentColor" d="' + WORDMARK_PATH + '"/><circle fill="#F49224" cx="4059" cy="166" r="166"/><circle fill="#F49224" cx="4989" cy="166" r="166"/></svg>';
+  }
+  function decorate() {
+    var peek = el("p1-peek"), duo = el("p2-duo-img"), device = el("p5-device");
+    if (peek) peek.src = ASSETS.peek || "";
+    if (duo) duo.src = ASSETS.duo || "";
+    if (device) device.src = ASSETS.device || "";
+    document.documentElement.style.setProperty("--mili-sprite", 'url("' + (ASSETS.sprite2x2 || "") + '")');
+    document.documentElement.style.setProperty("--mili-extra", 'url("' + (ASSETS.extra3x1 || "") + '")');
+    var cards = Array.prototype.slice.call(document.querySelectorAll(".card"));
+    var titles = Array.isArray(T.pageTitles) && T.pageTitles.length >= 6 ? T.pageTitles
+      : ["年度账单", "年度搭档", "时间节律", "年度人格", "年度硬件", "岁末来信"];
+    cards.forEach(function (card, i) {
+      var brand = card.querySelector(".brand");
+      if (brand) brand.innerHTML = '<span class="mark">' + wordmark() + '</span><span class="group">' + esc(titles[i] || "") + '</span>';
+      var foot = card.querySelector(".foot-left");
+      var cutoff = cutoffLabel();
+      if (foot) foot.textContent = cutoff || `FAMILIAR  /  ${YEAR}`;
+      var seed = 12056 + i;
+      function rand() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+      var dots = [[13, 29, 23], [84, 39, 21], [19, 54, 10], [91, 23, 12], [7, 45, 9], [77, 27, 11], [84, 56, 12], [23, 25, 10], [90, 48, 6], [10, 20, 6], [5, 35, 5]];
+      if (i === 2) {
+        dots = [];
+        for (var n = 0; n < 70; n++) dots.push([rand() * 98, rand() * 47 + 1, n % 10 === 0 ? 10 : rand() * 3.5]);
       }
-    }
-    return kept.concat(prefix + '…');
+      var shine = "";
+      dots.forEach(function (d) {
+        if ((d[0] > 14 && d[0] < 85 && d[1] < 34 && i !== 2) || (i === 5 && d[1] > 45)) return;
+        shine += '<i class="' + (d[2] < 7 ? "round" : "") + '" style="left:' + d[0] + '%;top:' + d[1] + '%;--r:' + d[2] + 'px;--t:' + Math.floor(rand() * 32 - 16) + 'deg;opacity:' + (i === 2 ? ".58" : ".9") + '"></i>';
+      });
+      card.insertAdjacentHTML("afterbegin", '<div class="shine" aria-hidden="true">' + shine + '</div>');
+      card.insertAdjacentHTML("beforeend", '<svg class="grain" viewBox="0 0 405 720" preserveAspectRatio="none" aria-hidden="true"><filter id="grain' + i + '"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch" seed="9"/><feColorMatrix type="saturate" values="0"/></filter><rect width="405" height="720" filter="url(#grain' + i + ')"/></svg>');
+    });
   }
-  function barcode(x, y, w, h, ink) {
-    const bits = Array.from(YEAR + '-' + num(get(CEN, 'sessions.total', 0)) + '-' + num(get(CEN, 'tokens.total', 0)))
-      .map(v => (v.charCodeAt(0) * 37 + 119).toString(2)).join('01');
-    let path = '';
-    for (let n = 0; n < bits.length; n++) if (bits[n] === '1') path += `M${n} 0h1v1h-1Z`;
-    return `<path fill="${ink}" shape-rendering="crispEdges" transform="translate(${x} ${y}) scale(${w / bits.length} ${h})" d="${path}"/>`;
-  }
-  const angles = ['diagnosis', 'roast', 'hype', 'magazine'];
-// ===== C08 · card5-poster =====
-// Offline fallback for the "another angle" control, then the card-5 poster painter.
-// Order matters for the Lead assembly: localAngle first, paint5 last.
-// The skin slug only drives colours and layout; the offline fallback never prints it.
-
-function localAngle(id) {
-  const slug = text(id);
-  const kind = slug === 'diagnosis' || slug === 'roast' || slug === 'hype' ? slug : 'magazine';
-  const activity = CEN.activity || {}, cost = CEN.cost || {};
-  const late = text(get(activity, 'latest_night.local_time', ''));
-  const days = num(activity.days_active), streak = num(activity.streak_days);
-  const nightShare = num(activity.night_share);
-  const top = text(get(CEN, 'agents.0.name', ''));
-  const BV = NARR.billing && typeof NARR.billing === 'object' ? NARR.billing : null;
-  const billOk = exactUsage();
-  const amount = billOk ? num(BV.total.value) : 0;
-  const projects = num(get(CEN, 'projects.count', 0));
-  const hit = billOk ? num(BV.ratios?.cache_hit_ratio) : 0;
-  const feature = text(get(THM, 'themes.0.title', ''));
-
-  const A = T.localAngle || {};
-  if (kind === 'diagnosis') {
-    const c = A.diagnosis || {};
-    // 作息 / 节奏 / 依赖度：只描述节律，任何一条都不带标题式判断。
-    const notes = [];
-    notes.push(late ? fmt(c.lateNote, {late: late}) : text(c.nightNote));
-    notes.push(streak ? fmt(c.streakNote, {streak: dayCount(streak)}) : text(c.steadyNote));
-    notes.push(amount ? fmt(c.tokensNote, {tokens: tok(amount)}) : text(c.tokensPlain));
-    return {
-      verdict_title: text(c.title),
-      golden_quote: late ? fmt(c.quoteLate, {late: late}) : text(c.quotePlain),
-      insights: notes
-    };
+  function layoutScale() {
+    var deck = el("deck");
+    if (!deck || !deck.clientWidth || !deck.clientHeight) return;
+    var s = Math.min(deck.clientWidth / 405, deck.clientHeight / 720);
+    document.documentElement.style.setProperty("--s", String(s));
   }
 
-  if (kind === 'roast') {
-    const c = A.roast || {};
-    // 自嘲式调侃，不刻薄：不评价人，只复盘动作。
-    const notes = [];
-    notes.push(text(c.quoteOne));
-    notes.push(hit ? fmt(c.hitNote, {hit: pct(hit)}) : text(c.noHitNote));
-    notes.push(projects ? fmt(c.projectsNote, {projects: int(projects)}) : text(c.noProjectsNote));
-    return {
-      verdict_title: text(c.title),
-      golden_quote: text(c.golden),
-      insights: notes
-    };
-  }
-
-  if (kind === 'hype') {
-    const c = A.hype || {};
-    // 夸张赞美，但每个数字都真的来自 CEN；没有数字就换一句不带数字的。
-    const notes = [];
-    notes.push(amount ? fmt(c.tokensNote, {tokens: tok(amount)}) : text(c.tokensPlain));
-    notes.push(hit ? fmt(c.hitNote, {hit: pct(hit)}) : text(c.noHitNote));
-    notes.push(streak ? fmt(c.streakNote, {streak: dayCount(streak)}) : text(c.noStreakNote));
-    return {
-      verdict_title: text(c.title),
-      golden_quote: amount ? fmt(c.goldenTokens, {tokens: tok(amount)}) : text(c.goldenPlain),
-      insights: notes
-    };
-  }
-
-  // magazine：人物白描，只写看到的，不写评价。
-  const c = A.magazine || {};
-  const notes = [];
-  notes.push(top ? fmt(c.topTool, {top: top}) : text(c.noTopTool));
-  notes.push(feature ? fmt(c.feature, {feature: feature}) : text(c.noFeature));
-  const dayNote = nightShare > 0 ? (days === 1 ? c.dayNight : c.daysNight) : (days === 1 ? c.day : c.days);
-  notes.push(days ? fmt(dayNote,
-    {days: int(days), night: pct(nightShare, 0)}) : text(c.noDays));
-  return {
-    verdict_title: text(c.title),
-    golden_quote: days ? fmt(c.goldenDays, {days: dayCount(days)}) : text(c.goldenPlain),
-    insights: notes
-  };
-}
-  function currentAngle() {
-    const supplied = Object.assign({}, ANG, NARR.p5 || {});
-    const id = STATE.angle || supplied.angle || 'magazine';
-    const variant = get(ANG, 'variants.' + id, null) || (id !== (supplied.angle || 'magazine') ? localAngle(id) : {});
-    return Object.assign({}, supplied, variant, {angle:id});
-  }
-  function imprint(n) {
-    // 卡 5 的「天亮前的窗台」始终是深靛夜空（不再随 diagnosis 切浅底），角标统一用浅墨；
-    // 顶部同心圆 + FAMILIAR 与 yearInReview 落在 p5 顶栏预留区，paint5 不再重复画字标。
-    const ink = n === 4 ? '#241b29' : '#fffaf5';
-    const film = n === 5 ? 'p5_film' : 'film' + n;
-    const noise = `<defs><filter id="${film}" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency=".73" numOctaves="3" stitchTiles="stitch" seed="9"/><feColorMatrix type="saturate" values="0"/></filter></defs>
-      <rect width="540" height="960" filter="url(#${film})" opacity=".095" pointer-events="none"/>`;
-    // 卡 5 的底部数据条占到 y=900：截止时间与页脚整体下移几像素，避免压在磨砂条边缘上。
-    const cutY = n === 5 ? 918 : 906, footY = n === 5 ? 938 : 929, markY = n === 5 ? 942 : 923;
-    // 品牌标统一为 Familiar 同心圆（与卡 2 徽章 / 空态同一套几何）。
-    const stamp = `<g fill="none" stroke="${ink}" stroke-width="2.7"><circle cx="45.5" cy="44" r="15.2"/><circle cx="45.5" cy="44" r="8.4"/></g><circle cx="45.5" cy="44" r="3" fill="${ink}"/>` +
-      txt('FAMILIAR', 71, 51, 20, ink, 850, 'start', SANS, -.6) + txt(T.yearInReview, 510, 50, 14, ink, 650, 'end', MONO, 1.5) +
-      `<path d="M30 ${markY}h18m-9-9v18M492 ${markY}h18m-9-9v18" fill="none" stroke="${ink}" stroke-width="1.5"/>` +
-      txt(cutoffLabel(), 270, cutY, 14, ink, 700, 'middle', SANS, .12, 476) +
-      txt(`FAMILIAR  /  ${YEAR}`, 64, footY, 14, ink, 700, 'start', MONO, 1.15) +
-      txt(`0${n} — 05`, 476, footY, 15, ink, 600, 'end', MONO, 1.2);
-    html('finish' + n, noise + stamp);
-  }
-  // ---------- v5 · 图标系统（图形库在 Python：`brand_marks.py`；模板只按 brand_id 查注入表） ----------
-  // 匹配顺序固定三步，顺序不许换（查表只有一个入口 `brandResolve`）：
-  //   1) **精确 brand_id 查注入表**：`CEN.brands[kind][brand_id]`，键是数据层原样值（`claude_code` / `anthropic`）。
-  //      新产物 100% 走这一步——渲染层已经把本次盘面出现过的每个 brand_id 都注了进来，一行不少。
-  //   2) **旧正则（只为老产物兼容）**：`LEGACY_AGENT_ROUTES` / `LEGACY_MODEL_ROUTES` 只把「名字」折成 brand_id
-  //      再回表查，**绝不直接出图**。新产物 100% 走精确查表，永远用不到这两张表；它们存在的唯一理由是
-  //      v5 之前生成的 payload 没有 `brands` 键、行上也没有 brand_id，只剩名字可用。
-  //   3) **`unknown` 中性标**：数据层认不出的行（brand_id 回落成了行 id）画这枚中性圆环，不冒充任何品牌。
-  //   4) 三步全落空才轮到字母兜底（中性底板 + 首字母）；面板路径上它不可达，见 `iconOf()` 上的注释。
-  // 写死在模板里的品牌图形表已经删干净：模板不持有任何品牌图形，图形资产只存在 Python 库里。
-  var BRAND_TABLE = (CEN && CEN.brands && typeof CEN.brands === 'object') ? CEN.brands : {};
-  var BRAND_NEUTRAL = '#5B5B6B';
-
-  // 旧正则 → brand_id：**只为老产物兼容，新产物 100% 走精确查表**。新产物面板上每一行的 brand_id 都在
-  // 注入表里，第一步就命中，这两张表永远轮不到；留着只是给 v5 之前的 payload（有行没 brand_id、只剩名字）一条退路。
-  // 折叠目标与 pricing.py 的闭集一致：agent 侧 claude_code / gemini_cli，模型侧 anthropic / google，两侧永不互串。
-  var LEGACY_AGENT_ROUTES = [
-    [/\bwork[ _-]?buddy\b/i, 'workbuddy'],
-    [/\bgrok[ _-]?bot\b/i, 'grok_bot'],
-    [/\b(?:ompi?|oh[ _-]?my[ _-]?pi)\b/i, 'omp'],
-    [/\bz[ _-]?code\b/i, 'zcode'],
-    [/\bcraft(?:[ _-]?agents)?\b/i, 'craft_agents'],
-    [/\bkilo(?:[ _-]?code)?\b/i, 'kilo'],
-    [/\bmimo(?:[ _-]?code)?\b/i, 'mimo_code'],
-    [/familiar/i, 'familiar'],
-    [/muse/i, 'muse'],
-    [/anti[ _-]?gravity/i, 'antigravity'],
-    [/deep[ _-]?seek[ _-]?harness|deep[ _-]?shell|\bdsh\b/i, 'dsh'],
-    [/claude[ _-]?code|claude|anthropic|sonnet|opus|haiku/i, 'claude_code'],
-    [/codex|chatgpt|\bgpt(?:\b|[-_0-9])|openai|\bo[134](?:\b|[-_])/i, 'codex'],
-    [/cursor/i, 'cursor'],
-    [/windsurf|codeium/i, 'windsurf'],
-    [/kiro/i, 'kiro'],
-    [/open[ _-]?code/i, 'opencode'],
-    [/(?:^|[\s/:._-])pi(?:$|[\s/:._-])/i, 'pi'],
-    [/devin|swe[ _-]?agent/i, 'devin'],
-    [/qoder/i, 'qoder'],
-    [/grok|\bxai\b/i, 'grok'],
-    [/gemini|google[ _-]?(?:ai|antigravity)|bard/i, 'gemini_cli'],
-    [/kimi|moonshot/i, 'kimi'],
-    [/cline/i, 'cline'],
-    [/copilot|github[ _-]?copilot/i, 'copilot'],
-    [/codebuddy/i, 'codebuddy'],
-    [/hermes/i, 'hermes'],
-    [/openclaw/i, 'openclaw'],
-    [/droid|factory[ _-]?ai/i, 'droid']
-  ];
-
-  // 模型家族路由 → 模型侧 brand_id（顺序：最具体的在前；同属「只为老产物兼容」，新产物不走这里）。
-  var LEGACY_MODEL_ROUTES = [
-    [/claude|anthropic|sonnet|opus|haiku/i, 'anthropic'],
-    [/deep[ _-]?seek/i, 'deepseek'],
-    [/gemini|google|bard|palm/i, 'google'],
-    [/grok|\bxai\b/i, 'xai'],
-    [/kimi|moonshot/i, 'moonshot'],
-    [/qwen|tongyi|通义|千问/i, 'alibaba'],
-    [/llama|\bmeta\b|meta[ _-]?llama/i, 'meta'],
-    [/mistral|mixtral|codestral|devstral|magistral/i, 'mistral'],
-    [/glm|chatglm|zhipu|智谱|清言/i, 'zhipu'],
-    [/minimax|abab|hailuo|海螺/i, 'minimax'],
-    [/doubao|seed[ _-]|bytedance|豆包/i, 'bytedance'],
-    [/cohere|command[ _-]?r/i, 'cohere'],
-    [/nova|amazon|bedrock/i, 'amazon'],
-    [/\bgpt(?:\b|[-_0-9])|openai|chatgpt|\bo[134](?:\b|[-_])|davinci|codex/i, 'openai']
-  ];
-
-  // 正则用的探针串：所有可能带着名字的字段拼起来。
-  function c03Probe(item) {
-    if (item === null || typeof item !== 'object') { return text(item); }
-    const rows = [item.brand_id, item.id, item.name, item.model, item.family, item.label];
-    const seen = [];
-    for (let i = 0; i < rows.length; i += 1) {
-      const v = text(rows[i]);
-      if (v && seen.indexOf(v) < 0) { seen.push(v); }
-    }
-    return seen.join(' / ');
-  }
-
+  // ---------- 品牌图标：只按注入表 CEN.brands 的 brand_id 查 ----------
+  var BRAND_TABLE = (CEN && CEN.brands && typeof CEN.brands === "object") ? CEN.brands : {};
   function brandSide(kind) {
-    const t = BRAND_TABLE[kind];
-    return t && typeof t === 'object' ? t : {};
+    var t = BRAND_TABLE[kind];
+    return t && typeof t === "object" ? t : {};
   }
-
-  // 第 1 步：精确查注入表。只认 `brand_id` 原样值——对象取 `item.brand_id`，字符串就是它自己。
-  // 这里**不做**归一化、不做名字模糊匹配：名字归第 2 步的旧正则管，精确查表的面不许被撑大。
-  function brandExact(table, item) {
-    const raw = item !== null && typeof item === 'object' ? item.brand_id : item;
-    const key = text(raw);
-    return key && table[key] ? key : '';
+  function brandLetter(item) {
+    var raw = item && typeof item === "object" ? (item.name || item.id || item.brand_id || item.model || "") : (item || "");
+    var chars = Array.from(String(raw).replace(/[^0-9a-zA-Z\u4e00-\u9fff]/g, ""));
+    return (chars[0] || "+").toUpperCase();
   }
-
-  function c03Route(routes, probe) {
-    const k = text(probe);
-    if (!k) { return ''; }
-    for (let i = 0; i < routes.length; i += 1) {
-      if (routes[i][0].test(k)) { return routes[i][1]; }
+  function brandLookup(kind, item) {
+    var table = brandSide(kind);
+    var rawId = item && typeof item === "object" ? (item.brand_id || item.id || "") : (item || "");
+    var key = text(rawId);
+    var hit = (key && Object.prototype.hasOwnProperty.call(table, key) && table[key])
+      ? table[key]
+      : (Object.prototype.hasOwnProperty.call(table, "unknown") && table.unknown ? table.unknown : null);
+    if (hit && hit.art) {
+      var color = text(hit.color) || "#5B5B6B";
+      return { color: color, svg: '<svg viewBox="0 0 100 100" aria-hidden="true">' + hit.art + '</svg>' };
     }
-    return '';
+    return { color: "#5B5B6B", svg: '<svg viewBox="0 0 100 100" aria-hidden="true"><text x="50" y="69" text-anchor="middle" fill="#FFFFFF" font-family="Helvetica Neue,Arial,sans-serif" font-size="56" font-weight="900">' + esc(brandLetter(item)) + '</text></svg>' };
+  }
+  function markHTML(kind, item, sizeClass) {
+    var look = brandLookup(kind, item);
+    return '<span class="logo ' + (sizeClass || "") + '" style="background:' + esc(look.color) + '">' + look.svg + '</span>';
+  }
+  function setLogoElement(target, kind, item) {
+    if (!target) return;
+    var look = brandLookup(kind, item);
+    target.style.background = look.color;
+    target.innerHTML = look.svg;
   }
 
-  // 三步查表（+ 字母兜底）：精确 brand_id → 旧正则（老产物）→ `unknown` 中性标 → 空。
-  // 分侧靠 `brandSide(kind)` 一处收口：Agent 列只读 `brands.agent`，模型列只读 `brands.model`，两侧永不互串。
-  function brandResolve(kind, item) {
-    const table = brandSide(kind);
-    let key = brandExact(table, item);
-    let hit = key ? table[key] : null;
-    if (!hit || !hit.art) {
-      const routed = c03Route(kind === 'model' ? LEGACY_MODEL_ROUTES : LEGACY_AGENT_ROUTES, c03Probe(item));
-      hit = routed && table[routed] ? table[routed] : null;
-      key = hit ? routed : '';
-    }
-    if ((!hit || !hit.art) && table.unknown && table.unknown.art) {
-      hit = table.unknown;
-      key = 'unknown';
-    }
-    if (!hit || !hit.art) { return { key: '', c: '', art: '', light: false }; }
-    return { key: key, c: text(hit.color) || BRAND_NEUTRAL, art: hit.art, light: hit.light === true };
-  }
-
-  // 字母兜底：名字的首字母 / 首字，取不到就用「+」。
-  function c03Letter(item) {
-    const raw = item !== null && typeof item === 'object'
-      ? text(item.name || item.id || item.brand_id || item.model || item.label)
-      : text(item);
-    const chars = Array.from(raw.replace(/[^0-9a-zA-Z\u4e00-\u9fff]/g, ''));
-    const head = chars.length ? chars[0] : '+';
-    return head.toUpperCase();
-  }
-
-  function c03LetterArt(item) {
-    return `<text x="50" y="69" text-anchor="middle" fill="#FFFFFF" font-family="${esc(SANS)}" font-size="56" font-weight="900">${esc(c03Letter(item))}</text>`;
-  }
-
-  // 底板（方块给 Agent / 圆形给模型）+ 库里的图形。
-  //
-  // 「字母兜底」这条路径在面板上 **0 命中**，原因是渲染层的注入契约而不是运气：
-  // `render._brand_marks_of()` 把本次盘面出现过的每个 brand_id 都注进来，闭集认不出的行额外补一枚
-  // `unknown`——所以 `hit.art` 在 Agent 列 / 模型列上恒为真，`c03LetterArt` 的短路分支永远走不到。
-  // 唯一会走到它的是「手工塞进 HTML 的、既没有 brands、名字也认不出」的 payload（不是本产物形态）。
-  function iconOf(kind, item, x, y, size, round) {
-    const hit = brandResolve(kind, item);
-    const c = hit.art ? hit.c : BRAND_NEUTRAL;
-    const art = hit.art || c03LetterArt(item); // LETTER_FALLBACK（全模板唯一调用点，受 hit.art 短路保护）
-    return `<g aria-hidden="true" transform="translate(${num(x)} ${num(y)}) scale(${num(size)/100})"><rect width="100" height="100" rx="${round ? 50 : 23}" fill="${c}"/>${art}</g>`;
-  }
-
-  // 两个入口，严格分侧，不许互相转调：Agent 列只查 `brands.agent`，模型列只查 `brands.model`。
-  function agentIcon(item, x, y, size, round) { return iconOf('agent', item, x, y, size, round); }
-  function modelIcon(item, x, y, size, round) { return iconOf('model', item, x, y, size, round); }
-  // Artwork 1
-function paint1() {
-  const view = NARR.billing;
-  const rows = view?.rows || [];
-  const exact = exactUsage();
-  const measured = num(view ? view.measured_tokens ?? view.total?.known_sum : CEN.tokens?.measured_tokens);
-  const amount = exact ? num(view.total.value) : measured;
-  const sessions = num(get(CEN, 'sessions.total', 0));
-  const hero = amount > 0 ? tok(amount) : sessions ? int(sessions) : YEAR;
-  const ratios = exact ? view.ratios : null;
-  const read = num(ratios?.input_ratio), write = num(ratios?.output_ratio), hit = num(ratios?.cache_hit_ratio);
-  const BVdisplay = view?.ratio_display;
-  const readText = read ? text(BVdisplay?.input_ratio) || pct(read) : '';
-  const writeText = write ? text(BVdisplay?.output_ratio) || pct(write) : '';
-  const hitText = hit ? text(BVdisplay?.cache_hit_ratio) || pct(hit) : '';
-  const ink = '#241c31', chalk = '#fffaf3';
-  el('bill-a11y-title').textContent = T.p1receipt;
-  const core = dark() ? '#130c24' : '#241539';
-  /* ---------------- 舞台：紫色叠卡 + 票据底（沿用 v4 版式，不改风格） ---------------- */
-  let page = `<defs>
-      <radialGradient id="ledgerHalo" cx="20%" cy="48%" r="68%"><stop stop-color="#c96eff"/><stop offset=".38" stop-color="#692ac6"/><stop offset=".8" stop-color="${core}"/><stop offset="1" stop-color="#100d19"/></radialGradient>
-      <radialGradient id="ember"><stop stop-color="#fff9bf"/><stop offset=".15" stop-color="#ff9a4d"/><stop offset=".49" stop-color="#ff4a35" stop-opacity=".8"/><stop offset="1" stop-color="#fa4b39" stop-opacity="0"/></radialGradient>
-      <linearGradient id="thread" x1="0" x2="1" y1="0" y2=".1"><stop stop-color="#efa4ff"/><stop offset=".4" stop-color="#ffdbde"/><stop offset="1" stop-color="#ff8e54"/></linearGradient>
-      <linearGradient id="ledgerPaper" x1="0" x2=".9" y1="0" y2="1"><stop stop-color="#fffbee"/><stop offset=".55" stop-color="#f7f1df"/><stop offset="1" stop-color="#fff8e9"/></linearGradient>
-      <filter id="ledgerShadow" x="-25%" width="150%" y="-20%" height="150%"><feGaussianBlur stdDeviation="11"/></filter>
-    </defs><rect width="540" height="960" fill="url(#ledgerHalo)"/>
-    <ellipse cx="540" cy="378" rx="248" ry="205" fill="url(#ember)"/><ellipse cx="-42" cy="783" rx="166" ry="300" fill="url(#ember)" opacity=".64"/>
-    <g opacity=".073" transform="rotate(-13 382 130)">${txt('’' + YY, 558, 220, 318, chalk, 900, 'end', SANS, -28)}</g>`;
-  for (let i=0;i<38;i++) {
-    page += `<path d="M-110 ${496 + i * 3.5} C 42 ${274-i*1.1} 307 ${686+i*3.6} 639 ${89+i*4.3}" fill="none" stroke="url(#thread)" opacity="${.13 + .5*Math.pow(1-i/38,4)}" stroke-width="${i===0?2.6:.92}"/>`;
-  }
-  const sparkle = (x,y,r) => `<path transform="translate(${x} ${y}) scale(${r/10})" fill="#fff0ca" d="M0-14Q1-1 11 0Q1 1 0 14Q-1 1-11 0Q-1-1 0-14"/>`;
-  page += sparkle(464,104,11) + sparkle(489,93,4) + sparkle(19,411,8);
-  const opener = !amount ? T.yearInReview : T.openerPlain;
-  page += txt(opener, 31, 133, 28, chalk, 650, 'start', SANS, -.5, 411);
-  page += `<g transform="rotate(-2.8 270 217)">${txt(hero, 26, 265, 144, '#fffcf0', 950, 'start', SANS, -4.2, 482)}</g>`;
-  page += txt(amount ? (LANG === 'en' && amount === 1 ? 'T O K E N' : 'T O K E N S') : sessions ? T.sessionsTotal : '', 36, 308, 20, '#f4e9ff', 780, 'start', MONO, 1.3);
-  if (hitText) page += txt(T.cacheHitPrefix + hitText, 506, 308, 19, '#fff9fa', 620, 'end', SANS, -.2, 250);
-  const outW = write ? Math.max(6, Math.min(472, 472 * write)) : 0;
-  if (read || write) {
-    page += `<rect x="34" y="340" width="472" height="20" fill="#e3cbff"/>`;
-    if (write) page += `<rect x="${506-outW}" y="338" width="${outW}" height="24" fill="#e8ff64"/><path d="M${506-outW/2} 363v10h-12" stroke="#f2ff94" stroke-width="1.8" fill="none"/>`;
-  }
-  if (readText) page += txt(readText+'  '+T.contextRead,34,394,22,chalk,750,'start',SANS,-.3,278);
-  if (writeText) page += txt(writeText+'  '+T.written,506,394,24,'#f5ff9b',800,'end',SANS,-.4,178);
-  if (!read && !write && amount) {
-    const activity = [[sessions, T.sessionsTotal], [num(CEN.activity?.days_active), T.activeDays]]
-      .filter(([value]) => value > 0);
-    activity.forEach(([value, label], index) => {
-      const span = 480 / activity.length, center = 30 + (index + .5) * span;
-      page += txt(int(value), center, 361, 34, chalk, 850, 'middle', SANS, -.6, span - 14) +
-        txt(label, center, 390, 20, chalk, 650, 'middle', SANS, 0, span - 14);
-    });
-  }
-  html('art1', page);
-
-  const cost = view?.cost || {};
-  const complete = exactCost();
-  const price = num(cost.priced_subtotal ?? cost.known_subtotal ?? (complete ? cost.amount : 0));
-  const priced = price > 0 && cost.has_priced_usage === true && cost.status !== 'estimated';
-  const spendModels = priced ? (cost.by_model || []).filter(model =>
-    num(model.usd) > 0 && !model.estimated && text(model.name || model.model) &&
-    !/^(unknown|<synthetic>)$/i.test(text(model.name || model.model))
-  ).sort((left, right) => num(right.usd) - num(left.usd)).slice(0, 3) : [];
-  const usageModels = (Array.isArray(CEN.models) ? CEN.models : []).filter(model =>
-    model && num(model.tokens) > 0 && text(model.name || model.id || model.model) &&
-    !/^(unknown|<synthetic>)$/i.test(text(model.name || model.id || model.model))
-  ).sort((left, right) => num(right.tokens) - num(left.tokens)).slice(0, 3);
-  const totals = [];
-  if (amount) totals.push([exact ? T.totalUsage : T.measuredUsage, tok(amount), '#160d26']);
-  if (priced) totals.push([T.subtotalLabel, cash(price), '#4b1d95']);
-  // 版式：上方两段榜单（用量优先、字号最大；费用其次），底部合计行 + 条形码。
-  // 所有尺寸按实际条目数计算，不足 3 条时自然收紧，绝不补空行；总高度始终留在 464 内。
-  const usageHeadStep = 26, usageRowStep = 36;
-  const spendHeadStep = 24, spendRowStep = 29;
-  const totStep = 42, bandPad = 8;
-  let layY = 58;
-  layY += usageModels.length ? usageHeadStep + usageModels.length * usageRowStep : 0;
-  if (usageModels.length && spendModels.length) layY += 4;
-  layY += spendModels.length ? spendHeadStep + spendModels.length * spendRowStep : 0;
-  const bandTop = totals.length ? layY + 8 : layY;
-  const bandHeight = totals.length ? totals.length * totStep + bandPad : 0;
-  const barcodeTop = bandTop + bandHeight + 10;
-  const paper = barcodeTop + 16 + 8;
-  const serial = sessions ? YEAR + '-' + String(sessions).padStart(5, '0') : YEAR;
-  let cuts = 'M0 8';
-  for (let i=0;i<33;i++) cuts += 'l7-7 7 7';
-  cuts += 'V' + (paper - 7);
-  for (let i=0;i<33;i++) cuts += 'l-7 7 -7 -7';
-  cuts += 'Z';
-
-  const ticketTop = Math.min(416 + (464-paper)/2, 880 - Math.ceil(paper * .9995 + 24));
-  let ticket = `<g transform="translate(39 ${ticketTop}) rotate(-2.6 231 ${paper/2})">
-      <path d="${cuts}" fill="#130920" opacity=".72" transform="translate(6 13)" filter="url(#ledgerShadow)"/>
-      <path d="${cuts}" fill="url(#ledgerPaper)"/>
-      <path d="M19 54H443" stroke="#564357" stroke-width="1.4" stroke-dasharray="6 5"/>`;
-  ticket += txt(T.receiptTitle,21,42,32,ink,900,'start',SANS,-.5,228) +
-    txt('Nº '+serial,441,41,20,ink,650,'end',MONO,0,188);
-  const spoken = [];
-  if (readText) spoken.push(T.contextRead + ' ' + readText);
-  if (writeText) spoken.push(T.outputShare + ' ' + writeText);
-  if (hitText) spoken.push(T.cacheHitPrefix + hitText);
-  function pairAt(y, label, value, size, figure, width, x = 21, span = 420, valueFill = ink, labelWeight = 750, valueWeight = 850) {
-    const valueWidth = Math.min(width, widthOf(value, figure, valueWeight, MONO, 0) + 2);
-    ticket += txt(label,x,y,size,ink,labelWeight,'start',SANS,-.4,span-valueWidth-12) +
-      txt(value,x+span,y,figure,valueFill,valueWeight,'end',MONO,0,valueWidth);
-    spoken.push(label + ' ' + value);
-  }
-  let cursor = 58;
-  if (usageModels.length) {
-    const heading = LANG === 'en' ? 'Top ' + usageModels.length + ' by usage' : '用量最多 · 前 ' + usageModels.length + ' 名';
-    ticket += txt(heading,21,cursor+20,20,'#5d2a73',850,'start',SANS,.2,420);
-    spoken.push(heading);
-    cursor += usageHeadStep;
-    const rowTop = cursor;
-    usageModels.forEach((model, index) => {
-      const y = rowTop + 28.5 + index * usageRowStep;
-      pairAt(y, text(model.name || model.id || model.model), tok(model.tokens), 25, 30, 188, 21, 420, ink, 800, 900);
-    });
-    cursor = rowTop + usageModels.length * usageRowStep;
-  }
-  if (spendModels.length) {
-    if (usageModels.length) cursor += 4;
-    const heading = LANG === 'en' ? 'Top ' + spendModels.length + ' by spend' : '最烧钱 · 前 ' + spendModels.length + ' 名';
-    ticket += txt(heading,21,cursor+19,18,'#71445f',850,'start',SANS,.2,420);
-    spoken.push(heading);
-    cursor += spendHeadStep;
-    const rowTop = cursor;
-    spendModels.forEach((model, index) => {
-      const y = rowTop + 23.5 + index * spendRowStep;
-      pairAt(y, text(model.name || model.model), cash(model.usd), 20, 24, 150, 21, 420, ink, 750, 850);
-    });
-    cursor = rowTop + spendModels.length * spendRowStep;
-  }
-  if (totals.length) {
-    ticket += `<rect x="13" y="${bandTop}" width="436" height="${bandHeight}" rx="8" fill="#efe3ca"/>` +
-      `<path d="M21 ${bandTop}H441" stroke="${ink}" stroke-width="2.4"/>`;
-    totals.forEach(([label, value, valueFill], index) => {
-      pairAt(bandTop + 34 + index * totStep, label, value, 23, 33, 274, 21, 420, valueFill, 850, 950);
-    });
-  }
-  ticket += barcode(21, barcodeTop, 420, 16, ink) + '</g>';
-  el('bill-a11y-desc').textContent = spoken.join(' · ');
-  names[0] = [T.p1receipt, ...spoken, cutoffLabel()].filter(Boolean).join(' · ');
-  html('bill-receipt', ticket);
-}
-  // Artwork 2
-function paint2() {
-  const ink = '#fffbef', citrus = '#ddff60', pale = '#e1deff';
-  const billTokensOk = exactUsage();
-
-  /* 排行取数：只留真名条目，Token 优先 / Session 兜底，最多 5 位 */
-  const listOf = key => { const raw = get(CEN, key, []); return Array.isArray(raw) ? raw : []; };
-  const ranked = key => listOf(key).filter(item => item && text(item.name || item.id) &&
-    !/^(?:<synthetic>|unknown)$/i.test(text(item.name || item.id)) && (num(item.tokens) > 0 || num(item.sessions) > 0))
-    .sort((a, b) => (billTokensOk ? num(b.tokens) - num(a.tokens) : 0) || num(b.sessions) - num(a.sessions)).slice(0, 5);
-  const agents = ranked('agents'), models = ranked('models');
-  const count = Math.max(agents.length, models.length);
-  const both = agents.length > 0 && models.length > 0;
-  const solo = count === 1, bare = count === 0;
-  const rowStep = count > 1 ? 313 / (count - 1) : 0;
-
-  const nameOf = item => text(item && (item.name || item.id));
-  const metric = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) + ' ' + tokenUnit(item.tokens) : sessionCount(item.sessions);
-  const valueOf = item => billTokensOk && num(item.tokens) > 0 ? tok(item.tokens) : int(item.sessions);
-  const unitOf = item => billTokensOk && num(item.tokens) > 0 ? tokenUnit(item.tokens) : sessionUnit(item.sessions);
-  const subOf = item => billTokensOk && num(item.tokens) > 0 && num(item.sessions) > 0 ? sessionCount(item.sessions) : '';
-  const heroLine = item => billTokensOk && num(item.share) > 0 ? pct(item.share) + ' ' + T.shareOfYear : metric(item);
-
-  /* 图标严格分调：Agent 列只走 agentIcon，模型列只走 modelIcon，item 原样交给查表函数读 brand_id */
-  const agentMark = (item, x, y, size, round) => agentIcon(item, x, y, size, round);
-  const modelMark = (item, x, y, size, round) => modelIcon(item, x, y, size, round);
-
-  const spangle = (x, y, r) => `<path transform="translate(${x} ${y}) scale(${r})" d="M0 -1Q.1 -.1 1 0Q.1 .1 0 1Q-.1 .1 -1 0Q-.1 -.1 0 -1" fill="${ink}"/>`;
-  const block = (value, x, y, w, size, weight, fill, lead, maxLines) =>
-    lines(value, w, size, weight, maxLines == null ? 2 : maxLines)
-      .map((row, i) => txt(row, x, y + i * lead, size, fill, weight, 'middle', SANS, -.45, w)).join('');
-  /* 英文 P2 标题：允许最多 3 行并按可用高度上移 / 适度缩字号，完整放下，绝不用省略号截断。 */
-  const fitHeadline = (value, x, width, bottom, size, weight, fill, minSize) => {
-    const copy = text(value);
-    if (!copy) return '';
-    const floor = minSize == null ? 16 : minSize;
-    for (let s = size; s >= floor; s--) {
-      const rows = wrapExact(copy, width, s, weight, SANS);
-      if (rows.length > 3) continue;
-      const lead = Math.round(s * 1.22);
-      const y = bottom - (rows.length - 1) * lead;
-      if (y < 640) continue;
-      return block(copy, x, y, width, s, weight, fill, lead, 3);
-    }
-    const lead = Math.round(floor * 1.22);
-    return block(copy, x, bottom - 2 * lead, width, floor, weight, fill, lead, 3);
-  };
-
-  /* 冠军位：金箔徽章底先画，图标叠在上面；方形给 Agent，圆形给模型 */
-  function crest(item, isModel, x, y, size) {
-    const half = size / 2, round = isModel;
-    const shell = round
-      ? `<circle cy="11" r="${half + 7}" fill="#190e58"/><circle cy="6" r="${half + 7}" fill="#8f71dc"/><circle r="${half + 7}" fill="url(#crewFoil)"/>`
-      : `<rect x="${-half - 7}" y="${-half - 4}" width="${size + 14}" height="${size + 14}" rx="38" fill="#190e58"/>` +
-        `<rect x="${-half - 7}" y="${-half - 9}" width="${size + 14}" height="${size + 14}" rx="38" fill="#8f71dc"/>` +
-        `<rect x="${-half - 7}" y="${-half - 7}" width="${size + 14}" height="${size + 14}" rx="38" fill="url(#crewFoil)"/>`;
-    const glyph = round ? modelMark(item, -half, -half, size, true) : agentMark(item, -half, -half, size, false);
-    return `<g transform="translate(${x} ${y}) rotate(${round ? 9 : -9})">${shell}${glyph}</g>`;
-  }
-
-  /* 轻度用户的大指标面板：小标 / 大数 / 单位 / 另一维度的补充 */
-  function statCard(item, isModel, cx, y, w) {
-    const half = w / 2, sub = subOf(item);
-    return `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="url(#crewGlass)"/>` +
-      `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
-      txt(isModel ? T.p2fav : T.p2tools, cx, y + 44, 15, pale, 750, 'middle', SANS, .35, w - 40) +
-      txt(valueOf(item), cx, y + 112, 46, ink, 850, 'middle', MONO, -1.8, w - 34) +
-      txt(unitOf(item), cx, y + 140, 16, citrus, 700, 'middle', MONO, 1, w - 40) +
-      `<path d="M${cx - 26} ${y + 162}h52" stroke="${pale}" stroke-opacity=".4" stroke-width="1.4"/>` +
-      (sub ? txt(sub, cx, y + 190, 17, pale, 600, 'middle', MONO, -.2, w - 40) : '');
-  }
-
-  /* 只有两位搭档时，第二位并进同一块玻璃面板，版面高度与轻度用户对齐 */
-  function runnerPanel(item, isModel, cx, y, w) {
-    const half = w / 2, share = billTokensOk ? Math.max(0, Math.min(1, num(item.share))) : 0;
-    const split = LANG === 'en' && share > 0;
-    const bar = share > 0
-      ? `<rect x="${cx - half + 24}" y="${y + 182}" width="${w - 48}" height="6" rx="3" fill="#241a52" fill-opacity=".55"/>` +
-        `<rect x="${cx - half + 24}" y="${y + 182}" width="${(w - 48) * share}" height="6" rx="3" fill="${citrus}"/>` +
-        txt(pct(share), cx + half - 24, y + (split ? 162 : 166), 13, pale, 700, 'end', MONO, .2, split ? 54 : 0)
-      : '';
-    return `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="url(#crewGlass)"/>` +
-      `<rect x="${cx - half}" y="${y}" width="${w}" height="210" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
-      txt(isModel ? T.p2secondModel : T.p2secondTools, cx, y + 40, 15, pale, 750, 'middle', SANS, .35, w - 40) +
-      (isModel ? modelMark(item, cx - 26, y + 54, 52, true) : agentMark(item, cx - 26, y + 54, 52, false)) +
-      txt(nameOf(item), cx, y + 136, 21, ink, 750, 'middle', SANS, -.6, w - 36) +
-      txt(metric(item), split ? cx - half + 24 : cx, y + 162, 16, pale, 650, split ? 'start' : 'middle', MONO, -.3, split ? w - 116 : w - 40) + bar;
-  }
-
-  /* 舞台：紫色渐变 + 玻璃 + 金箔，深浅两套底 */
-  let art = `<defs>
-      <linearGradient id="crewSky" x2=".85" y2="1"><stop stop-color="${dark() ? '#351c8e' : '#6827ee'}"/><stop offset=".51" stop-color="${dark() ? '#1c136a' : '#3e16c1'}"/><stop offset="1" stop-color="#0f0a46"/></linearGradient>
-      <radialGradient id="crewHaze"><stop stop-color="#ac85ff" stop-opacity=".91"/><stop offset="1" stop-color="#7756ff" stop-opacity="0"/></radialGradient>
-      <linearGradient id="crewFoil" x2=".85" y2="1"><stop stop-color="#fff"/><stop offset=".3" stop-color="#c6baff"/><stop offset=".55" stop-color="#fff5cf"/><stop offset=".78" stop-color="#fffbff"/><stop offset="1" stop-color="#928dff"/></linearGradient>
-      <linearGradient id="crewGlass"><stop stop-color="#e3d4ff" stop-opacity=".19"/><stop offset=".6" stop-color="#d6d6ff" stop-opacity=".065"/><stop offset="1" stop-color="#e2deff" stop-opacity=".15"/></linearGradient>
-      <pattern id="crewGrid" width="39" height="39" patternUnits="userSpaceOnUse" patternTransform="rotate(-27)"><path d="M0 39V0H39" stroke="#ddd1ff" stroke-opacity=".18" stroke-width="1.1" fill="none"/></pattern>
-      </defs><rect width="540" height="960" fill="url(#crewSky)"/><ellipse cx="398" cy="284" rx="377" ry="365" fill="url(#crewHaze)"/>
-      <rect width="540" height="960" fill="url(#crewGrid)"/><g transform="rotate(-10 332 315)" opacity=".075">${txt("'" + YY, 565, 443, 442, ink, 900, 'end', SANS, -38)}</g>
-      <path d="M-90 428Q426 273 640 133M-90 442Q431 284 640 146" fill="none" stroke="#f8f4ff" stroke-opacity=".24" stroke-width="2"/>
-      <g transform="rotate(-3 270 135)">${txt(T.yearTeam, 268, 165, 100, ink, 950, 'middle', SANS, -5, 465)}
-      <path d="M355 182q68 -14 137 -12q-93 7 -139 19Z" fill="${citrus}"/></g>`;
-  art += spangle(44, 199, 13) + spangle(491, 378, 17) + spangle(508, 359, 6) + spangle(170, 77, 6);
-
-  if (both) {
-    const burst = Array.from({ length: 32 }, (_, i) => {
-      const theta = Math.PI * i / 16, r = i % 2 ? 34 : 43;
-      return `${Math.cos(theta) * r},${Math.sin(theta) * r}`;
-    }).join(' ');
-    art += `<g transform="translate(270 ${count <= 2 ? 310 : 301}) rotate(-9)"><polygon points="${burst}" fill="${ink}"/>${txt('01', 0, 12, 35, '#231153', 950, 'middle', SANS, -2)}</g>`;
-  }
-
-  if (count > 2) {
-    art += `<path d="M0 503L540 478V960H0Z" fill="#110940" fill-opacity=".37"/>`;
-    for (let i = 1; i < count; i++) {
-      const y = 558 + (i - .5) * rowStep;
-      art += `<rect x="23" y="${y - 34}" width="494" height="68" rx="12" fill="url(#crewGlass)"/>` +
-        txt(String(i + 1).padStart(2, '0'), 270, y + 13, 38, '#ddceff', 900, 'middle', SANS, -2.1);
-    }
-  } else if (count > 0) {
-    /* 一位或两位搭档：徽章坐上方，玻璃面板撑住中段，句子垫到底部 */
-    const head = text(get(NARR, 'p2.headline', '')) || T.onePartnerHead;
-    const note = text(get(NARR, 'p2.model_note', '')) || text(get(NARR, 'p2.agent_note', '')) ||
-      T.nextYearRoster;
-    art += `<path d="M74 494H466" stroke="${pale}" stroke-opacity=".2" stroke-width="1.2" stroke-dasharray="5 7"/>`;
-    art += LANG === 'en'
-      ? fitHeadline(head, 270, 452, 804, 31, 780, ink, 16)
-      : block(head, 270, 766, 452, 31, 780, ink, 38, 2);
-    art += `<path d="M234 822h72" stroke="${citrus}" stroke-width="3" stroke-linecap="round"/>`;
-    if (LANG === 'en') {
-      let size = 18;
-      while (size > 1 && wrapExact(note, 436, size, 600).length > 3) size--;
-      art += block(note, 270, 856, 436, size, 600, pale, 24, 99);
+  // ---------- P1 年度账单 ----------
+  function paint1() {
+    var view = NARR.billing || {};
+    var hasView = !!(view && typeof view === "object" && Object.keys(view).length);
+    var tokens = CEN.tokens || {};
+    var exact = exactUsage();
+    var measured = num(hasView
+      ? (view.measured_tokens != null ? view.measured_tokens : (view.total && view.total.known_sum))
+      : tokens.measured_tokens);
+    var amount = exact ? num(view.total.value) : measured;
+    var sessions = num(get(CEN, "sessions.total", 0));
+    var hero = amount > 0 ? tok(amount) : (sessions > 0 ? int(sessions) : YEAR);
+    var ratios = exact ? (view.ratios || null) : null;
+    var ratioDisp = exact ? (view.ratio_display || null) : null;
+    var inputRatio = ratios ? num(ratios.input_ratio) : 0;
+    var outputRatio = ratios ? num(ratios.output_ratio) : 0;
+    var hitRatio = ratios ? num(ratios.cache_hit_ratio) : 0;
+    var inputText = inputRatio > 0 ? (text(ratioDisp && ratioDisp.input_ratio) || pct(inputRatio, 1)) : "";
+    var outputText = outputRatio > 0 ? (text(ratioDisp && ratioDisp.output_ratio) || pct(outputRatio, 1)) : "";
+    var hitText = hitRatio > 0 ? (text(ratioDisp && ratioDisp.cache_hit_ratio) || pct(hitRatio, 1)) : "";
+    setText("p1-eyebrow", amount > 0 ? (T.openerPlain || pick("这一年，你用掉了", "This year, you used")) : (T.yearInReview || pick("年度总览", "YEAR IN REVIEW")));
+    setText("p1-amount", hero);
+    var tokenLead = amount > 0
+      ? ("Token" + (hitText ? " · " + (T.cacheHitPrefix || pick("缓存命中 ", "CACHE HIT ")) + hitText : ""))
+      : (sessions > 0 ? (T.sessionsTotal || pick("对话总数", "Sessions")) : "");
+    setText("p1-lead", tokenLead);
+    if (inputRatio > 0 || outputRatio > 0) {
+      var meter = el("p1-meter");
+      meter.hidden = false;
+      meter.style.setProperty("--in", Math.max(0, Math.min(100, inputRatio * 100)).toFixed(2) + "%");
+      setText("p1-in", inputText + " " + pick("输入", "input"));
+      setText("p1-out", outputText + " " + pick("输出", "output"));
     } else {
-      art += block(note, 270, 856, 436, 18, 600, pale, 24, 2);
+      el("p1-meter").hidden = true;
     }
-    art += spangle(36, 492, 7) + spangle(504, 492, 7);
-  } else {
-    /* 名单为空：不编数字，只上 headline + 两个事实量 */
-    const head = text(get(NARR, 'p2.headline', '')) || T.nothingToRank;
-    const sess = num(get(CEN, 'sessions.total', 0));
-    const amount = billTokensOk ? num(NARR.billing.total.value) : 0;
-    const secondValue = billTokensOk ? (amount > 0 ? tok(amount) : '—') : (sess > 0 ? int(sess) : '—');
-    const secondUnit = billTokensOk ? tokenUnit(amount) : sessionUnit(sess);
-    art += block(head, 270, 352, 448, 33, 780, ink, 42, 3);
-    art += `<path d="M120 470H420" stroke="${pale}" stroke-opacity=".26" stroke-width="1.4"/>`;
-    art += `<rect x="40" y="496" width="460" height="196" rx="16" fill="url(#crewGlass)"/>` +
-      `<rect x="40" y="496" width="460" height="196" rx="16" fill="none" stroke="${pale}" stroke-opacity=".2"/>` +
-      `<path d="M270 530V660" stroke="${pale}" stroke-opacity=".18" stroke-width="1.2"/>` +
-      txt(sess > 0 ? int(sess) : '—', 155, 600, 42, ink, 850, 'middle', MONO, -1.4, 190) +
-      txt(sessionUnit(sess), 155, 634, 17, pale, 700, 'middle', MONO, .9) +
-      txt(secondValue, 385, 600, 42, ink, 850, 'middle', MONO, -1.4, 190) +
-      txt(secondUnit, 385, 634, 17, pale, 700, 'middle', MONO, .9);
-    art += block(T.emptyCrewHint, 270, 748, 430, 19, 600, pale, 26, 2);
-    art += txt(YEAR + ' ' + T.yearTeamFooter, 270, 828, 15, pale, 650, 'middle', MONO, 1.4);
-  }
-  html('art2', art);
-
-  function column(list, isModel) {
-    if (!list.length) return '';
-    const lead = list[0], label = isModel ? T.columnModels : T.columnTools;
-    const snug = count <= 2, panelY = both ? 512 : 508;
-    const heroY = snug ? 310 : 301, size = snug ? 158 : 159;
-    const x = both ? (snug ? (isModel ? 388 : 152) : (isModel ? 400 : 140)) : 270;
-    const cx = both ? (isModel ? 394 : 146) : 270;
-    const leadName = nameOf(lead), y = snug ? 441 : 430;
-    let v = crest(lead, isModel, x, heroY, size);
-    v += txt(leadName, x, y, snug ? (leadName.length < 11 ? 28 : 21) : (leadName.length < 11 ? 34 : 25), ink, 850, 'middle', SANS, -.95, both ? (snug ? 216 : 230) : 445) +
-      txt(snug && list.length === 1 ? heroLine(lead) : metric(lead), x, y + 31, snug ? 19 : 21, citrus, 700, 'middle', MONO, -.85, snug ? 214 : 222);
-    if (snug) {
-      return v + (list.length === 1 ? statCard(lead, isModel, cx, panelY, both ? 236 : 484)
-        : runnerPanel(list[1], isModel, cx, panelY, both ? 236 : 484));
+    setText("bill-title", T.receiptTitle || pick("年度账单", "Annual Bill"));
+    var cost = (view && view.cost) || {};
+    var completeCost = exactCost();
+    var rawPrice = cost.priced_subtotal != null ? cost.priced_subtotal
+      : (cost.known_subtotal != null ? cost.known_subtotal : (completeCost ? cost.amount : 0));
+    var totalCost = num(rawPrice);
+    var priced = totalCost > 0 && cost.has_priced_usage === true && cost.status !== "estimated";
+    var billingState = (view.status === "empty" && !amount) ? "empty"
+      : (completeCost ? "complete"
+        : ((cost.status === "unpriced" || num(cost.unpriced_tokens) > 0) ? "unpriced" : "partial"));
+    var receipt = el("bill-receipt");
+    if (receipt) receipt.dataset.billingState = billingState;
+    function billNoteText() {
+      var parts = [], raw = [view.note, cost.note];
+      raw.forEach(function (entry) {
+        var value = String(entry == null ? "" : entry).replace(/\s+/g, " ").trim();
+        if (!value) return;
+        var covered = parts.some(function (seen) { return seen.indexOf(value) >= 0; });
+        if (!covered) parts.push(value);
+      });
+      return parts.join(" ");
     }
-    v += txt(label, x, 544, 26, ink, 850, 'middle', SANS, -.8);
-    list.slice(1).forEach((item, j) => {
-      // 列内图标 56 而不是 46：46 时在手机上只有 33 css px，编织结的中心环 / 鲸眼最先糊掉（复审实测）。
-      const size = 56;
-      const cy = 558 + (j + .5) * rowStep, ix = both ? (isModel ? 307 : 34) : 123;
-      v += (isModel ? modelMark(item, ix, cy - size / 2, size, true) : agentMark(item, ix, cy - size / 2, size, false)) +
-        txt(nameOf(item), ix + 66, cy - 2, 21, ink, 720, 'start', SANS, -.55, 138) +
-        txt(metric(item), ix + 66, cy + 21, 18, pale, 550, 'start', SANS, -.3, 133);
-    });
-    return v;
-  }
-  html('agent-ranking', column(agents, false));
-  html('model-ranking', column(models, true));
-}
-  // Artwork 3
-  function paint3() {
-    const a = (CEN || {}).activity || {}, late = (SEM || {}).latest_night || {}, raw = a.latest_night || {};
-    const busy = a.busiest_day || {}, streak = num(a.streak_days), nights = num(a.night_share);
-    const billTokensOk = exactUsage();
-    const ice = dark() ? '#aaddff' : '#c4eeff', light = '#f7faff';
-    const ink = dark() ? '#03081c' : '#091336', blue = dark() ? '#234590' : '#375eb8';
-    // One scene from the first star to the horizon. The skyline lights are decorative, independent of the calendar.
-    let field = '', city = '';
-    for (let i = 1; i <= 92; i++) {
-      const x = (i * 179 + i * i * 53) % 547, y = (i * 97 + i * i * 31) % 418;
-      field += `<circle cx="${x}" cy="${y}" r="${i % 11 ? .85 : 1.55}" opacity="${.15 + (i % 6) * .11}"/>`;
-    }
-    for (let x = -8, i = 1; x < 540; i++) {
-      const w = 12 + i * 17 % 26, y = 411 + (i * 37 % 47) - (i % 6 ? 0 : 24);
-      city += `<path fill="${i % 3 ? '#101945' : '#182458'}" d="M${x} 513V${y}h${w}V513Z"/>`;
-      if (!(i % 3)) city += `<path stroke="#222861" stroke-width="2" d="M${x + w/2} ${y}v-16"/><circle cx="${x + w/2}" cy="${y-16}" r="1.6" fill="#ffc2a8"/>`;
-      for (let dy = 8; y + dy < 488; dy += 9) for (let dx = 4; dx < w - 3; dx += 7) {
-        if ((dy + dx * 3 + i) % 7 > 2) continue;
-        city += `<rect x="${x+dx}" y="${y+dy}" width="3.5" height="4.5" fill="${(i+dy+dx)%4 ? '#9eacff' : '#ffda9e'}" opacity="${(dy+i)%4 ? .43 : .88}"/>`;
+    var costRows = priced && Array.isArray(cost.by_model) ? cost.by_model : [];
+    function usdOf(model) {
+      if (!priced) return 0;
+      var keys = [model.id, model.name, model.model].filter(Boolean).map(function (v) { return String(v).toLowerCase(); });
+      for (var i = 0; i < costRows.length; i++) {
+        var row = costRows[i];
+        if (!row || row.estimated) continue;
+        var rowKeys = [row.model, row.id, row.name].filter(Boolean).map(function (v) { return String(v).toLowerCase(); });
+        for (var j = 0; j < rowKeys.length; j++) if (keys.indexOf(rowKeys[j]) >= 0) return num(row.usd);
       }
-      x += w + 1;
-    }
-    const art = `<defs>
-      <linearGradient id="nightSky" x2="0" y2="1">
-        <stop stop-color="${ink}"/><stop offset=".29" stop-color="${blue}"/><stop offset=".45" stop-color="#8782df"/><stop offset=".51" stop-color="#fac29c"/><stop offset=".55" stop-color="#14173f"/><stop offset=".68" stop-color="${ink}"/><stop offset="1" stop-color="#0c0c2a"/>
-      </linearGradient>
-      <radialGradient id="nightMoon"><stop stop-color="#e0fdff" stop-opacity=".95"/><stop offset=".27" stop-color="#a3dcff" stop-opacity=".54"/><stop offset="1" stop-color="#78c5ff" stop-opacity="0"/></radialGradient>
-      <radialGradient id="nightViolet"><stop stop-color="#8578ff" stop-opacity=".5"/><stop offset="1" stop-color="#174ece" stop-opacity="0"/></radialGradient>
-      <linearGradient id="nightLight" x1="0" y1="0" x2=".35" y2="1"><stop stop-color="#fff6bf" stop-opacity=".72"/><stop offset="1" stop-color="#ff9354" stop-opacity="0"/></linearGradient>
-      <linearGradient id="nightScreen" x2="1" y2=".82"><stop stop-color="#94f6ff"/><stop offset=".36" stop-color="#7ab5ff"/><stop offset="1" stop-color="#815dee"/></linearGradient>
-      <linearGradient id="nightGlass" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b0d7ff" stop-opacity=".25"/><stop offset=".5" stop-color="#8695ed" stop-opacity=".13"/><stop offset="1" stop-color="#8b69d3" stop-opacity=".2"/></linearGradient>
-      <linearGradient id="nightFade" x2="0" y2="1"><stop stop-color="#03081c" stop-opacity="0"/><stop offset="1" stop-color="${ink}"/></linearGradient>
-      <filter id="nightBlur" x="-30%" y="-60%" width="160%" height="220%"><feGaussianBlur stdDeviation="9"/></filter>
-      <filter id="nightClock" x="-20%" y="-50%" width="140%" height="200%"><feGaussianBlur stdDeviation="8"/><feComponentTransfer><feFuncA type="linear" slope=".46"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-      <filter id="nightSoft" x="-20%" y="-35%" width="140%" height="170%"><feGaussianBlur stdDeviation="3"/></filter>
-      </defs>
-      <rect width="540" height="960" fill="url(#nightSky)"/>
-      <ellipse cx="90" cy="-8" rx="380" ry="255" fill="url(#nightMoon)" opacity=".27"/>
-      <ellipse cx="453" cy="723" rx="360" ry="240" fill="url(#nightViolet)" opacity=".46"/>
-      <g fill="#d7efff">${field}</g>
-      <circle cx="401" cy="362" r="122" fill="url(#nightMoon)"/><circle cx="401" cy="362" r="32" fill="#eafaff"/>
-      <path d="M408 331a32 32 0 1 0 24 39 28 28 0 0 1-24-39" fill="#fff6cc"/>
-      <g fill="none" stroke="#e9f3ff" stroke-linecap="round">
-        <path d="m74 357 104-40m-79 36 41-16" opacity=".36"/><path d="M168 326l11-10" opacity=".78"/>
-        <path d="M0 388q95-31 183-11t196-2 161 3M67 393q43-11 128-1m166-12q50-4 97-1" stroke-width="2" opacity=".25"/>
-      </g>
-      <path d="M0 389q39 0 49-9 27-28 64-5 35-10 84 12l94 9H0Zm319 15q32-9 48-6 21-13 39-6 32-18 56-7 29-23 78-23v39Z" fill="#d8ccf9" opacity=".34"/>
-      <path d="M0 423 43 406 74 414 105 392 156 419 205 403 234 411 267 392 303 406 325 397 379 414 415 401 452 413 540 389V499H0Z" fill="#504a86"/>
-      <path d="M0 430h18v-12h11v-4h23v21h22v-34h17v16h11v-6h11v18h14v-20h9v-9h18v20h22v-18h14v22h17v-24h17v-9h6v-12h3v12h5v13h9v16h23v-17h19v20h11v-12h13v-14h18v31h15v-11h10v-6h8v14h13v-24h18v24h16v-10h20v-7h14v15h20v-23h22v11h30v-17h19v95H0Z" fill="#2c326a"/>
-      ${city}
-      <path d="M0 465h46v15h42v-11h36v9h36v-24h40v22h18v-9h30v19h40v-34h30v22h62v5h19v-9h46v14h31v-25h23v20h41v63H0Z" fill="#0b1034"/>
-      <path d="M0 501H540V590H0Z" fill="#10132f"/><path d="M0 503h540" stroke="#827cc4" stroke-width="5"/>
-      <path d="M0 345 7 330l19 41-5 118 17 17H0zm540-71-25 102 5 61-10 66h30z" fill="#090e30"/><path d="M21 358v140m492-119v94" stroke="#b6abff" stroke-width="2" opacity=".65"/>
-      <path d="M0 515h540v42H0Z" fill="#171742"/><path d="M0 515h540" stroke="#7065b0" stroke-width="2"/>
-      <ellipse cx="134" cy="520" rx="108" ry="14" fill="#d97842" opacity=".5" filter="url(#nightBlur)"/>
-      <path d="m116 437-61 97h164l-64-105Z" fill="url(#nightLight)"/>
-      <path d="M86 519 43 451 115 410" fill="none" stroke="#0e1236" stroke-linejoin="round" stroke-width="9"/>
-      <path d="M89 516 49 452 115 415" fill="none" stroke="#d4937a" stroke-width="2.5"/>
-      <circle cx="45" cy="451" r="7" fill="#332d57" stroke="#a28297" stroke-width="2"/>
-      <path d="M64 520q13-12 45-2l5 6H60Zm50-110q24-20 44 10l7 12-59 14Z" fill="#242244"/>
-      <path d="m106 446 59-14q-16 15-59 14" fill="#ffe0a6"/><circle cx="135" cy="441" r="5" fill="#fff8c3"/>
-      <path d="m113 411 16-8 10 3" fill="none" stroke="#c99a9f" stroke-width="2"/>
-      <ellipse cx="278" cy="508" rx="130" ry="94" fill="url(#nightMoon)" opacity=".36"/>
-      <path d="m202 516 9-79q0-7 8-7h134q8 0 7 7l-5 79Z" fill="#121337" stroke="#a4c5ff" stroke-width="2"/>
-      <path d="m211 507 8-68h133l-5 68Z" fill="url(#nightScreen)"/>
-      <path d="M227 451h58l-5 48h-59Zm65 0h51l-4 48h-51Z" fill="#25265a" opacity=".62"/>
-      <g stroke-linecap="round" stroke-width="2" fill="none"><path d="M231 457h30m-24 5h30m-29 6h22m-25 6h31m-35 5h14m-17 9h27m38-28h21m-19 5h35m-35 7h30m-30 12h23" stroke="#dcf5ff" opacity=".8"/><path d="M261 479h8m-19 0h8m37-1h33" stroke="#ffcc9e"/></g>
-      <path d="M202 516h153l20 12-6 5H175l-2-5Z" fill="#9b97da"/><path d="m202 518-18 7h173l-10-7Z" fill="#282950"/>
-      <path d="M177 529h195" stroke="#d6edff" stroke-width="2"/>
-      <path d="m126 492 3 31q17 7 34 0l3-31Z" fill="#cd948d"/><ellipse cx="146" cy="492" rx="20" ry="4" fill="#392845" stroke="#ffce97" stroke-width="2"/>
-      <path d="M166 498q17-2 11 10-2 6-13 7" stroke="#d9927d" stroke-width="4" fill="none"/>
-      <path d="M137 484q-6-9 1-17t-3-14m15 28q7-11-1-20" stroke="#ffe9ca" stroke-width="2" fill="none" opacity=".68"/>
-      <path d="M390 515q-3-33 17-65-15-17-8-46l18 17q10-5 21-1l19-15q5 33-8 46 19 28 18 53 15-8 23-1 12 17-21 24l-72 1Z" fill="#060c25"/>
-      <path d="M390 514q-3-35 17-64-15-17-8-46l18 17q10-5 21-1l19-15" stroke="#b6caff" opacity=".8" fill="none" stroke-width="2.2"/>
-      <path d="M457 413q5 21-8 38 16 24 17 56m-47-49q-10 13-12 27m31 35q33 4 47-11" stroke="#5f5384" opacity=".55" fill="none" stroke-width="2"/>
-      <path d="M0 538h540v11H0Z" fill="#272453"/><path d="M0 548h540v55H0Z" fill="${ink}"/><rect y="524" width="540" height="68" fill="url(#nightFade)"/>`;
-    html('art3', art);
-
-    const dayLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.slice(5).replace('-', '.') : text(value);
-    const semBusy = (SEM || {}).busiest_day || {};
-    const days = num(a.days_active);
-    // ---- 三种讲法：真实的凌晨 / 真实的峰值日 / 只讲节奏本身 ----
-    const clock = text(late.local_time || raw.local_time);
-    const clockHour = Number(clock.slice(0, 2));
-    const nightOk = /^\d{2}:\d{2}$/.test(clock) && isFinite(clockHour) && clockHour >= 0 && clockHour < 6;
-    // 只使用语义层已核验的凌晨样本；没有合格样本时不回读 census 原始引文。
-    const nightQuote = text(late.quote);
-    const nightName = raw.project_unnamed ? '' : text(late.name) || text(raw.project);
-    const nightStamp = [dayLabel(text(late.date) || text(raw.date)), text(raw.agent) || text(late.agent)].filter(Boolean).join('  /  ');
-    const busyName = busy.project_unnamed ? '' : text(semBusy.name) || text(busy.project) || text(busy.name);
-    const busyQuote = text(semBusy.quote);
-    const busyDate = text(semBusy.date) || text(busy.date);
-    const busyTokens = billTokensOk ? num(busy.tokens) : 0, busySessions = num(busy.sessions);
-    const busyTokenText = billTokensOk && busyTokens > 0 ? tok(busyTokens) + ' ' + tokenUnit(busyTokens) : '';
-    const busyStrong = (billTokensOk && busyTokens >= 2000000) || busySessions >= 3;
-    const mode = nightOk ? 'night' : (busyStrong && (busyName || busyQuote) ? 'busy' : 'streak');
-    // 文案表只是垫底：带未替换占位符的句子一律当空，宁可换一句也不把 {xxx} 送上屏。
-    const note = key => { const value = text(get(NARR, 'p3.' + key, '')); return value.indexOf('{') >= 0 ? '' : value; };
-    const nightSource = nightQuote ? plainQuote(nightQuote)
-      : (note('late_note') ? plainCopy(note('late_note')) : T.latestRecordOnly);
-    const busySource = busyQuote ? plainQuote(busyQuote)
-      : (note('busiest_note') ? plainCopy(note('busiest_note')) : T.heaviestDayHere);
-    const quoting = mode === 'night' ? nightSource
-      : mode === 'busy' ? busySource
-        : plainCopy(note('headline') || note('busiest_note') || T.rhythmAllYear);
-    const quotingIsQuote = mode === 'night' ? !!nightQuote : mode === 'busy' ? !!busyQuote : false;
-    // 原话一个字都不改：wrapExact 只加换行，任何字号下 join('') 都等于原句；
-    // 字号缩小到能完整放进引文区为止，不用省略号截断用户原话。
-    const QUOTE_W = 470, QUOTE_TOP = 262, QUOTE_BOTTOM = 424;
-    const fit = value => {
-      const body = quotingIsQuote ? plainQuote(value) : plainCopy(value);
-      if (!body) return { rows: [], size: 22, lh: 29 };
-      const plans = [[23, 3], [20, 4], [18, 4], [16, 5], [14, 6], [13, 6], [12, 7], [11, 8], [10, 9]];
-      for (let i = 0; i < plans.length; i++) {
-        const size = plans[i][0], cap = plans[i][1], lh = Math.round(size * 1.3);
-        const rows = wrapExact(body, QUOTE_W, size, 600, SANS);
-        if (rows.length > cap) continue;
-        if (QUOTE_TOP + Math.round(size * .95) + (rows.length - 1) * lh > QUOTE_BOTTOM) continue;
-        return { rows: rows, size: size, lh: lh };
-      }
-      for (let size = 10; size >= 6; size--) {
-        const lh = Math.round(size * 1.3);
-        const rows = wrapExact(body, QUOTE_W, size, 600, SANS);
-        if (QUOTE_TOP + Math.round(size * .95) + (rows.length - 1) * lh <= QUOTE_BOTTOM || size === 6) {
-          return { rows: rows, size: size, lh: lh };
-        }
-      }
-      return { rows: wrapExact(body, QUOTE_W, 6, 600, SANS), size: 6, lh: 8 };
-    };
-    const block = fit(quoting);
-    const lead = mode === 'night' ? T.latestNightLead
-      : mode === 'busy' ? (text(T.p3busy) || T.busiestDayShort)
-      : (text(T.p3streak) || T.activityByDay);
-    let hero = '';
-    if (mode === 'night') {
-      hero = txt(clock, 270, 224, 158, light, 900, 'middle', SANS, -5, 490);
-    } else if (mode === 'busy') {
-      const busyFallback = dayLabel(busyDate)
-        || (busySessions > 0 ? sessionCount(busySessions) : (busyTokenText || T.busiestDayShort));
-      const title = busyName || busyFallback;
-      const glyphs = Array.from(title).length;
-      const size = glyphs <= 5 ? 166 : glyphs <= 9 ? 112 : glyphs <= 16 ? 76 : 56;
-      hero = txt(title, 270, 224, size, light, 900, 'middle', /^[\x20-\x7E]+$/.test(title) ? MONO : SANS, glyphs > 9 ? -1.6 : -3, 484);
-    } else {
-      const digits = int(streak), unit = dayUnit(streak);
-      const digitsW = Math.min(420, widthOf(digits, 150, 900, MONO, -4));
-      const unitW = widthOf(unit, 34, 700, SANS);
-      hero = `<g transform="translate(${(-unitW / 2).toFixed(1)} 0)">` +
-        txt(digits, 270, 224, 150, light, 900, 'middle', MONO, -4, 420) +
-        txt(unit, 270 + digitsW / 2 + 10, 218, 34, ice, 700, 'start', SANS, 0, 96) + '</g>';
-    }
-    let story = txt(lead, 270, 92, 23, ice, 650, 'middle', SANS, 2.2, 466) +
-      `<g filter="url(#nightClock)">${hero}</g>`;
-    if (mode === 'night' && nightName) story += txt(nightName, 32, 250, 15, '#dce8ff', 650, 'start', MONO, .6, 316);
-    // 长原话会压到月亮上：落行越低，先垫一层散开的夜色，保证白字始终读得清。
-    let lastLine = QUOTE_TOP + Math.round(block.size * .95) + Math.max(0, block.rows.length - 1) * block.lh;
-    if (block.rows.length && lastLine > 316) {
-      const top = QUOTE_TOP + 2, band = lastLine - top + block.size * .7;
-      story += `<ellipse cx="270" cy="${(top + band / 2).toFixed(1)}" rx="258" ry="${(band / 2 + 9).toFixed(1)}" fill="#050a24" opacity=".52" filter="url(#nightBlur)"/>`;
-    }
-    lastLine = QUOTE_TOP;
-    block.rows.forEach((row, i) => {
-      const y = QUOTE_TOP + Math.round(block.size * .95) + i * block.lh;
-      lastLine = y;
-      story += txt(row, 270, y, block.size, '#ffffff', 600, 'middle', SANS, 0, QUOTE_W);
-    });
-    const stamp = mode === 'night' ? nightStamp
-      : mode === 'busy' ? [dayLabel(busyDate), busyTokenText || (busySessions > 0 ? sessionCount(busySessions) : '')].filter(Boolean).join('  /  ')
-      : [int(days) + (days === 1 ? T.dayPresent : T.daysPresent), nights > 0 ? pct(nights) + T.afterMidnight : ''].filter(Boolean).join('  /  ');
-    if (stamp) story += txt(stamp, 32, Math.max(352, lastLine + 26), 15, '#eff5ff', 600, 'start', MONO, 1, 330);
-    html('day-latest', story);
-
-    // ---- 热力图：档位优先读后端，缺了就地补算，绝不把空白格涂成深色 ----
-    const cells = Array.isArray(a.heatmap) ? a.heatmap : [], levels = Array.isArray(a.heatmap_levels) ? a.heatmap_levels : [];
-    let cuts = [], sessionMedian = 0;
-    if (!levels.length && cells.length) {
-      const marks = cells.map(cell => num(cell && cell.tokens)).filter(v => v > 0).sort((p, q) => p - q);
-      const pick = q => marks.length ? marks[Math.min(marks.length - 1, Math.round((marks.length - 1) * q))] : 0;
-      cuts = [pick(.25), pick(.5), pick(.75), pick(.9)];
-      const active = cells.map(cell => num(cell && cell.sessions)).filter(v => v > 0).sort((p, q) => p - q);
-      if (active.length) {
-        const mid = Math.floor(active.length / 2);
-        sessionMedian = active.length % 2 ? active[mid] : (active[mid - 1] + active[mid]) / 2;
-      }
-    }
-    const tier = (value, sessions) => {
-      if (value > 0) {
-        let level = 1;
-        for (let i = 0; i < cuts.length; i++) if (cuts[i] > 0 && value > cuts[i]) level++;
-        return Math.min(4, level);
-      }
-      if (sessions > 0) return sessions <= sessionMedian ? 1 : 2;
       return 0;
-    };
-    const year = Number(YEAR), origin = Date.UTC(year, 0, 1), offset = (new Date(origin).getUTCDay() + 6) % 7;
-    const total = Math.round((Date.UTC(year + 1, 0, 1) - origin) / 86400000), columns = Math.ceil((offset + total) / 7);
-    const step = columns > 0 ? 474 / columns : 0, palette = ['#233056', '#56439b', '#8460ee', '#afa6ff', '#edffff'];
-    let grid = '', glints = '';
-    if (cells.length && step > 0 && isFinite(step)) {
-      grid = txt(T.activityByDay, 32, 605, 21, '#e4e9ff', 650) +
-        (days > 0 ? txt(int(days) + (days === 1 ? T.activeDaySuffix : T.activeDaysSuffix), 508, 605, 19, ice, 600, 'end', SANS, 0, 217) : '');
-      (T.months || []).forEach((m, i) => {
-        const n = Math.round((Date.UTC(year, i, 1) - origin) / 86400000);
-        grid += txt(m, 33 + Math.floor((n + offset) / 7) * step, 634, 13, '#b8c5ee', 550, 'start', SANS, 0, 33);
-      });
-      cells.forEach((item, i) => {
-        const day = text(get(item, 'date', ''));
-        const n = Math.round((Date.parse(day + 'T00:00:00Z') - origin) / 86400000);
-        if (!isFinite(n) || n < 0 || n >= total) return;
-        const cellSessions = num(get(item, 'sessions', 0));
-        let level = levels.length ? Math.max(0, Math.min(4, Math.round(num(levels[i])))) : tier(num(get(item, 'tokens', 0)), cellSessions);
-        if (level === 0 && cellSessions > 0) level = 1;
-        const x = 33 + Math.floor((n + offset) / 7) * step, y = 646 + ((n + offset) % 7) * 12;
-        const pixel = `<rect x="${x.toFixed(2)}" y="${y}" width="${(step - 2).toFixed(2)}" height="8.8" rx="1.85" fill="${palette[level]}"/>`;
-        if (level >= 3) glints += pixel;
-        grid += pixel;
+    }
+    var models = (Array.isArray(CEN.models) ? CEN.models : []).filter(function (model) {
+      var rawId = text(model && (model.id || model.model));
+      var rawName = text(model && model.name);
+      return model && num(model.tokens) > 0 && (rawName || rawId) &&
+        !/^(?:unknown|<synthetic>|synthetic|\u672a\u6807\u6ce8\u6a21\u578b)$/i.test(rawId) &&
+        !/^(?:unknown|<synthetic>|synthetic|\u672a\u6807\u6ce8\u6a21\u578b)$/i.test(rawName);
+    }).sort(function (a, b) { return num(b.tokens) - num(a.tokens); }).slice(0, 3);
+    var rowsHtml = "";
+    if (models.length) {
+      rowsHtml += '<div class="row hd"><span>' + esc(pick("用量前三名", "Top 3 by usage")) + '</span> <span>Token</span> <span>' + esc(pick("折算费用", "Est. cost")) + '</span></div>';
+      models.forEach(function (model) {
+        var usd = usdOf(model);
+        var costText = usd > 0 ? cash(usd) : "—";
+        rowsHtml += '<div class="row"><span>' + esc(text(model.name || model.id || model.model)) + '</span> <span>' + esc(tok(model.tokens)) + '</span> <span>' + esc(costText) + '</span></div>';
       });
     }
-    html('heatmap', `<g filter="url(#nightSoft)" opacity=".72">${glints}</g>` + grid);
-
-    // ---- 底部两块玻璃砖：永远有字，永远不空，宽度只有 476 / 230 两档 ----
-    const tiles = [];
-    const addTile = (label, value) => {
-      const key = text(label), val = text(value);
-      if (!key || !val || tiles.length >= 2) return;
-      for (let i = 0; i < tiles.length; i++) if (tiles[i][0] === key) return;
-      tiles.push([key, val]);
-    };
-    const streakLabel = text(T.p3streak) || T.p3streak;
-    const busyLabel = text(T.p3busy) || T.busiestDayShort;
-    const peakLabel = T.peakDaySessions;
-    const nightLabel = T.afterMidnightShare;
-    const dayLabel2 = T.activeDays;
-    const dayValue = dayCount(days);
-    if (mode === 'streak') {
-      addTile(dayLabel2, dayValue);
-      if (busySessions > 0) addTile(peakLabel, int(busySessions));
-      if (tiles.length < 2 && nights > 0) addTile(nightLabel, pct(nights));
+    if (amount > 0) {
+      var usageLabel = exact ? (T.totalUsage || pick("合计用量", "Total usage"))
+        : (text(view.total && view.total.label) || T.measuredUsage || pick("Token 消耗量", "Token usage"));
+      rowsHtml += '<div class="row"><span>' + esc(usageLabel) + '</span> <span>' + esc(tok(amount)) + '</span> <span></span></div>';
+    }
+    html("bill-rows", rowsHtml);
+    var noteText = billNoteText();
+    if (priced) {
+      var sumLabel = completeCost ? pick("全部模型合计", "All models") : (T.subtotalLabel || pick("已计价小计", "Priced subtotal"));
+      html("bill-sum", '<span>' + esc(sumLabel) + '</span><b>' + esc(cash(totalCost)) + '</b>');
+      setText("bill-note", completeCost
+        ? pick("按 API 价格估算，实际支付金额以账单为准。", "Estimated at public API prices; actual charges follow your provider bill.")
+        : (noteText || pick("账单未完整上报，以上仅为已计价小计。", "Usage is incomplete; this shows the priced subtotal only.")));
+    } else if (billingState !== "empty" && amount > 0) {
+      var knownLabel = text(view.total && view.total.label) || pick("已知小计", "Known subtotal");
+      html("bill-sum", '<span>' + esc(knownLabel) + '</span><b>' + esc(tok(amount)) + '</b>');
+      setText("bill-note", noteText || pick("部分账单未完整上报，仅显示已知记录。", "The bill is incomplete; only known records are shown."));
     } else {
-      addTile(streakLabel, streak > 0 ? dayCount(streak) : '');
-      addTile(busyLabel, dayLabel(busyDate));
-      if (tiles.length < 2) addTile(peakLabel, busySessions > 0 ? int(busySessions) : '');
-      if (tiles.length < 2) addTile(nightLabel, nights > 0 ? pct(nights) : '');
-    }
-    addTile(dayLabel2, dayValue);
-    addTile(peakLabel, int(busySessions));
-    html('day-busiest', tiles.map((pair, index) => {
-      const w = tiles.length > 1 ? 230 : 476, x = 32 + index * 246;
-      return `<g transform="translate(${x} 758)"><rect width="${w}" height="124" rx="23" fill="url(#nightGlass)" stroke="#c8dcff" stroke-opacity=".24"/>
-        <path d="M22 1H${w - 22}" stroke="#edffff" stroke-opacity=".42"/>` +
-        txt(pair[0], 20, 37, 20, ice, 550, 'start', SANS, 0, w - 40) + txt(pair[1], 18, 98, 53, light, 800, 'start', SANS, -1.9, w - 36) + '</g>';
-    }).join(''));
-  }
-  // Artwork 4
-// ─────────────────────────────────────────────────────────────────────────────
-// C07 · 卡 4「这很像我」竖卡竖切面
-//   上半区：米黄纸张 / 半调网点 / 大标题 + 5 张形状固定的贴纸（橙色涂鸦收边）
-//   下半区：①「今年在忙什么」主题清单  ②「常对 AI 说的话」原话气泡
-// 只读 CEN / NARR / SEM / THM；后端缺字段就安静跳过，绝不臆造、绝不回填。
-// ─────────────────────────────────────────────────────────────────────────────
-function paint4() {
-  const ink = '#20192a', violet = dark() ? '#5732d7' : '#6535eb', orange = dark() ? '#ff682e' : '#ff6126';
-  const paper = dark() ? '#f2dfbb' : '#fff3d4', lilac = '#c3b5ff';
-
-  /* ── 1. 贴纸数据：NARR → CEN → THM → badges，谁有非空的就用谁 ───────────── */
-  const tags = [NARR.labels, CEN.labels, THM.labels, CEN.badges].find(a => Array.isArray(a) && a.length) || [];
-  const labels = tags.filter(b => b && text(b.label) && b.unlocked !== false).slice(0, 5);
-  const projects = num(get(CEN, 'projects.count', 0));
-  const projectRows = get(CEN, 'projects.top', []);
-  const unnamedRow = (Array.isArray(projectRows) ? projectRows : []).find(row => row && row.unnamed);
-  const unnamedLabel = text(unnamedRow && unnamedRow.unnamed_label);
-
-  /* ── 2. 纸张 + 主标（纸纹、半调斜带、笑脸章全部沿用，不重画风格）─────────── */
-  const art = '<defs><pattern id="paperHalftone" width="6" height="6" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="' + ink + '"/></pattern>' +
-    '<radialGradient id="paperLight" cx=".17" cy=".27" r=".86"><stop stop-color="#fffbde"/><stop offset="1" stop-color="' + paper + '"/></radialGradient></defs>' +
-    '<rect width="540" height="960" fill="url(#paperLight)"/>' +
-    '<g opacity=".068" transform="rotate(-8 380 100)">' + txt("’" + YY, 546, 224, 226, ink, 900, 'end', SANS, -17) + '</g>' +
-    '<path d="M0 258 540 212v132L0 390Z" fill="url(#paperHalftone)" opacity=".16"/>' +
-    '<g transform="rotate(-2 220 112)">' + txt(labels.length ? T.soMe : T.myYear, 29, 151, 82, ink, 950, 'start', SANS, -5, 430) +
-    '<path d="M34 165Q151 152 317 168Q180 163 32 174Z" fill="' + orange + '"/></g>' +
-    '<g transform="translate(462 115) rotate(12)" fill="none" stroke="' + ink + '" stroke-width="4"><circle r="37" fill="#ffce35"/><ellipse cx="-11" cy="-8" rx="3" ry="8" fill="' + ink + '"/><ellipse cx="10" cy="-8" rx="3" ry="8" fill="' + ink + '"/><path d="M-21 5Q0 35 22 4m-25 15 6 10m0-10 8 7" stroke-linecap="round"/></g>';
-  html('art4', art);
-
-  /* ── 3. 贴纸：形状数组固定（最多 5 张），切线与油墨投影保留 ─────────────── */
-  const shapes = [
-    [30, 190, 287, 83, -4, violet, '#fffbea', 'M0 5 270 0 287 19 283 80 2 83Z', 40],
-    [325, 184, 180, 106, 3, orange, ink, 'M0 47 14 36 3 21 33 21 36 6 61 13 77 0 95 11 117 1 129 16 160 12 157 29 180 37 169 53 180 67 157 76 163 93 133 90 123 106 100 96 83 106 65 95 40 104 34 88 8 87 18 69 0 62Z', 32],
-    [46, 278, 210, 60, 2, '#ffce35', ink, 'M30 0H180A30 30 0 0 1 180 60H30A30 30 0 0 1 30 0Z', 30],
-    [248, 288, 257, 71, -3, ink, '#fff4d3', 'M0 1 13 7 20 0 32 6 45 1 236 0 257 10 251 23 257 37 248 52 254 66 239 69 0 71 6 59 0 44 5 29Z', 31],
-    [107, 351, 243, 65, -2, lilac, ink, 'M1 0H242V21C228 22 228 44 242 45V64H1V45C16 44 16 22 1 21Z', 29]
-  ];
-  let stickers = labels.map((item, i) => {
-    const [x, y, w, h, angle, bg, fg, path, size] = shapes[i];
-    return '<g transform="translate(' + x + ' ' + y + ') rotate(' + angle + ' ' + w / 2 + ' ' + h / 2 + ')"><title>' + esc(text(item.desc)) + '</title>' +
-      '<path d="' + path + '" transform="translate(4 5)" fill="' + ink + '" stroke="' + ink + '" stroke-width="4"/>' +
-      '<path d="' + path + '" fill="' + bg + '" stroke="#fff9df" stroke-width="9" stroke-linejoin="round"/>' +
-      '<path d="' + path + '" fill="' + bg + '" stroke="' + ink + '" stroke-width="3.5" stroke-linejoin="round"/>' +
-      txt(text(item.label), w / 2, h / 2 + size * .34, size, fg, 900, 'middle', SANS, -1.2, w - (i === 1 ? 48 : 32)) + '</g>';
-  }).join('');
-  if (labels.length > 3) {
-    stickers += '<g fill="none" stroke="' + orange + '" stroke-width="6" stroke-linecap="round"><path d="m375 384 72-9m-66 23 59-8m-53 22 32-9M83 366l-23-16m14 33-34-4m43 21-20 11"/></g>';
-  }
-  // 贴纸区的实际落底：贴纸本身 / 补上去的说明行，取更低的那条，后面所有版面从这里往下排。
-  let labelsBottom = 0;
-  for (let i = 0; i < labels.length; i++) { labelsBottom = Math.max(labelsBottom, shapes[i][1] + shapes[i][3]); }
-  if (labels.length < 5) {
-    const baseY = labels.length < 3 ? 300 : 376;
-    const desc = text(get(labels, '0.desc', ''));
-    const rows = lines(desc, 454, 22, 750, 2, SANS);
-    if (rows.length) {
-      stickers += rows.map((line, i) => txt(line, 37, baseY + 24 + i * 27, 22, ink, 750, 'start', SANS, -.25, 452)).join('');
-      labelsBottom = Math.max(labelsBottom, baseY + 24 + (rows.length - 1) * 27 + 6);
+      html("bill-sum", "");
+      setText("bill-note", noteText);
     }
   }
-  html('labels', stickers);
 
-  /* ── 4. 主题：后端说了算；THM.themes 空就退到已人话化的项目名，两者都空就整块收起 ── */
-  const rawThemes = get(THM, 'themes', []);
-  let entries = Array.isArray(rawThemes) ? rawThemes : [];
-  if (!entries.length) {
-    const total = num(get(CEN, 'sessions.total', 0));
-    const seeds = get(SEM, 'projects', []);
-    entries = (Array.isArray(seeds) ? seeds : []).filter(p => p && !p.unnamed).map(p => ({
-      title: p.name,
-      share: total ? num(p.sessions) / total : 0
-    }));
+  // ---------- P2 年度搭档 ----------
+  function paint2() {
+    var billTokensOk = exactUsage();
+    var rawAgents = Array.isArray(CEN.agents) ? CEN.agents : [];
+    var rawModels = Array.isArray(CEN.models) ? CEN.models : [];
+    function ranked(rows) {
+      return rows.filter(function (item) {
+        var rawId = text(item && (item.id || item.model));
+        var rawName = text(item && item.name);
+        return item && (rawName || rawId) &&
+          !/^(?:<synthetic>|unknown|synthetic|\u672a\u6807\u6ce8\u6a21\u578b)$/i.test(rawId) &&
+          !/^(?:<synthetic>|unknown|synthetic|\u672a\u6807\u6ce8\u6a21\u578b)$/i.test(rawName) &&
+          (num(item.tokens) > 0 || num(item.sessions) > 0);
+      }).sort(function (a, b) {
+        return (billTokensOk ? num(b.tokens) - num(a.tokens) : 0) || num(b.sessions) - num(a.sessions);
+      }).slice(0, 5);
+    }
+    var agents = ranked(rawAgents), models = ranked(rawModels);
+    var topAgent = agents[0] || null, topModel = models[0] || null;
+    var nameOf = function (item) { return text(item && (item.name || item.id || item.model)); };
+    var metricOf = function (item) {
+      if (!item) return "";
+      var parts = [];
+      if (billTokensOk && num(item.tokens) > 0) parts.push(tok(item.tokens) + " " + tokenUnit(item.tokens));
+      else parts.push(sessionCount(item.sessions));
+      if (item.priced === false || text(item.pricing_status) === "unpriced") {
+        parts.push(T.unpriced || pick("未计价", "Unpriced"));
+      }
+      return parts.join(" · ");
+    };
+    var noModelsLabel = T.noModels || pick("暂无模型记录", "No model records");
+    var modelsEmpty = models.length === 0;
+    setText("p2-title", pick("你的年度搭档", "Your year in crew"));
+    var lead = nar("p2.headline");
+    if (!lead && topAgent) {
+      lead = fmt(pick("{n} 款工具里，{top} 最常上场。", "Across {n} tools, {top} showed up most."),
+        { n: int(rawAgents.filter(function (a) { return a && text(a.name || a.id); }).length), top: nameOf(topAgent) });
+    }
+    setText("p2-lead", lead || T.nothingToRank || pick("今年还没有可以排行的搭档", "Nothing to rank this year"));
+    if (topAgent) setLogoElement(el("p2-agent-logo"), "agent", topAgent);
+    else el("p2-agent-logo").hidden = true;
+    if (topModel) setLogoElement(el("p2-model-logo"), "model", topModel);
+    else el("p2-model-logo").hidden = true;
+    setText("p2-col-tools", T.columnTools || pick("工具用量前五", "Top 5 tools"));
+    var modelHead = el("p2-col-models");
+    if (modelsEmpty) {
+      setText("p2-col-models", noModelsLabel);
+      if (modelHead) modelHead.classList.add("is-empty");
+    } else {
+      setText("p2-col-models", T.columnModels || pick("模型用量前五", "Top 5 models"));
+      if (modelHead) modelHead.classList.remove("is-empty");
+    }
+    var count = Math.max(agents.length, models.length);
+    var rows = "";
+    for (var i = 0; i < count; i++) {
+      var ag = agents[i] || null, md = models[i] || null;
+      var mdHtml = md
+        ? markHTML("model", md) + '<div class="pname"><span>' + esc(nameOf(md)) + '</span><small>' + esc(metricOf(md)) + '</small></div>'
+        : '<span class="logo"></span><div class="pname' + (modelsEmpty ? ' empty' : '') + '"></div>';
+      rows += '<div class="pair"><b>' + pad2(i + 1) + '</b>' +
+        (ag ? markHTML("agent", ag) : '<span class="logo"></span>') +
+        '<div class="pname">' + (ag ? '<span>' + esc(nameOf(ag)) + '</span><small>' + esc(metricOf(ag)) + '</small>' : '') + '</div>' +
+        mdHtml +
+        '</div>';
+    }
+    if (!count) rows = '<div class="pair-empty">' + esc(T.nothingToRank || pick("今年还没有可以排行的搭档", "Nothing to rank this year")) + '</div>';
+    html("p2-pairs", rows);
   }
-  const topics = [];
-  for (const t2 of entries) {
-    if (!t2) { continue; }
-    const title = text(t2.title);              // 后端标题原样上屏，不裁剪、不替换后缀
-    if (!title || title === unnamedLabel) { continue; }
-    const share = num(t2.share);
-    const summary = text(t2.summary);
-    if (share <= 0 && !summary) { continue; }  // 零值且无摘要的行整条隐藏
-    topics.push({ title, share, summary });
-  }
 
-  /* ── 5. 原话：忠实展示 p.text，只按 23px/两行折行，不改字 ───────────────── */
-  const rawPrompts = get(THM, 'prompts', []);
-  const phrases = (Array.isArray(rawPrompts) ? rawPrompts : [])
-    .filter(p => p && text(p.text) && num(p.count) > 0)
-    .sort((a, b) => num(b.count) - num(a.count));
-  const excerpts = [];
-  for (const p of phrases) {
-    const raw = text(plainQuote(p.text));
-    if (!raw) { continue; }
-    // 最后一道闸：疑似系统注入碎片的整条「不展示」（只丢弃，绝不改写字面）。
-    // 原话里的星号也是字面内容，所以这里不拿 `\*\*` 当丢弃条件。
-    if (/(?:^用户要求[：:]|another .*session sent|system[-_ ]reminder|tool[_ -]call|^you are\b|^你是\s*\w|【先做】|[<>`{}]|(?:curl|python3?|npm|ssh|bash|git)\s|^检查[：:]|\d+\.\s+【)/i.test(raw)) { continue; }
-    if (!excerpts.includes(raw)) { excerpts.push(raw); }
-    if (excerpts.length === 2) { break; }
-  }
-
-  const hasTopics = topics.length > 0, hasQuotes = excerpts.length > 0;
-  // 「今年在忙什么」基线：贴纸带 ±4° 旋转的角会多探出 4–10px，+30 是给旋转换算留的实距。
-  const headY = Math.max(380, Math.round(labelsBottom) + 30);
-
-  /* ── 6. 主题清单 ───────────────────────────────────────────────────────── */
-  let index = '';
-  if (hasTopics) {
-    // 有气泡时把下半截让给「常对 AI 说的话」（边线收到 630）；气泡收起则一路站到 862。
-    // 有气泡时列表收到 612：给「常对 AI 说的话」的标题线与字顶留出实距（612 < 线 626 < 字顶 636）。
-    const edge = hasQuotes ? 612 : 862;
-    let count = Math.min(topics.length, hasQuotes ? 4 : 6);    // 气泡收起时放大到 6 行
-    let step = (edge - headY - 34) / Math.max(1, count);
-    while (count > 1 && step < 30) { count -= 1; step = (edge - headY - 34) / count; }
-    const numSize = step >= 56 ? 33 : step < 40 ? 27 : 31;
-    const nameSize = step >= 56 ? 25 : step < 40 ? 21 : 23;
-    index += '<path d="M32 ' + (headY - 20) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
-      txt(T.inTheWorks, 32, headY + 18, 26, ink, 900, 'start', SANS, -.6, 305);
-    // 只印后端归并好的真实项目数，后面不再拼模板自造的说明词。
-    if (projects > 0) { index += txt(int(projects) + (LANG === 'en' && projects === 1 ? T.projectSuffix : T.projectsSuffix), 506, headY + 16, 19, violet, 750, 'end', SANS, -.2, 196); }
-    topics.slice(0, count).forEach((t, i) => {
-      const y = headY + 36 + (i + .72) * step;
-      index += '<g><title>' + esc(t.summary) + '</title>' +
-        txt(String(i + 1).padStart(2, '0'), 32, y, numSize, i === 0 ? orange : ink, 900, 'start', SANS, -1.7) +
-        txt(t.title, 90, y - 2, nameSize, ink, 700, 'start', SANS, -.4, t.share > 0 ? 327 : 415) +
-        (t.share > 0 ? txt(pct(t.share, 1), 506, y - 2, numSize - 6, ink, 750, 'end', MONO, -.7, 82) : '') +
-        '</g>';
+  // ---------- P3 时间节律 ----------
+  function paint3() {
+    var a = CEN.activity || {};
+    var late = SEM.latest_night || {};
+    var raw = a.latest_night || {};
+    var clock = text(late.local_time || raw.local_time);
+    var hour = Number(clock.slice(0, 2));
+    var nightOk = /^\d{2}:\d{2}$/.test(clock) && isFinite(hour) && hour >= 0 && hour < 6;
+    var days = num(a.days_active);
+    if (nightOk) {
+      setText("p3-eyebrow", T.p3late || pick("年度最晚时刻", "Latest night"));
+      setText("p3-clock", clock);
+      var nightDate = dateLabel(text(late.date || raw.date));
+      var nightWho = text(raw.agent) || text(late.name) || text(raw.project);
+      setText("p3-lead", [nightDate, nightWho].filter(Boolean).join(" · ") || T.latestRecordOnly || pick("那一条记录，只剩下时间。", "Only the time is left of that record."));
+    } else {
+      var hourly = Array.isArray(a.hourly) ? a.hourly : [];
+      var peakHour = -1, peakVal = 0;
+      for (var h = 0; h < Math.min(24, hourly.length); h++) {
+        if (num(hourly[h]) > peakVal) { peakVal = num(hourly[h]); peakHour = h; }
+      }
+      if (peakHour >= 0 && peakVal > 0) {
+        setText("p3-eyebrow", pick("最常活跃时段", "Most active hours"));
+        setText("p3-clock", pad2(peakHour) + ":00");
+        setText("p3-lead", days > 0 ? fmt(pick("全年共 {days} 留下记录", "{days} on record across the year"), { days: dayCount(days) }) : "");
+      } else {
+        setText("p3-eyebrow", T.activeDays || pick("活跃天数", "Active days"));
+        setText("p3-clock", days > 0 ? int(days) : "—");
+        setText("p3-lead", days > 0 ? pick("这一年留下来的活跃轨迹", "Your active days across the year") : T.noLocalRecords || pick("本机还没有可统计的记录", "No local records yet"));
+      }
+    }
+    // 城市剪影
+    var city = "";
+    for (var x = -3, i = 1; x < 405; i++) {
+      var w = 16 + ((randCity(i) * 27) | 0);
+      var bh = 40 + ((randCity(i + 97) * 122) | 0);
+      var op = (0.5 + randCity(i + 311) * 0.4).toFixed(2);
+      city += '<i style="left:' + x + 'px;width:' + w + 'px;height:' + bh + 'px;opacity:' + op + '"></i>';
+      x += w - 2;
+    }
+    function randCity(n) { var v = Math.sin(n * 12.9898) * 43758.5453; return v - Math.floor(v); }
+    html("p3-city", city);
+    // 7x53 热力图
+    var heat = Array.isArray(a.heatmap) ? a.heatmap : [];
+    var levels = Array.isArray(a.heatmap_levels) ? a.heatmap_levels : [];
+    var map = {};
+    heat.forEach(function (cell, idx) {
+      var d = text(cell && cell.date);
+      if (!d) return;
+      var lv = levels.length ? Math.round(num(levels[idx])) : (num(cell.tokens) > 0 || num(cell.sessions) > 0 ? 1 : 0);
+      map[d] = Math.max(0, Math.min(4, lv));
     });
-  }
-  if (!hasTopics && !hasQuotes) {
-    // 两区一起收起（脱敏语料 / 没开词料）会在大半张纸上留个空洞：这里用真实账本事实把下半区撑住，
-    // 一个数字都不编，全部来自 CEN；连账本都空时才说一句「还没有可统计的记录」。
-    const rows = [];
-    const days = num(get(CEN, 'activity.days_active', 0));
-    const sess = num(get(CEN, 'sessions.total', 0));
-    const proj = num(get(CEN, 'projects.count', 0));
-    const top = text(get(CEN, 'agents.0.name', ''));
-    const model = text(get(CEN, 'models.0.name', ''));
-    if (days) rows.push([T.activeDays, dayCount(days)]);
-    if (sess) rows.push([T.sessionsTotal, int(sess)]);
-    if (proj) rows.push([T.projectFolders, int(proj)]);
-    if (top) rows.push([T.topTool, top]);
-    else if (model) rows.push([T.topModel, model]);
-    const from = Math.max(436, Math.round(labelsBottom) + 30), foot = 776;
-    index += '<path d="M32 ' + (from - 17) + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
-      txt(T.yearInNumbers, 32, from + 17, 26, ink, 900, 'start', SANS, -.6, 305);
-    if (rows.length) {
-      const gap = Math.min(118, (foot - from - 56) / rows.length);
-      rows.forEach((row, i) => {
-        const y = from + 64 + i * gap;
-        index += '<path d="M32 ' + (y + 22) + 'H508" stroke="' + ink + '" stroke-opacity=".16" stroke-width="1.2"/>' +
-          txt(row[0], 32, y - 22, 17, ink, 600, 'start', SANS, .2, 300) +
-          txt(row[1], 32, y + 10, 34, ink, 850, 'start', SANS, -.9, 452);
-      });
-    } else {
-      index += txt(T.noLocalRecords, 32, from + 78, 24, ink, 700, 'start', SANS, -.3, 452);
+    var year = Number(YEAR) || new Date().getUTCFullYear();
+    var origin = Date.UTC(year, 0, 1);
+    var offset = (new Date(origin).getUTCDay() + 6) % 7;
+    var totalDays = Math.round((Date.UTC(year + 1, 0, 1) - origin) / 86400000);
+    var palette = ["#464c6a", "#736995", "#a992d6", "#f1baa9", "#ffdea4"];
+    var grid = "";
+    for (var idx = 0; idx < 371; idx++) {
+      var dayIdx = idx - offset;
+      var lv = 0;
+      if (dayIdx >= 0 && dayIdx < totalDays) {
+        var dt = new Date(origin + dayIdx * 86400000);
+        var key = dt.getUTCFullYear() + "-" + pad2(dt.getUTCMonth() + 1) + "-" + pad2(dt.getUTCDate());
+        if (Object.prototype.hasOwnProperty.call(map, key)) lv = map[key];
+      }
+      grid += '<i style="background:' + palette[lv] + '"></i>';
     }
+    html("p3-grid", grid);
+    setText("p3-heat-title", T.activityByDay || pick("全年活跃轨迹", "Activity by day"));
+    setText("p3-days", days > 0 ? fmt(pick("共 {days}", "{days} in total"), { days: dayCount(days) }) : "");
+    var months = Array.isArray(T.months) && T.months.length >= 12 ? T.months
+      : ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"];
+    html("p3-months", months.slice(0, 12).map(function (m) { return "<span>" + esc(m) + "</span>"; }).join(""));
+    var streak = num(a.streak_days);
+    var busy = a.busiest_day || {};
+    setText("p3-streak-label", pick("最长连续活跃", "Longest streak"));
+    setText("p3-streak", streak > 0 ? dayCount(streak) : "—");
+    setText("p3-busy-label", T.p3busy || pick("年度最忙一天", "Busiest day"));
+    setText("p3-busy", text(busy.date) ? dateLabel(text(busy.date)) : "—");
   }
-  html('themes', index);
 
-  /* ── 7. 原话气泡 + 与「今年在忙什么」同语汇的小标题 ─────────────────────── */
-  const speech = (x, y, w, h, a, bg, fg, value) => {
-    // 原话逐字保留；字号先降到两行能完整放下，极长原话再按实际行数分配行距，不截断。
-    let qSize = 23, words = [];
-    for (; qSize >= 10; qSize--) {
-      words = wrapExact(value, w - 82, qSize, 750, SANS, -qSize * .02);
-      if (words.length <= 2) break;
-    }
-    if (!words.length) words = wrapExact(value, w - 82, 10, 750, SANS, -.2);
-    const qLead = words.length > 1 ? Math.min(27, (h - 16) / (words.length - 1)) : 27;
-    return '<g transform="translate(' + x + ' ' + y + ') rotate(' + a + ' ' + w / 2 + ' ' + h / 2 + ')"><path d="M0 0H' + w + 'V' + h + 'H54L30 ' + (h + 14) + ' 31 ' + h + 'H0Z" fill="' + bg + '"/>' +
-      txt('“', 14, 67, 83, fg, 900, 'start', SERIF, -1) +
-      words.map((line, i) => txt(line, 59, h / 2 + 8 + (i - (words.length - 1) / 2) * qLead, qSize, fg, 750, 'start', SANS, -qSize * .02, w - 76)).join('') + '</g>';
-  };
-  let quotes = '';
-  if (hasQuotes) {
-    const n = excerpts.length;
-    let firstY;
-    if (hasTopics) {
-      firstY = 696;                                   // 两个气泡：y=696 / y=790
-    } else {
-      // 主题区整块收起：小标题带 + 气泡组在纸面下半区垂直居中，不留空洞也不留孤线。
-      const from = Math.max(436, Math.round(labelsBottom) + 26) + 62;
-      const groupH = n * 74 + (n - 1) * 20;
-      firstY = from + Math.max(0, Math.round((872 - from - groupH) / 2));
-    }
-    // 小标题基线在 firstY-34、字顶在 firstY-60，横线必须落在字顶上方 ≥10px（即 firstY-70 或更高）。
-    const headLineY = firstY - 34, headRuleY = headLineY - 36;
-    quotes += '<path d="M32 ' + headRuleY + 'H508" stroke="' + ink + '" stroke-width="3"/>' +
-      txt(T.whatYouSayMost, 32, headLineY, 26, ink, 900, 'start', SANS, -.6, 305);
-    quotes += speech(30, firstY, 432, 74, -2, violet, '#fff7e0', excerpts[0]);
-    if (n > 1) {
-      quotes += speech(73, firstY + 94, 432, 74, 2, orange, ink, excerpts[1]);
-    } else {
-      quotes += txt(T.inMyOwnWords, 504, Math.min(849, firstY + 153), 24, ink, 750, 'end', SANS);
-    }
+  // ---------- P4 年度人格 ----------
+  function paint4() {
+    var card = el("p4-card");
+    var p = ANG.persona_v3 && typeof ANG.persona_v3 === "object" ? ANG.persona_v3 : {};
+    var looks = ["dispatch", "night", "collect", "artist", "maker", "lab"];
+    var art = looks.indexOf(p.art) >= 0 ? p.art : "neutral";
+    if (art === "neutral") card.removeAttribute("data-look");
+    else card.setAttribute("data-look", art);
+    var hero = el("p4-mili");
+    hero.className = "mili" + (art === "neutral" ? " maker" : " " + art);
+    setText("p4-title", text(p.name) || pick("稳步推进中", "Steady pace"));
+    setText("p4-lead", text(p.line) || "");
+    setText("p4-copy", text(p.copy) || "");
+    html("p4-facts", factRows(p.facts));
   }
-  html('prompts', quotes);
-}
-  // Artwork 5 —「天亮前的窗台」：深夜窗台、合上的电脑与蜷睡的黑猫，晨光接住这一年。
-  // 视觉源：c1_dawn_window；卡片不再有标题 / 金句，正文按 2–3 小段漂浮在夜空区。
+
+  // ---------- P5 年度硬件 ----------
   function paint5() {
-    const page = currentAngle() || {};
-    const ink = '#fff9f0';
-    const mono = MONO;
-    const id = name => 'p5_' + name;
-    const url = name => 'url(#' + id(name) + ')';
-
-    /* ---------- 1. 文本来源：page.letter 优先（保留 \n），老产物回落到 insights / headline ---------- */
-    function p5Raw(value) {
-      if (Array.isArray(value)) {
-        return value.map(function (item) {
-          if (item && typeof item === 'object') return item.text == null ? '' : item.text;
-          return item;
-        }).filter(function (item) { return String(item == null ? '' : item).trim(); }).join('\n\n');
-      }
-      if (value && typeof value === 'object') return value.text == null ? '' : value.text;
-      return value == null ? '' : value;
-    }
-    function p5SanitizeLetter(value) {
-      const raw = String(p5Raw(value)).replace(/\r\n?/g, '\n');
-      if (!raw.trim()) return '';
-      if (isExcluded(raw)) return '';
-      return raw;
-    }
-    function p5SourceText() {
-      let candidate = page.letter;
-      if (candidate == null) candidate = get(ANG, 'letter', null);
-      if (candidate == null) candidate = get(NARR, 'p5.letter', null);
-      const direct = p5SanitizeLetter(candidate);
-      if (direct.trim()) return direct;
-      const rows = [];
-      const insights = Array.isArray(page.insights) ? page.insights : [];
-      for (let i = 0; i < insights.length && rows.length < 3; i++) {
-        const item = insights[i];
-        const line = text(item && typeof item === 'object' ? item.text : item);
-        if (line) rows.push(line);
-      }
-      if (rows.length) return rows.join('\n\n');
-      const headline = nar('headline');
-      if (headline) return headline;
-      return text(T.recap);
-    }
-
-    /* ---------- 2. 段落切分：单段长文按句末标点拆成 2–3 个平衡短段 ---------- */
-    function p5SplitChunks(source, re, skipNumericComma) {
-      const chunks = [];
-      let last = 0;
-      let m;
-      re.lastIndex = 0;
-      while ((m = re.exec(source))) {
-        if (skipNumericComma && (m[0] === ',' || m[0] === ':')) {
-          const before = source.charAt(m.index - 1);
-          const after = source.charAt(m.index + 1);
-          if (/[0-9]/.test(before) && /[0-9]/.test(after)) continue;
-        }
-        let end = m.index + m[0].length;
-        const ws = /^\s*/.exec(source.slice(end));
-        if (ws) end += ws[0].length;
-        if (end > last) chunks.push(source.slice(last, end));
-        last = end;
-      }
-      if (last < source.length) chunks.push(source.slice(last));
-      return chunks.filter(function (chunk) { return chunk.trim(); });
-    }
-    function p5SentenceChunks(source) {
-      return p5SplitChunks(source, /[。！？!?…]+[」』”’）》】]*|[.](?=\s|$)[」』”’）》】]*/g, false);
-    }
-    function p5ClauseChunks(source) {
-      return p5SplitChunks(source, /[，,；;：:]/g, true);
-    }
-    function p5GroupBalanced(chunks, count) {
-      const n = chunks.length;
-      if (n <= 1) return n ? [chunks[0].trim()] : [];
-      const k = Math.max(1, Math.min(count, n));
-      if (k === 1) return [chunks.join('').trim()];
-      const lengths = chunks.map(function (chunk) { return chunk.replace(/\s+/g, ' ').trim().length; });
-      const prefix = [0];
-      for (let x = 0; x < n; x++) prefix.push(prefix[x] + Math.max(1, lengths[x]));
-      const total = prefix[n];
-      const target = total / k;
-      const INF = 1e15;
-      const dp = [];
-      const prev = [];
-      for (let a = 0; a <= k; a++) {
-        const row = [];
-        const prow = [];
-        for (let b = 0; b <= n; b++) { row.push(INF); prow.push(-1); }
-        dp.push(row);
-        prev.push(prow);
-      }
-      dp[0][0] = 0;
-      for (let part = 1; part <= k; part++) {
-        for (let j = part; j <= n - (k - part); j++) {
-          for (let i = part - 1; i < j; i++) {
-            if (dp[part - 1][i] >= INF) continue;
-            const len = prefix[j] - prefix[i];
-            const gap = len - target;
-            let cost = gap * gap;
-            if (len < Math.max(6, total * .16)) cost += total * total * .12;
-            const score = dp[part - 1][i] + cost;
-            if (score < dp[part][j]) { dp[part][j] = score; prev[part][j] = i; }
-          }
-        }
-      }
-      if (dp[k][n] >= INF) return [chunks.join('').trim()];
-      const out = [];
-      let pos = n;
-      for (let part = k; part > 0; part--) {
-        const from = prev[part][pos];
-        out.unshift(chunks.slice(from, pos).join('').trim());
-        pos = from;
-      }
-      return out.filter(Boolean);
-    }
-    function p5SplitParagraphs(raw) {
-      let paras = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').split(/\n+/)
-        .map(function (line) { return line.replace(/[ \t\u00a0]+/g, ' ').trim(); })
-        .filter(Boolean);
-      if (paras.length === 1) {
-        const single = paras[0];
-        const totalLen = graphemes(single.replace(/\s+/g, ' ').trim()).length;
-        if (totalLen >= 45) {
-          const sents = p5SentenceChunks(single);
-          const chunks = sents.length > 1 ? sents : p5ClauseChunks(single);
-          if (chunks.length > 1) {
-            const wanted = totalLen >= 95 && chunks.length >= 3 ? 3 : Math.min(2, chunks.length);
-            const grouped = p5GroupBalanced(chunks, wanted);
-            if (grouped.length > 1) paras = grouped;
-          }
-        }
-      }
-      return paras;
-    }
-
-    /* ---------- 3. 动态规划均衡折行：真实字宽、整词不断、闭标点不入行首 ---------- */
-    const closePunct = /^[。，、；：！？）」”’》】』〕〉］｝…,.!?;:%）\]}]+$/;
-    const openPunct = /^[（「“《【『〔〈［｛(\[{]+$/;
-    function p5WrapParagraph(paragraph, fontSize, maxWidth) {
-      const weight = 500, family = SANS, tracking = .06;
-      const body = String(paragraph == null ? '' : paragraph).replace(/\s+/g, ' ').trim();
-      if (!body) return [];
-      if (widthOf(body, fontSize, weight, family, tracking) <= maxWidth) return [body];
-      const spaceW = widthOf(' ', fontSize, weight, family, tracking);
-      const rawUnits = breakUnits(body);
-      let units = [];
-      for (let i = 0; i < rawUnits.length; i++) {
-        const u = rawUnits[i];
-        if (/^\s+$/.test(u)) {
-          if (units.length) units[units.length - 1] += ' ';
-          continue;
-        }
-        if (units.length && closePunct.test(u)) {
-          units[units.length - 1] += u;
-          continue;
-        }
-        units.push(u);
-      }
-      if (!units.length) return [];
-      const safeUnits = [];
-      for (let ui = 0; ui < units.length; ui++) {
-        const unit = units[ui];
-        const trimmedUnit = unit.replace(/ +$/, '');
-        if (graphemes(trimmedUnit).length > 1 && widthOf(trimmedUnit, fontSize, weight, family, tracking) > maxWidth) {
-          const gs = graphemes(trimmedUnit);
-          const suffix = / $/.test(unit) ? ' ' : '';
-          for (let gi = 0; gi < gs.length; gi++) safeUnits.push(gs[gi] + (gi === gs.length - 1 ? suffix : ''));
-        } else {
-          safeUnits.push(unit);
-        }
-      }
-      units = safeUnits;
-      const n = units.length;
-      if (n <= 1) return [body];
-      const widths = units.map(function (unit) {
-        const trimmed = unit.replace(/ +$/, '');
-        let w = widthOf(trimmed, fontSize, weight, family, tracking);
-        if (/ $/.test(unit)) w += spaceW;
-        return w;
-      });
-      const prefix = [0];
-      for (let p = 0; p < n; p++) prefix.push(prefix[p] + widths[p]);
-      const totalW = prefix[n];
-      function lineWidth(i, j) {
-        let w = prefix[j] - prefix[i];
-        if (/ $/.test(units[j - 1])) w -= spaceW;
-        return w;
-      }
-      function canBreakAt(j) {
-        if (j <= 0 || j >= n) return false;
-        const next = units[j];
-        const prev = units[j - 1].replace(/ +$/, '');
-        if (closePunct.test(next)) return false;
-        if (!prev) return false;
-        if (openPunct.test(prev.charAt(prev.length - 1))) return false;
-        return true;
-      }
-      function numberUnitBreak(j) {
-        if (j <= 0 || j >= n) return false;
-        const prev = units[j - 1].replace(/ +$/, '');
-        const next = units[j].replace(/^ +/, '');
-        if (!/[0-9%KMB]$/.test(prev)) return false;
-        return /^[天次年月日时分轮个次条项人岁周秒点]/.test(next);
-      }
-      const capacity = maxWidth / fontSize;
-      const minLines = Math.max(1, Math.ceil(totalW / maxWidth - 1e-6));
-      const maxLines = Math.min(n, Math.max(minLines + 4, 8));
-      const INF = 1e15;
-      for (let k = minLines; k <= maxLines; k++) {
-        // 多段正文里每段尽量自然排满栏宽，避免「略超两行」时把前两行人为压窄到 65% 栏宽、和相邻满宽段参差不齐；
-        // 仅在只剩末行太短（< 32% 栏宽）时才温和拉齐。
-        const target = Math.min(capacity * .94, Math.max((totalW / fontSize) / k, capacity * .84));
-        const dp = [];
-        const prev = [];
-        for (let a = 0; a <= k; a++) {
-          const row = [];
-          const prow = [];
-          for (let b = 0; b <= n; b++) { row.push(INF); prow.push(-1); }
-          dp.push(row);
-          prev.push(prow);
-        }
-        dp[0][0] = 0;
-        for (let line = 1; line <= k; line++) {
-          for (let j = line; j <= n; j++) {
-            if (line < k && j === n) continue;
-            if (j < n && !canBreakAt(j)) continue;
-            for (let i = j - 1; i >= line - 1; i--) {
-              const lw = lineWidth(i, j) / fontSize;
-              if (lw > capacity + 1e-6) break;
-              if (lw <= 0 || dp[line - 1][i] >= INF) continue;
-              const last = j === n;
-              const tail = units[j - 1].replace(/ +$/, '');
-              const gap = lw - target;
-              let cost = gap * gap * (last ? .54 : 1);
-              if (!last && /[。！？!?…]$/.test(tail)) cost -= 3.9;
-              else if (!last && /[，；：、,;:]$/.test(tail)) cost -= 1.75;
-              if (last && lw < target * .62) cost += 24;
-              if (j < n && numberUnitBreak(j)) cost += 40;
-              const score = dp[line - 1][i] + cost;
-              if (score < dp[line][j]) { dp[line][j] = score; prev[line][j] = i; }
-            }
-          }
-        }
-        if (dp[k][n] < INF) {
-          const out = [];
-          let pos = n;
-          let ok = true;
-          for (let lvl = k; lvl > 0; lvl--) {
-            const from = prev[lvl][pos];
-            if (from < 0) { ok = false; break; }
-            out.unshift(units.slice(from, pos).join('').trim());
-            pos = from;
-          }
-          if (ok && out.length) return out;
-        }
-      }
-      const fallback = [];
-      let current = '';
-      for (let u = 0; u < units.length; u++) {
-        if (current && widthOf((current + units[u]).trim(), fontSize, weight, family, tracking) > maxWidth) {
-          fallback.push(current.trim());
-          current = units[u].replace(/^ +/, '');
-        } else {
-          current += units[u];
-        }
-      }
-      if (current.trim()) fallback.push(current.trim());
-      return fallback.length ? fallback : [body];
-    }
-
-    const paragraphs = p5SplitParagraphs(p5SourceText());
-    const letterPlans = [
-      { size: 23.5, lead: 39, gap: 18 },
-      { size: 22, lead: 36.5, gap: 17 },
-      { size: 20.5, lead: 34, gap: 16 },
-      { size: 19, lead: 31.5, gap: 15 },
-      { size: 17.5, lead: 29, gap: 14 },
-      { size: 16, lead: 26.5, gap: 13 },
-      { size: 14.5, lead: 24, gap: 12 },
-      { size: 13, lead: 21.5, gap: 11 }
-    ];
-    const LETTER_X = 46, LETTER_W = 444, LETTER_TOP = 116, LETTER_BOTTOM = 468;
-    let layout = null;
-    for (let pi = 0; pi < letterPlans.length; pi++) {
-      const plan = letterPlans[pi];
-      const rows = paragraphs.map(function (p) { return p5WrapParagraph(p, plan.size, LETTER_W); })
-        .filter(function (r) { return r.length; });
-      const lineCount = rows.reduce(function (sum, r) { return sum + r.length; }, 0);
-      if (!lineCount) continue;
-      const gapCount = Math.max(0, rows.length - 1);
-      const visualH = (lineCount - 1) * plan.lead + gapCount * plan.gap + plan.size * 1.12;
-      if (LANG === 'en' && pi === letterPlans.length - 1 && visualH > LETTER_BOTTOM - LETTER_TOP) {
-        const scale = (LETTER_BOTTOM - LETTER_TOP) / visualH;
-        layout = { plan: { size: plan.size * scale, lead: plan.lead * scale, gap: plan.gap * scale }, rows, visualH: LETTER_BOTTOM - LETTER_TOP };
-        break;
-      }
-      if (visualH <= LETTER_BOTTOM - LETTER_TOP + .01 || pi === letterPlans.length - 1) {
-        layout = { plan: plan, rows: rows, visualH: visualH };
-        break;
-      }
-    }
-    let words = '';
-    if (layout) {
-      const centerY = (LETTER_TOP + LETTER_BOTTOM) / 2;
-      let baseline = centerY - layout.visualH / 2 + layout.plan.size * .86;
-      layout.rows.forEach(function (rowLines, ri) {
-        rowLines.forEach(function (row, li) {
-          if (ri > 0 && li === 0) baseline += layout.plan.lead + layout.plan.gap;
-          else if (li > 0) baseline += layout.plan.lead;
-          words += txt(row, LETTER_X, baseline, layout.plan.size, ink, 500, 'start', SANS, .06);
-        });
-      });
-    }
-
-    /* ---------- 4. 天亮前的窗台：完整 SVG 场景 ---------- */
-    const gradient = (name, stops, radial, attrs) => {
-      const tag = radial ? 'radialGradient' : 'linearGradient';
-      const attr = attrs || '';
-      return '<' + tag + ' id=\'' + id(name) + '\' ' + attr + '>' +
-        stops.map(([offset, color, opacity]) => '<stop offset=\'' + offset + '\' stop-color=\'' + color + '\'' +
-          (opacity == null ? '' : ' stop-opacity=\'' + opacity + '\'') + '/>').join('') +
-        '</' + tag + '>';
-    };
-    const vertical = "x1='0' y1='0' x2='0' y2='1'";
-    const defs = '<defs>' +
-      gradient('sky', [[0, '#090d2c'], [.13, '#141b46'], [.31, '#282957'], [.445, '#413b77'], [.50, '#615394'], [.555, '#9781b7'], [.598, '#df9f9e'], [.638, '#ffcb94'], [.67, '#ffdeae'], [.72, '#59476f'], [.8, '#211934'], [1, '#130f26']], false, vertical) +
-      gradient('upper', [[0, '#536bb5', .26], [1, '#3b4e9a', 0]], true, '') +
-      gradient('violet', [[0, '#af88ef', .23], [1, '#8e6feb', 0]], true, '') +
-      gradient('dawn', [[0, '#fffbd3', .98], [.20, '#ffe9ae', .88], [.48, '#ffc177', .46], [.76, '#ffa576', .17], [1, '#ff996e', 0]], true, '') +
-      gradient('sun', [[0, '#fffde1'], [.6, '#fff4bf'], [1, '#ffe2a0']], false, vertical) +
-      gradient('haze', [[0, '#ffdbb0', 0], [.5, '#ffdeb4', .51], [1, '#ffc997', 0]], false, vertical) +
-      gradient('glass', [[0, '#fff8df', .13], [.52, '#d7cfff', .035], [1, '#f0a6bc', .12]], false, "x1='0' y1='0' x2='1' y2='1'") +
-      gradient('ledge', [[0, '#766188'], [.15, '#514269'], [.7, '#342b51'], [1, '#28213f']], false, vertical) +
-      gradient('front', [[0, '#28203f'], [.45, '#1c1732'], [1, '#130f26']], false, vertical) +
-      gradient('lamp', [[0, '#ffefb6', .48], [.5, '#ffcb84', .17], [1, '#ffae79', 0]], false, vertical) +
-      gradient('lampGlow', [[0, '#ffdc94', .72], [.4, '#ffae6e', .32], [1, '#ff945d', 0]], true, '') +
-      gradient('metal', [[0, '#827899'], [.35, '#b4a1ad'], [.67, '#817897'], [1, '#655f83']], false, "x1='0' y1='0' x2='.9' y2='.65'") +
-      gradient('mug', [[0, '#d18b80'], [.28, '#efb09a'], [.7, '#d38883'], [1, '#9b6175']], false, "x1='0' y1='0' x2='1' y2='0'") +
-      gradient('fur', [[0, '#17182f'], [.45, '#0c1028'], [1, '#080c20']], false, vertical) +
-      gradient('rim', [[0, '#f7b69a'], [.42, '#e7b1b5'], [1, '#9c91c5']], false, "x1='0' y1='0' x2='1' y2='.2'") +
-      gradient('stats', [[0, '#514064', .66], [.55, '#392b4e', .73], [1, '#30243f', .82]], false, "x1='0' y1='0' x2='.8' y2='1'") +
-      gradient('bottomGlow', [[0, '#8a5888', .23], [1, '#4e366c', 0]], true, '') +
-      '<filter id=\'' + id('soft') + '\' x=\'-40%\' y=\'-70%\' width=\'180%\' height=\'240%\'><feGaussianBlur stdDeviation=\'7\'/></filter>' +
-      '<filter id=\'' + id('blur') + '\' x=\'-45%\' y=\'-90%\' width=\'190%\' height=\'280%\'><feGaussianBlur stdDeviation=\'3.2\'/></filter>' +
-      '<clipPath id=\'' + id('scene') + '\'><rect width=\'540\' height=\'960\'/></clipPath>' +
-      '</defs>';
-
-    let stars = '';
-    for (let i = 1; i <= 88; i++) {
-      const x = (i * 179 + i * i * 53) % 547;
-      const y = (i * 97 + i * i * 31) % 526;
-      if (y < 83 && (x < 208 || x > 420)) continue;
-      if (y > 108 && y < 462 && x > 31 && x < 509) continue;
-      const alpha = (.15 + (i % 6) * .09) * (y > 425 ? .57 : 1);
-      stars += '<circle cx=\'' + x + '\' cy=\'' + y + '\' r=\'' + (i % 11 ? .78 : 1.32) + '\' opacity=\'' + alpha.toFixed(2) + '\'/>';
-    }
-    const star = (x, y, r, a) => '<path transform=\'translate(' + x + ' ' + y + ') scale(' + r + ')\' d=\'M0-1.4Q.09-.12 1 0Q.09 .12 0 1.4Q-.09 .12-1 0Q-.09-.12 0-1.4\' fill=\'#fff3d4\' opacity=\'' + a + '\'/>';
-    let sky = '<rect width=\'540\' height=\'960\' fill=\'' + url('sky') + '\'/><ellipse cx=\'50\' cy=\'67\' rx=\'350\' ry=\'256\' fill=\'' + url('upper') + '\'/><ellipse cx=\'502\' cy=\'441\' rx=\'283\' ry=\'191\' fill=\'' + url('violet') + '\'/><g fill=\'#e3eeff\'>' + stars + '</g>';
-    sky += star(414, 103, 3.8, .72) + star(427, 96, 1.8, .55) + star(90, 484, 3.5, .51) + star(475, 469, 2.1, .38);
-    sky += '<ellipse cx=\'347\' cy=\'611\' rx=\'248\' ry=\'142\' fill=\'' + url('dawn') + '\'/><ellipse cx=\'345\' cy=\'616\' rx=\'139\' ry=\'83\' fill=\'' + url('dawn') + '\' opacity=\'.69\'/><circle cx=\'346\' cy=\'611\' r=\'27.5\' fill=\'' + url('sun') + '\'/><path d=\'M319 613q26 2 54-1\' fill=\'none\' stroke=\'#fff5cd\' stroke-width=\'1.3\' opacity=\'.86\'/>' +
-      '<g fill=\'none\' stroke-linecap=\'round\'>' +
-      '<path d=\'M-10 535q67-15 145-2t135 1M63 541q56-8 108-2m213-17q51-11 110-2m-32 6 76-5\' stroke=\'#e3d3f8\' stroke-width=\'1.5\' opacity=\'.27\'/>' +
-      '<path d=\'M-8 569q42-13 104-9t110 0q42-4 84 1m103-7q33-7 76-4t80-1M15 575q34-4 92-2m284-10q54-5 97-2\' stroke=\'#ffe3cb\' stroke-width=\'1.6\' opacity=\'.49\'/>' +
-      '<path d=\'M119 590q54-7 111-2t96 0m47 0q35-5 73-3m-169 13h49m44 1 58-2\' stroke=\'#fff1cc\' stroke-width=\'1.7\' opacity=\'.71\'/>' +
-      '</g>' +
-      '<path d=\'M0 553q24 0 42-9 24-12 44-1 18-3 33 4 25-2 48 10l53 5H0Zm540-16q-21-3-39 6-24-9-42 2-38-2-58 10l-39 3h178Z\' fill=\'#f1c7d2\' opacity=\'.23\'/>' +
-      '<path d=\'M0 582q48-12 82-6 28-14 54 1 26-2 52 4l51 5H0Zm540-9q-33-4-55 2-24-6-44 3-37-4-58 5l-31 2h188Z\' fill=\'#ffdfbf\' opacity=\'.44\'/>' +
-      '<g fill=\'none\' stroke=\'#453b67\' stroke-linecap=\'round\' stroke-width=\'1.55\' opacity=\'.68\'><path d=\'M208 529q5-2 10 3 3-6 10-7\'/><path d=\'M235 517q4-1 7 2 3-4 7-5\'/><path d=\'M190 541q4-1 6 2 3-4 7-4\'/></g>' +
-      '<path d=\'M0 620 27 608 51 611 75 596 104 612 135 601 166 613 198 596 221 607 247 600 278 611 304 604 329 615 361 610 383 605 417 615 442 602 469 607 495 594 540 608V684H0Z\' fill=\'#a27b96\' opacity=\'.72\'/>' +
-      '<path d=\'M0 629 35 619 54 625 83 610 109 622 138 615 168 624 190 612 208 618 241 610 269 624 309 613 343 624 381 614 409 625 449 611 482 619 512 608 540 614V683H0Z\' fill=\'#82698b\'/>' +
-      '<rect y=\'589\' width=\'540\' height=\'52\' fill=\'' + url('haze') + '\' opacity=\'.61\'/>';
-    let city = '';
-    for (let layer = 0; layer < 2; layer++) {
-      for (let x = -9, i = 1; x < 540; i++) {
-        const w = layer === 0 ? 10 + (i * 13) % 18 : 13 + (i * 17) % 25;
-        const y = layer === 0 ? 614 + (i * 23) % 23 - (i % 7 === 0 ? 16 : 0) : 634 + (i * 37) % 29 - (i % 6 === 0 ? 24 : 0);
-        const colors = layer === 0 ? ['#776386', '#836987', '#6b5b80'] : ['#383456', '#44395f', '#514368'];
-        city += '<path d=\'M' + x + ' 703V' + y + 'h' + w + 'V703Z\' fill=\'' + colors[i % 3] + '\'/>';
-        if (i % 4 === 0) city += '<path d=\'M' + (x + 4) + ' ' + y + 'v-5h' + Math.max(4, w - 9) + 'v5\' fill=\'' + colors[i % 3] + '\'/>';
-        if (i % 6 === 0) city += '<path d=\'M' + (x + w / 2) + ' ' + (y - 4) + 'v-13\' stroke=\'' + (layer ? '#403859' : '#786082') + '\' stroke-width=\'1.5\'/><circle cx=\'' + (x + w / 2) + '\' cy=\'' + (y - 17) + '\' r=\'1.35\' fill=\'#ffd6a9\'/>';
-        for (let dy = 7; dy + y < 683; dy += 8) for (let dx = 4; dx < w - 3; dx += 7) {
-          if ((dx + dy * 3 + i * 5 + layer) % 9 > 2) continue;
-          const warm = (dy + dx + i) % 4 !== 0;
-          city += '<rect x=\'' + (x + dx) + '\' y=\'' + (y + dy) + '\' width=\'' + (layer ? 3.2 : 2.5) + '\' height=\'' + (layer ? 4 : 3) + '\' fill=\'' + (warm ? '#ffd9a1' : '#c3c0ed') + '\' opacity=\'' + (layer ? (warm ? .68 : .38) : .31) + '\'/>';
-        }
-        x += w + 1;
-      }
-    }
-    city += '<path d=\'M0 667h22v-8h24v13h19v-6h28v-11h19v15h26v-8h18v6h21v-13h34v10h15v-5h32v11h21v-17h22v9h17v6h29v-7h25v-12h18v17h37v-9h22v11h20v-6h27v-12h32v15h22v42H0Z\' fill=\'#252341\'/>' +
-      '<path d=\'M0 487 8 473 21 531 23 675 37 692H0Zm540-13-13 34-7 74-1 94-13 15h34Z\' fill=\'#131531\'/>' +
-      '<path d=\'M20 530 23 675m497-94-1 95\' stroke=\'#b89fbd\' stroke-width=\'2\' opacity=\'.7\'/>' +
-      '<path d=\'M0 684H540V700H0Z\' fill=\'#211e3d\'/><path d=\'M0 686H540\' stroke=\'#b294a7\' stroke-width=\'3\'/><path d=\'M0 690H540\' stroke=\'#5c4c76\' stroke-width=\'2\'/>' +
-      '<path d=\'M0 696H540V747H0Z\' fill=\'' + url('ledge') + '\'/><path d=\'M0 697H540\' stroke=\'#ddaaa1\' stroke-width=\'1.8\' opacity=\'.71\'/>' +
-      '<path d=\'M0 739H540V960H0Z\' fill=\'' + url('front') + '\'/><path d=\'M0 739H540V750H0Z\' fill=\'#322843\'/><path d=\'M0 740H540\' stroke=\'#827093\' stroke-width=\'2\'/><path d=\'M0 750H540\' stroke=\'#15142d\' stroke-width=\'2\'/>' +
-      '<ellipse cx=\'270\' cy=\'799\' rx=\'346\' ry=\'148\' fill=\'' + url('bottomGlow') + '\'/>';
-    const lamp = '<ellipse cx=\'112\' cy=\'717\' rx=\'98\' ry=\'17\' fill=\'#ffad79\' opacity=\'.27\' filter=\'' + url('soft') + '\'/>' +
-      '<ellipse cx=\'123\' cy=\'642\' rx=\'78\' ry=\'75\' fill=\'' + url('lampGlow') + '\' opacity=\'.53\'/>' +
-      '<path d=\'M103 634 57 721H195L145 627Z\' fill=\'' + url('lamp') + '\' opacity=\'.77\'/>' +
-      '<ellipse cx=\'75\' cy=\'722\' rx=\'43\' ry=\'6\' fill=\'#110f28\' opacity=\'.59\' filter=\'' + url('blur') + '\'/>' +
-      '<path d=\'M77 718 40 662 104 610\' fill=\'none\' stroke=\'#17182f\' stroke-width=\'9\' stroke-linejoin=\'round\'/>' +
-      '<path d=\'M79 715 45 662 105 614\' fill=\'none\' stroke=\'#a77881\' stroke-width=\'2.2\' stroke-linejoin=\'round\'/>' +
-      '<circle cx=\'42\' cy=\'662\' r=\'7.1\' fill=\'#38304f\' stroke=\'#a68391\' stroke-width=\'1.8\'/><circle cx=\'42\' cy=\'662\' r=\'2.2\' fill=\'#211d39\'/>' +
-      '<path d=\'M48 720q5-9 24-9 21 0 28 8l2 5H45Z\' fill=\'#1b1a34\'/><path d=\'M49 718q13-8 41-3\' fill=\'none\' stroke=\'#a87883\' stroke-width=\'1.7\'/>' +
-      '<path d=\'M101 610q17-17 35-6 11 7 17 26l-56 12q-3-19 4-32Z\' fill=\'#28233f\'/>' +
-      '<path d=\'M102 610q14-14 29-8m-31 11-2 13\' fill=\'none\' stroke=\'#d29588\' stroke-width=\'2.1\' stroke-linecap=\'round\'/>' +
-      '<path d=\'M97 642 153 630q-12 11-30 13-16 3-26-1Z\' fill=\'#ffd99c\'/><path d=\'M103 641 149 631\' stroke=\'#fff0bb\' stroke-width=\'2\' stroke-linecap=\'round\'/>' +
-      '<ellipse cx=\'126\' cy=\'639\' rx=\'7\' ry=\'3.6\' transform=\'rotate(-12 126 639)\' fill=\'#fff3bf\'/>';
-    const mug = '<ellipse cx=\'151\' cy=\'724\' rx=\'32\' ry=\'6.2\' fill=\'#17142f\' opacity=\'.55\' filter=\'' + url('blur') + '\'/>' +
-      '<path d=\'M166 694q19-4 17 9-1 12-18 13\' fill=\'none\' stroke=\'#ad6d7b\' stroke-width=\'5.4\' stroke-linecap=\'round\'/><path d=\'M168 693q15-2 14 8\' fill=\'none\' stroke=\'#f5b69a\' stroke-width=\'2\'/>' +
-      '<path d=\'M129 686 132 717q1 7 17 7 17 0 18-7l3-31Z\' fill=\'' + url('mug') + '\'/>' +
-      '<ellipse cx=\'149.5\' cy=\'686\' rx=\'20.5\' ry=\'4.4\' fill=\'#683f54\' stroke=\'#ffd0ab\' stroke-width=\'2\'/><ellipse cx=\'149.5\' cy=\'687\' rx=\'16.8\' ry=\'2.1\' fill=\'#412c43\'/>' +
-      '<path d=\'M134 691 136 714q1 5 7 5\' fill=\'none\' stroke=\'#ffcfad\' stroke-width=\'1.6\' opacity=\'.73\'/>' +
-      '<g fill=\'none\' stroke=\'#fff1d5\' stroke-linecap=\'round\'><path d=\'M145 676c-8-10 7-13 1-24-4-7-2-11 2-15\' stroke-width=\'1.65\' opacity=\'.61\'/><path d=\'M156 676q5-6 1-12t1-11\' stroke-width=\'1.3\' opacity=\'.34\'/></g>';
-    const laptop = '<ellipse cx=\'262\' cy=\'728\' rx=\'89\' ry=\'7.5\' fill=\'#100f27\' opacity=\'.64\' filter=\'' + url('blur') + '\'/>' +
-      '<path d=\'M198 704H319L340 721 337 727Q336 729 331 729H187Q181 729 180 726L179 722Z\' fill=\'#585373\'/>' +
-      '<path d=\'M181 721 199 705H319L339 721Z\' fill=\'#27243f\'/>' +
-      '<path d=\'M201 701Q201 699 206 699H312Q318 699 320 702L336 717Q339 720 333 720H185Q180 720 184 716Z\' fill=\'' + url('metal') + '\' stroke=\'#c8adba\' stroke-width=\'1.2\' stroke-linejoin=\'round\'/>' +
-      '<path d=\'M202 702H316L327 713Q269 706 193 715Z\' fill=\'#d7bdbe\' opacity=\'.17\'/>' +
-      '<path d=\'M181 722H338L336 725H183Z\' fill=\'#b3a5bd\'/><path d=\'M182 726H336\' stroke=\'#73698a\' stroke-width=\'1.8\'/>' +
-      '<path d=\'M246 722h27q-1 3-5 3h-17q-4 0-5-3Z\' fill=\'#625975\'/>' +
-      '<path d=\'M205 699H313\' stroke=\'#534f70\' stroke-width=\'2.2\' stroke-linecap=\'round\'/>' +
-      '<path d=\'M188 719h144\' stroke=\'#e2c6c6\' stroke-width=\'1.1\' opacity=\'.84\'/>' +
-      '<ellipse cx=\'259\' cy=\'709\' rx=\'7.1\' ry=\'2.1\' fill=\'none\' stroke=\'#d4becb\' stroke-width=\'1.15\' opacity=\'.79\'/><ellipse cx=\'259\' cy=\'709\' rx=\'2\' ry=\'.75\' fill=\'#e3cfd2\'/>';
-    const cat = '<ellipse cx=\'416\' cy=\'724\' rx=\'87\' ry=\'11\' fill=\'#0b0c22\' opacity=\'.73\' filter=\'' + url('blur') + '\'/>' +
-      '<path d=\'M370 700C370 678 387 659 410 652 431 645 453 650 468 664 483 678 489 697 481 711 475 724 453 728 426 728L379 727Q364 717 370 700Z\' fill=\'' + url('fur') + '\'/>' +
-      '<path d=\'M370 695C375 670 391 657 410 652 435 645 457 653 470 668 477 676 481 685 483 693\' fill=\'none\' stroke=\'' + url('rim') + '\' stroke-width=\'2.3\' stroke-linecap=\'round\' opacity=\'.89\'/>' +
-      '<path d=\'M410 659q25-9 45 5m-6 1q14 6 19 18\' fill=\'none\' stroke=\'#655372\' stroke-width=\'1.5\' stroke-linecap=\'round\' opacity=\'.53\'/>' +
-      '<path d=\'M398 690q18-17 38-9 16 6 17 22-4 16-26 20h-34Z\' fill=\'#101329\'/>' +
-      '<path d=\'M448 686q12 11 2 24-9 10-28 11\' fill=\'none\' stroke=\'#39334f\' stroke-width=\'2\' stroke-linecap=\'round\'/>' +
-      '<path d=\'M360 701Q352 686 357 665L375 678Q385 674 396 680L412 669Q416 686 409 696 413 709 401 716 387 724 369 718 358 714 360 701Z\' fill=\'#0b1026\'/>' +
-      '<path d=\'M359 696Q354 684 357 665L375 678Q386 674 396 680L412 669Q414 675 413 681\' fill=\'none\' stroke=\'' + url('rim') + '\' stroke-width=\'2.05\' stroke-linecap=\'round\' stroke-linejoin=\'round\'/>' +
-      '<path d=\'M361 672 370 680 362 683Zm40 10 8-7-1 10Z\' fill=\'#855b71\' opacity=\'.65\'/>' +
-      '<path d=\'M366 697q4 4 9 1m12 1q5 4 10-1\' fill=\'none\' stroke=\'#c5adba\' stroke-width=\'1.55\' stroke-linecap=\'round\'/>' +
-      '<path d=\'m379 703 4 .3-2.2 2.3Z\' fill=\'#d99c99\'/><path d=\'M381 706q-2 3-5 2m5-2q2 3 5 2\' fill=\'none\' stroke=\'#987e95\' stroke-width=\'.95\' stroke-linecap=\'round\'/>' +
-      '<path d=\'M370 704 351 701m19 6-20 1m42-2 17-3m-17 6 16 2\' fill=\'none\' stroke=\'#b6a2b9\' opacity=\'.58\' stroke-width=\'.9\' stroke-linecap=\'round\'/>' +
-      '<path d=\'M377 716q-12-2-21 2-8 4-4 8 10 5 28 0l17-4q-5-6-20-6Z\' fill=\'#15182d\'/>' +
-      '<path d=\'M352 723q2-6 15-6m-8 6q0-3 3-4m3 5q0-3 3-4\' fill=\'none\' stroke=\'#625777\' stroke-width=\'1.2\' stroke-linecap=\'round\'/>' +
-      '<path d=\'M473 687C494 698 491 720 470 727 452 734 412 735 390 729 381 726 380 721 385 718 391 715 399 719 411 720 432 722 458 718 465 711 472 704 468 696 465 692Z\' fill=\'#090d21\'/>' +
-      '<path d=\'M480 693C492 709 482 723 467 727 446 733 412 733 393 729\' fill=\'none\' stroke=\'#686083\' stroke-width=\'1.7\' stroke-linecap=\'round\' opacity=\'.8\'/>' +
-      '<path d=\'M389 718q6-1 14 2m52-1q11-3 15-9\' fill=\'none\' stroke=\'#302d49\' stroke-width=\'1.5\' stroke-linecap=\'round\'/>';
-    const art = defs + '<g clip-path=\'' + url('scene') + '\' shape-rendering=\'geometricPrecision\'>' + sky + city + lamp + mug + laptop + cat + '</g>';
-
-    /* ---------- 5. 底部数据条：NARR.p5.mini_stats / page.mini_stats 优先，census 兜底不变 ---------- */
-    const numbers = s => (String(s == null ? '' : s).match(/\d[\d,]*(?:[.:]\d+)?[BMKT%]?/g) || []).map(n => n.replace(/,/g, ''));
-    const seen = new Set(numbers(paragraphs.join(' ')));
-    const fresh = s => !numbers(s).some(n => seen.has(n));
-    const namedProjects = int(get(CEN, 'projects.count', 0));
-    const billTokensOkP = exactUsage();
-    const billCostOkP = exactCost();
-    const facts = []
-      .concat(billTokensOkP ? [[tok(NARR.billing.total.value), T.factToken]] : [])
-      .concat([[int(get(CEN, 'sessions.total', 0)), T.factSession]])
-      .concat([[int(get(CEN, 'activity.days_active', 0)), T.activeDays]])
-      .concat([[int(get(CEN, 'activity.streak_days', 0)), T.p3streak]])
-      .concat(billCostOkP ? [[cash(NARR.billing.cost.amount), T.factListPrice]] : [])
-      .concat(namedProjects > 0 ? [[namedProjects, T.factProjects]] : [])
-      .concat([[int((CEN.models || []).length), T.factModels]]);
-    const isAgentStat = label => /^(?:AI\s*)?Agents?$/i.test(String(label || '')) ||
-      label === T.factTool || label === T.msAgent || /个\s*Agent/i.test(String(label || ''));
-    const fallbackStats = facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v)).slice(0, 4);
-    const givenStats = (Array.isArray(page.mini_stats) ? page.mini_stats : [])
-      .map(row => [text(row && row.value), text(row && row.label)])
-      .filter(pair => (pair[0] || pair[1]) && !isAgentStat(pair[1]));
-    const selected = givenStats.length ? givenStats.slice(0, 5) : fallbackStats.slice();
-    if (selected.length && selected.length < 4) {
-      const seenLabels = new Set(selected.map(pair => pair[1]));
-      for (const pair of facts.filter(([v]) => num(String(v).replace(/[^\d.]/g, '')) > 0 && fresh(v))) {
-        if (selected.length >= 4) break;
-        if (isAgentStat(pair[1]) || seenLabels.has(pair[1])) continue;
-        selected.push(pair);
-        seenLabels.add(pair[1]);
-      }
-    }
-    const statText = (value, x, y, size, fill, weight, anchor, family, spacing, fit) => {
-      const word = String(value == null ? '' : value);
-      if (!word) return '';
-      return '<text x=\'' + x + '\' y=\'' + y + '\' font-family="' + esc(family) + '" font-size=\'' + size +
-        '\' font-weight=\'' + weight + '\' fill=\'' + fill + '\' text-anchor=\'' + anchor +
-        '\' letter-spacing=\'' + spacing + '\' ' + fit + '>' + esc(word) + '</text>';
-    };
-    const metricWidth = s => Array.from(String(s)).reduce((sum, c) => sum + (/[^\x00-\x7f]/.test(c) ? 1 : .615), 0);
-    const labelWidth = s => Array.from(String(s)).reduce((sum, c) => sum + (/\s/.test(c) ? .29 : /[ilI1.,:;!'|]/.test(c) ? .31 : /[MW@%]/.test(c) ? .89 : /[A-Z]/.test(c) ? .68 : /[a-z0-9]/.test(c) ? .56 : /[\x00-\x7f]/.test(c) ? .52 : 1), 0);
-    let strip = '';
-    if (selected.length) {
-      const count = selected.length, left = 32, barW = 476, pad = 8, col = (barW - pad * 2) / count;
-      strip += '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'#0e0c21\' opacity=\'.23\' transform=\'translate(0 4)\'/>' +
-        '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'' + url('stats') + '\'/>' +
-        '<rect x=\'32.6\' y=\'800.6\' width=\'474.8\' height=\'98.8\' rx=\'17.4\' fill=\'' + url('glass') + '\' stroke=\'#e3cef1\' stroke-opacity=\'.22\' stroke-width=\'1.2\'/>';
-      const baseValue = count === 5 ? 21 : count === 4 ? 27 : 30;
-      const baseLabel = count === 5 ? 13 : 15;
-      const valueSize = Math.max(15, baseValue);
-      const labelSize = Math.max(11, baseLabel);
-      selected.forEach((pair, i) => {
-        const value = pair[0], label = pair[1];
-        const x = left + pad + (i + .5) * col;
-        if (i) strip += '<path d=\'M' + (left + pad + i * col) + ' 822V878\' stroke=\'#ead8ed\' stroke-opacity=\'.21\' stroke-width=\'1\'/>';
-        const valueFit = metricWidth(value) * valueSize > col - 11 ? 'textLength=\'' + (col - 11) + '\' lengthAdjust=\'spacingAndGlyphs\'' : '';
-        const labelFit = labelWidth(label) * labelSize > col - 9 ? 'textLength=\'' + (col - 9) + '\' lengthAdjust=\'spacingAndGlyphs\'' : '';
-        strip += statText(value, x, 844, valueSize, '#fff4df', 750, 'middle', mono, -.55,
-          'style=\'font-variant-numeric:tabular-nums lining-nums\' ' + valueFit);
-        strip += statText(label, x, 874, labelSize, '#ded1e9', 500, 'middle', SANS, .1, labelFit);
-      });
-    } else {
-      strip += '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'#0e0c21\' opacity=\'.23\' transform=\'translate(0 4)\'/>' +
-        '<rect x=\'32\' y=\'800\' width=\'476\' height=\'100\' rx=\'18\' fill=\'' + url('stats') + '\'/>' +
-        '<rect x=\'32.6\' y=\'800.6\' width=\'474.8\' height=\'98.8\' rx=\'17.4\' fill=\'' + url('glass') + '\' stroke=\'#e3cef1\' stroke-opacity=\'.22\' stroke-width=\'1.2\'/>' +
-        txt(T.noLocalRecords, 270, 856, 20, ink, 650, 'middle', SANS, -.4, 420);
-    }
-
-    html('art5', art);
-    html('angle', '');
-    html('golden-quote', '');
-    html('insights', words);
-    html('mini-stats', strip);
+    var card = el("p5-card");
+    var h = ANG.hardware_v3 && typeof ANG.hardware_v3 === "object" ? ANG.hardware_v3 : {};
+    var local = h.mode === "local";
+    card.setAttribute("data-state", local ? "1" : "0");
+    setText("p5-title", text(h.title) || pick("你的理想硬件", "Your ideal hardware"));
+    setText("p5-lead", text(h.lead) || "");
+    setText("p5-panel-title", text(h.panel_title) || pick("工作站 · 建议配置", "Workstation · suggested build"));
+    var facts = Array.isArray(h.facts) ? h.facts.slice(0, 3) : [];
+    var factsHtml = "";
+    facts.forEach(function (row) {
+      if (!Array.isArray(row) || row.length < 2) return;
+      var label = text(row[0]), value = text(row[1]);
+      if (!label || !value) return;
+      factsHtml += "<div>" + esc(label) + "<b>" + esc(value) + "</b></div>";
+    });
+    html("p5-facts", factsHtml);
+    setText("p5-body", text(h.body) || "");
+    var note = text(h.footer_note) || "";
+    var noteEl = el("p5-note");
+    noteEl.textContent = note;
+    noteEl.hidden = !note;
   }
-  const slides = [...document.querySelectorAll('.slide')];
-  const changeAngle = document.querySelector('[data-reangle]');
+
+  // ---------- P6 岁末来信 ----------
+  function paint6() {
+    var fullIncluded = ANG.letter_full_included !== false;
+    var rawLetter = fullIncluded
+      ? String(ANG.letter != null ? ANG.letter : get(NARR, "p5.letter", ""))
+      : "";
+    if (!fullIncluded) rawLetter = "";
+    var zhDigits = "〇一二三四五六七八九";
+    var zhYear = YEAR ? YEAR.replace(/\d/g, function (d) { return zhDigits[Number(d)] || d; }) : "";
+    var dateTpl = text(ANG.letter_date_label) || T.letterDateLabel || (YEAR ? "Dec. {year}" : "Dec.");
+    var dateText = fmt(dateTpl, { year: YEAR, zhYear: zhYear }).trim();
+    var salutation = text(ANG.letter_salutation) || T.letterSalutation || pick("见字好，", "Dear you,");
+    var signoffTpl = String(ANG.letter_signoff != null ? ANG.letter_signoff : (T.letterSignoff || pick("Mili\n{zhYear}年十二月", "Mili\nDecember {year}")));
+    var signoff = fmt(signoffTpl, { year: YEAR, zhYear: zhYear }).trim();
+    setText("p6-title", pick("给你的一封信", "A letter for you"));
+    setText("p6-sub", fmt(pick("写在 {year} 年的最后几天", "Written in the last days of {year}"), { year: YEAR }));
+    setText("p6-date", dateText);
+    setText("p6-salutation", salutation);
+    var preview = String(ANG.letter_preview != null ? ANG.letter_preview : "");
+    if (!preview && rawLetter) preview = rawLetter.replace(/\r\n?/g, "\n").split(/\n+/).slice(0, 4).join("\n");
+    html("p6-preview", esc(preview).replace(/\n/g, "<br>"));
+    var openBtn = el("letter-open"), privateNote = el("letter-private");
+    var body = el("letter-body");
+    if (fullIncluded && rawLetter.trim()) {
+      openBtn.hidden = false;
+      openBtn.innerHTML = esc(T.readLetter || pick("读完整封信", "Read the full letter")) + '<span>↗</span>';
+      openBtn.setAttribute("aria-label", T.readLetter || pick("读完整封信", "Read the full letter"));
+      privateNote.hidden = true;
+      var paras = rawLetter.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map(function (part) { return part.trim(); }).filter(Boolean);
+      if (!paras.length) paras = [rawLetter.trim()];
+      var article = '<b>FAMILIAR / ' + esc(String(dateText).toUpperCase()) + '</b>';
+      if (salutation) article += '<p>' + esc(salutation) + '</p>';
+      paras.forEach(function (part) {
+        article += '<p>' + esc(part).replace(/\n/g, "<br>") + '</p>';
+      });
+      if (signoff) article += '<p class="by">' + esc(signoff).replace(/\n/g, "<br>") + '</p>';
+      body.innerHTML = article;
+    } else {
+      openBtn.hidden = true;
+      openBtn.innerHTML = "";
+      privateNote.hidden = false;
+      privateNote.textContent = pick("完整来信仅本地私密阅读", "The full letter stays private on this device");
+      body.innerHTML = "";
+    }
+  }
+
+  const slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
   const inViewer = window.parent !== window;
   const root = document.documentElement;
-  const billingAria = T.p1receipt;
-  const names = [billingAria,T.p2head,T.p3late,T.p4labels,T.mySentenceTitle].map(name => [name, cutoffLabel()].filter(Boolean).join(' · '));
-  const post = value => { if (inViewer) parent.postMessage(value, '*'); };
-  function labelButton(btn, label) {
-    btn.setAttribute('aria-label',label);
-    btn.title = label;
-    const span = btn.querySelector('span');
-    if (span) span.textContent = label;
-  }
+  const titles = Array.isArray(T.pageTitles) && T.pageTitles.length >= 6 ? T.pageTitles
+    : ["年度账单", "年度搭档", "时间节律", "年度人格", "年度硬件", "岁末来信"];
+  const names = titles.map(function (name) { return [name, cutoffLabel()].filter(Boolean).join(" · "); });
+  const post = function (value) { if (inViewer) parent.postMessage(value, "*"); };
   function displayCard(n) {
-    STATE.i = Math.max(1,Math.min(slides.length,n));
-    const tones = ['#241439','#321688','#0d1537','#ffe6af','#130f26'];
-    root.style.setProperty('--tone', tones[STATE.i-1]);
+    STATE.i = Math.max(1, Math.min(slides.length, n));
+    const tones = ["#241439", "#321688", "#0d1537", "#ffe6af", "#bfe4f5", "#ffe1cf"];
+    root.style.setProperty("--tone", tones[STATE.i - 1] || tones[0]);
     document.body.dataset.card = STATE.i;
-    el('spill').firstElementChild.setAttribute('href', '#art' + STATE.i);
-    document.body.classList.toggle('pale', false);
-    slides.forEach((slide,index) => {
-      const gap = (index + 1 - STATE.i + 7) % 5 - 2;
+    document.body.classList.toggle("pale", false);
+    slides.forEach(function (slide, index) {
+      const gap = ((index + 1 - STATE.i + 8) % slides.length) - 2;
       slide.dataset.pos = gap;
-      slide.classList.toggle('active',gap === 0);
-      slide.setAttribute('aria-hidden',String(gap !== 0));
-      slide.setAttribute('aria-label',names[index]);
+      slide.classList.toggle("active", gap === 0);
+      slide.setAttribute("aria-hidden", String(gap !== 0));
+      slide.setAttribute("aria-label", names[index]);
     });
-    changeAngle.hidden = true;
+    post({ pam: "annual-report-page", screen: STATE.i, total: slides.length });
   }
   function drawCards() {
-    [paint1,paint2,paint3,paint4,paint5].forEach((paint,i)=>{paint();imprint(i+1);});
+    decorate();
+    [paint1, paint2, paint3, paint4, paint5, paint6].forEach(function (fnick) { fnick(); });
+    layoutScale();
   }
   function setTheme(theme) {
     STATE.theme = theme;
-    root.classList.toggle('dark', theme==='dark' || (theme==='auto' && matchMedia('(prefers-color-scheme:dark)').matches));
+    root.classList.toggle("dark", theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme:dark)").matches));
     drawCards();
   }
   function bind() {
-    labelButton(changeAngle,T.p5reangle);
-    changeAngle.onclick = ()=>{
-      STATE.angle = angles[(angles.indexOf(currentAngle().angle)+1)%angles.length];
-      paint5();imprint(5);displayCard(5);
-      post({ pam: "annual-report-reangle", angle: STATE.angle });
-    };
-    const hosted = window.parent !== window && el('annual-reader-host');
+    const hosted = window.parent !== window && el("annual-reader-host");
     function takeFocus() {
-      try { window.focus(); el('stage').focus({ preventScroll: true }); } catch (err) { /* frame refused focus */ }
+      try { window.focus(); el("stage").focus({ preventScroll: true }); } catch (err) { /* frame refused focus */ }
     }
     if (!hosted) takeFocus();
-    el('stage').addEventListener('pointerdown',takeFocus,{passive:true});
-    let start, lastSwipe = 0;
-    function turn(step) { displayCard((STATE.i-1+step+5)%5+1); }
-    el('deck').addEventListener('click',e=>{
-      const card=e.target.closest('.slide');
-      if (!card || performance.now()-lastSwipe < 350) return;
-      const pos=Number(card.dataset.pos);
+    el("stage").addEventListener("pointerdown", takeFocus, { passive: true });
+    var start, lastSwipe = 0;
+    function turn(step) { displayCard((STATE.i - 1 + step + slides.length) % slides.length + 1); }
+    el("deck").addEventListener("click", function (e) {
+      if (e.target.closest("button")) return;
+      const card = e.target.closest(".slide");
+      if (!card || performance.now() - lastSwipe < 350) return;
+      const pos = Number(card.dataset.pos);
       if (pos) { displayCard(Number(card.dataset.screen)); return; }
-      const box=card.getBoundingClientRect(), fraction=(e.clientX-box.left)/box.width;
-      if (fraction<.24) turn(-1);
-      else if(fraction>.76) turn(1);
+      const box = card.getBoundingClientRect(), fraction = (e.clientX - box.left) / box.width;
+      if (fraction < .24) turn(-1);
+      else if (fraction > .76) turn(1);
     });
-    // The same five-screen card is used standalone and in sandboxed viewers.
-    // Handle swipe locally in both contexts instead of relying on a host bridge.
-    // Why the frame does not swallow this inside a sandboxed iframe:
-    //   · `touch-action:pan-y` on #stage keeps the browser's native horizontal
-    //     pan (which would cancel the gesture with `touchcancel`) out of the way;
-    //   · `overscroll-behavior:contain` stops a mostly-vertical drag from being
-    //     chained to the parent document's scroller, so `touchend` still arrives
-    //     here even when the parent page itself scrolls;
-    //   · listeners stay `passive`, so scrolling is never blocked and the parent
-    //     has nothing to fight with.
-    el('stage').addEventListener('touchstart', e=>{start=e.touches[0];},{passive:true});
-    el('stage').addEventListener('touchend', e=>{
-      if(!start)return;
-      const dx=e.changedTouches[0].clientX-start.clientX, dy=e.changedTouches[0].clientY-start.clientY;
-      if(Math.abs(dx)>38 && Math.abs(dx)>Math.abs(dy)*1.4){e.stopPropagation();lastSwipe=performance.now();turn(dx<0?1:-1);}
-      start=null;
-    },{passive:true});
-    el('stage').addEventListener('touchcancel',()=>{start=null;},{passive:true});
+    el("stage").addEventListener("touchstart", function (e) { start = e.touches[0]; }, { passive: true });
+    el("stage").addEventListener("touchend", function (e) {
+      if (!start) return;
+      const dx = e.changedTouches[0].clientX - start.clientX, dy = e.changedTouches[0].clientY - start.clientY;
+      if (Math.abs(dx) > 38 && Math.abs(dx) > Math.abs(dy) * 1.4) { e.stopPropagation(); lastSwipe = performance.now(); turn(dx < 0 ? 1 : -1); }
+      start = null;
+    }, { passive: true });
+    el("stage").addEventListener("touchcancel", function () { start = null; }, { passive: true });
+    var dlg = el("letter"), openBtn = el("letter-open"), closeBtn = el("letter-close");
+    if (openBtn && dlg) {
+      openBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        if (typeof dlg.showModal === "function") { dlg.showModal(); dlg.scrollTop = 0; }
+      });
+    }
+    if (dlg) {
+      if (closeBtn) closeBtn.addEventListener("click", function () { dlg.close(); });
+      dlg.addEventListener("click", function (e) {
+        if (e.target !== dlg) return;
+        var b = dlg.getBoundingClientRect();
+        if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) dlg.close();
+      });
+    }
     function onKey(k) {
-      if (k==='Escape') { post({ pam: "esc" }); return true; }
-      if(k==='ArrowRight'||k==='ArrowDown'||k==='PageDown'||k===' ')displayCard(STATE.i+1);
-      else if(k==='ArrowLeft'||k==='ArrowUp'||k==='PageUp')displayCard(STATE.i-1);
-      else if(k==='Home')displayCard(1);
-      else if(k==='End')displayCard(5);
+      if (dlg && dlg.open) {
+        if (k === "Escape") { dlg.close(); return true; }
+        return false;
+      }
+      if (k === "Escape") { post({ pam: "esc" }); return true; }
+      if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === " ") displayCard(STATE.i + 1);
+      else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp") displayCard(STATE.i - 1);
+      else if (k === "Home") displayCard(1);
+      else if (k === "End") displayCard(slides.length);
+      else if (/^[1-6]$/.test(k)) displayCard(Number(k));
       else return false;
       return true;
     }
-    document.addEventListener('keydown',e=>{
-      if(hosted || e.metaKey || e.ctrlKey || e.altKey)return;
-      if (e.key===' ' && e.target.closest('button'))return;
-      if(!onKey(e.key))return;
+    document.addEventListener("keydown", function (e) {
+      if (hosted || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === " " && e.target.closest("button")) return;
+      if (!onKey(e.key)) return;
       e.preventDefault();
     });
-    // Host bridge: when the frame never gets keyboard focus, the embedding page
-    // can forward keys and screen jumps. Data is shape-checked; only these
-    // three messages move the deck.
-    window.addEventListener('message',e=>{
-      const data=e.data;
-      if(!data || typeof data!=='object')return;
-      if(data.pam==='annual-report-key' && typeof data.key==='string')onKey(data.key);
-      else if(data.pam==='annual-report-screen'){
-        const n=Number(data.screen);
-        if(n>=1 && n<=5)displayCard(n);
+    window.addEventListener("message", function (e) {
+      const data = e.data;
+      if (!data || typeof data !== "object") return;
+      if (data.pam === "annual-report-key" && typeof data.key === "string") { onKey(data.key); return; }
+      const screen = data.screen != null ? data.screen : (data.goto != null ? data.goto : data.page);
+      if ((data.pam === "annual-report-screen" || data.pam === "goto" || data.type === "goto" || data.goto != null) && screen != null) {
+        const n = Number(screen);
+        if (n >= 1 && n <= slides.length) displayCard(n);
+        return;
       }
+      const theme = data.theme != null ? data.theme : data.value;
+      if ((data.pam === "annual-report-theme" || data.pam === "theme" || data.type === "theme") && theme != null) {
+        setTheme(String(theme));
+        return;
+      }
+      if (data.pam === "annual-report-host" || data.host) takeFocus();
     });
-    window.addEventListener('hashchange',openFragment);
+    window.addEventListener("hashchange", openFragment);
+    window.addEventListener("resize", layoutScale);
   }
   function openFragment() {
-    const match=/^#p([1-5])$/.exec(location.hash);
-    displayCard(match?Number(match[1]):1);
+    const match = /^#p([1-6])$/.exec(location.hash);
+    displayCard(match ? Number(match[1]) : 1);
   }
-  if (LANG==='en') root.setAttribute("lang", "en");
-  document.title = `Familiar ’${YY}`;
+  if (LANG === "en") root.setAttribute("lang", "en");
+  document.title = "Familiar ’" + YY;
   if (CEN.empty || !Object.keys(CEN).length) {
-    document.body.classList.add('empty');
-    el('actions').hidden = el('deck').hidden = true;
-    // 空盘引导上的这枚标是**自家字标**（与卡 5 的 stamp 同一套同心圆几何），不是某一行的品牌图标：
-    // 空盘时 `CEN.brands` 是空的，走查表只会落到字母兜底，所以这里直接画几何、用 currentColor 跟主题走。
-    const wordmark = `<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="50" cy="50" r="32" stroke-width="7.4"/><path d="M69.8 47.4A20.4 20.4 0 1 1 51.6 29.6" stroke-width="6.2"/></g><circle cx="50" cy="50" r="7.4" fill="currentColor"/></svg>`;
-    const empty = html('empty-guide',`${wordmark}FAMILIAR ’${esc(YY)}<h1>${esc(T.eptT)}</h1><p>${esc(T.emptyConnect)}</p><p class="cutoff-note">${esc(cutoffLabel())}</p>`);
+    document.body.classList.add("empty");
+    el("deck").hidden = true;
+    const empty = html("empty-guide", wordmark() + "FAMILIAR ’" + esc(YY) + "<h1>" + esc(T.eptT || "") + "</h1><p>" + esc(T.emptyConnect || "") + "</p><p class=\"cutoff-note\">" + esc(cutoffLabel()) + "</p>");
     empty.hidden = false;
+    layoutScale();
   } else {
-    setTheme(STATE.theme);bind();openFragment();
+    setTheme(STATE.theme);
+    bind();
+    openFragment();
+    layoutScale();
   }
   }
   // 引导（探测 / 回落，10 行）：先探同源外置渲染脚本并跑它；file:// / 404 / 抛错一律回落本文件内联的 paint()。

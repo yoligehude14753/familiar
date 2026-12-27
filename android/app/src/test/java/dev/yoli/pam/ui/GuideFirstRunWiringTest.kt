@@ -124,7 +124,8 @@ class GuideFirstRunWiringTest {
         val a = src("java/dev/yoli/pam/MainActivity.kt")
         assertFalse("保活不再是一条排在主框架之前的独立路由", "Route.KeepAlive" in a)
         assertFalse("路由表里没有保活", "enum class Route { KeepAlive" in a)
-        assertTrue("首屏之后一律进主框架", "Route.FirstOpen -> FirstOpenScreen(onDone = { route = Route.Main }" in a)
+        assertTrue("首屏之后一律进统一 WebView 主框架", "Route.FirstOpen -> ShellWebHost(firstOpen = true" in a)
+        assertFalse("旧 Compose 主框架不再从 MainActivity 路由", "MainScaffold(openRequests)" in a)
 
         val k = src("java/dev/yoli/pam/ui/KeepAliveGuide.kt")
         assertTrue("保活门在 ui 层，收工用回调交还阶段", "fun KeepAliveAfterGuide(onDone: () -> Unit)" in k)

@@ -29,6 +29,9 @@ DELTA_TOOL_COMPLETED = "delta.tool_completed"
 DELTA_TOOL_PROGRESS = "delta.tool_progress"
 # 模型思考流（trace，docs/design/trace.md）：{session_id, message_id, reasoning_id, step, started_at, text}，按时间窗合帧，进 stream v2 的 reasoning:<id> 通道
 DELTA_REASONING = "delta.reasoning"
+# 一轮上下文装配完成（W3-T5 上下文可观测）：{session_id, turn_id, message_id, step, layout, origin, lang, manifest, manifest_sha256}；
+# 只带脱敏后的结构化 manifest（块名 / 大小 / token / 哈希 / 跳过原因），不带提示词原文；只在本进程内传（INTERNAL）
+CONTEXT_ASSEMBLED = "context.assembled"
 # 一段思考结束：{session_id, message_id, reasoning_id, step, started_at, ended_at, duration_ms, chars}
 DELTA_REASONING_DONE = "delta.reasoning_done"
 DELTA_MESSAGE_DONE = "delta.message_done"
@@ -121,7 +124,7 @@ VOICE_MODEL = "voice.model"
 # 不写 events 表（不进断线补推、不占补推窗口、遗忘时不用再清这里），不推给端；进程内观察者照收，hook 和 loop 的「等事件」照样触发。
 # data.freeze（freeze.py）：五个端都没有处理分支，只在 Core 内传，冻结结果本来就落在库里。
 # （hooks.fired 已在 0.6.1 契约清扫里删掉：hook 跑完的结果只落 hook_runs 表，没人收那条 emit。）
-INTERNAL = frozenset({"event.in", "device.data", PROACTIVE_WORK_DONE, PROACTIVE_OFFER_READY, PROACTIVE_OFFER_ACTED, AGENTS_SESSION_ENDED, DEVICE_REMOVED, "data.freeze"})
+INTERNAL = frozenset({"event.in", "device.data", PROACTIVE_WORK_DONE, PROACTIVE_OFFER_READY, PROACTIVE_OFFER_ACTED, AGENTS_SESSION_ENDED, DEVICE_REMOVED, "data.freeze", CONTEXT_ASSEMBLED})
 
 
 def is_real(ev: dict) -> bool:
@@ -212,7 +215,7 @@ class EventBus:
                     if ev["event"] == DATA_REPLACED:
                         owner.close("deleted")
                     elif p.get("session_id") == owner.identity["session_id"] and ev["seq"] > owner.start_seq:
-                        if ev["event"] == CHAT_CLEARED or (ev["event"] == SESSIONS_UPDATED and p.get("change") == "deleted"):
+                        if (ev["event"] == CHAT_CLEARED and not p.get("undone")) or (ev["event"] == SESSIONS_UPDATED and p.get("change") == "deleted"):
                             owner.close("deleted")
                         elif ev["event"] == DELTA_TURN_DONE and p.get("status") == "interrupted":
                             owner.close("interrupted")
@@ -273,7 +276,8 @@ class EventBus:
             payload = self.stamp(type_, payload)
         return None, payload
 
-    def _insert(self, type_: str, payload: dict, stream: MessageStream | None = None, save_message=None) -> dict | None:
+    def _insert(self, type_: str, payload: dict, stream: MessageStream | None = None, save_message=None,
+                stored_payload: dict | None = None) -> dict | None:
         ts = now()
         sid = payload.get("session_id")
         try:
@@ -284,7 +288,7 @@ class EventBus:
                     return {"type": "event", "event": type_, "seq": None, "muted": True}
                 if save_message is not None:
                     save_message(c)
-                return self._insert_row(c, type_, payload, ts)
+                return self._insert_row(c, type_, payload, ts, stored_payload)
         except sqlite3.Error as e:
             # 连着消息一起提交的终态是「必须成功」档（docs/design/errors.md）：吞掉会让上层当成已存好，接着执行工具（STR-01）
             if save_message is not None or storage_failure(e) is None:
@@ -293,22 +297,25 @@ class EventBus:
             log.error("事件没写进库，只推给在线的端：%s %r", type_, e)
             return None
 
-    def _insert_row(self, c: sqlite3.Connection, type_: str, payload: dict, ts: float) -> dict:
+    def _insert_row(self, c: sqlite3.Connection, type_: str, payload: dict, ts: float,
+                    stored_payload: dict | None = None) -> dict:
         sid = payload.get("session_id")
+        row_payload = payload if stored_payload is None else stored_payload
         cur = c.execute(
             "INSERT INTO events(origin_core,type,payload,ts,session_id) VALUES(?,?,?,?,?)",
-            (self.origin_core, type_, dumps(payload), ts, sid if isinstance(sid, str) else None),
+            (self.origin_core, type_, dumps(row_payload), ts, sid if isinstance(sid, str) else None),
         )
         return {"type": "event", "event": type_, "payload": payload, "seq": cur.lastrowid, "ts_ms": int(ts * 1000)}
 
-    def append_persistent_tx(self, c: sqlite3.Connection, type_: str, payload: dict) -> dict:
+    def append_persistent_tx(self, c: sqlite3.Connection, type_: str, payload: dict,
+                             stored_payload: dict | None = None) -> dict:
         """表属主入口：在调用方的写事务连接 c 上写一条持久事件，返回带 seq 的事件值，不派发。
         提交者在最外层 db.write() 成功退出后把返回值交给 dispatch_committed；回滚就丢掉返回值。
         被功能开关 / mute / 远端拦下、INTERNAL、hybrid 本机事件走 _prepare 原来的临时路径（seq=None），不写行。"""
         ev, payload = self._prepare(type_, payload)
         if ev is not None:
             return ev
-        return self._insert_row(c, type_, payload, now())
+        return self._insert_row(c, type_, payload, now(), stored_payload)
 
     def dispatch_committed(self, events: list[dict]) -> None:
         """派发已提交的持久事件（append_persistent_tx 的返回值），按给定顺序（= 插入顺序 = seq 顺序）；seq=None 的已在临时路径上发过。"""
@@ -326,16 +333,17 @@ class EventBus:
             return receipt
         return ev
 
-    def emit(self, type_: str, payload: dict) -> dict:
-        """在本线程打开的写事务里调用：行并进外层事务，最外层提交后按插入顺序派发，回滚则不派发。"""
+    def emit(self, type_: str, payload: dict, *, stored_payload: dict | None = None) -> dict:
+        """在本线程打开的写事务里调用：行并进外层事务，最外层提交后按插入顺序派发，回滚则不派发。
+        stored_payload：只写进 events 表的持久副本，在线订阅者拿到的仍是 payload（不传时两边相同）。"""
         if self.db.in_write():
             with self.db.write() as c:
-                ev = self.append_persistent_tx(c, type_, payload)
+                ev = self.append_persistent_tx(c, type_, payload, stored_payload=stored_payload)
             if ev.get("seq") is not None:
                 self.db.after_commit(lambda: self.dispatch_committed([ev]))
             return ev
         ev, payload = self._prepare(type_, payload)
-        return ev if ev is not None else self._publish(type_, payload, self._insert(type_, payload))
+        return ev if ev is not None else self._publish(type_, payload, self._insert(type_, payload, stored_payload=stored_payload))
 
     def _isolated_gate(self, type_: str, payload: dict, stream: MessageStream, generation: str, save_message) -> bool:
         """隔离 owner 事件的共同前置校验；False = 不属于当前 owner / 代次，调用方静默丢弃。"""

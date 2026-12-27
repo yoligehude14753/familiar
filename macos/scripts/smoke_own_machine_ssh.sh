@@ -15,6 +15,6 @@ if [ -f "$STALE" ] && [ -f "$CLT/usr/include/swift/bridging.modulemap" ]; then  
   ARGS+=(-vfsoverlay "$OUT/vfs.yaml" -Xcc -ivfsoverlay -Xcc "$OUT/vfs.yaml")
 fi
 swiftc -swift-version 5 -module-name PamMac -target arm64-apple-macosx14.0 ${ARGS[@]+"${ARGS[@]}"} -o "$OUT/run" \
-  Sources/PamMac/SSHConnection.swift Sources/PamMac/InstallProgressParser.swift Sources/PamMac/OwnMachineInstaller.swift \
+  Sources/PamMac/L.swift Sources/PamMac/SSHConnection.swift Sources/PamMac/InstallProgressParser.swift Sources/PamMac/ControlCharGuard.swift Sources/PamMac/OwnMachineEnginePlan.swift Sources/PamMac/OwnMachineInstaller.swift \
   Sources/PamMac/Endpoints.swift Sources/PamMac/Variant.swift Sources/PamMac/RelayPairing.swift "$OUT/main.swift"
 "$OUT/run"

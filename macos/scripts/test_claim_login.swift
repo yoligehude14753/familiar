@@ -19,7 +19,7 @@ enum CoreHTTP {
     }
 }
 
-enum Mode { case ok, unauthorizedFrame, close4401, silent, unknownCode }
+enum Mode { case ok, local, unauthorizedFrame, close4401, silent, unknownCode }
 
 /// 假 Core：收到 msg1 回 msg2，收到 msg3 记下 hello 再按 mode 回帧
 final class FakeCore: ClaimTransport {
@@ -50,6 +50,7 @@ final class FakeCore: ClaimTransport {
             hello = try JSONSerialization.jsonObject(with: try hs.read(d)) as? [String: Any]
             tx = hs.split().0
             switch mode {
+            case .local: push(.success(try frame(["type": "hello_ok", "core_id": "mac-solo", "host_id": "local-fixture", "role": "primary"])))
             case .ok: push(.success(try frame(["type": "hello_ok", "core_id": "c1", "auth": [
                 "access_token": "AT", "refresh_token": "RT", "expires_in": 900, "owner_id": "o1",
                 "roster": [["core_id": "c1", "url": "https://relay.example/h/abc", "priority": 0]], "core_pub": pubB64url, "host_id": "abc"]])))
@@ -99,6 +100,14 @@ if case .failure(ClaimLoginError.timeout) = await run(FakeCore(.silent), timeout
     check(Date().timeIntervalSince(t0) < 3, "超时 → timeout")
 } else { check(false, "超时 → timeout") }
 check(ClaimLogin.totalTimeout == 20, "总超时 20 秒")
+
+let local = FakeCore(.local)
+let localHello = ["type": "hello", "access_token": "AT-local", "bound": "local-fixture", "connection_role": "control"]
+let verified = try await ClaimLogin.handshake(corePub: local.pubB64url, hello: localHello, transport: local, timeout: 1)
+check(verified["host_id"] as? String == "local-fixture" && verified["core_id"] as? String == "mac-solo" &&
+      verified["auth"] == nil && local.hello?["access_token"] as? String == "AT-local", "本机试连保留 hello_ok 的身份，已有令牌不要求再签发")
+if case .failure(ClaimLoginError.badResponse) = await run(FakeCore(.local)) { check(true, "claim 仍要求 hello_ok.auth") }
+else { check(false, "claim 仍要求 hello_ok.auth") }
 
 let wrong = FakeCore(.ok)
 if case .failure(ClaimLoginError.network(let e)) = await run(wrong, pub: FakeCore(.ok).pubB64url), case NoiseError.pinMismatch = e {

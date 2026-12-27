@@ -199,7 +199,7 @@ export function endedText(e?: GoalEnded | null): string {
   const parts = [
     e.loop ? tr('持续推进') : '',
     e.tasks?.length ? tr('定时任务{0}@@ended', q(e.tasks)) : '',
-    e.plans ? tr('自动推进计划') : '',
+    e.plans ? tr('分步计划') : '',
     e.sub_goals?.length ? tr('子目标{0}', q(e.sub_goals)) : '',
   ].filter(Boolean)
   return parts.length ? tr('一起结束了：{0}', parts.join(lang === 'zh' ? tr('、') : '; ')) : ''
@@ -224,7 +224,7 @@ export function loopProgress(l?: GoalLoop | null): string {
   return segmentList(l).filter((s) => s.progress).map((s) => `${s.name}${lang === 'zh' ? tr('：') : ': '}${s.progress}`).join(lang === 'zh' ? tr('；') : '; ')
 }
 
-/** 为什么醒（goals.loop.runs 的 trigger） */
+/** 为什么醒（goals.loop.runs / task_runs 的 trigger）：进度圈与定时任务共用同一张表 */
 export function triggerText(tg: string): string {
   switch (tg) {
     case 'start': return tr('开始')
@@ -233,8 +233,31 @@ export function triggerText(tg: string): string {
     case 'continue': return tr('接着上一圈')
     case 'retry': return tr('上一圈出错后重试')
     case 'resume': return tr('重启后接着做')
+    case 'dependency_probe': return tr('试运行')
     case 'manual': return tr('手动@@loop')
     default: return ''
+  }
+}
+
+/** 运行记录里那一行的触发方式（task_runs.trigger）：手动 / 第 n 次重试 / 试运行；定时（'scheduled'）照常不写 */
+export function runTriggerText(tg: string | null | undefined, attempt?: number | null): string {
+  if (tg === 'retry') return tr('第 {0} 次重试', Math.max(1, (attempt ?? 2) - 1))
+  return triggerText(String(tg ?? ''))
+}
+
+/** 这一圈出错 / 没做完的原因（goal_loop_runs.error）：内部原因码换人话，异常原文不上屏 */
+export function runErrorText(error?: string | null): string {
+  const code = String(error ?? '').trim()
+  if (!code) return ''
+  switch (code) {
+    case 'paused': return tr('已暂停后台')
+    case 'interrupted': return tr('重启打断了这一圈，稍后接着做')
+    case 'stopped': return tr('这一圈提前停下了')
+    case 'switched_off': return tr('功能被关了，这一圈提前停下')
+    case 'time_up': return tr('这一圈时间用完了，下一圈接着做')
+    case 'timeout': return tr('超时')
+    case 'cancelled': return tr('已取消')
+    default: return tr('出了点问题')
   }
 }
 
@@ -369,6 +392,7 @@ export function modelLine(m: RunsStatus['model']): string {
 export function jobRunText(s: string, error?: string | null, reason?: string | null): [string, '' | 'ok' | 'bad' | 'accent'] {
   if (error === 'paused') return [tr('已暂停后台'), '']
   if (s === 'succeeded' && reason === 'nothing_to_do') return [tr('无事可做'), '']
+  if (s === 'failed' && reason === 'timeout') return [tr('超时'), 'bad']
   switch (s) {
     case 'succeeded': return [tr('成功'), 'ok']
     case 'failed': return [tr('失败'), 'bad']

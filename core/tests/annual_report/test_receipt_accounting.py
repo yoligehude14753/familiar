@@ -82,7 +82,7 @@ def test_annual_only_nested_children_and_workbuddy_stale_snapshot(tmp_path, monk
         write(tmp_path / ".workbuddy" / child / f"agent-{event}.jsonl",
               dict(base, role="user", content="not human"),
               dict(base, role="assistant", id=event, providerData=provider))
-    files = list(iter_files(tmp_path, since=0, until=float("inf")))
+    files = list(iter_files(tmp_path, since=0, until=float("inf"), only_source_ids=None))
     assert len(files) == 3
     assert not any(src.accepts(str(path)) for src, path in files)
     rows = collect(tmp_path, files)

@@ -212,7 +212,14 @@ def decide(app: "App", pid: str, decision: str, node_id: str | None = None, *, v
         report.update(out)
     _scrub(app, p)
     clean = bool(out.get("verified_clean"))
-    st = _set(app, p, {"status": "forgotten" if clean else "residue", "cold_until": _cold_until(app) if clean else None, **who})
+    st = _set(app, p, {
+        "status": "forgotten" if clean else "residue",
+        "cold_until": _cold_until(app) if clean else None,
+        "verified_clean": clean,
+        "errors": list(out.get("errors") or []),
+        "residue": list(out.get("residue") or []),
+        **who,
+    })
     _tell(app, p["session_id"], "forgotten" if clean else "residue", via)
     return st
 

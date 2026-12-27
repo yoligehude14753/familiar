@@ -14,6 +14,7 @@ import json
 import logging
 import re
 import time
+import uuid
 from typing import TYPE_CHECKING, Any
 
 from ..base import jsonx
@@ -37,7 +38,7 @@ _WATCH: dict[str, float] = {}                           # run_id -> 看到几时
 _FRAME: dict[str, tuple[str, int, int, int]] = {}       # run_id -> (jpeg_b64, w, h, ts_ms)
 _ENDED: dict[str, int] = {}                             # run_id -> 结束时刻 ms
 _SCREEN: dict[str, str] = {}                            # run_id -> 手机在哪块屏上做：display（后台屏）/ foreground（用户的屏幕前台）
-_STEERED: dict[str, list[dict]] = {}                    # run_id -> 聊天里直接送进这件任务的话 [{text, as: steer/stop, after, ts_ms}]
+_STEERED: dict[str, list[dict]] = {}                    # run_id -> 聊天里直接送进这件任务的话 [{id, text, as: steer/stop, state, after, ts_ms}]（id = 来源消息 id 或稳定条目 id）
 
 # 只给模型看的东西：元素编号 @e12、坐标 (120,340)、「元素 12」
 _REFS = re.compile(r"\s*(?:@e?\d+|\(\s*\d+\s*,\s*\d+\s*\)(?:\s*→\s*\(\s*\d+\s*,\s*\d+\s*\))?|[（(]?(?:元素|节点|ref)\s*#?\d+[)）]?)", re.I)
@@ -90,18 +91,22 @@ def title_of(run: "Run") -> str:
     return f"{app[:12]} · {t}" if app and not t.startswith(app) else t
 
 
-def steer(run: "Run", text: str, how: str, state: str = "queued") -> None:
+def steer(run: "Run", text: str, how: str, state: str = "queued", *, source_message_id: str | None = None) -> str:  # default-ok: None = 任务卡插话没有来源用户消息时生成条目 id
     """聊天里的一句话转给了这件任务（how = steer 补充 / 改要求，stop 喊停；state 同 chat.steer.updated 的状态词），卡上在当时那一步后面记一行；
-    这一行写什么字由端上按 state 显示，Core 不写死（M46）。"""
-    _STEERED.setdefault(run.run_id, []).append({"text": str(text or "").strip()[:200], "as": how, "state": state, "after": len(run.progress),
-                                                "ts_ms": int(time.time() * 1000)})
+    这一行写什么字由端上按 state 显示，Core 不写死（M46）。按来源消息 id（没有就生成稳定条目 id）索引，不再按正文匹配。返回条目 id。"""
+    entry_id = str(source_message_id) if source_message_id else f"steer_{uuid.uuid4().hex[:8]}"
+    _STEERED.setdefault(run.run_id, []).append({"id": entry_id, "text": str(text or "").strip()[:200], "as": how, "state": state,
+                                                "after": len(run.progress), "ts_ms": int(time.time() * 1000)})
+    return entry_id
 
 
-def steer_state(run_id: str, text: str, state: str) -> bool:
-    """这句话的状态变了（任务取走了 / 被停作废）：改卡上对应那一行。找到返回 True。"""
-    said = str(text or "").strip()[:200]
+def steer_state(run_id: str, entry_id: str, state: str) -> bool:
+    """这条来源消息对应的那一行状态变了（任务取走了 / 被停作废）：按 id 改卡上对应那一行。找到返回 True。"""
+    key = str(entry_id or "")
+    if not key:
+        return False
     for s in _STEERED.get(run_id, []):
-        if s["text"] == said and s["state"] != state:
+        if s.get("id") == key and s["state"] != state:
             s["state"] = state
             return True
     return False

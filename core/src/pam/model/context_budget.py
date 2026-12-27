@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import sqlite3
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -22,10 +24,16 @@ log = logging.getLogger("pam.context_budget")
 
 DEFAULT_TRIGGER_RATIO = 0.8
 DEFAULT_INPUT_RATIO = 0.8
-DEFAULT_RESERVE_TOKENS = 16384
-DEFAULT_KEEP_RECENT_TOKENS = 20000
-FIXED_OVERHEAD_GUESS = 40000  # 系统提示 + 工具定义的估计（线上主聊天约 2–4 万 token），只用于下面的一致性约束
-MIN_KEEP_RECENT_TOKENS = 2000
+DEFAULT_RESERVE_RATIO = 0.125
+RESERVE_MIN_TOKENS = 1024
+RESERVE_MAX_TOKENS = 65536
+DEFAULT_KEEP_RECENT_RATIO = 0.16
+KEEP_RECENT_FLOOR_RATIO = 0.02
+KEEP_RECENT_FLOOR_TOKENS = 256
+DEFAULT_SUMMARY_RESERVE_RATIO = 0.08
+SUMMARY_RESERVE_MIN_TOKENS = 1024
+SUMMARY_RESERVE_MAX_TOKENS = 65536
+DEFAULT_TRIGGER_HEADROOM_RATIO = 0.02
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,8 @@ class ContextBudget:
     hard: int
     input_max: int
     keep_recent: int
+    summary_reserve: int = 0
+    fixed_cap: int = 0
 
 
 @dataclass(frozen=True)
@@ -53,18 +63,31 @@ def _policy_number(key: str, default: float) -> float:
 
 def budget_for(cfg: "Config", model: str, learned_tokens: int | None = None) -> ContextBudget:
     window = model_profile.context_window(cfg, model, learned_tokens)
-    reserve = int(_policy_number("compaction.reserve_tokens", DEFAULT_RESERVE_TOKENS))
-    reserve = min(reserve, window // 4)
-    trigger = int(window * _policy_number("compaction.trigger_ratio", DEFAULT_TRIGGER_RATIO))
-    input_max = int(window * _policy_number("compaction.input_ratio", DEFAULT_INPUT_RATIO))
-    keep_recent = int(_policy_number("compaction.keep_recent_tokens", DEFAULT_KEEP_RECENT_TOKENS))
-    # 压完剩下的（固定开销 + 保留原文）要明显小于压缩阈值，否则刚压完下一步又要压
-    keep_ceiling = trigger // 2 - min(FIXED_OVERHEAD_GUESS, trigger // 4)
-    if keep_recent > keep_ceiling:
-        adjusted = max(MIN_KEEP_RECENT_TOKENS, keep_ceiling)
-        log.warning("窗口 %d 太小：压缩后保留原文从 %d 调到 %d token", window, keep_recent, adjusted)
-        keep_recent = adjusted
-    return ContextBudget(window=window, reserve=reserve, trigger=trigger, hard=window - reserve, input_max=input_max, keep_recent=keep_recent)
+    window = max(1, int(window))
+    # 新比例键优先；老配置里的 compaction.reserve_tokens / keep_recent_tokens 是绝对 token，
+    # 会让 32K 和 1M 共用同一个数（32K 被留掉一半、1M 只留 1.5%），这里不再采信，只按比例算。
+    reserve_ratio = _policy_number("compaction.reserve_ratio", DEFAULT_RESERVE_RATIO)
+    reserve = min(RESERVE_MAX_TOKENS, max(RESERVE_MIN_TOKENS, math.ceil(window * reserve_ratio)))
+    reserve = min(reserve, max(1, window // 4))  # 极小窗口兜底，保证 hard > 0
+    hard = window - reserve
+    trigger_ratio = _policy_number("compaction.trigger_ratio", DEFAULT_TRIGGER_RATIO)
+    headroom = math.floor(window * _policy_number("compaction.trigger_headroom_ratio", DEFAULT_TRIGGER_HEADROOM_RATIO))
+    trigger = max(1, min(math.floor(window * trigger_ratio), hard - headroom))
+    input_ratio = _policy_number("compaction.input_ratio", DEFAULT_INPUT_RATIO)
+    input_max = max(1, min(math.floor(window * input_ratio), hard))
+    keep_ratio = _policy_number("compaction.keep_recent_ratio", DEFAULT_KEEP_RECENT_RATIO)
+    keep_recent = max(
+        max(KEEP_RECENT_FLOOR_TOKENS, math.floor(window * KEEP_RECENT_FLOOR_RATIO)),
+        math.floor((window - reserve) * keep_ratio),
+    )
+    summary_reserve = min(
+        SUMMARY_RESERVE_MAX_TOKENS,
+        max(SUMMARY_RESERVE_MIN_TOKENS, math.floor(window * _policy_number("compaction.summary_reserve_ratio", DEFAULT_SUMMARY_RESERVE_RATIO))),
+    )
+    summary_reserve = min(summary_reserve, max(1, trigger // 2))
+    fixed_cap = max(0, trigger - keep_recent - summary_reserve)
+    return ContextBudget(window=window, reserve=reserve, trigger=trigger, hard=hard, input_max=input_max,
+                         keep_recent=keep_recent, summary_reserve=summary_reserve, fixed_cap=fixed_cap)
 
 
 def _meta(row: dict) -> dict:
@@ -77,9 +100,93 @@ def _meta(row: dict) -> dict:
         return {}
 
 
-def measure(rows: list[dict], *, system: str = "", tools: list | None = None, model: str | None = None) -> ContextUsage:
-    """rows：库行（按时间顺序）。最近一条带 meta.usage 的助手消息之后没有压缩、模型也相同时，用它的真实回报 + 之后行的估算；否则整段估算。"""
-    fixed = estimate_budget([{"role": "system", "content": system}] if system else [], tools)
+def _route_identities(cfg: "Config | None", model: str | None) -> set[str]:
+    """当前配置模型标识对应的可接受身份集合：别名本身 + 服务它的 provider 的上游线缆模型名（wire model）。"""
+    names = {str(model)} if model else set()
+    if cfg is None or not model:
+        return names
+    try:
+        providers = cfg.providers_for(model)
+    except (AttributeError, TypeError, ValueError, KeyError):
+        providers = ()
+    for prov in providers:
+        try:
+            wire = prov.upstream_model(model)
+        except (AttributeError, TypeError, ValueError, KeyError):
+            wire = ""
+        if wire:
+            names.add(str(wire))
+        upstream = getattr(prov, "upstream", None)
+        if isinstance(upstream, dict) and upstream.get(model):
+            names.add(str(upstream[model]))
+    return names
+
+
+def _model_variant(anchor: str, known: str) -> bool:
+    """上游回报可能是已知模型的长名字（如 gpt-4o -> gpt-4o-2024-08-06 / provider/model 前缀），仍属同一条路线。"""
+    if not anchor or not known:
+        return False
+    if anchor == known:
+        return True
+    if anchor.startswith(known + "-") or anchor.startswith(known + "@"):
+        return True
+    if "/" in anchor and anchor.rsplit("/", 1)[-1] == known:
+        return True
+    return False
+
+
+def _anchor_model_matches(anchor: str | None, model: str | None, cfg: "Config | None") -> bool:
+    """usage["model"]（通常来自上游回包名）与当前配置模型别名是否同一路：别名 / wire model / 上游长名字变体都算。
+    读不到 cfg 时无法查别名映射，只对 src:<id> 这类用户来源别名接受非别名形态的上游名；明显不同模型仍拒绝沿用旧回报。"""
+    if not anchor or not model:
+        return True
+    anchor_s, model_s = str(anchor), str(model)
+    if anchor_s == model_s:
+        return True
+    known = _route_identities(cfg, model_s)
+    if anchor_s in known:
+        return True
+    if any(_model_variant(anchor_s, name) for name in known):
+        return True
+    if cfg is None and model_s.startswith("src:") and not anchor_s.startswith("src:"):
+        return True
+    return False
+
+
+def _fixed_cache(db) -> dict:
+    cache = getattr(db, "_context_fixed_tokens", None)
+    if not isinstance(cache, dict):
+        cache = {}
+        try:
+            setattr(db, "_context_fixed_tokens", cache)
+        except (AttributeError, TypeError):
+            return {}
+    return cache
+
+
+def remember_fixed_tokens(db, session_id: str, tokens: int) -> None:
+    """把最近一次拼好的固定开销（系统提示 + 工具定义）token 数记在库对象上，/status 的 session_context 直接复用。"""
+    try:
+        _fixed_cache(db)[session_id] = max(0, int(tokens))
+    except (AttributeError, TypeError, ValueError):
+        pass
+
+
+def cached_fixed_tokens(db, session_id: str) -> int:
+    cache = getattr(db, "_context_fixed_tokens", None)
+    if not isinstance(cache, dict):
+        return 0
+    try:
+        return max(0, int(cache.get(session_id, 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def measure(rows: list[dict], *, system: str = "", tools: list | None = None, model: str | None = None,
+            cfg: "Config | None" = None, fixed_tokens: int | None = None) -> ContextUsage:
+    """rows：库行（按时间顺序）。最近一条带 meta.usage 的助手消息之后没有压缩、属于同一条模型路线时，用它的真实回报 + 之后行的估算；否则整段估算。
+    cfg 用来把配置别名解析成上游 wire model（usage["model"] 常是上游回包名）；fixed_tokens 可传已知的固定开销缓存。"""
+    fixed = max(0, int(fixed_tokens)) if fixed_tokens is not None else estimate_budget([{"role": "system", "content": system}] if system else [], tools)
     anchor_index, anchor_usage = None, None
     for index in range(len(rows) - 1, -1, -1):
         meta = _meta(rows[index])
@@ -87,7 +194,7 @@ def measure(rows: list[dict], *, system: str = "", tools: list | None = None, mo
             break
         usage = meta.get("usage")
         if rows[index].get("role") == "assistant" and isinstance(usage, dict) and usage.get("prompt_tokens"):
-            if model and usage.get("model") and usage["model"] != model:
+            if model and usage.get("model") and not _anchor_model_matches(usage.get("model"), model, cfg):
                 break
             anchor_index, anchor_usage = index, usage
             break
@@ -100,13 +207,22 @@ def measure(rows: list[dict], *, system: str = "", tools: list | None = None, mo
 
 
 def session_context(cfg: "Config", db, session_id: str, llm=None) -> dict:
-    """会话状态（/status、§10.3）里的上下文三项：这个会话当前未压缩历史的计量、主聊天模型的生效窗口、计量来源。
-    模型取 cfg.model_for("chat")（混合执行时就是执行这一步的那台 Core 的配置）；llm 有 learned_ctx 就把学到的上限算进窗口。
-    不含系统提示和工具定义（/status 不拼提示词），所以是「约」。"""
+    """会话状态（/status、§10.3）里的上下文计量、主聊天模型的生效窗口、计量来源与已缓存的固定开销（系统提示 + 工具定义）。
+    模型取 cfg.model_for("chat")；llm 有 learned_ctx 就把学到的上限算进窗口。
+    历史按 session_seq 排序（T1 schema 已带该列时）；没有缓存过固定开销的新会话才退回只算历史的近似值。"""
     model = cfg.model_for("chat")
-    rows = db.all("SELECT * FROM messages WHERE session_id=? AND compacted=0 ORDER BY created_at, rowid", (session_id,))
-    usage = measure(rows, model=model)
+    order = "created_at, rowid"
+    if callable(getattr(db, "one", None)):
+        try:
+            cols = {str(r.get("name")) for r in db.all("PRAGMA table_info(messages)")}
+            if "session_seq" in cols:
+                order = "session_seq, rowid"
+        except (sqlite3.DatabaseError, AttributeError, TypeError, ValueError, KeyError):
+            order = "created_at, rowid"
+    rows = db.all(f"SELECT * FROM messages WHERE session_id=? AND compacted=0 ORDER BY {order}", (session_id,))
+    fixed = cached_fixed_tokens(db, session_id)
+    usage = measure(rows, model=model, cfg=cfg, fixed_tokens=fixed)
     learned_lookup = getattr(llm, "learned_ctx", None)
     learned_tokens = learned_lookup(model) if callable(learned_lookup) else None
     return {"context_tokens": usage.tokens, "context_window": model_profile.context_window(cfg, model, learned_tokens),
-            "context_source": usage.source}
+            "context_source": usage.source, "context_fixed_tokens": fixed}

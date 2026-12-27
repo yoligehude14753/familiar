@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import random
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -15,6 +16,7 @@ from . import model_config
 from ..jobs import run_clock
 from .llm import LLMError, LLMResult
 from .llm_kinds import DEFAULT_CALL_RETRY_ON, NEVER_CALL_RETRY, KindCfg
+from .runtime_health import TIMEOUT_KINDS, is_local_host, is_local_provider
 
 if TYPE_CHECKING:
     from ..app import App
@@ -22,12 +24,62 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.kind_call")
 
+# DSH retry-policy 对齐：maxRetries=5（最多 5 次重试、共 6 次尝试）、指数退避上限 10s、±10% 有界抖动。
+# 小于 2s 的等待保持确定性（抖动幅度已小于调度误差，也保住既有假时钟回归的精确序列）。
+BACKOFF_MAX_S = 10.0
+BACKOFF_JITTER_RATIO = 0.1
+BACKOFF_JITTER_MIN_S = 2.0
+MAX_RETRIES = 5
+MAX_ATTEMPTS = MAX_RETRIES + 1
 
-def timeout_error(cfg: KindCfg) -> LLMError:
-    return LLMError(f"{cfg.kind or '模型调用'} 实际执行超过 {cfg.params.timeout_s:g} 秒没有回应", None, "timeout")
+
+def backoff_delay(backoff_s: float, attempt: int, *, rng: Callable[[], float] | None = None) -> float:
+    """第 attempt 次重试前的等待：min(10s, backoff_s * 2**attempt)，≥2s 时加 ±10% 抖动且仍不超过 10s。"""
+    base = max(0.0, float(backoff_s or 0.0))
+    if base <= 0.0:
+        return 0.0
+    ceiling = min(BACKOFF_MAX_S, base * (2 ** max(0, int(attempt))))
+    if ceiling < BACKOFF_JITTER_MIN_S:
+        return ceiling
+    draw = random.random() if rng is None else rng()
+    draw = min(1.0, max(0.0, float(draw)))
+    jitter = ceiling * BACKOFF_JITTER_RATIO * (2.0 * draw - 1.0)
+    return max(0.0, min(BACKOFF_MAX_S, ceiling + jitter))
 
 
-async def with_timeout(cfg: KindCfg, coro: Any) -> Any:
+def _local_route(llm: "LLMClient", cfg: KindCfg, role: str, model: str | None) -> bool:
+    """目标模型的可用 Provider 里有没有本机 / 自有局域网；未知配置按非本地（保留原重试行为）。
+    混合路由（本机 + 远端）保守返回 True：整次 timeout 若拿不到具体失败 provider，也绝不把本机 300s
+    预填充超时翻倍重试；带 host 的具体错误仍按实际失败 provider 的 host 判定。"""
+    conf = getattr(llm, "cfg", None)
+    if conf is None:
+        return False
+    try:
+        target = model or cfg.model or ""
+        provs = conf.providers_for(target) if target else []
+        if not provs:
+            chain = conf.chain_for(role)
+            provs = conf.providers_for(chain[0]) if chain else []
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+    return bool(provs) and any(is_local_provider(p) for p in provs)
+
+
+def _tag_locality(error: LLMError, local: bool | None, host: str = "") -> LLMError:
+    """把这次尝试的 provider 归属记在错误上：合成超时 / 传输层丢 host 的包装错误都能据此判断本地超时。"""
+    if local is not None:
+        error.local_provider = bool(local)  # type: ignore[attr-defined]
+    if host:
+        error.host = host
+    return error
+
+
+def timeout_error(cfg: KindCfg, *, local: bool | None = None, host: str = "") -> LLMError:
+    err = LLMError(f"{cfg.kind or '模型调用'} 实际执行超过 {cfg.params.timeout_s:g} 秒没有回应", None, "timeout", host)
+    return _tag_locality(err, local, host)
+
+
+async def with_timeout(cfg: KindCfg, coro: Any, *, local: bool | None = None, host: str = "") -> Any:
     """params.timeout_s 非空时限制实际执行时间（排队、等人停表）；空 = 不包（调用点自己的超时 / 传输层的总超时照旧）。"""
     t = cfg.params.timeout_s
     if t is None:
@@ -35,17 +87,36 @@ async def with_timeout(cfg: KindCfg, coro: Any) -> Any:
     try:
         return await run_clock.run_child(lambda: coro, t)
     except run_clock.Overdue as e:
-        raise timeout_error(cfg) from e
+        raise timeout_error(cfg, local=local, host=host) from e
 
 
-def retryable(cfg: KindCfg, e: BaseException) -> bool:
+def _error_is_local(e: BaseException, local: bool | None = None) -> bool:
+    """优先看实际失败 provider 的 host；没有 host 时看 error 上的归属标签，最后采用路由级 local。"""
+    if local is False:
+        # 路由级已明确全是远端（_local_route 的混合路由返回 True，不会落到这里）：按远端保留重试，
+        # 避免外层包装错误残留了无关 host 时把远端超时误判成本机。
+        return False
+    host = str(getattr(e, "host", "") or "")
+    if host:
+        return is_local_host(host)
+    tagged = getattr(e, "local_provider", None)
+    if tagged is not None:
+        return bool(tagged)
+    return bool(local)
+
+
+def retryable(cfg: KindCfg, e: BaseException, *, local: bool | None = None) -> bool:
     """整次调用能不能重试：auth / quota / context / paid_fallback_needs_ok 永远不重试；其余看错误类型（LLMError.kind，pam.model_errors.KINDS）在不在
-    call_retry.on 里（空 = 默认白名单 timeout / rate / upstream / network / connect）。取不到类型的错不重试。"""
+    call_retry.on 里（空 = 默认白名单 timeout / rate / upstream / network / connect）。取不到类型的错不重试。
+    本机 / 自有来源的 timeout 已经等满一次预填充，整次翻倍重试只会再等一遍，直接交给上层处理。"""
     kind = getattr(e, "kind", None)
     if getattr(e, "blocked", False):
         return False
     if not isinstance(e, Exception) or not kind or kind in NEVER_CALL_RETRY:
         return False
+    if kind in TIMEOUT_KINDS:
+        if _error_is_local(e, local):
+            return False
     allowed = cfg.call_retry.on or DEFAULT_CALL_RETRY_ON
     unavailable = getattr(e, "unavailable_sources", None)
     if unavailable:
@@ -57,28 +128,33 @@ def retryable(cfg: KindCfg, e: BaseException) -> bool:
     return kind in allowed
 
 
-async def attempts(cfg: KindCfg, call: Any, *, timed: bool = True, can_retry: Any = None) -> Any:
+async def attempts(cfg: KindCfg, call: Any, *, timed: bool = True, can_retry: Any = None,
+                   local: bool | None = None) -> Any:
     """call() 每次返回一个新协程。成功就返回；失败且还有重试次数（call_retry.max）、错误类型可重试（见 retryable）：等 call_retry.backoff_s（之后翻倍）再来。
     timed=False：调用方已经自己把 params.timeout_s 包在每个请求上，这里不再整体包一层。
     can_retry：失败后再问一次之前先问它（返回 False = 不重试直接抛）——流式回合已经往外吐了字就不能重放。"""
     with ledger.scope(kind=cfg.kind or None):  # 这一段里的模型调用记账时带上类别（usage.kind 由 ledger 读 CTX）
-        return await _attempts(cfg, call, timed, can_retry)
+        return await _attempts(cfg, call, timed, can_retry, local)
 
 
-async def _attempts(cfg: KindCfg, call: Any, timed: bool, can_retry: Any) -> Any:
-    extra = cfg.call_retry.max or 0
-    delay = cfg.call_retry.backoff_s or 0.0
+async def _attempts(cfg: KindCfg, call: Any, timed: bool, can_retry: Any, local: bool | None = None) -> Any:
+    extra = min(max(0, int(cfg.call_retry.max or 0)), MAX_RETRIES)
+    delay = float(cfg.call_retry.backoff_s or 0.0)
     for i in range(extra + 1):
         try:
-            return await (with_timeout(cfg, call()) if timed else call())
+            return await (with_timeout(cfg, call(), local=local) if timed else call())
         except asyncio.CancelledError:
             raise
         except Exception as e:
-            if i >= extra or not retryable(cfg, e) or (can_retry is not None and not can_retry()):
+            if isinstance(e, LLMError) and not getattr(e, "host", "") and getattr(e, "local_provider", None) is None and local is not None:
+                # 传输层/外层包装的 LLMError 若丢了 host，用本次路由归属补上（有 host 的错误保持实际失败 provider 优先）
+                _tag_locality(e, local)
+            if i >= extra or not retryable(cfg, e, local=local) or (can_retry is not None and not can_retry()):
                 raise
             log.info("%s 第 %d 次没成（%s），重试", cfg.kind, i + 1, type(e).__name__)
-            if delay:
-                await asyncio.sleep(delay * (2 ** i))
+            wait = backoff_delay(delay, i)
+            if wait:
+                await asyncio.sleep(wait)
     raise AssertionError("unreachable")
 
 
@@ -93,7 +169,8 @@ async def chat(llm: "LLMClient", cfg: KindCfg, messages: list[dict], *, role: st
     args = {**kw, **cfg.chat_kwargs()}
     if kw.get("model"):
         args["model"] = kw["model"]
-    return await attempts(cfg, lambda: llm.chat(messages, role=effective_role, **args))
+    local = _local_route(llm, cfg, effective_role, args.get("model"))
+    return await attempts(cfg, lambda: llm.chat(messages, role=effective_role, **args), local=local)
 
 
 # ---------- 能力：选哪个模型、带不带 schema（KindCfg.require / KindCfg.fallback） ----------
@@ -150,15 +227,76 @@ async def _meets(app: "App", model: str, need: str) -> bool:
     return True
 
 
+def _is_paid_model(app: "App", model: str) -> bool:
+    llm = getattr(app, "llm", None)
+    sources = getattr(llm, "sources", None)
+    if sources is None or not getattr(sources, "managed", False):
+        return False
+    source_info = getattr(sources, "source_info", None)
+    info = source_info(model) if callable(source_info) else None
+    return isinstance(info, dict) and bool(info.get("paid"))
+
+
+def _paid_blocked(app: "App", model: str, role: str, *, free_seen_before: bool = False, auto_expanded: bool = False) -> bool:
+    """自动按能力跳选 / 形状重问换模型时遵守付费闸门：
+    - auto_expanded：只允许可信本地免费 / 明确朋友共享（与 llm.request_plan 口径一致）；
+    - paid_fallback != allow 时，绝不越过免费主力跳到付费备用；
+    - 后台角色遵守 bg_paid 开关 / 上限，且免费主力在前且未开 bg_first_pref 时不切到付费来源。"""
+    if role in ("diagnostic", "test"):
+        return False
+    from .llm import AUTO_EXPANDED
+
+    auto_expanded = bool(auto_expanded or AUTO_EXPANDED.get())
+    llm = getattr(app, "llm", None)
+    sources = getattr(llm, "sources", None)
+    if sources is None or not getattr(sources, "managed", False):
+        return False
+    source_info = getattr(sources, "source_info", None)
+    info = source_info(model) if callable(source_info) else None
+    if auto_expanded:
+        elig_fn = getattr(llm, "_model_unlimited_eligible", None)
+        if callable(elig_fn):
+            if not elig_fn(model, info):
+                return True
+        elif isinstance(info, dict) and "unlimited_eligible" in info and not info.get("unlimited_eligible"):
+            return True
+    if not isinstance(info, dict) or not info.get("paid"):
+        return False
+    pb_fn = getattr(sources, "paid_backup", None)
+    is_backup = pb_fn(model) if callable(pb_fn) else None
+    if not isinstance(is_backup, bool):
+        is_backup = free_seen_before
+    policy_fn = getattr(sources, "paid_policy", None)
+    policy = (policy_fn() if callable(policy_fn) else "allow") or "allow"
+    if policy != "allow" and is_backup:
+        return True
+    from .llm import share_allowed
+
+    if not share_allowed(role):
+        usage = getattr(llm, "usage", None)
+        bg_filter = getattr(usage, "bg_filter", None)
+        if callable(bg_filter):
+            kept, _, _ = bg_filter([model])
+            if model not in kept:
+                return True
+        if is_backup:
+            from .thinking import pref_key
+
+            if (getattr(app.cfg, "bg_first_pref", None) or {}).get(pref_key(model)) is not True:
+                return True
+    return False
+
+
 def _candidates(app: "App", kcfg: KindCfg, role: str, model: str | None) -> list[str]:
     pin = model or kcfg.model
     chain = model_config.chain_for(app, kcfg.role or role)
     return [pin, *[m for m in chain if m != pin]] if pin else chain
 
 
-async def plan(app: "App", kcfg: KindCfg, *, role: str, model: str | None = None, schema: dict | None = None, with_input_max: bool = False) -> Plan:
+async def plan(app: "App", kcfg: KindCfg, *, role: str, model: str | None = None, schema: dict | None = None,
+               with_input_max: bool = False, auto_expanded: bool = False) -> Plan:
     """这一次调用用哪个模型、怎么要结构化输出。候选 = 显式 model（没有就 kcfg.model）排第一 + 角色链；按 kcfg.require 逐项判断，
-    选中第一个全部满足的（显式 / 固定的模型对 json_schema 豁免：保留它、用提示词方式）；都不满足时用第一个候选并记一条日志（不抛）：json_schema 不满足 = 改提示词方式，vision 不满足 = 照用（由调用点现有的兜底处理图）。
+    选中第一个全部满足且未触发付费防火墙的（显式 / 固定的模型对 json_schema 豁免：保留它、用提示词方式）；都不满足时用第一个候选并记一条日志（不抛）：json_schema 不满足 = 改提示词方式，vision 不满足 = 照用（由调用点现有的兜底处理图）。
     schema 给了且 require 含 json_schema 且选中的模型 structured_mode == json_schema 时，response_format 才有值。
     with_input_max：顺带给出选中模型的输入上限（放不下要分段的调用点用，如会话压缩摘要）。"""
     role = kcfg.role or role
@@ -167,11 +305,16 @@ async def plan(app: "App", kcfg: KindCfg, *, role: str, model: str | None = None
     default = model_config.model_for(app, role)
     pick: str | None = None
     pin = model or kcfg.model
+    free_seen = False
     for m in cands:
+        if m != pin and _paid_blocked(app, m, role, free_seen_before=free_seen, auto_expanded=auto_expanded):
+            continue
         # 显式指定 / 配置里固定的模型是用户或调用点的选择：json_schema 不满足时保留它、改用提示词方式（不跳走）；vision / tools 不满足才跳
         if all([await _meets(app, m, n) for n in kcfg.require if not (m == pin and n == "json_schema")]):
             pick = m
             break
+        if not _is_paid_model(app, m):
+            free_seen = True
     if pick is None:
         pick = cands[0] if cands else default
         if kcfg.require:
@@ -223,7 +366,8 @@ async def ask_json(app: "App", kcfg: KindCfg, messages: list[dict], *, role: str
     返回解析出的 dict；取不到 None（调用点自己的 clean / parse 仍是最后一道门）。"""
     from . import llm_json
 
-    pl = await plan(app, kcfg, role=role, model=model, schema=schema)
+    auto_exp = bool(kw.get("auto_expanded"))
+    pl = await plan(app, kcfg, role=role, model=model, schema=schema, auto_expanded=auto_exp)
     degraded = pl.response_format is None
     base = llm_json.Policy(max=1, switch_model=True) if degraded else llm_json.Policy(max=0)
     raw = _raw_schema(schema)
@@ -234,7 +378,7 @@ async def ask_json(app: "App", kcfg: KindCfg, messages: list[dict], *, role: str
         mdl = primary
         rf = pl.response_format
         if t.switch:
-            mdl = switch_target(app, kcfg, kcfg.role or role, primary) or primary
+            mdl = switch_target(app, kcfg, kcfg.role or role, primary, auto_expanded=auto_exp) or primary
             rf = schema if model_config.structured_mode(conf, mdl) == "json_schema" else None
         args = dict(kw)
         if mdl != model_config.model_for(app, kcfg.role or role) or pl.model:
@@ -252,19 +396,25 @@ async def ask_json(app: "App", kcfg: KindCfg, messages: list[dict], *, role: str
     return out.data if isinstance(out.data, dict) else None
 
 
-def switch_target(app: "App", kcfg: KindCfg | None, role: str, primary: str) -> str | None:
-    """管线「同一个模型修不好就换模型」换到哪个：kcfg.fallback 里第一个有可用来源的；没配或都没来源 = 角色链上主模型之后第一个有可用来源的
+def switch_target(app: "App", kcfg: KindCfg | None, role: str, primary: str, *, auto_expanded: bool = False) -> str | None:
+    """管线「同一个模型修不好就换模型」换到哪个：kcfg.fallback 里第一个有可用来源且未触发付费防火墙的；没配或都没来源 = 角色链上主模型之后第一个有可用来源的
     （链之后是角色回退 + 全局回退的原始顺序，允许等于主模型：同一个模型换温度从头再来）；都没有 None（只做同模型重问，记日志）。
     「有可用来源」同 llm.py 的口径：cfg.providers_for(model) 非空。"""
     conf = app.cfg
+    effective_role = (kcfg.role if kcfg is not None and kcfg.role else None) or role
+    primary_free = not _is_paid_model(app, primary)
     if kcfg is not None:
         for m in kcfg.fallback:
             if conf.providers_for(m) and not conf.is_disabled(m):
+                if m != primary and _paid_blocked(app, m, effective_role, free_seen_before=primary_free, auto_expanded=auto_expanded):
+                    continue
                 return m
-    chain = model_config.chain_of(conf, role)
+    chain = model_config.chain_of(conf, effective_role)
     after = chain[chain.index(primary) + 1:] if primary in chain else chain
-    for m in [*after, *conf.role_fallback.get(role, []), *conf.fallback]:
+    for m in [*after, *conf.role_fallback.get(effective_role, []), *conf.fallback]:
         if conf.providers_for(m) and not conf.is_disabled(m):
+            if m != primary and _paid_blocked(app, m, effective_role, free_seen_before=primary_free, auto_expanded=auto_expanded):
+                continue
             return m
     log.info("%s：没有带可用来源的回退模型，同一个模型重问后不换模型", (kcfg.kind if kcfg is not None else "") or role)
     return None

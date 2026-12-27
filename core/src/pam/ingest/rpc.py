@@ -45,7 +45,7 @@ def routes(app, bg) -> "list[Route]":
         agent = agent_policy.agent_for_source(source)
         if agent is None:
             return None
-        return decisions[agent] if decisions is not None else agent_policy.public_decision(app.db, agent)
+        return decisions[agent] if decisions is not None else agent_policy.public_decision(app.db, agent, sources_db=getattr(app, "agent_db", None))
 
     def control(r: dict, disabled: dict, decisions: dict | None = None) -> dict:
         """采集端只需知道能否读、能否同步和水位。未列出的设备默认开，无需从历史观察枚举设备。"""
@@ -58,7 +58,7 @@ def routes(app, bg) -> "list[Route]":
     def control_sources() -> tuple[list[dict], dict]:
         with app.db.snapshot():
             rows = app.ingest.sources()
-            decisions = agent_policy.safe_evaluate_db(app.db, rows)
+            decisions = agent_policy.safe_evaluate_db(app.db, rows, sources_db=getattr(app, "agent_db", None))
             disabled = app.ingest._device_off_all()
             return [control(row, disabled, decisions) for row in rows], media_text.capture_settings(app)
 
@@ -147,7 +147,7 @@ def routes(app, bg) -> "list[Route]":
     def build_source_page(include_agent_ingest: bool) -> dict:
         with app.db.snapshot():
             rows = app.ingest.sources()
-            decisions = agent_policy.safe_evaluate_db(app.db, rows)
+            decisions = agent_policy.safe_evaluate_db(app.db, rows, sources_db=getattr(app, "agent_db", None))
         sources = with_text([view(r, decisions) for r in rows])
         page = {"sources": sources, "media_text": media_text.status(app)}
         if not include_agent_ingest:
@@ -305,7 +305,13 @@ def routes(app, bg) -> "list[Route]":
         if p.get("kind") is not None:
             q.append("kind=?")
             a.append(str(p["kind"]).strip().lower())
-        total = app.db.one(f"SELECT COUNT(*) AS n FROM observations WHERE {' AND '.join(q)}", tuple(a))["n"]
+        agent = str(r["source"]).startswith("agent.")
+        obs_t = "agent_observations" if agent else "observations"
+        body_t = "agent_observation_bodies" if agent else "observation_bodies"
+        dbx = getattr(app, "agent_db", None) if agent else app.db
+        if dbx is None:
+            dbx = app.db
+        total = dbx.one(f"SELECT COUNT(*) AS n FROM {obs_t} WHERE {' AND '.join(q)}", tuple(a))["n"]
         if p.get("before") is not None:
             try:
                 at, _, oid = str(p["before"]).partition(":")
@@ -313,8 +319,8 @@ def routes(app, bg) -> "list[Route]":
                 a += [float(at), float(at), oid]
             except ValueError:
                 raise RpcError("bad_request", "before 要用上一页返回的 next") from None
-        rows = app.db.all("SELECT id, source, kind, observed_at, substr(b.text, 1, ?) AS text, length(b.text) AS text_chars, entities, raw_ref, device_id, created_at, summarized_at"
-                          f" FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE {' AND '.join(q)} ORDER BY observed_at DESC, id DESC LIMIT ?", (chars, *a, limit + 1))
+        rows = dbx.all(f"SELECT id, source, kind, observed_at, substr(b.text, 1, ?) AS text, length(b.text) AS text_chars, entities, raw_ref, device_id, created_at, summarized_at"
+                       f" FROM {obs_t} o JOIN {body_t} b ON b.obs_id=o.id WHERE {' AND '.join(q)} ORDER BY observed_at DESC, id DESC LIMIT ?", (chars, *a, limit + 1))
         more, rows = len(rows) > limit, rows[:limit]
         out = [{"id": o["id"], "source": o["source"], "kind": o["kind"], "observed_at": ms(o["observed_at"]), "text": o["text"], "text_chars": o["text_chars"],
                 "entities": json.loads(o["entities"] or "[]"), "raw_ref": o["raw_ref"], "device_id": o["device_id"], "created_at": ms(o["created_at"]),

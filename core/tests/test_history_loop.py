@@ -2,6 +2,7 @@
 # 同一件事并到已有目标，后来做完的不拉，早就不动的项目只记现状；没有会话的用户看不到这一段；读完了不空跑。假模型，不依赖钟点。
 import asyncio
 import json
+import sqlite3
 import threading
 from datetime import datetime
 from types import SimpleNamespace
@@ -38,7 +39,7 @@ def _split_node(path):
 def add_session(app, path, sid, cwd, ts, title, tail):
     device, bare = _split_node(path)
     st = {"sid": sid, "cwd": cwd, "title": title, "turns": 2, "last_ts": ts, "files": [f"{cwd}/login.tsx"]}
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                   (path, "claude", "claude", 10, ts, 10, json.dumps(st, ensure_ascii=False), 1, ts, ts))
     obs = {"source": "agent:claude", "kind": "agent.transcript", "observed_at": ts,
@@ -224,7 +225,9 @@ async def test_many_pulled_goals_ask_idle_once_per_tick(hist, monkeypatch):
 
     monkeypatch.setattr(app.agent, "run_turn", turn)
     asked.clear()
-    assert await spin(app, at + 1) == 2 and len(asked) == 3  # 闲着：闲时的活开到「总位数 − 1」圈（3 个位子开 2 圈），满了其余的不再逐个问
+    idle_cap = max(1, app.background.capacity() - 1)  # 闲时的活最多占「总位数 − 1」圈（容量随当前模型配置派生）
+    assert await spin(app, at + 1) == idle_cap and len(asked) == idle_cap + 1
+    # 闲着：闲时的活开到「总位数 − 1」圈，满了其余的不再逐个问
 
 
 # ---------- 已开工目标的时间线：一次调用一条、和最近的重样的不记；模型返回不是 JSON 对象要看得见 ----------
@@ -301,7 +304,7 @@ def _add_cursor_db_session(app, sid, ts, title="聊天库里的一段"):
     """Cursor 聊天库（state.vscdb）里的会话：库里没有工作目录，cwd 为空。"""
     st = {"sid": sid, "cwd": "", "title": title, "turns": 2, "last_ts": ts, "files": []}
     path = f"/h/Cursor/state.vscdb#{sid}"
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                   (path, "cursor_db", "cursor", 10, ts, 10, json.dumps(st, ensure_ascii=False), 1, ts, ts))
     app.agent_ingest.sink([{"source": "agent:cursor", "kind": "agent.transcript", "observed_at": ts, "raw_ref": f"{path}#seg0.0",
@@ -571,7 +574,7 @@ def test_late_synced_old_session_is_not_skipped(hist):
     assert [s["sid"] for s in first] == ["a"]
     new_at = max(s["ready"] for s in first)
     add_session(app, "node:mac2:/h/b.jsonl", "b", "/p/b", t0 - 5 * 86400, "改 b", "也改好了")
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("UPDATE agent_ingest_files SET seen_at=? WHERE path=?", (t0, "node:mac2:/h/b.jsonl"))
     assert [s["sid"] for s in history_loop.sessions(app, after=new_at, limit=10)] == ["b"]
 
@@ -596,8 +599,8 @@ def test_other_device_observation_never_enters_mac1_session(hist):
         wrong_rows.append(row)
     for row in wrong_rows:  # 每台设备各自成批（一批只能有一个 device_id）
         app.agent_ingest.sink([row])
-    devs = sorted((r["device_id"] or "") for r in app.db.all(
-        "SELECT device_id FROM observations WHERE raw_ref=?", (f"file://{bare}#seg0.0",)))
+    devs = sorted((r["device_id"] or "") for r in app.agent_db.all(
+        "SELECT device_id FROM agent_observations WHERE raw_ref=?", (f"file://{bare}#seg0.0",)))
     assert devs == ["", "mac1", "mac2"]  # 三条同路径同 sid 的观察都已入库，只有 mac1 能进会话
     s = next(s for s in history_loop.sessions(app, project=("mac1", "/p/app")) if s["sid"] == sid)
     text = history_loop.session_text(app, s)
@@ -614,7 +617,7 @@ async def test_first_sync_records_history_until_real_activity(hist, fake_llm, ha
     app = hist
     day = 86400
     t = now() - 6 * day
-    scan = Scanner(app.db, app.agent_ingest.accept, prefix='node:mac2:', device_id='mac2', now=lambda: t)
+    scan = Scanner(app.agent_db, app.agent_ingest.accept, prefix='node:mac2:', device_id='mac2', now=lambda: t)
     path = '/h/.claude/projects/ledger/s1.jsonl'
     project = ('mac2', '/p/ledger')
 
@@ -652,7 +655,7 @@ def test_queued_import_is_rechecked_by_source_before_handoff(hist, mixed):
     app = hist
     old, fresh = now() - 365 * 86400, now() - 2 * 86400
     add_session(app, 'node:mac2:/h/b.jsonl', 'old', '/p/a', old, '旧任务', '旧任务未完')
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute('UPDATE agent_ingest_files SET seen_at=? WHERE path=?', (now(), 'node:mac2:/h/b.jsonl'))
     add_session(app, 'node:mac2:/h/a.jsonl', 'live', '/p/a', fresh, '新任务', '任务未完')
     items = [{'title': '旧任务', 'ts': old, 'agent': 'claude', 'source': 'Claude Code · /p/a · 2025-01-01 · 会话 old'}]
@@ -900,6 +903,133 @@ async def test_cancelling_running_history_read_abandons_worker_and_frees_quota(h
     assert usage.occupied == 0 and usage.waiting == 0
 
 
+def _seed_recent_session(app, path, sid, cwd, ts):
+    st = {"sid": sid, "cwd": cwd, "title": "最近", "turns": 2, "last_ts": ts, "files": []}
+    with app.agent_db.write() as c:
+        c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                  (path, "claude", "claude", 10, ts, 10, json.dumps(st, ensure_ascii=False), 1, ts, ts))
+
+
+def _insert_transcript(app, obs_id, *, raw_ref, ts, text, device="", sid=None, agent="claude", entities=None, body=True, created_at=None):
+    from pam.agent_ingest import source_id
+
+    ents = list(entities or [])
+    if sid is not None:
+        ents.insert(0, {"type": "privacy_session", "value": sid, "agent": agent, "sid": sid, "cwd": "/p/app",
+                        "device_id": device or "", "session_file": raw_ref.split("#", 1)[0], "files": []})
+    with app.agent_db.write() as c:
+        c.execute("INSERT INTO agent_observations(id,source,kind,observed_at,entities,raw_ref,device_id,content_hash,created_at)"
+                  " VALUES(?,?,?,?,?,?,?,?,?)",
+                  (obs_id, source_id(f"agent:{agent}"), "agent.transcript", ts, json.dumps(ents, ensure_ascii=False), raw_ref,
+                   device or None, f"h-{obs_id}", ts if created_at is None else created_at))
+        if body:
+            c.execute("INSERT INTO agent_observation_bodies(obs_id,text) VALUES(?,?)", (obs_id, text))
+
+
+async def test_recent_session_text_scans_hot_metadata_and_fetches_only_three_bodies(hist, monkeypatch):
+    """chars 给的最近路径先分批查热元数据，收满 3 个合规 ID 才取对应正文；不再 JOIN 读整段正文；完整回读仍不截断。"""
+    app = hist
+    t0 = now() - 2 * 86400
+    _seed_recent_session(app, "node:mac1:/h/app/s1.jsonl", "s1", "/p/app", t0)
+    ref = "file:///h/app/s1.jsonl"
+    for i in range(5):
+        _insert_transcript(app, f"m{i}", raw_ref=f"{ref}#seg{i}.0", ts=t0 + i, device="mac1", sid="s1",
+                           text=f"Claude Code · /p/app · 会话 s1\n\nMARK{i} " + "长" * (400 + i))
+    s = history_loop.sessions(app, project=("mac1", "/p/app"))[0]
+
+    calls = []
+    real_all, real_one = app.agent_db.all, app.agent_db.one
+
+    def spy_all(sql, args=()):
+        calls.append(("all", sql, tuple(args)))
+        return real_all(sql, args)
+
+    def spy_one(sql, args=()):
+        calls.append(("one", sql, tuple(args)))
+        return real_one(sql, args)
+
+    monkeypatch.setattr(app.agent_db, "all", spy_all)
+    monkeypatch.setattr(app.agent_db, "one", spy_one)
+    recent = history_loop.session_text(app, s, chars=10000)
+    assert [m for m in ("MARK0", "MARK1", "MARK2", "MARK3", "MARK4") if m in recent] == ["MARK2", "MARK3", "MARK4"]
+    assert recent.index("MARK2") < recent.index("MARK3") < recent.index("MARK4")
+    assert all("JOIN observation_bodies" not in sql for _k, sql, _a in calls)  # noqa: E501
+    meta = [sql for _k, sql, _a in calls if "FROM agent_observations o" in sql and "observation_bodies" not in sql]
+    assert any("ORDER BY o.observed_at DESC, o.rowid DESC" in sql and "LIMIT ?" in sql for sql in meta)
+    fetch = [args for _k, sql, args in calls if "SELECT obs_id, text FROM agent_observation_bodies WHERE obs_id IN" in sql]
+    assert len(fetch) == 1 and set(fetch[0]) == {"m2", "m3", "m4"}
+
+    calls.clear()
+    full = history_loop.session_text(app, s)
+    assert full.index("MARK0") < full.index("MARK1") < full.index("MARK2") < full.index("MARK3") < full.index("MARK4")
+    assert all(f"MARK{i}" in full for i in range(5)) and full.count("长") == sum(400 + i for i in range(5))
+
+
+async def test_recent_session_text_invalid_and_bodyless_rows_do_not_crowd_out(hist):
+    """同 ref 异设备 / 异 sid、晚到无效行、缺正文都不能挤掉合法行；同时间戳保留原 rowid 顺序。"""
+    app = hist
+    t0 = now() - 2 * 86400
+    _seed_recent_session(app, "node:mac1:/h/app/s1.jsonl", "s1", "/p/app", t0)
+    ref = "file:///h/app/s1.jsonl"
+    for i in range(35):
+        _insert_transcript(app, f"bad{i}", raw_ref=f"{ref}#seg{i}.0", ts=t0 + 1900 - i, device="mac1", sid="other",
+                           text=f"Claude Code · /p/app · 会话 other\n\nWRONG_SID_{i}")
+    _insert_transcript(app, "wrongdev", raw_ref=f"{ref}#seg90.0", ts=t0 + 1800, device="mac2", sid="s1",
+                       text="Claude Code · /p/app · 会话 s1\n\nWRONG_DEV")
+    _insert_transcript(app, "nobody", raw_ref=f"{ref}#seg91.0", ts=t0 + 1790, device="mac1", sid="s1",
+                       text="Claude Code · /p/app · 会话 s1\n\nNOBODY", body=False)
+    _insert_transcript(app, "oldbad", raw_ref=f"{ref}#seg92.0", ts=t0 + 1780, device="mac1", entities=[],
+                       text="Claude Code · /p/app · 会话 other\n\nWRONG_OLD")
+    _insert_transcript(app, "a", raw_ref=f"{ref}#seg93.0", ts=t0 + 1500, device="mac1", sid="s1",
+                       text="Claude Code · /p/app · 会话 s1\n\nMARK_A")
+    _insert_transcript(app, "b", raw_ref=f"{ref}#seg94.0", ts=t0 + 1400, device="mac1", sid="s1",
+                       text="Claude Code · /p/app · 会话 s1\n\nMARK_B")
+    _insert_transcript(app, "c", raw_ref=f"{ref}#seg95.0", ts=t0 + 1400, device="mac1", sid="s1",
+                       text="Claude Code · /p/app · 会话 s1\n\nMARK_C")
+    _insert_transcript(app, "old", raw_ref=f"{ref}#seg96.0", ts=t0 + 1300, device="mac1", sid="s1",
+                       text="Claude Code · /p/app · 会话 s1\n\nMARK_OLD")
+    s = history_loop.sessions(app, project=("mac1", "/p/app"))[0]
+    text = history_loop.session_text(app, s, chars=10000)
+    assert text == "\n\n".join(["MARK_B", "MARK_C", "MARK_A"])
+    assert "WRONG" not in text and "NOBODY" not in text and "MARK_OLD" not in text
+
+
+async def test_recent_legacy_rows_confirm_header_from_first_line_only(hist, monkeypatch):
+    """无 privacy_session 的旧数据只在需要时取首行确认会话身份，不预读所有正文；完整正文只为选中的 3 条读取。"""
+    app = hist
+    t0 = now() - 2 * 86400
+    _seed_recent_session(app, "/h/old/s1.jsonl", "s1", "/p/old", t0)
+    ref = "file:///h/old/s1.jsonl"
+    for i in range(4):
+        _insert_transcript(app, f"old{i}", raw_ref=f"{ref}#seg{i}.0", ts=t0 + i, device="", entities=[],
+                           text=f"Claude Code · /p/old · 会话 s1\n\nMARK_OLD_{i}")
+    _insert_transcript(app, "oldbadline", raw_ref=f"{ref}#seg9.0", ts=t0 + 9, device="", entities=[],
+                       text="Claude Code · /p/old · 会话 other\n\n" + "WRONG_BODY" * 100)
+    s = history_loop.sessions(app, project=("", "/p/old"))[0]
+
+    calls = []
+    real_all, real_one = app.agent_db.all, app.agent_db.one
+
+    def spy_all(sql, args=()):
+        calls.append(("all", sql, tuple(args)))
+        return real_all(sql, args)
+
+    def spy_one(sql, args=()):
+        calls.append(("one", sql, tuple(args)))
+        return real_one(sql, args)
+
+    monkeypatch.setattr(app.agent_db, "all", spy_all)
+    monkeypatch.setattr(app.agent_db, "one", spy_one)
+    text = history_loop.session_text(app, s, chars=10000)
+    assert [m for m in ("MARK_OLD_0", "MARK_OLD_1", "MARK_OLD_2", "MARK_OLD_3") if m in text] == ["MARK_OLD_1", "MARK_OLD_2", "MARK_OLD_3"]
+    assert "WRONG_BODY" not in text
+    assert all("JOIN observation_bodies" not in sql for _k, sql, _a in calls)
+    first_line_probes = [args for k, sql, args in calls if k == "one" and "observation_bodies" in sql and "substr(" in sql]
+    assert set(args[0] for args in first_line_probes) == {"oldbadline", "old3", "old2", "old1"}
+    fetch = [args for _k, sql, args in calls if "SELECT obs_id, text FROM agent_observation_bodies WHERE obs_id IN" in sql]
+    assert len(fetch) == 1 and set(fetch[0]) == {"old1", "old2", "old3"}
+
+
 async def test_segment_empty_batch_wakes_and_belongs_like_before(hist, monkeypatch):
     """没有会话可读：先算醒来时点，再归一小批目录；两步都走登记线程且先后的 await 点不变。"""
     app = hist
@@ -928,3 +1058,171 @@ async def test_segment_empty_batch_wakes_and_belongs_like_before(hist, monkeypat
     assert events[0][1] != main and events[1][1] != main
     assert rnd.woken == [("new_data", "")]
     await _threads_drained(bg)
+
+
+@pytest.mark.parametrize("dup_mode", ["same", "pairs"])
+async def test_recent_session_text_paginates_without_rescanning_invalid_rows(hist, dup_mode):
+    """同源同 ref 下大量异 sid 无效元数据：分页严格按索引区间向前 seek，4 倍数据不再平方退化，且仍按旧到新返回 3 条合规正文。"""
+    app = hist
+    t0 = now() - 2 * 86400
+    ref = "file:///h/app/s1.jsonl"
+    _seed_recent_session(app, "node:mac1:/h/app/s1.jsonl", "s1", "/p/app", t0)
+
+    def stamp(i):
+        return t0 if dup_mode == "same" else t0 + i // 2
+
+    for i in range(3):
+        _insert_transcript(app, f"ok{i}", raw_ref=f"{ref}#seg{i}.0", ts=stamp(i), device="mac1", sid="s1",
+                           text=f"Claude Code · /p/app · 会话 s1\n\nMARK_{i}")
+    s = history_loop.sessions(app, project=("mac1", "/p/app"))[0]
+
+    from pam.agent_ingest import source_id
+
+    source = source_id("agent:claude")
+    ents = json.dumps([{"type": "privacy_session", "value": "other", "agent": "claude", "sid": "other", "cwd": "/p/app",
+                        "device_id": "mac1", "session_file": ref, "files": []}], ensure_ascii=False)
+    next_invalid = 0
+
+    def add_invalid(count):
+        nonlocal next_invalid
+        rows = []
+        for _ in range(count):
+            i = next_invalid
+            next_invalid += 1
+            ts = stamp(3 + i)
+            rows.append((f"bad{i}", source, "agent.transcript", ts, ents, f"{ref}#bad{i}.0", "mac1", f"h-bad{i}", ts))
+        with app.agent_db.write() as c:
+            c.executemany("INSERT INTO agent_observations(id,source,kind,observed_at,entities,raw_ref,device_id,content_hash,created_at)"
+                          " VALUES(?,?,?,?,?,?,?,?,?)", rows)
+
+    def measure():
+        calls = 0
+
+        def tick():
+            nonlocal calls
+            calls += 1
+            return 0
+
+        with app.agent_db.write() as c:
+            c.set_progress_handler(tick, 100)
+            try:
+                text = history_loop.session_text(app, s, chars=10000)
+            finally:
+                c.set_progress_handler(None, 0)
+        return text, calls
+
+    expected = "\n\n".join(f"MARK_{i}" for i in range(3))
+    add_invalid(512)
+    text512, steps512 = measure()
+    assert text512 == expected
+    add_invalid(1536)
+    text2048, steps2048 = measure()
+    assert text2048 == expected
+    assert steps512 > 0
+    assert steps2048 < steps512 * 6
+
+
+def test_session_text_reads_consistent_snapshot_across_ttl(hist, monkeypatch):
+    """元数据页返回后、正文读取前另一连接按 TTL 清掉一条：首次仍读同一快照的原 3 条，下一次只剩 2 条。"""
+    app = hist
+    t0 = now() - 2 * 86400
+    _seed_recent_session(app, "node:mac1:/h/app/s1.jsonl", "s1", "/p/app", t0)
+    ref = "file:///h/app/s1.jsonl"
+    for i in range(3):
+        _insert_transcript(app, f"m{i}", raw_ref=f"{ref}#seg{i}.0", ts=t0 + i, device="mac1", sid="s1",
+                           text=f"Claude Code · /p/app · 会话 s1\n\nMARK{i}")
+    s = history_loop.sessions(app, project=("mac1", "/p/app"))[0]
+    real_all = app.agent_db.all
+    fired = False
+
+    def spy_all(sql, args=()):
+        nonlocal fired
+        rows = real_all(sql, args)
+        if not fired and "FROM agent_observations o" in sql and "observation_bodies" not in sql:
+            fired = True
+            conn = sqlite3.connect(app.agent_db.path, timeout=5, isolation_level=None)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("UPDATE agent_observations SET raw_ref=NULL, entities='[]' WHERE id=?", ("m1",))
+                conn.execute("UPDATE agent_observation_bodies SET text=? WHERE obs_id=?", ("过期占位", "m1"))
+                conn.execute("COMMIT")
+            finally:
+                conn.close()
+        return rows
+
+    monkeypatch.setattr(app.agent_db, "all", spy_all)
+    assert history_loop.session_text(app, s, chars=10000) == "\n\n".join(["MARK0", "MARK1", "MARK2"])
+    assert fired
+    assert history_loop.session_text(app, s, chars=10000) == "\n\n".join(["MARK0", "MARK2"])
+
+
+@pytest.mark.parametrize("chars", [10000, None])
+def test_session_text_skips_observation_with_blocked_metadata(hist, monkeypatch, chars):
+    """同源同设备同 sid 的观察在 privacy_session.files 带屏蔽路径：两种模式都不读正文、不返回文本。"""
+    from pam.mem.privacy_scope import PrivacyScope
+
+    app = hist
+    t0 = now() - 2 * 86400
+    _seed_recent_session(app, "node:mac1:/h/app/s1.jsonl", "s1", "/p/app", t0)
+    ref = "file:///h/app/s1.jsonl"
+    for i in range(3):
+        _insert_transcript(app, f"clean{i}", raw_ref=f"{ref}#seg{i}.0", ts=t0 + i, device="mac1", sid="s1",
+                           text=f"Claude Code · /p/app · 会话 s1\n\nCLEAN_{i}")
+    blocked_dir = "/synthetic/blocked-history-064"
+    ents = [{"type": "privacy_session", "value": "s1", "agent": "claude", "sid": "s1", "cwd": "/p/app",
+             "device_id": "mac1", "session_file": ref, "files": [blocked_dir + "/secret.txt"]}]
+    _insert_transcript(app, "blocked", raw_ref=f"{ref}#seg9.0", ts=t0 + 9, device="mac1", entities=ents,
+                       text="Claude Code · /p/app · 会话 s1\n\nBLOCKED_BODY_MARKER")
+    s = history_loop.sessions(app, project=("mac1", "/p/app"))[0]
+
+    calls = []
+    real_all, real_one = app.agent_db.all, app.agent_db.one
+
+    def spy_all(sql, args=()):
+        calls.append((sql, tuple(args)))
+        return real_all(sql, args)
+
+    def spy_one(sql, args=()):
+        calls.append((sql, tuple(args)))
+        return real_one(sql, args)
+
+    monkeypatch.setattr(app.agent_db, "all", spy_all)
+    monkeypatch.setattr(app.agent_db, "one", spy_one)
+    text = history_loop.session_text(app, s, chars=chars, scope=PrivacyScope((blocked_dir,), (), ()))
+    assert "BLOCKED_BODY_MARKER" not in text
+    assert [m for m in ("CLEAN_0", "CLEAN_1", "CLEAN_2") if m in text] == ["CLEAN_0", "CLEAN_1", "CLEAN_2"]
+    assert not [args for sql, args in calls if "observation_bodies" in sql and "blocked" in tuple(map(str, args))]
+
+
+@pytest.mark.parametrize("chars", [10000, None])
+def test_session_text_closed_device_never_queries_observation_bodies(hist, monkeypatch, chars):
+    """设备读取已关闭：直接返回空，不查询 observation_bodies。"""
+    app = hist
+    t0 = now() - 2 * 86400
+    _seed_recent_session(app, "node:mac1:/h/app/s1.jsonl", "s1", "/p/app", t0)
+    ref = "file:///h/app/s1.jsonl"
+    for i in range(3):
+        _insert_transcript(app, f"m{i}", raw_ref=f"{ref}#seg{i}.0", ts=t0 + i, device="mac1", sid="s1",
+                           text=f"Claude Code · /p/app · 会话 s1\n\nMARK{i}")
+    s = history_loop.sessions(app, project=("mac1", "/p/app"))[0]
+    from pam.agent_ingest import source_id
+
+    source = source_id("agent:claude")
+    app.ingest.register_source(source, platform="macos", origin_kind="agent_runtime")
+    app.ingest.set_device_switch(source, "mac1", False)
+
+    calls = []
+    real_all, real_one = app.agent_db.all, app.agent_db.one
+
+    def spy_all(sql, args=()):
+        calls.append((sql, tuple(args)))
+        return real_all(sql, args)
+
+    def spy_one(sql, args=()):
+        calls.append((sql, tuple(args)))
+        return real_one(sql, args)
+
+    monkeypatch.setattr(app.agent_db, "all", spy_all)
+    monkeypatch.setattr(app.agent_db, "one", spy_one)
+    assert history_loop.session_text(app, s, chars=chars) == ""
+    assert not [sql for sql, _args in calls if "observation_bodies" in sql]

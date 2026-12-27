@@ -113,8 +113,19 @@ def sentinel(app: "App") -> None:
 
 def model_gate(app: "App") -> None:
     """需要 llm、agent。首屏生成这类撤下的等他这一轮说完再重做（runs.toml model.preempt_on_user）。"""
+    if app.cfg.resource_leases:
+        from ..model.resource_lease_peer import ResourceLeaseCoordinator
+
+        app.resource_leases = ResourceLeaseCoordinator(
+            app.cfg.data_dir,
+            core_id=app.keys.host_id,
+            private_key=app.keys.noise_priv,
+            configs=app.cfg.resource_leases,
+        )
     if (gate := getattr(app.llm, "gate", None)) is not None:
         gate.user_active = app.agent.user_turn_active
+        if getattr(app, "resource_leases", None) is not None:
+            gate.resource_leases = app.resource_leases
 
 
 def done_and_output(app: "App") -> None:
@@ -132,6 +143,7 @@ def redactor(app: "App") -> None:
 
 def jobs(app: "App") -> None:
     """需要 job_manager、background、proactive、proactive_work、model_sources。"""
+    from .layer_wiring import plugin_boot_hooks
     from ..model import concurrency
     from ..phone import phone_use
     from ..jobs import registry as jobs_registry
@@ -139,6 +151,14 @@ def jobs(app: "App") -> None:
     concurrency.attach(app)
     jobs_registry.set_wait_expire_source(lambda: runtime_vars.resolve("PAM_JOB_WAIT_EXPIRE_S"))  # 停在等人的任务统一截止（jobs/expiry.py）
     app.job_manager.boot_table.register("phone_use.boot", lambda c: phone_use.boot(c.app), "before_net", after=("sentinel.expire_stale",), before=("subagents.recover",))
+
+    for hook in plugin_boot_hooks():
+        kw = {}
+        if hook.get("before"):
+            kw["before"] = hook["before"]
+        if hook.get("after"):
+            kw["after"] = hook["after"]
+        app.job_manager.boot_table.register(hook["id"], hook["callback"], hook["phase"], **kw)
     gate = app.job_manager.gate
     gate.on_free(app.background._hand_over, ("proactive_work", "loop"))
     gate.on_free(partial(app.proactive.kick, 0), ("proactive_judge",))

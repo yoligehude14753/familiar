@@ -4,8 +4,15 @@ from __future__ import annotations
 
 
 def put_rows(app, rows: list[tuple[str, str, str]]) -> None:
+    from pam.mem.memory import bigram_tokens
+
+    cols = {r["name"] for r in app.db.all("PRAGMA table_info(memory_fts)")}
     with app.db.write() as c:
-        c.executemany("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", rows)
+        if {"topic", "bigrams"} <= cols:
+            c.executemany("INSERT INTO memory_fts(ref,kind,text,topic,bigrams) VALUES(?,?,?,?,?)",
+                          [(ref, kind, text, "", bigram_tokens(text)) for ref, kind, text in rows])
+        else:
+            c.executemany("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", rows)
 
 
 def test_more_relevant_ranks_first_by_bm25(app):

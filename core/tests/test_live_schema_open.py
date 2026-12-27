@@ -123,11 +123,11 @@ def test_memory_fts_backfills_missing_items_without_touching_memory_items(tmp_pa
     assert {r["ref"] for r in d.all("SELECT ref FROM memory_fts WHERE kind='item'")} == {"it1"}
     _reindex(d, tmp_path)
     refs = [r["ref"] for r in d.all("SELECT ref FROM memory_fts WHERE kind='item'")]
-    assert sorted(refs) == ["it1", "it2", "it3"]  # 待整理的补齐、没有重复；已整理的不进索引
+    assert sorted(refs) == ["it1", "it2", "it3", "it4"]  # 单一投影：整理过的也进索引，补齐且不重复
     assert d.all("SELECT item_id,text,consolidated FROM memory_items ORDER BY item_id") == items_before
     assert d.one("SELECT COUNT(*) AS n FROM memory_items")["n"] == 4
     _reindex(d, tmp_path)  # 再补一次：不重复
-    assert d.one("SELECT COUNT(*) AS n FROM memory_fts WHERE kind='item'")["n"] == 3
+    assert d.one("SELECT COUNT(*) AS n FROM memory_fts WHERE kind='item'")["n"] == 4
     d.close()
 
 
@@ -170,7 +170,7 @@ def test_live_db_with_data_reopens_idempotently(tmp_path):
     d = DB(live)
     n = d.one("SELECT COUNT(*) AS n FROM memory_fts WHERE kind='item'")["n"]
     d.close()
-    assert n == 3
+    assert n == 4
     assert snap() == first
 
 

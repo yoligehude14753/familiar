@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
-from .db import DB, now
+from .db import DB, SCHEMA_VERSION, now
 
 if TYPE_CHECKING:
     from ..app import App
@@ -49,6 +49,64 @@ def open_db(path: Path) -> tuple[DB, dict | None]:
     db.kv_del("search_index_v1")  # 搜索索引、身份基线按抢救后的数据重建
     db.kv_del("identity_hash")
     return db, res
+
+
+def _pam_user_version(pam: Path) -> int | None:
+    try:
+        c = sqlite3.connect(f"file:{pam}?mode=ro", uri=True)
+        try:
+            return int(c.execute("PRAGMA user_version").fetchone()[0])
+        finally:
+            c.close()
+    except sqlite3.DatabaseError:
+        return None
+
+
+def open_agent_db(path: Path):
+    """打开 agent_sessions.db：坏了就挪开 bad 文件、新建空库，把读得出的行按表抢救过去（返回 (AgentSessionsDB, report|None)）。
+    pam.db 已经是 v3 时外库缺失必须 fail closed（恢复最新成对快照或抛错），绝不静默新建空外库把已有 agent 数据变没。"""
+    from .agent_sessions import AgentSessionsDB, AgentSchemaTooNew, AgentMigrationError
+
+    path = Path(path)
+    if not path.exists():
+        pam = path.parent / "pam.db"
+        if pam.is_file() and (_pam_user_version(pam) or 0) >= SCHEMA_VERSION:
+            from . import agent_sessions
+            agent_sessions.migrate(path.parent)  # 校验失败 / 缺外库会恢复成对快照并抛错
+            if not path.exists():
+                raise AgentMigrationError("pam.db 已是 v3 但缺少 agent_sessions.db，拒绝新建空外库")
+
+    try:
+        return AgentSessionsDB(path), None
+    except AgentSchemaTooNew:
+        raise
+    except sqlite3.DatabaseError as e:
+        if not _corrupt(e):
+            raise
+        log.error("agent_sessions.db 损坏（%s），挪开坏文件并抢救", e)
+    bad = _move_aside(Path(path))
+    adb = AgentSessionsDB(path)
+    try:
+        res = salvage(bad, adb)
+    except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:
+        log.exception("抢救坏 agent_sessions.db 失败")
+        res = {"copied": 0, "lost": 0, "tables": {}, "unreadable": ["*"], "error": type(e).__name__}
+    res = {**res, "file": bad.name, "at": int(now() * 1000), "ok": res.get("copied", 0) > 0, "database": "agent_sessions"}
+    return adb, res
+
+
+def record_agent_salvage(app: "App", res: dict) -> None:
+    """把 agent_sessions.db 的抢救结果并进 pam.db 的 data.salvage（data.backups.list.salvage 读这一份）。"""
+    from ..base.outcome import best_effort
+
+    with best_effort("记录 agent_sessions.db 抢救结果失败不影响已经打开的库与抢救返回值", log):
+        raw = app.db.kv_get(SALVAGE_KV)
+        cur = json.loads(raw) if raw else None
+        if isinstance(cur, dict):
+            merged = {**cur, "agent_sessions": res}
+        else:
+            merged = dict(res)
+        app.db.kv_set(SALVAGE_KV, json.dumps(merged, ensure_ascii=False))
 
 
 def _move_aside(path: Path) -> Path:

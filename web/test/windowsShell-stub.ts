@@ -3,5 +3,5 @@
 // 需要：先 import ./env-stub。
 export const posted: Record<string, unknown>[] = []
 const g = globalThis as any
-g.webkit = { messageHandlers: { pam: { postMessage: (m: Record<string, unknown>) => { posted.push(m); return Promise.resolve(null) } } } }
+g.webkit = { messageHandlers: { pam: { postMessage: (m: Record<string, unknown>) => { posted.push(m); return Promise.resolve(m.type === 'entry.custom.set' || m.type === 'session.save' ? { ok: true } : null) } } } }
 g.__PAM_NATIVE__ = { platform: 'windows', node_id: 'win-1', session: null, capabilities: ['custom_entry', 'local_core', 'exec_mode_confirmation'] }

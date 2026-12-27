@@ -543,3 +543,11 @@ async def test_phone_reask_uses_parse_with_retry(app, fake_llm):
     assert sent[-2:] == [{"role": "assistant", "content": '{"action": "look"}'}, {"role": "user", "content": "用元素表"}] and sent[0]["role"] == "system"
     fake_llm.push("没有动作", "不该被问")  # 重问还是拿不到动作：None（照原回复走），只退回 1 次
     assert await phone_knowledge._reask(app, g, "s", [], '{"action": "look"}', "p", 400, "x") is None and len(fake_llm.calls) == 2
+
+
+def test_extract_recovers_qwen_dropped_leading_brace():
+    assert extract('"outcome": "no_change"}') == {"outcome": "no_change"}
+    assert extract('"proposals": []}\n以上', want="object") == {"proposals": []}
+    assert extract('"not valid json') is None
+    assert extract('"outcome": "no_change",}') is None  # trailing comma rejected by strict json.loads
+    assert extract('"outcome": "no_change"}', want="list") is None

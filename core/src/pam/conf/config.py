@@ -3,7 +3,9 @@
 # 数据目录优先级：参数 > 环境变量 PAM_HOME > ~/.pam。单个设置项可用 PAM__<SECTION>__<KEY> 覆盖（env_overrides）。依赖：标准库 tomllib
 from __future__ import annotations
 
+import base64
 import functools
+import hashlib
 import json
 import logging
 import os
@@ -74,6 +76,7 @@ DEFAULT_TOML = f"""\
 # 模型 provider：按顺序尝试；每个写成 [[providers]] 段（name / base_url / token_file / models），models 列出它服务的模型名，"*" 表示任意模型。
 # token_file 为空 = 不带 Authorization；token 只从文件读取，不写进本文件。新装默认没有：在 设置 › 模型 里填 API key 或共享算力口令。
 # 可选 concurrency = 这个后端同时接几个请求（模型门按它排队）；不写按算力类别取 policies/runs.toml [model] 的默认。
+# 同一物理引擎的多个名称可填写相同的 resource_id 和 max_inflight（1 到 64）。两项需一起填写，当前 Core 内共享硬上限。
 # 每分钟请求数 / 字数限额不在这里配：写在 policies/model_limits.toml（按来源 id 一段，rpm / tpm，0 = 不限）。
 providers = []
 
@@ -385,6 +388,27 @@ timezone = ""
 """
 
 
+@dataclass(frozen=True)
+class ModelResource:
+    """同一物理引擎的所有别名共用一份并发上限，标识和额度须同时配置。
+    resource_id 为非空且无前后空格的稳定标识；max_inflight 为 1..64 的整数（config.toml 与 UI 来源共用同一口径）。"""
+    resource_id: str
+    max_inflight: int
+
+
+@dataclass(frozen=True)
+class ModelResourceLease:
+    """固定共享模型资源的 Core authority 或成员配置。公钥均为 base64url X25519 pins。"""
+
+    resource_id: str
+    capacity: int
+    role: str
+    authority_core_id: str
+    authority_url: str = ""
+    authority_public_key: str = ""
+    peers: dict[str, str] = field(default_factory=dict)
+
+
 @dataclass
 class Provider:
     name: str
@@ -406,6 +430,7 @@ class Provider:
     tpm: int = field(default=0, compare=False)  # 每分钟最多多少字数（token，按估算扣）；0 = 不限
     engine_gpus: str | None = field(default=None, compare=False)  # 引擎自报跑在哪几张显卡上（Strata machine.gpu.name）：最佳并发按它的显存带宽估（model_gate.best_estimate）
     engine_ctx: int | None = field(default=None, compare=False)  # 引擎自报单个请求能用的上下文（token）：生效窗口取它和档位的小者（model_profile.context_window）
+    resource: ModelResource | None = None  # 未指定物理引擎时保留后端原有的软并发策略
 
     def serves(self, model: str) -> bool:
         if model.startswith(SRC_PREFIX):  # 用户来源的别名只由它自己的 provider 服务，"*"（model-relay）不接
@@ -429,6 +454,7 @@ class Provider:
 class Config:
     data_dir: Path
     providers: list[Provider] = field(default_factory=list)
+    resource_leases: dict[str, ModelResourceLease] = field(default_factory=dict)
     connect_timeout_s: float = 10
     read_timeout_s: float = 120
     total_timeout_s: float = 300
@@ -564,6 +590,10 @@ class Config:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "pam.db"
+
+    @property
+    def agent_db_path(self) -> Path:
+        return self.data_dir / "agent_sessions.db"
 
     @property
     def workspace(self) -> Path:
@@ -1022,6 +1052,84 @@ def _min_disk_gb(system: dict, warns: list) -> float:
     return v
 
 
+_RESOURCE_CORE_ID = re.compile(r"[a-z2-7]{16}")
+
+
+def _resource_lease_configs(raw: object, providers: list[Provider]) -> dict[str, ModelResourceLease]:
+    if raw in (None, {}):
+        return {}
+    if not isinstance(raw, dict):
+        raise ValueError("config.toml [resource_lease] 必须是表")
+    rows = raw.get("resources", [])
+    if not isinstance(rows, list):
+        raise ValueError("config.toml [[resource_lease.resources]] 必须是表数组")
+    capacities = {
+        provider.resource.resource_id: provider.resource.max_inflight
+        for provider in providers if provider.resource is not None
+    }
+
+    def decode_public_key(value: object, where: str) -> str:
+        if not isinstance(value, str):
+            raise ValueError(f"{where} 必须是 base64url X25519 公钥")
+        try:
+            key = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        except (ValueError, TypeError):
+            raise ValueError(f"{where} 不是有效的 base64url 公钥") from None
+        if len(key) != 32:
+            raise ValueError(f"{where} 必须解码为 32 字节 X25519 公钥")
+        return base64.b32encode(hashlib.sha256(key).digest()[:10]).decode("ascii").lower()
+
+    out: dict[str, ModelResourceLease] = {}
+    allowed = {"resource_id", "role", "authority_url", "authority_core_id", "authority_public_key", "peers"}
+    for index, item in enumerate(rows):
+        where = f"config.toml [[resource_lease.resources]] 第 {index + 1} 项"
+        if not isinstance(item, dict) or set(item) - allowed:
+            unknown = sorted(set(item) - allowed) if isinstance(item, dict) else []
+            raise ValueError(f"{where} 必须是表，且不能有额外字段：{unknown}")
+        rid, role = item.get("resource_id"), item.get("role")
+        if not isinstance(rid, str) or not rid or rid != rid.strip() or any(ch.isspace() for ch in rid):
+            raise ValueError(f"{where} 的 resource_id 必须是非空且不含空格的字符串")
+        if rid in out:
+            raise ValueError(f"{where} 的 resource_id {rid!r} 重复")
+        if rid not in capacities:
+            raise ValueError(f"{where} 的 resource_id {rid!r} 必须同时出现在 [[providers]] resource_id/max_inflight")
+        if role not in ("authority", "member"):
+            raise ValueError(f"{where} 的 role 必须是 authority 或 member")
+        peers_raw = item.get("peers", {})
+        if not isinstance(peers_raw, dict):
+            raise ValueError(f"{where} 的 peers 必须是 Core id 到 X25519 公钥的表")
+        peers: dict[str, str] = {}
+        for peer_id, public_text in peers_raw.items():
+            derived = decode_public_key(public_text, f"{where}.peers[{peer_id!r}]")
+            if not isinstance(peer_id, str) or not _RESOURCE_CORE_ID.fullmatch(peer_id) or derived != peer_id:
+                raise ValueError(f"{where}.peers 的 Core id 与 X25519 公钥不匹配")
+            peers[peer_id] = public_text
+        if role == "authority":
+            if any(item.get(k) for k in ("authority_url", "authority_core_id", "authority_public_key")):
+                raise ValueError(f"{where} 为 authority 时不能配置 authority_url 或 authority pin")
+            out[rid] = ModelResourceLease(rid, capacities[rid], role, "", peers=peers)
+            continue
+        if peers:
+            raise ValueError(f"{where} 为 member 时不接受 peers allowlist")
+        url = item.get("authority_url")
+        authority_id = item.get("authority_core_id")
+        public_text = item.get("authority_public_key")
+        from urllib.parse import urlsplit
+
+        parsed = urlsplit(url) if isinstance(url, str) else None
+        if (parsed is None or parsed.scheme != "https" or not parsed.netloc or parsed.username or parsed.password
+                or parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+            raise ValueError(f"{where} 的 authority_url 必须是 HTTPS URL")
+        derived = decode_public_key(public_text, f"{where}.authority_public_key")
+        if not isinstance(authority_id, str) or not _RESOURCE_CORE_ID.fullmatch(authority_id) or derived != authority_id:
+            raise ValueError(f"{where} 的 authority_core_id 与 authority_public_key 不匹配")
+        out[rid] = ModelResourceLease(
+            rid, capacities[rid], role, authority_id, authority_url=url.rstrip("/"),
+            authority_public_key=public_text,
+        )
+    return out
+
+
 def load_config(data_dir: str | os.PathLike | None = None, *, write_default: bool = True) -> Config:
     root = resolve_data_dir(data_dir)
     path = root / "config.toml"
@@ -1056,6 +1164,7 @@ def load_config(data_dir: str | os.PathLike | None = None, *, write_default: boo
                           upstream={str(k): str(v) for k, v in (p.get("upstream") or {}).items()},  # 别名 -> 引擎里的真实模型名（install_core.sh 探测到的引擎）
                           proxy=check_proxy(str(p.get("proxy") or ""), f"[[providers]] {p.get('name') or i} proxy"),
                           concurrency=p.get("concurrency") or None,
+                          resource=ModelResource(p["resource_id"], p["max_inflight"]) if "resource_id" in p else None,
                           **dict(zip(("rpm", "tpm"), config_check.rate_limits(str(p.get("name") or f"p{i}"))))) for i, p in enumerate(prov_raw)]
     llm_sec = raw.get("llm", {})
     egress_proxy = check_proxy(str(llm_sec.get("egress_proxy") or ""), "[llm] egress_proxy")
@@ -1076,6 +1185,7 @@ def load_config(data_dir: str | os.PathLike | None = None, *, write_default: boo
     return Config(
         data_dir=root,
         providers=providers,
+        resource_leases=_resource_lease_configs(raw.get("resource_lease"), providers),
         connect_timeout_s=float(relay["connect_timeout_s"]),
         read_timeout_s=float(relay["read_timeout_s"]),
         total_timeout_s=float(relay["total_timeout_s"]),

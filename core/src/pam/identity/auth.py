@@ -195,7 +195,7 @@ def plain_public(url: str) -> bool:
 if TYPE_CHECKING:
     from ..app import App
 
-PLATFORMS = ("macos", "android", "ios", "web")
+PLATFORMS = ("macos", "android", "ios", "web", "windows", "linux")
 FAMILIES = ("phone", "computer")
 PHONE_PLATFORMS = ("android", "ios")
 # 不算设备的登录（A4:settings-devices §9.2-9.3）：云端浏览器接管页、联调脚本。照常签发令牌，但不进 devices 表
@@ -719,26 +719,42 @@ class Auth:
     def redeem_device_secret(self, secret: str, node_id: str, platform: str, display_name: str | None,
                              device_family: str, *, local: bool = True, route: str = "", bound: str = "") -> dict:
         """同一台设备用凭据换一对新令牌：不验口令、不需要别的设备批准。
-        node_id 以凭据里记的为准（端上可能只丢了一部分存储、重新生成了 node_id），回包里带 node_id 让端改回来。"""
+        node_id 以凭据里记的为准（端上可能只丢了一部分存储、重新生成了 node_id），回包里带 node_id 让端改回来。
+        平台 / 设备类型只认服务端 devices 表里登记的那一份：报文里的 platform / device_family 不采信，
+        否则一台 android 设备拿着自己的 device_secret 自称 platform=macos 就能拿到 mac_device 权限（P0-5）。"""
         owner = self.device_secret_owner(secret)
         if not owner:
             raise AuthError("unauthorized", "这台设备的凭据不认了，请重新登录")
         self.check_bound(bound)
-        if platform not in PLATFORMS:
+        if platform and platform not in PLATFORMS:
             raise AuthError("bad_request", f"platform 取 {PLATFORMS}")
+        row = self.device(owner) or {}
+        stored = str(row.get("platform") or "").strip()
+        if stored not in PLATFORMS:
+            # 没有服务端持久化平台（旧库坏行 / 非设备凭据）→ fail closed，绝不拿报文里的值顶上去
+            raise AuthError("unauthorized", "这台设备的平台没有登记，请重新登录")
+        family = str(row.get("device_family") or "").strip()
+        if family not in FAMILIES:
+            family = default_family(stored)
         self._check_removed(owner, False)
         self.owner_id()
         name = self._resolved_display_name(owner, display_name)
-        self.upsert_device(owner, platform, name, device_family)
-        out = self._issue(owner, platform, name, remote=not local, with_secret=True)
+        self.upsert_device(owner, stored, name, family)
+        out = self._issue(owner, stored, name, remote=not local, with_secret=True)
         out["node_id"] = owner
-        self.joined(owner, platform, name, "device_secret", route, fresh=False)
+        self.joined(owner, stored, name, "device_secret", route, fresh=False)
         return out
 
     def _issue(self, node_id: str, platform: str, display_name: str, *, internal: bool = False, remote: bool = False,
                with_secret: bool = False) -> dict:
         # 签发令牌前先过撤销名单：登录 / 凭据换令牌 / 刷新 / 加入码最终都落在这里，一处就够
         self._assert_device_not_revoked(node_id)
+        # 设备身份的平台以服务端持久化的 devices.platform 为准：已有设备不能借新签发把平台标签改成别的
+        # （旧 token 行里带的自报平台也不认；内部登录不进设备表，保留调用方给的平台）
+        if not internal and platform in PLATFORMS:
+            stored = self._persisted_platform(node_id)
+            if stored:
+                platform = stored
         cfg, t = self.cfg, now()
         access, refresh = "pat_" + secrets.token_urlsafe(32), "prt_" + secrets.token_urlsafe(32)
         with self.db.write() as c:
@@ -941,10 +957,23 @@ class Auth:
         r = self._row(token, "access")
         # 紧急撤销要「下一次请求就断」：令牌签名还在有效期内也不认（撤销是治理动作，不等它自然过期）
         self._assert_device_not_revoked(r["node_id"])
-        out = {"node_id": r["node_id"], "platform": r["platform"], "display_name": r["display_name"],
+        # 平台从服务端设备表现读（查不到再退回令牌行）：早先版本签发时可能被报文里的 platform 污染，
+        # 权限判断（mac_device）只看这份经过服务端持久化绑定的平台，不再把令牌里的展示标签当授权凭证。
+        stored = self._persisted_platform(r["node_id"]) if not r["internal"] else ""
+        platform = stored or r["platform"]
+        out = {"node_id": r["node_id"], "platform": platform, "display_name": r["display_name"],
+               "platform_verified": bool(stored),
                **({"internal": True} if r["internal"] else {})}
         out.update(self.member_claims(r["node_id"]))
         return out
+
+    def _persisted_platform(self, node_id: str) -> str:
+        """设备表里服务端持久化的平台；行不存在 / 没登记 / 不在枚举里返回空串（调用方 fail closed）。"""
+        if not node_id:
+            return ""
+        row = self.device(node_id)
+        platform = str((row or {}).get("platform") or "").strip()
+        return platform if platform in PLATFORMS else ""
 
     def member_claims(self, node_id: str) -> dict:
         """这台设备的成员关系（模块级 `member_claims` 的绑定版）：每次判定现读，不缓存。"""

@@ -85,12 +85,12 @@ enum SoloCore {
     static let port = AppVariant.current.soloPort
     static let label = AppVariant.current.soloLabel
     static let url = AppVariant.current.soloURL
-    static var dataURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(AppVariant.current.soloHome) }
+    static var dataURL: URL { URL(fileURLWithPath: SecretFile.home).appendingPathComponent(AppVariant.current.soloHome) }
     static var logURL: URL { dataURL.appendingPathComponent("pam-core.log") }
     /// 本机核的本机回环口令文件（core/src/pam/runtime/core_lock.py 写的 0600 core.json，见 LocalAuth.swift）
     static var coreInfoURL: URL { LocalAuth.infoURL }
     static var plistURL: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
+        URL(fileURLWithPath: SecretFile.home).appendingPathComponent("Library/LaunchAgents/\(label).plist")
     }
 
     /// plist 文件在（不判断它指向的路径还在不在）：移除入口、诊断这类「用户还要看到」的地方用它
@@ -182,7 +182,7 @@ enum SoloCore {
         let verdict = LaunchAgent.verdict(at: plistURL, label: label, fm: fm)
         // 本机核 mac-solo 接管记录同样是「绑过这台 Mac 的本机核」：更新后 plist 丢了也要能自愈
         let soloAdopted = OwnMachineEntry.load()?.hostId == OwnMachineEntry.soloHostID
-        let boundLocal = Store.boundLocal || soloAdopted
+        let boundLocal = ShellBinding.current.allowsRecovery(in: dataURL) || soloAdopted
         let dataExists = fm.fileExists(atPath: dataURL.path)
         let retired = RetireMarker.exists(in: dataURL, fm: fm)
         let allowed = MissingAgentHeal.allowed(allow: true, boundLocal: boundLocal, dataExists: dataExists,
@@ -326,17 +326,24 @@ enum SoloCore {
 
     @MainActor private static var ensuring: Task<Bool, Never>?
 
+    @MainActor static func cancelRecovery() {
+        ensuring?.cancel()
+        watching?.cancel()
+    }
+
     /// 启动时保活（AppState.startConnection）：装过本机核才管它——换掉更新前的旧代码、没在跑就拉起来、等 /v1/health 就绪。
     /// 没装过什么都不做（装本机核只在「将这台电脑设为我的 Agent Computer」那一屏发生，不在启动时替用户装）。
     /// 同一时间只跑一个；返回是不是就在服务（false = 没装 / 起不来，原因已经写进日志）。
     @discardableResult
     @MainActor static func ensureRunning(timeout: TimeInterval = 120) async -> Bool {
+        guard !Task.isCancelled, ShellBinding.current.allowsRecovery(in: dataURL) else { return false }
         if let ensuring { return await ensuring.value }  // 已经在起：等同一次的结果，不重复拉
         let task = Task { () -> Bool in
             // 先自愈登录项（FIX-MAC-AGENT）：plist 还指着已经不存在的 .app 时，bootstrap 只会让 launchd 每 10 秒重试一次，
             // 而 run-core 在 spawn 阶段的 chdir 就失败了、脚本里的判断全无效。修不掉（本 App 的 Core 没就绪）就把它挪走，
             // 不要再拉起一条注定起不来的登记。
             let healed = await Task.detached(operation: { healAgent() }).value
+            guard !Task.isCancelled, Store.boundLocal else { return false }
             switch healed.outcome {
             case .dropped, .stuck: return false
             case .absent:
@@ -345,12 +352,13 @@ enum SoloCore {
                 _ = await Task.detached(operation: { repairMissingAgentIfBound() }).value
             default: break
             }
-            guard installed else { return false }
+            guard !Task.isCancelled, ShellBinding.current.allowsRecovery(in: dataURL), installed else { return false }
             await renewIfStale(fromEnsureRunning: true)
             if let h = await CoreHTTP.health(url, timeout: 1), h.serving, h.coreID == SoloIdentity.nodeID {
                 noteReady(url)   // 已在服务：顺手把（上一次启动留下的）失败态清掉
                 return true
             }
+            guard !Task.isCancelled, ShellBinding.current.allowsRecovery(in: dataURL) else { return false }
             SoloReadinessState.shared.set(.retrying(Date()))   // 后台拉起中：安装那一屏显示「正在重试…」而不是失败
             await Task.detached { _ = kickService() }.value  // 服务没在跑（刚开机 / 被 bootout 过 / 换了登录项）：拉起来，不重装
             do {
@@ -358,6 +366,7 @@ enum SoloCore {
                 noteReady(url)
                 return true
             } catch {
+                guard !Task.isCancelled, Store.boundLocal else { return false }
                 NSLog("本机核没有就绪：\(error.localizedDescription)")
                 SoloReadinessState.shared.set(.failed(error.localizedDescription))
                 // P6「假死 UI」：launchd 被 throttle 到 60 s 之后真把它拉起来时，失败态要自己消失、直接进主界面，

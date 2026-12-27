@@ -146,7 +146,7 @@ METHOD_EN = {"passphrase": "passphrase", "approved": "approval on a signed-in de
              "open": "first connection", "recovery": "recovery code"}
 ROUTE_ZH = {"local": "本机", "lan": "局域网", "tailscale": "Tailscale", "public": "公网", "relay": "远程连接"}
 ROUTE_EN = {"local": "this computer", "lan": "local network", "tailscale": "Tailscale", "public": "internet", "relay": "remote connection"}
-PLATFORM_ZH = {"android": "安卓", "ios": "iPhone", "macos": "Mac", "web": "网页", "windows": "Windows"}
+PLATFORM_ZH = {"android": "安卓", "ios": "iPhone", "macos": "Mac", "web": "网页", "windows": "Windows", "linux": "Linux"}
 
 
 def _who(en: bool, name: str, platform: str) -> str:

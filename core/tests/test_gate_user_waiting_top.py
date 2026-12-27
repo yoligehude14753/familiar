@@ -22,28 +22,34 @@ def fast(monkeypatch):
 
 @pytest.mark.parametrize("tier", [mg.SCHEDULED, mg.EVENT, mg.GOAL, mg.IDLE])
 async def test_delegated_not_blocked_by_unpreemptable_low_call(tier):
-    """低档调用已经在吐字（撤不掉）占满名额：交办的事照样马上开始，不排队。"""
+    """W2-T3：低档调用已经在吐字（撤不掉）占满名额时，交办也排队等真实释放（无超额放行）。"""
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     low = asyncio.create_task(g.run(p, f.call("low"), prio=tier, preemptible=lambda: False))
     await settle()
     d = asyncio.create_task(g.run(p, f.call("d"), prio=mg.DELEGATED))
     await settle()
-    assert "start d" in f.log and "cancel low" not in f.log
-    f.release("d"), f.release("low")
+    assert "start d" not in f.log and "cancel low" not in f.log
+    f.release("low")
+    await settle()
+    assert "start d" in f.log
+    f.release("d")
     await asyncio.gather(low, d)
 
 
 async def test_delegated_not_blocked_when_capacity_shrunk_to_one():
-    """自动降到 1 个名额，后台独占唯一名额且撤不掉：交办仍然不排队（原先排 165 s 的场景）。"""
+    """降档到 1 个名额，后台独占唯一名额且撤不掉：交办排队，释放后立刻开工。"""
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=3)
     g.step_down(p, "error")
-    assert g.lane_view(p)["now"] <= 2
+    assert g.lane_view(p)["now"] == 1
     low = asyncio.create_task(g.run(p, f.call("low"), prio=mg.IDLE, preemptible=lambda: False))
     await settle()
     ds = [asyncio.create_task(g.run(p, f.call("d1"), prio=mg.DELEGATED))]
     await settle()
+    assert "start d1" not in f.log
+    f.release("low")
+    await settle()
     assert "start d1" in f.log
-    f.release("d1"), f.release("low")
+    f.release("d1")
     await asyncio.gather(low, *ds)
 
 
@@ -60,8 +66,8 @@ async def test_user_waiting_calls_still_bounded_by_capacity_among_themselves():
     await asyncio.gather(d1, d2)
 
 
-async def test_overshoot_switch_off_restores_queueing(fast):
-    fast["waiting_overshoot"] = False
+async def test_no_overshoot_regardless_of_old_policy_key(fast):
+    fast["waiting_overshoot"] = True  # 旧开关已删：名称出现也不再有超额放行
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     low = asyncio.create_task(g.run(p, f.call("low"), prio=mg.IDLE, preemptible=lambda: False))
     await settle()
@@ -74,8 +80,8 @@ async def test_overshoot_switch_off_restores_queueing(fast):
     await asyncio.gather(low, d)
 
 
-async def test_low_tier_still_waits_behind_user_waiting_overshoot():
-    """多占的名额不让低档沾光：名额按总在途算，低档仍要排。"""
+async def test_low_tier_still_waits_behind_higher_priority_waiting():
+    """名额按总在途算：不可抢占的低档占满时，低档之间和低档之后都照排队；释放后先放高档。"""
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     low = asyncio.create_task(g.run(p, f.call("low"), prio=mg.IDLE, preemptible=lambda: False))
     await settle()
@@ -83,10 +89,14 @@ async def test_low_tier_still_waits_behind_user_waiting_overshoot():
     await settle()
     low2 = asyncio.create_task(g.run(p, f.call("low2"), prio=mg.SCHEDULED))
     await settle()
-    assert "start low2" not in f.log
-    for t in ("d", "low", "low2"):
-        f.release(t)
-        await settle()
+    assert "start d" not in f.log and "start low2" not in f.log
+    f.release("low")
+    await settle()
+    assert "start d" in f.log and "start low2" not in f.log
+    f.release("d")
+    await settle()
+    assert "start low2" in f.log
+    f.release("low2")
     await asyncio.gather(low, d, low2)
 
 

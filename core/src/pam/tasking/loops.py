@@ -932,7 +932,15 @@ class Loops:
             if g["goal_id"] in running_ids:
                 continue
             for src in self.sources(g):
-                if self.db.one("SELECT 1 AS x FROM observations WHERE source LIKE ? AND created_at>? LIMIT 1", (src + "%", g.get("loop_seen_at") or 0)):
+                src = str(src or "")
+                pat = src + "%"
+                seen = g.get("loop_seen_at") or 0
+                if src.startswith("agent"):
+                    adb = getattr(self.app, "agent_db", None)
+                    obs = (adb or self.db).one("SELECT 1 AS x FROM agent_observations WHERE source LIKE ? AND created_at>? LIMIT 1", (pat, seen)) if adb is not None else None
+                else:
+                    obs = self.db.one("SELECT 1 AS x FROM observations WHERE source LIKE ? AND created_at>? LIMIT 1", (pat, seen))
+                if obs:
                     hits.append((g, at, f"new_data:{src}"))
                     break
         return hits

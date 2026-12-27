@@ -188,16 +188,36 @@ def routes(app) -> "list[Route]":
     async def wardrobe_get(p, conn):
         hit = _wardrobe_read(app, p["date"], outfits)
         if hit is not None:
-            return hit
+            return {
+                "date": hit["date"],
+                "outfit": hit["outfit"],
+                "mood": hit["mood"],
+                "manual": hit["manual"],
+                "rev": hit["rev"],
+            }
         app.bus.bind_loop()
         mood_hint = app.soul.snapshot("main")["states"][0]["mood"]
-        return await write_off_loop(_wardrobe, app, p["date"], outfits, mood_hint=mood_hint)
+        result = await write_off_loop(_wardrobe, app, p["date"], outfits, mood_hint=mood_hint)
+        return {
+            "date": result["date"],
+            "outfit": result["outfit"],
+            "mood": result["mood"],
+            "manual": result["manual"],
+            "rev": result["rev"],
+        }
 
     async def wardrobe_wear(p, conn):
         _wardrobe_day(p["date"])
         app.bus.bind_loop()
         mood_hint = app.soul.snapshot("main")["states"][0]["mood"]
-        return await write_off_loop(_wardrobe, app, p["date"], outfits, p["outfit"], mood_hint=mood_hint)
+        result = await write_off_loop(_wardrobe, app, p["date"], outfits, p["outfit"], mood_hint=mood_hint)
+        return {
+            "date": result["date"],
+            "outfit": result["outfit"],
+            "mood": result["mood"],
+            "manual": result["manual"],
+            "rev": result["rev"],
+        }
 
     return [
         Route("design.policy.get", policy_get, owner="U14-session-persona", kind="read"),

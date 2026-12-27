@@ -1,5 +1,7 @@
 # 记忆检索：召回与名次（10L recall fix）
 
+> **10L 历史评测（2026-12-13）；旧基线结论不代表现状**：下文保留当时的 P@5 / MRR 与延迟数据作证据；文中“未重建库仍坏 / memory_items 不可达”等是旧基线判断，现行单口径 `memory_fts`（trigram + bigram）与边界以 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md)、[memory.md](memory.md) 和 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md) 为准。
+
 一句话：**索引口径修好只是让「能查到」；名次还得自己算**。这一轮只动检索侧（排序 + 索引口径），
 不碰记忆的写入、整理、遗忘语义。
 

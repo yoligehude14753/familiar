@@ -28,9 +28,15 @@ if TYPE_CHECKING:
 log = logging.getLogger("pam.turn_recovery")
 
 RESUME_WITHIN_S = 7200.0  # 被重启打断的回合多久内自动接着做（R3-17；policies/reply.toml recover.auto_within_s）
+RESTART_SCAN_BATCH = 50  # 重启决策往回查本轮动作时每批读多少行（按 created_at,rowid 逆序，分批查）
 HANDOFF_RETRY_S = (30.0, 120.0, 600.0)  # 交回回合出错后隔多久再试（G-D21-05），试完这几次还不行就等用户下次开口
 HANDOFF_STALE_S = 600.0  # 交回的结果比这更旧：给模型标明是什么时候的
 DELEGATED = ("phone", "subagent")  # 交出去的事有自己的账本、重启后自己接回 / 交回，回合停在它们上面不算「对外动作结果不明」
+
+
+def _malformed_call(call) -> bool:
+    """工具调用项结构畸形（null / 非对象 / function 非对象）：按未决调用处理，不猜只读。"""
+    return not isinstance(call, dict) or not isinstance(call.get("function"), dict)
 
 
 class TurnRecovery:
@@ -87,10 +93,11 @@ class TurnRecovery:
             self.db.kv_set(f"resume:{sid}", shape)
             if not self._recoverable(origin) or self._hybrid_owns(sid) or self.app.session_store.archived(sid):
                 continue
-            plan = self._resume_plan(rows, shape)
+            acted, has_user = self._scan_since_user(sid)
+            plan = self._resume_plan(rows, shape, acted=acted)
             self._restart[sid] = "auto" if plan == "auto" else "ask"
             try:
-                self._interrupted_notice(sid, rows, reason, plan)
+                self._interrupted_notice(sid, rows, reason, plan, has_user=has_user)
             except Exception:  # 说明写不出不影响启动
                 log.exception("interrupted notice %s", sid)
         self.recover_bg_turns()
@@ -150,8 +157,8 @@ class TurnRecovery:
             return False
         return bool(self.db.one("SELECT 1 AS x FROM hybrid_turns WHERE session_id=? AND state='running'", (sid,)))
 
-    def _resume_plan(self, rows: list[dict], shape: str) -> str:
-        """被重启打断的聊天回合怎么接（R3-17、DEC-07）：auto = 自动接着做；late = 打断超过 2 小时，问一句；
+    def _resume_plan(self, rows: list[dict], shape: str, *, acted: bool | None = None) -> str:
+        """被重启打断的聊天回合怎么接（R3-17、DEC-07）：auto = 自动接着做；late = 打断超过 2 小时或本轮做过写入 / 发送类动作，问一句；
         unsure = 停在一个对外动作上、没拿到结果（发送、付款、提交这类），问一句。只读的、交出去有自己账本的（手机任务、子任务）不算。"""
         pol = design.policy("reply")
         if not pol.get("recover.auto", True):
@@ -162,16 +169,82 @@ class TurnRecovery:
         if shape == tailshape.ASSISTANT_TOOL_USE:
             answered = {r.get("tool_call_id") for r in rows if r.get("role") == "tool"}
             last = next((r for r in reversed(rows) if r.get("role") == "assistant" and r.get("tool_calls")), None)
-            calls = jsonx.loads_obj(last["tool_calls"], []) if last and isinstance(last["tool_calls"], str) else (last or {}).get("tool_calls") or []
-            if any(self._outward(c) for c in calls if c.get("id") not in answered):
-                return "unsure"
-        if self._acted_since_user(rows):  # 用户决定 D-PRO-21：只有只读的回合自动接着做；这一轮已经做过写入 / 发送类动作的，续跑前先问
+            raw = (last or {}).get("tool_calls")
+            calls = jsonx.loads_obj(raw, []) if isinstance(raw, str) else raw
+            if not isinstance(calls, list):
+                calls = [calls] if calls else []
+            for c in calls:
+                if _malformed_call(c):
+                    return "unsure"
+                if c.get("id") not in answered and self._outward(c):
+                    return "unsure"
+        if acted is None:
+            acted = self._acted_since_user(rows)
+        if acted:  # D-PRO-21：只有只读的回合自动接着做；做过写入 / 发送类动作的，续跑前先问
             return "late"
         return "auto"
 
+    def _real_user(self, row: dict) -> bool:
+        """往回找本轮起点时的「真实用户消息」：跳过轮内隐藏行、压缩摘要、并进这一轮的同轮 steer，以及仍排着队（queued）的下一轮输入。"""
+        if row.get("role") != "user":
+            return False
+        meta = meta_of(row)
+        if meta.get("hidden") or meta.get("compaction") or tailshape.turn_steered(meta):
+            return False
+        mid = row.get("message_id")
+        return not (mid and self.db.one("SELECT 1 AS x FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)))
+
+    def _scan_since_user(self, sid: str) -> tuple[bool, bool]:
+        """重启续跑判断：这一轮（最近真实用户边界之后）有没有做过写入 / 发送类动作或 tool_calls 解析异常，以及有没有找到真实用户边界。
+        按 (created_at, rowid) 逆序分批只读本会话 user / 带 tool_calls 的 assistant 的必需列（不读正文），从 chat_clear.cut 之后查；
+        保留同轮已压缩的原动作；跳过 hidden / compaction / 同轮 steer / 排队的下一轮输入，直到最近真实用户边界。"""
+        from ..chat.chat_clear import cut
+
+        at = cut(self.db, sid)
+        acted = False
+        before: tuple[float, int] | None = None
+        while True:
+            sql = ("SELECT rowid AS rid, message_id, created_at, role, meta, tool_calls FROM messages WHERE session_id=?"
+                   " AND (role='user' OR (role='assistant' AND tool_calls IS NOT NULL))")
+            args: list = [sid]
+            if at:
+                sql += " AND created_at>?"
+                args.append(at)
+            if before is not None:
+                sql += " AND (created_at, rowid) < (?, ?)"
+                args.extend(before)
+            sql += " ORDER BY created_at DESC, rowid DESC LIMIT ?"
+            args.append(RESTART_SCAN_BATCH)
+            rows = self.db.all(sql, tuple(args))
+            if not rows:
+                break
+            for r in rows:
+                if r.get("role") == "user":
+                    if self._real_user(r):
+                        return acted, True
+                    continue
+                if acted:
+                    continue
+                raw = r.get("tool_calls")
+                try:
+                    calls = json.loads(raw) if isinstance(raw, str) else raw
+                except (ValueError, TypeError):
+                    acted = True
+                    continue
+                if not isinstance(calls, list) or any(_malformed_call(c) for c in calls):
+                    acted = True
+                    continue
+                if any(self._outward(c) for c in calls):
+                    acted = True
+            if len(rows) < RESTART_SCAN_BATCH:
+                break
+            last = rows[-1]
+            before = (last["created_at"], last["rid"])
+        return acted, False
+
     def _acted_since_user(self, rows: list[dict]) -> bool:
-        """从他最后一句话起，这一轮里有没有做过（已有结果的）写入 / 发送类工具调用。"""
-        users = [i for i, r in enumerate(rows) if r.get("role") == "user" and not meta_of(r).get("hidden") and not meta_of(r).get("compaction")]
+        """只给出消息行时，检查最近真实用户输入后的写入 / 发送类动作。"""
+        users = [i for i, r in enumerate(rows) if self._real_user(r)]
         for r in rows[(users[-1] + 1) if users else 0:]:
             if r.get("role") != "assistant" or not r.get("tool_calls"):
                 continue
@@ -179,13 +252,17 @@ class TurnRecovery:
                 calls = json.loads(r["tool_calls"]) if isinstance(r["tool_calls"], str) else r["tool_calls"]
             except ValueError:
                 return True
-            if any(self._outward(c) for c in calls if isinstance(c, dict)):
+            if not isinstance(calls, list) or any(_malformed_call(c) for c in calls):
+                return True
+            if any(self._outward(c) for c in calls):
                 return True
         return False
 
     def _outward(self, call: dict) -> bool:
-        """这次工具调用是不是对外动作（不是只读的，也不是交出去有自己账本的手机任务 / 子任务）。"""
-        fn = call.get("function") or {}
+        """这次工具调用是不是对外动作（不是只读的，也不是交出去有自己账本的手机任务 / 子任务）；畸形调用按对外未决处理。"""
+        if _malformed_call(call):
+            return True
+        fn = call["function"]
         try:
             args = json.loads(fn.get("arguments") or "{}")
         except ValueError:
@@ -200,20 +277,21 @@ class TurnRecovery:
                 calls = json.loads(r["tool_calls"] or "[]")
             except ValueError:
                 return True
-            if any(self._outward(c) for c in calls if isinstance(c, dict)):
+            if not isinstance(calls, list) or any(_malformed_call(c) for c in calls):
+                return True
+            if any(self._outward(c) for c in calls):
                 return True
         return False
 
-    def _interrupted_notice(self, sid: str, rows: list[dict], reason: str, plan: str = "late") -> str | None:
+    def _interrupted_notice(self, sid: str, rows: list[dict], reason: str, plan: str, *, has_user: bool) -> str | None:
         """bugs-0.3.9.2 N4：他开口的那一轮被重启 / 主备切换打断，聊天停在半句「先看看有没有在线的 Mac：」，什么提示都没有。
         在那个会话里补一条说明，说法统一（shutdown.RESTARTED）：plan=auto 说「接着做」，随后 resume_after_restart 自动续；
-        late / unsure 问他要不要接着做（一键选项「接着做 / 不用了」），他点「接着做」时下一轮带着 resume 续跑说明。policies/reply.toml recover.notice。"""
-        if not design.policy("reply").get("recover.notice", True) or self.app.session_store.session(sid)["kind"] not in ("main", "side"):
+        late / unsure 问他要不要接着做（一键选项「接着做 / 不用了」），他点「接着做」时下一轮带着 resume 续跑说明。policies/reply.toml recover.notice。
+        has_user 由重启决策扫描提供，即使用户输入已在最后 50 行之外也补一次说明。"""
+        if not has_user or not design.policy("reply").get("recover.notice", True) or self.app.session_store.session(sid)["kind"] not in ("main", "side"):
             return None
-        users = [i for i, r in enumerate(rows) if r.get("role") == "user" and not meta_of(r).get("hidden") and not meta_of(r).get("compaction")]
-        if not users:
-            return None
-        said = [r.get("content") or "" for r in rows[users[-1] + 1:] if r.get("role") == "assistant" and (r.get("content") or "").strip()]
+        after_user = next((i + 1 for i in reversed(range(len(rows))) if self._real_user(rows[i])), 0)
+        said = [r.get("content") or "" for r in rows[after_user:] if r.get("role") == "assistant" and (r.get("content") or "").strip()]
         tail = re.sub(r"\s+", " ", said[-1]).strip()[-40:] if said else ""
         zh = i18n.effective(self.app) == "zh"
         why = ({"failover": "服务刚切换到备用机"}.get(reason, shutdown.RESTARTED["zh"]) if zh else
@@ -259,7 +337,9 @@ class TurnRecovery:
     def resume_after_restart(self) -> dict:
         """pam serve 起来后调一次（要在事件循环里）：按 recover_turns 记下的接着做（R3-17、DEC-07、N-D30-02）。
         - 排着没回的话：跑到一半的（running）属于被打断的那一轮就算并进去了（delivered），否则改回排队（pending）；有排队的会话起一次取队。
-        - 2 小时内的聊天回合：起一轮接着做（隐藏输入 + resume 续跑说明），起之前把同会话排着的并进来，不回两遍。
+        - 2 小时内的聊天回合：起一轮接着做（隐藏输入 + resume 续跑说明）；起之前调用 recover_for_resume：
+          只把明确并进被打断那一轮的补充（steer_turn == 被打断回合号）随续跑轮消费，普通排队消息原样留着、续跑轮结束后再按顺序取。
+          ask 会话的排队行一行不碰、不自动取队。
         - 被打断的交回回合重来；待办续跑清掉「提醒过」的签名再续一次。
         混合执行的本机 Core 排队和续跑都由 hybrid 自己接（hybrid.start、_recover_interrupted），这里不碰。返回 {resumed, queued, background}。"""
         out: dict = {"resumed": [], "queued": [], "background": []}
@@ -267,15 +347,19 @@ class TurnRecovery:
         if hybrid is not None and hybrid.enabled and hybrid.local and self.cfg.core_role == "hybrid":
             return out
         self.agent.queue.settle_running(set(self._restart))
+        ask = {sid for sid, plan in self._restart.items() if plan != "auto"}
         for sid, plan in list(self._restart.items()):
             if plan != "auto":
                 continue
             if not self.agent.busy(sid):
-                self.agent.queue.deliver_pending(sid)
+                turn = self.last_turn(sid)
+                self.agent.queue.recover_for_resume(sid, turn.get("turn_id") if turn else None)
             bg.spawn(self.run_restart_resume(sid), name="agent.run_restart_resume")
             out["resumed"].append(sid)
         self._restart.clear()
         for r in self.db.all("SELECT DISTINCT session_id AS sid FROM hybrid_inputs WHERE status='queued'"):
+            if r["sid"] in ask:
+                continue  # 已问他要不要接着做：下一句仍排着不丢，不自动取队绕过确认
             if r["sid"] not in out["resumed"] and self.agent.queue.open(r["sid"]) is not None:
                 out["queued"].append(r["sid"])
         for sid, led in list(self._restart_bg.items()):
@@ -296,7 +380,7 @@ class TurnRecovery:
         if self.app.session_store.archived(sid):
             return None
         turn = await self.agent.queue.submit(prompts.load("blocks/runtime/restart_resume").strip(), session_id=sid, origin="chat", hidden_input=True,
-                                   input_meta={"restart_resume": True}, tier=self.resume_tier(sid), llm_kind="chat.main")
+                                   input_meta={"restart_resume": True}, tier=self.resume_tier(sid), llm_kind="chat.main", front=True)
         if turn["status"] == "done" and turn["text"].strip() and turn["message_ids"]:
             self.app.session_store.emit_bot_message(sid, turn["message_ids"][-1], self.app.persona.identity()["name"], turn["text"], source="reply", origin="chat")
         return turn
@@ -329,6 +413,8 @@ class TurnRecovery:
     def handoff_ready(self, sid: str) -> None:
         """子 agent / 后台命令跑完、父会话这时没在跑：可见会话起一轮隐藏 handoff 回合，由主 agent 决定要不要告诉用户；
         其他会话（子 agent 的父会话是子 agent）照旧把结果作为隐藏消息放进去，等下一轮。"""
+        if shutdown.stopping() or self.agent.queue.draining():
+            return  # 关停 / 排空中不再起交回回合（结果留着未交回，下次启动照常交回）
         try:
             s = self.app.session_store.session(sid)
         except KeyError:
@@ -337,6 +423,8 @@ class TurnRecovery:
 
         kind = s["kind"]
         if kind in VISIBLE_KINDS:
+            if self.agent.busy(sid) or self.agent.queue.waiting_ids(sid):
+                return  # 父会话正忙或已有排队回合：由在途回合的 _deliver_handoffs / 下一轮开头读最新状态，不把瞬时状态冻结进队列
             bg.spawn(self.run_handoff(sid), name="agent.handoff")
             return
         # 定时任务的一次运行 / 目标 loop 的一圈派的手机任务（T-034）：交给 tasks / loops 接着这次运行做，不塞成隐藏消息干等下一轮
@@ -357,6 +445,8 @@ class TurnRecovery:
     async def run_handoff(self, sid: str) -> dict | None:
         """隐藏回合（origin=handoff，块集同投递回合，可 pam.nothing_to_do）：不亮工作状态，真发消息时整条出现并发 bot_message{source:reply}。
         用户开口打断（preempt_delivery）或出错：结果改回未交回，用户这一轮或下一轮照常收到。"""
+        if shutdown.stopping() or self.agent.queue.draining() or self.agent.busy(sid):
+            return None  # 关停 / 排空 / 会话正忙时不再冻结新交回回合
         if self.app.session_store.archived(sid):
             return None  # 归档的对话不起回合，结果留着没交回
         entries = handoff.pending(self.app, sid)

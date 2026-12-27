@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import sqlite3
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..base import jsonx, locale as i18n
@@ -15,7 +16,7 @@ from ..chat.session_store import MAIN
 from . import reply_prefs
 from ..store.db import dumps, missing_table, new_id, now, storage_failure
 from ..store.events import CHAT_QUEUE_UPDATED, CHAT_STEER_UPDATED, DELTA_MESSAGE_START, SESSIONS_UPDATED
-from ..jobs import bg, vocab
+from ..jobs import origins, vocab
 from .turn_registry import Busy, TurnHandle
 
 log = logging.getLogger("pam.turn_queue")
@@ -35,6 +36,30 @@ ORDER_H = "COALESCE(h.sort_order, h.created_at), h.rowid"  # 和 messages 连查
 # 排队状态偏序（块2，C2-06）：只许往后走，终态 / 运行态绝不回退。镜像合并按它判能不能推进。
 STATUS_RANK = {"queued": 1, "running": 2, "succeeded": 3, "cancelled": 3}
 RANK_SQL = "CASE status WHEN 'queued' THEN 1 WHEN 'running' THEN 2 ELSE 3 END"
+_NO_RUN = object()
+_GATE_ORIGINS = frozenset({"chat", "side", "user", "upload", "artifact", "card_confirm", "feed", "idea"})
+
+
+def _fallback_holds_owner_gate(origin: str | None) -> bool:
+    return (origin or "chat") in _GATE_ORIGINS
+
+
+def participant_sender(meta: dict | None, run: object = _NO_RUN) -> dict | None:
+    """Participant HTTP 消息的发言人（{role, participant_id, display_name}，全部取服务端落库值）。
+    传 run（实时 / 出队事件）时只认 run.origin == "participant"；meta 的 origin / identity 两项必须同时为
+    "participant" 且 participant_id / display_name 是非空字符串，否则没有 sender（普通消息或任意 client meta 都不算）。
+    不传 run 只给 chat.history 按已落库 meta 身份判断（messages 行没有 run 列）。"""
+    if run is not _NO_RUN and (not isinstance(run, dict) or run.get("origin") != "participant"):
+        return None
+    if not isinstance(meta, dict) or meta.get("origin") != "participant" or meta.get("identity") != "participant":
+        return None
+    participant_id = meta.get("participant_id")
+    display_name = meta.get("display_name")
+    if not isinstance(participant_id, str) or not participant_id:
+        return None
+    if not isinstance(display_name, str) or not display_name.strip():
+        return None
+    return {"role": "participant", "participant_id": participant_id, "display_name": display_name}
 
 
 def forget(app: "App", scope, cx=None) -> dict[str, int]:
@@ -71,7 +96,7 @@ CREATE TABLE IF NOT EXISTS hybrid_inputs (
 # ack：首次落库时返回给端上的回执快照（delivery / queued / steer，不含正文），重发时原样回它，不重算瞬态。
 
 
-def ensure_schema(db) -> None:
+def ensure_schema(db, redactor=None, lang: str = "zh") -> None:
     """建表、补 reason_code / run / sort_order / was_queued / ack 列，并把老库的旧词换成统一词（静态语句；已是新词的行不匹配，重复打开无副作用）。"""
     db.ensure(SCHEMA, {"hybrid_inputs": {"reason_code": "TEXT", "run": "TEXT NOT NULL DEFAULT '{}'", "sort_order": "REAL",
                                          "was_queued": "INTEGER NOT NULL DEFAULT 0", "ack": "TEXT"}})
@@ -80,14 +105,24 @@ def ensure_schema(db) -> None:
         c.execute("UPDATE hybrid_inputs SET status='succeeded' WHERE status='delivered'")
         c.execute("UPDATE hybrid_inputs SET status='cancelled', reason_code='dropped' WHERE status='dropped'")
         c.execute("UPDATE hybrid_inputs SET sort_order=created_at WHERE sort_order IS NULL")  # 先后从 created_at 迁到 sort_order：只补空的，重复打开无副作用
-    migrate_single_content(db)
+    migrate_single_content(db, redactor=redactor, lang=lang)
 
 
-def migrate_single_content(db) -> None:
+def _fallback_redactor(db):
+    """直接调 migrate_single_content(db) 的单元测试没有 App 装配好的 Redactor：给一份只按格式认密钥的默认遮盖器。"""
+    from types import SimpleNamespace
+
+    from ..guard.safety import Redactor
+
+    return Redactor(SimpleNamespace(db=db, connectors=None, model_sources=None),
+                    SimpleNamespace(providers=[], data_dir=None))
+
+
+def migrate_single_content(db, redactor=None, lang: str = "zh") -> None:
     """一次性迁移旧点击正文：只改还没开轮的排队消息（队列里 status=queued 的，或消息 meta.queued=true 的），
     已执行的历史消息和隐藏运行记录一行不碰（user-input-gate.md §1）。历史行留着的旧键没有代码再读。
     只在开库的启动路径上跑：不能整表改写（messages 每改一行都要重建全文索引，几万行的库会让 Core 起不来）。"""
-    from ..guard import safety
+    from ..guard import credentials, safety
 
     from ..chat.session_store import message_patch_in
 
@@ -95,43 +130,103 @@ def migrate_single_content(db) -> None:
         return
     old_meta_keys = ("card_do", "card_data", "_run")
     started_at = now()
-    queued = db.all("SELECT message_id, text, meta FROM hybrid_inputs WHERE status='queued'")
+    queued = db.all("SELECT message_id, text, meta, run FROM hybrid_inputs WHERE status='queued'")
     waiting = {r["message_id"] for r in queued}
+    status_of = {r["message_id"]: r["status"] for r in db.all("SELECT message_id, status FROM hybrid_inputs")}
     pending_messages = [r for r in db.all("SELECT message_id, content, meta FROM messages "
                                           "WHERE CASE WHEN json_valid(meta) THEN json_extract(meta, '$.queued') END = 1")
-                        if r["message_id"] not in waiting]
+                        if r["message_id"] not in waiting and status_of.get(r["message_id"], "queued") == "queued"]
     pending_messages += [r for mid in waiting if (r := db.one("SELECT message_id, content, meta FROM messages WHERE message_id=?", (mid,)))]
     if not queued and not pending_messages:
         db.kv_set("migration.single_content.v1", "done")
         log.info("消息正文迁移：没有排队中的消息，直接记完成（%.1f s）", now() - started_at)
         return
-    old_meta = any(any(k in json.loads(r["meta"] or "{}") for k in old_meta_keys) for r in [*queued, *pending_messages])
-    if old_meta and db._pre_upgrade_backup(db.one("PRAGMA user_version")["user_version"]) is None:
+
+    def _meta_of(raw):
+        return json.loads(raw or "{}")
+
+    def _has_old_keys(meta) -> bool:
+        return isinstance(meta, dict) and any(k in meta for k in old_meta_keys)
+
+    # 先只读判断有没有行真的要被改写：已完成的历史行、meta 里没有旧键的排队行都不动，也就不必强制整库备份。
+    queued_old_keys = {}
+    needs_rewrite = False
+    for row in queued:
+        changed = _has_old_keys(_meta_of(row["meta"]))
+        queued_old_keys[row["message_id"]] = (row["text"], changed)
+        needs_rewrite = needs_rewrite or changed
+    if not needs_rewrite:
+        for row in pending_messages:
+            meta = _meta_of(row["meta"])
+            if isinstance(meta, dict) and meta.get("hidden") and meta.get("runtime") == "card_do":
+                continue
+            if row["message_id"] in queued_old_keys:
+                text, queued_changed = queued_old_keys[row["message_id"]]
+                if queued_changed or _has_old_keys(meta) or text != row["content"]:
+                    needs_rewrite = True
+                    break
+            elif _has_old_keys(meta):
+                needs_rewrite = True
+                break
+    if not needs_rewrite:
+        db.kv_set("migration.single_content.v1", "done")
+        log.info("消息正文迁移：没有需要改写的旧行，直接记完成（%.1f s）", now() - started_at)
+        return
+
+    # 改写前强制做可验证备份：任何一行旧正文都要能回退。备份失败（低磁盘 / 写失败 / 校验失败）直接中止迁移。
+    try:
+        backup = db._pre_upgrade_backup(db.one("PRAGMA user_version")["user_version"])
+    except Exception as e:
+        raise RuntimeError("消息正文迁移前备份失败，未迁移") from e
+    if backup is None or not Path(backup).is_file():
         raise RuntimeError("消息正文迁移前备份失败，未迁移")
+    if redactor is None:
+        redactor = _fallback_redactor(db)
+
+    def redact_text(text: str) -> str:
+        text, _ = credentials.redact(text)
+        return redactor.redact(text, lang)
 
     def convert(text, meta, pending):
+        if not isinstance(meta, dict):
+            meta = {}
+        if not any(k in meta for k in old_meta_keys):
+            return text, meta, {}, False
         ref = meta.pop("card_data", "")
         meta.pop("card_do", None)
-        run = meta.pop("_run", {}) if pending else {}
+        raw_run = meta.pop("_run", {}) if pending else {}
+        run = raw_run if isinstance(raw_run, dict) else {}
         if pending:
             if ref:
                 text += "\n\n" + ref
             if context := run.get("extra_system"):
                 text += "\n\n" + safety.wrap_external(context, "灵感 / Inspiration")
+            text = redact_text(text)  # 折叠进正文的旧卡 / 灵感先遮密钥，再同时写 hybrid_inputs 与 messages.content
             src = dict(meta.get("input") or {})
             was_tainted = src.pop("tainted", False)
             if was_tainted or safety.has_external(text):
                 src["tainted"] = True
             if src:
                 meta["input"] = src
-        return text, meta, {k: v for k, v in run.items() if k in ("queued", "steer", "steer_turn", "origin", "idea_id", "goal_id", "llm_kind")}
+        old_run = {k: v for k, v in run.items() if k in ("queued", "steer", "steer_turn", "origin", "idea_id", "goal_id", "llm_kind")}
+        return text, meta, old_run, True
 
     with db.write() as c:
         converted = {}
+        converted_changed = {}
+        changed_queued = 0
         for row in queued:
-            text, meta, run = convert(row["text"], json.loads(row["meta"] or "{}"), True)
-            c.execute("UPDATE hybrid_inputs SET text=?, meta=?, run=? WHERE message_id=?", (text, dumps(meta), dumps(run), row["message_id"]))
+            text, meta, old_run, changed = convert(row["text"], json.loads(row["meta"] or "{}"), True)
+            if changed:
+                # 保留这一行已有的独立 run 全部字段，只补旧 meta._run 里缺的值；没有旧键的行原样不动。
+                merged_run = _run_of(row["run"])
+                for k, v in old_run.items():
+                    merged_run.setdefault(k, v)
+                c.execute("UPDATE hybrid_inputs SET text=?, meta=?, run=? WHERE message_id=? AND status='queued'",
+                          (text, dumps(meta), dumps(merged_run), row["message_id"]))
+                changed_queued += 1
             converted[row["message_id"]] = (text, meta)
+            converted_changed[row["message_id"]] = changed
         changed_messages = 0
         for row in pending_messages:
             meta = json.loads(row["meta"] or "{}")
@@ -139,15 +234,18 @@ def migrate_single_content(db) -> None:
                 continue
             if row["message_id"] in converted:
                 text, updated = converted[row["message_id"]]
-                _, meta, _ = convert(row["content"], meta, False)
+                _, meta, _, changed = convert(row["content"], meta, False)
                 meta.pop("_run", None)
                 meta.update(updated)
+                changed = changed or converted_changed.get(row["message_id"], False) or text != row["content"]
             else:
-                text, meta, _ = convert(row["content"], meta, True)
+                text, meta, _, changed = convert(row["content"], meta, True)
+            if not changed:
+                continue
             message_patch_in(db, row["message_id"], content=text, meta=dumps(meta), c=c)
             changed_messages += 1
         db.kv_set("migration.single_content.v1", "done")
-    log.info("消息正文迁移：改了 %d 条排队记录、%d 条消息（%.1f s）", len(queued), changed_messages, now() - started_at)
+    log.info("消息正文迁移：改了 %d 条排队记录、%d 条消息（%.1f s）", changed_queued, changed_messages, now() - started_at)
 
 
 class InputQueue:
@@ -156,7 +254,7 @@ class InputQueue:
         self.cfg = agent.cfg
         self.ws = agent.ws
         self.db = agent.db
-        ensure_schema(self.db)
+        ensure_schema(self.db, redactor=getattr(app, "redactor", None), lang=i18n.effective(app))
         self.bus = agent.bus
         self.agent = agent
         self._results: dict[str, asyncio.Future] = {}
@@ -192,8 +290,10 @@ class InputQueue:
             return []
         atts = meta.get("attachments") or []
         steer = steer_of(run_resolved)
+        sender = participant_sender(meta, run_resolved)
         message_start_payload = {"session_id": sid, "message_id": mid, "role": "user", "text": text,
                                   "origin": run_resolved.get("origin") or "chat",  # 跨会话投递 / 后台提交带着自己的来源（comm / idea / workflow_done）
+                                  **({"sender": sender} if sender else {}),
                                   **({"steer": steer} if steer else {}),
                                   **({"attachments": self._public_atts(atts)} if atts else {}),
                                   **({"reply_to": self.app.reactions.quote(quote)} if quote else {}),
@@ -261,13 +361,13 @@ class InputQueue:
             first_screen_consumed = False
             if sid == MAIN and not (meta or {}).get("hidden"):
                 from ..onboarding.state import first_screen_consume_tx
+                from ..chat import first_screen
 
                 was_first_screen_pending = first_screen_consume_tx(connection)
-                if run and run.get("annual_report_trigger") and not was_first_screen_pending:
+                if first_screen.direct_action_of(run) and not was_first_screen_pending:
                     # 两台设备同时点击时，后到的旧按钮不能再变成一条普通聊天请求。
-                    from ..chat.first_screen import starter_expired_error
 
-                    raise starter_expired_error(self.app, "already_consumed")
+                    raise first_screen.starter_expired_error(self.app, "already_consumed")
                 first_screen_consumed = was_first_screen_pending
             mid, effects = self.queue_input_tx(connection, sid, text, meta, reply_target, mid,
                                                run=run, queued=queued, created_at=created_at, ack=snapshot,
@@ -342,13 +442,18 @@ class InputQueue:
     def queue_items(self, sid: str) -> list[dict]:
         """排队列表（chat.queue.list / chat.queue.updated）：按要发的先后。"""
         out = []
+        from ..chat import first_screen
+
         for r in self.db.all("SELECT h.message_id, h.text, h.run, m.meta FROM hybrid_inputs h JOIN messages m ON m.message_id=h.message_id "
                              "WHERE h.session_id=? AND h.status='queued' AND "
                              f"COALESCE({jsonx.sql_meta('h.meta', '$.hidden')},0)=0 ORDER BY {ORDER_H}", (sid,)):
-            atts = jsonx.loads_obj(r["meta"], {}).get("attachments") or []
+            meta = jsonx.loads_obj(r["meta"], {})
+            atts = meta.get("attachments") or []
             run = _run_of(r["run"])
+            sender = participant_sender(meta, run)
             out.append({"message_id": r["message_id"], "text": r["text"], "delivery": "steer" if run.get("steer") else "queue",
-                        **({"annual_report_trigger": True} if run.get("annual_report_trigger") else {}),
+                        **first_screen.projected_queue_fields(run),
+                        **({"sender": sender} if sender else {}),
                         **({"attachments": self._public_atts(atts)} if atts else {})})
         return out
 
@@ -425,7 +530,7 @@ class InputQueue:
     def queue_front(self, mid: str) -> str:
         """这条排到最前（立即发送）；返回会话。"""
         row = self.queued_row(mid)
-        first = self.db.one(f"SELECT MIN(COALESCE(sort_order, created_at)) AS t FROM hybrid_inputs WHERE session_id=? AND status='queued'",
+        first = self.db.one("SELECT MIN(COALESCE(sort_order, created_at)) AS t FROM hybrid_inputs WHERE session_id=? AND status='queued'",
                             (row["session_id"],))["t"]
         pos = row["sort_order"] if row["sort_order"] is not None else row["created_at"]
         with self.db.write() as c:
@@ -445,11 +550,14 @@ class InputQueue:
             message_meta = {**{k: v for k, v in old.items() if k not in ("attachments", "credential_masked")}, **meta}
             queued_meta = json.loads(row["meta"] or "{}")
             queued_meta = {**{k: v for k, v in queued_meta.items() if k not in ("attachments", "credential_masked")}, **meta}
-            # 只有原始首屏按钮对应的请求可以直跑年报，编辑内容后按普通消息处理。
+            # 只有原始首屏按钮对应的请求可以直跑直接动作，编辑内容后按普通消息处理。
             run = _run_of(row["run"])
             if text != row["text"] or queued_meta.get("attachments"):
-                run.pop("annual_report_trigger", None)
-                run.pop("annual_report_trigger_year", None)
+                from ..chat import first_screen
+
+                run = first_screen.strip_direct_action(run)
+                message_meta.pop("direct_action", None)
+                queued_meta.pop("direct_action", None)
             if c.execute("UPDATE hybrid_inputs SET text=?, meta=?, run=? WHERE message_id=? AND status='queued'",
                          (text, dumps(queued_meta), dumps(run), mid)).rowcount != 1:
                 raise KeyError("这条已经开始处理或已移除，改动未保存")
@@ -473,19 +581,63 @@ class InputQueue:
         with self.db.write() as c:
             return c.execute("UPDATE hybrid_inputs SET was_queued=0 WHERE message_id=? AND was_queued=1", (mid,)).rowcount == 1
 
+    def _participant_state(self, c, sid: str, meta: dict, run: dict) -> str | None:
+        """队列行的 Participant 校验：非 Participant 返回 None（不查 participants 表）；
+        严格 sender 或同一事务里的有效 participants 行（participant_id / session_id / owner_core / active / revoked_at IS NULL）
+        缺失或失效返回 "invalid"，有效返回 "active"。"""
+        meta = meta if isinstance(meta, dict) else {}
+        run = run if isinstance(run, dict) else {}
+        if not (run.get("origin") == "participant" or meta.get("origin") == "participant"
+                or meta.get("identity") == "participant" or "participant_id" in meta):
+            return None
+        sender = participant_sender(meta, run)
+        if sender is None:
+            return "invalid"
+        try:
+            row = c.execute(
+                "SELECT 1 AS x FROM participants WHERE participant_id=? AND session_id=? AND owner_core=? "
+                "AND status='active' AND revoked_at IS NULL",
+                (sender["participant_id"], sid, str(self.app.keys.host_id)),
+            ).fetchone()
+        except sqlite3.OperationalError as e:
+            if not missing_table(e):
+                raise
+            return "invalid"
+        return "active" if row is not None else "invalid"
+
     def _take_input(self, sid: str) -> dict | None:
-        """排着的下一条，同事务读取正文并改成 running；没有返回 None。"""
+        """排着的下一条，同事务读取正文并改成 running；没有返回 None。
+        Participant 领取前在同一事务核验严格 sender 与有效 participants 行；缺失或失效只取消该行（保留历史展示、移出模型上下文），
+        继续找下一条，不阻塞 Owner 和有效访客。"""
         if sid in self._queue_hold:
             return None
         if not self.owned_here(sid):
             return None
+        cancelled = False
         with self.db.write() as c:
-            row = c.execute(f"SELECT * FROM hybrid_inputs WHERE session_id=? AND status='queued' ORDER BY {ORDER} LIMIT 1", (sid,)).fetchone()
-            if row is None:
-                return None
-            if c.execute("UPDATE hybrid_inputs SET status='running' WHERE message_id=? AND status='queued'", (row["message_id"],)).rowcount != 1:
-                return None
-            return dict(row)
+            while True:
+                row = c.execute(f"SELECT * FROM hybrid_inputs WHERE session_id=? AND status='queued' ORDER BY {ORDER} LIMIT 1", (sid,)).fetchone()
+                if row is None:
+                    break
+                meta, run = _json_of(row["meta"]), _run_of(row["run"])
+                if self._participant_state(c, sid, meta, run) == "invalid":
+                    if c.execute("UPDATE hybrid_inputs SET status='cancelled', reason_code='participant_revoked' "
+                                 "WHERE message_id=? AND status='queued'", (row["message_id"],)).rowcount != 1:
+                        row = None
+                        break
+                    self.store.message_patch(row["message_id"], compacted=1, c=c)
+                    cancelled = True
+                    continue
+                if c.execute("UPDATE hybrid_inputs SET status='running' WHERE message_id=? AND status='queued'", (row["message_id"],)).rowcount != 1:
+                    row = None
+                else:
+                    # 排队时入库的 user 消息拿的是排队那一刻的 session_seq / created_at；开轮前一起挪到此刻的队列尾部，
+                    # 让它排在上一轮已落库的助手 / 工具消息之后（session_seq 排序与 clear 分界后的 created_at 顺序都正确）。
+                    self.store.reallocate_seq(row["message_id"], c=c)
+                break
+            if cancelled:
+                self.db.after_commit(lambda: self.emit_queue(sid))
+        return None if row is None else dict(row)
 
     def owned_here(self, sid: str) -> bool:
         """混合执行下这个会话是不是归本机（休眠、会话不归本机时不取排队的话、也不并入）。"""
@@ -538,10 +690,12 @@ class InputQueue:
                 future.set_result(result)
 
     async def submit(self, text: str, *, session_id: str, input_meta: dict | None = None,
-                     input_message_id: str | None = None, **turn) -> dict:
+                     input_message_id: str | None = None, front: bool = False, **turn) -> dict:
         """用户会话里的后台回合也普通入队，轮到后返回结果。
         镜像（对端 Core 转发过来的那条，带它自己的 message_id）与后台提交走同一个入口（块2，C2-04）：
-        去重、校验、双表落库都在 intake 的同一个写事务里——对端重发不会把已经处理过的队列行改回 queued 再跑一遍。"""
+        去重、校验、双表落库都在 intake 的同一个写事务里——对端重发不会把已经处理过的队列行改回 queued 再跑一遍。
+        front=True：把这一条排到当前排队最前（重启自动续跑的隐藏输入不能被留下的普通排队行挡住），
+        即使会话已被先占了（如 comm.resume）；不改其他行的位置。"""
         meta = {**(input_meta or {}), **({"hidden": True} if turn.get("hidden_input") else {})}
         queued = self.agent.busy(session_id)
         mid, _snapshot, duplicate = self.intake(session_id, text, meta, None, input_message_id, run=turn, queued=queued,
@@ -550,6 +704,12 @@ class InputQueue:
             status = (self.db.one("SELECT status FROM hybrid_inputs WHERE message_id=?", (mid,)) or {}).get("status")
             if status != "queued":
                 return {"session_id": session_id, "message_id": mid, "status": status or "succeeded", "duplicate": True}
+        if front and not duplicate:
+            with self.db.write() as c:
+                other = c.execute("SELECT MIN(COALESCE(sort_order, created_at)) FROM hybrid_inputs "
+                                  "WHERE session_id=? AND status='queued' AND message_id<>?", (session_id, mid)).fetchone()[0]
+                if other is not None:
+                    c.execute("UPDATE hybrid_inputs SET sort_order=? WHERE message_id=? AND status='queued'", (float(other) - 1e-3, mid))
         self.open(session_id)
         return await self.result_of(mid)
 
@@ -574,12 +734,20 @@ class InputQueue:
                 self.app.session_store.message_patch(mid, created_at=t + 1e-6)
             if not meta.get("hidden") and self.take_dequeued(mid):  # 确实排过队：挪回聊天末尾的通知只发这一次
                 atts = json.loads((msg or {}).get("meta") or "{}").get("attachments") or []
+                sender = participant_sender(meta, run)
                 self.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": mid, "role": "user", "text": (msg or {}).get("content") or row["text"],
-                                                    "origin": "chat", "dequeued": True, **({"attachments": self._public_atts(atts)} if atts else {})})
+                                                    "origin": "chat", "dequeued": True, **({"sender": sender} if sender else {}),
+                                                    **({"attachments": self._public_atts(atts)} if atts else {})})
                 self.emit_queue(sid)
             dtier = meta.pop("delegated_tier", None)  # 点了「好，去办」排着的那一句：轮到时照交办档（jobs.delegated.root，proactive_exits._claim 记的）
             # 排队时记在 run 列的开轮参数（通道、点子 / 目标、llm_kind，submit 记的整组开轮参数）：轮到时照原样带上（点子排着、轮到仍按点子通道跑）
-            kw = {k: v for k, v in run.items() if k not in ("queued", "steer", "steer_turn", "first_screen", "first_screen_id", "annual_report_delivery")}
+            from ..chat import first_screen
+
+            action = first_screen.direct_action_of(run)
+            kw = {k: v for k, v in run.items() if k not in ("queued", "steer", "steer_turn", "first_screen", "first_screen_id", "direct_action")}
+            kw = first_screen.strip_direct_action(kw)
+            if action:
+                kw["direct_action"] = action
             kw.setdefault("tier", dtier)
             kw.setdefault("input_reply_target", row["reply_target"])
             result = await self.agent.run_turn(row["text"], session_id=sid, input_message_id=mid,
@@ -591,35 +759,47 @@ class InputQueue:
             raise
         finally:
             self.complete([mid], result)
-            delivery = _annual_delivery_state(result, run, sid) if run.get("annual_report_trigger") else None
+            from ..chat import first_screen
+
+            action = first_screen.direct_action_of(run)
+            owner = action.get("owner") if action else None
+            delivery = _direct_delivery_state(result, action, sid) if owner else None
             with self.db.write() as c:
                 c.execute("UPDATE hybrid_inputs SET status=?, reason_code=? WHERE message_id=?", (ended, "crashed" if ended == "failed" else None, mid))
                 if delivery is not None:
                     qrow = c.execute("SELECT meta FROM hybrid_inputs WHERE message_id=?", (mid,)).fetchone()
                     qmeta = _json_of(qrow[0]) if qrow else {}
+                    qdelivery = qmeta.get("delivery") if isinstance(qmeta.get("delivery"), dict) else {}
                     # 已经实际挂卡并持久化的成功事实优先于收尾异常/崩溃后的“未交付”推导。
-                    old = (qmeta.get("delivery") or {}).get("annual_report") if isinstance(qmeta.get("delivery"), dict) else None
+                    old = qdelivery.get(owner)
                     mrow = c.execute("SELECT meta FROM messages WHERE message_id=?", (mid,)).fetchone()
                     mmeta = _json_of(mrow[0]) if mrow else {}
-                    m_old = (mmeta.get("delivery") or {}).get("annual_report") if isinstance(mmeta.get("delivery"), dict) else None
+                    mdelivery = mmeta.get("delivery") if isinstance(mmeta.get("delivery"), dict) else {}
+                    m_old = mdelivery.get(owner)
                     persisted = old if isinstance(old, dict) and old.get("delivered") is True else (
                         m_old if isinstance(m_old, dict) and m_old.get("delivered") is True else None)
                     if persisted is not None and not delivery.get("delivered"):
                         delivery = dict(persisted)
-                    qmeta["delivery"] = {"annual_report": delivery}
+                    qmeta["delivery"] = {**qdelivery, owner: delivery}
                     c.execute("UPDATE hybrid_inputs SET meta=? WHERE message_id=?", (dumps(qmeta), mid))
-                    self.store.message_meta_merge(mid, {"delivery": {"annual_report": delivery}}, role="user", c=c)
+                    self.store.message_meta_merge(mid, {"delivery": {**mdelivery, owner: delivery}}, role="user", c=c)
             if self.agent.turns.finish(handle, ended):  # 没走到 run_turn 就出错 / 被取消：句柄还在这里，交还后接着取；走到了的早由 run_turn 交还，这里是空操作
                 self.open(sid)
 
     # ---------- 并入当前这一轮（M39，界面上叫「插入」）：排队行 run 列记 steer，下一个模型步之前由 claim_steers 一条条拿走 ----------
     def steer_target(self, sid: str) -> str | None:
         """这个会话现在能不能把新发的话并进正在跑的这一轮：返回这一轮的 turn_id，不能返回 None。
-        不能：正在跑的不是可见回合（投递、交回、续跑）；准备重启；混合执行下会话不归本机。"""
+        不能：正在跑的不是可见回合（投递、交回、续跑）、来源不持有 Owner 前台让路权（Participant / Comm / Hook 等）；准备重启；混合执行下会话不归本机。"""
         agent = self.agent
         if not agent.visible_busy(sid) or agent.delivering(sid) or self.draining() or not self.owned_here(sid):
             return None
-        return (agent.turns.runs().get(sid) or {}).get("turn_id")
+        run = agent.turns.runs().get(sid) or {}
+        holder = agent.turns.holder(sid)
+        origin = run.get("origin") or (holder.origin if holder is not None else None)
+        holds = getattr(origins, "holds_owner_gate", _fallback_holds_owner_gate)
+        if not holds(origin):
+            return None
+        return run.get("turn_id")
 
     def pending_meta(self, mid: str) -> dict | None:
         """排着的这一条的 meta（不在排队里返回 None）；要不要自己开一轮由入口层按 user_input.own_turn 判（队列不认识输入闸门）。"""
@@ -627,50 +807,60 @@ class InputQueue:
         return None if row is None else json.loads(row["meta"] or "{}")
 
     def mark_steer(self, mid: str, turn_id: str) -> bool:
-        """只有仍排队且允许并入的普通消息才能插入当前轮。"""
+        """只有仍排队且允许并入的普通消息才能插入当前轮；Participant 行不并入当前回合。"""
         with self.db.write() as c:
-            row = c.execute("SELECT run FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).fetchone()
+            row = c.execute("SELECT session_id, meta, run FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).fetchone()
             if row is None:
                 return False
             run = _run_of(row["run"])
-            if run.get("steer") or run.get("annual_report_trigger"):
+            if self._participant_state(c, row["session_id"], _json_of(row["meta"]), run) is not None:
+                return False
+            if not isinstance(run, dict):
+                run = {}
+            from ..chat import first_screen
+
+            if run.get("steer") or first_screen.direct_action_of(run):
                 return False
             run.update(steer=True, steer_turn=turn_id)
             return c.execute("UPDATE hybrid_inputs SET run=? WHERE message_id=? AND status='queued'", (dumps(run), mid)).rowcount == 1
 
-    def claim_steers(self, sid: str) -> list[dict]:
-        """步首：同事务读取并认领排着、标了待并入的行（按先后），交出已认领的内容快照。
-        认领同时清掉 was_queued：dequeued 由 deliver_steers 发这一次，之后不会再补发（块2，C2-14）。"""
+    def _claim_steers_tx(self, c, sid: str, turn_id: str | None = None) -> list[dict]:  # default-ok: None = 不限回合（只供 claim_steers 透传；正式路径显式传 turn_id）
+        """在已打开的写事务里认领待并入的行：只做 SQL，供 claim_steers 与 deliver_steers 共用同一笔事务。"""
         out = []
-        with self.db.write() as c:
-            for row in c.execute(f"SELECT * FROM hybrid_inputs WHERE session_id=? AND status='queued' ORDER BY {ORDER}", (sid,)).fetchall():
-                if not _run_of(row["run"]).get("steer"):
-                    continue
-                if c.execute("UPDATE hybrid_inputs SET status='succeeded', was_queued=0 WHERE message_id=? AND status='queued'", (row["message_id"],)).rowcount != 1:
-                    continue
-                out.append(dict(row))
+        for row in c.execute(f"SELECT * FROM hybrid_inputs WHERE session_id=? AND status='queued' ORDER BY {ORDER}", (sid,)).fetchall():
+            run = _run_of(row["run"])
+            if not isinstance(run, dict) or not run.get("steer"):
+                continue
+            if turn_id is not None and run.get("steer_turn") != turn_id:
+                continue
+            if self._participant_state(c, sid, _json_of(row["meta"]), run) is not None:
+                continue
+            if c.execute("UPDATE hybrid_inputs SET status='succeeded', was_queued=0 WHERE message_id=? AND status='queued'", (row["message_id"],)).rowcount != 1:
+                continue
+            out.append(dict(row))
         return out
 
-    def unclaim_steers(self, mids: list[str]) -> None:
-        """claim_steers 认领了、但没能并进这一轮：状态退回 pending（待并入标记留着，收尾 release_steers 会去掉）。"""
-        try:
-            with self.db.write() as c:
-                for mid in mids:
-                    c.execute("UPDATE hybrid_inputs SET status='queued' WHERE message_id=? AND status='succeeded'", (mid,))
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # best-effort: 调用方正在把原来的错往上抛，这里再抛会盖掉它；退不回的那句话见 docs/design/errors.md「已知缺口」
-            log.error("认领的待并入消息退不回排队：%r", e)
+    def claim_steers(self, sid: str, turn_id: str | None = None) -> list[dict]:  # default-ok: None = 不限回合（领取本会话全部待并入行，保留既有直接调用）
+        """步首：同事务读取并认领排着、标了待并入的行（按先后），交出已认领的内容快照。
+        认领同时清掉 was_queued：dequeued 由 deliver_steers 发这一次，之后不会再补发（块2，C2-14）。Participant 行不并入。
+        给了 turn_id 就只认领 steer_turn == turn_id 的行：别的回合标下的补充消息绝不越权领走。"""
+        with self.db.write() as c:
+            return self._claim_steers_tx(c, sid, turn_id)
 
     def deliver_steers(self, sid: str, state: dict, ctx: "ToolContext") -> int:
         """步首：排着、标了待并入的用户消息交给这一轮（M39，界面上叫「插入」）。认领走输入队列（hybrid_inputs 的 UPDATE 只在那里），
-        和「立即发送」/ 收尾接排队抢同一条只有一方拿到；拿到的消息时间改成此刻（排在上一步的工具结果之后），后面补一条隐藏的运行时说明。"""
-        rows = self.claim_steers(sid)
-        if not rows:
-            return 0
+        和「立即发送」/ 收尾接排队抢同一条只有一方拿到；拿到的消息时间改成此刻（排在上一步的工具结果之后），后面补一条隐藏的运行时说明。
+        认领、消息更新与隐藏说明在同一个 db.write() 事务里完成：任一步失败整批回滚，并把这一轮的待并入行退回普通排队，不丢消息。"""
         steer = {"turn_id": ctx.turn_id, "step": state.get("steps"), "state": "delivered"}
+        note = prompts.render("blocks/runtime/steer").strip()
         try:
-            ids = self.store.deliver_steered(sid, [r["message_id"] for r in rows], steer, prompts.render("blocks/runtime/steer").strip())
+            with self.db.write() as c:
+                rows = self._claim_steers_tx(c, sid, ctx.turn_id)
+                if not rows:
+                    return 0
+                ids = self.store.deliver_steered(sid, [r["message_id"] for r in rows], steer, note, c=c)
         except BaseException:
-            self.unclaim_steers([r["message_id"] for r in rows])  # 认领了却没写进这一轮：退回排队，别让这句话悄悄丢掉
+            self.release_steers(sid, ctx.turn_id)  # 认领/写入没成：这一轮的待并入退回普通排队，别让这句话悄悄丢掉
             raise
         state["all_ids"].extend(ids)
         state.setdefault("steered", []).extend(r["message_id"] for r in rows)
@@ -680,11 +870,27 @@ class InputQueue:
         self.emit_queue(sid)
         return len(rows)
 
-    def release_steers(self, sid: str) -> list[str]:
+    def _ending_turn_id(self, sid: str) -> str | None:
+        """当前会话正在跑（或刚收尾）的回合号：收尾时句柄已交还，从 turns 账本取最近一条。"""
+        active = self.agent.turns.turn_id(sid)
+        if active:
+            return active
+        try:
+            row = self.db.one("SELECT turn_id FROM turns WHERE session_id=? "
+                              "ORDER BY COALESCE(settled_at, created_at) DESC, rowid DESC LIMIT 1", (sid,))
+        except sqlite3.OperationalError as e:
+            if not missing_table(e):
+                raise
+            row = None
+        return row["turn_id"] if row else None
+
+    def release_steers(self, sid: str, turn_id: str | None = None) -> list[str]:  # default-ok: None = 不指定回合时只释放刚从回合账本认出的那一轮
         """回合收尾（接排队之前）：这一轮没来得及并入、还带待并入标记的排队行去掉标记，留在排队列表里等下一轮（was_queued 补上，
-        轮到时照常发那一次 dequeued）；发 chat.queue.updated，每条发一次 chat.steer.updated。"""
+        轮到时照常发那一次 dequeued）；发 chat.queue.updated，每条发一次 chat.steer.updated。
+        给了 turn_id（或能从回合账本认出刚收尾的这一轮）就只释放 steer_turn == turn_id 的行，不碰别的回合的补充消息。"""
+        scope = turn_id if turn_id is not None else self._ending_turn_id(sid)
         rows = [(r["message_id"], r["run"]) for r in self.db.all("SELECT message_id, run FROM hybrid_inputs WHERE session_id=? AND status='queued'", (sid,))
-                if _run_of(r["run"]).get("steer")]
+                if _run_of(r["run"]).get("steer") and (scope is None or _run_of(r["run"]).get("steer_turn") == scope)]
         if not rows:
             return []
         try:
@@ -707,8 +913,12 @@ class InputQueue:
     def emit_dequeued(self, sid: str, mid: str, text: str, steer: dict | None = None) -> None:
         """排着的这条轮到了 / 并进了这一轮：端上把它从排队列表挪进聊天末尾（delta.message_start dequeued:true）。"""
         msg = self.db.one("SELECT meta FROM messages WHERE message_id=?", (mid,))
-        atts = json.loads((msg or {}).get("meta") or "{}").get("attachments") or []
+        meta = json.loads((msg or {}).get("meta") or "{}")
+        atts = meta.get("attachments") or []
+        qrow = self.db.one("SELECT run FROM hybrid_inputs WHERE message_id=?", (mid,))
+        sender = participant_sender(meta, _run_of((qrow or {}).get("run")))
         self.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": mid, "role": "user", "text": text, "origin": "chat", "dequeued": True,
+                                            **({"sender": sender} if sender else {}),
                                             **({"steer": steer} if steer else {}), **({"attachments": self._public_atts(atts)} if atts else {})})
         if steer:
             self._emit_steer(sid, mid, steer)
@@ -718,8 +928,13 @@ class InputQueue:
 
     # ---------- 小接口：别的单元要动输入队列这张表时调这里（hybrid_inputs 只从本文件写） ----------
     def claim(self, mid: str) -> bool:
-        """这一句由别处接走（手机任务）：排着（pending）的改成 delivered，之后不再起聊天回合。已经在跑 / 处理过了返回 False（同一句认领两次，第二次失败）。"""
+        """这一句由别处接走（手机任务）：排着（pending）的改成 delivered，之后不再起聊天回合。已经在跑 / 处理过了返回 False（同一句认领两次，第二次失败）。Participant 行不接走，留给自己的无工具回合。"""
         with self.db.write() as c:
+            row = c.execute("SELECT session_id, meta, run FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).fetchone()
+            if row is None:
+                return False
+            if self._participant_state(c, row["session_id"], _json_of(row["meta"]), _run_of(row["run"])) is not None:
+                return False
             return c.execute("UPDATE hybrid_inputs SET status='succeeded' WHERE message_id=? AND status='queued'", (mid,)).rowcount == 1
 
     def release(self, mid: str) -> bool:
@@ -776,9 +991,55 @@ class InputQueue:
                 c.execute("UPDATE hybrid_inputs SET status=? WHERE message_id=?", ("succeeded" if r[1] in (delivered_sids or ()) else "queued", r[0]))
 
     def deliver_pending(self, sid: str) -> None:
-        """这个会话排着的话并进已经起的续跑那一轮（不回两遍）：pending 改成 delivered。"""
+        """显式保留的辅助入口（只在调用方明确要求整队合并时使用）：这个会话排着的话并进已经起的续跑那一轮（不回两遍）：pending 改成 delivered；Participant 行不并入，留给自己无工具回合。
+        重启恢复不再调它（会连普通排队一起消耗）；恢复主流程用 recover_for_resume 只消费明确属于被打断那一轮的补充。"""
         with self.db.write() as c:
-            c.execute("UPDATE hybrid_inputs SET status='succeeded' WHERE session_id=? AND status='queued'", (sid,))
+            for row in c.execute("SELECT message_id, meta, run FROM hybrid_inputs WHERE session_id=? AND status='queued'", (sid,)).fetchall():
+                if self._participant_state(c, sid, _json_of(row["meta"]), _run_of(row["run"])) is not None:
+                    continue
+                c.execute("UPDATE hybrid_inputs SET status='succeeded' WHERE message_id=? AND status='queued'", (row["message_id"],))
+
+    def recover_for_resume(self, sid: str, interrupted_turn_id: str | None) -> dict:
+        """重启恢复（自动续跑前）区分普通排队与定向补充：
+        - 明确并进被打断那一轮（steer 且 steer_turn == interrupted_turn_id）→ 记为已交付（succeeded + 消息 meta.steer.recovered），随续跑轮一起消费；
+        - 其他带待并入标记（steer 但目标缺失或不匹配）→ 去掉标记退回普通排队（was_queued=1），等下一轮正常处理；
+        - 普通排队行原样保留（sort_order 不动）；Participant 行完全不动（留给自己的无工具回合）。
+        返回 {"delivered": [...], "released": [...], "kept": [...]}。"""
+        out: dict = {"delivered": [], "released": [], "kept": []}
+        released: list[tuple[str, dict]] = []
+        delivered: list[str] = []
+        with self.db.write() as c:
+            for row in c.execute(f"SELECT * FROM hybrid_inputs WHERE session_id=? AND status='queued' ORDER BY {ORDER}", (sid,)).fetchall():
+                mid = row["message_id"]
+                meta = _json_of(row["meta"])
+                run = _run_of(row["run"])
+                if not isinstance(run, dict):
+                    run = {}
+                if self._participant_state(c, sid, meta, run) is not None:
+                    out["kept"].append(mid)
+                    continue
+                if not run.get("steer"):
+                    out["kept"].append(mid)
+                    continue
+                if interrupted_turn_id is not None and run.get("steer_turn") == interrupted_turn_id:
+                    steer = {"turn_id": interrupted_turn_id, "state": "delivered", "recovered": True}
+                    if c.execute("UPDATE hybrid_inputs SET status='succeeded', was_queued=0 WHERE message_id=? AND status='queued'", (mid,)).rowcount != 1:
+                        continue
+                    self.store.message_meta_merge(mid, {"steer": steer}, c=c)
+                    delivered.append(mid)
+                    out["delivered"].append(mid)
+                else:
+                    clean = {k: v for k, v in run.items() if k not in ("steer", "steer_turn")}
+                    c.execute("UPDATE hybrid_inputs SET run=?, was_queued=1 WHERE message_id=? AND status='queued'", (dumps(clean), mid))
+                    released.append((mid, steer_of(run) or {}))
+                    out["released"].append(mid)
+        if delivered or released:
+            self.emit_queue(sid)
+        for mid in delivered:
+            self._emit_steer(sid, mid, {"target": {"kind": "turn", "id": interrupted_turn_id}, "state": "delivered", "recovered": True})
+        for mid, steer in released:
+            self._emit_steer(sid, mid, {**steer, "state": "queued_for_next_turn"})
+        return out
 
     def upsert_row(self, row: dict, *, c=None) -> None:
         """镜像 / 搬数据时按行写入：只收本表的列（INPUT_COLS），未知列丢弃。
@@ -843,26 +1104,26 @@ def _json_of(raw: str | None) -> dict:
     return got if isinstance(got, dict) else {}
 
 
-def _annual_delivery_state(result: object, run: dict, sid: str) -> dict:
-    """把年报专用触发的实际交付结果记成独立于展示卡的结构化事实。"""
+def _direct_delivery_state(result: object, action: dict | None, sid: str) -> dict:
+    """把直接动作的实际交付结果记成独立于展示卡的结构化事实（按 owner 分别合并到消息 meta）。"""
     if not isinstance(result, dict):
         return {"delivered": False, "status": "not_delivered"}
+    owner = (action or {}).get("owner")
+    facts = result.get("delivery_facts") if isinstance(result.get("delivery_facts"), dict) else {}
+    known = facts.get(owner) if owner else None
+    if isinstance(known, dict) and known.get("delivered") is True:
+        return dict(known)
     if result.get("status") == "done":
+        from ..chat import first_screen
+
+        provider = first_screen.direct_action_provider(owner)
+        fn = getattr(provider, "delivery_from_presentation", None) if provider is not None else None
         for p in result.get("presentations") or []:
-            if not isinstance(p, dict) or p.get("session_id") not in (None, sid):
+            if not isinstance(p, dict) or p.get("session_id") not in (None, sid) or not callable(fn):
                 continue
-            data = p.get("data") if isinstance(p.get("data"), dict) else {}
-            aid = data.get("artifact_id")
-            if not isinstance(aid, str) or not aid:
-                continue
-            if (p.get("kind") == "html_widget" and data.get("annual_report") is True) or (p.get("kind") == "file" and data.get("kind") == "html"):
-                return {
-                    "delivered": True,
-                    "status": "delivered",
-                    "artifact_id": aid,
-                    "presentation_id": p.get("presentation_id") or p.get("id"),
-                    "message_id": p.get("host_message_id") or p.get("attached_to") or p.get("message_id"),
-                }
+            fact = fn(p, sid)
+            if isinstance(fact, dict) and fact.get("delivered") is True:
+                return dict(fact)
     return {"delivered": False, "status": str(result.get("status") or "not_delivered")}
 
 

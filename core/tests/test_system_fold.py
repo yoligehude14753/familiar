@@ -26,6 +26,26 @@ def test_fold_keeps_images_and_handles_no_user_or_no_system():
     assert system_fold.fold(plain) is plain
 
 
+def test_fold_joins_multiple_system_and_never_emits_developer():
+    msgs = [{"role": "system", "content": "规则A"}, {"role": "developer", "content": "规则B"},
+            {"role": "user", "content": "你好"}]
+    out = system_fold.fold(msgs)
+    assert [m["role"] for m in out] == ["user"]
+    assert out[0]["content"].startswith(system_fold.HEAD + "规则A\n\n规则B") and out[0]["content"].endswith("你好")
+    assert "developer" not in [m["role"] for m in out]
+
+
+def test_fold_preserves_turn_context_tags_and_user_visible_text():
+    tagged = "<turn-context>\n# 本轮上下文\n现在：09:00\n</turn-context>\n\n用户原话"
+    msgs = [{"role": "system", "content": "规则"}, {"role": "user", "content": tagged},
+            {"role": "assistant", "content": "嗨"}, {"role": "user", "content": "再来"}]
+    out = system_fold.fold(msgs)
+    assert [m["role"] for m in out] == ["user", "assistant", "user"]
+    assert out[0]["content"].startswith(system_fold.HEAD + "规则")
+    assert out[0]["content"].endswith(tagged)  # 标签与用户原文逐字保留
+    assert out[2]["content"] == "再来"
+
+
 async def test_pref_off_by_default_and_on_folds_request(mapp, server):  # noqa: F811
     r = await add(mapp, server, "a", KEY_A)
     sid = next(s["id"] for s in r["sources"] if s["kind"] == "user")

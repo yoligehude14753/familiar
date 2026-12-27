@@ -196,9 +196,9 @@ async def test_subagent_limits(app, fake_llm, override):
     real = fake_llm.chat
     fake_llm.chat = slow
     try:
-        first = await app.subagents.spawn(ctx, "慢活")
+        first = await app.subagents.spawn(ctx, "慢活", target_node_id=None)
         assert first["status"] == "running"
-        second = await app.subagents.spawn(ctx, "再来一个")  # 名额满了排队，不报错（T-025）
+        second = await app.subagents.spawn(ctx, "再来一个", target_node_id=None)  # 名额满了排队，不报错（T-025）
         assert "error" not in second and second["status"] == "queued" and second["position"] == 1
         await app.subagents.wait("main")
     finally:
@@ -207,7 +207,7 @@ async def test_subagent_limits(app, fake_llm, override):
     rows = {r["agent_id"]: r for r in app.db.all("SELECT agent_id, status, error FROM subagents")}
     assert all(rows[x["agent_id"]]["status"] == "failed" and rows[x["agent_id"]]["error"].startswith("做太久") for x in (first, second))
     deep = ToolContext(session_id="main", depth=2, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    assert "嵌套到此为止" in (await app.subagents.spawn(deep, "x"))["error"]
+    assert "嵌套到此为止" in (await app.subagents.spawn(deep, "x", target_node_id=None))["error"]
 
 
 def test_subagent_cannot_reach_approval_tools(app):
@@ -324,7 +324,7 @@ async def test_subagent_file_after_parent_turn_gets_card(app, fake_llm):
     await app.agent.run_turn("帮我调研一下", session_id="main")
     fake_llm.push(tool_call("file.write", path="outputs/调研.md", content="# 调研"), "写好了，在 outputs/调研.md。",  # 子 agent
                   "调研写好了。")  # 主聊天 handoff 回合
-    spawned = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "写调研报告存进 outputs/")
+    spawned = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "写调研报告存进 outputs/", target_node_id=None)
     await app.subagents.tasks[spawned["agent_id"]]
     for _ in range(100):
         if not agent_tasks():
@@ -381,7 +381,7 @@ async def test_subagent_timeout_cancels_children(app, fake_llm, override):
 
     fake_llm.responder = responder
     try:
-        top = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "协调")
+        top = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "协调", target_node_id=None)
         await app.subagents.tasks[top["agent_id"]]
     finally:
         gate.set()
@@ -568,7 +568,7 @@ async def test_subagent_timeout_keeps_files(app, fake_llm, override):
     fake_llm.hook = hook
     fake_llm.push(tool_call("file.write", path="outputs/半成品.md", content="# 一半"), "不会走到这里")
     try:
-        sp = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "写报告")
+        sp = await app.subagents.spawn(ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "写报告", target_node_id=None)
         await app.subagents.tasks[sp["agent_id"]]
     finally:
         gate.set()

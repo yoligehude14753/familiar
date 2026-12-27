@@ -235,9 +235,9 @@ def test_every_group_method_is_claimed_by_a_module(app):
     specs = {s.id: s for s in load_registry()}
     group = {m["name"] for m in json.loads((REPO / "proto/methods.json").read_text(encoding="utf-8"))["methods"]
              if str(m.get("owner") or "").startswith("U26-group-")}
-    # 44 → 45：`member.join`（`familiar://invite#<token>` 的兑换口，D-W12-002 的另一半）。
-    # 44 那个分母是「WP-02 下线 acl.list / acl.set / set_visibility 之后」的口径，不是规格里的常数。
-    assert len(group) == 45
+    # 44 → 45：`member.join`（`familiar://invite#<token>` 的兑换口，D-W12-002 的另一半）；
+    # 45 → 47：`project.worker_nodes.get` / `project.worker_nodes.set`（0.6.4 Owner 本地项目 Agent Worker 授权）。
+    assert len(group) == 47
 
     def owned(method: str) -> str | None:
         for mid, spec in specs.items():

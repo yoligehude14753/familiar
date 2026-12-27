@@ -66,7 +66,7 @@ _LOOSE_SECRET = re.compile(
     r"|\bhf_[A-Za-z0-9]{8,}"
     r"|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{6,})"
 )
-_CARD = re.compile(r"(?<!\d)\d{16,19}(?!\d)")  # 连续 16–19 位数字：银行卡 / 信用卡
+_CARD = re.compile(r"(?<![\d.])\d{16,19}(?!\d)")  # 连续 16–19 位数字：银行卡 / 信用卡（排除小数点后的浮点尾数）
 _LONG_DIGITS = re.compile(r"(?<!\d)\d{6,}(?!\d)")  # 凭证上下文里的长数字
 _CODE6 = re.compile(r"(?<!\d)\d{6}(?!\d)")  # 6 位纯数字验证码（要前后文有说法才算）
 _CODE_CONTEXT = re.compile(r"验证码|校验码|动态码|安全码|\b(?:code|otp|passcode|verification)\b", re.I)

@@ -355,13 +355,15 @@ def test_empty_disk_leaves_quote_empty_and_no_shell() -> None:
     # 渲染层不许替空金句编一句：事实句的几种句式模板一个都不许出现在产物里
     for sentence in ("最晚的一条记录停在", "单日最多记了", "个对话都留在这台机器上", "这一年走过"):
         assert sentence not in html_text, f"空盘产物里冒出了兜底话术：{sentence}"
-    # 视角块整个缺失时不造空壳键（没料就是没料）
-    assert render.boot_payload(census, {}, angles=None)["angles"] == {}
+    # 视角块整个缺失时不造空壳键（没料就是没料）；默认导出仍标记完整来信已包含
+    assert render.boot_payload(census, {}, angles=None)["angles"] == {"letter_full_included": True}
     # 来源字段归一：认不出的来源按 user（v4.2 之前的金句只可能是他的真原话），空金句则两个字段一起空
     normalized = render.boot_payload(census, {}, angles={"golden_quote": "  ", "golden_quote_source": "fact"})
-    assert normalized["angles"] == {"golden_quote": "", "golden_quote_source": ""}
+    assert normalized["angles"] == {"golden_quote": "", "golden_quote_source": "",
+                                    "letter_full_included": True}
     legacy = render.boot_payload(census, {}, angles={"golden_quote": "我终于敢跑第一版了"})
     assert legacy["angles"]["golden_quote_source"] == "user"
+    assert legacy["angles"]["letter_full_included"] is True
 
 
 def test_insight_language_is_checked_per_field_not_by_banning_session():

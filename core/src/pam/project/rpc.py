@@ -19,13 +19,14 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ..base.rpc_base import Route, need
+from ..base.rpc_base import Field, Route, RpcError, Schema, need
 from ..base.timeconv import ms
 from ..group_core.dto import MemberSummaryDTO
 from ..group_core.errors import GroupError
-from ..group_core.principal import ProjectRole, tier_of
+from ..group_core.principal import Action, Plane, ProjectRole, tier_of
 from ..project import deliverables as deliverables_mod
 from ..project import service
+from ..store.tables import kv_key
 from ..team.directory import directory_of
 from ..team.rpc import engine_of, fail, guard, page_of, page_window, principal_of, translated
 
@@ -33,6 +34,14 @@ if TYPE_CHECKING:
     from ..app import App
 
 PAGE_MAX = 100
+WORKER_NODES_CAPABILITY = "agent.computer.dsh"
+WORKER_NODES_KV_PREFIX = "project.worker_nodes:"
+WORKER_NODES_MAX = 64
+WORKER_NODES_GET_SCHEMA = Schema(fields={"project_id": Field("str", required=True)})
+WORKER_NODES_SET_SCHEMA = Schema(fields={
+    "project_id": Field("str", required=True),
+    "node_ids": Field("list", required=True),
+})
 
 
 # ---------------------------------------------------------------- 读写 helpers
@@ -117,6 +126,104 @@ def _default_root(app: "App", name: str) -> Path:
     return Path(app.ws.root) / "projects" / safe
 
 
+def _worker_owner(app: "App", conn: Any, method: str, project_id: str) -> tuple[dict, Any]:
+    """Project worker grants are local Core settings and are only visible to its local Owner."""
+    row, principal = _authorize(app, conn, method, project_id, action=Action.PROJECT_ADMIN)
+    assert row is not None
+    if principal.plane is not Plane.LOCAL_OWNER:
+        raise RpcError("role_insufficient", "只有此项目的本机 Owner 能授权 Agent Worker")
+    return row, principal
+
+
+def _agent_worker_candidates(app: "App", project_id: str | None = None) -> list[dict]:  # default-ok: None = 只列候选不判项目映射（写授权调用点显式传 project_id）
+    """能力权威只认 durable DSH 注册；设备清单只补 display_name / online，online 是运行时状态。"""
+    nodes = getattr(app, "nodes", None)
+    list_nodes = getattr(nodes, "list", None)
+    if not callable(list_nodes):
+        raise RpcError("agent_worker_unavailable", "当前主机尚未接入设备清单")
+    workers = getattr(app, "agent_workers", None)
+    registered = getattr(workers, "registered_nodes", None)
+    rows = list_nodes()
+    if not isinstance(rows, (list, tuple)):
+        raise RpcError("agent_worker_unavailable", "设备清单没有返回有效设备列表")
+    devices: dict[str, dict] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise RpcError("agent_worker_unavailable", "设备清单返回了无效设备记录")
+        node_id = row.get("node_id")
+        if not isinstance(node_id, str) or not node_id.strip():
+            raise RpcError("agent_worker_unavailable", "设备清单返回了无效设备记录")
+        devices[node_id] = row
+    out: list[dict] = []
+    registered_rows = None
+    if callable(registered):
+        registered_rows = registered()
+        if not isinstance(registered_rows, (list, tuple)):
+            raise RpcError("agent_worker_unavailable", "Worker 登记服务没有返回有效节点列表")
+    else:
+        # 精简装配 / 单测替身只有 supports_node：沿用 supports_node 探测；真实 AgentWorkers 一律走 durable registered_nodes 权威。
+        supports_node = getattr(workers, "supports_node", None)
+        if not callable(supports_node):
+            raise RpcError("agent_worker_unavailable", "当前主机尚未接入 Worker 登记服务")
+        registered_rows = [
+            {"node_id": row["node_id"], "capabilities": sorted(
+                {c if isinstance(c, str) else c.get("name") for c in (row.get("commands") or ())
+                 if (isinstance(c, str) and c) or (isinstance(c, dict) and isinstance(c.get("name"), str) and c["name"])}
+            )}
+            for node_id, row in devices.items()
+            if row.get("platform") != "fake" and supports_node(node_id, WORKER_NODES_CAPABILITY)
+        ]
+    for item in registered_rows:
+        if not isinstance(item, dict):
+            raise RpcError("agent_worker_unavailable", "Worker 登记服务返回了无效节点记录")
+        node_id = item.get("node_id")
+        caps_raw = item.get("capabilities")
+        if not isinstance(node_id, str) or not node_id.strip() or not isinstance(caps_raw, (list, tuple)):
+            raise RpcError("agent_worker_unavailable", "Worker 登记服务返回了无效节点记录")
+        capabilities = {str(c) for c in caps_raw if isinstance(c, str) and c}
+        if WORKER_NODES_CAPABILITY not in capabilities:
+            continue
+        row = devices.get(node_id)
+        if row is not None and row.get("platform") == "fake":
+            continue
+        candidate = {
+            "node_id": node_id,
+            "display_name": str(row.get("display_name") or node_id) if row is not None else node_id,
+            "online": bool(row is not None and row.get("online") is True),
+            "platform": str(row.get("platform") or "") if row is not None else "",
+            "capabilities": sorted(capabilities),
+        }
+        if project_id is not None:
+            candidate["mapped"] = (True if not callable(registered)
+                                   else f"{WORKER_NODES_CAPABILITY}.project:{project_id}" in capabilities)
+        out.append(candidate)
+    return sorted(out, key=lambda item: (item["display_name"].casefold(), item["node_id"]))
+
+
+def project_worker_node_ids(app: "App", project_id: str) -> list[str]:
+    """Read the local Owner Core allowlist used by internal dispatch. Missing means Core-only."""
+    raw = app.db.kv_get(f"{WORKER_NODES_KV_PREFIX}{project_id}")
+    if raw is None:
+        return []
+    try:
+        value = json.loads(raw)
+    except (TypeError, ValueError):
+        raise RpcError("worker_policy_unavailable", "项目 Worker 授权设置损坏，未读取或修改") from None
+    if not isinstance(value, list) or any(not isinstance(item, str) or not item.strip() for item in value):
+        raise RpcError("worker_policy_unavailable", "项目 Worker 授权设置损坏，未读取或修改")
+    return sorted(set(value))
+
+
+def _clean_worker_node_ids(value: Any) -> list[str]:
+    if not isinstance(value, list) or len(value) > WORKER_NODES_MAX:
+        raise RpcError("bad_request", f"node_ids 要是最多 {WORKER_NODES_MAX} 项的字符串数组")
+    if any(not isinstance(item, str) or not item.strip() or item != item.strip() for item in value):
+        raise RpcError("bad_request", "node_ids 每项都要是无首尾空白的非空字符串")
+    if len(set(value)) != len(value):
+        raise RpcError("bad_request", "node_ids 不能重复")
+    return sorted(value)
+
+
 # ---------------------------------------------------------------- 路由
 
 
@@ -151,6 +258,39 @@ def routes(app: "App") -> "list[Route]":
         return {"project": project_payload(app, row, me, with_deliverables=True),
                 "iterations": {"total": int((total or {}).get("n") or 0),
                                "latest": ({**latest, "at": ms(latest.get("at"))} if latest else None)}}
+
+    async def project_worker_nodes_get(p: dict, conn) -> dict:
+        """Owner-only local execution grant + currently registered DSH workers for this project."""
+        pid = str(p["project_id"])
+        _row, _owner = _worker_owner(app, conn, "project.worker_nodes.get", pid)
+        candidates = _agent_worker_candidates(app, pid)
+        return {
+            "project_id": pid,
+            "node_ids": project_worker_node_ids(app, pid),
+            "candidates": candidates,
+        }
+
+    async def project_worker_nodes_set(p: dict, conn) -> dict:
+        """Set the local Owner Core allowlist after rechecking each target is a registered DSH worker."""
+        pid = str(p["project_id"])
+        _row, _owner = _worker_owner(app, conn, "project.worker_nodes.set", pid)
+        node_ids = _clean_worker_node_ids(p["node_ids"])
+        candidates = {node["node_id"]: bool(node.get("mapped")) for node in _agent_worker_candidates(app, pid)}
+        if any(not candidates.get(node_id) for node_id in node_ids):
+            raise RpcError("bad_request", "指定设备尚未登记当前项目的本地目录映射，不能安全派发")
+        with app.db.write() as c:
+            app.db.kv_set_tx(
+                c,
+                f"{WORKER_NODES_KV_PREFIX}{pid}",
+                json.dumps(node_ids, ensure_ascii=False, separators=(",", ":")),
+            )
+            workers = getattr(app, "agent_workers", None)
+            revoke = getattr(workers, "cancel_project_tasks_tx", None)
+            if not callable(revoke):
+                raise RpcError("agent_worker_unavailable", "当前主机尚未接入 Worker 撤权")
+            revoke(c, pid, node_ids)
+        emit_updated(app, pid, "worker_nodes")
+        return {"project_id": pid, "node_ids": node_ids}
 
     async def projects_create(p: dict, conn) -> dict:
         """{name, root?, kind?, visibility?} → {project:{…}}；root 缺省落在工作区的 projects/<名字>。"""
@@ -195,6 +335,10 @@ def routes(app: "App") -> "list[Route]":
         row, _me = _authorize(app, conn, "projects.delete", str(p["project_id"]))
         assert row is not None
         service.delete(app.db, str(row["root"]), soft=True)
+        workers = getattr(app, "agent_workers", None)
+        cancel_project = getattr(workers, "cancel_for_project", None)
+        if callable(cancel_project):
+            cancel_project(str(row["project_id"]), reason="project_deleted")
         engine_of(app).invalidate(project_id=str(row["project_id"]))
         app.bus.emit("project.updated", {"project_id": str(row["project_id"]), "change": "deleted"})
         return {"project_id": str(row["project_id"]), "deleted": True}
@@ -292,6 +436,10 @@ def routes(app: "App") -> "list[Route]":
     return [
         Route("projects.page", translated(projects_page, app=app, module="project"), owner="U26-group-project", kind="read"),
         Route("projects.get", translated(projects_get, app=app, module="project"), owner="U26-group-project", kind="read"),
+        Route("project.worker_nodes.get", translated(project_worker_nodes_get, app=app, module="project"),
+              owner="U26-group-project", kind="read", params_schema=WORKER_NODES_GET_SCHEMA),
+        Route("project.worker_nodes.set", translated(project_worker_nodes_set, app=app, module="project"),
+              owner="U26-group-project", kind="write", params_schema=WORKER_NODES_SET_SCHEMA),
         Route("projects.create", translated(projects_create, app=app, module="project"), owner="U26-group-project", kind="write"),
         Route("projects.update", translated(projects_update, app=app, module="project"), owner="U26-group-project", kind="write"),
         Route("projects.delete", translated(projects_delete, app=app, module="project"), owner="U26-group-project", kind="write"),

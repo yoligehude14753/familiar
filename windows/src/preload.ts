@@ -30,7 +30,7 @@ contextBridge.exposeInMainWorld('pamWindows', {
   reconfigureClearLocal: async (): Promise<{ ok: boolean; error?: string }> => {
     return ipcRenderer.invoke('pam:reconfigure-clear')
   },
-  // 读本机其他 AI 工具的会话（壳 agent-ingest.ts）：壳要调 Core 时经页面转发，页面那边只放行 agents.ingest.*（web lib/agentRelay.ts）
+  // 读本机其他 AI 工具的会话（壳 agent-ingest.ts）：壳要调 Core 时经页面转发 plan / diff / push / aggregate 与本机采集（web lib/agentRelay.ts）
   onAgentRpc: (handler: (m: { method: string; params: Record<string, unknown> }) => Promise<unknown>) => {
     ipcRenderer.removeAllListeners('pam:agent-rpc')
     ipcRenderer.on('pam:agent-rpc', async (_e, m: { id: number; method: string; params: Record<string, unknown> }) => {
@@ -42,6 +42,30 @@ contextBridge.exposeInMainWorld('pamWindows', {
     })
   },
   agentIngestReady: () => ipcRenderer.send('pam:agent-ingest-ready'),
+  // 主进程报本机解析状态（runtime_missing / local_parser_unavailable / ok 等）：页面只读，不反向写
+  onAgentIngestStatus: (handler: (status: { status: string; state?: string; reason?: string }) => void) => {
+    ipcRenderer.removeAllListeners('pam:agent-ingest-status')
+    ipcRenderer.on('pam:agent-ingest-status', (_e, status: { status: string; state?: string; reason?: string }) => {
+      try { handler(status) } catch { /* 页面回调抛错不影响主进程 */ }
+    })
+  },
   // 本机采集（壳 ingest-host.ts）要的 Core 事件：有没有进行中的回合、开关 / 整源删除、「立即同步」
-  ingestEvent: (name: string, payload: unknown) => ipcRenderer.send('pam:ingest-event', { name, payload })
+  ingestEvent: (name: string, payload: unknown) => ipcRenderer.send('pam:ingest-event', { name, payload }),
+  // Unified Native Transport Bridge v1 pushes (contract native_to_page messages). The page's window.pamNative
+  // callbacks subscribe here (Electron main additionally invokes them via executeJavaScript for bootstrap compatibility).
+  onTransportEvent: (handler: (e: any) => void) => listenPush('event', handler),
+  onTransportState: (handler: (s: any) => void) => listenPush('state', handler),
+  onTransportHello: (handler: (h: any) => void) => listenPush('hello', handler),
+  onTransportHttp: (handler: (d: any) => void) => listenPush('http', handler),
+  onTransportWs: (handler: (d: any) => void) => listenPush('ws', handler),
+  onTransportSession: (handler: (s: any) => void) => listenPush('session', handler),
+  onOwnMachine: (handler: (e: any) => void) => listenPush('ownMachine', handler),
 })
+
+function listenPush(kind: string, handler: (payload: any) => void): void {
+  const channel = `pam:transport-${kind}`
+  ipcRenderer.removeAllListeners(channel)
+  ipcRenderer.on(channel, (_e, payload) => {
+    try { handler(payload) } catch { /* 页面回调抛错不影响主进程 */ }
+  })
+}

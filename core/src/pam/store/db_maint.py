@@ -136,14 +136,16 @@ class Maint:
                 await app.session_store.maintain_side_chats(result["daily"]["sidechat_started_at"], self.stop)
         except Exception as e:  # noqa: BLE001
             errs.append(e)
-        try:
-            r = await jobs.thread(run, db.path, app.tasks.tz, self.stop.is_set, kind="db_maint")
-        except Exception as e:  # noqa: BLE001
-            errs.append(e)
-        else:
+        adb = getattr(app, "agent_db", None)
+        for path in [db.path] + ([adb.path] if adb is not None and adb.path != db.path and adb.path.exists() else []):
+            try:
+                r = await jobs.thread(run, path, app.tasks.tz, self.stop.is_set, kind="db_maint")
+            except Exception as e:  # noqa: BLE001
+                errs.append(e)
+                continue
             if r["action"] in ("vacuum", "incremental"):
                 b, a = r["before"], r["after"]
-                log.info("库维护 %s：%.1f s，%s MB → %s MB（空闲 %s MB → %s MB）", r["action"], r["seconds"],
+                log.info("库维护 %s（%s）：%.1f s，%s MB → %s MB（空闲 %s MB → %s MB）", r["action"], path.name, r["seconds"],
                          round(b["pages"] * b["page_size"] / MB, 1), round(a["pages"] * a["page_size"] / MB, 1), b["free_mb"], a["free_mb"])
         if errs:
             raise errs[0]
@@ -151,10 +153,15 @@ class Maint:
 
 
 async def checkpoint(app: "App") -> None:
-    """检查点单独调度；失败交给 Jobs 登记，主写连接不接管。"""
-    busy, _, _ = await app.job_manager.thread(retention.checkpoint, app.db.path, False, kind="db_checkpoint")
-    if busy:
-        raise sqlite3.OperationalError("background WAL checkpoint is busy")
+    """检查点单独调度（pam.db + agent_sessions.db）；失败交给 Jobs 登记，主写连接不接管。"""
+    adb = getattr(app, "agent_db", None)
+    paths = [app.db.path] + ([adb.path] if adb is not None and adb.path != app.db.path and adb.path.exists() else [])
+    busy_any = False
+    for path in paths:
+        busy, _, _ = await app.job_manager.thread(retention.checkpoint, path, False, kind="db_checkpoint")
+        busy_any = busy_any or bool(busy)
+    if busy_any:
+        log.debug("后台 WAL 检查点遇到活跃读写，下拍再试")
 
 
 def start(app: "App", stop: asyncio.Event) -> "asyncio.Task":

@@ -49,7 +49,12 @@ enum HelloAuth { case refresh(String), secret(String) }
         }
     }
 }
+@MainActor enum Store {
+    static var firstOpenPending = false
+    static var boundLocal = false
+}
 @MainActor final class Harness {
+    var firstRun = false
     var removed = false
     var reverify = false
     var loginIssue: String?
@@ -78,11 +83,13 @@ func check(_ name: String, _ ok: Bool) {
     print((ok ? "ok  " : "FAIL") + " " + name)
     if !ok { failures += 1 }
 }
-@MainActor func scenario(_ replies: [Reply], targets: [String]? = nil) async -> (Harness, Bool) {
+@MainActor func scenario(_ replies: [Reply], targets: [String]? = nil, boundLocal: Bool = false, firstOpenPending: Bool = false) async -> (Harness, Bool) {
     CoreHTTP.replies = replies
     CoreHTTP.calls = []
     Keychain.token = "saved-test-token"
     Keychain.cleared = 0
+    Store.boundLocal = boundLocal
+    Store.firstOpenPending = firstOpenPending
     let state = Harness()
     state.targets = targets ?? replies.indices.map { "entry-\($0)" }
     return (state, await state.refresh())
@@ -92,7 +99,7 @@ check("首入口401后继续用现有令牌刷新第二入口", success && recov
 let (forbidden, recovered403) = await scenario([.status(403), .ok])
 check("普通403也不提前重新登录", recovered403 && forbidden.loginCalls == 0 && forbidden.applied != nil)
 let (expired, relogged) = await scenario([.status(401), .status(403)])
-check("全部拒绝后才重新登录一次", relogged && expired.loginCalls == 1 && CoreHTTP.calls.count == 2)
+check("全部拒绝判定令牌作废：清令牌并进入重新验证，不静默重登", !relogged && expired.reverify && expired.refreshToken == nil && Keychain.token == nil && expired.loginCalls == 0 && CoreHTTP.calls.count == 2)
 let (offline, offlineResult) = await scenario([.unavailable, .unavailable])
 check("纯网络失败保留身份不重新登录", !offlineResult && offline.loginCalls == 0 && offline.refreshToken != nil)
 let (removed, removedResult) = await scenario([.removed, .ok])
@@ -105,29 +112,33 @@ let (topology, topologyResult) = await scenario([.topology, .ok])
 check("非主核更新拓扑后继续刷新", topologyResult && topology.topologies == 1 && topology.loginCalls == 0)
 // ---- 令牌作废后的处理（LoginRecovery）----
 let (dead, deadResult) = await scenario([.status(401), .status(401)])
-check("全部入口 401：清钥匙串一次、标记重新验证、仍转入登录 / 确认流程一次", deadResult && dead.refreshToken == nil && Keychain.token == nil && Keychain.cleared == 1 && dead.reverify && dead.loginCalls == 1)
-let (remoteGone, _) = await scenario([.unavailable, .status(401)], targets: ["https://core.example", "http://127.0.0.1:8765"])
-check("云端连不上、只有本机核 401：不算令牌作废，令牌留着，仍沿用原来的免口令尝试", remoteGone.refreshToken != nil && Keychain.token != nil && !remoteGone.reverify && remoteGone.loginCalls == 1)
-let (soloDead, _) = await scenario([.status(401)], targets: ["http://127.0.0.1:8765"])
-check("只连本机核而它 401：令牌作废，清掉并走免口令登录", soloDead.refreshToken == nil && Keychain.token == nil && soloDead.reverify && soloDead.loginCalls == 1)
+check("全部入口 401：清钥匙串一次、标记重新验证，不再静默重登", !deadResult && dead.refreshToken == nil && Keychain.token == nil && Keychain.cleared == 1 && dead.reverify && dead.loginCalls == 0)
+let (remoteGone, _) = await scenario([.unavailable, .status(401)], targets: ["https://core.example", "http://127.0.0.1:8765"], boundLocal: true)
+check("云端连不上、只有本机核 401（已绑定本机）：不算令牌作废，令牌留着，走本机免登录", remoteGone.refreshToken != nil && Keychain.token != nil && !remoteGone.reverify && remoteGone.loginCalls == 1)
+let (soloDead, soloDeadResult) = await scenario([.status(401)], targets: ["http://127.0.0.1:8765"], boundLocal: true)
+check("只连本机核而它 401：令牌作废，清掉并标记重新验证", !soloDeadResult && soloDead.refreshToken == nil && Keychain.token == nil && soloDead.reverify && soloDead.loginCalls == 0)
 let (remoteDead, _) = await scenario([.status(403), .unavailable], targets: ["https://core.example", "http://127.0.0.1:8765"])
 check("云端明确拒绝、本机核连不上：令牌作废", remoteDead.refreshToken == nil && Keychain.token == nil && remoteDead.reverify)
-let (remoteDead2, _) = await scenario([.status(401), .status(401)], targets: ["https://core.example", "http://127.0.0.1:8765"])
-check("云端和本机核都 401：令牌作废（云端的拒绝算数）", remoteDead2.refreshToken == nil && remoteDead2.reverify && remoteDead2.loginCalls == 1)
+let (remoteDead2, remoteDead2Result) = await scenario([.status(401), .status(401)], targets: ["https://core.example", "http://127.0.0.1:8765"])
+check("云端和本机核都 401：令牌作废（云端的拒绝算数）", !remoteDead2Result && remoteDead2.refreshToken == nil && remoteDead2.reverify && remoteDead2.loginCalls == 0)
 let (limited, limitedResult) = await scenario([.tooMany, .lanOnly])
 check("太频繁 / 只允许局域网：没有拒绝令牌的结论，不清令牌、不重新登录", !limitedResult && limited.refreshToken != nil && Keychain.token != nil && !limited.reverify && limited.loginCalls == 0 && limited.loginIssue == "lan_only")
 let (netDown, _) = await scenario([.unavailable])
 check("纯断网不清令牌", netDown.refreshToken != nil && Keychain.token != nil && !netDown.reverify)
 let (okAfter401, okAfter401Result) = await scenario([.status(401), .ok], targets: ["https://a.example", "https://b.example"])
 check("第一个入口 401、第二个换到新令牌：不清令牌", okAfter401Result && okAfter401.reverify == false && Keychain.cleared == 0)
-CoreHTTP.replies = [.ok]; CoreHTTP.calls = []
+CoreHTTP.replies = [.ok]; CoreHTTP.calls = []; Store.firstOpenPending = false; Store.boundLocal = false
 let saved = Harness(); saved.refreshToken = nil; saved.targets = ["saved"]
 let savedResult = await saved.refresh()
 check("内存无令牌时读取持久化令牌", savedResult && saved.applied != nil && saved.loginCalls == 0)
-Keychain.token = nil
+Keychain.token = nil; Store.firstOpenPending = false; Store.boundLocal = false
 let fresh = Harness(); fresh.refreshToken = nil
 let freshResult = await fresh.refresh()
-check("没有保存令牌才直接登录", freshResult && fresh.loginCalls == 1)
+check("没有保存令牌时进入重新验证而非静默重登", !freshResult && fresh.reverify && fresh.loginCalls == 0)
+Store.firstOpenPending = true
+let pending = Harness(); pending.refreshToken = nil
+let pendingResult = await pending.refresh()
+check("首启试连（firstOpenPending）走 autoLogin", pendingResult && pending.loginCalls == 1)
 print(failures == 0 ? "ALL PASS" : "\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
 '''

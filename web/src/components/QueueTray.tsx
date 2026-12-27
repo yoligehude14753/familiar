@@ -41,7 +41,17 @@ export function QueueTray({ items, editingId, acts }: { items: QueueItem[]; edit
             const editing = it.message_id === editingId
             const pending = !!it.local && !it.error
             const steer = it.delivery === 'steer'
+            const participant = it.sender?.role === 'participant'
+            const sender = participant ? (it.sender?.display_name ?? '') : ''
             const draggable = !editing && !it.local && items.length > 1
+            const more = [
+              compact && !participant && !steer && { label: tr('插入'), onSelect: () => acts.steerNow(it.message_id) },
+              compact && !participant && { label: tr('编辑'), onSelect: () => acts.edit(it) },
+              draggable && i > 0 && { label: tr('上移一位'), onSelect: () => move(it.message_id, i - 1) },
+              draggable && i < items.length - 1 && { label: tr('下移一位'), onSelect: () => move(it.message_id, i + 1) },
+              canMoveQueuedToSide(it) && { label: tr('移到新旁聊'), onSelect: () => acts.toSide(it.message_id) },
+              compact && { label: tr('删除'), danger: true, onSelect: () => acts.remove(it.message_id) },
+            ]
             return (
               <li key={it.message_id} className={'queue-row' + (steer ? ' steer' : '') + (editing ? ' editing' : '') + (drag === it.message_id ? ' dragging' : '') + (over === i && drag && drag !== it.message_id ? ' drop-over' : '')}
                 draggable={draggable}
@@ -60,6 +70,7 @@ export function QueueTray({ items, editingId, acts }: { items: QueueItem[]; edit
                 <span className="queue-text t-body ellipsis grow" title={it.text || undefined}>
                   {editing && <span className="queue-tag">{tr('编辑中')} · </span>}
                   <span className="queue-tag queue-mode">{busySendLabel(steer ? 'steer' : 'queue')} · </span>
+                  {sender && <span className="queue-tag queue-sender">{sender} · </span>}
                   {queueLabel(it)}
                 </span>
                 {it.error ? (
@@ -71,17 +82,10 @@ export function QueueTray({ items, editingId, acts }: { items: QueueItem[]; edit
                 ) : !editing && (
                   <span className={'queue-acts' + (i === 0 ? ' on' : '')}>
                     <button className="btn sm primary" disabled={pending} onClick={() => acts.sendNow(it.message_id)} title={tr('停掉这一轮，马上发这一条')}>{tr('立即发送')}</button>
-                    {!compact && !steer && <button className="btn sm" disabled={pending} onClick={() => acts.steerNow(it.message_id)}>{tr('插入')}</button>}
-                    {!compact && <button className="btn sm" disabled={pending} onClick={() => acts.edit(it)}>{tr('编辑')}</button>}
+                    {!compact && !participant && !steer && <button className="btn sm" disabled={pending} onClick={() => acts.steerNow(it.message_id)}>{tr('插入')}</button>}
+                    {!compact && !participant && <button className="btn sm" disabled={pending} onClick={() => acts.edit(it)}>{tr('编辑')}</button>}
                     {(!compact || pending) && <button className="btn sm" onClick={() => acts.remove(it.message_id)}>{tr('删除')}</button>}
-                    {!pending && <Menu fixed label={tr('更多')} items={[
-                      compact && !steer && { label: tr('插入'), onSelect: () => acts.steerNow(it.message_id) },
-                      compact && { label: tr('编辑'), onSelect: () => acts.edit(it) },
-                      draggable && i > 0 && { label: tr('上移一位'), onSelect: () => move(it.message_id, i - 1) },
-                      draggable && i < items.length - 1 && { label: tr('下移一位'), onSelect: () => move(it.message_id, i + 1) },
-                      canMoveQueuedToSide(it) && { label: tr('移到新旁聊'), onSelect: () => acts.toSide(it.message_id) },
-                      compact && { label: tr('删除'), danger: true, onSelect: () => acts.remove(it.message_id) },
-                    ]} />}
+                    {!pending && more.some(Boolean) && <Menu fixed label={tr('更多')} items={more} />}
                   </span>
                 )}
               </li>

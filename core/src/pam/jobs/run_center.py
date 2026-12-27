@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 from ..base import design
 from ..model import model_gate
 from ..base.timeconv import ms
+from ..runtime.capabilities import supervisor_snapshot
 
 if TYPE_CHECKING:
     from ..app import App
@@ -34,13 +35,19 @@ LIVE_BROWSER = frozenset({"queued", "starting", "running", "awaiting_user_input"
 
 def limit(key: str, default: Any) -> Any:
     """policies/runs.toml 里的一个值（如 "runs.scheduled"、"phone.max"），用到时现取。
-    runs.background 由「同时能处理几个请求」推出（pam.concurrency）；覆盖文件里写了、或没有自己的后端时照 runs.toml。"""
-    if key == "runs.background":
-        from ..model import concurrency
+    运行时覆盖文件里写了的优先；没覆盖且模型相关键（runs.background / subagents / subagents_per_session /
+    workflow_agents / summarize / share_host）能由当前模型容量派生时用派生值（pam.concurrency.derived_limits）；
+    否则使用包内默认 / 覆盖值（没有自己的后端时照 runs.toml）。"""
+    if design.overridden("runs", key):
+        return design.policy("runs").get(key, default)
+    if key.startswith("runs."):
+        name = key.split(".", 1)[1]
+        if name in ("background", "subagents", "subagents_per_session", "workflow_agents", "summarize", "share_host"):
+            from ..model import concurrency
 
-        n = concurrency.background()
-        if n is not None:
-            return n
+            derived = concurrency.derived_limits().get(name)
+            if derived is not None:
+                return derived
     if key == "runs.bg_commands":
         from ..runtime import vars as v
 
@@ -144,6 +151,16 @@ def live(app: "App") -> list:
     return [j for j in jm.registry.jobs.values() if j.live and j.via != "heavy"] if jm is not None else []
 
 
+def _capability_snapshot(app: "App") -> dict:
+    """运行态只读快照（capability-manifest/v2）。真实运行的 App 装配了能力表要读的对象；
+    单测里的最小假 App 缺这些属性时只回一份空快照，但装配齐全时算不出来照常抛错，不吞真实运行时的问题。"""
+    missing = [name for name in ("tools", "llm", "db", "session_store") if not hasattr(app, name)]
+    if missing:
+        return {"schema": "capability-manifest/v2", "orchestration_unlimited": False,
+                "devices": [], "agents": [], "delegated": [], "load": [], "quota": []}
+    return supervisor_snapshot(app)
+
+
 def status(app: "App") -> dict:
     """runs.status：正在跑 / 排队的运行、各自占了什么，模型门各后端的名额与各档排了多少，后台是否总暂停。"""
     out = {"model": app.llm.gate.status(), "paused": app.background.paused()}
@@ -173,4 +190,5 @@ def status(app: "App") -> dict:
             out["jobs"] = jm.status()
         except Exception:  # noqa: BLE001
             _warn("任务管理器状态")
+    out["capability_snapshot"] = _capability_snapshot(app)
     return out

@@ -49,9 +49,9 @@ MODEL = DEFAULT_MODEL
 
 TEMPERATURE = 0.4  # 独立模式的默认温度；三个 kind 各自在 llm_kinds.toml 里写自己的（0.2 / 0.4 / 0.7）
 JSON_ONLY_SYSTEM = (
-    "你是严格的 JSON 输出器。禁止输出任何思考过程、解释、前后缀或 markdown 围栏；"
-    "你的回复第一个字符必须是 {，最后一个字符必须是 }。"
-)  # 推理档模型缺这句时会把思考散文写进正文，JSON 永远出不来
+    "你是严格的结构化 JSON 生成器。只输出一个合法 JSON 对象，"
+    "禁止输出任何思考过程、解释、前后缀或 markdown 代码块。"
+)  # 推理档模型缺这句时会把思考散文写进正文；不写字面量「第一个字符必须是 {」避免 Qwen3.8 非思考模式在 { 后提前 EOS
 MAX_TOKENS = 4096  # 推理档模型会把预算先吃在思考上，1600 不够、content 会空或成散文；4096 实测 0.8s 返回干净 JSON
 DEFAULT_TIMEOUT = 60.0
 DEFAULT_RETRIES = 1  # 首次 + 重试 1 次
@@ -876,6 +876,30 @@ def parse_stage_json(raw: Any, stage: str) -> dict | None:
     return stage_parse_detail(raw, stage)["data"]
 
 
+def classify_stage_failure(fallback_reason: str | None,
+                           parse_result: str | None = "not_attempted") -> str | None:
+    """Map a stage fallback/parse outcome to the RPC-visible failure taxonomy."""
+    reason = str(fallback_reason or "")
+    parse = str(parse_result or "")
+    if not reason:
+        return None
+    if reason == "not_configured":
+        return "model_not_configured"
+    if reason == "no_material":
+        return "no_material"
+    if reason == "service_error":
+        return "provider_error"
+    if reason == "privacy_denied":
+        return "privacy_blocked"
+    if reason == "fact_rejected":
+        return "stage_rejected"
+    if reason in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
+        return "llm_output_invalid"
+    if parse in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
+        return "llm_output_invalid"
+    return "stage_rejected"
+
+
 def make_stage_diagnostic(
     stage: str,
     *,
@@ -885,9 +909,13 @@ def make_stage_diagnostic(
     parse_result: str = "not_attempted",
     accepted_slots: int = 0,
     fallback_reason: str | None = None,
+    stage_failure_kind: str | None = None,
+    gate_reason: str | None = None,
 ) -> dict:
     """构造固定形状的阶段诊断摘要（只含元数据；绝不携带响应原文 / 推理原文）。"""
     key = _norm_stage(stage) or str(stage)
+    failure_kind = (str(stage_failure_kind) if stage_failure_kind
+                    else classify_stage_failure(fallback_reason, parse_result))
     return {
         "stage": key,
         "attempted": bool(attempted),
@@ -896,7 +924,13 @@ def make_stage_diagnostic(
         "parse_result": str(parse_result or "not_attempted"),
         "accepted_slots": max(0, int(accepted_slots or 0)),
         "fallback_reason": str(fallback_reason) if fallback_reason else None,
+        "stage_failure_kind": failure_kind,
+        "gate_reason": str(gate_reason) if gate_reason else None,
     }
+
+
+# Public alias for callers that read the taxonomy helper by field name.
+stage_failure_kind = classify_stage_failure
 
 
 def skipped_stage_diagnostic(stage: str, fallback_reason: str) -> dict:
@@ -910,7 +944,7 @@ def attach_stage_diagnostic(doc: dict, diagnostic: dict | None) -> StageDocument
 
 
 def stage_diagnostic(doc: Any) -> dict | None:
-    """读取真实返回对象上的阶段摘要（兼容普通 dict 的私有键形式）；读取结果总是副本。"""
+    """读取真实返回对象上的阶段摘要（也支持普通 dict 的私有键形式）；读取结果总是副本。"""
     if isinstance(doc, StageDocument) and isinstance(getattr(doc, "_stage_diagnostic", None), dict):
         return dict(doc._stage_diagnostic)
     if isinstance(doc, dict) and isinstance(doc.get(STAGE_DIAGNOSTIC_KEY), dict):
@@ -933,16 +967,18 @@ def stage_body_length(raw: Any) -> int:
     return len(raw) if isinstance(raw, str) else 0
 
 
-def invoke_stage_call(call: Callable[..., Any], prompt: str, *, retry: bool = False) -> Any:
-    """调用阶段模型：兼容只收 prompt、收 system、或收 **kw 的真通道与测试替身。
+def invoke_stage_call(call: Callable[..., Any], prompt: str, *, retry: bool = False, temperature: float | None = None) -> Any:
+    """调用阶段模型：支持只收 prompt、收 system、或收 **kw 的真通道与测试替身。
 
     修复请求（`retry=True`）对接受 `**kw` 或显式 `retries` 参数的 call 传 `retries=0`，
     让宿主 `_KindCaller` / 独立 `caller` 关闭底层重试；只收 prompt（或只收 system）的原签名
-    保持兼容，不传它不支持的参数。
+    按原样调用，不传它不支持的参数。
     """
     kwargs: dict[str, Any] = {"system": JSON_ONLY_SYSTEM}
     if retry:
         kwargs["retries"] = 0
+    if temperature is not None:
+        kwargs["temperature"] = float(temperature)
     try:
         sig = inspect.signature(call)
     except (TypeError, ValueError):

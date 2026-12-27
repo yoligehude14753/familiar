@@ -52,7 +52,7 @@ async def test_subagent_context_derives_from_the_real_parent(app, monkeypatch):
     monkeypatch.setattr(app.subagents, "_run", capture)
     parent = ToolContext(session_id="main", origin="schedule", turn_id="turn-p", allow=frozenset({"memory", "web_search"}),
                          unattended=True, goal_id="goal-1", acceptance_rules=[{"text": "给出证据"}])
-    result = await app.subagents.spawn(parent, "查一下资料")
+    result = await app.subagents.spawn(parent, "查一下资料", target_node_id=None)
     await asyncio.sleep(0)
     await app.subagents.tasks[result["agent_id"]]
     context = app.session_store.session(result["session_id"])["context"]

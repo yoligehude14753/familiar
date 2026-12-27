@@ -681,6 +681,59 @@ def session_text(app: "App", scope, cx=None) -> dict[str, int]:
     return {"chats": n} if n else {}
 
 
+def _scrub_meta_text(text: str, scope, *, as_key: bool = False) -> tuple[str, bool]:
+    if not scope.hit(text):
+        return text, False
+    new = scope.line_scrub(text)
+    if scope.hit(new) or (as_key and not new):
+        new = scope.placeholder
+    return new, new != text
+
+
+def _scrub_meta_value(value, scope) -> tuple[object, bool]:
+    if isinstance(value, str):
+        return _scrub_meta_text(value, scope)
+    if isinstance(value, list):
+        changed = False
+        out = []
+        for item in value:
+            new_item, item_changed = _scrub_meta_value(item, scope)
+            out.append(new_item)
+            changed = changed or item_changed
+        return out, changed
+    if isinstance(value, dict):
+        changed = False
+        out = {}
+        for key, item in value.items():
+            new_key = key
+            if isinstance(key, str):
+                new_key, key_changed = _scrub_meta_text(key, scope, as_key=True)
+                changed = changed or key_changed
+            new_item, item_changed = _scrub_meta_value(item, scope)
+            changed = changed or item_changed
+            out[new_key] = new_item
+        return out, changed
+    return value, False
+
+
+def _scrub_meta(raw: str | None, scope) -> tuple[str, bool]:
+    """messages.meta 的遗忘改写：合法 JSON 逐层清掉命中的字符串叶子并保留无关键和 JSON 结构；不是 JSON 的原文命中就按行清或换成占位。"""
+    text = raw or ""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        if not scope.hit(text):
+            return text, False
+        scrubbed = scope.line_scrub(text)
+        if scope.hit(scrubbed):
+            scrubbed = scope.placeholder
+        return scrubbed, scrubbed != text
+    new_value, changed = _scrub_meta_value(value, scope)
+    if not changed:
+        return text, False
+    return json.dumps(new_value, ensure_ascii=False), True
+
+
 def forget(app: "App", scope, cx=None) -> dict[str, int]:
     """遗忘钩子（forget_run，会话表的属主）：聊天原话、早前对话的摘要（压缩摘要消息和压缩记录）里写到这件事的行删掉，
     待办清单里写到的条目删掉，「忘掉」计划那次工具调用里的说法换成占位。返回 summaries / messages / todos 三层。"""
@@ -707,7 +760,7 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
         said = 0
         if d.has("messages"):  # 聊天原话（拍板问题 1 选 (a)）：写到这件事的行删掉，聊天页也看不到；不再靠读侧围栏和打码挡
             for r in scope.hit_rows(d, "messages", ("content",), extra=("message_id", "role"),
-                                    where="role IN ('user','assistant','tool') AND meta NOT LIKE '%\"compaction\": true%'"):
+                                    where="COALESCE(meta, '') NOT LIKE '%\"compaction\": true%'"):
                 # 工具结果多是一整段 JSON：按行删会删坏格式，命中就整条换成占位
                 new = scope.placeholder if r.get("role") == "tool" else scope.line_scrub(r["content"])
                 message_patch_in(d, r["message_id"], content=new)
@@ -716,6 +769,16 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
                 try:
                     calls = json.loads(r["tool_calls"] or "[]")
                 except ValueError:
+                    new_calls, changed = _scrub_meta(r["tool_calls"], scope)
+                    if changed:
+                        message_patch_in(d, r["message_id"], tool_calls=new_calls)
+                        said += 1
+                    continue
+                if not isinstance(calls, list):
+                    new_calls, changed = _scrub_meta(r["tool_calls"], scope)
+                    if changed:
+                        message_patch_in(d, r["message_id"], tool_calls=new_calls)
+                        said += 1
                     continue
                 for tc in calls if isinstance(calls, list) else []:
                     fn = tc.get("function") if isinstance(tc, dict) else None
@@ -725,6 +788,11 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
                         fn["arguments"] = json.dumps({"removed": True})
                 message_patch_in(d, r["message_id"], tool_calls=json.dumps(calls, ensure_ascii=False))
                 said += 1
+            for r in scope.hit_rows(d, "messages", ("meta",), extra=("message_id",)):
+                new_meta, changed = _scrub_meta(r.get("meta"), scope)
+                if changed:
+                    message_patch_in(d, r["message_id"], meta=new_meta)
+                    said += 1
         if said:
             out["messages"] = said
         t = 0

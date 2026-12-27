@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..base import design
 from .. import prompts
-from ..mesh.nodes import PHONES, cmd_names, label as node_label, find as nodes_find, ranked
+from ..mesh.nodes import DESKTOPS, PHONES, _noun as node_noun, cmd_names, label as node_label, find as nodes_find, ranked
 
 if TYPE_CHECKING:
     from ..app import App
@@ -164,23 +164,34 @@ def _envs(app: "App", phone_state: str, phone: dict | None, cache: dict | None, 
                     "note": "在 Familiar 主机上，browser.browse 派任务；网页版购物 / 外卖多半要他自己登录"})
     for m in macs or []:
         st = m.get("state")
+        is_mac = m.get("platform") == "macos"
         if m.get("online"):
-            status, note = "ready", f"在线，可以 exec.run / file.* 带 device_id={m['node_id']} 在上面做" + ("；但锁屏了，屏幕上的点按、截屏、读屏要他先解锁" if st == "locked" else "")
+            if is_mac:
+                status, note = "ready", f"在线，可以 exec.run / file.* 带 device_id={m['node_id']} 在上面做" + ("；但锁屏了，屏幕上的点按、截屏、读屏要他先解锁" if st == "locked" else "")
+            else:
+                status, note = "ready", f"在线，可以 computer / clipboard 带 device_id={m['node_id']} 在上面做（仅支持电脑操作与剪贴板）" + ("；但锁屏了，屏幕上的点按、截屏、读屏要他先解锁" if st == "locked" else "")
         elif m.get("silent"):
-            status, note = "silent", "没响应（连接还在，可能正忙或合盖睡着了）；exec.run / file.* 带 device_id 调时会先试着叫醒一次"
+            ops = "exec.run / file.*" if is_mac else "computer / clipboard"
+            status, note = "silent", f"没响应（连接还在，可能正忙或合盖睡着了）；{ops} 带 device_id 调时会先试着叫醒一次"
         elif m.get("reconnecting"):
-            status, note = "reconnecting", "刚断开几秒，多半在重连；exec.run / file.* 带 device_id 照常调，会先等它连回来"
+            ops = "exec.run / file.*" if is_mac else "computer / clipboard"
+            status, note = "reconnecting", f"刚断开几秒，多半在重连；{ops} 带 device_id 照常调，会先等它连回来"
         else:
-            status, note = "offline", "不在线，读不到他电脑上的文件" + {"sleeping": "（睡着了，合盖或休眠，叫醒后会自己连回来）",
-                                                                "quit": "（Familiar 在那台 Mac 上退出了，要他重新打开）"}.get(st or "", "")
+            who = node_noun(m)
+            what = "读不到他电脑上的文件" if is_mac else "读不到屏幕和剪贴板"
+            status, note = "offline", f"不在线，{what}" + {"sleeping": "（睡着了，合盖或休眠，叫醒后会自己连回来）",
+                                                           "quit": f"（Familiar 在{who}上退出了，要他重新打开）"}.get(st or "", "")
         out.append({"venue": COMPUTER, "label": f"电脑{node_label(m)}", "status": status, "note": note})
     return out
 
 
-def _macs(app: "App") -> list[dict]:
-    """他的 Mac：在线的在前，其次是没响应、连接还在的和刚断开在重连的，最后是断开的；同一档里最近在用的在前。"""
-    macs = ranked([n for n in app.nodes.list() if n.get("platform") == "macos"])
-    return sorted(macs, key=lambda n: 0 if n.get("online") else (1 if n.get("silent") or n.get("reconnecting") else 2))
+def _computers(app: "App") -> list[dict]:
+    """他的电脑（Mac / Windows / Linux）：在线的在前，其次是没响应、连接还在的和刚断开在重连的，最后是断开的；同一档里最近在用的在前。"""
+    desktops = ranked([n for n in app.nodes.list() if n.get("platform") in DESKTOPS])
+    return sorted(desktops, key=lambda n: 0 if n.get("online") else (1 if n.get("silent") or n.get("reconnecting") else 2))
+
+
+_macs = _computers
 
 
 def _phone(app: "App") -> tuple[str, dict | None]:
@@ -219,7 +230,7 @@ async def decide(app: "App", wait_apps: float | None = None) -> Facts | None:
         await ensure_apps(app, phone, wait_apps)
     nid = phone["node_id"] if phone else None
     cache = _installed(nid) if app.modules.enabled("phone_usage") else None  # 关着时之前拉过的列表也不再写给模型
-    macs = _macs(app)
+    macs = _computers(app)
     envs = _envs(app, state, phone, cache, macs)
     if not envs:
         return None
@@ -228,6 +239,7 @@ async def decide(app: "App", wait_apps: float | None = None) -> Facts | None:
     f = Facts(phone_state=state if phone_on else "disabled", phone_id=nid, phone_label=node_label(phone) if phone else "",
               apps=apps, apps_known=bool(cache and cache.get("apps") is not None), browser=app.modules.enabled("browser"), envs=envs,
               computers=[{"node_id": m["node_id"], "label": node_label(m), "status": e["status"]} for m, e in zip(macs, comp_envs)])
+    setattr(f, "computer_platforms", [m.get("platform") or "" for m in macs])
     if state == "control_off" and phone is not None:
         f.why = ios_blocked(phone) or ""
     if state == NO_CONTROL:
@@ -304,8 +316,17 @@ def _guides(f: Facts) -> list[str]:
         out.append(prompts.render("blocks/venue/phone_abilities_off", names="、".join(f.abilities_off)).strip())
     if f.browser:
         out.append(prompts.load("blocks/venue/browser").strip())
-    for c in f.computers[:1]:  # 多台 Mac 只给最靠前（在线 / 最近在用）那台的用法，其余台的状态在上面各环境里
-        if c["status"] in ("ready", "reconnecting", "silent"):  # 没响应的那台：exec.run / file.* 带 device_id 调时会先试着叫醒，没醒由工具照实报
+    platforms = getattr(f, "computer_platforms", []) or []
+    for idx, c in enumerate(f.computers[:1]):  # 多台电脑只给最靠前（在线 / 最近在用）那台的用法，其余台的状态在上面各环境里
+        plat_code = platforms[idx] if idx < len(platforms) else "macos"
+        is_mac = plat_code == "macos"
+        if not is_mac:
+            plat = "Windows" if plat_code == "windows" else "Linux"
+            if c["status"] in ("ready", "reconnecting", "silent"):
+                out.append(f"电脑{c['label']}（{plat}）：要在它上面看屏幕、点按、打字或读写剪贴板时，用 computer / clipboard 带 device_id={c['node_id']}（这个节点只提供电脑操作与剪贴板）。")
+            else:
+                out.append(f"电脑{c['label']}（{plat}）此刻不在线：读不到它上面的屏幕和剪贴板，要他打开那台电脑上的 Familiar。")
+        elif c["status"] in ("ready", "reconnecting", "silent"):  # 没响应的那台：exec.run / file.* 带 device_id 调时会先试着叫醒，没醒由工具照实报
             out.append(prompts.render("blocks/venue/computer", device=c["label"], node_id=c["node_id"]).strip())
         else:
             out.append(prompts.render("blocks/venue/computer_offline", device=c["label"], **COMPUTER_AWAY["offline"]).strip())

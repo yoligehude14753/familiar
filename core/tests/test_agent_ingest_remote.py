@@ -184,7 +184,11 @@ async def test_remote_client_matches_local_scan(app, remote_app, home, tmp_path)
     want = texts(app)
     with app.db.write() as c:
         c.execute("DELETE FROM observations")
-        c.execute("DELETE FROM agent_ingest_files")
+        # agent_ingest_files moved to agent_sessions.db (Wave 3)
+        with app.agent_db.write() as _ac:
+            _ac.execute("DELETE FROM agent_ingest_files")
+            _ac.execute("DELETE FROM agent_observations")
+            _ac.execute("DELETE FROM agent_observation_bodies")
     rpc = Rpc(app, background=lambda c: None)
     r = await client_round(rpc, home)
     assert r["plan"]["on"] and r["added"] > 0
@@ -237,14 +241,19 @@ async def test_remote_rejects_foreign_device_and_paths(remote_app, home, tmp_pat
     assert e.value.code == "bad_request"
     await rpc.call("agents.ingest.plan", {"device_id": DEV, "platform": "macos", "home": str(home)}, _Conn([DEV]))
     bad = [str(tmp_path / "secret/x.jsonl"), str(home / ".claude/projects/p/../../../../etc/x.jsonl"),
-           str(home / ".claude/projects/p/s/subagents/a.jsonl"), str(home / ".claude/projects/p/a.txt")]
+           str(home / ".claude/projects/p/a.txt")]
     r = await rpc.call("agents.ingest.diff", {"device_id": DEV, "files": [
         {"source": "claude", "path": b, "size": 10, "mtime": NOW} for b in bad]}, _Conn([DEV]))
     assert r["want"] == []
+    # Claude subagents/*.jsonl 现在由 Fix #2 纳入仅用量采集（仍校验位于授权 roots 内）
+    sub_path = str(home / ".claude/projects/p/s/subagents/a.jsonl")
+    r_sub = await rpc.call("agents.ingest.diff", {"device_id": DEV, "files": [
+        {"source": "claude", "path": sub_path, "size": 10, "mtime": NOW}]}, _Conn([DEV]))
+    assert r_sub["want"] == [{"source": "claude", "path": sub_path, "offset": 0}]
     r = await rpc.call("agents.ingest.push", {"device_id": DEV, "files": [
         {"source": "claude", "path": bad[0], "size": 10, "mtime": NOW, "offset": 0, "end": 10, "z": deflate(b"{}\n")}]}, _Conn([DEV]))
     assert r["files"] == [] and r["added"] == 0
-    assert not remote_app.db.one("SELECT 1 AS x FROM agent_ingest_files")
+    assert not remote_app.agent_db.one("SELECT 1 AS x FROM agent_ingest_files")
 
 
 async def test_remote_windows_roots_and_core_reads_local(app, home):
@@ -316,8 +325,7 @@ async def test_remote_switches_forget_and_progress_text(remote_app, home):
     # 数据源页上关掉 Codex 这一行：plan 不再下发，push 也不收
     await client_round(rpc, home)
     assert app.ingest.get_source("agent.codex") is not None
-    with app.db.write() as c:
-        c.execute("UPDATE ingest_sources SET read_enabled=0 WHERE source='agent.codex'")
+    app.ingest.set_switches("agent.codex", read_enabled=False)
     plan = await rpc.call("agents.ingest.plan", {"device_id": DEV, "platform": "macos", "home": str(home)}, _Conn([DEV]))
     assert "codex" not in {s["id"] for s in plan["sources"]}
     assert ai.agent_on("codex") is False
@@ -333,17 +341,17 @@ async def test_remote_switches_forget_and_progress_text(remote_app, home):
     # 整源删除：水位不清，这台机器的读取进度留着（不从头重读），会话登记里的标题、回合抹掉；再推一遍也不入库
     out = await rpc.call("sources.forget", {"source": "agent.claude_code"}, None)
     assert out["observations"] > 0
-    rows = app.db.all("SELECT state FROM agent_ingest_files WHERE agent='claude'")
+    rows = app.agent_db.all("SELECT state FROM agent_ingest_files WHERE agent='claude'")
     assert rows and all(json.loads(r["state"])["turns"] == 0 and json.loads(r["state"])["title"] == "" for r in rows)
     await rpc.call("agents.ingest.plan", {"device_id": DEV, "platform": "macos", "home": str(home)}, _Conn([DEV]))
-    assert app.db.one("SELECT 1 AS x FROM agent_ingest_files WHERE agent='claude'")
+    assert app.agent_db.one("SELECT 1 AS x FROM agent_ingest_files WHERE agent='claude'")
     await client_round(rpc, home)
-    assert not app.db.one("SELECT 1 AS x FROM observations WHERE source='agent.claude_code'")
+    assert not app.agent_db.one("SELECT 1 AS x FROM agent_observations WHERE source='agent.claude_code'")
     # 水位为空（换了 Core、数据被重置）：这台机器的读取进度也清掉，下一轮从头读
-    with app.db.write() as c:
-        c.execute("UPDATE ingest_sources SET cursor=NULL WHERE source='agent.claude_code'")
+    with app.agent_db.write() as c:
+        c.execute("UPDATE agent_ingest_sources SET cursor=NULL WHERE source='agent.claude_code'")
     await rpc.call("agents.ingest.plan", {"device_id": DEV, "platform": "macos", "home": str(home)}, _Conn([DEV]))
-    assert not app.db.one("SELECT 1 AS x FROM agent_ingest_files WHERE agent='claude'")
+    assert not app.agent_db.one("SELECT 1 AS x FROM agent_ingest_files WHERE agent='claude'")
 
 
 async def test_two_nodes_same_home_read_once_one_row_each(remote_app, home):
@@ -485,7 +493,11 @@ async def test_remote_big_files_read_in_segments(app, remote_app, home, monkeypa
     want = texts(app)
     with app.db.write() as c:
         c.execute("DELETE FROM observations")
-        c.execute("DELETE FROM agent_ingest_files")
+        # agent_ingest_files moved to agent_sessions.db (Wave 3)
+        with app.agent_db.write() as _ac:
+            _ac.execute("DELETE FROM agent_ingest_files")
+            _ac.execute("DELETE FROM agent_observations")
+            _ac.execute("DELETE FROM agent_observation_bodies")
     rpc = Rpc(app, background=lambda c: None)
     PUSHES.clear()
     await client_round(rpc, home)
@@ -609,7 +621,7 @@ async def test_workbuddy_remote_usage_matches_disk(remote_app, home):
     rpc = Rpc(remote_app, background=lambda c: None)
     assert (await client_round(rpc, home))['added'] > 0
     assert (await client_round(rpc, home))['added'] == 0
-    state = remote_app.db.one("SELECT state FROM agent_ingest_files WHERE agent='workbuddy'")
+    state = remote_app.agent_db.one("SELECT state FROM agent_ingest_files WHERE agent='workbuddy'")
     assert json.loads(state['state'])['usage_rounds']
     intent, = obs_rows(remote_app, "kind='agent.intent'")
     assert next(e for e in json.loads(intent['entities']) if e['type'] == 'agent_turn')['user_texts'] == local.user_texts
@@ -621,7 +633,7 @@ async def test_workbuddy_remote_usage_matches_disk(remote_app, home):
 
 
 def _node_state(app, agent: str) -> dict:
-    row = app.db.one("SELECT state FROM agent_ingest_files WHERE agent=? AND path LIKE 'node:%' ORDER BY path DESC", (agent,))
+    row = app.agent_db.one("SELECT state FROM agent_ingest_files WHERE agent=? AND path LIKE 'node:%' ORDER BY path DESC", (agent,))
     assert row is not None
     return json.loads(row["state"])
 
@@ -775,7 +787,7 @@ async def test_remote_opencode_usage_rounds(remote_app, home):
     c.close()
     rpc = Rpc(remote_app, background=lambda c: None)
     assert (await client_round(rpc, home))["added"] > 0
-    state = remote_app.db.one("SELECT state FROM agent_ingest_files WHERE agent='opencode' AND path LIKE '%#%'")
+    state = remote_app.agent_db.one("SELECT state FROM agent_ingest_files WHERE agent='opencode' AND path LIKE '%#%'")
     rounds = json.loads(state["state"])["usage_rounds"]
     assert len(rounds) == 1 and rounds[0][3][:5] == [8951, 1792, 0, 111, 42]
     pushed, = familiar.load_remote_sessions(remote_app.cfg.db_path, year=2026, tz=timezone.utc,

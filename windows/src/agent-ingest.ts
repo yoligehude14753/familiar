@@ -1,529 +1,867 @@
-// 读这台 Windows 电脑上其他 AI 工具（Claude Code / Codex / Cursor …）的会话，传给 Core 解析（proto/CONTRACT.md「其他 agent 会话摄取」、docs/design/agent-ingest-client.md）。
-// 壳只做「按 Core 下发的发现表找文件、按 Core 给的偏移读新增的整行、按 Core 给的规则裁剪、raw deflate 后上传」；解析、分段、去重、水位都在 Core。
-// 连 Core 的 WS 在页面里：调用经 preload 转给页面（web lib/agentRelay.ts，只放行 agents.ingest.plan / diff / push）。
-// 节奏：从新到旧读；大文件一段段读（每段 chunk_bytes、切在换行上），读完一段接着读下一段；每批之间歇 Core 给的 wait_ms，
-//   Core 说 yield（用户正在用 / 后台总暂停）就结束这一轮，下一轮从 Core 记的偏移接着读。
-// .jsonl.zst / .jsonl.zstd 归档：边解压边读，偏移按解压后的字节算（node:zlib 的 zstd，同 Orca）；SQLite 来源用 node:sqlite（同 Orca，Electron 43 / Node 24 自带）。
-// 下面几段搬自 Orca（MIT，Copyright (c) 2026 Lovecast Inc.，https://github.com/stablyai/orca @ 2bb20586ebc39d605e16d95f57420e20a16e7485，
-// 许可证原文 third_party/orca/LICENSE，搬了什么见 third_party/orca/agent-ingest.md）：
-//   forEachSessionFile ← src/main/ai-vault/session-scanner-discovery.ts（改：谓词换成 Core 下发的 match，去掉 WSL 闸门和 issues）
-//   NewestFiles ← src/main/ai-vault/session-newest-files.ts SessionNewestFiles（改名，逻辑原样）
-//   createConcurrencyGate ← src/main/ai-vault/remote-session-scan-concurrency.ts（原样）
-//   readRange ← src/main/ai-vault/local-log-tail-reader.ts readLocalLogTailRange（改：读到最后一个换行为止，截短时让 Core 从头读）
-//   openSqliteReadonly ← src/main/ai-vault/session-scanner-opencode-sqlite-open.ts（改：node:sqlite DatabaseSync，只读 + query_only）
-//   zstdTranscriptStream ← src/main/native-chat/transcript-zstd-decompression.ts（@ 0184d8187de369349ac447bb50fa0b7f9c68a4f2，原样）
-import { createReadStream } from 'node:fs'
-import { open, readdir, stat } from 'node:fs/promises'
-import { join } from 'node:path'
-import { pipeline, type Readable } from 'node:stream'
-import { createZstdDecompress, deflateRawSync } from 'node:zlib'
+// 年报计量由本机 Python worker 解析后匿名聚合；会话正文并行走 Core 的 agents.ingest.plan/diff/push，由 Core 复用现有 parser 入库。
+// worker 走 stdin/stdout JSONL，stderr 不进 RPC；aggregate payload 只保留契约字段，正文 / 路径 / cwd / 标题 / 工具 / 原始 id 都不进统计。
+// 运行时不联网安装、不解压种子、不起完整 Core：只认包内 uv.lock 匹配的 <runtime>/envs/<lock_hash>/python；
+// 找不到就报 runtime_missing / local_parser_unavailable；transcript 同步独立运行，不依赖年报 worker。
+import { spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import * as path from 'node:path'
+import { defaultRuntimeDir, lockDigest, paths, type CoreLayout } from './local-core'
+import { runTranscriptRound, type Plan as TranscriptPlan } from './agent-ingest-remote'
 
-export type Match = { exts: string[]; seg: string; names: string[]; prefix: string; skip_dirs: string[] }
-export type Rules = { keep: Record<string, string[]>[]; drop: string[]; cap_in?: string[]; cap: number }
-export type Query = { sql: string; params: unknown[]; cursor: Record<string, unknown> }
-export type PlanSource = { id: string; agent: string; name: string; fmt: 'jsonl' | 'json' | 'sqlite'; roots: string[]; match: Match; lines?: Rules; sqlite?: Record<string, Query> }
-export type Limits = { chunk_bytes: number; push_bytes: number; push_files: number; diff_page: number; sql_limit: number; whole_bytes: number }
-export type Advice = { wait_ms?: number; yield?: boolean }
-export type Plan = { on: boolean; reason?: string; sources: PlanSource[]; limits: Limits; advice?: Advice; env_keys?: string[] }
+export const WORKER_PROTOCOL_VERSION = 1
+export const WORKER_MODULE = 'pam.agent_ingest.local_worker'
+export const WORKER_TIMEOUT_MS = 120_000
+export const MAX_AGGREGATE_SESSIONS = 500
+export const MAX_AGGREGATE_REQUEST_BYTES = 4 * 1024 * 1024
+export const RUNTIME_MISSING = 'runtime_missing'
+export const LOCAL_PARSER_UNAVAILABLE = 'local_parser_unavailable'
+
 export type Call = (method: string, params: Record<string, unknown>) => Promise<any>
-type FileWithMtime = { path: string; mtimeMs: number; size: number }
+export type Platform = 'windows' | 'linux'
 
-/** 一行超过一块还没遇到换行时，最多再往后找这么多字节；再长的行跳过 */
-const MAX_LINE = 64 * 1024 * 1024
+const DIMS = ['input', 'cached_input', 'cache_write', 'output'] as const
+type Dim = (typeof DIMS)[number]
+type UsageDim = Dim | 'reasoning'
 
-// ---------- 发现（Orca forEachSessionFile / isDiscoverableSessionFile） ----------
-/** 这份文件是不是这条来源的会话：同 Core sources.Source.accepts（skip_dirs 在遍历时已整棵跳过） */
-export function accepts(m: Match, path: string): boolean {
-  const p = path.replace(/\\/g, '/')
-  if (!m.exts.some((e) => p.endsWith(e))) return false
-  const base = p.slice(p.lastIndexOf('/') + 1)
-  return (!m.seg || p.includes(`/${m.seg}/`)) && (!m.names.length || m.names.includes(base)) && base.startsWith(m.prefix)
+const MAX_TOKENS = 2 ** 53 - 1
+const MAX_STRING = 256
+const MAX_MODEL = 128
+const MAX_TIER = 64
+const MAX_SLICES = 1000
+const MAX_TURNS = 10_000_000
+const SAFE_TOKEN = /^[A-Za-z0-9._:-]{1,128}$/
+
+export type WorkerUsage = Record<UsageDim, number>
+export type WorkerEvidence = { reported: string[]; derived: string[]; conflicts: string[] }
+export type WorkerSlice = {
+  replay_key?: string
+  model: string
+  service_tier: string
+  long_context: boolean
+  usage: WorkerUsage
+  evidence: WorkerEvidence
+}
+export type WorkerSession = {
+  session_key: string
+  source: string
+  started_at: number
+  ended_at: number
+  human: boolean
+  turns: number
+  model: string
+  slices: WorkerSlice[]
+  estimated?: boolean
+  usage_missing?: number
+}
+export type WorkerCoverage = {
+  status?: string
+  source?: string
+  sources: string[]
+  files?: number
+  sessions?: number
+  skipped?: number
+  errors?: number
+  started_at?: number
+  finished_at?: number
+  reason?: string
+}
+export type WorkerResult = {
+  year: number
+  timezone: string
+  parser_version: string
+  coverage: WorkerCoverage
+  sessions: WorkerSession[]
+}
+export type WorkerRequest = {
+  op: 'scan'
+  protocol_version: 1
+  identity_secret: string
+  home: string
+  year: number
+  timezone: string
+  sources?: string[]
+  blocked?: string[]
+  parser_version?: string
 }
 
-/** Streams matches to `onFile` so a bounded consumer never retains the whole tree. */
-export async function forEachSessionFile(dirPath: string, m: Match, onFile: (path: string) => Promise<void>, signal?: AbortSignal): Promise<void> {
-  signal?.throwIfAborted()
-  let entries
-  try {
-    entries = await readdir(dirPath, { withFileTypes: true })
-  } catch {
-    return
-  }
-  for (const entry of entries) {
-    signal?.throwIfAborted()
-    const fullPath = join(dirPath, entry.name)
-    if (entry.isDirectory()) {
-      // Skip whole subtrees an agent never wants (e.g. subagent transcripts), avoiding the readdir cost of descending into them.
-      if (!m.skip_dirs.includes(entry.name)) await forEachSessionFile(fullPath, m, onFile, signal)
-      continue
-    }
-    if (entry.isFile() && accepts(m, fullPath)) {
-      await onFile(fullPath)
-    }
-  }
+export type IngestStatus = { status: string; state: string; reason?: string }
+
+export type RuntimeSelection = {
+  python: string
+  runtime: string
+  coreSrc: string
+  diarySrc: string
+  platform: NodeJS.Platform
+  source: 'selector' | 'layout'
+  lockHash?: string
+}
+export type RuntimeSelectorContext = {
+  layout?: CoreLayout
+  env: Record<string, string | undefined>
+  platform: NodeJS.Platform
+  coreSrc: string
+  diarySrc: string
+}
+export type RuntimeSelectorResult = string | {
+  python?: string
+  runtime?: string
+  coreSrc?: string
+  diarySrc?: string
+} | null | undefined
+export type RuntimeSelector = (ctx: RuntimeSelectorContext) => RuntimeSelectorResult | Promise<RuntimeSelectorResult>
+
+export type SpawnFn = (command: string, args: readonly string[], options: {
+  env?: NodeJS.ProcessEnv
+  stdio?: Array<'pipe' | 'ignore' | 'inherit'>
+  windowsHide?: boolean
+  cwd?: string
+}) => ChildProcess
+
+export type LocalWorkerOptions = {
+  python: string
+  request: WorkerRequest
+  coreSrc: string
+  diarySrc: string
+  env?: Record<string, string | undefined>
+  cwd?: string
+  platform?: NodeJS.Platform
+  timeoutMs?: number
+  signal?: AbortSignal
+  spawnImpl?: SpawnFn
 }
 
-/** Retain only the requested newest files, preserving traversal order on ties.（Orca SessionNewestFiles） */
-export class NewestFiles {
-  private readonly files: FileWithMtime[] = []
-  private readonly limit: number
-
-  constructor(limit: number) {
-    this.limit = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit) || 0) : Infinity
-  }
-
-  add(file: FileWithMtime): void {
-    // The backfill enumerates with no limit; skip the insert search entirely.
-    if (!Number.isFinite(this.limit)) {
-      this.files.push(file)
-      return
-    }
-    if (this.limit <= 0) return
-    const last = this.files.at(-1)
-    if (this.files.length >= this.limit && last && file.mtimeMs <= last.mtimeMs) return
-    let low = 0
-    let high = this.files.length
-    while (low < high) {
-      const middle = (low + high) >>> 1
-      if (this.files[middle].mtimeMs >= file.mtimeMs) low = middle + 1
-      else high = middle
-    }
-    this.files.splice(low, 0, file)
-    if (this.files.length > this.limit) this.files.pop()
-  }
-
-  get size(): number {
-    return this.files.length
-  }
-
-  /** The unbounded path appends in traversal order, so the sort is not redundant. */
-  newest(): FileWithMtime[] {
-    return [...this.files].sort((a, b) => b.mtimeMs - a.mtimeMs)
-  }
-}
-
-/** 一条来源在这台机器上的全部会话文件，从新到旧；stat 共用一个并发上限 */
-export async function discover(src: PlanSource, gate = createConcurrencyGate(8), signal?: AbortSignal): Promise<FileWithMtime[]> {
-  const out = new NewestFiles(Infinity)
-  for (const root of src.roots) {
-    await forEachSessionFile(root, src.match, async (p) => {
-      const st = await gate(() => stat(p)).catch(() => null)
-      if (st?.isFile()) out.add({ path: p, mtimeMs: st.mtimeMs, size: st.size })
-    }, signal)
-  }
-  return out.newest()
-}
-
-/** 这条来源要扫的根目录。DSH 的 `DSH_HOME` 指向临时目录时 Core 下发的 roots 只有临时目录，
- *  这里补上家目录默认的 `~/.dsh/sessions`（Windows `%USERPROFILE%\.dsh\sessions`）和显式的 `DSH_HOME/sessions`，去重后一起扫 */
-export function rootsFor(src: PlanSource, home: string, env: Record<string, string | undefined>): string[] {
-  if (src.id !== 'dsh' && src.agent !== 'dsh') return src.roots
-  const roots = [...src.roots]
-  if (home) roots.push(join(home, '.dsh', 'sessions'))
-  if (env.DSH_HOME) roots.push(join(env.DSH_HOME, 'sessions'))
-  const seen = new Set<string>()
-  const out: string[] = []
-  for (const p of roots) {
-    const key = p.replace(/[\\/]+$/, '')
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(p)
-  }
-  return out
-}
-
-// ---------- 并发上限（Orca createConcurrencyGate） ----------
-export function createConcurrencyGate(maxInFlight: number): <T>(run: () => Promise<T>) => Promise<T> {
-  const limit = Math.max(1, Math.floor(maxInFlight))
-  const waiting: (() => void)[] = []
-  let inFlight = 0
-
-  return async <T>(run: () => Promise<T>): Promise<T> => {
-    if (inFlight < limit) {
-      inFlight++
-    } else {
-      // The releasing call hands its slot over directly, so a queued caller can never race a fresh one into an over-limit slot.
-      await new Promise<void>((resolve) => waiting.push(resolve))
-    }
-    try {
-      return await run()
-    } finally {
-      const next = waiting.shift()
-      if (next) next()
-      else inFlight--
-    }
-  }
-}
-
-// ---------- 读（Orca readLocalLogTailRange） ----------
-/** 从 offset 读到这一块里最后一个换行（含）。end = 读到哪；reset = 文件比 offset 短了（被截短 / 重写），要从 0 读。
- *  一整块里都没有换行（单行超过一块）：继续往后找换行，超过 MAX_LINE 的行整行跳过（buf 为空、end 越过它） */
-export async function readRange(path: string, offset: number, chunk: number): Promise<{ buf: Buffer; end: number; size: number; mtimeMs: number; reset: boolean }> {
-  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('bad offset')
-  const handle = await open(path, 'r')
-  try {
-    const st = await handle.stat()
-    if (!st.isFile()) throw new Error('not a file')
-    if (offset > st.size) return { buf: Buffer.alloc(0), end: 0, size: st.size, mtimeMs: st.mtimeMs, reset: true }
-    let want = Math.min(chunk, st.size - offset)
-    for (;;) {
-      const buf = Buffer.allocUnsafe(want)
-      const { bytesRead } = want > 0 ? await handle.read(buf, 0, want, offset) : { bytesRead: 0 }
-      const got = buf.subarray(0, bytesRead)
-      const nl = got.lastIndexOf(0x0a)
-      if (nl >= 0) return { buf: got.subarray(0, nl + 1), end: offset + nl + 1, size: st.size, mtimeMs: st.mtimeMs, reset: false }
-      if (offset + bytesRead >= st.size) return { buf: Buffer.alloc(0), end: offset, size: st.size, mtimeMs: st.mtimeMs, reset: false }  // 最后一行还没写完
-      if (want >= MAX_LINE) return { buf: Buffer.alloc(0), end: await skipLine(handle, offset + want, st.size), size: st.size, mtimeMs: st.mtimeMs, reset: false }
-      want = Math.min(want * 4, MAX_LINE, st.size - offset)
-    }
-  } finally {
-    await handle.close()
-  }
-}
-
-async function skipLine(handle: import('node:fs/promises').FileHandle, from: number, size: number): Promise<number> {
-  const buf = Buffer.allocUnsafe(1024 * 1024)
-  for (let pos = from; pos < size; pos += buf.length) {
-    const { bytesRead } = await handle.read(buf, 0, buf.length, pos)
-    const i = buf.subarray(0, bytesRead).indexOf(0x0a)
-    if (i >= 0) return pos + i + 1
-    if (!bytesRead) break
-  }
-  return from
-}
-
-// ---------- .jsonl.zst / .jsonl.zstd（Orca zstdTranscriptStream） ----------
-/** Pipes raw compressed bytes through the zstd decoder; errors on the raw stream surface on the output. */
-export function zstdTranscriptStream(raw: Readable): Readable {
-  const decoder = createZstdDecompress()
-  // pipeline links lifetimes so an early close of the decoded stream releases the raw stream's fd.
-  pipeline(raw, decoder, () => undefined)
-  return decoder
-}
-
-export type Segment = { buf: Buffer; offset: number; end: number; eof: boolean; reset: boolean }
-
-/** 压缩会话归档的后缀：Codex 用 `.jsonl.zst`，DSH 用 `.jsonl.zstd`——同一个解压流读法。
- *  与 Core `agent_ingest/scanner.py` 的 `ZST_SUFFIXES`、macOS `IngestAgents.swift` 同一份判据：只认 `.zst` 会把
- *  DSH 的 `.jsonl.zstd` 当纯文本读（解压后全是乱码、还可能把错的水位推上去）。 */
-export const ZST_SUFFIXES = ['.zst', '.zstd']
-/** 大小写**敏感**，与 Core `scanner._is_archive` 的 `path.endswith(ZST_SUFFIXES)` 同口径：
- *  Core 下发的 `match.exts` 也是大小写敏感的（`.JSONL.ZSTD` 连 accepts 都进不来），两侧同口径比各自宽容更好核对。 */
-export const isZstPath = (path: string): boolean => ZST_SUFFIXES.some((s) => (path || '').endsWith(s))
-
-/** 边解压边读一份压缩归档：从解压后的 offset 起，一段最多 chunk 字节、切在最后一个换行；一行比一段长就带上这一整行，超过 MAX_LINE 的行跳过。
- *  只留当前这一段，读过的扔掉。每段的 offset 都是上一段的 end（Core 的水位）。解压到底时 eof（最后没换行的半行不要）；
- *  解压后比 offset 还短（归档被重写）时 reset，从 0 读；归档坏了就读到坏处为止、当作到底 */
-export async function* zstSegments(path: string, offset: number, chunk: number): AsyncGenerator<Segment> {
-  const stream = zstdTranscriptStream(createReadStream(path))
-  let pos = 0, start = offset, parts: Buffer[] = [], held = 0, hasNl = false, skipping = false
-  const take = (): Segment | null => {  // 攒够一段且里面有换行：切出一段
-    if (held < chunk || !hasNl) return null
-    const all = parts.length === 1 ? parts[0] : Buffer.concat(parts)
-    let cut = all.subarray(0, chunk).lastIndexOf(0x0a) + 1
-    if (!cut) cut = all.indexOf(0x0a) + 1
-    const seg = { buf: all.subarray(0, cut), offset: start, end: start + cut, eof: false, reset: false }
-    start += cut; parts = [all.subarray(cut)]; held = all.length - cut; hasNl = parts[0].includes(0x0a)
-    return seg
-  }
-  try {
-    for await (const c of stream as AsyncIterable<Buffer>) {
-      let b = c
-      if (pos + b.length <= offset) { pos += b.length; continue }  // 已读过的
-      if (pos < offset) b = b.subarray(offset - pos)
-      pos += c.length
-      if (skipping) {
-        const i = b.indexOf(0x0a)
-        if (i < 0) continue
-        const from = start
-        start = pos - b.length + i + 1; skipping = false; b = b.subarray(i + 1)
-        yield { buf: Buffer.alloc(0), offset: from, end: start, eof: false, reset: false }
-      }
-      if (!b.length) continue
-      parts.push(b); held += b.length; hasNl ||= b.includes(0x0a)
-      for (let s = take(); s; s = take()) yield s
-      if (held >= MAX_LINE && !hasNl) { skipping = true; parts = []; held = 0 }  // 超长的一行：丢掉已攒的，找到它的换行再报
-    }
-  } catch {
-    // 坏归档：已解出的整行照传，当作读到底
-  } finally {
-    stream.destroy()
-  }
-  if (pos < offset) { yield { buf: Buffer.alloc(0), offset: 0, end: 0, eof: false, reset: true }; return }
-  const all = Buffer.concat(parts)
-  const cut = skipping ? 0 : all.lastIndexOf(0x0a) + 1
-  yield { buf: all.subarray(0, cut), offset: start, end: start + cut, eof: true, reset: false }
-}
-
-// ---------- 裁剪（Core parse.trim_line 的同一套规则；JS 按 UTF-16 截，和 Core 按字符截在少数字符上差一两个字，Core 只取前 2000 字，不影响结果） ----------
-function at(o: any, path: string): any {
-  for (const k of path.split('.')) {
-    if (!o || typeof o !== 'object' || Array.isArray(o)) return undefined
-    o = o[k]
-  }
-  return o
-}
-
-/** 工具结果块（某个对象的 type 或 role 在 zones 里）里的字符串截到 n 字；说的话、工具参数不截 */
-function capped(o: any, n: number, zones: string[], inside = false): any {
-  if (typeof o === 'string') return inside && o.length > n ? o.slice(0, n) : o
-  if (Array.isArray(o)) return o.map((x) => capped(x, n, zones, inside))
-  if (o && typeof o === 'object') {
-    const ins = inside || zones.includes(o.type) || zones.includes(o.role)
-    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, capped(v, n, zones, ins)]))
-  }
-  return o
-}
-
-/** 一行 JSON：不要的回 null，要的去掉 drop 字段、工具结果块里的字符串截到 cap 字 */
-export function trimLine(rules: Rules, obj: any): any | null {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null
-  if (rules.keep.length && !rules.keep.some((g) => Object.entries(g).every(([k, vs]) => vs.includes(at(obj, k))))) return null
-  const kept = Object.fromEntries(Object.entries(obj).filter(([k]) => !rules.drop.includes(k)))
-  return capped(kept, rules.cap, rules.cap_in ?? [])
-}
-
-/** 一段整行 → 裁剪后的整行（坏行、不要的行去掉） */
-export function trimLines(rules: Rules, buf: Buffer): Buffer {
-  const out: string[] = []
-  for (const line of buf.toString('utf8').split('\n')) {
-    if (!line.trim()) continue
-    let obj
-    try { obj = JSON.parse(line) } catch { continue }
-    const t = trimLine(rules, obj)
-    if (t !== null) out.push(JSON.stringify(t) + '\n')
-  }
-  return Buffer.from(out.join(''), 'utf8')
-}
-
-export const deflate = (b: Buffer): string => deflateRawSync(b).toString('base64')
-
-// ---------- SQLite（Orca openOpenCodeDatabaseReadonly） ----------
-type Db = { prepare(sql: string): { all(...p: unknown[]): unknown[]; setReturnArrays?(on: boolean): void }; exec(sql: string): void; close(): void }
-let sqliteMod: { DatabaseSync: new (p: string, o: Record<string, unknown>) => Db } | null | undefined
-
-/** node:sqlite 有没有（Electron 43 自带的 Node 24 有；在更老的 Node 上跑单测时没有就跳过） */
-export function sqliteAvailable(): boolean {
-  if (sqliteMod === undefined) {
-    try { sqliteMod = require('node:sqlite') } catch { sqliteMod = null }
-  }
-  return !!sqliteMod
-}
-
-/** 只读打开、再加 query_only，Core 给的 SELECT 写不了用户的库；结果按列顺序回数组 */
-export function runQuery(dbPath: string, q: Query): unknown[][] {
-  if (!sqliteAvailable()) throw new Error('sqlite_unavailable')
-  const db = new sqliteMod!.DatabaseSync(dbPath, { readOnly: true, timeout: 1500 })
-  try {
-    db.exec('PRAGMA query_only = ON')
-    const st = db.prepare(q.sql)
-    return st.all(...q.params).map((r) => Object.values(r as Record<string, unknown>))
-  } finally {
-    db.close()
-  }
-}
-
-// ---------- 一轮 ----------
 export type Deps = {
   call: Call
   deviceId: string
   home: string
   env: Record<string, string | undefined>
-  /** 报给 Core 的平台名（agents.ingest.plan）：Linux 包报 linux，其余报 windows；不给按本机平台算 */
-  platform?: 'windows' | 'linux'
+  platform?: Platform
+  nodePlatform?: NodeJS.Platform
   sleep?: (ms: number) => Promise<void>
   signal?: AbortSignal
   log?: (msg: string) => void
+  onStatus?: (status: IngestStatus) => void
+  layout?: CoreLayout
+  runtime?: string
+  runtimeDir?: string
+  coreSrc?: string
+  diarySrc?: string
+  runtimeSelector?: RuntimeSelector
+  spawnImpl?: SpawnFn
+  timeoutMs?: number
+  timezone?: string
+  year?: number
+  now?: () => number
+  generation?: string | (() => string)
 }
-export type RoundResult = { on: boolean; reason?: string; added: number; pushed: number; yielded: boolean; more: boolean }
 
-const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
-/** 一轮里每个来源最多传几批就换下一个：几个 AI 工具轮着读，不是一个读完才轮到下一个（T-358，同 Mac AgentReader.turn） */
-export const TURN = 3
+export type RoundResult = {
+  on: boolean
+  reason?: string
+  status?: string
+  state?: string
+  added: number
+  pushed: number
+  yielded: boolean
+  more: boolean
+  generation?: string
+  sessions?: number
+  batches?: number
+  sources?: string[]
+  runtimeMissing?: boolean
+}
 
-/** 跨来源轮转游标与同一来源的明文/归档偏好：按设备+家目录记，跨 runRound 保留（同一台机器多轮接续） */
-type RoundState = { nextSource?: string; preferArchive: Record<string, boolean> }
-const roundStates = new Map<string, RoundState>()
-function stateFor(d: Deps): RoundState {
-  const key = `${d.deviceId}\0${d.home}`
-  let st = roundStates.get(key)
-  if (!st) {
-    st = { preferArchive: {} }
-    roundStates.set(key, st)
-    if (roundStates.size > 64) {
-      const first = roundStates.keys().next().value
-      if (first !== undefined && first !== key) roundStates.delete(first)
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const platformJoin = (platform: NodeJS.Platform, ...parts: string[]): string =>
+  (platform === 'win32' ? path.win32 : path.posix).join(...parts)
+const platformDelimiter = (platform: NodeJS.Platform): string => (platform === 'win32' ? ';' : ':')
+
+/** 当前时区里的年份：plan 没给 year 时用它；坏时区退回本机时间 */
+export function yearInTimezone(nowMs: number, timezone: string): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: timezone, year: 'numeric' }).formatToParts(new Date(nowMs))
+    const year = Number(parts.find((p) => p.type === 'year')?.value)
+    if (Number.isInteger(year) && year >= 1970 && year <= 9999) return year
+  } catch { /* 非法时区交给 worker 报错，这里只做默认年 */ }
+  return new Date(nowMs).getFullYear()
+}
+
+/** 包内 Core 源码位置：worker 的 PYTHONPATH 只指向这两份，不把用户环境里的包混进来 */
+export function runtimeBundleSources(layout: CoreLayout): { coreSrc: string; diarySrc: string } {
+  return {
+    coreSrc: platformJoin(layout.platform, layout.runtime, 'core', 'src'),
+    diarySrc: platformJoin(layout.platform, layout.runtime, 'diary', 'src'),
+  }
+}
+
+/** 这一版锁文件对应的环境解释器路径（Windows 是 Scripts/python.exe，POSIX 是 bin/python） */
+export function workerPythonPath(layout: CoreLayout, lockHash: string): string {
+  const p = paths(layout)
+  const sub = layout.platform === 'win32' ? 'Scripts' : 'bin'
+  const exe = layout.platform === 'win32' ? 'python.exe' : 'python'
+  return platformJoin(layout.platform, p.envs, lockHash, sub, exe)
+}
+
+/** 只选和包内 uv.lock 哈希匹配且 .ready 已落盘的 envs/<lock_hash>；没有就是 null（不碰种子、不装、不找旧版） */
+export function selectWorkerPython(layout: CoreLayout, lockHash?: string): string | null {
+  const p = paths(layout)
+  let hash = lockHash
+  if (!hash) {
+    try { hash = lockDigest(readFileSync(p.lock)) } catch { return null }
+  }
+  if (!hash || !/^[0-9a-f]{4,64}$/i.test(hash)) return null
+  const dir = platformJoin(layout.platform, p.envs, hash)
+  const python = workerPythonPath(layout, hash)
+  try {
+    if (!statSync(platformJoin(layout.platform, dir, '.ready')).isFile()) return null
+    if (!statSync(python).isFile()) return null
+  } catch { return null }
+  return python
+}
+
+/** 解析本机 worker 运行时：测试 / 宿主可注入 selector；否则只查 matching lock_hash 环境 */
+export async function resolveWorkerRuntime(o: {
+  layout?: CoreLayout
+  runtimeSelector?: RuntimeSelector
+  env?: Record<string, string | undefined>
+  platform?: NodeJS.Platform
+  coreSrc?: string
+  diarySrc?: string
+  runtime?: string
+}): Promise<RuntimeSelection | null> {
+  const env = o.env ?? process.env
+  const platform = o.platform ?? o.layout?.platform ?? process.platform
+  const fromLayout = o.layout ? runtimeBundleSources(o.layout) : { coreSrc: '', diarySrc: '' }
+  const baseCore = o.coreSrc ?? fromLayout.coreSrc
+  const baseDiary = o.diarySrc ?? fromLayout.diarySrc
+  const runtime = o.runtime ?? o.layout?.runtime ?? ''
+  if (o.runtimeSelector) {
+    let picked: RuntimeSelectorResult
+    try {
+      picked = await o.runtimeSelector({ layout: o.layout, env, platform, coreSrc: baseCore, diarySrc: baseDiary })
+    } catch { return null }
+    if (!picked) return null
+    if (typeof picked === 'string') {
+      const python = picked.trim()
+      if (!python) return null
+      return { python, runtime, coreSrc: baseCore, diarySrc: baseDiary, platform, source: 'selector' }
+    }
+    const python = typeof picked.python === 'string' ? picked.python.trim() : ''
+    if (!python) return null
+    return {
+      python,
+      runtime: typeof picked.runtime === 'string' && picked.runtime ? picked.runtime : runtime,
+      coreSrc: typeof picked.coreSrc === 'string' && picked.coreSrc ? picked.coreSrc : baseCore,
+      diarySrc: typeof picked.diarySrc === 'string' && picked.diarySrc ? picked.diarySrc : baseDiary,
+      platform,
+      source: 'selector',
     }
   }
-  return st
+  if (!o.layout) return null
+  const python = selectWorkerPython(o.layout)
+  if (!python) return null
+  return {
+    python,
+    runtime: o.layout.runtime,
+    coreSrc: baseCore,
+    diarySrc: baseDiary,
+    platform: o.layout.platform,
+    source: 'layout',
+    lockHash: (() => {
+      try { return lockDigest(readFileSync(paths(o.layout!).lock)) } catch { return undefined }
+    })(),
+  }
 }
 
-/** 一轮：plan → 每条来源发现 → diff（分页）→ 读 / 裁剪 / 压缩 → push。more = 这一轮因为让路 / 上限没读完 */
+// ---------- 白名单清洗：只留下 CONTRACT 允许的字段，其余（含正文 / 路径 / 原始 id）全部丢弃 ----------
+function resultError(message: string): Error {
+  return new Error(`worker result invalid: ${message}`)
+}
+function textField(v: unknown, field: string, maxLen: number, allowEmpty = false): string {
+  if (typeof v !== 'string') throw resultError(field)
+  if (!allowEmpty && !v) throw resultError(field)
+  if (v.length > maxLen) throw resultError(field)
+  if ([...v].some((ch) => { const c = ch.charCodeAt(0); return c < 32 || c === 127 })) throw resultError(field)
+  return v
+}
+function tokenField(v: unknown, field: string, maxLen = 128): string {
+  const s = textField(v, field, maxLen)
+  if (!SAFE_TOKEN.test(s)) throw resultError(field)
+  return s
+}
+function numberField(v: unknown, field: string): number {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) throw resultError(field)
+  return v
+}
+function tokenNumber(v: unknown, field: string): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > MAX_TOKENS) throw resultError(field)
+  return v
+}
+function intField(v: unknown, field: string, max: number): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0 || v > max) throw resultError(field)
+  return v
+}
+function boolField(v: unknown, field: string): boolean {
+  if (typeof v !== 'boolean') throw resultError(field)
+  return v
+}
+function dimList(v: unknown, field: string): string[] {
+  if (v === undefined) return []
+  if (!Array.isArray(v)) throw resultError(field)
+  const out: string[] = []
+  for (const item of v) {
+    if (typeof item !== 'string' || !(DIMS as readonly string[]).includes(item)) continue
+    if (!out.includes(item)) out.push(item)
+  }
+  return out
+}
+
+export function sanitizeCoverage(raw: unknown): WorkerCoverage {
+  if (!isRecord(raw)) throw resultError('coverage')
+  const out: WorkerCoverage = { sources: [] }
+  if (raw.status !== undefined) out.status = textField(raw.status, 'coverage.status', MAX_STRING)
+  if (raw.source !== undefined) out.source = textField(raw.source, 'coverage.source', MAX_STRING)
+  if (Array.isArray(raw.sources)) {
+    for (const item of raw.sources) {
+      if (typeof item !== 'string' || !item || out.sources.includes(item)) continue
+      out.sources.push(item)
+    }
+  }
+  for (const key of ['files', 'sessions', 'skipped', 'errors'] as const) {
+    if (raw[key] !== undefined) out[key] = tokenNumber(raw[key], `coverage.${key}`)
+  }
+  for (const key of ['started_at', 'finished_at'] as const) {
+    if (raw[key] !== undefined) out[key] = numberField(raw[key], `coverage.${key}`)
+  }
+  if (raw.reason !== undefined) out.reason = textField(raw.reason, 'coverage.reason', 500, true)
+  if (out.status === undefined) out.status = 'complete'
+  return out
+}
+
+function sanitizeUsage(raw: unknown): WorkerUsage {
+  if (!isRecord(raw)) throw resultError('slice.usage')
+  const out = {} as WorkerUsage
+  for (const dim of DIMS) out[dim] = tokenNumber(raw[dim], `slice.usage.${dim}`)
+  if (raw.reasoning !== undefined) out.reasoning = tokenNumber(raw.reasoning, 'slice.usage.reasoning')
+  else out.reasoning = 0
+  return out
+}
+
+function sanitizeEvidence(raw: unknown): WorkerEvidence {
+  if (!isRecord(raw)) throw resultError('slice.evidence')
+  return {
+    reported: dimList(raw.reported, 'slice.evidence.reported'),
+    derived: dimList(raw.derived, 'slice.evidence.derived'),
+    conflicts: dimList(raw.conflicts, 'slice.evidence.conflicts'),
+  }
+}
+
+export function sanitizeSlice(raw: unknown): WorkerSlice {
+  if (!isRecord(raw)) throw resultError('slice')
+  const out: WorkerSlice = {
+    model: textField(raw.model ?? '', 'slice.model', MAX_MODEL, true),
+    service_tier: textField(raw.service_tier ?? '', 'slice.service_tier', MAX_TIER, true),
+    long_context: boolField(raw.long_context, 'slice.long_context'),
+    usage: sanitizeUsage(raw.usage),
+    evidence: sanitizeEvidence(raw.evidence),
+  }
+  if (raw.replay_key !== undefined && raw.replay_key !== '') {
+    return { replay_key: tokenField(raw.replay_key, 'slice.replay_key'), ...out }
+  }
+  return out
+}
+
+export function sanitizeSession(raw: unknown): WorkerSession {
+  if (!isRecord(raw)) throw resultError('session')
+  if (!Array.isArray(raw.slices) || raw.slices.length > MAX_SLICES) throw resultError('session.slices')
+  const out: WorkerSession = {
+    session_key: tokenField(raw.session_key, 'session.session_key'),
+    source: textField(raw.source, 'session.source', MAX_STRING),
+    started_at: numberField(raw.started_at, 'session.started_at'),
+    ended_at: numberField(raw.ended_at, 'session.ended_at'),
+    human: boolField(raw.human, 'session.human'),
+    turns: intField(raw.turns, 'session.turns', MAX_TURNS),
+    model: textField(raw.model ?? '', 'session.model', MAX_MODEL, true),
+    slices: raw.slices.map((item) => sanitizeSlice(item)),
+  }
+  if (out.ended_at < out.started_at) throw resultError('session.ended_at')
+  if (raw.estimated !== undefined) out.estimated = boolField(raw.estimated, 'session.estimated')
+  if (raw.usage_missing !== undefined) out.usage_missing = intField(raw.usage_missing, 'session.usage_missing', MAX_TURNS)
+  return out
+}
+
+export function sanitizeWorkerResult(raw: unknown, fallback: { year?: number; timezone?: string; parser_version?: string } = {}): WorkerResult {
+  if (!isRecord(raw)) throw resultError('result')
+  const yearRaw = raw.year ?? fallback.year
+  if (typeof yearRaw !== 'number' || !Number.isInteger(yearRaw) || yearRaw < 1970 || yearRaw > 9999) throw resultError('year')
+  const timezone = textField(raw.timezone ?? fallback.timezone, 'timezone', 128)
+  const parserVersion = textField(raw.parser_version ?? fallback.parser_version, 'parser_version', MAX_TIER)
+  const coverage = sanitizeCoverage(raw.coverage)
+  if (!Array.isArray(raw.sessions) || raw.sessions.length > MAX_AGGREGATE_SESSIONS) throw resultError('sessions')
+  return {
+    year: yearRaw,
+    timezone,
+    parser_version: parserVersion,
+    coverage,
+    sessions: raw.sessions.map((item) => sanitizeSession(item)),
+  }
+}
+
+function parseWorkerResponse(raw: unknown, fallback: { year?: number; timezone?: string; parser_version?: string }): WorkerResult {
+  if (!isRecord(raw)) throw new Error('worker response must be object')
+  if (raw.protocol_version !== WORKER_PROTOCOL_VERSION) throw new Error('worker protocol_version mismatch')
+  if (raw.ok !== true) {
+    const err = isRecord(raw.error) ? raw.error : {}
+    const code = typeof err.code === 'string' && err.code ? err.code.slice(0, 64) : 'worker_error'
+    const e = new Error(`worker rejected request: ${code}`) as Error & { code?: string }
+    e.code = code
+    throw e
+  }
+  if (raw.op !== 'scan') throw new Error('worker op mismatch')
+  return sanitizeWorkerResult(raw.result, fallback)
+}
+
+// ---------- 主进程 spawn 本机 worker：stdin 一条 JSON，stdout 逐行 JSONL；stderr 不进入 RPC ----------
+export async function runLocalWorker(o: LocalWorkerOptions): Promise<WorkerResult> {
+  const platform = o.platform ?? process.platform
+  const timeoutMs = Number.isFinite(o.timeoutMs) && (o.timeoutMs as number) > 0 ? (o.timeoutMs as number) : WORKER_TIMEOUT_MS
+  const abortError = (): Error & { name: string } => {
+    const e = new Error('worker aborted') as Error & { name: string }
+    e.name = 'AbortError'
+    return e
+  }
+  if (o.signal?.aborted) throw abortError()
+  if (!o.python || !o.python.trim()) {
+    const e = new Error('worker python missing') as Error & { code?: string; reason?: string }
+    e.code = RUNTIME_MISSING
+    e.reason = LOCAL_PARSER_UNAVAILABLE
+    throw e
+  }
+  const env: Record<string, string> = {}
+  for (const [key, value] of Object.entries({ ...process.env, ...(o.env ?? {}) })) {
+    if (typeof value === 'string') env[key] = value
+  }
+  env.PYTHONPATH = `${o.coreSrc}${platformDelimiter(platform)}${o.diarySrc}`
+  env.PYTHONUTF8 = '1'
+  env.PYTHONIOENCODING = 'utf-8'
+  env.PYTHONDONTWRITEBYTECODE = '1'
+  if (!env.PYTHONNOUSERSITE) env.PYTHONNOUSERSITE = '1'
+  const spawnFn = (o.spawnImpl ?? spawn) as unknown as SpawnFn
+  const child = spawnFn(o.python, ['-m', WORKER_MODULE], {
+    stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env, cwd: o.cwd,
+  })
+  const fallback = { year: o.request.year, timezone: o.request.timezone, parser_version: o.request.parser_version }
+  return await new Promise<WorkerResult>((resolve, reject) => {
+    let settled = false
+    let closed = false
+    let termination: Error | null = null
+    let timer: NodeJS.Timeout | undefined
+    let lineBuf = ''
+    let responseRaw: unknown
+    let parseError: Error | null = null
+    const cleanup = (): void => {
+      if (timer) { clearTimeout(timer); timer = undefined }
+      o.signal?.removeEventListener('abort', onAbort)
+    }
+    const finish = (fn: () => void): void => {
+      if (settled) return
+      settled = true
+      cleanup()
+      fn()
+    }
+    const fail = (err: Error): void => finish(() => reject(err))
+    const onAbort = (): void => stopNow(abortError())
+    function stopNow(reason: Error): void {
+      if (termination || settled) return
+      termination = reason
+      try { child.kill('SIGKILL') } catch { /* 已经退出 */ }
+      if (closed) fail(reason)
+    }
+    timer = setTimeout(() => stopNow(new Error('worker timeout')), timeoutMs)
+    if (o.signal) {
+      if (o.signal.aborted) stopNow(abortError())
+      else o.signal.addEventListener('abort', onAbort, { once: true })
+    }
+    const handleLine = (line: string): void => {
+      const text = line.replace(/\r$/, '')
+      if (!text.trim()) return
+      if (parseError) return
+      try {
+        const parsed: unknown = JSON.parse(text)
+        if (responseRaw === undefined) responseRaw = parsed
+      } catch {
+        parseError = new Error('worker stdout line is not JSON')
+      }
+    }
+    child.once('error', (err: Error) => {
+      const code = (err as NodeJS.ErrnoException).code
+      const e = new Error(code === 'ENOENT' ? 'worker python not found' : 'worker spawn failed') as Error & { code?: string; reason?: string }
+      if (code === 'ENOENT') {
+        e.code = RUNTIME_MISSING
+        e.reason = LOCAL_PARSER_UNAVAILABLE
+      }
+      if (termination) fail(termination)
+      else {
+        termination = e
+        try { child.kill('SIGKILL') } catch { /* 没起来 */ }
+        fail(e)
+      }
+    })
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      lineBuf += chunk
+      let nl = lineBuf.indexOf('\n')
+      while (nl >= 0) {
+        const line = lineBuf.slice(0, nl)
+        lineBuf = lineBuf.slice(nl + 1)
+        handleLine(line)
+        nl = lineBuf.indexOf('\n')
+      }
+    })
+    child.stderr?.resume()
+    child.stdin?.on('error', () => { /* 子进程提前退出：错误由 close / error 处理 */ })
+    try { child.stdin?.end(JSON.stringify(o.request) + '\n') } catch { /* ignore */ }
+    child.once('close', (code: number | null) => {
+      closed = true
+      handleLine(lineBuf)
+      lineBuf = ''
+      if (settled) return
+      if (termination) { fail(termination); return }
+      if (parseError) { fail(parseError); return }
+      if (responseRaw === undefined) { fail(new Error(`worker produced no response (exit ${code ?? 'null'})`)); return }
+      if (code !== 0 && code !== null) {
+        try {
+          parseWorkerResponse(responseRaw, fallback)
+        } catch (e) {
+          fail(e as Error)
+          return
+        }
+        fail(new Error(`worker exited ${code}`))
+        return
+      }
+      try {
+        const result = parseWorkerResponse(responseRaw, fallback)
+        finish(() => resolve(result))
+      } catch (e) {
+        fail(e as Error)
+      }
+    })
+  })
+}
+
+// ---------- 聚合 payload：按来源分批，多批同 generation，只有最后一批 complete ----------
+export function buildAggregatePayloads(o: {
+  deviceId: string
+  result: WorkerResult
+  generation: string
+  maxSessions?: number
+  maxBytes?: number
+}): Record<string, unknown>[] {
+  const maxSessions = Math.max(1, Math.min(MAX_AGGREGATE_SESSIONS, Math.trunc(o.maxSessions ?? MAX_AGGREGATE_SESSIONS)))
+  const maxBytes = Math.max(1024, Math.trunc(o.maxBytes ?? MAX_AGGREGATE_REQUEST_BYTES - 4096))
+  const groups = new Map<string, WorkerSession[]>()
+  for (const item of o.result.sessions) {
+    const list = groups.get(item.source) ?? []
+    list.push(item)
+    groups.set(item.source, list)
+  }
+  const sources = [...groups.keys()].sort()
+  const chunks: WorkerSession[][] = []
+  if (!sources.length) chunks.push([])
+  for (const source of sources) {
+    let current: WorkerSession[] = []
+    let bytes = 0
+    for (const item of groups.get(source) ?? []) {
+      const size = Buffer.byteLength(JSON.stringify(item), 'utf8') + 1
+      if (current.length && (current.length >= maxSessions || bytes + size > maxBytes)) {
+        chunks.push(current)
+        current = []
+        bytes = 0
+      }
+      current.push(item)
+      bytes += size
+      if (current.length >= maxSessions) {
+        chunks.push(current)
+        current = []
+        bytes = 0
+      }
+    }
+    if (current.length) chunks.push(current)
+  }
+  const base = o.result.coverage
+  const finalStatus = typeof base.status === 'string' && base.status ? base.status : 'complete'
+  return chunks.map((sessions, index) => {
+    const last = index === chunks.length - 1
+    const complete = last && finalStatus === 'complete'
+    const coverage: Record<string, unknown> = { ...base, status: last ? finalStatus : 'partial' }
+    if (!Array.isArray(coverage.sources)) coverage.sources = []
+    return {
+      device_id: o.deviceId,
+      year: o.result.year,
+      timezone: o.result.timezone,
+      parser_version: o.result.parser_version,
+      generation: o.generation,
+      complete,
+      coverage,
+      sessions: sessions.map((item) => sanitizeSession(item)),
+    }
+  })
+}
+
+// ---------- 一轮真实流程 ----------
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+const statusOf = (status: string, state: string = status, reason?: string): IngestStatus =>
+  reason ? { status, state, reason } : { status, state }
+
+function enabledSources(plan: Record<string, unknown>): string[] | undefined {
+  const fromList = (list: unknown): string[] | undefined => {
+    if (!Array.isArray(list)) return undefined
+    const ids: string[] = []
+    for (const item of list) {
+      if (typeof item === 'string') {
+        if (item && !ids.includes(item)) ids.push(item)
+      } else if (isRecord(item) && item.enabled !== false && typeof item.id === 'string' && item.id && !ids.includes(item.id)) {
+        ids.push(item.id)
+      }
+    }
+    return ids
+  }
+  const list = fromList(plan.sources)
+  if (list !== undefined) return list
+  for (const key of ['enabled_sources', 'sources_enabled'] as const) {
+    const got = fromList(plan[key])
+    if (got !== undefined) return got
+  }
+  if (isRecord(plan.source_enable)) {
+    const ids = Object.entries(plan.source_enable).filter(([, on]) => on === true).map(([id]) => id)
+    return ids
+  }
+  if (isRecord(plan.sourceEnable)) {
+    return Object.entries(plan.sourceEnable).filter(([, on]) => on === true).map(([id]) => id)
+  }
+  return undefined
+}
+
+function blockedList(plan: Record<string, unknown>): string[] | undefined {
+  if (!Array.isArray(plan.blocked)) return undefined
+  const out: string[] = []
+  for (const item of plan.blocked) {
+    if (typeof item === 'string' && item && !out.includes(item)) out.push(item)
+  }
+  return out
+}
+
+function layoutForDeps(d: Deps, nodePlatform: NodeJS.Platform): CoreLayout | undefined {
+  if (d.layout) return d.layout
+  if (d.runtime) {
+    return {
+      runtime: d.runtime,
+      home: d.home,
+      platform: nodePlatform,
+      runtimeDir: d.runtimeDir ?? defaultRuntimeDir(nodePlatform, d.env),
+    }
+  }
+  return undefined
+}
+
+/** 一轮：plan 拿设备 secret / 来源开关 → 解析本机 matching runtime → worker scan → 按来源分批 aggregate */
 export async function runRound(d: Deps): Promise<RoundResult> {
   const sleep = d.sleep ?? pause
-  const res: RoundResult = { on: false, added: 0, pushed: 0, yielded: false, more: false }
-  const platform = d.platform ?? (process.platform === 'linux' ? 'linux' : 'windows')
-  let plan: Plan = await d.call('agents.ingest.plan', { device_id: d.deviceId, platform, home: d.home })
-  const env = Object.fromEntries((plan.env_keys ?? []).filter((k) => d.env[k]).map((k) => [k, d.env[k] as string]))
-  if (Object.keys(env).length) plan = await d.call('agents.ingest.plan', { device_id: d.deviceId, platform, home: d.home, env })
-  res.on = plan.on
-  res.reason = plan.reason
-  if (!plan.on) return res
-  const L = plan.limits
-  let advice: Advice = plan.advice ?? {}
-  const yieldNow = async (a: Advice | undefined): Promise<boolean> => {
-    advice = a ?? advice
-    if (advice.yield) { res.yielded = res.more = true; return true }
-    if (advice.wait_ms) await sleep(Math.min(advice.wait_ms, 120_000))
-    return !!d.signal?.aborted
+  const nodePlatform = d.nodePlatform ?? d.layout?.platform ?? process.platform
+  const planPlatform: Platform = d.platform ?? (process.platform === 'linux' ? 'linux' : 'windows')
+  let base: RoundResult = { on: false, added: 0, pushed: 0, yielded: false, more: false }
+  const report = (s: IngestStatus): void => { d.onStatus?.(s) }
+
+  let planRaw: unknown = await d.call('agents.ingest.plan', {
+    device_id: d.deviceId,
+    platform: planPlatform,
+    home: d.home,
+  })
+  if (!isRecord(planRaw)) throw new Error('agents.ingest.plan returned invalid response')
+  if (planRaw.on === true && Array.isArray(planRaw.env_keys)) {
+    const env = Object.fromEntries(
+      planRaw.env_keys
+        .filter((key): key is string => typeof key === 'string' && !!d.env[key])
+        .map((key) => [key, d.env[key] as string]),
+    )
+    if (Object.keys(env).length) {
+      planRaw = await d.call('agents.ingest.plan', {
+        device_id: d.deviceId,
+        platform: planPlatform,
+        home: d.home,
+        env,
+      })
+      if (!isRecord(planRaw)) throw new Error('agents.ingest.plan returned invalid response')
+    }
   }
-  const gate = createConcurrencyGate(8)
-  const state = stateFor(d)
-  const sources = plan.sources ?? []
-  let start = 0
-  if (state.nextSource) {
-    const idx = sources.findIndex((s) => s.id === state.nextSource)
-    if (idx >= 0) start = idx
+  if (planRaw.on !== true) {
+    const reason = typeof planRaw.reason === 'string' && planRaw.reason ? planRaw.reason : undefined
+    const st = statusOf(reason ?? 'off', 'off', reason)
+    report(st)
+    return { ...base, on: false, ...(reason ? { reason } : {}), status: st.status, state: st.state }
   }
-  for (let step = 0; step < sources.length; step++) {
-    const idx = (start + step) % sources.length
-    const src = sources[idx]
-    if (d.signal?.aborted) break
-    // 不管这次是读完、用完份额还是让路，游标都落到下一个来源：让路时只暂停本轮，
-    // 下一轮从下一个来源接着推，排在后面的 dsh / workbuddy 不会被前面的来源反复饿死
-    const nextId = sources[(idx + 1) % sources.length].id
+  const advice = isRecord(planRaw.advice) ? planRaw.advice : {}
+  if (advice.yield === true) {
+    const st = statusOf('yielded')
+    report(st)
+    return { ...base, on: true, status: st.status, state: st.state, yielded: true, more: true }
+  }
+
+  try {
+    const transcript = await runTranscriptRound({ ...d, platform: planPlatform }, planRaw as unknown as TranscriptPlan)
+    base = { ...base, ...transcript }
+    if (transcript.yielded) {
+      report(statusOf('yielded'))
+      return base
+    }
+  } catch (cause) {
+    d.log?.(`agent-ingest transcript sync failed: ${(cause as Error).message}`)
+  }
+
+  const layout = layoutForDeps(d, nodePlatform)
+  const runtime = await resolveWorkerRuntime({
+    layout,
+    runtimeSelector: d.runtimeSelector,
+    env: d.env,
+    platform: nodePlatform,
+    coreSrc: d.coreSrc,
+    diarySrc: d.diarySrc,
+    runtime: d.runtime,
+  })
+  if (!runtime) {
+    const st = statusOf(RUNTIME_MISSING, RUNTIME_MISSING, LOCAL_PARSER_UNAVAILABLE)
+    report(st)
+    d.log?.(`agent-ingest ${RUNTIME_MISSING}: ${LOCAL_PARSER_UNAVAILABLE}`)
+    return { ...base, on: true, ...st, runtimeMissing: true }
+  }
+
+  const secret = planRaw.identity_secret
+  if (typeof secret !== 'string' || secret.length < 16 || secret.length > 256) {
+    const st = statusOf(LOCAL_PARSER_UNAVAILABLE, LOCAL_PARSER_UNAVAILABLE, 'identity_secret_missing')
+    report(st)
+    d.log?.(`agent-ingest ${LOCAL_PARSER_UNAVAILABLE}: identity_secret_missing`)
+    return { ...base, on: true, ...st }
+  }
+
+  const timezone = typeof planRaw.timezone === 'string' && planRaw.timezone && planRaw.timezone.length <= 128
+    ? planRaw.timezone
+    : d.timezone ?? (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC')
+  const planYear = typeof planRaw.year === 'number' && Number.isInteger(planRaw.year) && planRaw.year >= 1970 && planRaw.year <= 9999
+    ? planRaw.year
+    : undefined
+  const year = planYear ?? d.year ?? yearInTimezone(d.now ? d.now() : Date.now(), timezone)
+  const parserVersionRaw = typeof planRaw.parser_version === 'string' ? planRaw.parser_version
+    : typeof planRaw.parserVersion === 'string' ? planRaw.parserVersion : ''
+  const parserVersion = parserVersionRaw && parserVersionRaw.length <= MAX_TIER ? parserVersionRaw : undefined
+  const request: WorkerRequest = {
+    op: 'scan',
+    protocol_version: WORKER_PROTOCOL_VERSION,
+    identity_secret: secret,
+    home: d.home,
+    year,
+    timezone,
+  }
+  const sources = enabledSources(planRaw)
+  if (sources !== undefined) request.sources = sources
+  const blocked = blockedList(planRaw)
+  if (blocked !== undefined) request.blocked = blocked
+  if (parserVersion) request.parser_version = parserVersion
+
+  report(statusOf('scanning'))
+  let result: WorkerResult
+  try {
+    result = await runLocalWorker({
+      python: runtime.python,
+      request,
+      coreSrc: runtime.coreSrc,
+      diarySrc: runtime.diarySrc,
+      env: d.env,
+      platform: nodePlatform,
+      timeoutMs: d.timeoutMs,
+      signal: d.signal,
+      spawnImpl: d.spawnImpl,
+    })
+  } catch (e) {
+    const err = e as Error & { code?: string; reason?: string }
+    if (err.name === 'AbortError') {
+      const st = statusOf('aborted', 'aborted', 'aborted')
+      report(st)
+      return { ...base, on: true, ...st, yielded: true, more: true }
+    }
+    if (err.code === RUNTIME_MISSING || err.code === 'ENOENT') {
+      const st = statusOf(RUNTIME_MISSING, RUNTIME_MISSING, LOCAL_PARSER_UNAVAILABLE)
+      report(st)
+      d.log?.(`agent-ingest ${RUNTIME_MISSING}: ${LOCAL_PARSER_UNAVAILABLE}`)
+      return { ...base, on: true, ...st, runtimeMissing: true }
+    }
+    const st = statusOf(LOCAL_PARSER_UNAVAILABLE, LOCAL_PARSER_UNAVAILABLE, 'worker_failed')
+    report(st)
+    d.log?.(`agent-ingest worker failed: ${err.message}`)
+    return { ...base, on: true, ...st }
+  }
+
+  const generation = typeof d.generation === 'function'
+    ? d.generation()
+    : typeof d.generation === 'string' && d.generation
+      ? d.generation
+      : `gen-${Date.now()}-${randomBytes(4).toString('hex')}`
+  const payloads = buildAggregatePayloads({ deviceId: d.deviceId, result, generation })
+  let added = 0
+  let pushed = 0
+  for (let i = 0; i < payloads.length; i++) {
+    if (d.signal?.aborted) {
+      const st = statusOf('aborted', 'aborted', 'aborted')
+      report(st)
+      return { ...base, on: true, ...st, added: base.added + added, pushed: base.pushed + pushed, generation, yielded: true, more: true }
+    }
+    let reply: unknown
     try {
-      if (src.fmt === 'sqlite') {
-        if (!sqliteAvailable()) continue
-        let turns = 0
-        let pending = false
-        const dbs = Object.entries(src.sqlite ?? {})
-        for (let i = 0; i < dbs.length; i++) {
-          if (turns >= TURN) { pending = true; break }
-          const [root, first] = dbs[i]
-          const st = await stat(root).catch(() => null)
-          if (!st?.isFile()) continue
-          let q: Query | null = first
-          while (q) {
-            let item: Record<string, unknown>
-            try { item = { rows: runQuery(root, q), cursor: q.cursor } } catch (e) { item = { error: String((e as Error).message ?? e).slice(0, 200) } }
-            const r = await d.call('agents.ingest.push', { device_id: d.deviceId, db: [{ source: src.id, path: root, size: st.size, mtime: st.mtimeMs / 1000, ...item }] })
-            res.added += r.added ?? 0; res.pushed++; turns++
-            const got = r.db?.[0]
-            q = got?.more ? got.query : null
-            if (await yieldNow(r.advice)) return res
-            if (turns >= TURN) {
-              if (q) pending = true  // 还有下一批：让出本源，外层游标轮到下一个来源，下一轮接着读
-              break
-            }
-          }
-          if (turns >= TURN) {
-            if (i + 1 < dbs.length) pending = true
-            break
-          }
-        }
-        if (pending) res.more = true
-        continue
+      reply = await d.call('agents.ingest.aggregate', payloads[i])
+    } catch (e) {
+      const st = statusOf('error', 'error', 'aggregate_failed')
+      report(st)
+      throw e
+    }
+    if (isRecord(reply) && typeof reply.added === 'number' && Number.isFinite(reply.added)) added += reply.added
+    pushed++
+    if (i < payloads.length - 1) {
+      const waitMs = Number(advice.wait_ms)
+      if (Number.isFinite(waitMs) && waitMs > 0) await sleep(Math.min(waitMs, 120_000))
+      if (d.signal?.aborted) {
+        const st = statusOf('aborted', 'aborted', 'aborted')
+        report(st)
+        return { ...base, on: true, ...st, added: base.added + added, pushed: base.pushed + pushed, generation, yielded: true, more: true }
       }
-      const roots = rootsFor(src, d.home, d.env)
-      const files = await discover({ ...src, roots }, gate, d.signal)
-      if (!files.length) continue
-      await d.call('agents.ingest.diff', { device_id: d.deviceId, files: [], totals: { [src.id]: { files: files.length, oldest: files[files.length - 1].mtimeMs / 1000 } } })
-      // 同一来源里增量明文和历史压缩归档交替优先：两类都有待读文件时，每读一轮就换另一类先推
-      const pref = !!state.preferArchive[src.id]
-      const archives = files.filter((f) => isZstPath(f.path))
-      const plain = files.filter((f) => !isZstPath(f.path))
-      if (archives.length && plain.length) state.preferArchive[src.id] = !pref
-      const ordered = pref ? [...archives, ...plain] : [...plain, ...archives]
-      let turns = 0
-      for (let i = 0; i < ordered.length; i += L.diff_page) {
-        const page = ordered.slice(i, i + L.diff_page)
-        const byPath = new Map(page.map((f) => [f.path, f]))
-        const r = await d.call('agents.ingest.diff', { device_id: d.deviceId, files: page.map((f) => ({ source: src.id, path: f.path, size: f.size, mtime: f.mtimeMs / 1000 })) })
-        let batch: Record<string, unknown>[] = [], bytes = 0
-        const flush = async (): Promise<boolean> => {
-          if (!batch.length) return false
-          const p = await d.call('agents.ingest.push', { device_id: d.deviceId, files: batch })
-          res.added += p.added ?? 0; res.pushed++
-          batch = []; bytes = 0; turns++
-          return yieldNow(p.advice)
-        }
-        let cut = false
-        for (const w of r.want ?? []) {
-          if (turns >= TURN) { cut = true; break }  // 换来源只在两份文件之间：一份大文件这一轮照样读完
-          const f = byPath.get(w.path)
-          if (!f) continue
-          // 大文件一段接一段：每段一份，攒满一批就传；读到的都先进这一批再传，让路时不丢已读的段
-          const items = readWanted(src, f, w, L)
-          for (;;) {
-            let next: IteratorResult<Record<string, unknown>>
-            try { next = await items.next() } catch (e) { d.log?.(`agent-ingest read ${src.id}: ${(e as Error).message}`); break }
-            if (next.done) break
-            batch.push(next.value); bytes += String(next.value.z ?? '').length
-            if ((batch.length >= L.push_files || bytes >= L.push_bytes) && await flush()) { await items.return(undefined); return res }
-          }
-        }
-        if (await flush()) return res
-        if (cut || (turns >= TURN && i + L.diff_page < ordered.length)) { res.more = true; break }  // 这个来源这轮的份额用完：没传的下一轮 diff 还会要
-      }
-    } finally {
-      state.nextSource = nextId
     }
   }
-  return res
-}
-
-/** 让路时没读完的那份压缩归档：下一轮 Core 要的偏移正好是它读到的地方就接着用 */
-let zstKeep: { key: string; next: number; it: AsyncGenerator<Segment> } | null = null
-
-/** Core 要的一份文件 → 一段段要传的内容（读一段交出去一段，不攒整份）：.json 整份；.jsonl 从偏移按段读到最后一个换行；
- *  .jsonl.zst / .jsonl.zstd 边解压边按段读（判据见 isZstPath） */
-async function* readWanted(src: PlanSource, f: FileWithMtime, w: any, L: Limits): AsyncGenerator<Record<string, unknown>> {
-  const base = { source: src.id, path: f.path }
-  const z = (buf: Buffer) => deflate(src.lines ? trimLines(src.lines, buf) : buf)
-  if (w.whole) {
-    if (f.size > L.whole_bytes) return
-    const h = await open(f.path, 'r')
-    let data: Buffer, st
-    try { st = await h.stat(); data = await h.readFile() } finally { await h.close() }
-    yield { ...base, size: st.size, mtime: st.mtimeMs / 1000, z: deflate(data) }
-    return
-  }
-  if (isZstPath(f.path)) {
-    const meta = { ...base, size: f.size, mtime: f.mtimeMs / 1000 }
-    const key = `${f.path}\n${f.size}\n${f.mtimeMs}\n${L.chunk_bytes}`, off = w.offset ?? 0
-    let it: AsyncGenerator<Segment>
-    if (zstKeep && zstKeep.key === key && zstKeep.next === off) it = zstKeep.it
-    else { void zstKeep?.it.return(undefined); it = zstSegments(f.path, off, L.chunk_bytes) }
-    zstKeep = null
-    for (;;) {
-      const r = await it.next()
-      if (r.done) return
-      const s = r.value
-      zstKeep = s.eof || s.reset ? null : { key, next: s.end, it }  // 让路了下一轮从这里接着解压，不从头再解
-      yield { ...meta, offset: s.offset, end: s.end, eof: s.eof, z: z(s.buf) }
-    }
-  }
-  let off = w.offset ?? 0
-  for (;;) {
-    const r = await readRange(f.path, off, L.chunk_bytes)
-    const meta = { ...base, size: r.size, mtime: r.mtimeMs / 1000 }
-    if (r.reset) { yield { ...meta, offset: 0, end: 0, z: deflate(Buffer.alloc(0)) }; return }
-    if (r.end <= off) return  // 只剩没写完的一行
-    yield { ...meta, offset: off, end: r.end, z: z(r.buf) }
-    if (r.end >= r.size) return
-    off = r.end
+  const ok = statusOf('ok')
+  report(ok)
+  return {
+    ...base,
+    on: true,
+    ...ok,
+    added: base.added + added,
+    pushed: base.pushed + pushed,
+    generation,
+    sessions: result.sessions.length,
+    batches: pushed,
+    sources: [...result.coverage.sources],
   }
 }
 
 // ---------- 常驻 ----------
-/** 页面连上 Core 后开始：读完一轮歇 idleMs（没读完 / 让路了歇 busyMs）再来；页面断开或 Core 不收（模块关、Core 就在本机）时停到下次连上 */
+/** 页面连上 Core 后开始：每轮由 plan 决定是否继续；读完歇 idleMs，没读完 / 让路歇 busyMs；stop() 会 abort 正在跑的 worker */
 export class AgentIngestLoop {
   private running = false
   private stopped = false
   private ac: AbortController | null = null
+  private latest: RoundResult | null = null
 
   constructor(private readonly deps: () => Deps | null, private readonly idleMs = 5 * 60_000, private readonly busyMs = 60_000) {}
+
+  get status(): RoundResult | null { return this.latest }
 
   start(): void {
     this.stopped = false
@@ -546,11 +884,17 @@ export class AgentIngestLoop {
         let wait = this.idleMs
         try {
           const r = await runRound({ ...d, signal: this.ac.signal })
+          this.latest = r
           if (!r.on) break
-          if (r.more) wait = this.busyMs
+          if (r.runtimeMissing) wait = this.idleMs
+          else if (r.more) wait = this.busyMs
         } catch (e) {
-          d.log?.(`agent-ingest round failed: ${(e as Error).message}`)
-          wait = this.busyMs
+          if (!this.stopped && (e as Error)?.name !== 'AbortError') {
+            d.log?.(`agent-ingest round failed: ${(e as Error).message}`)
+            wait = this.busyMs
+          }
+        } finally {
+          this.ac = null
         }
         if (!this.stopped) await pause(wait)
       }

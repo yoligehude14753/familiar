@@ -103,6 +103,16 @@ def default_db_path() -> Path:
     return Path("~/.pam").expanduser() / DB_NAME  # Familiar 的出厂默认（与 familiar_env.default_data_dir 同值）
 
 
+def familiar_agent_db_path(home: Path | None = None) -> Path:
+    """agent_sessions.db 的路径：给了数据目录就是 <home>/agent_sessions.db；没给按 Familiar 数据目录默认形状。"""
+    if home is not None:
+        h = Path(home)
+        if (h / ".pam").is_dir() and h.name != ".pam":
+            return h / ".pam" / "agent_sessions.db"
+        return h / "agent_sessions.db"
+    return default_db_path().with_name("agent_sessions.db")
+
+
 def artifact_counts(path: Path | str | None = None, *, year: int, tz: tzinfo | None = None) -> dict[str, int]:
     """artifacts 表按 session 计数（契约 §6.3「artifacts 仅计数」的唯一出口）。
 
@@ -186,6 +196,25 @@ def _connect_ro(db: Path) -> sqlite3.Connection | None:
         except SQLITE_ERRORS + (ValueError,) as exc:
             log.debug("annual_report familiar 只读打开失败 %s%s：%s", db, param, exc)
     return None
+
+
+def _open_ro_checked(db: Path) -> tuple[sqlite3.Connection | None, bool]:
+    """只读打开并把「库不存在」（空数据）与「库在但读不了」（失败）分开。返回 (conn, failed)。"""
+    try:
+        exists = Path(db).is_file()
+    except OSError:
+        return None, True
+    if not exists:
+        return None, False
+    conn = _connect_ro(Path(db))
+    if conn is None:
+        return None, True
+    try:
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+    except SQLITE_ERRORS:
+        _close(conn)
+        return None, True
+    return conn, False
 
 
 def _close(conn: sqlite3.Connection | None) -> None:
@@ -617,7 +646,7 @@ def _is_annual_control_call(raw: Any) -> bool:
     return False
 
 
-def _legacy_control_ids(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]]) -> set[str]:
+def _inferred_control_ids(conn: sqlite3.Connection, table: str, rows: list[dict[str, Any]]) -> set[str]:
     """从旧库持久轨迹还原年报控制轮的用户消息事件键（不靠正文关键词、不改库）。
 
     优先 assistant 消息的 `reply_to` 精确映射同会话 user；缺失/旧格式时，先找 `turns`
@@ -703,7 +732,7 @@ def _talk(conn: sqlite3.Connection, table: str, *, y_start: float, y_end: float,
     boundary = exclude if isinstance(exclude, dict) else {}
     bound_sid = str(boundary.get("session_id") or "").strip()
     bound_mid = str(boundary.get("user_mid") or "").strip()
-    legacy_control = _legacy_control_ids(conn, table, rows)
+    inferred_control = _inferred_control_ids(conn, table, rows)
     trigger_ts: float | None = None
     if bound_sid and bound_mid:
         for candidate in rows:
@@ -730,8 +759,8 @@ def _talk(conn: sqlite3.Connection, table: str, *, y_start: float, y_end: float,
         meta = _json(_pick(row, "meta", "metadata"))
         key = _msg_key(row, ts, sid)
         mid = str(_pick(row, "message_id", "id", "msg_id") or "").strip()
-        if key in legacy_control:
-            continue  # 旧版未写 meta 标记，但持久 tool_calls 证明这条 user 消息触发了年报控制动作
+        if key in inferred_control:
+            continue  # 早期记录未写 meta 标记，但持久 tool_calls 证明这条 user 消息触发了年报控制动作
         if _control_meta(meta):
             continue
         if bound_sid and sid == bound_sid:
@@ -810,6 +839,7 @@ class _Remote:
     observed: bool = False
     multiple_files: bool = False
     fallback: bool = False
+    extra_rounds: list[tuple[str, list]] = field(default_factory=list)
 
     def touch(self, ts: float, start: float, end: float) -> None:
         if start <= ts < end:
@@ -822,35 +852,46 @@ def _remote_usage(item: _Remote, rounds: list, start: float, end: float) -> None
     from .jsonl_generic import Ledger, main_model
     s = item.session
     ledger = Ledger(source=s.source, agent=s.agent, path=s.path, session_id=s.session_id)
-    for row in rounds:
-        if not isinstance(row, list) or len(row) != 4:
-            continue
-        ts, key, model, data = row
-        if not isinstance(ts, (float, int)) or not start <= ts < end or not isinstance(model, str) or not isinstance(key, str):
-            continue
-        usage = None
-        if (isinstance(data, list) and len(data) == 8 and all(type(n) is int and n >= 0 for n in data[:5])
-                and isinstance(data[5], list) and isinstance(data[6], list)):
-            raw_input = data[7] if type(data[7]) is int and data[7] >= 0 else None
-            evidence = UsageEvidence(parser=s.agent, reported=tuple(data[5]), derived=tuple(data[6]),
-                                     cache_in_input=(s.agent == "workbuddy"), raw_input=raw_input)
-            usage = Usage(*data[:5], evidence=evidence)
-            ledger.receipt_times.setdefault(key, ts)
-            item.touch(ts, start, end)
-        ledger.note_model(model)
-        ledger.observe_assistant(key=key, model=model, usage=usage)
+    batches: list[tuple[str, list]] = [("", rounds)]
+    for idx, (_path, sibling_rounds) in enumerate(item.extra_rounds, 1):
+        if isinstance(sibling_rounds, list) and sibling_rounds:
+            batches.append((f"f{idx}:", sibling_rounds))
+    for prefix, batch in batches:
+        for row in batch:
+            if not isinstance(row, list) or len(row) != 4:
+                continue
+            ts, key, model, data = row
+            if not isinstance(ts, (float, int)) or not start <= ts < end or not isinstance(model, str) or not isinstance(key, str):
+                continue
+            # Claude 的 key 是 message.id:requestId（跨父会话与 subagent 天然全局唯一且流式可合并）；
+            # Codex 等其他源同 sid 多份 rollout 文件的轮次 key 可能都是 turn-0/1，按文件序号加前缀防覆盖。
+            scoped_key = key if (not prefix or s.agent == "claude") else f"{prefix}{key}"
+            usage = None
+            if (isinstance(data, list) and len(data) == 8 and all(type(n) is int and n >= 0 for n in data[:5])
+                    and isinstance(data[5], list) and isinstance(data[6], list)):
+                raw_input = data[7] if type(data[7]) is int and data[7] >= 0 else None
+                evidence = UsageEvidence(parser=s.agent, reported=tuple(data[5]), derived=tuple(data[6]),
+                                         cache_in_input=(s.agent == "workbuddy"), raw_input=raw_input)
+                usage = Usage(*data[:5], evidence=evidence)
+                ledger.receipt_times.setdefault(scoped_key, ts)
+                item.touch(ts, start, end)
+            ledger.note_model(model)
+            ledger.observe_assistant(key=scoped_key, model=model, usage=usage)
     s.model = main_model(ledger._models) or s.model
     s.usage_missing = len(ledger._missing_rounds)
     # 不走 Ledger.session() 的正文估算分支。
     ledger._push_rounds(s)
 
 
-def _remote_body(conn: sqlite3.Connection, oid: str) -> str:
-    row = conn.execute("SELECT text FROM observation_bodies WHERE obs_id=?", (oid,)).fetchone()
+def _remote_body(conn: sqlite3.Connection, oid: str, *, body_table: str = "observation_bodies") -> str:
+    try:
+        row = conn.execute(f"SELECT text FROM {body_table} WHERE obs_id=?", (oid,)).fetchone()
+    except sqlite3.DatabaseError:
+        row = None
     return str(row[0] or "") if row else ""
 
 
-def _finish_remote(conn: sqlite3.Connection, item: _Remote, start: float, end: float) -> Session | None:
+def _finish_remote(conn: sqlite3.Connection, item: _Remote, start: float, end: float, *, body_table: str = "observation_bodies") -> Session | None:
     from ...agent_ingest.sources import NAMES
     s, state = item.session, item.state
     if not item.observed or s.privacy_blocked:
@@ -859,17 +900,20 @@ def _finish_remote(conn: sqlite3.Connection, item: _Remote, start: float, end: f
     fields = {}
     if item.project:
         _, oid, summary = item.project
-        for line in _remote_body(conn, oid).splitlines():
+        for line in _remote_body(conn, oid, body_table=body_table).splitlines():
             name, _, value = line.partition("：")
             fields.setdefault(name, value.strip())
     first, last = (common.to_epoch(state.get(k) or summary.get(k)) or 0 for k in ("first_ts", "last_ts"))
     for ts in (first, last):
         item.touch(ts, start, end)
     s.model = str(summary.get("model") or fields.get("模型") or state.get("model") or "")
-    rounds = state.get("usage_rounds") or summary.get("usage_rounds")
+    rounds = state.get("usage_rounds") or summary.get("usage_rounds") or []
+    has_rounds = (isinstance(rounds, list) and bool(rounds)) or any(
+        isinstance(sr, list) and bool(sr) for _, sr in item.extra_rounds
+    )
     aggregate = summary.get("usage") or state.get("usage_summary")
-    if isinstance(rounds, list) and rounds:
-        _remote_usage(item, rounds, start, end)
+    if has_rounds:
+        _remote_usage(item, rounds if isinstance(rounds, list) else [], start, end)
     elif isinstance(aggregate, dict) and start <= first <= last < end:
         # 只有整场汇总时不分摊到跨年会话，也不根据累计值猜测长上下文。
         dims = ("input", "cached_input", "cache_write", "output", "reasoning")
@@ -895,9 +939,9 @@ def _finish_remote(conn: sqlite3.Connection, item: _Remote, start: float, end: f
         if len(s.user_texts) >= USER_TEXT_MAX:
             break
         if not isinstance(texts, list):
-            body = _remote_body(conn, oid)
+            body = _remote_body(conn, oid, body_table=body_table)
             header, sep, rest = body.partition("\n\n")
-            if sep and header.startswith(f"{NAMES.get(s.agent, s.agent)} · ") and header.endswith(f" · 会话 {s.session_id}"):
+            if sep and header.startswith(f"{NAMES.get(s.agent, s.agent)} · ") and header.endswith(f" · 会话 {s.session_id}"):  # annual-words: ignore 解析历史入库正文头
                 body = rest
             texts = [body]
         for raw in texts:
@@ -907,34 +951,87 @@ def _finish_remote(conn: sqlite3.Connection, item: _Remote, start: float, end: f
     return s
 
 
+REMOTE_READ_ERROR = "!read_error"
+
+
+@dataclass(frozen=True)
+class RemoteSnapshot:
+    """远端会话与水位必须来自同一只读快照：读失败是显式状态，不伪装成空数据。"""
+
+    sessions: list[Session] = field(default_factory=list)
+    watermark: str = ""
+    read_failed: bool = False
+    error: str = ""
+
+    def get(self, key: str, default: Any = None) -> Any:
+        return getattr(self, key, default)
+
+    def __getitem__(self, key: str) -> Any:
+        try:
+            return getattr(self, key)
+        except AttributeError as exc:
+            raise KeyError(key) from exc
+
+
 def load_remote_sessions(db: Path, *, year: int, tz: tzinfo | None, disabled: frozenset[str],
-                         device_off: frozenset[tuple[str, str]], local: set[tuple[str, str]]) -> list[Session]:
+                         device_off: frozenset[tuple[str, str]], local: set[tuple[str, str]],
+                         skip_device_sources: frozenset[tuple[str, str]] = frozenset(),
+                         agent_db: Path | None = None,
+                         _conn: sqlite3.Connection | None = None,
+                         _aconn: sqlite3.Connection | None = None) -> list[Session]:
     from ...agent_ingest import agent_of, source_id
     from ...agent_ingest.remote import session_of
     from ...agent_ingest.sources import BY_ID
     from ...ingest import DEVICE_OFF_KV
     from ..familiar_context import device_switches
 
-    conn = _connect_ro(db)
-    if conn is None:
-        return []
-    try:
-        conn.execute("BEGIN")
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if not {"agent_ingest_files", "observations", "observation_bodies"} <= tables:
+    agent_path = Path(agent_db) if agent_db is not None else Path(db).with_name("agent_sessions.db")
+    if _conn is None:
+        managed = True
+        conn = _connect_ro(db)
+        if conn is None:
             return []
+        aconn = _connect_ro(agent_path) if agent_path.is_file() and agent_path.resolve() != Path(db).resolve() else None
+    else:
+        managed = False
+        conn = _conn
+        aconn = _aconn
+    try:
+        if managed:
+            conn.execute("BEGIN")
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        atables = {r[0] for r in aconn.execute("SELECT name FROM sqlite_master WHERE type='table'")} if aconn is not None else set()
+        split = bool(aconn is not None and {"agent_ingest_files", "agent_observations", "agent_observation_bodies"} <= atables)
+        if split:
+            src_conn = aconn
+            files_table, obs_table, body_table, sources_table = "agent_ingest_files", "agent_observations", "agent_observation_bodies", "agent_ingest_sources"
+            if managed:
+                try:
+                    aconn.execute("BEGIN")
+                except sqlite3.OperationalError:
+                    pass
+        else:
+            src_conn = conn
+            files_table, obs_table, body_table, sources_table = "agent_ingest_files", "observations", "observation_bodies", "ingest_sources"
+            if not {"agent_ingest_files", "observations", "observation_bodies"} <= tables:
+                return []
         # 独立 --home 没有宿主 ctx，仍须遵守该库的显式关闭项。
         if "kv" in tables:
             row = conn.execute("SELECT value FROM kv WHERE key=?", (DEVICE_OFF_KV,)).fetchone()
             if row:
                 device_off = device_off.union(device_switches(row[0]))
-        if "ingest_sources" in tables:
-            disabled = disabled.union(agent_of(r[0]) for r in conn.execute(
-                "SELECT source FROM ingest_sources WHERE read_enabled=0 AND source GLOB 'agent.*'"))
+        disabled_set = set(disabled)
+        if sources_table in (atables if split else tables):
+            disabled_set |= {agent_of(r[0]) for r in src_conn.execute(
+                f"SELECT source FROM {sources_table} WHERE read_enabled=0 AND source GLOB 'agent.*'")}
+        if not split and "ingest_sources" in tables:
+            disabled_set |= {agent_of(r[0]) for r in conn.execute(
+                "SELECT source FROM ingest_sources WHERE read_enabled=0 AND source GLOB 'agent.*'")}
+        disabled = frozenset(disabled_set)
         start, end = common.year_window(year, tz)
-        candidates = {}
-        for path, parser, agent, raw, observed_count in conn.execute(
-                "SELECT path,source_id,agent,state,observations FROM agent_ingest_files "
+        candidates: dict[tuple[str, str], _Remote] = {}
+        for path, parser, agent, raw, observed_count in src_conn.execute(
+                f"SELECT path,source_id,agent,state,observations FROM {files_table} "
                 "WHERE path >= 'node:' AND path < 'node;' AND (observations > 0 OR "
                 "(json_valid(state) AND json_type(state, '$.usage_rounds') = 'array' "
                 "AND json_array_length(state, '$.usage_rounds') > 0)) ORDER BY updated_at DESC,path"):
@@ -943,34 +1040,63 @@ def load_remote_sessions(db: Path, *, year: int, tz: tzinfo | None, disabled: fr
                 continue
             if parser in disabled or agent in disabled or (parser, device) in device_off:
                 continue
+            if (device, parser) in skip_device_sources or (device, agent) in skip_device_sources:
+                continue
             state = _json(raw)
             state_sid = str(state.get("sid") or "").strip()
             sid = str(state_sid or session_of(original)).strip()
             if not sid or (agent, sid) in local:
                 continue
             key = (source_id(f"agent:{agent}"), sid)
+            rounds = state.get("usage_rounds")
+            first = common.to_epoch(state.get("first_ts")) or 0.0
+            last = common.to_epoch(state.get("last_ts")) or 0.0
             if key in candidates:
                 winner = candidates[key]
                 if winner.session.path.startswith(f"node:{device}:"):
                     winner.multiple_files = True
+                    # 同设备同 sid 的其它文件（Codex 分叉/恢复 rollout、Claude 分片与 subagents/*.jsonl）：
+                    # 不再直接 continue 丢弃，合并其 usage_rounds 与时间范围，同时严格遵守隐私屏蔽。
+                    if state.get("masked_session_file") or state.get("paths_redacted"):
+                        continue
+                    if isinstance(rounds, list) and rounds:
+                        winner.extra_rounds.append((original, rounds))
+                        if first and (not winner.state.get("first_ts") or first < (common.to_epoch(winner.state.get("first_ts")) or first)):
+                            winner.state["first_ts"] = first
+                        if last and last > (common.to_epoch(winner.state.get("last_ts")) or 0.0):
+                            winner.state["last_ts"] = last
+                        if start <= (first or start) and (last or start) < end:
+                            winner.fallback = True
+                        for field_name in ("cwd",):
+                            val = state.get(field_name)
+                            if isinstance(val, str) and val:
+                                winner.paths.add(val)
+                        for field_name in ("privacy_files", "files"):
+                            values = state.get(field_name)
+                            if isinstance(values, list):
+                                winner.paths.update(x for x in values if isinstance(x, str) and x)
                 continue
+            is_subagent_file = "/subagents/" in original.replace("\\", "/") or bool(state.get("subagent_file"))
             session = Session(parser, agent, sid, path, 0, 0, cwd=str(state.get("cwd") or ""),
-                              human=not state.get("parent") and state.get("spawned") not in ("sdk", "exec", "codex_exec"))
+                              human=(not is_subagent_file and not state.get("parent")
+                                     and state.get("spawned") not in ("sdk", "exec", "codex_exec")))
             # pending、title 和工具输出可能很大，也不应当作原话保存。
             kept = {k: state[k] for k in ("first_ts", "last_ts", "model", "usage_rounds", "usage_summary") if k in state}
             item = _Remote(session, kept, {session.cwd})
-            first = common.to_epoch(state.get("first_ts")) or 0.0
-            last = common.to_epoch(state.get("last_ts")) or 0.0
-            rounds = state.get("usage_rounds")
-            if (state_sid and first and last and start <= first <= last < end
+            has_year_rounds = isinstance(rounds, list) and any(
+                isinstance(r, list) and len(r) == 4 and isinstance(r[0], (int, float)) and start <= r[0] < end
+                for r in rounds
+            )
+            if ((state_sid or is_subagent_file)
+                    and ((first and last and start <= first <= last < end) or has_year_rounds)
                     and (int(observed_count or 0) > 0 or (isinstance(rounds, list) and bool(rounds)))):
-                # 老节点的旧 observation 可能没有 privacy_session 实体：以水位行自身的会话状态入账，
-                # 但仍遵守来源/设备开关、本机优先与下面的隐私路径过滤。
+                # 老节点的旧 observation 可能没有 privacy_session 实体，subagents/ 仅用量文件也没有 observation：
+                # 以水位行自身的会话状态入账，但仍遵守来源/设备开关、本机优先与下面的隐私路径过滤。
                 item.fallback = True
                 if state.get("masked_session_file") or state.get("paths_redacted"):
                     session.privacy_blocked = True
-                for field in ("privacy_files", "files"):
-                    values = state.get(field)
+                for field_name in ("privacy_files", "files"):
+                    values = state.get(field_name)
                     if isinstance(values, list):
                         item.paths.update(x for x in values if isinstance(x, str) and x)
             candidates[key] = item
@@ -979,8 +1105,8 @@ def load_remote_sessions(db: Path, *, year: int, tz: tzinfo | None, disabled: fr
         # agent_turn 也含用户文字，SQL 层就排除未获授权的来源和设备。
         allowed = sorted({(source, item.session.path.split(":", 2)[1]) for (source, _), item in candidates.items()})
         marks = ",".join("(?,?)" for _ in allowed)
-        params = [field for pair in allowed for field in pair]
-        rows = conn.execute(f"""SELECT source,device_id,kind,observed_at,id,entities FROM observations
+        params = [field_val for pair in allowed for field_val in pair]
+        rows = src_conn.execute(f"""SELECT source,device_id,kind,observed_at,id,entities FROM {obs_table}
             WHERE (source,device_id) IN (VALUES {marks}) AND (kind='agent.project' OR
             (kind IN ('agent.intent','agent.transcript') AND observed_at>=? AND observed_at<?))""", (*params, start, end))
         unidentified: dict[tuple[str, str], int] = {}
@@ -1043,11 +1169,141 @@ def load_remote_sessions(db: Path, *, year: int, tz: tzinfo | None, disabled: fr
                 continue
             device = item.session.path.split(":", 2)[1]
             rounds = item.state.get("usage_rounds")
-            if (isinstance(rounds, list) and bool(rounds)) or unidentified.get((key[0], device), 0) > 0:
+            has_any_rounds = (isinstance(rounds, list) and bool(rounds)) or any(
+                isinstance(sr, list) and bool(sr) for _, sr in item.extra_rounds
+            )
+            if has_any_rounds or unidentified.get((key[0], device), 0) > 0:
                 item.observed = True
-        return [s for item in candidates.values() if (s := _finish_remote(conn, item, start, end)) is not None]
+        return [s for item in candidates.values() if (s := _finish_remote(src_conn, item, start, end, body_table=body_table)) is not None]
     except PARSE_ERRORS:
         log.debug("年报远端采集记录不可读", exc_info=True)
         return []
     finally:
+        if managed:
+            if aconn is not None:
+                _close(aconn)
+            _close(conn)
+
+
+def _remote_revision(conn: sqlite3.Connection | None) -> int:
+    if conn is None:
+        return 0
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "kv" not in tables:
+        return 0
+    row = conn.execute("SELECT value FROM kv WHERE key=?", ("agent_ingest.data_revision",)).fetchone()
+    if not row or row[0] is None:
+        return 0
+    try:
+        return max(0, int(str(row[0]).strip() or "0"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _watermark_on(conn: sqlite3.Connection | None, aconn: sqlite3.Connection | None) -> str:
+    tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")} if conn is not None else set()
+    atables = {r[0] for r in aconn.execute("SELECT name FROM sqlite_master WHERE type='table'")} if aconn is not None else set()
+    revision = _remote_revision(conn)
+    src_conn: sqlite3.Connection | None = None
+    if aconn is not None and {"agent_ingest_files", "agent_observations", "agent_observation_bodies"} <= atables:
+        src_conn = aconn
+    elif conn is not None and "agent_ingest_files" in tables:
+        src_conn = conn
+    count = 0
+    newest = 0.0
+    usage_rows = 0
+    if src_conn is not None:
+        row = src_conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(updated_at), 0), "
+            "SUM(CASE WHEN json_valid(state) AND json_type(state, '$.usage_rounds') = 'array' "
+            "AND json_array_length(state, '$.usage_rounds') > 0 THEN 1 ELSE 0 END) "
+            "FROM agent_ingest_files WHERE path >= 'node:' AND path < 'node;'"
+        ).fetchone()
+        if row:
+            count = int(row[0] or 0)
+            newest = float(row[1] or 0)
+            usage_rows = int(row[2] or 0)
+    if not count and not revision:
+        return ""
+    return f"n={count},u={newest:.3f},r={usage_rows},rev={revision}"
+
+
+def remote_watermark(db: Path, agent_db: Path | None = None) -> str:
+    """远端水位指纹（只读）：单调 revision + 行数 / 最新更新时间 / 含 usage_rounds 行数。
+
+    读失败返回显式哨兵 ``REMOTE_READ_ERROR``，与「真的没有远端数据」（空串）区分开；
+    拆库后水位与 revision 仍来自同一次只读事务里的两个库。"""
+    db_path = Path(db)
+    agent_path = Path(agent_db) if agent_db is not None else Path(db).with_name("agent_sessions.db")
+    conn, failed = _open_ro_checked(db_path)
+    if failed:
+        return REMOTE_READ_ERROR
+    if conn is None:
+        # pam.db 不存在时 read_remote_snapshot 返回空快照；水位也必须为空，不能只读 agent_sessions.db 造成永久不一致。
+        return ""
+    aconn: sqlite3.Connection | None = None
+    try:
+        if agent_path.is_file() and agent_path.resolve() != db_path.resolve():
+            aconn, agent_failed = _open_ro_checked(agent_path)
+            if agent_failed:
+                return REMOTE_READ_ERROR
+        try:
+            try:
+                conn.execute("BEGIN")
+            except sqlite3.OperationalError:
+                pass
+            if aconn is not None:
+                try:
+                    aconn.execute("BEGIN")
+                except sqlite3.OperationalError:
+                    pass
+            return _watermark_on(conn, aconn)
+        except PARSE_ERRORS:
+            return REMOTE_READ_ERROR
+    finally:
+        if aconn is not None:
+            _close(aconn)
+        _close(conn)
+
+
+def read_remote_snapshot(db: Path, *, year: int, tz: tzinfo | None, disabled: frozenset[str],
+                         device_off: frozenset[tuple[str, str]], local: set[tuple[str, str]],
+                         skip_device_sources: frozenset[tuple[str, str]] = frozenset(),
+                         agent_db: Path | None = None) -> RemoteSnapshot:
+    """统一远端快照：同一只读事务里读会话、水位与显式读失败状态。"""
+    db_path = Path(db)
+    conn, failed = _open_ro_checked(db_path)
+    if failed:
+        return RemoteSnapshot([], REMOTE_READ_ERROR, True, "pam.db read failed")
+    if conn is None:
+        return RemoteSnapshot([], "", False, "")
+    agent_path = Path(agent_db) if agent_db is not None else Path(db).with_name("agent_sessions.db")
+    aconn: sqlite3.Connection | None = None
+    try:
+        if agent_path.is_file() and agent_path.resolve() != db_path.resolve():
+            aconn, agent_failed = _open_ro_checked(agent_path)
+            if agent_failed:
+                return RemoteSnapshot([], REMOTE_READ_ERROR, True, "agent_sessions.db read failed")
+        try:
+            try:
+                conn.execute("BEGIN")
+            except sqlite3.OperationalError:
+                pass
+            if aconn is not None:
+                try:
+                    aconn.execute("BEGIN")
+                except sqlite3.OperationalError:
+                    pass
+            watermark = _watermark_on(conn, aconn)
+            sessions = load_remote_sessions(
+                db_path, year=year, tz=tz, disabled=disabled, device_off=device_off, local=local,
+                skip_device_sources=skip_device_sources, agent_db=agent_path,
+                _conn=conn, _aconn=aconn)
+            return RemoteSnapshot(sessions, watermark, False, "")
+        except PARSE_ERRORS as exc:
+            log.debug("年报远端快照读取失败", exc_info=True)
+            return RemoteSnapshot([], REMOTE_READ_ERROR, True, f"{type(exc).__name__}: {exc}")
+    finally:
+        if aconn is not None:
+            _close(aconn)
         _close(conn)

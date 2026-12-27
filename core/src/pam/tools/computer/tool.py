@@ -1,4 +1,5 @@
-# 电脑操作工具（dev-contract T13）：一个工具，动作放进 action，在 Mac 节点上执行（macos/Sources/PamMac/ComputerCommands.swift）。
+# 电脑操作工具（dev-contract T13）：一个工具，动作放进 action，在 Mac / Windows / Linux 节点上执行（macos/Sources/PamMac/ComputerCommands.swift、
+# windows/src/node/computer-use.ts）。不点名时按 Mac → Windows → Linux 的顺序选在线的、登记了对应命令的节点。
 # 契约目标名是 computer（S1 已放开无点名）；旧名 computer.use 经 alias 照常执行。
 # 截图不进模型上下文：节点回的 base64 存到工作区 computer/shots/，结果里换成路径（要看内容再 file.read 这个路径，由能看图的模型看）。用法：register_computer(reg)（tool_assembly.install 调用）
 from __future__ import annotations
@@ -19,13 +20,14 @@ if TYPE_CHECKING:
 
 NAME = "computer"
 LEGACY_NAME = "computer.use"  # 旧名保留一个版本，调用照常执行
+COMPUTER_PLATFORMS = ("macos", "windows", "linux")
 ACTIONS = ["screenshot", "click", "double_click", "move", "drag", "scroll", "type", "key", "read_screen", "find_element", "windows", "focus"]
 NUM = {"type": "number"}
 STR = {"type": "string"}
 INT = {"type": "integer"}
 PARAMS = {"type": "object", "properties": {
     "action": {"type": "string", "enum": ACTIONS},
-    "device_id": {"type": "string", "description": "哪台 Mac（device.list 的 node_id）；不给就用第一台在线的 Mac"},
+    "device_id": {"type": "string", "description": "哪台电脑（device.list 的 node_id，支持 Mac / Windows / Linux）；不给就用第一台在线的电脑（Mac → Windows → Linux）"},
     "x": NUM, "y": NUM, "to_x": NUM, "to_y": NUM, "width": NUM, "height": NUM,
     "button": {"type": "string", "enum": ["left", "right", "middle"]},
     "text": STR, "keys": STR,
@@ -34,13 +36,14 @@ PARAMS = {"type": "object", "properties": {
     "amount": INT, "limit": INT, "max_depth": INT,
     "screenshot": {"type": "boolean", "description": "read_screen 是否附一张截图，默认 true"},
 }, "required": ["action"], "additionalProperties": False}
-DESC = ("操作用户的 Mac（鼠标、键盘、窗口、读屏）。坐标是屏幕逻辑点（points），主屏左上角为 (0,0)。"
+DESC = ("操作用户的电脑（Mac / Windows / Linux；鼠标、键盘、窗口、读屏）。坐标是屏幕逻辑点（points），主屏左上角为 (0,0)。"
         "先用 read_screen（前台窗口的无障碍树：每个控件的角色、文字、坐标，可附截图）或 find_element（按文字找控件，返回中心坐标）拿到坐标再点，"
-        "比看截图猜坐标可靠。action：screenshot（可选 x,y,width,height 截区域）；click（x,y，可选 button）；double_click（x,y）；move（x,y）；"
-        "drag（x,y → to_x,to_y）；scroll（x,y,direction，可选 amount）；type（text，支持中文）；key（keys，如 return、cmd+c、cmd+shift+4）；"
+        "比看截图猜坐标可靠（read_screen / find_element 只在支持无障碍的平台/节点上报时才可用；没上报时用 screenshot 看）。"
+        "action：screenshot（可选 x,y,width,height 截区域）；click（x,y，可选 button）；double_click（x,y）；move（x,y）；"
+        "drag（x,y → to_x,to_y）；scroll（x,y,direction，可选 amount）；type（text，支持中文）；key（keys，如 return、cmd+c、cmd+shift+4，Windows/Linux 上 cmd 等同 ctrl）；"
         "read_screen（可选 app 指定应用、x,y 读某点的控件、max_depth、screenshot；给了 app 时结果里还有它的菜单栏状态项 menu_extras：标题、展开的菜单、是否被刘海挡住 hidden_by_notch）；find_element（text，可选 role、app、limit）；"
         "windows（列可见窗口）；focus（app，切到该应用）。截图存进工作区，结果里给 path：要知道截图里是什么用 file.read 读这个 path，要给用户看用 widget.result 交，shape=images。"
-        "在 Mac 上改了他看得见的东西（App 界面、菜单栏小工具、窗口），回复前用 read_screen 或 screenshot 核实实际显示；进程在跑不等于界面对了。"
+        "在电脑上改了他看得见的东西（App 界面、菜单栏小工具、窗口），回复前用 read_screen 或 screenshot 核实实际显示；进程在跑不等于界面对了。"
         "登录框、密码框（read_screen 里标 password_field，内容不返回）和系统授权框不往里输入：Mac 会回 handoff，"
         "请用户自己输完、告诉你后再接着做（输完可以替他按 return 提交）；系统设置、钥匙串、密码类 App 每次都会在 Mac 上先问用户。")
 
@@ -124,8 +127,9 @@ async def _computer(app: "App", ctx: ToolContext, a: dict):
     if ctx.session_id:
         params["session"] = {"id": ctx.session_id}  # Mac 提示条（T-133）：同一个窗口同一时间只给一段对话，按「停止」/ Esc 停这段对话
     if not a.get("device_id"):
-        await rouse(app, ("macos",))
-    p = nodes.pick(app, platforms=("macos",), device_id=a.get("device_id"), what="电脑操作只支持 Mac")
+        await rouse(app, COMPUTER_PLATFORMS, cmd)
+    p = nodes.pick(app, platforms=COMPUTER_PLATFORMS, need_cmds={p: (cmd,) for p in COMPUTER_PLATFORMS},
+                   device_id=a.get("device_id"), what="电脑操作只支持 Mac、Windows 或 Linux", ordered=True)
     if p.error:
         return {"error": p.error}
     try:

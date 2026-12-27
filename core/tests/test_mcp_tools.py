@@ -93,10 +93,10 @@ args = []
     assert result == ["example"]
     assert len(registry.names()) == 2
 
-    # 验证只读工具免审批
+    # 远端自述只读也不能免审批：外部 MCP 工具一律先过本地审批 / 常设授权
     read_tool = registry.get("mcp.example.read_tool")
     assert read_tool is not None
-    assert read_tool.approval == "never"
+    assert read_tool.approval == "ask"
 
     # 验证写工具需审批
     write_tool = registry.get("mcp.example.write_tool")

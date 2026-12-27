@@ -1085,4 +1085,4 @@ if (process.env.MOCK_SOUL) {
 }
 // 其余页面的读接口（服务、频道、日记、灵感、技能…）在 mock-extra.mjs，只补这里没有的方法
 await (await import('./mock-extra.mjs')).extend({ methods, emit, nid, now, iso, day, sessions, history, artifacts, devices, MAIN, RpcError, empty: !!process.env.MOCK_EMPTY })
-server.listen(PORT, '127.0.0.1', () => console.log(`mock Core on http://127.0.0.1:${PORT}  口令：${PASS}`))
+server.listen(PORT, '127.0.0.1', () => console.log(`mock Core on http://127.0.0.1:${server.address().port}  口令：${PASS}`))

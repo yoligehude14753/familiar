@@ -13,14 +13,15 @@ from typing import TYPE_CHECKING, Any
 
 from ..base.timeconv import ms
 from ..base.toolresult import failed
+from . import task_steer
+from .run_center import LIVE_BROWSER
 
 if TYPE_CHECKING:
     from ..app import App
 
 log = logging.getLogger("pam.delegated")
 
-KINDS = ("subagent", "command", "workflow", "browser", "phone", "annual_report")
-LIVE_BROWSER = frozenset({"queued", "starting", "running", "awaiting_user_input", "needs_user", "user_controlled"})
+KINDS = ("subagent", "command", "workflow", "browser", "phone")
 
 
 # 后台命令落到 Mac、Mac 连接断了：先当它在重连，这么久还没连回来，任务条就不再算这一件。
@@ -51,6 +52,7 @@ def _row(kind: str, key: str, title: str, started_at: float | None, state: str =
 # 手机代操这类高层执行体由装配时登记进来（layer_wiring）；这里只认「列出 / 标记已停 / 按编号停」四件事，不认识它们的状态词和标题。
 # src 提供：items(app, sid) -> list[dict]（用 row() 造行）、started_by_user(app, key) -> bool、mark_stopped(app, key, by)、async stop(app, key, why) -> dict（没有这件抛 KeyError）。
 _sources: dict[str, Any] = {}
+_views: dict[str, Any] = {}
 
 
 def register_source(name: str, src: Any) -> None:
@@ -62,6 +64,37 @@ def reset_sources() -> None:
     _sources.clear()
 
 
+def register_view(name: str, fn: Any) -> None:
+    """登记一类交办事项的只读过程查看（fn(app, key) -> dict | None；同名覆盖）。"""
+    _views[name] = fn
+
+
+def reset_views() -> None:
+    _views.clear()
+
+
+def registered_kinds() -> tuple[str, ...]:
+    """当前认得的全部交办种类：内置几种 + 装配时登记过的执行体（不另抄一份枚举）。"""
+    return tuple(dict.fromkeys((*KINDS, *_sources)))
+
+
+def supports_view(kind: str) -> bool:
+    """这一种交办事项有没有登记只读过程查看。"""
+    src = _sources.get(kind)
+    return callable(getattr(src, "view", None)) or kind in _views
+
+
+def view(app: "App", kind: str, key: str) -> dict | None:
+    """只读查看一件派出去的事做到哪了（没有这类 / 没有这件返回 None）。"""
+    src = _sources.get(kind)
+    fn = getattr(src, "view", None) if src is not None else None
+    if not callable(fn):
+        fn = _views.get(kind)
+    if not callable(fn):
+        return None
+    return fn(app, key)
+
+
 def row(kind: str, key: str, title: str, started_at: float | None, state: str = "running", **view: Any) -> dict:
     return _row(kind, key, title, started_at, state, **view)
 
@@ -71,8 +104,94 @@ def _browser_entries(app: "App", sid: str) -> list:
     return [e for e in list((mgr.entries if mgr else {}).values()) if e.parent_session_id == sid and e.task.status in LIVE_BROWSER and not e.dismissed]
 
 
+def _steer_targets(app: "App", sid: str) -> dict[tuple[str, str], object]:
+    try:
+        return {(t.kind, t.id): t for t in task_steer.targets(app, sid)}
+    except Exception:  # 任务能力读不出来不挡交办列表
+        log.exception("delegated 读取可补充任务失败 %s", sid)
+        return {}
+
+
+def _subagent_device(app: "App", aid: str) -> str | None:
+    try:
+        row = app.db.one("SELECT session_id FROM subagents WHERE agent_id=?", (aid,))
+        if not row:
+            return None
+        ctx = app.session_store.session(row["session_id"]).get("context") or {}
+        dispatch = ctx.get("agent_worker_dispatch") if isinstance(ctx, dict) else None
+        node = dispatch.get("target_node_id") if isinstance(dispatch, dict) else None
+        return str(node) if node else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _phone_device(app: "App", src: Any, key: str) -> str | None:
+    fn = getattr(src, "device_id", None)
+    if callable(fn):
+        try:
+            return fn(app, key)
+        except Exception:  # noqa: BLE001
+            return None
+    return None
+
+
+def _device_of(app: "App", row: dict, target: Any, browser_entries: dict, cmd_devices: dict, phone_src: Any) -> str | None:
+    kind, key = row["kind"], row["key"]
+    if kind == "browser":
+        e = browser_entries.get(key)
+        dev = getattr(e, "device_id", None) if e is not None else None
+        if not dev and target is not None:
+            dev = getattr(getattr(target, "entry", None), "device_id", None)
+        return dev or None
+    if kind == "phone":
+        dev = _phone_device(app, phone_src, key)
+        if not dev and target is not None:
+            dev = getattr(getattr(target, "run", None), "node_id", None)
+        return dev or None
+    if kind == "subagent":
+        return _subagent_device(app, key)
+    if kind == "command":
+        return cmd_devices.get(key)
+    return None
+
+
+def _enrich(app: "App", rows: list[dict], sid: str) -> list[dict]:
+    """把「真实任务能力」附到每一行：可补充 / 进展 / 正在问用户 / 设备 id。不认识的种类保底给空值，旧字段原样保留。"""
+    steerable = _steer_targets(app, sid)
+    browser_entries = {e.task.task_id: e for e in _browser_entries(app, sid)}
+    procs = getattr(app, "procs", None)
+    cmd_devices = {c["proc_id"]: c.get("device_id") for c in (procs.running() if procs else [])}
+    phone_src = _sources.get("phone")
+    out = []
+    for r in rows:
+        t = steerable.get((r["kind"], r["key"]))
+        progress = ""
+        asking = None
+        if t is not None:
+            try:
+                progress = str(t.progress() or "")
+            except Exception:  # noqa: BLE001
+                progress = ""
+            try:
+                q = t.asking()
+                if isinstance(q, dict):
+                    asking = {"ask_id": str(q.get("ask_id") or ""), "question": str(q.get("question") or ""),
+                              "options": [str(x) for x in (q.get("options") or [])]}
+            except Exception:  # noqa: BLE001
+                asking = None
+        elif r["kind"] == "browser":
+            e = browser_entries.get(r["key"])
+            progress = str(e.task.status) if e is not None else ""
+        elif r["kind"] == "subagent":
+            progress = "running"
+        dev = _device_of(app, r, t, browser_entries, cmd_devices, phone_src)
+        out.append({**r, "steerable": t is not None, "progress": progress, "asking": asking,
+                    "device_id": str(dev) if dev else None})
+    return out
+
+
 def items(app: "App", sid: str, phone: bool = True) -> list[dict]:
-    """这个会话派出去、此刻还在做的事，按开始先后。"""
+    """这个会话派出去、此刻还在做的事，按开始先后；每行带真实能力（steerable / progress / asking / device_id）。"""
     out: list[dict] = []
     live = _browser_entries(app, sid)
     browser_aids = {e.agent_id for e in live if e.agent_id}  # 刚喊停、收尾还没完的浏览器任务，它在 subagents 表里那一行也不单列
@@ -104,7 +223,7 @@ def items(app: "App", sid: str, phone: bool = True) -> list[dict]:
         if name == "phone" and not phone:
             continue
         out.extend(src.items(app, sid))
-    return sorted(out, key=lambda x: x["started_at"] or 0)
+    return _enrich(app, sorted(out, key=lambda x: x["started_at"] or 0), sid)
 
 
 def count(app: "App", sid: str) -> int:

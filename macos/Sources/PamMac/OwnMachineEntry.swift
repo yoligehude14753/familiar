@@ -20,16 +20,21 @@ enum OwnMachineEntry {
     static let key = "own_machine_adopted"
 
     static func load(_ d: UserDefaults = .standard) -> AdoptedMachine? {
+        if d === UserDefaults.standard { return ShellBinding.current.adopted }
         guard let data = d.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(AdoptedMachine.self, from: data)
     }
 
     static func save(_ m: AdoptedMachine, _ d: UserDefaults = .standard) {
+        if d === UserDefaults.standard { ShellBinding.update { $0.adopted = m }; return }
         if let data = try? JSONEncoder().encode(m) { d.set(data, forKey: key) }
     }
 
     /// 加入了别处的 Familiar、本机独立核退休后：不再算「已接管的自有机器」（LocalRetire，docs/design/one-core-per-user.md）
-    static func clear(_ d: UserDefaults = .standard) { d.removeObject(forKey: key) }
+    static func clear(_ d: UserDefaults = .standard) {
+        if d === UserDefaults.standard { ShellBinding.update { $0.adopted = nil }; return }
+        d.removeObject(forKey: key)
+    }
 
     /// 连上后记下这次成功的地址（AppState.apply）：只认接管的那台 Familiar（hostId 对不上就不动，绝不让别的 Familiar 的地址
     /// 挤进接管记录），地址用调用方实际连上的那个（base），不是名册 / 刷新列表里另外挑的。

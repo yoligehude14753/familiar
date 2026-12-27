@@ -260,10 +260,15 @@ test('页面：搬家的阶段 / 结果从模块 store 读（useSyncExternalStor
 test('页面：切完新主机必须等它真握上再往下走（修前 attach 不等 → core.status 在新 socket 上被拒 → 零上传）', () => {
   const s = readFileSync('src/pages/OwnMachine.tsx', 'utf8')
   const attach = s.slice(s.indexOf('const attach = async'), s.indexOf('const idle ='))
-  assert.ok(/await useNewSession\(\)\s*\n\s*\}/.test(attach), '地址直连 / 加入链接两条路都在 adopt 之后等新连接')
+  assert.match(attach, /await joinWithLink\(link,[^\n]*stillWanted:[^\n]+[\s\S]*await loginCandidate\([\s\S]*if \(a.signal.aborted\) throw[\s\S]*await persistSession\(s, [\s\S]*await useNewSession\(s, s.host_id\)/, '配对或直连提交前可取消，写入确认后才发布连接')
+  assert.doesNotMatch(attach, /c\.adopt\(|saveCustomEntry\(/, '不重复采用会话或分开写入口')
+  const reader = s.slice(s.indexOf('const waitForReader'), s.indexOf('const reasonOf'))
+  assert.match(reader, /c\.session.host_id === target.host_id/)
+  assert.match(reader, /setTimeout\(\(\) => end\(new CoreError\('timeout'\)\)/, 'reader 超时必须拒绝，不能继续迁移')
+  assert.match(reader, /if \(err\) reject\(err\)/)
   const wait = s.slice(s.indexOf('const wait = async'), s.indexOf('// 复制命令后刷新了页面'))
-  assert.ok(wait.includes('await useNewSession()'), '装好自动接的那条路同样等新连接')
-  assert.ok(!wait.includes('{ signal: a.signal }'), '切主机不再挂在这一页的 abort 信号上（重挂载 ≠ 用户取消）')
+  assert.match(wait, /await adopt\(w.host_id, w.pubkey, undefined, \{ signal: a.signal \}\)[\s\S]*await useNewSession\(await loadSession\(\), w.host_id\)/, '只在提交前接受取消，已交接的迁移不受重挂载影响')
+  assert.doesNotMatch(reader, /a\.signal|ac\.current/)
   assert.ok(wait.includes("const target: CarryTarget = { k: 'adopt', host_id: w.host_id, core_pub: w.pubkey }"), '首装的目标记进 store，重挂载后能重建')
 })
 

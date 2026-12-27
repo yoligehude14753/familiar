@@ -464,7 +464,7 @@ def test_iter_files_walk_order_is_stable_when_scandir_order_is_reversed(
 
     monkeypatch.setattr(parsers.os, "scandir", lambda path: _ReversedScandir(path))
     found = [p.relative_to(projects).as_posix()
-             for _src, p in parsers.iter_files(root, since=0.0, until=9e18)]
+             for _src, p in parsers.iter_files(root, since=0.0, until=9e18, only_source_ids=None)]
     assert found == ["q1/q1.jsonl", "q2/q2.jsonl", "q3/q3.jsonl"]
 
 

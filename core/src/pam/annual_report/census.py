@@ -69,6 +69,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import base64
+import contextlib
 import contextvars
 import hashlib
 import json
@@ -90,17 +91,19 @@ from contextvars import ContextVar
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from ..agent_ingest import agent_of
+from ..agent_ingest import aggregate as ingest_aggregate
 from ..agent_ingest import sources as ingest_sources
-from ..base import clock
-from . import archetypes, badges, billing, channels, privacy, scan_cache
+from ..base import clock, oscompat
+from . import archetypes, badges, billing, channels, persona_v3, privacy, scan_cache
 from .familiar_context import validate_context
 from .parsers import OWN_SOURCE, common as parser_common, familiar as familiar_parser, familiar_db_path, iter_files, parse_file
 from .pricing import PriceBook, agent_brand_id, is_long_context, model_brand_id, normalize_model, round_money
-from .types import (PROJECT_IDENTITY_KINDS, PROJECT_IDENTITY_SCHEMA, ProjectIdentity, Session, Usage,
+from .types import (PROJECT_IDENTITY_KINDS, PROJECT_IDENTITY_SCHEMA, ProjectIdentity, Session, Usage, UsageEvidence,
+                    UsageSlice,
                     cutoff_metadata, day_key, iso, local_dt, merge_usage_snapshots, to_json, usage_of)
 
 log = logging.getLogger("pam.annual_report.census")
@@ -131,14 +134,20 @@ SCHEMA = "pam.annual_report.census/1"
 #   10 —— 排除当前年报控制输入及其后续用户文本；省略号/占位/派单信封在截断前剔除；
 #         原话时间逐事件配对后才选凌晨；Prompt 按原始消息事件计数。旧 census 必须重扫，不能复活旧引文。
 #   17 —— Codex 迟到 last 补齐首轮与嵌套缓存回执计量修正；旧落盘 census 可能含修复前计量，必须重扫。
+#   19 —— Codex 按轮识别重复的用量快照，不再漏算跨轮相同用量。
+#   20 —— 远端会话与水位来自同一只读快照（读失败 fail closed），覆盖不完整时费用不宣告完整；
+#        远端数据版本号进入水位，未完整/未计价账单不再使用四项合计公式。
 #   19 —— 纳入远端 Agent 会话与设备开关，仅计上报的远端用量。
-#   20 —— 排除图片附件与外部发送者信封，重扫旧原话池。
+#   20 —— 排除图片附件、外部发送者信封与 harness 注入时间戳，重扫旧原话池。
 CENSUS_VERSION = 20
 MAX_WORKERS = 4  # 契约 §4.4：默认 min(4, cpu_count)
 SERIAL_FILE_LIMIT = 8  # 小盘面（测试 / 空盘）不起进程池，直接串行跑同一套代码
 CHUNK_FACTOR = 4  # 每条源切几个块：给进程池留出负载均衡的余量
 BATCH_TIMEOUT_S = 180.0  # 单批无进展超时（秒）：超过就终止进程池，避免一个慢批拖死整次扫描
 POOL_POLL_S = 1.0  # 等待进程池时每秒检查一次取消 / 超时
+SCAN_LOCK_FILE = ".scan.lock"  # 同一数据目录（annual_report）的跨进程 / 跨线程扫描锁
+SCAN_LOCK_POLL_S = 0.05  # 等锁时的取消检查间隔（避免忙等，也保证取消及时响应）
+SCAN_LOCK_TIMEOUT_S = 180.0  # 等锁上限（秒）；超时抛 TimeoutError，不无限等待
 
 NIGHT_END_MINUTES = 5 * 60  # 夜间窗口 00:00–05:00（含 05:00 那一分钟）：v3.3 §2.1 口径，旧的 05:30 边界已改
 WEEKEND_WEEKDAY_FROM = 5  # date.weekday() >= 5 即周六 / 周日（weekend_share / weekend_days 的口径）
@@ -362,20 +371,35 @@ def _chunks(files: Sequence[tuple[Any, Path]], workers: int, year: int, tz_name:
 
 def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
              progress: Callable[[str], None] | None, cache: str | None = None,
-             cache_stats: dict[str, int] | None = None, ctx: Any = None,
+             cache_stats: dict[str, int] | None = None, ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None=不设额外护栏
              blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,
              cancel_check: Callable[[], bool] | None = None,
-             bypass_cache: bool = False) -> list[Session]:  # default-ok: 空元组=无屏蔽目录
-    """跨批次合并扫描结果，按常规采集的规则优先采用本年度已解析的 Cursor transcript。"""
+             skip_device_sources: frozenset[tuple[str, str]] = frozenset(),  # default-ok: 空元组=无屏蔽目录
+             remote_snapshot: Any = None,
+             remote_snapshot_out: dict[str, Any] | None = None,
+             bypass_cache: bool = False) -> list[Session]:
+    """跨批次合并扫描结果，按常规采集的规则优先采用本年度已解析的 Cursor transcript 与远端入库会话。"""
     sessions = _parse_batches(files, year=year, tz_name=tz_name, workers=workers, progress=progress,
                               cache=cache, cache_stats=cache_stats, blocked=blocked, exclude=exclude,
                               cancel_check=cancel_check, bypass_cache=bypass_cache)
     # 只用本轮获准读取的 pam.db。远端水位不能使用本地文件 stat 缓存。
-    db = next((path for src, path in files if src.id == OWN_SOURCE.id), None)
-    if db is not None and not getattr(ctx, "ingest_all_off", False):
-        sessions.extend(familiar_parser.load_remote_sessions(
-            db, year=year, tz=_zone(tz_name)[0], disabled=_disabled_parser_ids(ctx), device_off=_device_off_pairs(ctx),
-            local={(s.agent, s.session_id) for s in sessions}))
+    # 全关（ingest_all_off）时连远端快照都不读：关闭源不是失败源，不能因为坏库 / 缺库把年报整轮挡掉。
+    db = next((path for src, path in files if getattr(src, "id", "") == OWN_SOURCE.id), None)
+    all_off = bool(getattr(ctx, "ingest_all_off", False))
+    snapshot = None if all_off else remote_snapshot
+    if snapshot is None and db is not None and not all_off:
+        snapshot = familiar_parser.read_remote_snapshot(
+            db, year=year, tz=_zone(tz_name)[0], disabled=_disabled_parser_ids(ctx),
+            device_off=_device_off_pairs(ctx),
+            local={(s.agent, s.session_id) for s in sessions},
+            skip_device_sources=skip_device_sources,
+            agent_db=familiar_parser.familiar_agent_db_path(Path(db).parent))
+    if remote_snapshot_out is not None:
+        remote_snapshot_out["snapshot"] = snapshot
+    if snapshot is not None and not all_off:
+        remote_rows = _snapshot_field(snapshot, "sessions", snapshot)
+        if isinstance(remote_rows, (list, tuple)):
+            sessions.extend(remote_rows)
     transcripts = {s.session_id for s in sessions if s.source == "cursor" and s.session_id}
     seen_workbuddy: set[str] = set()
     result = []
@@ -392,6 +416,14 @@ def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, work
             seen_workbuddy.add(session.session_id)
         result.append(session)
     return _unique_receipts(result)
+
+
+def _snapshot_field(snapshot: Any, key: str, default: Any = None) -> Any:
+    if snapshot is None:
+        return default
+    if isinstance(snapshot, Mapping):
+        return snapshot.get(key, default)
+    return getattr(snapshot, key, default)
 
 
 def _unique_receipts(sessions: list[Session]) -> list[Session]:
@@ -452,7 +484,7 @@ def _unique_receipts(sessions: list[Session]) -> list[Session]:
     return kept
 
 
-_POOL_LOCK = threading.Lock()  # 同一时间全进程最多运行一组扫描进程池，防止重叠请求叠出 8+ worker 拖垮主循环
+_POOL_LOCK = threading.Lock()  # 无法使用目录文件锁时的进程内退路
 
 
 def _worker_init() -> None:
@@ -472,7 +504,8 @@ def _scan_cancelled(cancel_check: Callable[[], bool] | None = None) -> bool:
     if cancel_check is not None:
         try:
             return bool(cancel_check())
-        except Exception as exc:  # noqa: BLE001 - 回调坏掉不能反过来打断扫描
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError, OSError, RuntimeError,
+                UnicodeError, LookupError, ArithmeticError, ImportError) as exc:  # 回调坏掉不能反过来打断扫描
             log.debug("cancel_check 判定失败，按未取消继续：%s", exc)
             return False
     return False
@@ -480,6 +513,8 @@ def _scan_cancelled(cancel_check: Callable[[], bool] | None = None) -> bool:
 
 def _abort_pool(pool: ProcessPoolExecutor) -> None:
     """取消 / 超时 / 异常：不等待进程池收尾，立刻取消未开始任务并回收仍存活的子进程。"""
+    from ..base import oscompat
+
     raw = getattr(pool, "_processes", None)
     procs = list(raw.values()) if isinstance(raw, dict) else []
     try:
@@ -491,28 +526,62 @@ def _abort_pool(pool: ProcessPoolExecutor) -> None:
         for proc in raw_after.values():
             if proc not in procs:
                 procs.append(proc)
+    pids = []
     for proc in procs:
         try:
-            if proc.is_alive():
-                proc.terminate()
+            if proc.is_alive() and proc.pid:
+                pids.append(int(proc.pid))
         except (OSError, RuntimeError, ValueError):
             pass
-    deadline = time.monotonic() + 1.5
-    for proc in procs:
+    if pids:
         try:
-            proc.join(timeout=max(0.0, deadline - time.monotonic()))
+            oscompat.stop_trees(pids, grace_s=1.5)
         except (OSError, RuntimeError, ValueError):
             pass
     for proc in procs:
-        try:
-            if proc.is_alive():
-                proc.kill()
-        except (OSError, RuntimeError, ValueError):
-            pass
         try:
             proc.join(timeout=1.0)
         except (OSError, RuntimeError, ValueError):
             pass
+
+
+@contextlib.contextmanager
+def _scan_lock(cache: str | None, cancel_check: Callable[[], bool] | None = None) -> Iterator[None]:
+    """整个解析周期独占同目录的执行权。无明确数据目录或只读时只做进程内互斥。"""
+    with contextlib.ExitStack() as cleanup:
+        lock_file = None
+        if cache or os.environ.get("PAM_HOME"):
+            path = (Path(cache) if cache else scan_cache.cache_path()).expanduser().with_name(SCAN_LOCK_FILE)
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                lock_file = cleanup.enter_context(path.open("a+b"))
+            except OSError as exc:
+                log.debug("扫描锁文件不可用，退回进程内串行：%s", exc)
+        deadline = time.monotonic() + SCAN_LOCK_TIMEOUT_S
+        while True:
+            if _scan_cancelled(cancel_check):
+                raise _FutureCancelledError("annual report scan cancelled")
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"census scan lock timeout after {SCAN_LOCK_TIMEOUT_S}s")
+            pause = min(SCAN_LOCK_POLL_S, remaining)
+            if lock_file is None:
+                if _POOL_LOCK.acquire(timeout=pause):
+                    cleanup.callback(_POOL_LOCK.release)
+                    break
+                continue
+            try:
+                if oscompat.lock_nb(lock_file.fileno()):
+                    cleanup.callback(oscompat.unlock, lock_file.fileno())
+                    break
+            except OSError as exc:
+                log.debug("扫描文件锁不可用，退回进程内串行：%s", exc)
+                lock_file = None
+                continue
+            time.sleep(pause)
+        if _scan_cancelled(cancel_check):
+            raise _FutureCancelledError("annual report scan cancelled")
+        yield
 
 
 def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
@@ -521,6 +590,24 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
                    blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,  # default-ok: 空元组=无屏蔽目录
                    cancel_check: Callable[[], bool] | None = None,
                    bypass_cache: bool = False) -> list[Session]:
+    """扫盘入口：空盘立即返回；其余整次持扫描锁（按目录独立），覆盖串行 / spawn / 异常回退到收尾。"""
+    if not files and not (cache and blocked):
+        return []
+    with _scan_lock(cache, cancel_check):
+        if cache and blocked:
+            # 等旧扫描退出后再清理，避免旧工作者在清理后写回已屏蔽的内容。
+            scan_cache.clear(cache)
+        return _parse_batches_owned(files, year=year, tz_name=tz_name, workers=workers, progress=progress,
+                                    cache=cache, cache_stats=cache_stats, blocked=blocked, exclude=exclude,
+                                    cancel_check=cancel_check, bypass_cache=bypass_cache)
+
+
+def _parse_batches_owned(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, workers: int,
+                         progress: Callable[[str], None] | None, cache: str | None,
+                         cache_stats: dict[str, int] | None,
+                         blocked: tuple[str, ...] = (), exclude: dict[str, Any] | None = None,  # default-ok: 空元组=无屏蔽目录
+                         cancel_check: Callable[[], bool] | None = None,
+                         bypass_cache: bool = False) -> list[Session]:
     """扫盘主循环：spawn 进程池并行，池起不来（受限沙箱 / 无 /dev/shm）就退回串行同一套代码。
 
     强制 `spawn`：Linux 多线程进程（SQLite 连接 / 后台线程）下 `fork()` 会继承 SQLite 内部锁造成死锁。
@@ -536,11 +623,14 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
     total = len(jobs)
     tally = cache_stats if cache_stats is not None else {}
 
-    def take(batch: tuple[list[Session], dict[str, int]]) -> None:
+    def take(batch: tuple[list[Session], dict[str, int]], index: int) -> None:
         rows, delta = batch
         sessions.extend(rows)
         for key, value in delta.items():
             tally[key] = int(tally.get(key, 0)) + int(value)
+        token = _REQUEST_TOKEN.get()
+        if token is not None:
+            token.advance(0, index)
 
     if cache is not None:
         scan_cache.prepare_cache(cache)
@@ -551,12 +641,14 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
         for index, job in enumerate(jobs, 1):
             if _scan_cancelled(cancel_check):
                 raise _FutureCancelledError("annual report scan cancelled")
-            take(_parse_chunk(job))
+            take(_parse_chunk(job), index)
             if progress:
                 if reason:
                     progress(f"解析 {index}/{total} 批（{reason}，{len(sessions)} 条 Session）")
                 else:
                     progress(f"解析 {index}/{total} 批（{len(sessions)} 条 Session）")
+        if _scan_cancelled(cancel_check):
+            raise _FutureCancelledError("annual report scan cancelled")
         return sessions
 
     if workers <= 1 or len(files) <= SERIAL_FILE_LIMIT:
@@ -564,20 +656,19 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
 
     mp_ctx = multiprocessing.get_context("spawn")
     try:
-        with _POOL_LOCK:  # 只保护进程池创建这一小段；耗时的等待与取消绝不持全局锁
-            pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx, initializer=_worker_init)
+        pool = ProcessPoolExecutor(max_workers=workers, mp_context=mp_ctx, initializer=_worker_init)
     except (OSError, RuntimeError, ValueError) as exc:  # 进程池受限：同一条代码路径串行跑完，不降级到假数据
         log.debug("进程池起不来，退回串行扫盘：%s", exc)
         return run_serial("串行")
 
     ok = False
     try:
-        futures = [pool.submit(_parse_chunk, job) for job in jobs]
-        pending = {fut: index for index, fut in enumerate(futures)}
-        completed: dict[int, Any] = {}
+        next_submit = 0
         next_index = 0
+        pending: dict[Any, int] = {}
+        completed: dict[int, Any] = {}
         last_batch_at = time.monotonic()
-        while pending:
+        while next_index < total:
             if _scan_cancelled(cancel_check):
                 _abort_pool(pool)
                 pool = None
@@ -587,19 +678,35 @@ def _parse_batches(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str
                 _abort_pool(pool)
                 pool = None
                 raise TimeoutError(f"census batch timeout after {BATCH_TIMEOUT_S}s")
-            finished, _ = _wait_futures(pending.keys(), timeout=POOL_POLL_S, return_when=FIRST_COMPLETED)
-            if not finished:
-                continue
-            for fut in finished:
-                idx = pending.pop(fut)
-                completed[idx] = fut.result()
-            last_batch_at = time.monotonic()
+            # 有界滑窗：只在未确认批次少于 worker 数时补位；提交前先查取消，取消后不再补发。
+            while next_submit < total and next_submit - next_index < workers:
+                if _scan_cancelled(cancel_check):
+                    _abort_pool(pool)
+                    pool = None
+                    raise _FutureCancelledError("annual report scan cancelled")
+                fut = pool.submit(_parse_chunk, jobs[next_submit])
+                pending[fut] = next_submit
+                next_submit += 1
+            if not pending:
+                if next_index not in completed:
+                    raise RuntimeError("census pool has no pending batches")
+            else:
+                finished, _ = _wait_futures(pending.keys(), timeout=POOL_POLL_S, return_when=FIRST_COMPLETED)
+                for fut in finished:
+                    idx = pending.pop(fut)
+                    completed[idx] = fut.result()
+            advanced = False
             # 汇总始终按原始 job 顺序；先完成的后续批次先暂存，等前面的批次到齐再入账。
             while next_index in completed:
-                take(completed.pop(next_index))
+                take(completed.pop(next_index), next_index + 1)
                 next_index += 1
+                advanced = True
                 if progress:
                     progress(f"解析 {next_index}/{total} 批（{len(sessions)} 条 Session）")
+            if advanced:
+                last_batch_at = time.monotonic()
+        if _scan_cancelled(cancel_check):
+            raise _FutureCancelledError("annual report scan cancelled")
         ok = True
         return sessions
     except (_FutureCancelledError, TimeoutError):
@@ -1106,13 +1213,30 @@ def _value_of(row: dict[str, Any], *keys: str) -> Any:
     return None
 
 
-def _registry_db_path(home: Path | None) -> Path | None:
-    """项目注册与用户图谱所在的 Familiar 库；显式扫描某个家目录时只认那个家目录的 `.pam/pam.db`。"""
-    base = Path(home) if home is not None else Path(ingest_sources.home())
+def _resolve_own_db(own_home: Path | None, fallback_home: Path | None = None) -> Path | None:
+    """Familiar 自己的库：显式 home 只认它自己的 `.pam/pam.db`；默认优先数据目录（`PAM_HOME` / `~/.pam`），
+    数据目录没有库时再退到外部 Agent 家目录下的 `.pam/pam.db`（保留已有的家目录布局）。"""
     try:
-        return familiar_db_path(base)
+        if own_home is not None:
+            return familiar_db_path(own_home)
+        pam_home = (os.environ.get("PAM_HOME") or "").strip()
+        agent_home = (os.environ.get("PAM_AGENT_HOME") or "").strip()
+        if pam_home or not agent_home or Path(agent_home).expanduser() == Path.home():
+            path = familiar_db_path(None)
+            if path is not None:
+                return path
+        if fallback_home is not None:
+            candidate = Path(fallback_home) / ".pam" / "pam.db"
+            return candidate if candidate.is_file() else None
+        return None
     except (OSError, RuntimeError, TypeError, ValueError):
         return None
+
+
+def _registry_db_path(home: Path | None) -> Path | None:
+    """项目注册与用户图谱所在的 Familiar 库；默认优先 Familiar 自己的数据目录，显式 home 只认该目录。"""
+    fallback = None if home is not None else Path(ingest_sources.home())
+    return _resolve_own_db(home, fallback)
 
 
 class _IdentityRegistry:
@@ -1527,7 +1651,8 @@ def cwd_targets_fingerprint(*, ctx: Any = None, cached: dict[str, Any] | None = 
     for session in sessions or ():
         cwd = getattr(session, "cwd", "")
         if isinstance(cwd, str) and cwd:
-            seeds.append(cwd); git_bases.append(cwd)
+            seeds.append(cwd)
+            git_bases.append(cwd)
     for raw in seeds:
         norm = _norm_project_path(raw)
         if norm:
@@ -2422,12 +2547,102 @@ def _session_blocked(session: Session, cwd: str, pkey: str, blocked: tuple[str, 
     return any(_under_blocked(path, blocked) for path in paths if path)
 
 
+def _persona_signals(
+        rows: list[tuple[float, float, str, str, str]],
+        day_agents: dict[str, set[str]],
+        day_projects: dict[str, set[str]],
+        detail_hits: int,
+        detail_projects: set[str],
+        workflow_hits: int,
+        workflow_projects: set[str],
+        workflow_project_days: dict[str, set[str]],
+        local_night_sessions: int,
+        local_nights: set[str],
+        night_local_hours: list[int]) -> dict:
+    """v3 人格展示层的确定性信号（只新增字段，不改既有 census 口径）。
+
+    rows = (started_at, ended_at, agent, project_id, model_family)：用扫描线算真实区间重叠的
+    不同 Agent 峰值；单日项目 / Agent 数来自显式项目身份（不拿零散工作区充当具名项目）；
+    同项目切换按时间排序后统计相邻会话的 Agent 或模型家族变化；本地深夜只认 00:00–05:00
+    与本地渠道 / 本地模型词的真实交叉。收藏默认 0（当前没有已授权收藏源）。
+    """
+    events: list[tuple[float, int, str]] = []
+    by_project: dict[str, list[tuple[float, str, str]]] = {}
+    for started, ended, agent, project_id, family in rows:
+        if not (math.isfinite(started) and math.isfinite(ended)):
+            continue
+        if started > 0 and ended > started:
+            events.append((started, 1, agent))
+            events.append((ended, -1, agent))
+        if project_id:
+            by_project.setdefault(project_id, []).append((started, agent, family))
+
+    peak_parallel_agents = 0
+    if events:
+        # 同一时刻先结束再开始：首尾相接不算同时重叠。
+        events.sort(key=lambda item: (item[0], item[1]))
+        active: dict[str, int] = {}
+        distinct = 0
+        for _ts, delta, agent in events:
+            count = active.get(agent, 0)
+            if delta > 0:
+                if count == 0:
+                    distinct += 1
+                active[agent] = count + 1
+            else:
+                if count <= 1:
+                    active.pop(agent, None)
+                    if count:
+                        distinct -= 1
+                else:
+                    active[agent] = count - 1
+            if distinct > peak_parallel_agents:
+                peak_parallel_agents = distinct
+
+    max_daily_projects = max((len(items) for items in day_projects.values()), default=0)
+    max_daily_agents = max((len(items) for items in day_agents.values()), default=0)
+    multi_agent_project_days = sum(
+        1 for day, agents in day_agents.items()
+        if len(agents) >= 2 and len(day_projects.get(day, ())) >= 2
+    )
+    same_project_tool_switches = 0
+    for items in by_project.values():
+        ordered = sorted(items, key=lambda item: (item[0], item[1], item[2]))
+        for (_, prev_agent, prev_family), (_, cur_agent, cur_family) in zip(ordered, ordered[1:]):
+            agent_changed = prev_agent != cur_agent
+            family_changed = bool(prev_family and cur_family and prev_family != cur_family)
+            if agent_changed or family_changed:
+                same_project_tool_switches += 1
+
+    workflow_max_project_days = max(
+        (len(days) for days in workflow_project_days.values()), default=0)
+    return {
+        "peak_parallel_agents": int(peak_parallel_agents),
+        "max_daily_projects": int(max_daily_projects),
+        "max_daily_agents": int(max_daily_agents),
+        "multi_agent_project_days": int(multi_agent_project_days),
+        "same_project_tool_switches": int(same_project_tool_switches),
+        "local_model_sessions": int(local_night_sessions),
+        "local_model_nights": int(len(local_nights)),
+        "night_local_hours": [int(x) for x in night_local_hours],
+        "detail_review_hits": int(detail_hits),
+        "detail_review_projects": int(len(detail_projects)),
+        "workflow_automation_hits": int(workflow_hits),
+        "workflow_projects": int(len(workflow_projects)),
+        "workflow_max_project_days": int(workflow_max_project_days),
+        "collection_items": 0,
+        "collection_plugins": 0,
+    }
+
+
 def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str, language: str,
                generated_at: str, files: int, bytes_: int, elapsed_ms: int, empty_note: str,
                home: Path | None = None,
+               own_db_pinned: bool = True,
                # 独立模式（CLI / 评测仓）没有宿主上下文：None = 不设隐私护栏，「不放宽也不收紧」，不是安全默认值
                ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None = 不设护栏而非安全默认值
-               cache_stats: dict | None = None) -> dict:
+               cache_stats: dict | None = None, coverage_complete: bool = True,
+               remote_watermark: str = "", remote_read_failed: bool = False) -> dict:
     """Session 列表 → 契约 §5 的 census（键名逐字照抄，一个不多一个不少）。
 
     `home` 是本次扫描的家目录（只用来算「哪些 cwd 是家目录本身」这条项目噪声判据）。
@@ -2442,7 +2657,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     book = PriceBook.load()
     names = _agent_names()
     home_dirs = _home_dirs(home)
-    registry = _IdentityRegistry(home, ctx)
+    registry = _IdentityRegistry(home if own_db_pinned else None, ctx)
     # 护栏①（P0-2）：黑名单语义。`sources_disabled` 里的 id 是 **parser 的 source.id**（`familiar_context` 侧
     # 已用 agent_ingest.agent_of 归一：agent.claude_code → claude）；没登记过的解析器**默认放行** ——
     # 白名单那套「每加一家 parser 就要改一次护栏，漏了就静默清零」正是被换掉的原因。
@@ -2501,6 +2716,18 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     session_prices: list[Any] = []
     topic_workspaces: dict[str, dict[str, Any]] = {}
     topic_signals: dict[str, dict[str, Any]] = {}
+    # v3 人格确定性信号累加器（只新增统计，不改动既有字段）
+    persona_rows: list[tuple[float, float, str, str, str]] = []
+    persona_day_agents: dict[str, set[str]] = {}
+    persona_day_projects: dict[str, set[str]] = {}
+    persona_detail_hits = 0
+    persona_detail_projects: set[str] = set()
+    persona_workflow_hits = 0
+    persona_workflow_projects: set[str] = set()
+    persona_workflow_project_days: dict[str, set[str]] = {}
+    persona_local_night_sessions = 0
+    persona_local_nights: set[str] = set()
+    persona_night_local_hours = [0, 0, 0, 0, 0]
 
     device_off = _device_off_pairs(ctx)
     for session in sessions:
@@ -2723,8 +2950,44 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                 if not cleaned or privacy.is_non_evidence_text(cleaned):
                     continue
                 safe_events.append((cleaned, at, ""))
+        # ---- v3 人格信号：只从可核实的事实计（显式项目身份 / 真人原话 / 真实时间区间）。
+        session_day = day_key(started, zone) if started > 0 else ""
+        model_family = model_brand_id(canonical) if canonical and canonical != "unknown" else ""
+        if started > 0 and math.isfinite(started):
+            persona_rows.append((started, float(session.ended_at or 0.0), agent_key, project_id, model_family))
+            persona_day_agents.setdefault(session_day, set()).add(agent_key)
+            if project_id:
+                persona_day_projects.setdefault(session_day, set()).add(project_id)
+        local_by_text = False
+        if safe_events:
+            for cleaned, _at, _eid in safe_events:
+                detail_hit, workflow_hit, local_hit = persona_v3.scan_text_signals(cleaned)
+                if detail_hit:
+                    persona_detail_hits += 1
+                    if project_id:
+                        persona_detail_projects.add(project_id)
+                if workflow_hit:
+                    persona_workflow_hits += 1
+                    if project_id:
+                        persona_workflow_projects.add(project_id)
+                        if session_day:
+                            persona_workflow_project_days.setdefault(project_id, set()).add(session_day)
+                if local_hit:
+                    local_by_text = True
+        is_local = (channels.classify(session) == "local") or local_by_text
+        if is_local and started > 0 and math.isfinite(started) and _is_night(started, zone):
+            persona_local_night_sessions += 1
+            persona_local_nights.add(session_day)
+            hour = min(4, local_dt(started, zone).hour)
+            persona_night_local_hours[hour] += 1
         if safe_events:
             _topic_update(safe_events, ctx, workspace_row=topic_workspace_row, signals=topic_signals)
+
+    persona_signals = _persona_signals(
+        persona_rows, persona_day_agents, persona_day_projects,
+        persona_detail_hits, persona_detail_projects,
+        persona_workflow_hits, persona_workflow_projects, persona_workflow_project_days,
+        persona_local_night_sessions, persona_local_nights, persona_night_local_hours)
 
     # ---- 项目榜：只有显式身份确认的项目才参与排序，按权威名字展示（不做 basename 人话化 / 占位词过滤 / 次数门槛）。
     project_order = sorted(by_project.items(), key=lambda kv: (-kv[1]["tokens"], -kv[1]["sessions"], kv[0]))
@@ -2732,7 +2995,9 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
 
     total_tokens = total.total
     # 账单四维 / total / 比例 / 成本 / 价格来源只有一份定义，统一由 billing.py 生成。
-    tokens_block, cost_block = billing.build_billing(accounted_sessions, book, prices=session_prices)
+    tokens_block, cost_block = billing.build_billing(
+        _usage_billing_sessions(accounted_sessions, coverage_complete=bool(coverage_complete)),
+        book, prices=session_prices, coverage_complete=bool(coverage_complete))
 
     def _share(value: float, base: float) -> float:
         return round(_safe_ratio(value, base), 4)
@@ -2760,17 +3025,27 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         keys=("tokens", "usd", "sessions"),
     )
 
-    models_block = hide_zero(
-        [{"id": canonical, "name": _model_name(book, canonical), "brand_id": model_brand_id(canonical),
-          "sessions": int(row["sessions"]),
-          "tokens": int(row["tokens"]), "usd": round_money(row["usd"]), "share": _share(row["tokens"], total_tokens)}
-         for canonical, row in sorted(by_model.items(),
-                                      key=lambda kv: (-kv[1]["tokens"], -kv[1]["sessions"], kv[0]))
-         # §8.2 / §1「未知与无价模型不进榜」：查不到价的模型（含归到 "unknown" 的）不进 models 榜，
-         # 它的 token 一分不少地留在 tokens.total 里，只是不占一个模型名次
-         if canonical != "unknown" and _has_price(book, canonical)][:MODEL_TOP],
-        keys=("tokens", "usd"),
-    )
+    # Model usage identity is independent from pricing eligibility: P2 shows every observed model
+    # (including local / unpriced ones), while cost rows stay priced-only and never invent $0.00.
+    model_rows: list[dict[str, Any]] = []
+    for canonical, row in sorted(by_model.items(),
+                                 key=lambda kv: (-kv[1]["tokens"], -kv[1]["sessions"], kv[0])):
+        if canonical == "unknown":
+            continue
+        priced = _has_price(book, canonical)
+        model_rows.append({
+            "id": canonical,
+            "name": _model_name(book, canonical),
+            "brand_id": model_brand_id(canonical),
+            "sessions": int(row["sessions"]),
+            "tokens": int(row["tokens"]),
+            "usd": round_money(row["usd"]) if priced else None,
+            "share": (_share(row["tokens"], total_tokens) if total_tokens
+                      else _share(row["sessions"], session_count)),
+            "priced": bool(priced),
+            "pricing_status": "priced" if priced else "unpriced",
+        })
+    models_block = hide_zero(model_rows, keys=("tokens", "sessions", "usd"))[:MODEL_TOP]
 
     # 项目榜 / count 只数有显式依据的项目：不再按次数 / token 占比 / 目录名占位词 / 哈希形状判真假。
     named_projects = project_order
@@ -2902,6 +3177,9 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             "source_policy": source_policy,
             # 有效隐私范围的稳定 SHA-256；范围变化即让旧 census 失效（不落原始路径/词）。
             "privacy_fingerprint": privacy_scope_fingerprint(ctx),
+            # 本次 census 实际消费的远端快照水位（与远端读失败状态分开记录；失败不冒充空数据）。
+            "remote_watermark": str(remote_watermark or ""),
+            "remote_read_failed": bool(remote_read_failed),
         },
         "tokens": tokens_block,
         "cost": cost_block,
@@ -2918,6 +3196,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         # P4 全量频次双路候选账本（themes.py 消费）：A 路有效工作区 Top 12 + B 路按会话 DF 的话题词 Top 15；
         # samples 已过 privacy.scrub_text / 遗忘词 / 非模板过滤，公开视图与落盘由 rpc 剥离。
         "topic_evidence": _topic_evidence_block(topic_workspaces, topic_signals),
+        "persona_signals": persona_signals,
         "archetype": {},
         "badges": [],
         "privacy": {"redactions": int(redactions), "masked_projects": int(masked_projects)},
@@ -3034,15 +3313,603 @@ def _session_unmetered(block: dict[str, Any]) -> bool:
     return not bool(block.get("available"))
 
 
-def _usage_summary(sessions: Sequence[Session], book: PriceBook) -> dict:
-    """按逐轮 evidence 汇总单组会话；完整性由 billing.build_tokens/build_billing 统一给出。"""
+def _usage_record_int(value: Any) -> int:
+    """聚合记录里的计数：缺失 / 非数字 / 负值都不当真；是否算已知由 UsageEvidence 决定。"""
+    if isinstance(value, bool) or value is None:
+        return 0
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _usage_record_float(value: Any) -> float:
+    if isinstance(value, bool) or value is None:
+        return 0.0
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return 0.0
+    return number if math.isfinite(number) else 0.0
+
+
+def _usage_record_dims(value: Any) -> tuple[str, ...]:
+    if isinstance(value, (str, bytes)):
+        items: Iterable[Any] = (value,)
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        items = value
+    else:
+        return ()
+    out: list[str] = []
+    for item in items:
+        dim = str(item)
+        if dim in billing.BILL_DIMS and dim not in out:
+            out.append(dim)
+    return tuple(out)
+
+
+def _usage_record_evidence(value: Any) -> UsageEvidence | None:
+    if isinstance(value, UsageEvidence):
+        return replace(value, reported=_usage_record_dims(value.reported),
+                       derived=_usage_record_dims(value.derived), conflicts=_usage_record_dims(value.conflicts))
+    if not isinstance(value, Mapping):
+        return None
+    evidence = UsageEvidence.from_dict(dict(value))
+    if evidence is None:
+        return None
+    return replace(
+        evidence,
+        parser=evidence.parser or "agent-ingest",
+        reported=_usage_record_dims(evidence.reported),
+        derived=_usage_record_dims(evidence.derived),
+        conflicts=_usage_record_dims(evidence.conflicts),
+    )
+
+
+def _usage_record_source_agent(raw: Mapping[str, Any]) -> tuple[str, str]:
+    """远端单源记录的来源 / Agent 归一：agent.<x> / agent:<x> 与历史别名都落回 parser source.id 或逻辑 Agent。"""
+    source = str(raw.get("source_id") or raw.get("source") or "").strip()
+    agent = str(raw.get("agent") or "").strip()
+    if source.startswith("agent.") or source.startswith("agent:"):
+        guessed = agent_of(source)
+        agent = agent or guessed
+        source = agent if agent in ingest_sources.BY_ID else (guessed or agent)
+    elif source and source not in ingest_sources.BY_ID and agent in ingest_sources.BY_ID:
+        source = agent
+    if source and not agent:
+        agent = agent_of(source)
+    if not source:
+        source = agent
+    if not agent and source:
+        agent = agent_of(source) or source
+    return source, agent
+
+
+def _usage_session_from_record(record: Any) -> Session | None:
+    """单条远端单源 session record → Session：不补造证据，保留切片 / zero evidence / conflicts。
+
+    主要输入是 `agents.ingest.aggregate` active 记录（`session_key` + 逐轮 `slices` 的
+    `evidence{reported,derived,conflicts}`）；同时支持扁平 `session_id` + 顶层 `usage` +
+    `usage_evidence` 形状。这里只读计量白名单字段，不读取正文 / path / cwd / 原始 id；
+    `session_key` 是跨设备去重用的不透明键，起点落在 `session_id` 上但不向外展示。
+    缺失证据保持未知（unverified / missing），绝不默认成四维已上报。
+    """
+    if isinstance(record, Session):
+        return replace(record)
+    if not isinstance(record, Mapping):
+        return None
+    source, agent = _usage_record_source_agent(record)
+    session_key = record.get("session_key")
+    session_id = str(session_key if session_key is not None else record.get("session_id") or "").strip()
+    model = str(record.get("model") or "")
+    started_at = _usage_record_float(record.get("started_at"))
+    ended_at = _usage_record_float(record.get("ended_at"))
+    if ended_at < started_at:
+        ended_at = started_at
+    estimated = bool(record.get("estimated", False))
+    zero_evidence: list[UsageEvidence] = []
+    for raw_zero in record.get("zero_usage_evidence") or ():
+        evidence = _usage_record_evidence(raw_zero)
+        if evidence is not None:
+            zero_evidence.append(evidence)
+    slices: list[UsageSlice] = []
+    raw_slices = record.get("slices")
+    if isinstance(raw_slices, (list, tuple)):
+        for item in raw_slices:
+            if not isinstance(item, Mapping):
+                continue
+            raw_usage = item.get("usage") if isinstance(item.get("usage"), Mapping) else {}
+            evidence_raw = item.get("evidence")
+            if evidence_raw is None:
+                evidence_raw = item.get("usage_evidence")
+            evidence = _usage_record_evidence(evidence_raw)
+            if evidence is None:
+                evidence = UsageEvidence(parser="agent-ingest", unverified=True)
+            usage_obj = Usage(
+                input=_usage_record_int(raw_usage.get("input")),
+                cached_input=_usage_record_int(raw_usage.get("cached_input")),
+                cache_write=_usage_record_int(raw_usage.get("cache_write")),
+                output=_usage_record_int(raw_usage.get("output")),
+                reasoning=_usage_record_int(raw_usage.get("reasoning")),
+                evidence=evidence,
+            )
+            slices.append(UsageSlice(
+                model=str(item.get("model") or model),
+                service_tier=str(item.get("service_tier") or ""),
+                long_context=bool(item.get("long_context", False)),
+                usage=usage_obj,
+                replay_key=str(item.get("replay_key") or ""),
+            ))
+    top_evidence = _usage_record_evidence(record.get("usage_evidence"))
+    if top_evidence is None:
+        top_evidence = _usage_record_evidence(record.get("evidence"))
+    raw_usage = record.get("usage") if isinstance(record.get("usage"), Mapping) else None
+    if raw_usage is not None and top_evidence is None:
+        top_evidence = _usage_record_evidence(raw_usage.get("usage_evidence"))
+        if top_evidence is None:
+            top_evidence = _usage_record_evidence(raw_usage.get("evidence"))
+    session_usage = Usage()
+    if slices:
+        for piece in slices:
+            session_usage = session_usage + piece.usage
+    elif raw_usage is not None:
+        if top_evidence is None and not estimated:
+            nonzero = any(_usage_record_int(raw_usage.get(key))
+                          for key in (*billing.BILL_DIMS, "reasoning"))
+            if nonzero:
+                top_evidence = UsageEvidence(parser="unverified-cache", unverified=True)
+        usage_obj = Usage(
+            input=_usage_record_int(raw_usage.get("input")),
+            cached_input=_usage_record_int(raw_usage.get("cached_input")),
+            cache_write=_usage_record_int(raw_usage.get("cache_write")),
+            output=_usage_record_int(raw_usage.get("output")),
+            reasoning=_usage_record_int(raw_usage.get("reasoning")),
+            evidence=top_evidence,
+        )
+        session_usage = usage_obj
+        if top_evidence is not None and not estimated:
+            if usage_obj.total or usage_obj.reasoning:
+                slices.append(UsageSlice(
+                    model=model,
+                    service_tier=str(record.get("service_tier") or ""),
+                    long_context=bool(record.get("long_context", False)),
+                    usage=usage_obj,
+                    replay_key=str(record.get("replay_key") or ""),
+                ))
+            else:
+                zero_evidence.append(top_evidence)
+    elif top_evidence is not None and not estimated:
+        zero_evidence.append(top_evidence)
+    return Session(
+        source=source,
+        agent=agent,
+        session_id=session_id,
+        path="",
+        started_at=started_at,
+        ended_at=ended_at,
+        usage=session_usage,
+        cwd="",
+        project="",
+        model=model,
+        human=bool(record.get("human", True)),
+        estimated=estimated,
+        turns=_usage_record_int(record.get("turns")),
+        service_tier=str(record.get("service_tier") or ""),
+        long_context=bool(record.get("long_context", False)),
+        slices=tuple(slices),
+        zero_usage_evidence=tuple(zero_evidence),
+        usage_missing=_usage_record_int(record.get("usage_missing")),
+    )
+
+
+def _usage_session_identity(session: Session) -> tuple[str, str, str] | None:
+    """跨设备同一逻辑会话的去重键：source + 不透明 session_key（旧形状是会话号）。
+
+    远端 aggregate 的 `session_key` 已经由本机 Core 的 identity secret 按 source+年度 HMAC，
+    同一逻辑会话在几台设备上会得到同一键；按 (source, session_key) 去重与 aggregate 的合计
+    口径一致。没有会话号才退到（去掉节点前缀的）路径（只用于本机 parser Session）。
+    """
+    source = str(session.source or session.agent or "").strip().casefold()
+    session_id = str(session.session_id or "").strip()
+    if session_id:
+        return ("session", source, session_id)
+    path = str(session.path or "").strip()
+    if path:
+        if path.startswith("node:"):
+            parts = path.split(":", 2)
+            if len(parts) == 3 and parts[2]:
+                path = parts[2]
+        return ("path", source, path.replace("\\", "/"))
+    return None
+
+
+def _usage_session_conflicts(session: Session) -> set[str]:
+    """把一条 Session 内所有 UsageEvidence 的冲突维度并起来（不因重构/去重丢失）。"""
+    conflicts: set[str] = set()
+    if session.estimated:
+        return conflicts
+    for piece in session.slices:
+        evidence = piece.usage.evidence
+        if evidence is not None:
+            conflicts.update(evidence.conflicts)
+    for evidence in session.zero_usage_evidence:
+        conflicts.update(evidence.conflicts)
+    if not session.slices and not session.zero_usage_evidence and not session.usage_missing:
+        evidence = session.usage.evidence
+        if evidence is not None:
+            conflicts.update(evidence.conflicts)
+    return {dim for dim in conflicts if dim in billing.BILL_DIMS}
+
+
+def _usage_known_dim_values(session: Session) -> dict[str, int | None]:
+    tokens = billing.build_tokens([session])
+    dimensions = tokens.get("dimensions") if isinstance(tokens.get("dimensions"), dict) else {}
+    out: dict[str, int | None] = {}
+    for dim in billing.BILL_DIMS:
+        cell = dimensions.get(dim) if isinstance(dimensions.get(dim), dict) else {}
+        known = int(cell.get("reported_records") or 0) + int(cell.get("derived_records") or 0)
+        out[dim] = int(cell.get("known_sum") or 0) if known > 0 else None
+    return out
+
+
+def _usage_session_quality(session: Session) -> tuple[int, int, int, int, int, int]:
+    tokens = billing.build_tokens([session])
+    dimensions = tokens.get("dimensions") if isinstance(tokens.get("dimensions"), dict) else {}
+    known_dims = sum(
+        1 for dim in billing.BILL_DIMS
+        if isinstance(dimensions.get(dim), dict)
+        and int(dimensions[dim].get("reported_records") or 0) + int(dimensions[dim].get("derived_records") or 0) > 0
+    )
+    return (
+        1 if tokens.get("available") is True else 0,
+        1 if tokens.get("reported") is True else 0,
+        known_dims,
+        0 if session.estimated else 1,
+        0 if session.usage_missing else 1,
+        int(tokens.get("total") or 0),
+    )
+
+
+def _usage_duplicate_conflicts(sessions: Sequence[Session]) -> tuple[str, ...]:
+    """跨设备副本里同一维度数值 / 证据不一致时，不静默挑一份当作完整账。"""
+    if len(sessions) < 2:
+        return ()
+    conflicts: set[str] = set()
+    profiles: list[dict[str, int | None]] = []
+    for session in sessions:
+        conflicts |= _usage_session_conflicts(session)
+        profiles.append(_usage_known_dim_values(session))
+    for dim in billing.BILL_DIMS:
+        values = {profile.get(dim) for profile in profiles if profile.get(dim) is not None}
+        if len(values) > 1:
+            conflicts.add(dim)
+    return tuple(dim for dim in billing.BILL_DIMS if dim in conflicts)
+
+
+def _usage_sessions_from_records(records: Iterable[Any], *,
+                                 host_sessions: Sequence[Session] = ()) -> list[Session]:
+    """远端单源聚合记录 → 去重后的 Session 列表（本机 parser records 优先）。
+
+    设计边界（不改变公开 report contract）：
+      - 这里只重建 scan_usage 的 agent totals 所需的 Session；不把记录送进 `_aggregate`
+        （全量年报还要 ProjectRegistry / Session 文本 / 逐轮 pricing，聚合记录不具备这些，
+        不能猜着拼一份伪全量 census）；
+      - 跨设备重复记录按 `(source, session_key)` 去重（缺会话号才退到路径）；副本数值/证据
+        有分歧时给保留的 Session 追加冲突证据，使 billing 标 partial 而不是挑一份当完整；
+      - 记录缺少证据时由转换层 / billing 标 unverified 或 missing，不补成已上报；
+      - source / device 开关、隐私目录、coverage 不完整由调用方传入 / 在 `_scan_usage_body`
+        的同一套护栏里处理。
+    """
+    host_keys = {
+        key for session in host_sessions
+        if (key := _usage_session_identity(session)) is not None
+    }
+    groups: dict[tuple[str, str, str], list[tuple[int, str, Session]]] = {}
+    loose: list[tuple[str, Session]] = []
+    for index, record in enumerate(records):
+        session = _usage_session_from_record(record)
+        if session is None:
+            continue
+        device = ""
+        if isinstance(record, Mapping):
+            device = str(record.get("device_id") or record.get("device") or "").strip()
+        key = _usage_session_identity(session)
+        if key is None:
+            loose.append((device, session))
+            continue
+        if key in host_keys:
+            continue
+        groups.setdefault(key, []).append((index, device, session))
+    out: list[Session] = []
+    for key in sorted(groups):
+        members = []
+        for index, device, session in groups[key]:
+            quality = tuple(-value for value in _usage_session_quality(session))
+            stable = json.dumps(session.as_dict(), sort_keys=True, ensure_ascii=False, default=str)
+            members.append((quality, device, stable, index, session))
+        members.sort(key=lambda item: item[:4])
+        session = members[0][4]
+        conflicts = _usage_duplicate_conflicts([item[4] for item in members])
+        if conflicts:
+            known = {dim for dim, value in _usage_known_dim_values(session).items() if value is not None}
+            evidence = UsageEvidence(
+                parser="ingest-duplicate-conflict",
+                reported=tuple(dim for dim in billing.BILL_DIMS if dim in known and dim not in conflicts),
+                conflicts=conflicts,
+            )
+            session = replace(session, zero_usage_evidence=(*session.zero_usage_evidence, evidence))
+        out.append(session)
+    out.extend(
+        session for _device, session in sorted(
+            loose,
+            key=lambda item: (
+                item[0],
+                json.dumps(item[1].as_dict(), sort_keys=True, ensure_ascii=False, default=str),
+            ),
+        )
+    )
+    return out
+
+
+class _UsageAggregateReadOnly:
+    """只读 KV 视图：给 aggregate.active_sessions / active_summary 复用 kv_scan，不打开写事务。"""
+
+    __slots__ = ("_conn", "_has_kv")
+
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+        try:
+            row = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kv'"
+            ).fetchone()
+            self._has_kv = row is not None
+        except (sqlite3.DatabaseError, sqlite3.InterfaceError):
+            self._has_kv = False
+
+    def kv_scan(self, prefix: str) -> list[tuple[str, str]]:
+        if not self._has_kv:
+            return []
+        rows = self._conn.execute(
+            "SELECT key, value FROM kv WHERE key >= ? AND key < ? ORDER BY key",
+            (prefix, prefix + "\U0010ffff"),
+        ).fetchall()
+        return [(str(row[0]), "" if row[1] is None else str(row[1])) for row in rows]
+
+    @contextlib.contextmanager
+    def snapshot(self) -> Iterator[None]:
+        """同一连接上的只读事务：active sessions / summary / coverage / watermark 读同一份快照。"""
+        started = False
+        try:
+            if not self._conn.in_transaction:
+                self._conn.execute("BEGIN")
+                started = True
+        except sqlite3.OperationalError:
+            started = False
+        try:
+            yield
+        finally:
+            if started:
+                try:
+                    self._conn.execute("ROLLBACK")
+                except sqlite3.DatabaseError:
+                    pass
+
+
+def _usage_aggregate_scope_docs(db: Any, year: int) -> list[dict[str, Any]]:
+    docs: list[dict[str, Any]] = []
+    for _key, raw in db.kv_scan(ingest_aggregate.SCOPE_PREFIX):
+        if not isinstance(raw, str) or not raw:
+            continue
+        try:
+            doc = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(doc, dict):
+            continue
+        raw_year = doc.get("year")
+        if isinstance(raw_year, bool) or raw_year is None:
+            continue
+        try:
+            if int(raw_year) != int(year):
+                continue
+        except (TypeError, ValueError):
+            continue
+        docs.append(doc)
+    return docs
+
+
+def _usage_aggregate_coverage_complete(
+    db: Any, year: int, records: Sequence[Any], summary: Mapping[str, Any]
+) -> bool:
+    """活动 generation 的 coverage 全部覆盖 required source / 设备才算完整。"""
+    active_sources: dict[str, set[str]] = {}
+    declared_sources: dict[str, set[str]] = {}
+    for doc in _usage_aggregate_scope_docs(db, year):
+        staged = doc.get("staged")
+        if isinstance(staged, Mapping) and staged:
+            return False
+        active = doc.get("active")
+        if not isinstance(active, Mapping) or not active.get("generation"):
+            continue
+        coverage = active.get("coverage")
+        if not isinstance(coverage, Mapping) or coverage.get("status") != "complete":
+            return False
+        device = str(doc.get("device_id") or "")
+        source = str(doc.get("source") or "")
+        raw_sources = coverage.get("sources")
+        declared = ({str(item) for item in raw_sources if isinstance(item, str) and item}
+                    if isinstance(raw_sources, list) else set())
+        if declared and source and source not in declared:
+            return False
+        if source:
+            active_sources.setdefault(device, set()).add(source)
+        if declared:
+            declared_sources.setdefault(device, set()).update(declared)
+    for device, sources in active_sources.items():
+        declared = declared_sources.get(device)
+        if declared is not None and declared != sources:
+            return False
+    try:
+        gens = ingest_aggregate.generations(db, year=year, device_id=None)
+    except (AttributeError, TypeError, ValueError, KeyError, sqlite3.DatabaseError,
+            sqlite3.InterfaceError, OSError, RuntimeError, ArithmeticError):
+        return False
+    for gen in gens:
+        if not isinstance(gen, Mapping):
+            continue
+        if gen.get("complete") is not True:
+            return False
+        coverage = gen.get("coverage")
+        if not isinstance(coverage, Mapping) or coverage.get("status") != "complete":
+            return False
+        raw_sources = coverage.get("sources")
+        declared = ({str(item) for item in raw_sources if isinstance(item, str) and item}
+                    if isinstance(raw_sources, list) else set())
+        gen_sources = gen.get("sources")
+        if declared and isinstance(gen_sources, list):
+            if any(isinstance(src, str) and src and src not in declared for src in gen_sources):
+                return False
+    summary_sessions = summary.get("sessions") if isinstance(summary, Mapping) else None
+    if not isinstance(summary_sessions, int) or isinstance(summary_sessions, bool) or summary_sessions < 0:
+        return False
+    if summary_sessions > 0 and not records:
+        return False
+    return True
+
+
+def _usage_aggregate_snapshot_full(
+    db: Any, year: int
+) -> tuple[list[dict[str, Any]], bool, str, bool]:
+    """读取 active aggregate 快照、水位与显式读失败状态；不能把读失败伪装成完整 0。"""
+    try:
+        snapshot = getattr(db, "snapshot", None)
+        ctx_guard = snapshot() if callable(snapshot) else contextlib.nullcontext()
+        with ctx_guard:
+            rows = ingest_aggregate.active_sessions(db, year=year, dedup=False, source=None, device_id=None)
+            summary = ingest_aggregate.active_summary(db, year=year, source=None)
+            records = [dict(row) for row in (rows or []) if isinstance(row, Mapping)]
+            complete = _usage_aggregate_coverage_complete(
+                db, year, records, summary if isinstance(summary, Mapping) else {}
+            )
+            try:
+                watermark = str(ingest_aggregate.watermark(db, year=year) or "")
+            except (AttributeError, TypeError, ValueError, KeyError, sqlite3.DatabaseError,
+                    sqlite3.InterfaceError, OSError, RuntimeError, ArithmeticError) as exc:
+                log.debug("读取 active aggregate 水位失败：%s", exc)
+                return records, False, "", True
+            return records, bool(complete), watermark, False
+    except (AttributeError, TypeError, ValueError, KeyError, sqlite3.DatabaseError,
+            sqlite3.InterfaceError, OSError, RuntimeError, ArithmeticError) as exc:
+        log.debug("读取 active aggregate 失败，按 coverage 不完整处理：%s", exc)
+        return [], False, "", True
+
+
+def _active_aggregate_device_sources(
+    base_home: Path, year: int, aggregate_db: Any | None = None, *,
+    own_db_home: Path | None = None,
+) -> frozenset[tuple[str, str]]:
+    """已存在 active aggregate generation 的 (device_id, source) 集合：避免与旧 agent_ingest_files 重复计账。"""
+    def _collect_from(db: Any) -> frozenset[tuple[str, str]]:
+        pairs: set[tuple[str, str]] = set()
+        for doc in _usage_aggregate_scope_docs(db, year):
+            active = doc.get("active")
+            if not isinstance(active, Mapping) or not active.get("generation"):
+                continue
+            device = str(doc.get("device_id") or "").strip()
+            source = str(doc.get("source") or "").strip()
+            if device and source:
+                pairs.add((device, source))
+                pairs.add((device, agent_of(source)))
+        return frozenset(pairs)
+
+    if aggregate_db is not None:
+        db = aggregate_db
+        if not callable(getattr(db, "kv_scan", None)) and isinstance(db, sqlite3.Connection):
+            db = _UsageAggregateReadOnly(db)
+        try:
+            return _collect_from(db)
+        except (AttributeError, TypeError, ValueError, KeyError, sqlite3.DatabaseError,
+                sqlite3.InterfaceError, OSError, RuntimeError):
+            return frozenset()
+    path = _resolve_own_db(own_db_home, base_home)
+    if path is None:
+        return frozenset()
+    conn = familiar_parser._connect_ro(path)
+    if conn is None:
+        return frozenset()
+    try:
+        return _collect_from(_UsageAggregateReadOnly(conn))
+    except (AttributeError, TypeError, ValueError, KeyError, sqlite3.DatabaseError,
+            sqlite3.InterfaceError, OSError, RuntimeError):
+        return frozenset()
+    finally:
+        try:
+            conn.close()
+        except (sqlite3.DatabaseError, sqlite3.InterfaceError):
+            pass
+
+
+def _usage_aggregate_records_full(
+    base_home: Path, year: int, aggregate_db: Any | None = None, *,
+    own_db_home: Path | None = None,
+) -> tuple[list[dict[str, Any]], bool, str, bool]:
+    if aggregate_db is not None:
+        db = aggregate_db
+        if not callable(getattr(db, "kv_scan", None)) and isinstance(db, sqlite3.Connection):
+            db = _UsageAggregateReadOnly(db)
+        return _usage_aggregate_snapshot_full(db, year)
+    path = _resolve_own_db(own_db_home, base_home)
+    if path is None:
+        return [], True, "", False
+    conn = familiar_parser._connect_ro(path)
+    if conn is None:
+        return [], False, "", True
+    try:
+        return _usage_aggregate_snapshot_full(_UsageAggregateReadOnly(conn), year)
+    finally:
+        try:
+            conn.close()
+        except (sqlite3.DatabaseError, sqlite3.InterfaceError):
+            pass
+
+
+def _usage_billing_sessions(sessions: Sequence[Session], *, coverage_complete: bool = True) -> list[Session]:
+    """billing 的输入视图：coverage 不完整时补一条内部缺失记录，不新增公开 key。
+
+    缺失设备 / 尚未聚合到的 source 不是 0 用量，而是未知：补一条只有 usage_missing 的哨兵
+    让 `billing.build_tokens/build_billing` 统一判定 available=False / cost 不可计价；
+    它不进 sessions 计数，也不承载正文。调用方不传 `coverage_complete=False` 时行为与原来完全一致。
+    """
+    billing_sessions = list(sessions)
+    if not coverage_complete:
+        billing_sessions.append(Session(
+            source=AGENT_UNKNOWN,
+            agent=AGENT_UNKNOWN,
+            session_id="__ingest_coverage_incomplete__",
+            path="",
+            started_at=0.0,
+            ended_at=0.0,
+            usage_missing=1,
+        ))
+    return billing_sessions
+
+
+def _usage_summary(sessions: Sequence[Session], book: PriceBook, *, coverage_complete: bool = True) -> dict:
+    """按逐轮 evidence 汇总单组会话；完整性由 billing.build_tokens/build_billing 统一给出。
+
+    `coverage_complete` 是内部 helper 参数（不改变公开返回 key）：远端 devices / source 聚合
+    未完整覆盖时由调用方显式传 False，未知部分走 `_usage_billing_sessions` 的缺失证据，
+    不会把未知当作完整 0 或宣告可计价。
+    """
     if not sessions:
         return {
             "sessions": 0, "tokens_total": None, "measured_tokens": None,
             "estimated_tokens": None, "unmetered_sessions": 0, "unpriced_tokens": None,
             "long_context_sessions": None, "cost_usd": None,
         }
-    tokens_block, cost_block = billing.build_billing(sessions, book)
+    tokens_block, cost_block = billing.build_billing(
+        _usage_billing_sessions(sessions, coverage_complete=bool(coverage_complete)),
+        book, coverage_complete=bool(coverage_complete))
     total_tokens = int(tokens_block.get("total") or 0)
     estimated_tokens = 0
     unmetered_sessions = 0
@@ -3087,16 +3954,30 @@ def _usage_summary(sessions: Sequence[Session], book: PriceBook) -> dict:
 class _RequestToken:
     """一次 RPC 请求的取消标记：调用方超时 / 取消后，不再把旧在途工作交给后来请求复用。"""
 
-    __slots__ = ("_cancelled",)
+    __slots__ = ("_cancelled", "deadline", "confirmed", "on_advance", "on_publish")
 
     def __init__(self):
         self._cancelled = threading.Event()
+        self.deadline: float | None = None
+        self.confirmed = (-1, 0)
+        self.on_advance: Callable[[], None] | None = None
+        self.on_publish: Callable[[dict], None] | None = None
+
+    def advance(self, stage: int, step: int = 0) -> None:
+        """只接受更靠后的确认位置，串行回退、重试和重复通知不会延长等待。"""
+        if (stage, step) > self.confirmed and not self.cancelled:
+            self.confirmed = stage, step
+            if self.on_advance is not None:
+                self.on_advance()
 
     def cancel(self) -> None:
         self._cancelled.set()
 
     @property
     def cancelled(self) -> bool:
+        # 事件循环繁忙时，工作线程也要在发布前自行识别已到期的请求。
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            self.cancel()
         return self._cancelled.is_set()
 
 
@@ -3122,6 +4003,21 @@ _SCAN_FLIGHTS: dict[tuple, _ScanFlight] = {}
 def _request_cancelled() -> bool:
     token = _REQUEST_TOKEN.get()
     return bool(token is not None and token.cancelled)
+
+
+def _wait_for_flight(flight: Any, cancel_check: Callable[[], bool] | None = None) -> None:
+    """等待者只继承实际进度，自己的取消或超时不会撤销其他请求。"""
+    token = _REQUEST_TOKEN.get()
+    if token is None and cancel_check is None:
+        flight.event.wait()
+        return
+    while not flight.event.wait(SCAN_LOCK_POLL_S):
+        if _scan_cancelled(cancel_check):
+            raise _FutureCancelledError("annual report request cancelled")
+        if token is not None and flight.token is not None:
+            token.advance(*flight.token.confirmed)
+    if _scan_cancelled(cancel_check):
+        raise _FutureCancelledError("annual report request cancelled")
 
 
 def _drop_scan_flights_for_token(token: Any) -> None:
@@ -3158,7 +4054,7 @@ def _scan_flight_finish(key: tuple, flight: _ScanFlight | None, *,
         return
     flight.result = result
     flight.error = error
-    flight.retry = retry
+    flight.retry = retry or bool(flight.token is not None and flight.token.cancelled)
     with _SCAN_FLIGHTS_LOCK:
         if _SCAN_FLIGHTS.get(key) is flight:
             del _SCAN_FLIGHTS[key]
@@ -3231,17 +4127,36 @@ def _exclude_key(exclude: Any) -> tuple[str, str]:
 
 
 def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, moment: datetime,
-                     *, cancel_check: Callable[[], bool] | None = None) -> dict:
+                     *, cancel_check: Callable[[], bool] | None = None,
+                     ingest_records: Iterable[Any] | None = None,
+                     coverage_complete: bool = True,
+                     aggregate_db: Any | None = None) -> dict:
+    """本机盘面 + active aggregate 远端记录 → 年度用量。
+
+    生产路径用 `pam.agent_ingest.aggregate.active_sessions` / `active_summary` 从 `base_home`
+    对应的 pam.db（或显式 `aggregate_db`）读取已完成的 active generation；未完成的 staged
+    generation 不可见，旧 generation 被替换后也不再出现。`ingest_records` / `coverage_complete`
+    保留为内部测试用的覆盖入口；不改变 `scan_usage` 的公开签名和返回 key。
+    coverage 不完整时 `_usage_summary` 保留已知小计，但不宣称完整或把未知当 0。
+    """
     since, until = _year_bounds(moment.year, zone)
     blocked = tuple(str(x) for x in (ctx.blocked_dirs or ()))
     disabled = _disabled_parser_ids(ctx)
     sources = (*ingest_sources.SOURCES, OWN_SOURCE)
     enabled = {s.id: s.agent for s in sources if not _source_off(s.id, disabled, ctx.ingest_all_off)}
     all_off = bool(getattr(ctx, "ingest_all_off", False))
+    own_db = _resolve_own_db(None, base_home)
     files, _skipped, _blocked = _filter_discovered_files(
-        list(iter_files(base_home, since=since, until=until, blocked=blocked, disabled=disabled, all_off=all_off)), ctx)
+        list(iter_files(base_home, since=since, until=until, blocked=blocked, disabled=disabled,
+                        all_off=all_off, only_source_ids=None, own_db=own_db)), ctx)
+    skip_remote = (_active_aggregate_device_sources(base_home, moment.year, aggregate_db, own_db_home=None)
+                   if ingest_records is None and not all_off else frozenset())
+    snapshot_info: dict[str, Any] = {}
     sessions = _collect(files, year=moment.year, tz_name=tz_name, workers=min(MAX_WORKERS, os.cpu_count() or 1),
-                        progress=None, cache=None, blocked=blocked, cancel_check=cancel_check, ctx=ctx)
+                        progress=None, cache=None, ctx=ctx, blocked=blocked, cancel_check=cancel_check,
+                        skip_device_sources=skip_remote, remote_snapshot_out=snapshot_info)
+    remote_snapshot = snapshot_info.get("snapshot")
+    remote_failed = bool(_snapshot_field(remote_snapshot, "read_failed", False))
     device_off = _device_off_pairs(ctx)
     book = PriceBook.load()
     home_dirs = _home_dirs(base_home)
@@ -3258,12 +4173,45 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
         by_agent.setdefault(enabled[session.source], []).append(session)
 
     available = set(enabled.values())
+    if ingest_records is not None:
+        remote_records = list(ingest_records)
+        aggregate_complete = True
+    elif all_off:
+        remote_records, aggregate_complete, agg_failed = [], True, False
+    else:
+        remote_records, aggregate_complete, _agg_wm, agg_failed = _usage_aggregate_records_full(
+            base_home, moment.year, aggregate_db, own_db_home=None
+        )
+        remote_failed = remote_failed or bool(agg_failed)
+    coverage_ok = bool(coverage_complete) and bool(aggregate_complete) and not remote_failed
+    if remote_records:
+        host_sessions = [s for group in by_agent.values() for s in group]
+        remote_sessions = _usage_sessions_from_records(remote_records, host_sessions=host_sessions)
+        for session in remote_sessions:
+            if _source_off(str(session.source or ""), disabled, all_off):
+                continue
+            if session.source in enabled:
+                agent_key = enabled[session.source]
+            elif session.agent and session.agent in available:
+                agent_key = session.agent
+            else:
+                continue
+            if bool(getattr(session, "privacy_blocked", False)):
+                continue
+            if blocked:
+                cwd = _tidy_cwd(session.cwd)
+                if _session_blocked(session, cwd, _git_root(cwd, home_dirs) or cwd, blocked):
+                    continue
+            by_agent.setdefault(agent_key, []).append(session)
+
     names = _agent_names()
     source_policy = _source_policy_meta(ctx)
     return {
         "ok": True, "year": moment.year, "timezone": tz_name, "scanned_at": iso(moment.timestamp(), zone),
-        "empty": not by_agent, **_usage_summary([s for group in by_agent.values() for s in group], book),
-        "agents": [{"id": key, "name": names.get(key, _pretty(key)), **_usage_summary(by_agent[key], book)}
+        "empty": not by_agent, **_usage_summary(
+            [s for group in by_agent.values() for s in group], book, coverage_complete=coverage_ok),
+        "agents": [{"id": key, "name": names.get(key, _pretty(key)),
+                    **_usage_summary(by_agent[key], book, coverage_complete=coverage_ok)}
                    for key in sorted(by_agent)],
         "coverage": {"included": sorted(by_agent), "no_records": sorted(available - by_agent.keys()),
                      "disabled": sorted({s.agent for s in sources} - available)},
@@ -3279,6 +4227,7 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
                tz_name: str, language: str, progress: Callable[[str], None] | None, ctx: Any,
                exclude: dict[str, Any] | None, cache: bool, moment: datetime,
                cancel_check: Callable[[], bool] | None = None,
+               remote_snapshot: Any = None,
                bypass_cache: bool = False) -> dict:
     started = time.perf_counter()
     since, until = _year_bounds(target_year, zone)
@@ -3287,9 +4236,11 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
     blocked_pre = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
     disabled_pre = _disabled_parser_ids(ctx)
     all_off_pre = bool(getattr(ctx, "ingest_all_off", False)) if ctx is not None else False
+    own_db_home = Path(base_home) if home is not None else None
+    own_db = _resolve_own_db(own_db_home, Path(base_home))
     discovered = list(iter_files(Path(base_home), since=since, until=until,
                                  blocked=blocked_pre, disabled=disabled_pre, all_off=all_off_pre,
-                                 pin_home=home is not None))
+                                 pin_home=home is not None, only_source_ids=None, own_db=own_db))
     files: list[tuple[Any, Path]] = []
     skipped_files = blocked_files = 0
     files, skipped_files, blocked_files = _filter_discovered_files(discovered, ctx)
@@ -3301,21 +4252,55 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
             log.debug("取不到文件大小，按 0 算：%s（%s）", path, exc)
 
     cache_db = _cache_target(progress) if cache and (files or blocked_pre) else None
-    if cache_db is not None and blocked_pre:
-        # 屏蔽范围生效：先清空解析缓存，避免旧的完整原文/受限段落留在磁盘；解除屏蔽后会从源文件重读。
-        scan_cache.clear(str(cache_db))
     scan_cache.reset_stats()
     cache_stats: dict[str, int] = {}
     blocked = tuple(str(x) for x in (getattr(ctx, "blocked_dirs", ()) or ())) if ctx is not None else ()
+    skip_remote = (frozenset() if all_off_pre else
+                   _active_aggregate_device_sources(Path(base_home), target_year, own_db_home=own_db_home))
+    snapshot_info: dict[str, Any] = {}
     sessions = _collect(files, year=target_year, tz_name=tz_name, workers=count, progress=progress,
                         cache=str(cache_db) if cache_db is not None else None, cache_stats=cache_stats,
-                        blocked=blocked, exclude=exclude, cancel_check=cancel_check, ctx=ctx,
-                        bypass_cache=bypass_cache)
+                        ctx=ctx, blocked=blocked, exclude=exclude, cancel_check=cancel_check,
+                        skip_device_sources=skip_remote, remote_snapshot=remote_snapshot,
+                        remote_snapshot_out=snapshot_info, bypass_cache=bypass_cache)
+    snapshot = snapshot_info.get("snapshot")
+    if all_off_pre:
+        agg_records, agg_complete, agg_wm, agg_failed = [], True, "", False
+    else:
+        agg_records, agg_complete, agg_wm, agg_failed = _usage_aggregate_records_full(
+            Path(base_home), target_year, own_db_home=own_db_home)
+        if agg_records:
+            device_off = _device_off_pairs(ctx)
+            agg_sessions = _usage_sessions_from_records(agg_records, host_sessions=sessions)
+            for agg_session in agg_sessions:
+                if _source_off(str(agg_session.source or ""), disabled_pre, all_off_pre):
+                    continue
+                dev = _remote_device(agg_session)
+                if dev and (agg_session.source, dev) in device_off:
+                    continue
+                if blocked and _session_blocked(agg_session, agg_session.cwd, agg_session.cwd, blocked):
+                    agg_session.privacy_blocked = True
+                sessions.append(agg_session)
     elapsed_ms = int((time.perf_counter() - started) * 1000)
+    remote_parts: list[str] = []
+    if agg_wm:
+        remote_parts.append(f"agg:{agg_wm}")
+    snapshot_failed = bool(_snapshot_field(snapshot, "read_failed", False))
+    if snapshot is not None:
+        snap_wm = str(_snapshot_field(snapshot, "watermark", "") or "")
+        if snapshot_failed:
+            remote_parts.append(f"rem:{familiar_parser.REMOTE_READ_ERROR}")
+        elif snap_wm:
+            remote_parts.append(snap_wm if snap_wm.startswith("rem:") else f"rem:{snap_wm}")
+    remote_wm = "|".join(remote_parts)
+    remote_failed = bool(snapshot_failed or agg_failed)
+    coverage_complete = (True if all_off_pre else bool(agg_complete)) and not snapshot_failed
     census = _aggregate(sessions, year=target_year, zone=zone, tz_name=tz_name, language=language,
                         generated_at=iso(moment.timestamp(), zone), files=len(files), bytes_=bytes_total,
                         elapsed_ms=elapsed_ms, empty_note=f"{target_year} 年没有留下任何 AI 对话记录", home=Path(base_home),
-                        ctx=ctx, cache_stats=cache_stats)
+                        own_db_pinned=home is not None,
+                        ctx=ctx, cache_stats=cache_stats, coverage_complete=coverage_complete,
+                        remote_watermark=remote_wm, remote_read_failed=remote_failed)
     discovered_blocked = _discovery_blocked_units(Path(base_home), blocked_pre, disabled_pre, all_off=all_off_pre)
     census["scan"]["skipped_sources"] = (int(census["scan"]["skipped_sources"])
                                          + int(skipped_files)
@@ -3339,7 +4324,7 @@ def scan_usage(ctx: Any, *, cancel_check: Callable[[], bool] | None = None) -> d
         key = ("usage", str(base_home), env_key, tz_name, int(moment.year), scope_key)
         role, flight = _scan_flight_claim(key)
         if role == "follower":
-            flight.event.wait()
+            _wait_for_flight(flight, cancel_check)
             if flight.retry:
                 continue
             if flight.error is not None:
@@ -3377,6 +4362,7 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
          ctx: Any = None,  # default-ok: 独立模式无宿主上下文，None = 不设护栏而非安全默认值
          cache: bool = True, exclude: dict[str, Any] | None = None,
          cancel_check: Callable[[], bool] | None = None,
+         remote_snapshot: Any = None,
          bypass_cache: bool = False) -> dict:
     """扫一遍盘，按契约 §5 聚合出 census JSON（键名逐字照抄，渲染与评测都按键取值）。
 
@@ -3408,7 +4394,7 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
                scope_key, bool(cache), _exclude_key(exclude), bypass)
         role, flight = _scan_flight_claim(key)
         if role == "follower":
-            flight.event.wait()
+            _wait_for_flight(flight, cancel_check)
             if flight.retry:
                 continue
             if flight.error is not None:
@@ -3422,7 +4408,7 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
             result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
                                 zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
                                 exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check,
-                                bypass_cache=bypass)
+                                remote_snapshot=remote_snapshot, bypass_cache=bypass)
             if privacy_scope_fingerprint(ctx) != scope_key:
                 continue
             return result
@@ -3430,7 +4416,7 @@ def scan(*, home: Path | None = None, year: int | None = None, now: datetime | N
             result = _scan_body(home=home, base_home=base_home, count=count, target_year=target_year,
                                 zone=zone, tz_name=tz_name, language=language, progress=progress, ctx=ctx,
                                 exclude=exclude, cache=cache, moment=moment, cancel_check=cancel_check,
-                                bypass_cache=bypass)
+                                remote_snapshot=remote_snapshot, bypass_cache=bypass)
         except BaseException as exc:
             _scan_flight_finish(key, flight, error=exc, retry=_is_scan_retry(exc))
             raise

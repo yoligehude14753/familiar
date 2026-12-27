@@ -13,12 +13,10 @@
 import { readFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { miliMark, shellPageStyle } from './splash'
+import { APP_ORIGIN, FIRST_OPEN_URL } from './host'
 
 /** 无团队档里团队邀请落到的那一页：包内页，地址里不带任何载荷（hash 为空 = 令牌整条丢掉） */
-export const GROUP_DISABLED_URL = 'app://familiar/group-disabled.html'
-
-/** 包内 web 的首页（= entry.ts 的 FIRST_OPEN_URL；features 是叶子模块不 import entry，这里存一份给说明页的「返回首页」） */
-export const FIRST_OPEN_PAGE = 'app://familiar/index.html'
+export const GROUP_DISABLED_URL = `${APP_ORIGIN}/group-disabled.html`
 
 /** 说明页文案 key（与 ng-web 的 i18n 表同名，Android / macOS 共用同一组 key） */
 export const GROUP_DISABLED_KEYS = {
@@ -71,7 +69,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 export function groupDisabledHtml(locale: string | undefined): string {
   const zh = !/^en/i.test(locale ?? '')
   const c = groupDisabledCopy(locale)
-  return `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><title>Familiar</title><style>${shellPageStyle}</style></head><body>${miliMark()}<h1 data-i18n="${GROUP_DISABLED_KEYS.title}">${esc(c.title)}</h1><p data-i18n="${GROUP_DISABLED_KEYS.body}">${esc(c.body)}</p><a class="btn" data-i18n="${GROUP_DISABLED_KEYS.back}" href="${FIRST_OPEN_PAGE}">${esc(c.back)}</a></body></html>`
+  return `<!doctype html><html lang="${zh ? 'zh-CN' : 'en'}"><head><meta charset="utf-8"><title>Familiar</title><style>${shellPageStyle}</style></head><body>${miliMark()}<h1 data-i18n="${GROUP_DISABLED_KEYS.title}">${esc(c.title)}</h1><p data-i18n="${GROUP_DISABLED_KEYS.body}">${esc(c.body)}</p><a class="btn" data-i18n="${GROUP_DISABLED_KEYS.back}" href="${FIRST_OPEN_URL}">${esc(c.back)}</a></body></html>`
 }
 
 /** url 是不是无团队说明页（比到 scheme+host+path，hash / query 不影响） */

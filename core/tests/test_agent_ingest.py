@@ -174,7 +174,7 @@ def cursor_db(p: Path) -> Path:
 
 
 def obs_rows(app, where: str = "1=1", args: tuple = ()) -> list[dict]:
-    return app.db.all(f"SELECT * FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE {where} ORDER BY source, kind, raw_ref", args)
+    return app.agent_db.all(f"SELECT * FROM agent_observations o JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE {where} ORDER BY source, kind, raw_ref", args)
 
 
 def svc(app, h: Path) -> AgentIngest:
@@ -246,7 +246,7 @@ def test_rescan_is_noop_and_reset_dedups(app, home):
     n = len(obs_rows(app))
     again = s.scanner.scan()
     assert again["changed"] == 3 and again["observations"] == 0  # 只有三个 SQLite 库每轮问一次（游标没新行）
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("DELETE FROM agent_ingest_files")  # 状态丢了从头读：content_hash 去重，不多出一条
     s.scanner.scan()
     assert len(obs_rows(app)) == n
@@ -587,7 +587,7 @@ async def test_hook_rejects_paths_outside_discovery(app, home, tmp_path):
     s = svc(app, home)
     s._save({**s.settings(), "local": True})
     assert (await s.on_hook("claude", "Stop", {"transcript_path": str(outside)}))["observations"] == 0
-    assert not app.db.one("SELECT name FROM sqlite_master WHERE name='observations'") or obs_rows(app) == []
+    assert obs_rows(app) == []
 
 
 # ---------- RPC ----------
@@ -968,7 +968,7 @@ def many_opencode_sessions(p: Path, recent: int = 20, old: int = 10) -> tuple[Pa
 
 def touched_sessions(app, agent: str) -> set[str]:
     """这一轮真读到的会话 id（sqlite 的键是 <库路径>#<会话 id>）"""
-    return {r["path"].rsplit("#", 1)[1] for r in app.db.all("SELECT path FROM agent_ingest_files WHERE agent=?", (agent,)) if "#" in r["path"]}
+    return {r["path"].rsplit("#", 1)[1] for r in app.agent_db.all("SELECT path FROM agent_ingest_files WHERE agent=?", (agent,)) if "#" in r["path"]}
 
 
 def test_quick_scan_caps_sqlite_to_the_window_and_session_limit(app, home):
@@ -995,7 +995,7 @@ def test_quick_scan_caps_sqlite_to_the_window_and_session_limit(app, home):
     assert "p.session_id IN (?)" in windowed["sql"] and windowed["sql"] != plain["sql"], windowed["sql"][-160:]
     assert windowed["params"][-2:] == ["ses-new-00", 2000], "IN 的参数在 LIMIT 之前（顺序错了会查出 0 行）"
     # 控制组：把这一库的游标清掉再跑常规回填（quick=False）→ 整库照旧读，30 天前的老会话也进得来
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("DELETE FROM agent_ingest_files WHERE agent='opencode'")
     stats = s.scanner.scan(["opencode"])
     assert stats["errors"] == 0, stats

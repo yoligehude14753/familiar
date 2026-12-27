@@ -1,0 +1,785 @@
+{
+  "name": "pam.shell_transport",
+  "protocol": 1,
+  "protocol_version": 1,
+  "version": "1.0.0",
+  "platforms": [
+    "macos",
+    "android",
+    "ios",
+    "windows",
+    "linux"
+  ],
+  "modes": [
+    "web",
+    "native"
+  ],
+  "transport": {
+    "protocol": 1,
+    "mode": "native",
+    "auth": [
+      "login",
+      "device",
+      "refresh",
+      "join"
+    ],
+    "relay_tunnel": true,
+    "ws_tunnel": true
+  },
+  "capabilities": {
+    "shell": [
+      "files",
+      "custom_entry",
+      "tab_order",
+      "native_notify",
+      "exec_mode_confirmation",
+      "permissions",
+      "share_code",
+      "share_check",
+      "first_run",
+      "dev",
+      "vault",
+      "app_lock",
+      "dictation",
+      "own_machine_ssh",
+      "local_core",
+      "device_verify",
+      "own_familiar",
+      "privacy_notice",
+      "update_on_connect",
+      "login_item",
+      "mcp_oauth",
+      "keep_awake",
+      "native_transport",
+      "node_projects"
+    ],
+    "predefined": {
+      "macos": [
+        "files",
+        "custom_entry",
+        "tab_order",
+        "native_notify",
+        "permissions",
+        "share_code",
+        "first_run",
+        "dev",
+        "vault"
+      ]
+    }
+  },
+  "channel": {
+    "page_to_native": "window.webkit.messageHandlers.pam.postMessage(message)",
+    "native_to_page": "window.pamNative",
+    "request_reply": true,
+    "request_id_field": "id",
+    "reply_envelope": {
+      "ok": "boolean",
+      "on_error": {
+        "error": {
+          "code": "string",
+          "message": "string?",
+          "raw": "string?",
+          "data": "object?"
+        }
+      }
+    },
+    "native_callbacks": [
+      "setSession",
+      "setUpdate",
+      "setUpdateStatus",
+      "setPermissions",
+      "fileEvent",
+      "onTransportEvent",
+      "onTransportState",
+      "onTransportHello",
+      "onTransportHttp",
+      "onTransportWs",
+      "onTransportSession",
+      "onOwnMachine"
+    ],
+    "native_injection": {
+      "global": "__PAM_NATIVE__",
+      "required_fields": [
+        "platform",
+        "node_id",
+        "session",
+        "capabilities",
+        "transport"
+      ]
+    }
+  },
+  "messages": {
+    "page_to_native": [
+      {
+        "type": "ready"
+      },
+      {
+        "type": "transport.start",
+        "capability": "native_transport",
+        "fields": [
+          "session",
+          "last_seq?",
+          "role?"
+        ]
+      },
+      {
+        "type": "transport.stop",
+        "capability": "native_transport",
+        "fields": [
+          "reason"
+        ]
+      },
+      {
+        "type": "transport.status",
+        "capability": "native_transport"
+      },
+      {
+        "type": "transport.rpc",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "method",
+          "params",
+          "timeout_ms?"
+        ]
+      },
+      {
+        "type": "transport.cancel",
+        "capability": "native_transport",
+        "fields": [
+          "id"
+        ]
+      },
+      {
+        "type": "transport.http.open",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "method",
+          "path",
+          "headers?",
+          "auth?",
+          "body_mode?",
+          "total_bytes?",
+          "timeout_ms?"
+        ]
+      },
+      {
+        "type": "transport.http.chunk",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "seq",
+          "data_base64"
+        ]
+      },
+      {
+        "type": "transport.http.end",
+        "capability": "native_transport",
+        "fields": [
+          "id"
+        ]
+      },
+      {
+        "type": "transport.http.ack",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "bytes"
+        ]
+      },
+      {
+        "type": "transport.http.cancel",
+        "capability": "native_transport",
+        "fields": [
+          "id"
+        ]
+      },
+      {
+        "type": "transport.binary",
+        "capability": "native_transport",
+        "fields": [
+          "data_base64"
+        ]
+      },
+      {
+        "type": "transport.ws.open",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "path",
+          "protocols?"
+        ]
+      },
+      {
+        "type": "transport.ws.send",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "data_base64",
+          "text"
+        ]
+      },
+      {
+        "type": "transport.ws.close",
+        "capability": "native_transport",
+        "fields": [
+          "id",
+          "code?",
+          "reason?"
+        ]
+      },
+      {
+        "type": "transport.auth.login",
+        "capability": "native_transport",
+        "fields": [
+          "base",
+          "node_id?",
+          "display_name?",
+          "device_family?",
+          "bound?"
+        ]
+      },
+      {
+        "type": "transport.auth.device",
+        "capability": "native_transport",
+        "fields": [
+          "secret",
+          "base?",
+          "node_id?",
+          "display_name?",
+          "bound?"
+        ]
+      },
+      {
+        "type": "transport.auth.refresh",
+        "capability": "native_transport"
+      },
+      {
+        "type": "transport.auth.join",
+        "capability": "native_transport",
+        "fields": [
+          "link",
+          "node_id?",
+          "display_name?",
+          "platform?"
+        ]
+      },
+      {
+        "type": "transport.auth.cancel",
+        "capability": "native_transport",
+        "fields": [
+          "id?"
+        ]
+      },
+      {
+        "type": "session.save",
+        "fields": [
+          "session",
+          "custom_entry?"
+        ]
+      },
+      {
+        "type": "session.clear",
+        "fields": [
+          "scope",
+          "clear_boot_cache?"
+        ]
+      },
+      {
+        "type": "node.projects.get",
+        "capability": "node_projects"
+      },
+      {
+        "type": "node.projects.add",
+        "capability": "node_projects",
+        "fields": [
+          "path?"
+        ]
+      },
+      {
+        "type": "node.projects.remove",
+        "capability": "node_projects",
+        "fields": [
+          "project_id"
+        ]
+      },
+      {
+        "type": "ownmachine.ssh.status",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.start",
+        "capability": "own_machine_ssh",
+        "fields": [
+          "host",
+          "port?",
+          "user?",
+          "password?"
+        ]
+      },
+      {
+        "type": "ownmachine.ssh.cancel",
+        "capability": "own_machine_ssh",
+        "fields": [
+          "scope"
+        ]
+      },
+      {
+        "type": "ownmachine.ssh.retry",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.trust_host_key",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.engine_plan",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.engine_install",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.engine_cancel",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.engine_start",
+        "capability": "own_machine_ssh",
+        "fields": [
+          "key"
+        ]
+      },
+      {
+        "type": "ownmachine.ssh.engine_skip",
+        "capability": "own_machine_ssh",
+        "fields": [
+          "key"
+        ]
+      },
+      {
+        "type": "ownmachine.ssh.model_test",
+        "capability": "own_machine_ssh",
+        "fields": [
+          "key",
+          "model"
+        ]
+      },
+      {
+        "type": "ownmachine.ssh.finish",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "ownmachine.ssh.forget_pending",
+        "capability": "own_machine_ssh"
+      },
+      {
+        "type": "permissions.blocked_apps.add",
+        "capability": "permissions",
+        "fields": [
+          "path?"
+        ]
+      },
+      {
+        "type": "permissions.blocked_apps.remove",
+        "capability": "permissions",
+        "fields": [
+          "path"
+        ]
+      },
+      {
+        "type": "ownmachine.open",
+        "capability": "own_machine_ssh",
+        "deprecated": true
+      }
+    ],
+    "native_to_page": [
+      {
+        "type": "transport.event",
+        "fields": [
+          "event",
+          "payload",
+          "seq",
+          "ts_ms"
+        ]
+      },
+      {
+        "type": "transport.state",
+        "fields": [
+          "state",
+          "coreId?",
+          "via?",
+          "via_relay",
+          "uses_relay_http",
+          "http_base",
+          "error?",
+          "retryIn?",
+          "fails?",
+          "role?",
+          "restarting?",
+          "namingAsked?",
+          "credentialMasking?",
+          "seq"
+        ]
+      },
+      {
+        "type": "transport.hello",
+        "fields": [
+          "coreId",
+          "seq",
+          "last_seq",
+          "resync?",
+          "client_config?",
+          "naming_asked?",
+          "credential_masking?",
+          "restarting?",
+          "now_ms?",
+          "started_at?",
+          "platform?",
+          "role?",
+          "host_id?",
+          "disk?",
+          "deps?",
+          "voice?",
+          "soul?",
+          "modules?",
+          "status?",
+          "active_streams?",
+          "roster?",
+          "proto?",
+          "reset?",
+          "epoch?"
+        ]
+      },
+      {
+        "type": "transport.session",
+        "fields": [
+          "session"
+        ]
+      },
+      {
+        "type": "transport.http.data",
+        "fields": [
+          "id",
+          "seq",
+          "data_base64"
+        ]
+      },
+      {
+        "type": "transport.http.end",
+        "fields": [
+          "id",
+          "bytes",
+          "status",
+          "headers"
+        ]
+      },
+      {
+        "type": "transport.http.error",
+        "fields": [
+          "id",
+          "code",
+          "message?"
+        ]
+      },
+      {
+        "type": "transport.ws.open",
+        "fields": [
+          "id",
+          "protocol"
+        ]
+      },
+      {
+        "type": "transport.ws.message",
+        "fields": [
+          "id",
+          "data_base64",
+          "text"
+        ]
+      },
+      {
+        "type": "transport.ws.close",
+        "fields": [
+          "id",
+          "code",
+          "reason?"
+        ]
+      },
+      {
+        "type": "transport.ws.error",
+        "fields": [
+          "id",
+          "code",
+          "message?"
+        ]
+      },
+      {
+        "type": "ownmachine",
+        "fields": [
+          "event",
+          "payload"
+        ]
+      }
+    ]
+  },
+  "payloads": {
+    "NativeSession": {
+      "required": [
+        "base",
+        "node_id",
+        "access_token"
+      ],
+      "properties": {
+        "transport_protocol": {
+          "type": "integer",
+          "const": 1
+        },
+        "base": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "access_token": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string"
+        },
+        "expires_in": {
+          "type": "number"
+        },
+        "roster": {
+          "type": "array"
+        },
+        "core_pub": {
+          "type": "string"
+        },
+        "host_id": {
+          "type": "string"
+        },
+        "custom_entry": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "saved_at": {
+          "type": "number"
+        }
+      },
+      "forbidden": [
+        "refresh_token"
+      ]
+    },
+    "TransportState": {
+      "required": [
+        "state",
+        "via_relay",
+        "uses_relay_http",
+        "http_base",
+        "seq"
+      ],
+      "states": [
+        "idle",
+        "connecting",
+        "connected",
+        "reconnecting",
+        "local"
+      ],
+      "errors": [
+        "lost",
+        "auth",
+        "removed",
+        "needs_join",
+        "lan_only",
+        "too_many",
+        "client_too_old",
+        "core_too_old",
+        "wrong_core"
+      ]
+    },
+    "TransportHello": {
+      "required": [
+        "coreId",
+        "seq",
+        "last_seq"
+      ],
+      "optional_passthrough": [
+        "resync",
+        "client_config",
+        "naming_asked",
+        "credential_masking",
+        "restarting",
+        "now_ms",
+        "started_at",
+        "platform",
+        "role",
+        "host_id",
+        "disk",
+        "deps",
+        "voice",
+        "soul",
+        "modules",
+        "status",
+        "active_streams",
+        "roster",
+        "proto",
+        "reset",
+        "epoch"
+      ]
+    },
+    "TransportEvent": {
+      "required": [
+        "event",
+        "payload",
+        "seq",
+        "ts_ms"
+      ]
+    },
+    "LogoutClearResult": {
+      "required": [
+        "ok",
+        "cleared",
+        "generation"
+      ],
+      "cleared_required_true": [
+        "transport",
+        "session",
+        "device_secret",
+        "tunnel"
+      ],
+      "cleared_required_boolean": [
+        "boot_cache"
+      ]
+    }
+  },
+  "error_codes": {
+    "transport": [
+      "timeout",
+      "offline",
+      "disconnected",
+      "cancelled",
+      "canceled",
+      "bad_request",
+      "unsupported",
+      "not_supported",
+      "unauthorized",
+      "token_invalid",
+      "token_expired",
+      "device_revoked",
+      "device_removed",
+      "needs_join",
+      "lan_only",
+      "too_many",
+      "wrong_core",
+      "core_too_old",
+      "client_too_old",
+      "clear_failed",
+      "session_save_failed",
+      "bridge_rejected",
+      "bridge_unavailable",
+      "protocol_mismatch",
+      "invalid_session",
+      "pin_mismatch",
+      "network",
+      "too_large",
+      "overloaded",
+      "unknown"
+    ],
+    "core_compatible_retry_later": [
+      "timeout",
+      "too_large",
+      "overloaded"
+    ],
+    "required": [
+      "timeout",
+      "offline",
+      "disconnected",
+      "unauthorized",
+      "clear_failed",
+      "unsupported"
+    ]
+  },
+  "logout": {
+    "message": {
+      "type": "session.clear",
+      "scope": "local",
+      "clear_boot_cache": true
+    },
+    "ack": {
+      "ok_required": true,
+      "cleared_all_true": [
+        "transport",
+        "session",
+        "device_secret",
+        "tunnel"
+      ],
+      "cleared_boolean": [
+        "boot_cache"
+      ],
+      "generation": "number",
+      "failure": {
+        "ok": false,
+        "error": "clear_failed",
+        "retryable": true
+      }
+    },
+    "web_storage": {
+      "boot_cache_key": "pam.boot.v1",
+      "clear_synchronously": true,
+      "preserve_keys": [
+        "pam.participant.v1"
+      ],
+      "owner_draft_prefixes": [
+        "pam.draft.",
+        "pam.memory.draft."
+      ]
+    },
+    "order": [
+      "auth.logout (once; never retried after success)",
+      "transport.stop",
+      "clear owner drafts and boot cache",
+      "session.clear scope=local clear_boot_cache=true",
+      "require ok===true and cleared.transport/session/device_secret/tunnel all true",
+      "bootClear() again",
+      "location.reload()"
+    ],
+    "retry": "local cleanup only; never retry auth.logout after success"
+  },
+  "zero_divergence": {
+    "auth_owner": "native",
+    "native_calls_refresh_and_noise_4401_fallback": true,
+    "web_never_refreshes_in_native_mode": true,
+    "authorization_header_from_native_memory": true,
+    "x_pam_local_only_for_configured_loopback": true,
+    "tokens_never_in_url_query_or_hash": true,
+    "native_owns_route_selection_relay_noise_tunnel_bulk_and_ws_tunnel": true,
+    "web_never_constructs_ws_noise_tunnel_serviceworker_in_native_mode": true,
+    "event_replay_min_buffer": 512
+  },
+  "events": {
+    "replay_min_buffer": 512,
+    "deduplicate_by_seq": true
+  },
+  "http": {
+    "auth_values": [
+      "session",
+      "none"
+    ],
+    "body_modes": [
+      "none",
+      "chunks"
+    ],
+    "methods": [
+      "GET",
+      "POST",
+      "PUT",
+      "DELETE",
+      "HEAD"
+    ],
+    "default_timeout_ms": 30000
+  }
+}

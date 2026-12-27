@@ -101,7 +101,7 @@ export function ArtifactVersions({ id, sel }: { id: string; sel: string }) {
         <span className="t-caption av-sub">{[versionTime(cur.at, new Date(), locale), versionLine(cur)].filter(Boolean).join(' · ')}</span>
         <div className="av-acts">
           {!cur.current && <button className="btn primary" onClick={() => void restore(cur)} disabled={busy}><Icon name="undo" size={16} />{t('恢复为这一版')}</button>}
-          <button className="btn" onClick={() => download(c.httpUrl.bind(c), cur.file)}><Icon name="down" size={16} />{t('下载这一版')}</button>
+          <button className="btn" onClick={() => download(c, cur.file)}><Icon name="down" size={16} />{t('下载这一版')}</button>
         </div>
       </div>
       <VersionBody key={`${id}:${cur.version}:${cur.at}`} id={id} n={cur.version} />

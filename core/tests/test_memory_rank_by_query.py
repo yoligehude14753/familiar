@@ -18,12 +18,19 @@ HEAD_ZH = "和这轮说的有关"
 
 def add_claim(app, cid, text, *, kind="fact", status="kept", target="memory", at=None, salience=2, until=None, explicit=1):
     """直接写 claim + 索引行（绕开整理：这里只看注入怎么挑、怎么排）。"""
+    from pam.mem.memory import bigram_tokens
+
     t = at if at is not None else time.time()
+    cols = {r["name"] for r in app.db.all("PRAGMA table_info(memory_fts)")}
     with app.db.write() as c:
         c.execute("INSERT INTO memory_claims(claim_id,kind,text,source,quote,status,created_at,target,origin,confidence,"
                   "hypothesis,explicit,first_seen,reinforced_at,salience,topic,valid_until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (cid, kind, text, "chat:main", "", status, t, target, "chat", 0.8, 0, explicit, t, t, salience, None, until))
-        c.execute("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", (cid, "claim", text))
+        if {"topic", "bigrams"} <= cols:
+            c.execute("INSERT INTO memory_fts(ref,kind,text,topic,bigrams) VALUES(?,?,?,?,?)",
+                      (cid, "claim", text, "", bigram_tokens(text)))
+        else:
+            c.execute("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", (cid, "claim", text))
 
 
 def seed_e2e_c(app):

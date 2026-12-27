@@ -2,6 +2,7 @@
 // Core：sources.list / sources.set / sources.forget（proto/CONTRACT.md「数据摄取」），事件 ingest.updated 收到就重拉。单测 test/dataSources.test.ts。
 // 移植自分支 claude/mvp-c0-7-ui 的 lib/sources.ts；名字改用 Core 给的 label，图片源的进度用 progress。
 import { t } from './i18n'
+import { brandIdForAgent } from './brandMarks'
 
 export type Permission = 'granted' | 'denied' | 'not_determined' | 'restricted' | 'not_required'
 export type SourceState = 'idle' | 'syncing' | 'error' | 'unavailable'
@@ -132,6 +133,15 @@ export function sourceIcon(s: Pick<Source, 'origin' | 'source'>): string {
   if (/location/.test(tail)) return 'map-pin'
   if (/^apps$/.test(tail)) return 'grid'
   return ({ image: 'image', browser: 'globe', mail: 'letter', message: 'discuss', agent_runtime: 'code', file: 'folder', screen: 'monitor', import: 'down', app: 'grid', device: 'phone' } as Record<string, string>)[kind] ?? 'file'
+}
+
+/** 其他 AI 助手的数据源行（agent.claude_code* / origin agent_runtime:*）→ agent brand_id；非 agent 行返回 null（保留原 Icon）。 */
+export function sourceAgentBrand(s: Pick<Source, 'platform' | 'source' | 'origin'>): string | null {
+  const source = String(s.source ?? '')
+  const origin = String(s.origin ?? '')
+  const isAgent = source.startsWith('agent.') || source.startsWith('agent:') || origin.startsWith('agent_runtime:')
+  if (!isAgent) return null
+  return brandIdForAgent(origin.startsWith('agent_runtime:') ? origin : source)
 }
 
 /** 分组顺序与标题：按设备所在的平台 */

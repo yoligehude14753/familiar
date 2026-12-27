@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """核对产品仓内年终总结的设计、项目台账和 RPC 契约。
 
-查六件事（缺一条都算失败）
+查七件事（缺一条都算失败）
   1. `docs/design/annual-report.md` 里每条「代码位置：」行点名的文件都存在，且行上点名的符号（`xxx()` / `CONST`）
      在那个文件里能被 grep 到（同一行点多个文件时，符号只要在其中一个里出现就算通过）；
   2. `docs/design/annual-report.md`、`ARCHITECTURE_FEATURE_LEDGER.md` 和 `proto/CONTRACT.md`
-     都写明产物默认自包含、交付时不附选项、v6 图标来源与许可、只保留竖版五屏。
+     都写明产物默认自包含、交付时不附选项、v6 图标来源与许可、只保留竖版六屏，且不写旧「五屏」口径。
   3. `proto/CONTRACT.md` 三处形状都写到了：`preview`、`writing_rules`、`census.brands`；
-  4. 图标共 38 枚（agent 23 / model 15），核对四枚自绘标的键和其余矢量的来源与许可。注入实测 agent 12 / model 3
+  4. 图标共 45 枚（agent 30 / model 15），核对四枚自绘标的键和其余矢量的来源与许可。注入实测 agent 12 / model 3
      用 fixture 盘面现算一遍（`pam` 不可 import 时跳过这一条并说明，不当失败）；
   5. 排查用的临时图不进仓：文档点名的 `/tmp/c3/sheet.png` 不许出现在 git 跟踪清单里；
-  6. 台账中记录第二条公网入口的 TLS 状态与 owner。
+  6. 台账中记录第二条公网入口的 TLS 状态与 owner；
+  7. 精简双文档 fail-closed 存在：`docs/design/DECISIONS_AND_BOUNDARIES.md`（决策与边界）与
+     `docs/design/archive/memory-legacy.md`（旧记忆背景归档）必须存在且非空。
 
 怎么跑：core/.venv/bin/python ops/ci/check_annual_docs.py
         core/.venv/bin/python ops/ci/check_annual_docs.py --quiet     只在失败时打印
@@ -36,10 +38,14 @@ RE_PATH = re.compile(r"(?:core|ops|web|docs|proto|site|android|macos|windows|scr
 RE_FUNC = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*)\(\)`")
 RE_CONST = re.compile(r"`([A-Z][A-Z0-9_]{2,})`")
 # 图标总数与两侧枚数（与 `brand_marks.py` 对齐；改库就一起改这里与文档）。
-EXPECT_TOTAL = 38
-EXPECT_AGENT = 23
+EXPECT_TOTAL = 45
+EXPECT_AGENT = 30
 EXPECT_MODEL = 15
 SELF_DRAWN = {"agent:familiar", "agent:muse", "agent:unknown", "model:unknown"}
+
+# 精简双文档：任何一份缺失 / 不可读都把门禁判失败（fail-closed）。
+DECISIONS_DOC = ROOT / "docs/design/DECISIONS_AND_BOUNDARIES.md"
+MEMORY_LEGACY = ROOT / "docs/design/archive/memory-legacy.md"
 
 # 四条决定：每条 = (名字, [(说法, 命中任一即算有)])。全部命中才算这条决定「在文档里」。
 # 只用关键词组，不锁整句：文档可以各写各的，但四件事一件都不许漏。
@@ -48,8 +54,10 @@ DECISIONS: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...] = (
     ("② 不给用户视角 / 导出选项", (("no_options",), ("选项",))),
     ("③ v6 图标来源与许可", ((f"{EXPECT_TOTAL - len(SELF_DRAWN)} 枚官方矢量",),
                           (f"{len(SELF_DRAWN)} 枚自绘",), ("source",), ("license",))),
-    ("④ 只有竖版五屏（横版已删）", (("竖版",), ("横版",))),
+    ("④ 只有竖版六屏（横版已删）", (("竖版",), ("六屏",), ("横版",))),
 )
+# 旧的「竖版五屏」口径已废弃；CONTRACT 里与年报无关的「v1 的五屏配置向导」不算旧口径。
+RE_STALE_FIVE_SCREEN = re.compile(r"五屏(?!配置向导)")
 
 # `proto/CONTRACT.md` 必须写到的三处形状。
 CONTRACT_SHAPES: tuple[tuple[str, str], ...] = (
@@ -131,6 +139,8 @@ def check_decisions(docs: dict[str, str], problems: list[str]) -> int:
                 fail(problems, f"{path} 缺少决定「{name}」的说法：缺 {missing}")
             else:
                 ok += 1
+        if RE_STALE_FIVE_SCREEN.search(text):
+            fail(problems, f"{path} 仍写旧「五屏」口径；必须改为「竖版六屏」")
     return ok
 
 
@@ -225,6 +235,25 @@ def check_blocker(ledger: str, problems: list[str]) -> int:
     return 1
 
 
+def check_lean_docs(problems: list[str]) -> int:
+    """精简双文档必须在位且非空：缺决策记录或旧记忆归档直接失败，不静默放过。"""
+    ok = 0
+    for label, path in (
+        ("docs/design/DECISIONS_AND_BOUNDARIES.md", DECISIONS_DOC),
+        ("docs/design/archive/memory-legacy.md", MEMORY_LEGACY),
+    ):
+        try:
+            if not path.is_file():
+                fail(problems, f"精简双文档缺失：{label}（现行决策与归档入口不能断）")
+            elif path.stat().st_size == 0:
+                fail(problems, f"精简双文档为空：{label}")
+            else:
+                ok += 1
+        except OSError as e:
+            fail(problems, f"精简双文档读不到：{label}（{e}）")
+    return ok
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="年度总结文档引用有效性检查")
     ap.add_argument("--quiet", action="store_true", help="只在失败时打印")
@@ -242,6 +271,7 @@ def main(argv: list[str] | None = None) -> int:
         ("数字与代码一致", check_numbers(design, ledger, problems)),
         ("临时图不进仓", check_temp_sheet(design, problems)),
         ("阻塞区带 owner/状态", check_blocker(ledger, problems)),
+        ("精简双文档存在", check_lean_docs(problems)),
     ]
 
     if not args.quiet:
@@ -252,7 +282,7 @@ def main(argv: list[str] | None = None) -> int:
         for p in problems:
             print(f"  {p}", file=sys.stderr)
         return 1
-    print("年度总结文档检查通过：代码位置、四条决定、契约形状、图标数字、临时图、阻塞区。")
+    print("年度总结文档检查通过：代码位置、四条决定、契约形状、图标数字、临时图、阻塞区、精简双文档。")
     return 0
 
 

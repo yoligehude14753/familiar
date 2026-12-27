@@ -32,6 +32,7 @@ from ..store.db import CONTROL_READ_SECONDS, ControlReadBusy
 from .http_compress import http_compress
 from .ingest_http import add_routes as ingest_routes
 from .ingest_http import prepare_image_response
+from .participant_http import add_routes as participant_routes
 from .release_http import add_routes as release_routes
 from ..base.rpc_base import conn_tag
 
@@ -100,6 +101,10 @@ CORS_RULES: tuple[CorsRule, ...] = (
     # 不带它浏览器预检直接拒掉这个自定义头（预检不过 = 请求根本不发出去）。放开的是**头名**，不是身份：
     # 口令只有同一用户读得到，别的网页带一个猜的值只会被 trust 判成「不是本机」。
     CorsRule(("/v1/auth/login", "/v1/auth/device", "/v1/auth/refresh"), "POST, OPTIONS", "Content-Type, Authorization, X-Pam-Local", "admitted"),
+    # 会话 Participant API：同源 / 壳内页面及其它已准入 Familiar 页面使用 Bearer bearer，
+    # 只需 GET/POST 与 JSON / Authorization。匿名邀请也只能兑换成 session scoped credential；
+    # 不开放 cookie credentials、任意公网来源、其它 API 前缀或附件等额外请求头。
+    CorsRule(("/v1/participant/",), "GET, POST, OPTIONS", "Authorization, Content-Type", "admitted"),
     # 「贴地址接上另一台机器」的另一半（P1-b）：接上之前，页面只有 no-cors 摸一眼 /v1/health——拿到的是不透明响应，
     # 判不出「那台机器是不是 Familiar」（精度还不如 curl）。这里只开 GET + 预检；来源仍走准入那一套（origins="admitted"：
     # 本机 / 局域网 / tailnet / 配置里的入口 / 壳内包页在列，公网上的任意网页不在），**不开 `*`**、
@@ -107,6 +112,12 @@ CORS_RULES: tuple[CorsRule, ...] = (
     # 只放状态、不放敏感字段：不带令牌也不是本机回环时回哪些键由 entry_parts.HEALTH_PUBLIC_KEYS 定死，名册 / 配置警告 /
     # 磁盘 / 依赖 / 调度器心跳 / 事件循环与库锁度量都在名单外——跨源读到的和匿名 curl 一模一样，不多一个键。
     CorsRule(("/v1/health",), "GET, OPTIONS", "Authorization", "admitted"),
+    # 直连授权 fetch 的产物 / 导出包 / 浏览器下载文件 / 云电脑自检（P0-4）：以前这些路径不在表里，
+    # 页面在局域网 / 另一入口上带 Authorization 读它们时浏览器因没有 CORS 头拒收响应。
+    # 来源仍走准入同一套（origins="admitted"：本机回环、局域网、tailnet、配置里的入口、壳内包页），
+    # 只逐字回合法 Origin（**不开 `*`**、**不回 Allow-Credentials**），公网任意网页预检 403 且不带任何 CORS 头。
+    CorsRule(("/v1/artifacts", "/v1/exports"), "GET, HEAD, OPTIONS", "Authorization, Content-Type, Range, If-Range", "admitted"),
+    CorsRule(("/v1/browser/file", "/v1/browser/selfcheck"), "GET, HEAD, OPTIONS", "Authorization, Range, If-Range", "admitted"),
 )
 
 
@@ -342,9 +353,14 @@ class EdgeMixin:
         wa = web.Application(client_max_size=8 * 1024 * 1024,
                              middlewares=[os_permission_guard, self._admit, self._cors, http_compress])
         wa.on_response_prepare.append(prepare_image_response)
+        wa.on_response_prepare.append(self._cors_prepare)
         auth_routes(wa.router, self.app)
         wa.router.add_get("/v1/health", self.h_health)
         ingest_routes(wa.router, self.app)
+        participant_routes(wa.router, self.app)
+        from .resource_lease_http import add_routes as resource_lease_routes
+
+        resource_lease_routes(wa.router, self.app)
         from ..feeds.inspiration_http import add_routes as inspiration_routes
 
         inspiration_routes(wa.router, self)
@@ -421,7 +437,7 @@ class EdgeMixin:
                 "ua_class": _ua_class(req.headers.get("User-Agent", "")),
                 "local_cli": bool(origin and origin.local_cli_ok),
             }, ensure_ascii=False))
-        except Exception:  # 审计写不进去不能挡请求（同 login_events 的口径）
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 审计写不进去不能挡请求（同 login_events 的口径）
             log.warning("访问审计日志写入失败", exc_info=True)
 
     def _audit_health(self, req: web.Request, origin: "trust.Origin", who: Who, *, status: int = 200) -> None:
@@ -445,7 +461,7 @@ class EdgeMixin:
                 "ua_class": _ua_class(req.headers.get("User-Agent", "")),
                 "local_cli": origin.local_cli_ok,
             }, ensure_ascii=False))
-        except Exception:
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
             log.warning("访问审计日志写入失败", exc_info=True)
 
     def _audit_query_token(self, req: web.Request, origin: "trust.Origin") -> None:
@@ -470,7 +486,7 @@ class EdgeMixin:
                 "host": str(origin.host or "")[:120], "origin_class": _origin_class(self.app, origin, req.path),
                 "ua_class": _ua_class(req.headers.get("User-Agent", "")),
             }, ensure_ascii=False))
-        except Exception:
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
             log.warning("访问审计日志写入失败", exc_info=True)
 
     def _diary_owner(self, req: web.Request) -> str:
@@ -526,7 +542,22 @@ class EdgeMixin:
             resp = web.Response(status=204)
         else:
             resp = await handler(req)
-        return apply_cors(resp, origin, rule) if origin else resp
+        if not origin or "Access-Control-Allow-Origin" in resp.headers:
+            return resp
+        return apply_cors(resp, origin, rule)
+
+    async def _cors_prepare(self, req: web.Request, resp: web.StreamResponse) -> None:
+        """在响应头刷出去之前补 CORS：StreamResponse（Range 下载 / zip 成员 / 流式响应）在处理器里就 prepare 并写头了，
+        中间件拿到响应再补已经太晚。规则 / 来源判定 / 加头与 _cors 共用同一套；已经补过头（普通响应由 _cors 补）就跳过，
+        绝不重复追加 Vary。"""
+        if "Access-Control-Allow-Origin" in resp.headers:
+            return
+        rule = cors_rule(req.path)
+        if rule is None:
+            return
+        origin = cors_origin(self.app, req, rule)
+        if origin:
+            apply_cors(resp, origin, rule)
 
 
     async def h_static(self, req: web.Request) -> web.StreamResponse:
@@ -581,12 +612,12 @@ async def farewell(app: "App", ctx: "lifecycle.Ctx") -> None:
     from ..runtime import shutdown
     from ..store.events import CORE_RESTARTING
 
+    shutdown.begin()  # 先立关停标记再发 bye：端收到 bye 立刻重连时新 WS 会直接被 503 拒掉，不再钻进 farewell 与 runner.cleanup 之间的窗口
     await ctx.gw.say_bye()
-    shutdown.begin()  # 从这里起被取消的回合、子任务、手机任务都算「被重启打断」，不算用户停止
     try:  # 在线的端马上会断开：告诉它是重启，断开期间显示「Familiar 正在升级，马上回来」，不当成断线
         drain = app.drain
         app.bus.emit_ephemeral(CORE_RESTARTING, {"phase": "stopping", "reason": drain.reason if drain.active() else "restart"})
         await asyncio.sleep(0.2)  # 让这一帧发出去再关连接
-    except Exception:
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
         log.exception("core.restarting stopping")
     await ctx.gw.close_all()  # 端收到 bye + 关闭帧后照常重连；这里不关，runner.cleanup 要等每条连接的处理协程自己结束

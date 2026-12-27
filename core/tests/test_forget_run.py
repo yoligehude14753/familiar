@@ -61,13 +61,30 @@ def _text_tables(db) -> list[str]:
     return [n for n, t in T.all_tables().items() if t.text_cols and t.on_hit != "keep" and n in have and n not in SKIP]
 
 
-def _seed_text(db) -> tuple[list[str], list[str]]:
+def _seed_text(app) -> tuple[list[str], list[str]]:
+    from pam.mem import forget_run
+
+    agent = getattr(app, "agent_db", None)
+    agent_names = forget_run._agent_table_names()
     done, missed = [], []
-    for n in _text_tables(db):
-        cols = {c["name"] for c in db.all(f'PRAGMA table_info("{n}")')}
-        over = {c: f"关于{CANARY}的内容" for c in T.all_tables()[n].text_cols if c in cols}
-        (done if _insert(db, n, **over) else missed).append(n)
+    for n, t in T.all_tables().items():
+        if not t.text_cols or t.on_hit == "keep" or n in SKIP:
+            continue
+        target = agent if agent is not None and n in agent_names else app.db
+        cols = {c["name"] for c in target.all(f'PRAGMA table_info("{n}")')}
+        if not cols:
+            continue
+        over = {c: f"关于{CANARY}的内容" for c in t.text_cols if c in cols}
+        (done if _insert(target, n, **over) else missed).append(n)
     return done, missed
+
+
+def _left_all(app, needle: str, skip=()) -> dict[str, int]:
+    out = _left(app.db, needle, skip)
+    agent = getattr(app, "agent_db", None)
+    if agent is not None:
+        out.update(_left(agent, needle, skip))
+    return out
 
 
 def test_collab_tables_are_covered_by_canary(app):
@@ -79,14 +96,14 @@ def test_collab_tables_are_covered_by_canary(app):
 
 def test_forget_canary(app):
     db = app.db
-    done, missed = _seed_text(db)
+    done, missed = _seed_text(app)
     assert not missed, f"这些表造不出行，金丝雀没覆盖：{missed}"
-    before = _left(db, CANARY)
+    before = _left_all(app, CANARY)
     assert set(done) <= set(before) | {"kv"}, f"造的行没写进去：{set(done) - set(before)}"
     scope = forget_run.make_scope(app, app.forget._terms([CANARY]))
     reports = forget_run.run(app, scope)
     assert not forget_run.failed(reports), forget_run.failed(reports)
-    left = _left(db, CANARY, skip={n for n, t in T.all_tables().items() if t.on_hit == "keep"})
+    left = _left_all(app, CANARY, skip={n for n, t in T.all_tables().items() if t.on_hit == "keep"})
     assert not left, f"忘掉之后这些表里还留着原文：{left}"
 
 

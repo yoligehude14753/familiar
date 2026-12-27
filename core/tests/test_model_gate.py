@@ -51,6 +51,37 @@ async def settle(n=5):
         await asyncio.sleep(0.01)
 
 
+async def test_waiting_turn_only_promotes_its_own_queued_compaction():
+    gate, provider = mg.ModelGate(), prov(concurrency=4)
+    gate.background_limits = lambda: (1, True)
+    gate.user_active = lambda: True
+    waiting = set()
+
+    async def compact(sid):
+        async def upstream():
+            return mg.ENTRY.get().prio
+
+        with mg.compaction_scope(waited=lambda: sid in waiting):
+            return await gate.run(provider, upstream)
+
+    other = asyncio.create_task(compact("other"))
+    same = asyncio.create_task(compact("same"))
+    try:
+        await settle()
+        assert [w[0] for w in gate.lane(provider).waiting] == [mg.IDLE, mg.IDLE]
+        waiting.add("same")
+        gate.wake_all()
+        assert await asyncio.wait_for(same, 1) == mg.DELEGATED
+        assert not other.done()
+        gate.user_active = lambda: False
+        gate.wake_all()
+        assert await asyncio.wait_for(other, 1) == mg.IDLE
+    finally:
+        for task in (same, other):
+            task.cancel()
+        await asyncio.gather(same, other, return_exceptions=True)
+
+
 async def test_queue_by_tier_then_fifo_within_tier():
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     first = asyncio.create_task(g.run(p, f.call("first"), prio=mg.USER))  # 在途的是当面：交办不撤它（在途是系统发起的活时交办会让它让路，见 test_gate_delegated_priority）
@@ -117,30 +148,80 @@ async def test_preempted_call_tells_its_on_preempt_hook():
     assert await low == "friend" and told == ["busy"]
 
 
-async def test_user_only_preempts_background_tier():
-    """用户 11-11 定的：当面来了只撤「后台」档；交办 / 定时在跑的不撤，当面照样放行（暂时多占一个名额）。"""
+async def test_user_preempts_from_delegated_floor_without_inversion():
+    """W2-T3：USER 与 DELEGATED 共用交办档下限（scheduled 起），不会出现交办能撤到点、当面却只能撤闲时的倒挂。"""
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     sched = asyncio.create_task(g.run(p, f.call("sched"), prio=mg.SCHEDULED))
     await settle()
     user = asyncio.create_task(g.run(p, f.call("user"), prio=mg.USER))
     await settle()
-    assert "start user" in f.log and "cancel sched" not in f.log
-    assert g.status()["backends"][0]["in_flight"] == {"user": 1, "delegated": 0, "scheduled": 1, "event": 0, "goal": 0, "background": 0}
+    assert "cancel sched" in f.log and "start user" in f.log and g.preempted == 1
     f.release("user")
+    await settle()
+    assert f.log.count("start sched") == 2
     f.release("sched")
     assert await user == "user" and await sched == "sched"
 
 
 async def test_user_admitted_over_capacity_when_nothing_preemptible():
+    """W2-T3：取消超额放行——不可抢占的请求占满物理名额时，当面也排队等真实释放。"""
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     streaming = asyncio.create_task(g.run(p, f.call("streaming"), prio=mg.IDLE, preemptible=lambda: False))
     await settle()
     user = asyncio.create_task(g.run(p, f.call("user"), prio=mg.USER))
     await settle()
-    assert "start user" in f.log and "cancel streaming" not in f.log  # 已经在往外吐字的不撤，用户照样放行
-    f.release("user")
+    assert "start user" not in f.log and "cancel streaming" not in f.log  # 不可抢占：不撤，也不超额放行
+    assert g.status()["queued"] == {"user": 1, "delegated": 0, "scheduled": 0, "event": 0, "goal": 0, "background": 0}
     f.release("streaming")
+    await settle()
+    assert "start user" in f.log and g.busy(g.lane(p)) == 1
+    f.release("user")
     assert await user == "user" and await streaming == "streaming"
+
+
+async def test_preempted_entry_holds_slot_until_actual_release():
+    """被撤下、还没真正退出的请求仍占名额 / 总闸：撤下到 release 之间绝不短暂超额放行。"""
+    g = mg.ModelGate()
+    p = prov("p", concurrency=1)
+    release_cancel = asyncio.Event()
+    log: list[str] = []
+    calls = 0
+
+    async def low_call():
+        nonlocal calls
+        calls += 1
+        tag = f"low{calls}"
+        log.append("start " + tag)
+        if calls == 1:
+            try:
+                await asyncio.sleep(60)
+            except asyncio.CancelledError:
+                log.append("cancel low1 waiting release")
+                await release_cancel.wait()
+                raise
+        return tag
+
+    async def user_call():
+        log.append("start user")
+        return "user"
+
+    low = asyncio.create_task(g.run(p, low_call, prio=mg.IDLE))
+    await settle()
+    user = asyncio.create_task(g.run(p, user_call, prio=mg.USER))
+    for _ in range(100):
+        if g.lane(p).inflight and g.lane(p).inflight[0].preempted:
+            break
+        await asyncio.sleep(0.01)
+    await settle()
+    lane = g.lane(p)
+    assert len(lane.inflight) == 1 and lane.inflight[0].preempted
+    assert g.busy(lane) == 0  # 活跃统计仍不把被撤下的算进去
+    assert g.total() == 1 and g.total_ok() is False  # 真实未释放的在途仍占总闸
+    assert not user.done() and "start user" not in log  # 名额未真正释放，不能放下一路
+    release_cancel.set()
+    await asyncio.gather(low, user)
+    assert log.count("start low1") == 1 and "start low2" in log and "start user" in log
+    assert lane.inflight == []
 
 
 async def test_cancel_from_outside_is_not_treated_as_preemption():

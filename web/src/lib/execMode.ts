@@ -133,8 +133,11 @@ export async function loadExecMode(c: CoreClient): Promise<void> {
   }
 }
 
-/** 手动重试与首次读取共用相同的连接检查。 */
-export const retryExecMode = loadExecMode
+/** Manual retry discards a pending read so a stuck loading state can issue a fresh request. */
+export async function retryExecMode(c: CoreClient): Promise<void> {
+  pendingReads.delete(c)
+  await loadExecMode(c)
+}
 
 /** 切挡位：先就地改（点了立刻是那一挡，不等往返），写失败再退回原来的挡位并把原因挂出来。
  *  写入 RPC 认 permissions.execution_mode.set，老一点的回 unknown_method 再试 permissions.set_execution_mode。 */
@@ -198,8 +201,16 @@ export function applyExecModeEvent(c: CoreClient, e: EventFrame): void {
 /** 已连接时立即读，尚未握手时由 CoreClient 的 _connected 事件启动首读。 */
 export function watchExecMode(c: CoreClient): () => void {
   const off = c.on((e) => applyExecModeEvent(c, e))
+  const offState = c.onState((info) => {
+    if (info.state === 'connected' || info.state === 'local') {
+      const cur = get(c)
+      if (cur.mode === null && !cur.failed) void loadExecMode(c)
+    } else {
+      pendingReads.delete(c)
+    }
+  })
   void loadExecMode(c)
-  return off
+  return () => { off(); offState() }
 }
 
 /** 聊天栏和设置页共用同一台 Core 的权限状态。 */

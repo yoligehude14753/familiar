@@ -489,9 +489,9 @@ async def test_flush_splits_when_over_budget_and_writes_diary_once(app, fake_llm
     appended = []
     real_append = Memory.append_diary
 
-    def spy_append(self, diary_lines, header):
+    def spy_append(self, diary_lines, header, *, reindex=True):
         appended.append(list(diary_lines))
-        return real_append(self, diary_lines, header)
+        return real_append(self, diary_lines, header, reindex=reindex)
 
     monkeypatch.setattr(Memory, "append_diary", spy_append)
     assert await app.memory.flush("".join(lines)) == 2

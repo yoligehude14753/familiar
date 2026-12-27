@@ -127,6 +127,7 @@ def test_slices_only_contract_sections():
     assert set(rhythm_numbers) == {"days_active", "streak_days",
                                    "longest_session_minutes", "busiest_day_tokens",
                                    "busiest_day_turns", "peak_hour"}
+    assert "night_share" not in cut["rhythm"]
     assert cut["rhythm"]["night_pct"] == "34.0%"
     assert cut["totals"]["tokens_human"] == human_tokens(2_450_000_000)
     assert cut["archetype"]["subtag"] == "+ 凌晨四点调间距"

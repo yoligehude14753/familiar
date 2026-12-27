@@ -1,7 +1,5 @@
-// WKWebView 加载当前核心的 GET /（web 前端，CONTRACT「地址」）。照 Muse：原生壳 + 内嵌 React。
-// 包内首屏（P14 / P7）：首启 / 重新加入 / 被移除时，WebView 加载 `app://familiar/index.html` —— 由 AppSchemeHandler 从
-// Bundle.main/Resources/Core/web 供源，页面就是三端共用的 web/src/components/FirstOpen.tsx（P1 定稿文案、3 步本机安装、粘贴加入链接）。
-// 与 Electron（windows/src/main.ts 的 protocol.handle('app')、windows/src/bridge.ts）完全同构；原生不再有第二套首屏。
+// WKWebView 只加载 app://familiar/index.html。首启、等待原生会话、已登录共用包内 Web。
+// Core 地址只进桥的 session / core_base，网络切换不替换正在显示的文档。
 // 桥按 web/src/lib/bridge.ts：页面加载前注入 window.__PAM_NATIVE__ = {session, node_id, platform, firstOpen, capabilities…}；令牌变化后调 window.pamNative.setSession(s)。
 // 页面 → 原生 postMessage({type}): ready（回 setSession）、session.save（web 自己刷新/自动登录后，原生跟着换刷新令牌）、
 // notify（不再弹：通知只由原生按 Core 事件弹，避免重复；仍回 true 兼容旧页面）、permissions.get（系统授权状态）、
@@ -17,21 +15,13 @@
 // 页面 update.get 取当前值、update.install 触发替换重启。
 // 设置 → 关于：__PAM_NATIVE__.app / app.get = {version, build}（Info.plist）；update_status / pamNative.setUpdateStatus / update.check = {state, version, reason}
 // （state 多一个 off：Core 说这个安装没有更新服务 —— 自编译 / open 档、或更新检查被关了，关于页照它说「不提供自动更新」，不当检查失败）。
-// 开发者选项：dev.get = {local_cmd, local_url, launchd, log, web_override, web_override_down, node_id, roster}；dev.web_override.clear 清掉前端地址覆盖并重新加载。
-// 前端加载：首启 / 重新加入 / 被移除 → 包内首屏；其余候选 = 前端地址覆盖 → 当前核心 → 名册里其他云端入口（含 https 公网入口，不含中继）；
-// 只有中继可用（局域网不通、没有公网域名、名册只剩中继）且已有会话、包内前端在时，回落到包内前端 app://familiar/index.html（firstOpen=false，带中继 base 的会话）。
-// 10 s 没加载完 / 失败 / HTTP ≥400 就换下一个，加载期间盖一层「正在连接…」（Views.swift LoadingCover），不留空白窗口；都试完 5 s 再来一轮；
-// 本轮 15 s / 连续 3 次失败后遮罩自己说「暂时打不开」（PageState.swift），兜底页已退役。连核心和加载页面算同一轮，换阶段不重新计时。
-// 点「立即重试」/ 恢复联网：本轮复位、重新计 15 s，立刻盖上「正在连接…」遮罩。覆盖地址连不上时本次运行不再用它。
-// 页面加载好之后原生换了入口（局域网 ↔ 公网）：不跟着重载，页面自己的 WebSocket 重新选路；页面所在入口不通了 / 换进换出本地核才换（holdPage），换时带上 hash 路由。
-// 错误面板（诚实、极简）：只有 WKWebView 内容进程崩了 / 包内前端资源缺失 / 包内首屏真加载不出来时才出现 —— 错误原文 + 「复制日志」+「重试」。
+// 包内文档启动超过 3 秒、内容进程中止或资源损坏时显示可重试的错误页。Core 连接由 Web 显示。
 // 设置 → 通知：注入本机通知偏好，页面发 notify.prefs.set {prefs}、notify.auth.request（打开「允许通知」时申请，回 granted/denied/not_determined）；授权状态和「去开启」沿用 permissions.get / permissions.open{kind:notifications}。
 // 系统验证：capabilities 含 "device_verify" 时 web 数据控制在重置、恢复前调 device.verify → {ok}（AppLock.verifyDataOp）。
 // 应用锁（app-lock §3.13）：__PAM_NATIVE__.capabilities 含 "app_lock" 时 web 设置里才显示「应用锁」行；app_lock.get / app_lock.set / app_lock.verify 见 AppLock.swift。
 // 下载（文件卡点下载：<a download> 或 Content-Disposition: attachment）走 WKDownloadDelegate：存到 ~/Downloads（重名加 (1)…），完成后在 Finder 里选中。
 // file.open {mode: open|quicklook|share|save|reveal, url, name, key, anchor?} → {ok, path?} / {ok:false, reason}：文件卡、附件、压缩包成员、预览页的打开 / 快速查看 / 分享 /
 // 存到“下载” / 在 Finder 中显示（带进度 pamNative.fileEvent），file.reveal {path}，file.evict {ids}（删掉的附件清缓存），见 FileOpen.swift。页面有桥时下载都走这条，不再弹下载失败窗口；WKDownload 只剩页内其他下载链接。
-import Combine
 import SwiftUI
 import WebKit
 
@@ -51,7 +41,9 @@ final class PamWebView: WKWebView {
     static let blockedMenuIDs = ["OpenImageInNewWindow", "CopyImageURL", "CopyImageUrl", "OpenLinkInNewWindow", "OpenFrameInNewWindow"]
 
     static func carriesToken(_ u: URL) -> Bool {
-        URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "access_token" } ?? false
+        let parts = URLComponents(url: u, resolvingAgainstBaseURL: false)
+        let fragment = URLComponents(string: "?" + (parts?.fragment ?? ""))
+        return ((parts?.queryItems ?? []) + (fragment?.queryItems ?? [])).contains { ["access_token", "ticket", "join"].contains($0.name) }
     }
 
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
@@ -81,15 +73,11 @@ struct CoreWebView: NSViewRepresentable {
 
     func makeNSView(context: Context) -> WKWebView {
         let cfg = WKWebViewConfiguration()
+        // 专用存储隔离旧版 Core 托管页及其他 WebView；重置只清本应用的包内页面数据。
+        cfg.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "63CC14AD-FD85-4B5D-B175-E84CFB2D0453")!)
         // 包内前端（app://familiar/*，P14/P7）：与 Electron 的 protocol.handle('app') 同构，只在 Bundle 里的 Core/web 里取文件
-        cfg.setURLSchemeHandler(AppSchemeHandler(), forURLScheme: AppSchemeHandler.scheme)
+        cfg.setURLSchemeHandler(context.coordinator.schemeHandler, forURLScheme: AppSchemeHandler.scheme)
         cfg.userContentController.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: "pam")
-        cfg.userContentController.addUserScript(WKUserScript(
-            source: context.coordinator.nativeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        // 包内首屏那份壳身份单独注入（只认 app:// 来源）：web 的 isShellFirstOpen 靠 __PAM_NATIVE__.firstOpen 判「这是壳的分流页」
-        cfg.userContentController.addUserScript(WKUserScript(
-            source: context.coordinator.bundledNativeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        cfg.userContentController.addUserScript(WKUserScript(source: Shell.pageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         #if DEBUG
         cfg.preferences.setValue(true, forKey: "developerExtrasEnabled")  // 只在 debug 构建里有右键“检查元素”
         #endif
@@ -155,41 +143,29 @@ struct CoreWebView: NSViewRepresentable {
 
         let state: AppState
         weak var web: WKWebView?
-        /// 包内首屏 / 纯中继会话回落页（与 Electron 的 FIRST_OPEN_URL 同一地址，契约 §3）
-        static let firstOpenURL = FrontEntries.bundledEntry
-        static let firstOpenEntry = URL(string: FrontEntries.bundledEntry)!
-        private var loadedBase: String?
-        /// 这一轮没加载出来的前端地址（超时 / 失败）；重试或全部试完时清空（覆盖地址连不上时继续跳过）
-        private var skipped: Set<String> = []
-        private var overrideDown = false        // 前端地址覆盖连不上，已忽略（开发者选项里显示）
-        /// 覆盖地址能不能用（不是 Core = dev server）：nil = 还没核对，见 checkOverride
-        private var overrideSame: Bool?
-        private var overrideCheck: Task<Void, Never>?
-        private var pageBase: String?           // 页面实际来自的名册入口；注入给 web 的 session.base 跟它走（覆盖地址时为 nil，用 activeURL）
-        private var loadedFirstOpen = false     // 当前包内页是按 firstOpen=true（未登录分流页）还是 false（纯中继回落会话页）加载的
+        let schemeHandler = AppSchemeHandler()
+        private var loadedMode: ShellPageMode?
+        private var loadNumber = 0
         private var pageNav: WKNavigation?
         private var pageWatch: Task<Void, Never>?
-        private var pageShown = false            // 页面已加载好，见 holdPage
-        private var settleTask: Task<Void, Never>?
-        private var settleFor: String?           // holdPage 正在等的新入口
-        static let pageTimeoutS: UInt64 = 10
-        static let retryNote = Notification.Name("pam.retryWeb")
-        static let exitNote = Notification.Name("pam.exitWeb")  // 加载遮罩上的出口：object = "firstopen" | "reset"
+        private weak var slowNotice: NSView?
+        static let pageTimeoutS: UInt64 = 3
         private var lastPushed = ""
         private var lastUpdate = 0
         private var downloads: [ObjectIdentifier: URL] = [:]  // 进行中的下载 → 目标文件
-        private var subs: Set<AnyCancellable> = []
-        private var pageLoading = false          // pageNav 在路上（自动重试不盖遮罩）
-        private var tickTask: Task<Void, Never>?  // 本轮 15 s 到点
-        private var retryTask: Task<Void, Never>? // 候选都试完后 5 s 再来一轮（OE-09，§8.5「正在重试」）
         /// 诚实的错误面板（只在 WKWebView 自己崩了 / 包内前端资源缺失时出现，P14）：记正在显示的那份文案，同样内容不重载
         private var shownError: String?
-        private var errorNav: WKNavigation?
         /// 原生这一路真的收到的错误（错误面板「复制日志」原样带走，不做二次解释）
         private var errorLog: [String] = []
-        private var pageLoadedOnce = false        // 本次运行加载过页面：之后不再先用缓存的入口页（ColdStart.pageRequest）
-        private var pageFromCache = false         // 这一页先用了缓存的入口页，出来后核对是不是旧构建
+        private var didResumeChat = false
         private var routeWatch: NSKeyValueObservation?
+        /// 统一原生传输桥（RPC / 事件 / HTTP / WS / 鉴权 / 会话清理）与 OwnMachine React 桥（SSH 安装 / 引擎）。
+        lazy var transport: ShellTransportBridge = {
+            ShellTransportBridge(state: self.state, emit: { [weak self] msg in self?.emitNative(msg) })
+        }()
+        lazy var ownMachine: OwnMachineSSHBridge = {
+            OwnMachineSSHBridge(emit: { [weak self] msg in self?.emitNative(msg) })
+        }()
 
         /// 页面 hash 路由一变（含页内 location.hash / pushState）就记下最近的聊天会话，下次冷启动回到它（ColdStart.chatRoute）；
         /// 切到另一段会话时把焦点放进输入框（同新旁聊草稿页，MC28）
@@ -214,15 +190,6 @@ struct CoreWebView: NSViewRepresentable {
             NotificationCenter.default.addObserver(forName: AppState.reloadWebNote, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in self?.loadIfNeeded(force: true) }
             }
-            // 加载遮罩上的「重试」：从第一个候选重新来
-            NotificationCenter.default.addObserver(forName: Self.retryNote, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor in self?.retryNow() }
-            }
-            NotificationCenter.default.addObserver(forName: Self.exitNote, object: nil, queue: .main) { [weak self] n in
-                Task { @MainActor in
-                    if (n.object as? String) == "reset" { self?.confirmReset() } else { self?.state.returnToFirstOpen(force: true) }
-                }
-            }
             // 包内首屏开着时又点了一条加入链接（familiar://join#…）：换到同一页的 #join= 载荷交给页面兑换
             // （同 Windows entry.joinLoadUrl：只换 hash，文档不重载）
             NotificationCenter.default.addObserver(forName: FirstOpen.joinLinkPending, object: nil, queue: .main) { [weak self] _ in
@@ -236,10 +203,6 @@ struct CoreWebView: NSViewRepresentable {
                     self.push("window.dispatchEvent(new CustomEvent('pam-share-code', { detail: \(js) }))")
                 }
             }
-            // 联网状态变了：整页状态换文案；恢复联网时兜底页立刻再试一次（不等 5 s）
-            ShellModel.shared.$online.removeDuplicates().dropFirst().sink { [weak self] on in
-                Task { @MainActor in self?.onlineChanged(on) }
-            }.store(in: &subs)
             // 权限页（settings-permissions 4.7）：档位 / 授权状态变了推给页面
             NotificationCenter.default.addObserver(forName: SystemAccess.changedNote, object: nil, queue: .main) { [weak self] n in
                 let snap = n.userInfo ?? [:]
@@ -256,69 +219,74 @@ struct CoreWebView: NSViewRepresentable {
                     self.push("window.dispatchEvent(new CustomEvent('pam-native-visible', {detail: \(vis)}))")
                 }
             }
+            _ = transport
+            _ = ownMachine
         }
 
-        var webOverride: String { Store.webOverride.trimmingCharacters(in: .whitespaces) }
-
-        /// 这一屏是不是壳自己的包内分流页（首启 / 重新加入 / 被移除）：这三种态统一加载 `app://familiar/index.html`，
-        /// 与 Windows / Linux 复用同一份 web FirstOpen.tsx（P14/P7），不再画原生兜底页。
-        static func wantsBundledFirstOpen(_ s: AppState) -> Bool { s.showsFirstOpen }
-
-        /// 前端地址候选，按顺序试：前端地址覆盖 → 当前核心 → 名册里其他 https 公网入口（FrontEntries，EntryHealth.swift）。
-        /// 中继地址（/h/<id>）只走 Noise WS、不托管页面，不算；连在本地核时只用本地核（令牌是本地核发的）。
-        /// 会话（令牌 + 已连上的核心地址）齐了才有候选：否则 web 层 800 ms 等不到会话就显示自己的登录页，之后 setSession 也不再重渲染。
-        /// 首启 / 重新加入 / 被移除没有会话也不需要有：候选就是包内首屏那一页。
-        /// 只有中继可用（candidates 为空）且已有会话、包内前端在时，回落到包内前端（firstOpen=false，页面带完整会话、base 走中继）。
-        var frontCandidates: [String] {
-            let hasSession = state.webSession() != nil
-            let a = state.activeURL ?? ""
-            let onLocal = !a.isEmpty && (RosterEntry.isLoopback(a) || a == Store.localURL)
-            let rest = Store.roster.filter { !$0.isLocal }.map(\.url)
-            return FrontEntries.pageCandidates(active: a, roster: rest, onLocal: onLocal, hasSession: hasSession,
-                                               firstOpen: Self.wantsBundledFirstOpen(state), bundledReady: AppSchemeHandler.isReady,
-                                               overrideURL: webOverride)
-        }
-
-        static func isRelay(_ u: String) -> Bool { FrontEntries.isRelay(u) }
-
-        var frontURL: String? { frontCandidates.first { !skipped.contains($0) } }
-
-        /// 注入给页面的会话：页面换到别的入口加载时，base 改成那个入口（页面同源连 Core，同 web 在浏览器里）
-        func pageSession() -> [String: Any]? {
-            guard var s = state.webSession() else { return nil }
-            if let b = pageBase { s["base"] = b }
-            return s
+        private var pageMode: ShellPageMode {
+            ShellPageMode(firstOpen: state.showsFirstOpen, hasSession: state.nativeSession() != nil)
         }
 
         func sessionJSON() -> String {
-            guard let s = pageSession(), let d = try? JSONSerialization.data(withJSONObject: s) else { return "null" }
+            guard let s = state.nativeSession(), let d = try? JSONSerialization.data(withJSONObject: s) else { return "null" }
             return String(decoding: d, as: UTF8.self)
         }
 
-        /// firstOpen：这一页是壳自己的包内分流页（app://familiar/index.html，与 Electron 的 nativeInit.firstOpen 同义）；
-        /// 纯中继回落也加载同一个地址，但已有会话、firstOpen=false，页面按普通已登录会话页启动（session.base = activeURL 即中继）。
-        /// capabilities 里的 local_core：这台 Mac 能装本机核（桥 localcore.install），web 的 FirstOpen 据此出「将这台电脑设为我的 Agent Computer」
-        func nativeJSON() -> String { "{\"platform\":\"macos\",\"group\":\(Self.groupJSON),\"node_id\":\"\(Store.nodeID)\",\"display_name\":\(jsonString(Store.displayName)),\"session\":\(sessionJSON()),\"firstOpen\":\(Self.wantsBundledFirstOpen(state) ? "true" : "false"),\"update\":\(updateJSON()),\"app\":\(json(Self.appInfo)),\"update_status\":\(json(Updater.shared.statusDict)),\"notify_prefs\":\(json(Store.notifyPrefs)),\"capabilities\":[\"app_lock\",\"device_verify\",\"dictation\",\"mic\",\"own_machine_ssh\",\"own_familiar\",\"keep_awake\",\"login_item\",\"mcp_oauth\",\"local_core\",\"share_platforms\"],\"app_lock_on\":\(AppLock.shared.configured),\"back_on_cloud\":\(Int(state.backOnCloudAt)),\"custom_entry\":\(customEntryJSON()),\"tab_order\":\(Store.tabOrder.map { json($0) } ?? "null"),\"account_name\":\(jsonString(NSFullUserName())),\"pending_share_code\":\(Store.pendingShareCode.map(jsonString) ?? "null")}" }
-        /// 页面加载前的注入脚本：__PAM_NATIVE__（含令牌）只赋给当前入口来源的页面（ShellTrust.nativeAssignment）
-        func nativeScript() -> String { ShellTrust.nativeAssignment(json: nativeJSON(), base: loadedBase) + Shell.attentionDefault }
+        /// 首启无凭据。已有绑定时由原生刷新，Web 等待会话，避免两端同时轮换令牌。
+        /// transport：统一原生传输桥（协议 1，原生独占令牌刷新 / Noise / 中继 / 文件传输）；capabilities 里新增 native_transport / node_projects。
+        func nativeJSON() -> String { "{\"platform\":\"macos\",\"group\":\(Self.groupJSON),\"node_id\":\"\(Store.nodeID)\",\"display_name\":\(jsonString(Store.displayName)),\"session\":\(sessionJSON()),\"firstOpen\":\(state.showsFirstOpen),\"session_pending\":\(pageMode == .pending),\"core_base\":\(state.pendingCoreBase.map(jsonString) ?? "null"),\"update\":\(updateJSON()),\"app\":\(json(Self.appInfo)),\"update_status\":\(json(Updater.shared.statusDict)),\"notify_prefs\":\(json(Store.notifyPrefs)),\"capabilities\":[\"app_lock\",\"device_verify\",\"dictation\",\"mic\",\"own_machine_ssh\",\"own_familiar\",\"keep_awake\",\"login_item\",\"mcp_oauth\",\"local_core\",\"share_platforms\",\"native_transport\",\"node_projects\"],\"transport\":{\"protocol\":1,\"mode\":\"native\",\"auth\":[\"login\",\"device\",\"refresh\",\"join\"],\"relay_tunnel\":true,\"ws_tunnel\":true},\"app_lock_on\":\(AppLock.shared.configured),\"back_on_cloud\":\(Int(state.backOnCloudAt)),\"custom_entry\":\(customEntryJSON()),\"tab_order\":\(Store.tabOrder.map { json($0) } ?? "null"),\"account_name\":\(jsonString(NSFullUserName())),\"pending_share_code\":\(Store.pendingShareCode.map(jsonString) ?? "null")}" }
 
-        /// 包内页（app://familiar）那份 __PAM_NATIVE__：未登录首屏注入壳身份（firstOpen=true，无会话）；
-        /// 纯中继回落页带完整会话（firstOpen=false，session.base = 中继）。只认 app:// 这一个来源，http(s) 页面拿不到
-        /// （入口页那份照旧由 nativeScript 按来源判）
-        func bundledNativeScript() -> String {
-            let json = nativeJSON()
-            return "if (location.protocol === \"app:\" && location.host === \"familiar\") { window.__PAM_NATIVE__ = \(json); }"
+        /// 导航完成前不把下一份令牌推给上一份文档。
+        func push(_ js: String) {
+            guard let web, shownError == nil, ShellTrust.isEntry(web.url), isCurrentDocument(web.url) else { return }
+            web.evaluateJavaScript(js)
         }
 
-        /// 往页面推消息只走这里：当前页面既不是入口也不是兜底页时不推（ShellTrust）
-        func push(_ js: String) {
-            guard let web, ShellTrust.trusted(web.url, base: loadedBase) else { return }
-            web.evaluateJavaScript(js)
+        /// 原生 → 网页的传输桥推送（§0.1 回调面：transport.event/state/hello/http/ws/session 与 ownmachine.ssh.event）。
+        func emitNative(_ msg: [String: Any]) {
+            guard let data = try? JSONSerialization.data(withJSONObject: msg), let js = String(data: data, encoding: .utf8) else { return }
+            switch msg["type"] as? String ?? "" {
+            case "transport.event":
+                push("window.pamNative && window.pamNative.onTransportEvent && window.pamNative.onTransportEvent(\(js));")
+            case "transport.state":
+                push("window.pamNative && window.pamNative.onTransportState && window.pamNative.onTransportState(\(js));")
+            case "transport.hello":
+                push("window.pamNative && window.pamNative.onTransportHello && window.pamNative.onTransportHello(\(js));")
+            case "transport.http.data", "transport.http.end", "transport.http.error":
+                push("window.pamNative && window.pamNative.onTransportHttp && window.pamNative.onTransportHttp(\(js));")
+            case "transport.ws.open", "transport.ws.message", "transport.ws.close", "transport.ws.error":
+                push("window.pamNative && window.pamNative.onTransportWs && window.pamNative.onTransportWs(\(js));")
+            case "transport.session":
+                if let s = msg["session"] as? [String: Any],
+                   let d = try? JSONSerialization.data(withJSONObject: s), let sessionJS = String(data: d, encoding: .utf8) {
+                    push("window.pamNative && window.pamNative.setSession && window.pamNative.setSession(\(sessionJS));")
+                    // onTransportSession 的回调参数是 NativeSession 本体（不是信封），与 bridge.ts 一致
+                    push("window.pamNative && window.pamNative.onTransportSession && window.pamNative.onTransportSession(\(sessionJS));")
+                } else {
+                    push("window.pamNative && window.pamNative.setSession && window.pamNative.setSession(null);")
+                    push("window.pamNative && window.pamNative.onTransportSession && window.pamNative.onTransportSession(null);")
+                }
+            case "ownmachine":
+                // 契约推送 {type:"ownmachine", event, payload}；页面回调拿到的 event 是摊平后的状态（含 event 名），
+                // 与 Android ShellWebHost 的 onOwnMachine 形状一致。
+                var ev = msg["payload"] as? [String: Any] ?? [:]
+                ev["event"] = msg["event"] as? String ?? "ownmachine.ssh.event"
+                let eventJS = (try? JSONSerialization.data(withJSONObject: ev)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                push("window.pamNative && window.pamNative.onOwnMachine && window.pamNative.onOwnMachine(\(eventJS));")
+            default:
+                break
+            }
+        }
+
+        private func isCurrentDocument(_ url: URL?) -> Bool {
+            guard let url else { return false }
+            let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "_r" }?.value
+            return loadNumber == 1 ? id == nil : id == String(loadNumber)
         }
 
         /// 自选入口（Store.customEntry），没有是 null；web lib/bridge.ts customEntry() 读
         func customEntryJSON() -> String {
-            guard let c = Store.customEntry, let d = try? JSONEncoder().encode(c) else { return "null" }
+            guard !state.showsFirstOpen, let c = Store.customEntry, let d = try? JSONEncoder().encode(c) else { return "null" }
             return String(decoding: d, as: UTF8.self)
         }
 
@@ -366,221 +334,92 @@ struct CoreWebView: NSViewRepresentable {
             push("window.pamNative && window.pamNative.setUpdate && window.pamNative.setUpdate(\(updateJSON()));")
         }
 
-        func loadIfNeeded(force: Bool, visible: Bool = false) {
+        func loadIfNeeded(force: Bool) {
             guard let web else { return }
-            let cands = frontCandidates
-            let target = cands.first { !skipped.contains($0) }
-            guard let target else {
-                // 包内首屏（首启 / 重新加入 / 被移除）已经在屏幕上，等 AppState 状态变了再重载
-                if Self.wantsBundledFirstOpen(state) { return }
-                // 错误面板正在显示（例如包内前端资源缺失 / 加载失败）：不要盖成加载遮罩，也不要清 skipped 循环重试
-                if shownError != nil { return }
-                let hasSession = state.webSession() != nil
-                if !hasSession {
-                    // 还没拿到会话：先看 AppState 是否在跑有限连接动作（本机核在拉起 / 刷新令牌中 / 令牌或本机核还在）。
-                    // 给它一轮有 beginAttempt 的有限遮罩；没有刷新令牌且本机核也被清掉（例如外部删了 ~/.pam-solo 与 plist）
-                    // 就不空转，直接让 AppState 切回包内首屏（firstRun / reverify），立即渲染 FirstOpen。
-                    if state.hasFiniteConnectionInFlight {
-                        if !force, ShellModel.shared.loading, ShellModel.shared.attempt.startedAt != nil { return }
-                        pageWatch?.cancel(); pageNav = nil; pageLoading = false
-                        beginAttempt(.pageLoad)
-                        ShellModel.shared.loading = true
-                        scheduleRetry()
-                        return
-                    }
-                    if state.fallbackToBundledFirstOpenForMissingSession() {
-                        pageWatch?.cancel(); pageNav = nil; pageLoading = false
-                        ShellModel.shared.loading = false
-                        return
-                    }
-                }
-                pageWatch?.cancel(); pageNav = nil; pageLoading = false
-                if cands.isEmpty {
-                    // 真没有任何候选：绝不把 loading 置 true 却不 beginAttempt（那会永久停在黄小鸡）
-                    endAttempt()
-                    ShellModel.shared.loading = false
-                    if state.fallbackToBundledFirstOpenForMissingSession() {
-                        pageWatch?.cancel(); pageNav = nil; pageLoading = false
-                        ShellModel.shared.loading = false
-                        return
-                    }
-                    scheduleRetry()
-                    return
-                }
-                // 候选都试过了：有可回落的包内前端时候选末尾就是 app://（失败已在 fallThrough 里进诚实错误面板）；
-                // 包内前端不在就如实报缺网页资源，不再把 skipped 清零反复重试死 https 入口
-                if !cands.contains(Self.firstOpenURL) {
-                    endAttempt()
-                    showError(L("安装包里没有网页资源（web 目录），这一屏打不开。"))
-                    return
-                }
-                endAttempt()
-                ShellModel.shared.loading = false
-                return
-            }
-            // 包内页同一个地址有 firstOpen=true（未登录分流页）和 false（纯中继回落会话页）两种注入：
-            // 模式变了必须重新加载文档，不能因为 target == loadedBase 就跳过（首屏配对完成 / 需要重新加入都是同一个 URL）。
-            let targetFirstOpen = Self.wantsBundledFirstOpen(state)
-            if !force && target == loadedBase, !(target == Self.firstOpenURL && loadedFirstOpen != targetFirstOpen) {
-                settleTask?.cancel(); settleFor = nil; return
-            }
-            // 包内页在首屏 ↔ 会话、纯中继回落页 → 局域网 / 公网入口之间不走 holdPage：
-            // 首屏要换到会话入口；回落页现在就是会话页，回家后要直接换到局域网入口（带上 hash 路由）
-            if !force, pageShown, !pageLoading, let lb = loadedBase, lb != Self.firstOpenURL, target != Self.firstOpenURL,
-               lb != webOverride, target != webOverride {
-                holdPage(loaded: lb, target: target)
-                return
-            }
-            // 包内页不走「前端地址覆盖」（那是给 Vite dev server 的）
-            let bundled = target == Self.firstOpenURL
-            if !bundled, target == webOverride, overrideSame != true {
-                if overrideSame == nil, overrideCheck == nil { checkOverride() }
-                if overrideSame == nil { return }  // 核对完再加载（最多两次 health，3–8 s）
-            }
-            settleTask?.cancel(); settleFor = nil
-            let route = web.url
-            loadedBase = target
-            loadedFirstOpen = targetFirstOpen
-            pageWatch?.cancel(); pageNav = nil; pageLoading = false; pageShown = false
-            // 包内页没有名册入口：pageBase 留 nil，session.base 走 activeURL（首屏没有会话；纯中继回落页就是中继地址）
-            pageBase = bundled ? nil : (target == webOverride ? nil : String(target.dropLast()))
-            // 重新注入最新的 __PAM_NATIVE__
-            let ucc = web.configuration.userContentController
-            ucc.removeAllUserScripts()
-            ucc.addUserScript(WKUserScript(source: nativeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            ucc.addUserScript(WKUserScript(source: bundledNativeScript(), injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            ucc.addUserScript(WKUserScript(source: Shell.pageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            let mode = pageMode
+            if !force, let loadedMode, !loadedMode.needsReload(to: mode) { return }
+            loadedMode = mode
+            loadNumber += 1
+            let number = loadNumber
+            slowNotice?.removeFromSuperview()
+            pageWatch?.cancel()
+            schemeHandler.missingScript = false
+            pageNav = nil
+            shownError = nil
+            web.stopLoading()
             Shell.reset(web)
-            Dictation.shared.cancel()  // 换页 / 重载：上一页的录音作废
-            // 包内前端不在（开发态裸可执行文件 / 打包漏了 Core/web）：只给诚实的错误面板，不假装首屏
-            if bundled, !AppSchemeHandler.isReady {
-                endAttempt()
+            Dictation.shared.cancel()
+            guard AppSchemeHandler.isReady else {
                 showError(L("安装包里没有网页资源（web 目录），这一屏打不开。"))
                 return
             }
-            guard let url = bundled ? Self.firstOpenEntry
-                : (URL(string: FrontEntries.carryRoute(from: route, to: target)) ?? URL(string: target)) else { fallThrough(target); return }
-            beginAttempt(.pageLoad)
-            ShellModel.shared.loading = true
-            pageLoading = true
-            if errorNav != nil { errorNav = nil; shownError = nil }  // 要加载真页面了：错误面板让位
-            // 本次运行第一次加载入口页：回到上次打开的会话（ColdStart.resumeScript，页面自己带了路由就不动）；
-            // 包内首屏（未登录分流页）没有路由不注入，纯中继回落的包内会话页（firstOpen=false）照常恢复
-            if (!bundled || !targetFirstOpen), !pageLoadedOnce, let js = ColdStart.resumeScript(ColdStart.lastChat) {
-                ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-            }
-            pageFromCache = !bundled && !pageLoadedOnce && target != webOverride
-            pageLoadedOnce = true
-            pageNav = web.load(bundled ? URLRequest(url: url) : ColdStart.pageRequest(url, firstLoad: pageFromCache))
+            // 不依赖 Core 的探测、握手或网络状态。连不上时 Web 仍可换地址、重试、重置。
             pageWatch = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: Self.pageTimeoutS * 1_000_000_000)
-                guard !Task.isCancelled, let self, self.loadedBase == target, self.pageLoading else { return }
-                NSLog("前端 \(target) \(Self.pageTimeoutS) s 没加载完，换下一个入口")
-                self.fallThrough(target)
-            }
-        }
-
-        static func isLocalPage(_ u: String) -> Bool {
-            let b = u.hasSuffix("/") ? String(u.dropLast()) : u
-            return RosterEntry.isLoopback(b) || b == Store.localURL
-        }
-
-        /// 页面已加载好、原生连接换了入口（FrontEntries.shouldMovePage）：同一台云端 Core 先等 15 s 稳定，页面所在入口还通就留着，
-        /// 之后每 30 s 再看它还通不通；换进 / 换出本地核立刻换。真要换时 loadIfNeeded(force:) 带上 hash 路由
-        private func holdPage(loaded lb: String, target t: String) {
-            guard settleFor != t else { return }
-            settleFor = t
-            settleTask?.cancel()
-            let local = Self.isLocalPage(lb) || Self.isLocalPage(t)
-            settleTask = Task { @MainActor [weak self] in
-                if !local { try? await Task.sleep(nanoseconds: UInt64(FrontEntries.settleSeconds * 1_000_000_000)) }
-                while !Task.isCancelled {
-                    guard let me = self, me.pageShown, me.loadedBase == lb, let cur = me.frontURL, cur != lb else { self?.settleFor = nil; return }
-                    let alive = local ? true : await CoreHTTP.healthy(String(lb.dropLast()))
-                    guard !Task.isCancelled, let me = self, me.loadedBase == lb, me.pageShown else { return }
-                    if FrontEntries.shouldMovePage(loadedLocal: Self.isLocalPage(lb), targetLocal: Self.isLocalPage(cur), loadedAlive: alive) {
-                        NSLog("页面换入口：\(lb) → \(cur)（保留路由）")
-                        me.settleFor = nil
-                        me.loadIfNeeded(force: true)
-                        return
-                    }
-                    NSLog("原生连接换到 \(cur)，页面所在入口 \(lb) 还通，不重载")
-                    try? await Task.sleep(nanoseconds: 30_000_000_000)
+                guard !Task.isCancelled, let self, self.loadNumber == number else { return }
+                if self.schemeHandler.missingScript {
+                    self.showError(L("应用内页面的主脚本未能启动，请重试。"))
+                } else {
+                    self.offerRetry()
                 }
             }
-        }
-
-        /// 开始 / 继续一轮连接（ConnectAttempt）：已在一轮里就沿用（连核心 → 加载页面、5 s 自动重试都不重新计时，失败态保持）
-        private func beginAttempt(_ flow: PageStateContent.Flow) {
-            if ShellModel.shared.attempt.begin(at: Date()) { scheduleTick() }
-        }
-
-        private func endAttempt() {
-            tickTask?.cancel(); retryTask?.cancel()
-            if ShellModel.shared.attempt != ConnectAttempt() { ShellModel.shared.attempt.succeed() }
-        }
-
-        private func scheduleTick() {
-            tickTask?.cancel()
-            // 两个检查点：3 s（这时已连续失败 3 次就升级，「正在连接…」至少显示 3 s）、15 s（还没成功就升级）
-            tickTask = Task { @MainActor [weak self] in
-                var slept: TimeInterval = 0
-                for at in [ConnectAttempt.minBusy, ConnectAttempt.timeout] {
-                    try? await Task.sleep(nanoseconds: UInt64((at - slept) * 1_000_000_000))
-                    slept = at
-                    guard !Task.isCancelled else { return }
-                    ShellModel.shared.attempt.tick(at: Date())  // 遮罩（LoadingCover）直接读这份 attempt，不再另画兜底页
-                    if ShellModel.shared.attempt.stuck { return }
+            if mode == .firstOpen, state.shouldClearWebStorage {
+                // 重置和缺件后的干净启动清理专属 Web 存储，临时换地址、重新验证保留草稿。
+                let store = web.configuration.websiteDataStore
+                Task { @MainActor [weak self] in
+                    await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+                    guard let self, self.loadNumber == number, self.shownError == nil else { return }
+                    self.loadBundle(mode)
                 }
+            } else {
+                loadBundle(mode)
             }
         }
 
-        private func scheduleRetry() {
-            retryTask?.cancel()
-            retryTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard !Task.isCancelled, let self, !self.pageLoading else { return }
-                self.loadIfNeeded(force: true)
+        /// 机器繁忙时 ready 可能排在超时回调之后。保留正在启动的文档，用户可立即重试。
+        private func offerRetry() {
+            guard let web else { return }
+            let notice = NSHostingView(rootView: HStack(spacing: 12) {
+                Text(verbatim: L("应用内页面在 %d 秒内未能启动，请重试。", Int(Self.pageTimeoutS)))
+                Button(L("重试")) { [weak self] in self?.loadIfNeeded(force: true) }
+            }.padding(12).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12)))
+            notice.identifier = NSUserInterfaceItemIdentifier("familiar.page.retry")
+            notice.translatesAutoresizingMaskIntoConstraints = false
+            web.addSubview(notice)
+            NSLayoutConstraint.activate([
+                notice.centerXAnchor.constraint(equalTo: web.centerXAnchor),
+                notice.bottomAnchor.constraint(equalTo: web.bottomAnchor, constant: -24),
+            ])
+            slowNotice = notice
+        }
+
+        private func loadBundle(_ mode: ShellPageMode) {
+            guard let web else { return }
+            // img / media / iframe 可读取本次会话的 Core 资源；主框架及脚本始终只来自包内。
+            schemeHandler.coreURLs = mode == .session ? [state.pendingCoreBase].compactMap { $0 } + Store.roster.map(\.url) : []
+            let ucc = web.configuration.userContentController
+            ucc.removeAllUserScripts()
+            let script = ShellTrust.nativeAssignment(json: nativeJSON()) + Shell.attentionDefault
+            ucc.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            ucc.addUserScript(WKUserScript(source: Shell.pageScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+            if mode == .session, !didResumeChat, let js = ColdStart.resumeScript(ColdStart.lastChat) {
+                ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
             }
+            // 同路径只改 hash 不会重新执行文档开始脚本。切换模式时换查询串，热加入只换 hash。
+            var url = AppSchemeHandler.entryURL
+            if loadNumber > 1 { url.append(queryItems: [URLQueryItem(name: "_r", value: String(loadNumber))]) }
+            pageNav = web.load(URLRequest(url: url))
+            if pageNav == nil { showError(URLError(.cannotOpenFile).localizedDescription) }
         }
 
-        /// 「立即重试」（加载遮罩上的按钮）：回到「正在连接…」，重新计 15 s，从第一个候选来；没有候选时让 AppState 立刻重连。
-        /// 点了马上盖遮罩（不等 300 ms 宽限，RootView），不再画兜底页 —— 连接中 / 暂时连不上只有遮罩这一处
-        func retryNow() {
-            skipped.removeAll(); overrideDown = false; overrideSame = nil
-            retryTask?.cancel()
-            ShellModel.shared.attempt.retry(at: Date())
-            scheduleTick()
-            if frontCandidates.isEmpty { state.retryNow(user: true); return }
-            ShellModel.shared.coverNow = true
-            loadIfNeeded(force: true, visible: true)
-        }
-
-        /// 断网 / 恢复联网：遮罩自己读 online（LoadingCover 与 PageState 同一套文案）；恢复联网算新的一轮，立刻再试（不等 5 s）
-        private func onlineChanged(_ on: Bool) {
-            guard on, ShellModel.shared.loading else { return }
-            retryNow()
-        }
-
-        /// 包内首屏开着时点了一条加入链接：只换 hash（`app://familiar/index.html#<原链接 # 后面那段>`），文档不重载，
-        /// 交给页面自己的 #join= 兑换（同 Windows entry.joinLoadUrl；令牌不留在原生这一侧，也不进日志）。
-        /// 纯中继回落也会加载同一个 app://familiar/index.html，但那是已登录会话页（firstOpen=false），不能当首屏换 hash。
+        /// 冷启动时通知可能早于建窗；首屏挂载后再取一次，确保加入链接传到页面且只消费一次。
         func openJoinLinkInPage() {
-            guard let web, let link = state.firstOpenJoinLink else { return }
+            guard let link = state.firstOpenJoinLink, loadedMode == .firstOpen, state.showsFirstOpen,
+                  pageWatch == nil, shownError == nil, let web, ShellTrust.isEntry(web.url), isCurrentDocument(web.url),
+                  let payload = FirstOpen.joinPayload(link), !payload.isEmpty else { return }
             state.firstOpenJoinLink = nil
-            guard Self.wantsBundledFirstOpen(state) else { return }
-            guard let h = link.firstIndex(of: "#") else { return }
-            let payload = String(link[link.index(after: h)...])
-            guard !payload.isEmpty, var c = URLComponents(string: Self.firstOpenURL) else { return }
-            c.fragment = payload
-            guard let u = c.url, treatingAsBundledPage() else { return }
-            pageNav = web.load(URLRequest(url: u))
-        }
-
-        /// 现在这一屏是不是未登录的包内首屏（app://familiar，firstOpen=true）：加入链接的 hash 兑换只在这一页做
-        private func treatingAsBundledPage() -> Bool {
-            guard Self.wantsBundledFirstOpen(state), let web else { return false }
-            return ShellTrust.isBundledPage(web.url) || loadedBase == Self.firstOpenURL
+            // 自定义协议为 #<载荷>，网页链接为 #join=<载荷>。Web 统一按后者兑换。
+            push("location.hash = \(jsonString("join=" + payload));")
         }
 
         // MARK: 包内首屏的本机核（localcore.*）
@@ -592,26 +431,6 @@ struct CoreWebView: NSViewRepresentable {
              "interrupted": false, "installed": SoloCore.installed]
         }
 
-        /// 覆盖地址只给 Vite dev server 用：首页带 /@vite/client 才用它，否则（Core 托管的构建页、多半是名册里的公网入口，或者取不到）跳过、加载当前核心。
-        /// 不能看 /v1/health：dev server 也把 /v1 代理到 Core。用 Core 当覆盖两头坏：落到别的主时停在旧网页（11-05 主聊天还有「推荐灵感」）；
-        /// 同一台时页面走公网隧道 + https 混合内容，局域网核心明明在，重开后 15–55 s 一直亮「暂时连不上」（11-05 冒烟 444358）
-        private func checkOverride() {
-            let o = webOverride
-            overrideCheck = Task { @MainActor [weak self] in
-                var dev = false
-                if let u = URL(string: o), let (d, r) = try? await URLSession.shared.data(for: URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)),
-                   (r as? HTTPURLResponse)?.statusCode == 200 { dev = String(decoding: d, as: UTF8.self).contains("/@vite/client") }
-                guard let self, !Task.isCancelled, self.webOverride == o else { return }
-                self.overrideCheck = nil
-                self.overrideSame = dev
-                if !dev {
-                    NSLog("前端地址覆盖 \(o) 不是 Vite dev server，本次运行忽略，加载当前核心")
-                    self.skipped.insert(o); self.overrideDown = true
-                }
-                self.loadIfNeeded(force: true)
-            }
-        }
-
         /// 记下实际加载的页面（入口 + index-*.js），给发版后自检 e2e/test_smoke.py S4 比对。
         /// 目录按 bundle id 分：中文包仍是 Caches/dev.yoli.pam.mac/（e2e 默认读这个），英文包写 Caches/dev.yoli.pam.mac.global/，两个都装时不互相覆盖。
         static var loadedFile: URL {
@@ -619,61 +438,29 @@ struct CoreWebView: NSViewRepresentable {
                 .appendingPathComponent("Library/Caches/\(Bundle.main.bundleIdentifier ?? "dev.yoli.pam.mac")/web_loaded.json")
         }
         private func recordLoaded() {
-            guard let web, let base = loadedBase else { return }
+            guard let web else { return }
             let js = "(document.querySelector('script[type=module][src*=\"/assets/index-\"]')||{}).src||''"
-            let fromCache = pageFromCache
-            pageFromCache = false
+            let base = AppSchemeHandler.entryURL.absoluteString
             web.evaluateJavaScript(js) { r, _ in
-                let o: [String: Any] = ["base": base, "location": web.url?.absoluteString ?? "", "index_js": r as? String ?? "",
-                                        "override": base == self.webOverride, "at": ISO8601DateFormatter().string(from: Date())]
+                // 不记录 hash：其中可能带一次性加入链接。
+                let o: [String: Any] = ["base": base, "location": base, "index_js": r as? String ?? "",
+                                        "override": false, "at": ISO8601DateFormatter().string(from: Date())]
                 if let d = try? JSONSerialization.data(withJSONObject: o) { try? d.write(to: Self.loadedFile) }
-                if fromCache { self.checkFresh(base: base, script: r as? String ?? "") }
             }
         }
 
-        /// 先用缓存入口页出来的页面：后台取一次最新入口页，主脚本对不上（Core 发了新版）就等手头回复结束、整页从源站重载
-        private func checkFresh(base: String, script: String) {
-            guard let url = URL(string: base) else { return }
-            Task { @MainActor [weak self] in
-                let req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-                guard let (d, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
-                      ColdStart.stale(loadedScript: script, freshHTML: String(decoding: d, as: UTF8.self)) else { return }
-                while await Shell.busy() { try? await Task.sleep(nanoseconds: 1_000_000_000) }
-                guard let self, let web = self.web, self.loadedBase == base else { return }
-                NSLog("缓存的入口页是旧构建，从 \(base) 重载")
-                web.reloadFromOrigin()
-            }
-        }
-
-        /// 这个前端地址加载不出来：记下，换下一个候选
-        private func fallThrough(_ t: String, error: Error? = nil) {
-            pageWatch?.cancel()
-            skipped.insert(t)
-            pageLoading = false
-            ShellModel.shared.attempt.fail(at: Date())
-            if t == webOverride, !overrideDown { overrideDown = true; NSLog("前端地址覆盖 \(t) 连不上，本次运行忽略") }
-            // 包内前端（app://familiar，首屏或纯中继回落会话页）加载不出来：没有别的候选可换，只给诚实的错误面板（错误原文 + 复制日志 + 重试）
-            if t == Self.firstOpenURL {
-                endAttempt()
-                let why = error?.localizedDescription ?? L("包内网页（app://familiar/index.html）没有加载出来")
-                showError(AppSchemeHandler.isReady ? why : L("安装包里没有网页资源（web 目录），这一屏打不开。"))
-                return
-            }
-            loadIfNeeded(force: true)
-        }
-
-        /// 页面加载完（didFinish 或页面发 ready）：撤掉加载遮罩
+        /// 静态占位也会触发 didFinish，只有 React 挂载后发来的 ready 才算启动成功。
         private func pageDone() {
+            guard pageWatch != nil, shownError == nil else { return }
+            slowNotice?.removeFromSuperview()
             pageWatch?.cancel()
-            pageLoading = false
-            pageShown = true
-            endAttempt()
-            shownError = nil; errorNav = nil
-            ShellModel.shared.announcer.reset()
-            ShellModel.shared.fallback = false
-            ShellModel.shared.loading = false
-            if loadedBase == webOverride { overrideDown = false }
-            if loadedBase != Self.firstOpenURL { recordLoaded() }  // 包内页（首屏 / 纯中继回落）不是名册入口，不写 web_loaded.json
+            pageWatch = nil
+            if loadedMode == .session { didResumeChat = true }
+            Shell.flush()
+            Shell.focusComposer()
+            pushNative(force: true)
+            openJoinLinkInPage()
+            recordLoaded()
         }
 
         func pushNative(force: Bool = false) {
@@ -717,12 +504,13 @@ struct CoreWebView: NSViewRepresentable {
             """
             guard html != shownError else { return }  // 同样内容不重载（不重播入场）
             shownError = html
-            pageShown = false
-            pageLoading = false
+            pageNav = nil
+            slowNotice?.removeFromSuperview()
             pageWatch?.cancel()
-            ShellModel.shared.loading = false
-            ShellModel.shared.fallback = false
-            errorNav = web.loadHTMLString(html, baseURL: nil)
+            pageWatch = nil
+            web.stopLoading()
+            Shell.showingFallback()
+            web.loadHTMLString(html, baseURL: nil)
         }
 
         /// 原生这一路收到的错误原文（错误面板「复制日志」原样带走，给用户 / 发版时贴回来）
@@ -745,14 +533,21 @@ struct CoreWebView: NSViewRepresentable {
 
         // MARK: 导航
 
-        /// 主页面只能待在当前入口或壳自己的兜底页（ShellTrust）；要去别处时取消，http(s) / mailto 交系统浏览器 / 邮件应用（同 Windows navigationVerdict）。
+        /// 主页面只能是包内入口或壳自己的错误页（ShellTrust）；要去别处时取消，http(s) / mailto 交系统浏览器 / 邮件应用（同 Windows navigationVerdict）。
         /// 子页面（iframe）和新窗口（targetFrame 为 nil，交给 createWebViewWith）不在这里拦
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
             if navigationAction.shouldPerformDownload { return .download }  // <a download>
             guard let frame = navigationAction.targetFrame, frame.isMainFrame else { return .allow }
             let url = navigationAction.request.url
-            if ShellTrust.trusted(url, base: loadedBase) { return .allow }
-            if let url, !PamWebView.carriesToken(url), let s = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(s) {
+            if ShellTrust.isEntry(url), isCurrentDocument(url), shownError == nil {
+                if navigationAction.navigationType == .reload {
+                    loadIfNeeded(force: true)
+                    return .cancel
+                }
+                return .allow
+            }
+            if shownError != nil, ShellTrust.isOwnPage(url) { return .allow }
+            if navigationAction.navigationType == .linkActivated, let url, !PamWebView.carriesToken(url), let s = url.scheme?.lowercased(), ["http", "https", "mailto"].contains(s) {
                 NSWorkspace.shared.open(url)
             }
             NSLog("主页面导航到非入口地址，已拦下：\(url?.scheme ?? "")://\(url?.host ?? "")")
@@ -767,14 +562,18 @@ struct CoreWebView: NSViewRepresentable {
                     alert(L("下载失败"), r.statusCode == 404 ? L("文件已不存在。") : L("这个文件暂时下载不了，再试一次。"))
                     return .cancel
                 }
-                NSLog("前端返回 HTTP \(r.statusCode)：\(r.url?.absoluteString ?? "")")
-                // 页面加载中：不在这里换入口。.cancel 之后 WebKit 还会对这次导航回一个 didFailProvisional（102 帧框加载已中断），
-                // 在那里 fallThrough；状态只由遮罩（LoadingCover）如实显示，不再画兜底页
-                if !pageLoading { scheduleRetry() }
+                if ShellTrust.isEntry(r.url), isCurrentDocument(r.url) {
+                    showError("HTTP \(r.statusCode) · \(HTTPURLResponse.localizedString(forStatusCode: r.statusCode))")
+                }
                 return .cancel
             }
             let disp = (r?.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased()
             if disp.hasPrefix("attachment") || !navigationResponse.canShowMIMEType { return .download }
+            if navigationResponse.isForMainFrame {
+                let url = navigationResponse.response.url
+                if shownError != nil { return ShellTrust.isOwnPage(url) ? .allow : .cancel }
+                return ShellTrust.isEntry(url) && isCurrentDocument(url) ? .allow : .cancel
+            }
             return .allow
         }
 
@@ -834,38 +633,27 @@ struct CoreWebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-            // -999 = 被下一次 load 取消（切核心 / 重注入时常见），不是加载失败
-            if (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled { return }
-            recordError(L("加载前端失败：%@", error.localizedDescription))
-            if navigation != nil, navigation === pageNav, let lb = loadedBase { fallThrough(lb, error: error); return }  // 换下一个入口
-            if navigation != nil, navigation === errorNav { return }  // 错误面板自己被下一次 load 打断
-            scheduleRetry()
+            navigationFailed(navigation, error: error)
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-            if (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled { return }
-            guard navigation != nil, navigation === pageNav, let lb = loadedBase else { return }
-            recordError(L("前端加载中途失败：%@", error.localizedDescription))
-            fallThrough(lb, error: error)
+            navigationFailed(navigation, error: error)
         }
 
-        /// WKWebView 自己的内容进程崩了：这是真崩溃，不重试、不假装首屏，只给错误原文 + 复制日志 + 重试
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            ShellModel.shared.loading = false
-            showError(L("Web 内容进程崩溃：WKWebView 的内容进程被系统终止（多半是内存压力或 WebKit 自身崩溃）"))
-        }
-
-        /// 页面 commit：屏幕上已经是真页面（不是错误面板）
-        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-            if navigation != nil, navigation === pageNav { shownError = nil; errorNav = nil }
+        private func navigationFailed(_ navigation: WKNavigation?, error: Error) {
+            guard let navigation, navigation === pageNav else { return }
+            showError(error.localizedDescription)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            if navigation != nil, navigation === pageNav {
-                pageDone()  // load 事件：模块脚本已下载执行
-                pushNative(force: true)  // 旧前端不发 ready 也要拿到会话；包内纯中继回落页同样走 ShellTrust 放行
-            }
-            else if navigation != nil, navigation === errorNav { errorNav = nil; ShellModel.shared.loading = false }  // 错误面板出来了
+            guard let navigation, navigation === pageNav, pageWatch != nil else { return }
+            // 文档结束前原生会话可能轮换。此处只补推会话，页面是否已挂载由 ready 确认。
+            pushNative(force: true)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            shownError = nil
+            showError(NSError(domain: WKErrorDomain, code: WKError.Code.webContentProcessTerminated.rawValue).localizedDescription)
         }
 
         // MARK: 桥
@@ -874,19 +662,31 @@ struct CoreWebView: NSViewRepresentable {
         static func shareCode(in text: String?) -> String? { FirstOpen.shareCode(in: text) }
 
         func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) async -> (Any?, String?) {
-            // 只听主页面且来源可信（ShellTrust）：iframe（网页产物、网页卡、嵌入视频）和被带到别处的页面都不许碰桥；下面各分支不再各自判断
-            guard message.frameInfo.isMainFrame, ShellTrust.trusted(message.frameInfo.request.url, base: loadedBase) else { return (nil, L("未知消息")) }
             let body = message.body as? [String: Any] ?? [:]
-            switch (body["type"] as? String) ?? (body["action"] as? String) {
+            let type = (body["type"] as? String) ?? (body["action"] as? String)
+            let url = message.frameInfo.request.url
+            guard message.frameInfo.isMainFrame,
+                  ShellTrust.allowsMessage(type, from: url, showingError: shownError != nil),
+                  shownError != nil || (isCurrentDocument(url) && (loadedMode == .firstOpen) == state.showsFirstOpen)
+            else { return (nil, L("未知消息")) }
+            switch type {
             case "ready":
-                pageDone()
-                pushNative(force: true)
-                Shell.flush()  // 菜单动作、点通知的落点在页面就绪前排了队
-                Shell.focusComposer()  // 冷启动回到上次的会话（MC28）：输入框直接能打字
-            case "session.save":
-                if let s = body["session"] as? [String: Any] { state.adoptWebSession(s) }
-            case "session.clear":  // 设置 › 设备「退出登录」：Core 已作废这台的令牌，原生丢掉本机存的令牌后重新走登录（AppState.signedOutByWeb）
-                state.signedOutByWeb()
+                if pageWatch != nil { pageDone() } else { pushNative(force: true) }
+            case "session.retry":
+                state.retryNow(user: true)
+            case "session.save", "session.clear",
+                 "transport.start", "transport.stop", "transport.status", "transport.rpc", "transport.cancel",
+                 "transport.http.open", "transport.http.chunk", "transport.http.end", "transport.http.ack", "transport.http.cancel",
+                 "transport.binary", "transport.ws.open", "transport.ws.send", "transport.ws.close",
+                 "transport.auth.login", "transport.auth.device", "transport.auth.refresh", "transport.auth.join", "transport.auth.cancel",
+                 "node.projects.get", "node.projects.add", "node.projects.remove":
+                let r = await transport.handle(body, frame: message.frameInfo, web: web)
+                return (r.0, r.1)
+            case "ownmachine.ssh.status", "ownmachine.ssh.start", "ownmachine.ssh.cancel", "ownmachine.ssh.retry",
+                 "ownmachine.ssh.trust_host_key", "ownmachine.ssh.engine_plan", "ownmachine.ssh.engine_install",
+                 "ownmachine.ssh.engine_cancel", "ownmachine.ssh.engine_start", "ownmachine.ssh.engine_skip",
+                 "ownmachine.ssh.model_test", "ownmachine.ssh.finish", "ownmachine.ssh.forget_pending":
+                return (await ownMachine.handle(body), nil)
             case "shell.nav":  // 侧边栏选项卡名称和顺序（显示菜单 ⌘1–9）
                 if let t = body["tabs"] as? [String] { Shell.setTabs(t) }
             case "window.drag":  // 顶部 52 pt 里按在空白处（WindowChrome）：{clicks}
@@ -906,13 +706,13 @@ struct CoreWebView: NSViewRepresentable {
             case "app.relaunch":
                 SystemAccess.relaunch()
             case "url.open":  // 页面要用系统浏览器打开授权页等外链：只放行 http(s)，和 Windows 壳同一条消息
-                guard let s = body["url"] as? String, let u = URL(string: s), let sc = u.scheme?.lowercased(), ["http", "https"].contains(sc) else { return (["ok": false], nil) }
+                guard let s = body["url"] as? String, let u = URL(string: s), !PamWebView.carriesToken(u), let sc = u.scheme?.lowercased(), ["http", "https"].contains(sc) else { return (["ok": false], nil) }
                 return (["ok": NSWorkspace.shared.open(u)], nil)
             case "mcp.oauth.login":  // 远程 MCP 服务的浏览器登录：本机回环接回调、换令牌（McpOAuthLogin.swift），结果由页面交 Core 的 connectors.login_save
                 guard let serverURL = body["server_url"] as? String else { return (["ok": false, "reason": "unsupported"], nil) }
                 return (await McpOAuthLogin.run(serverURL: serverURL), nil)
-            case "ownmachine.open":  // 设置 › 用我自己的机器「帮我装到服务器」：整页切到原生 ssh 安装流程（同首次打开的 FirstRunView），装完连到新机器
-                state.openOwnMachineSetup()
+            case "ownmachine.open":  // 兼容旧页面：原生 SwiftUI OwnMachine 界面已收口到 React（ownmachine.ssh.*）
+                return (["ok": false, "error": ["code": "deprecated", "message": "ownmachine UI moved to React (ownmachine.ssh.*)"]], nil)
             case "permissions.blocked.add":  // 被屏蔽的文件夹（SP-24）：系统选文件夹面板；带 path 时直接加（撤销移除）
                 return (await SystemAccess.addBlockedFolder(body["path"] as? String), nil)
             case "permissions.blocked_apps.add":  // 被屏蔽的 App：{name}（App 名或 bundle id）→ {status: added/exists, name}
@@ -952,8 +752,11 @@ struct CoreWebView: NSViewRepresentable {
                 guard let on = body["on"] as? Bool else { return (nil, L("未知消息")) }
                 return (KeepAwake.shared.setLoginItem(on), nil)
             // ---- 包内 Web 首屏（app://familiar/index.html，与 windows/src/bridge.ts 完全同构；契约 §3）----
-            case "firstopen":  // 「换一个入口」：回包内分流页（AppState.returnToFirstOpen），WebView 随即加载 app://familiar/index.html
-                state.returnToFirstOpen(force: true)
+            case "firstopen", "firstopen.show", "own_familiar":
+                // 深链兑换失败后仍在未登录模式，单改原生标志不会让 Web 回到选择页。
+                let wasFirstOpen = state.showsFirstOpen
+                state.chooseHost()
+                if wasFirstOpen { loadIfNeeded(force: true) }
             case "firstopen.entry":  // 「连接我已有的 Agent Computer」填的入口：存成自选入口并走正常登录（地址不收就当场告诉页面）
                 guard let base = body["base"] as? String, let url = state.connectEntryFromWeb(base) else {
                     if let notice = state.firstOpenNotice {
@@ -979,11 +782,8 @@ struct CoreWebView: NSViewRepresentable {
             }
             case "reset":  // 连接失败页「重置这台 Mac 上的设置」：确认后忘掉入口和会话，回分流页（AppState.resetThisMac）
                 confirmReset()
-            case "own_familiar":  // 已移除页「用我自己的 Familiar」：丢掉原来的 Core，回分流页在这台 Mac 上运行（AppState.useOwnFamiliar）
-                state.useOwnFamiliar()
-            case "reload":  // 错误面板「重试」/ 加载遮罩的按钮
-                skipped.removeAll(); shownError = nil
-                retryNow()
+            case "reload":  // 错误面板「重试」
+                loadIfNeeded(force: true)
             case "copy_log":  // 错误面板「复制日志」：错误原文 + 最近的原生加载错误进剪贴板
                 copyErrorLog()
             case "file.open":  // 预览页 ⋯：用其他应用打开 / 快速查看 / 分享（media-file-render MFR-04，FileOpen.swift）
@@ -1031,7 +831,7 @@ struct CoreWebView: NSViewRepresentable {
             case "dev.get":  // 设置 → 关于 → 开发者选项（settings-structure §8.2）：只读，原生设置窗口已去掉
                 return ([
                     "local_cmd": Store.localCommand, "local_url": Store.localURL, "launchd": LocalCore.label,
-                    "log": LocalCore.logURL.path, "web_override": Store.webOverride, "web_override_down": overrideDown, "node_id": Store.nodeID,
+                    "log": LocalCore.logURL.path, "web_override": Store.webOverride, "web_override_down": !Store.webOverride.isEmpty, "node_id": Store.nodeID,
                     "roster": Store.roster.map { ["core_id": $0.core_id, "url": $0.url, "priority": $0.priority] as [String: Any] },
                 ] as [String: Any], nil)
             case "vault.list":  // 凭据 Vault：列出摘要，不含密码（own-machine §vault）
@@ -1066,13 +866,11 @@ struct CoreWebView: NSViewRepresentable {
                 } catch {
                     return (["ok": false, "reason": error.localizedDescription] as [String: Any], nil)
                 }
-            case "entry.custom.set":  // 设置 › 用我自己的机器：{entry: {url, host_id?, core_pub?, saved_at?} | null}；App 自己落 UserDefaults 并重连
-                var entry: Store.CustomEntry?
-                if let o = body["entry"] as? [String: Any], let url = o["url"] as? String {
-                    guard url.hasPrefix("https://") || url.hasPrefix("http://") else { return (nil, L("未知消息")) }
-                    entry = Store.CustomEntry(url: url, host_id: o["host_id"] as? String, core_pub: o["core_pub"] as? String, saved_at: o["saved_at"] as? Double)
-                }
-                state.setCustomEntry(entry)
+            case "entry.custom.set":  // 换主机只走 session.save，这里只允许当前主机的路线或明确清除。
+                guard let raw = body["entry"] else { return (["ok": false], nil) }
+                if raw is NSNull { return (["ok": state.setCustomEntry(nil)], nil) }
+                guard let entry = Store.CustomEntry.verified(raw, host: Store.boundHost, pub: Store.corePub) else { return (["ok": false], nil) }
+                return (["ok": state.setCustomEntry(entry)], nil)
             case "tab_order.set":  // 侧栏选项卡顺序：{order: [页面 key] | null}（null = 恢复默认）；只收短字符串，最多 32 项
                 if let o = body["order"] as? [Any] {
                     let keys = o.compactMap { $0 as? String }.filter { !$0.isEmpty && $0.count <= 40 }
@@ -1092,11 +890,8 @@ struct CoreWebView: NSViewRepresentable {
                 Store.pendingShareCode = nil
                 Store.handledShareCodes = FirstOpen.handledCodes(Store.handledShareCodes, adding: body["handled"] as? String)
                 return (["ok": true] as [String: Any], nil)
-            case "dev.web_override.clear":  // 开发者选项：清掉前端地址覆盖，改用核心托管的页面
+            case "dev.web_override.clear":  // 只负责清理旧设置，页面入口恒为包内资源。
                 Store.webOverride = ""
-                overrideDown = false; overrideSame = nil; overrideCheck?.cancel(); overrideCheck = nil
-                skipped.removeAll()
-                Task { @MainActor in self.loadIfNeeded(force: true) }  // 先回复页面再换页
             default:
                 return (nil, L("未知消息"))
             }

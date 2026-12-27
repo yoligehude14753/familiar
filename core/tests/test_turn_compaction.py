@@ -3,6 +3,8 @@
 import asyncio
 import time
 
+import pytest
+
 from compaction_fakes import install_fake_summary, make_fake_summary_module, set_budget
 from conftest import finish, step_of
 
@@ -17,6 +19,19 @@ def _fill(app, n=8, size=120, sid="main"):
     for i in range(n):
         st.add_message(sid, "user", f"问题{i} " + "q" * size, created_at=t + 2 * i)
         st.add_message(sid, "assistant", "答" * size, created_at=t + 2 * i + 1)
+    _settle(app, sid)
+
+
+def _settle(app, sid="main", seq=None):
+    """手工造历史的测试：把已完成回合水位推到这些消息（T1 之后压缩只压 session_seq <= settled_turn_seq）。"""
+    from pam.store import tables
+
+    if "settled_turn_seq" not in tables.columns_of(app.db, "sessions") or "session_seq" not in tables.columns_of(app.db, "messages"):
+        return
+    with app.db.write() as c:
+        if seq is None:
+            seq = c.execute("SELECT COALESCE(MAX(session_seq),0) FROM messages WHERE session_id=?", (sid,)).fetchone()[0] or 0
+        c.execute("UPDATE sessions SET settled_turn_seq=MAX(COALESCE(settled_turn_seq,0),?) WHERE session_id=?", (int(seq), sid))
 
 
 def _tokens(app, sid="main"):
@@ -109,6 +124,7 @@ async def test_no_compaction_without_legal_cut(app, fake_llm, monkeypatch):
     st.add_message("main", "user", "帮我整理", created_at=1000.0)
     for i in range(6):
         st.add_message("main", "assistant", "整理中" * 200, created_at=1001.0 + i)
+    _settle(app, "main")
     set_budget(monkeypatch, trigger=_tokens(app) - 10, keep_recent=100)
     n = len(fake_llm.calls)
     assert await app.agent.maybe_compact("main") is None
@@ -194,6 +210,39 @@ async def test_compaction_runs_at_idle_tier_for_both_steps(app, fake_llm):
     await app.agent.maybe_compact("main", force=True)
     assert slow.roles == ["flush", "compaction"] and slow.prio == [origins.IDLE, origins.IDLE]
     assert "compaction" not in llm.SHARE_ROLES and "flush" not in llm.SHARE_ROLES
+
+
+async def test_visible_turn_can_admit_its_own_compaction(app, fake_llm, monkeypatch):
+    """前台还在等待时，真实模型门须放行其同步整理，来源仍按闲时规则过滤。"""
+    from pam.conf.config import Provider
+    from pam.model import llm, model_gate
+
+    gate = model_gate.ModelGate()
+    gate.user_active = app.agent.user_turn_active
+    monkeypatch.setattr(fake_llm, "gate", gate, raising=False)
+    app.job_manager.gate.attach()
+    provider = Provider("local", "http://127.0.0.1:1/v1", None, ["*"])
+    _fill(app, 8, 120)
+    tokens = _tokens(app)
+    set_budget(monkeypatch, trigger=tokens - 50, hard=tokens - 10)
+    Slow(fake_llm, delay=0)
+    admitted = []
+
+    async def check_gate(messages):
+        role = fake_llm.calls[-1]["role"]
+        if role not in ("flush", "compaction"):
+            return
+
+        async def upstream():
+            admitted.append((role, gate.user_on(), llm.idle_now(), model_gate.ENTRY.get().prio))
+
+        await gate.run(provider, upstream, prio=model_gate.guess(role))
+
+    fake_llm.hook = check_gate
+    result = await asyncio.wait_for(app.agent.run_turn("请继续", session_id="main"), 5)
+    assert result["status"] == "done"
+    assert {r[0] for r in admitted} == {"flush", "compaction"}
+    assert all(visible and idle and prio == origins.DELEGATED for _, visible, idle, prio in admitted)
 
 
 async def test_summary_module_gets_serialized_rows_and_previous_summary(app, fake_llm, monkeypatch):
@@ -293,6 +342,124 @@ async def test_background_compaction_is_single_flight(app, fake_llm, monkeypatch
     assert slow.count() == 1
 
 
+# ---------- 历史反向游标分页 ----------
+
+def test_compact_rows_pages_past_history_cap_keeps_order_and_same_timestamp(app, monkeypatch):
+    """_compact_rows 必须用有限页反向翻页，不能被 history 的 HISTORY_ALL 截断；同 timestamp 按入库顺序，首尾不丢不重。"""
+    from pam.chat import session_store
+    from pam.turn import turn_compaction
+
+    monkeypatch.setattr(session_store, "HISTORY_ALL", 4)
+    monkeypatch.setattr(turn_compaction, "COMPACT_PAGE_SIZE", 3, raising=False)
+    st = app.session_store
+    for i in range(9):
+        mid = f"m{i:02d}"
+        if i in (3, 6, 7, 8):  # 最新整页都在排队 + 前一页最早一条在排队
+            app.agent.queue.queue_input("main", f"排队{i}", {}, message_id=mid, queued=True, created_at=1000.0)
+        else:
+            st.add_message("main", "assistant", f"内容{i}", message_id=mid, created_at=1000.0)
+    _settle(app, "main", seq=100)
+    rows = app.agent.compaction._compact_rows("main")
+    assert [r["message_id"] for r in rows] == ["m00", "m01", "m02", "m04", "m05"]
+    assert [r["created_at"] for r in rows] == [1000.0] * 5
+
+
+def test_compact_rows_clear_cut_and_compacted_filter_across_pages(app, monkeypatch):
+    """分页读取只保留清空分界点之后的未压缩消息，跨页时同 timestamp 与顺序都不变。"""
+    import json
+
+    from pam.chat import session_store
+    from pam.turn import turn_compaction
+
+    monkeypatch.setattr(session_store, "HISTORY_ALL", 3)
+    monkeypatch.setattr(turn_compaction, "COMPACT_PAGE_SIZE", 2, raising=False)
+    st = app.session_store
+    for i in range(5):
+        st.add_message("main", "user", f"清空前{i}", message_id=f"old{i}", created_at=100.0 + i)
+    st.session_patch("main", context=json.dumps({"clear": {"id": "clr_test", "at": 150.0, "t": 150.0}}))
+    for i in range(10):
+        st.add_message("main", "assistant", f"清空后{i}", message_id=f"new{i:02d}", created_at=200.0 if i < 5 else 200.0 + i)
+    st.message_patch_many(["new02", "new07"], compacted=1)
+    _settle(app, "main", seq=100)
+    rows = app.agent.compaction._compact_rows("main")
+    assert [r["message_id"] for r in rows] == ["new00", "new01", "new03", "new04", "new05", "new06", "new08", "new09"]
+
+
+def test_compact_rows_refuses_to_loop_when_cursor_does_not_advance(app, monkeypatch):
+    """游标没前进时必须报错停下，不能无条件 while 死循环。"""
+    from pam.turn import turn_compaction
+
+    monkeypatch.setattr(turn_compaction, "COMPACT_PAGE_SIZE", 1, raising=False)
+    st = app.session_store
+    st.add_message("main", "user", "第一条", message_id="m0", created_at=1.0)
+    st.add_message("main", "assistant", "第二条", message_id="m1", created_at=2.0)
+    real_history = st.history
+    calls = []
+
+    def stuck(self, sid, *, limit=50, before=None, **kw):
+        calls.append((limit, before))
+        return real_history(sid, limit=1)  # 忽略 before，每次都返回同一页
+
+    monkeypatch.setattr(type(st), "history", stuck)
+    with pytest.raises(RuntimeError, match="游标"):
+        app.agent.compaction._compact_rows("main")
+    assert calls == [(1, None), (1, "m1")]
+
+
+def test_compact_rows_keeps_snapshot_across_pages_against_concurrent_compaction(app, monkeypatch):
+    """继发压缩在翻页间隙提交：同一轮多页读取仍看到同一份快照，下一轮才看到摘要与保留行。"""
+    import json
+    import sqlite3
+
+    from pam.turn import turn_compaction
+
+    monkeypatch.setattr(turn_compaction, "COMPACT_PAGE_SIZE", 2, raising=False)
+    st = app.session_store
+    for i in range(1, 5):
+        st.add_message("main", "user", f"原文{i}", message_id=f"m{i}", created_at=float(i))
+    _settle(app, "main", seq=4)
+    real_history = st.history
+    injected = False
+
+    def history(*args, **kwargs):
+        nonlocal injected
+        page = real_history(*args, **kwargs)
+        if not injected and len(page) == turn_compaction.COMPACT_PAGE_SIZE:
+            injected = True
+            conn = sqlite3.connect(app.db.path)
+            try:
+                with conn:
+                    conn.execute("UPDATE messages SET compacted=1 WHERE session_id=? AND message_id IN (?,?,?)", ("main", "m1", "m2", "m3"))
+                    conn.execute(
+                        "INSERT INTO messages(message_id,session_id,role,content,meta,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                        ("summary35", "main", "user", "[早前对话摘要]\n替代摘要", json.dumps({"hidden": True, "compaction": True}), 3.5, 3.5),
+                    )
+            finally:
+                conn.close()
+        return page
+
+    monkeypatch.setattr(st, "history", history)
+    first = app.agent.compaction._compact_rows("main")
+    assert injected
+    assert [r["message_id"] for r in first] == ["m1", "m2", "m3", "m4"]
+    second = app.agent.compaction._compact_rows("main")
+    assert [r["message_id"] for r in second] == ["summary35", "m4"]
+
+
+def test_compact_rows_reads_100001_rows_from_real_db(app):
+    """实跑 100001 行合成库：只调 _compact_rows，跨过 HISTORY_ALL=100000，第一条 / 最后一条 / 条数都对。"""
+    with app.db.write() as c:
+        c.executemany(
+            "INSERT INTO messages(message_id,session_id,role,content,meta,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+            ((f"large{i:06d}", "main", "user" if i % 2 == 0 else "assistant", "", "{}", 1000.0 + i * 0.001, 1000.0 + i * 0.001)
+             for i in range(100001)),
+        )
+    rows = app.agent.compaction._compact_rows("main")
+    assert len(rows) == 100001
+    assert rows[0]["message_id"] == "large000000"
+    assert rows[-1]["message_id"] == "large100000"
+
+
 # ---------- 旧配置项 ----------
 
 def test_retired_compaction_config_keys_warn_and_are_ignored(tmp_path):
@@ -307,3 +474,120 @@ def test_retired_compaction_config_keys_warn_and_are_ignored(tmp_path):
     joined = "\n".join(cfg.config_warnings)
     assert "compaction_chars" in joined and "compaction_keep_recent" in joined and "已移除" in joined
     assert not hasattr(cfg, "compaction_keep_recent")
+
+
+async def test_local_request_over_budget_compacts_old_history(app, fake_llm, monkeypatch):
+    """真实用量低估整包时，压缩旧历史，保留本轮全文并核对流终态。"""
+    from pam.model.llm import LLMError
+    from pam.model.tokens import estimate_budget, estimate_rows_budget
+
+    sid = "main"
+    fake_llm.push("好")
+    await app.agent.run_turn("热身", session_id=sid)  # 量系统提示 + 工具定义的实际大小
+    assert fake_llm.calls[-1]["role"] == "chat"
+    base = estimate_budget(fake_llm.calls[-1]["messages"], fake_llm.calls[-1]["tools"] or None)
+
+    _fill(app, 8, 120)  # 多轮旧历史；时间戳早于热身那一轮，最近助手仍是热身回复
+    rows = app.agent.compaction._compact_rows(sid)
+    last_assistant = [r for r in rows if r["role"] == "assistant"][-1]
+    app.session_store.message_meta_merge(last_assistant["message_id"],
+                                         {"usage": {"prompt_tokens": 2, "completion_tokens": 1, "model": app.cfg.model_for("chat")}})
+    old_est = estimate_rows_budget(app.agent.compaction._compact_rows(sid))
+    hard = base + old_est // 2  # 完整请求（系统提示 + 工具 + 旧历史 + 本轮输入）会超过它；压完只剩摘要 + 本轮输入
+    budget = set_budget(monkeypatch, trigger=base, hard=hard, keep_recent=200)
+    current = "这轮的新问题：继续说"
+    assert app.agent.compaction.measure(sid, app.agent.compaction._compact_rows(sid)) < budget.hard
+    proposed_rows = [*app.agent.compaction._compact_rows(sid), {"role": "user", "content": current, "meta": "{}", "created_at": 9e9}]
+    assert app.agent.compaction.measure(sid, proposed_rows) < budget.hard  # 真实 usage 很小：加上本轮输入仍低于 hard
+
+    Slow(fake_llm, delay=0)
+    real_chat = fake_llm.chat
+    rejected = []
+
+    async def chat_over_hard_is_too_long(messages, *, role="chat", tools=None, **kw):
+        tokens = estimate_budget(messages, tools or None)
+        if tokens > budget.hard:
+            rejected.append((role, tokens))
+            raise LLMError(f"input about {tokens} tokens / hard {budget.hard}: too long", kind="too_long")
+        return await real_chat(messages, role=role, tools=tools, **kw)
+
+    monkeypatch.setattr(fake_llm, "chat", chat_over_hard_is_too_long)
+
+    r = await app.agent.run_turn(current, session_id=sid)
+    assert r["status"] == "done", r
+    assert rejected and rejected[0][0] == "chat"  # 主轮请求确实被本地完整预算拒发过
+    assert app.db.one("SELECT COUNT(*) AS n FROM compactions WHERE session_id=?", (sid,))["n"] == 1  # 只压一次
+    rows = app.db.all("SELECT role, content, compacted FROM messages WHERE session_id=? ORDER BY created_at, rowid", (sid,))
+    first_old = next(row for row in rows if row["content"].startswith("问题0 "))
+    assert first_old["compacted"] == 1  # 首条旧消息被压
+    assert any(row["role"] == "user" and row["content"].startswith("[早前对话摘要]") for row in rows)  # 有摘要
+    current_rows = [row for row in rows if row["role"] == "user" and row["content"] == current]
+    assert len(current_rows) == 1 and current_rows[0]["compacted"] in (0, None)  # 当前输入完整保留
+    last_chat = [c for c in fake_llm.calls if c["role"] == "chat"][-1]
+    assert any(current in str(m.get("content")) for m in last_chat["messages"])
+    assert not [mid for mid, s in app.agent.streams.owners.items() if s.identity["session_id"] == sid]
+    starts = [p["message_id"] for p in _payloads(app, "delta.message_start") if p["role"] == "assistant"]
+    ends = [p["message_id"] for p in _payloads(app, "delta.message_done") if p["message_id"] in starts]
+    assert starts and sorted(ends) == sorted(starts)
+
+
+async def test_visible_turn_can_wait_for_existing_background_compaction(app, fake_llm, monkeypatch):
+    """后台先拿到会话锁，下一条输入跨过硬限。前台等锁时，持锁的整理仍须能过模型门。"""
+    from pam.conf.config import Provider
+    from pam.model import llm, model_gate
+
+    sid, cp = "main", app.agent.compaction
+    gate = model_gate.ModelGate(capacity=lambda _: 4)
+    gate.user_active = app.agent.user_turn_active
+    monkeypatch.setattr(fake_llm, "gate", gate, raising=False)
+    app.job_manager.gate.attach()
+    provider = Provider("local", "http://127.0.0.1:1/v1", None, ["*"])
+    _fill(app)
+    n = _tokens(app)
+    budget = set_budget(monkeypatch, trigger=n - 200, hard=n - 10, keep_recent=200)
+    Slow(fake_llm, delay=0)
+    holder, waiter = asyncio.Event(), asyncio.Event()
+    admitted = []
+    run = cp.run
+
+    async def observe_run(sid, force, background, **kwargs):
+        if not background:
+            waiter.set()
+        return await run(sid, force, background, **kwargs)
+
+    async def check_gate(messages):
+        role = fake_llm.calls[-1]["role"]
+        if role not in ("flush", "compaction"):
+            return
+        holder.set()
+        await waiter.wait()
+
+        async def upstream():
+            admitted.append((role, gate.user_on(), llm.idle_now()))
+
+        await gate.run(provider, upstream, prio=model_gate.guess(role))
+
+    monkeypatch.setattr(cp, "run", observe_run)
+    fake_llm.hook = check_gate
+    cp.after_turn(sid)
+    tasks = [cp._compacting[sid]]
+    try:
+        await asyncio.wait_for(holder.wait(), 5)
+        assert cp._locks[sid].locked()
+        text = "下一条合成请求" * 6
+        mid = app.session_store.add_message(sid, "user", text)
+        assert budget.hard < n
+        tasks.append(asyncio.create_task(app.agent.run_turn(text, session_id=sid, input_message_id=mid)))
+        _, pending = await asyncio.wait(tasks, timeout=5)
+        assert not pending, "前台等压缩锁，后台整理仍在等前台回合结束"
+        assert tasks[1].result()["status"] == "done"
+    finally:
+        waiter.set()
+        gate.user_active = lambda: False
+        gate.wake_all()
+        await asyncio.gather(*tasks, return_exceptions=True)
+    assert {role for role, _, _ in admitted} == {"flush", "compaction"}
+    assert all(visible and idle for _, visible, idle in admitted)
+    assert app.db.one("SELECT count(*) AS n FROM compactions WHERE session_id=?", (sid,))["n"] == 1
+    assert app.db.one("SELECT content, compacted FROM messages WHERE message_id=?", (mid,)) == {"content": text, "compacted": 0}
+    assert not any(s.identity["session_id"] == sid for s in app.agent.streams.owners.values())

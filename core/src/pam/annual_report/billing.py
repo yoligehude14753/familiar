@@ -25,6 +25,7 @@ from .types import Session, Usage, UsageEvidence, human_tokens, pct_auto, pct_co
 BILL_DIMS: tuple[str, ...] = ("input", "cached_input", "cache_write", "output")
 BILL_TOTAL = "total"
 FORMULA = "input + cached_input + cache_write + output = total"
+INCOMPLETE_FORMULA = "known subtotal includes unsplit input; exact total/ratios withheld"
 VIEW_SCHEMA = "pam.annual_report.billing.view/1"
 
 STATUS_LABELS: dict[str, dict[str, str]] = {
@@ -84,6 +85,7 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "note_unverified": "旧缓存没有来源字段证据，无法判定未报分项是否为 0。",
         "note_unpriced": "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。",
         "note_cost_partial": "用量账单未完整上报，金额不当作完整账单。",
+        "note_unsplit": "未拆分输入已计入已知小计；精确总计与比例暂不计算。",
     },
     "en": {
         "input": "Fresh input",
@@ -114,6 +116,7 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "note_unverified": "Unverified cache has no field evidence; missing components cannot be treated as zero.",
         "note_unpriced": "Some models are unpriced: their tokens are kept, no default price is applied, and the amount covers priced usage only.",
         "note_cost_partial": "Usage is incomplete, so the amount is not a complete bill.",
+        "note_unsplit": "Unsplit input is included in the known subtotal; exact totals and ratios are withheld.",
     },
 }
 
@@ -138,9 +141,9 @@ def _ratio_specs(
 ) -> dict[str, dict[str, Any]]:
     """把账单比例折成统一展示规格（分子 / 分母 / 规范展示串 / 精度）。
 
-    完整账单且四项整数齐全时，直接由整数分子分母做一次十进制 ROUND_HALF_UP，绝不先
-    把 ratio 舍到四位再格式化。只有没有整数明细的旧形状才回退到原比例一致格式化；
-    账单不可用 / 分母为 0 / 缺项时 display 为空，不把缺项伪装成 0%。
+    结构化账单的四项整数齐全且守恒时，六项比例统一由整数分子 / 真分母经 `pct_counts()` 算一次，
+    绝不再依赖 tokens 上预舍入的 ratio 字段；分母为 0 / 缺项 ⇒ unavailable 且 display 为空，
+    分子 0 + 有效分母 ⇒ `0.00%`。只有没有 dimensions 的旧形状在整数明细不齐时才回退旧比例兼容。
     """
     total_value = total_cell.get("value") if token_available else None
     dim_values: list[int | None] = []
@@ -161,19 +164,23 @@ def _ratio_specs(
         and all_dims_known
         and sum(int(value or 0) for value in dim_values) == total_value
     )
-    if structured and not counts_ok:
-        # 有 dimensions 但四项不齐 / 合计不一致：账单比例不可用，绝不回退旧 ratio 字段。
-        return {key: {"available": False, "display": "", "digits": 0} for key in _RATIO_KEYS}
     ratio_map = ratios if token_available and isinstance(ratios, dict) else {}
+    pairs: dict[str, tuple[int, int]] = {}
     if counts_ok:
         raw = {dim: int(dim_values[index] or 0) for index, dim in enumerate(BILL_DIMS)}
-        # P1 输出占比的唯一依据是完整账单的整数 output/total；其余比率继续沿用既有口径。
-        pairs: dict[str, tuple[int, int]] = {
-            "output_ratio": (raw["output"], int(total_value)),
-            "write_ratio": (raw["output"], int(total_value)),
+        input_side = raw["input"] + raw["cached_input"] + raw["cache_write"]
+        total_int = int(total_value)
+        pairs = {
+            "input_ratio": (input_side, total_int),
+            "output_ratio": (raw["output"], total_int),
+            "cache_hit_ratio": (raw["cached_input"], input_side),
+            "new_input_ratio": (raw["input"], total_int),
+            "read_ratio": (raw["cached_input"] + raw["cache_write"], total_int),
+            "write_ratio": (raw["output"], total_int),
         }
-    else:
-        pairs = {}
+    elif structured or not token_available:
+        # 结构化账单四项不齐 / 合计不一致，或账单不可用：比例一律不可用，绝不回退旧 ratio 字段。
+        return {key: {"available": False, "display": "", "digits": 0} for key in _RATIO_KEYS}
 
     specs: dict[str, dict[str, Any]] = {}
     for key in _RATIO_KEYS:
@@ -192,6 +199,7 @@ def _ratio_specs(
                 spec["ratio"] = ratio_value
             specs[key] = spec
             continue
+        # 仅旧形状（无 dimensions）整数明细不齐时保留预舍入比例兼容。
         has_denominator = (
             token_available
             and isinstance(total_value, int) and not isinstance(total_value, bool)
@@ -229,19 +237,112 @@ def ratio_specs(tokens: Any) -> dict[str, dict[str, Any]]:
 
 
 def bill_flags(tokens: Any, cost: Any) -> dict[str, bool]:
-    """独立返回 Token 与金额可用性；缺价只影响金额，不拿来替代缺量。"""
+    """独立返回 Token 与金额可用性；与 ``present()`` 共用同一份完整性判据。"""
     token_map = tokens if isinstance(tokens, dict) else {}
     structured = isinstance(token_map.get("dimensions"), dict)
     if structured:
         *_rest, token_available = _structured_tokens_view(token_map)
     else:
         *_rest, token_available = _unverified_tokens_view(token_map)
+    state = _cost_completeness(tokens, cost, token_available=bool(token_available), structured=structured)
+    return {"tokens": bool(token_available), "cost": bool(state["available"])}
+
+
+def _cost_completeness(tokens: Any, cost: Any, *, token_available: bool,
+                       structured: bool | None = None) -> dict[str, Any]:
+    """账单成本的唯一完整性判据：``bill_flags()`` / ``present()`` / RPC 都读这一份。
+
+    - 缺少价格 / 未计价 / 缺量 / 估算 / 旧缓存不可判定 → ``available=False``（绝不冒充完整 ``$0.00``）；
+    - 明确已计价且金额就是 0（含空盘明确零）→ ``available=True``、``$0.00``；
+    - 结构化 Token 四项缺失 / 不守恒时，残留的“完整成本”一并降级，但已计价小计仍保留。
+    """
+    token_map = tokens if isinstance(tokens, dict) else {}
     cost_map = cost if isinstance(cost, dict) else {}
-    cost_available = bool(cost_map.get("available", True)) if cost_map else False
-    if structured and not token_available:
-        # 结构化 Token 四项缺失 / 合计不守恒时，残留的“完整成本”不能继续成立。
-        cost_available = False
-    return {"tokens": bool(token_available), "cost": cost_available}
+    if structured is None:
+        structured = isinstance(token_map.get("dimensions"), dict)
+    token_available = bool(token_available)
+    cost_structured = bool(cost_map) and (
+        structured or any(key in cost_map for key in ("available", "priced", "status", "price_source"))
+    )
+    if not cost_map:
+        return {"available": False, "priced": False, "status": "missing",
+                "has_priced_usage": False, "known_cost_available": False,
+                "structured": structured, "cost_structured": False}
+
+    def _number(value: Any) -> float | None:
+        if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+            return None
+        try:
+            out = float(value)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return out if math.isfinite(out) else None
+
+    usd_number = _number(cost_map.get("usd")) or 0.0
+    savings_number = _number(cost_map.get("cache_savings_usd")) or 0.0
+    raw_by_model = cost_map.get("by_model") if isinstance(cost_map.get("by_model"), list) else []
+    explicit_priced = cost_map.get("has_priced_usage")
+    if isinstance(explicit_priced, bool):
+        has_priced_usage = explicit_priced
+    elif raw_by_model:
+        has_priced_usage = True
+    elif cost_structured:
+        has_priced_usage = bool(usd_number > 0 or savings_number > 0)
+    else:
+        has_priced_usage = bool(usd_number > 0 or savings_number > 0)
+
+    raw_status = str(cost_map.get("status") or "").strip()
+    raw_available = bool(cost_map.get("available", True))
+    raw_priced = bool(cost_map.get("priced", raw_available))
+    unpriced_tokens = int(cost_map.get("unpriced_tokens") or 0)
+    complete_statuses = {"priced", "reported", "derived", "complete"}
+    incomplete_statuses = {"unpriced", "missing", "partial", "estimated", "unverified", "conflict"}
+    if raw_status:
+        status = raw_status
+    elif raw_available:
+        status = "priced" if raw_priced else "unpriced"
+    else:
+        status = "missing"
+    malformed = bool(structured and not token_available)
+    if malformed and status in complete_statuses:
+        status = "partial"
+    if cost_structured:
+        if status == "empty":
+            available = bool(raw_available and raw_priced and unpriced_tokens == 0 and not malformed)
+        else:
+            available = bool(
+                raw_available and raw_priced and not malformed
+                and status not in incomplete_statuses and unpriced_tokens == 0
+            )
+    else:
+        # 旧形状没有 available/priced/status 字段时按历史口径视为可用；显式不可用 / 缺价一律降级。
+        available = bool(raw_available and not malformed)
+        if raw_status in incomplete_statuses or unpriced_tokens > 0:
+            available = False
+        if "priced" in cost_map and cost_map.get("priced") is False:
+            available = False
+    if not available:
+        if unpriced_tokens > 0 and (cost_structured or "priced" in cost_map or raw_status):
+            status = "unpriced"
+        elif raw_status in complete_statuses:
+            status = "partial"
+        elif not raw_status and not raw_available:
+            status = "missing"
+    priced = bool(available and raw_priced)
+    known_cost_available = bool(has_priced_usage)
+    if status == "empty" and not has_priced_usage:
+        known_cost_available = False
+    if status in ("unpriced", "missing") and not has_priced_usage:
+        known_cost_available = False
+    return {
+        "available": available,
+        "priced": priced,
+        "status": status,
+        "has_priced_usage": has_priced_usage,
+        "known_cost_available": known_cost_available,
+        "structured": structured,
+        "cost_structured": cost_structured,
+    }
 
 
 def _format_int(value: int | None) -> str:
@@ -255,7 +356,7 @@ def _decimal_amount(value: Any) -> Decimal:
 
 
 def _exact_part(obj: Any, exact_attr: str, fallback_attr: str) -> Decimal:
-    """取未舍入的精确金额；兼容外部 / 旧对象只带 float 字段的形状。"""
+    """取未舍入的精确金额；支持外部对象只带 float 字段的形状。"""
     exact = getattr(obj, exact_attr, None)
     if isinstance(exact, Decimal):
         return exact
@@ -409,9 +510,9 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
             "unverified_records": int(c["unverified"]),
         }
 
-    total_available = all(dimensions[dim]["available"] for dim in BILL_DIMS)
-    total_value = sum(int(dimensions[dim]["value"] or 0) for dim in BILL_DIMS) if total_available else None
     unsplit = sum(usage.unsplit_input() for usage, evidence in records if evidence and not evidence.estimated)
+    total_available = all(dimensions[dim]["available"] for dim in BILL_DIMS) and unsplit == 0
+    total_value = sum(int(dimensions[dim]["value"] or 0) for dim in BILL_DIMS) if total_available else None
     total_known = sum(int(dimensions[dim]["known_sum"]) for dim in BILL_DIMS) + unsplit
     if total_records == 0:
         total_status = "empty"
@@ -464,7 +565,8 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
         ratios = {
             "input_ratio": round(_safe_ratio(input_side, total_tokens), 4),
             "output_ratio": round(_safe_ratio(raw_sum["output"], total_tokens), 4),
-            "cache_hit_ratio": round(_safe_ratio(raw_sum["cached_input"], max(1, input_side)), 4),
+            "cache_hit_ratio": (round(_safe_ratio(raw_sum["cached_input"], input_side), 4)
+                                if input_side else (0.0 if total_records == 0 else None)),
             "new_input_ratio": round(_safe_ratio(raw_sum["input"], total_tokens), 4),
             "read_ratio": round(_safe_ratio(raw_sum["cached_input"] + raw_sum["cache_write"], total_tokens), 4),
             "write_ratio": round(_safe_ratio(raw_sum["output"], total_tokens), 4),
@@ -488,7 +590,7 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
         "available": bool(total_available),
         "reported": bool(reported),
         "status": status,
-        "formula": FORMULA,
+        "formula": FORMULA if total_available else INCOMPLETE_FORMULA,
         "dimensions": dimensions,
         "records": int(total_records),
         "sessions": int(len(sessions)),
@@ -500,7 +602,7 @@ def build_tokens(sessions: Sequence[Session]) -> dict[str, Any]:
 
 
 def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str, Any] | None = None,
-               prices: Sequence[Any] | None = None) -> dict[str, Any]:
+               prices: Sequence[Any] | None = None, coverage_complete: bool = True) -> dict[str, Any]:
     """会话 + 价目快照 → ``census.cost``（有价小计 / 未计价模型 / 价格来源 / 正确舍入）。"""
     token_facts = tokens if isinstance(tokens, dict) else build_tokens(sessions)
     session_prices = list(prices) if prices is not None else [book.price_session(session) for session in sessions]
@@ -617,6 +719,12 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         cost_status = "priced"
         cost_available = True
         cost_priced = True
+    if not coverage_complete:
+        # 聚合 / 设备覆盖不完整：未知部分不是 0，费用不能宣告为完整账单；已知小计字段原样保留。
+        cost_available = False
+        cost_priced = False
+        if cost_status in {"priced", "reported", "derived", "complete", "empty"}:
+            cost_status = "partial"
 
     return {
         "usd": usd_rounded,
@@ -642,11 +750,24 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
 
 
 def build_billing(sessions: Sequence[Session], book: PriceBook | None = None, *,
-                  prices: Sequence[Any] | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+                  prices: Sequence[Any] | None = None,
+                  coverage_complete: bool = True) -> tuple[dict[str, Any], dict[str, Any]]:
     """唯一账单入口：返回 ``(tokens_block, cost_block)``；census 直接使用这两个结构化事实。"""
     price_book = book or PriceBook.load()
     tokens = build_tokens(sessions)
-    cost = build_cost(sessions, price_book, tokens=tokens, prices=prices)
+    if not coverage_complete and tokens.get("available") is not False:
+        # 远端覆盖不完整时未知部分是缺失证据而不是 0：Token 合计与比例同样不能宣告完整，保留已知小计。
+        tokens = build_tokens([*sessions, Session(
+            source="unknown",
+            agent="unknown",
+            session_id="__ingest_coverage_incomplete__",
+            path="",
+            started_at=0.0,
+            ended_at=0.0,
+            usage_missing=1,
+        )])
+    cost = build_cost(sessions, price_book, tokens=tokens, prices=prices,
+                      coverage_complete=coverage_complete)
     return tokens, cost
 
 
@@ -740,6 +861,8 @@ def _structured_tokens_view(tokens: dict[str, Any]) -> tuple[
     total_raw_value = total_cell_raw.get("value")
     dims_sum = sum(int(dim["value"]) for dim in dims) if all_dims_available else None
     total_available = (
+        int(tokens.get("unsplit_input") or 0) == 0
+        and
         bool(total_cell_raw.get("available"))
         and all_dims_available
         and isinstance(total_raw_value, int) and not isinstance(total_raw_value, bool)
@@ -817,6 +940,15 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
         dims, ratios, total_cell, status, token_available = _unverified_tokens_view(token_map)
     specs = _ratio_specs(dims, total_cell, ratios, token_available, structured=structured)
     ratio_display = {key: specs[key]["display"] for key in _RATIO_KEYS}
+    ratios_view: dict[str, float | None] | None = None
+    if token_available:
+        ratios_view = {}
+        for key in _RATIO_KEYS:
+            spec = specs[key]
+            value = spec.get("ratio")
+            ratios_view[key] = (round(float(value), 4)
+                                if spec.get("available") and isinstance(value, (int, float))
+                                and not isinstance(value, bool) else None)
 
     rows: list[dict[str, Any]] = []
     for idx, dim in enumerate(BILL_DIMS):
@@ -862,24 +994,14 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
         amount = _decimal_amount(value)
         return amount if amount.is_finite() else None
 
-    cost_structured = bool(cost_map) and (
-        structured or any(key in cost_map for key in ("available", "priced", "status", "price_source"))
-    )
+    cost_state = _cost_completeness(token_map, cost_map, token_available=bool(token_available),
+                                    structured=structured)
+    cost_structured = bool(cost_state["cost_structured"])
     if cost_structured:
         money = _format_money
-    cost_available = bool(cost_map.get("available", True)) if cost_map else False
-    if not cost_map:
-        cost_available = False
-    cost_priced = bool(cost_map.get("priced", cost_available))
-    cost_status = str(cost_map.get("status") or ("priced" if cost_available else "missing"))
-    malformed_structured_tokens = bool(structured and not token_available)
-    if malformed_structured_tokens and cost_map:
-        # Token 四项缺失 / 不守恒时，不承认残留的完整价格、原价或缓存节省；
-        # 有价小计仍按「已计价小计」保留。
-        cost_available = False
-        cost_priced = False
-        if cost_status in {"priced", "reported", "derived", "complete"}:
-            cost_status = "partial"
+    cost_available = bool(cost_state["available"])
+    cost_priced = bool(cost_state["priced"])
+    cost_status = str(cost_state["status"])
     usd_number = _amount_number(cost_map.get("usd"))
     savings_number = _amount_number(cost_map.get("cache_savings_usd"))
     raw_number = _amount_number(cost_map.get("raw_cost_usd"))
@@ -904,16 +1026,8 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
             if not row.get("usd_display"):
                 row["usd_display"] = money(row_value)
         by_model_view.append(row)
-    explicit_priced = cost_map.get("has_priced_usage")
-    if isinstance(explicit_priced, bool):
-        has_priced_usage = explicit_priced
-    elif by_model_view:
-        has_priced_usage = True
-    elif cost_structured:
-        has_priced_usage = False
-    else:
-        has_priced_usage = bool(usd_value > 0 or savings_value > 0)
-    known_cost_available = bool(has_priced_usage)
+    has_priced_usage = bool(cost_state["has_priced_usage"])
+    known_cost_available = bool(cost_state["known_cost_available"])
     complete_cost_available = bool(cost_available and has_priced_usage)
     raw_price_source = cost_map.get("price_source")
     price_source = public_price_source(raw_price_source)
@@ -938,16 +1052,23 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
             notes.append(labels["note_cost_partial"])
     if unpriced_tokens > 0:
         notes.append(labels["note_unpriced"])
+    unsplit_input = int(token_map.get("unsplit_input") or 0)
+    if unsplit_input > 0:
+        notes.append(labels["note_unsplit"])
     if cost_status == "unverified" and labels["note_unverified"] not in notes:
         notes.append(labels["note_unverified"])
     if (cost_status == "estimated" or token_map.get("estimated_sessions")) and labels["note_estimated"] not in notes:
         notes.append(labels["note_estimated"])
-    note_text = " ".join(dict.fromkeys(n for n in notes if n))
     cost_note = ""
     if unpriced_tokens > 0:
         cost_note = labels["note_unpriced"]
+    elif not cost_available and cost_status == "unpriced":
+        cost_note = labels["note_unpriced"]
     elif not cost_available and cost_status in {"unverified", "estimated", "partial", "missing"}:
         cost_note = labels["note_cost_partial"] if status != "unverified" else labels["note_unverified"]
+    if cost_note and cost_note not in notes:
+        notes.append(cost_note)
+    note_text = " ".join(dict.fromkeys(n for n in notes if n))
 
     caption = (labels["caption_empty"] if status == "empty"
                else labels["caption_complete"] if token_available
@@ -1033,17 +1154,27 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
         "available": bool(token_available),
         "reported": (bool(token_available and token_map.get("reported", token_available))
                      if structured else bool(token_available)),
-        "formula": str(token_map.get("formula") or FORMULA),
+        "formula": FORMULA if token_available else INCOMPLETE_FORMULA,
         "caption": caption,
         "rows": rows,
         "total": total_row,
-        "ratios": ratios,
+        "ratios": ratios_view,
         "ratio_display": ratio_display,
         "ratio_specs": specs,
         "cost": cost_view,
         "by_model": by_model_view,
         "price_snapshot": price_snapshot,
         "note": note_text,
+        "receipt": {
+            "state": ("empty" if status == "empty" and not unpriced_tokens
+                      else "complete" if token_available and complete_cost_available
+                      else "unpriced" if unpriced_tokens > 0 or cost_status == "unpriced"
+                      else "partial"),
+            "status": status,
+            "cost_status": cost_status,
+            "note": note_text,
+            "known_subtotal_display": _format_int(shown_total),
+        },
         "accessible_title": accessible_title,
         "accessible": accessible,
     }

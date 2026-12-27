@@ -156,6 +156,9 @@ class FakePresentations:
 
 
 def fake_app(tmp_path: Path, *, refuse=(), fail_patch=None, fail_drop=None) -> SimpleNamespace:
+    from pam.annual_report.plugin import DeliveryHooks
+    from pam.works import artifacts
+    artifacts.register_delivery_owner("annual_report", DeliveryHooks())
     db = FakeDB()
     ws = FakeWS(tmp_path / "ws")
     return SimpleNamespace(cfg=SimpleNamespace(data_dir=tmp_path / "data", language="zh"), db=db, ws=ws,
@@ -274,7 +277,8 @@ def test_preview_card_has_no_action_fields(tmp_path):
     rpc._publish(app, HTML, title=TITLE, state={})
     data = app.presentations.cards[1]["data"]
 
-    contract = {"artifact_id", "title", "html", "sandbox", "network", "url", "height", "annual_report"}
+    contract = {"artifact_id", "title", "html", "sandbox", "network", "url", "height", "annual_report",
+                "delivery_owner", "delivery"}
     assert contract <= set(data)
     # 真实 Presentations 接口会把版本登记字段一起写进 data；除它之外不许多出别的键
     assert set(data) - contract <= {"artifact_sha256", "artifact_version"}

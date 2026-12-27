@@ -109,12 +109,12 @@ class KvPrefix:
 
 
 # 允许按登记表通用处理任意表的模块：展开不出表名的写入只许出现在这里（和 db.py）
-GENERIC = ("datalife.data_controls", "store.db_salvage", "store.db_maint", "store.retention", "mem.forget_run", "store.tables")
+GENERIC = ("datalife.data_controls", "store.db_salvage", "store.db_maint", "store.retention", "mem.forget_run", "store.tables", "store.agent_sessions")
 
 _SESSION_MIRROR = {  # 固定列白名单：已部署版本没有的迁移列不接收，不凭请求扩充表结构（原 hybrid.sessions.COLUMNS，X19 搬进来）
-    "sessions": "session_id kind title parent_id context summary pinned archived created_at updated_at depth seen_at manual_unread archived_at pinned_at",
-    "messages": "message_id session_id role content tool_calls tool_call_id name reply_to meta compacted created_at reply_target updated_at",
-    "compactions": "compaction_id session_id first_message_id last_message_id replaced summary_message_id summary_text flushed model created_at",
+    "sessions": "session_id kind title parent_id context summary pinned archived created_at updated_at depth seen_at manual_unread archived_at pinned_at next_message_seq settled_turn_seq",
+    "messages": "message_id session_id role content tool_calls tool_call_id name reply_to meta compacted created_at reply_target updated_at session_seq",
+    "compactions": "compaction_id session_id first_message_id last_message_id replaced summary_message_id summary_text flushed model created_at first_seq last_seq",
     "todos": "session_id items updated_at",
     "presentations": "presentation_id kind data session_id message_id state created_at updated_at state_seq",
     "approvals": "approval_id tool payload scope origin session_id status decision edited_payload reason created_at decided_at card message_id job_id idea_id turn_id audit",
@@ -129,7 +129,7 @@ def _mirror(t: str) -> tuple[str, ...]:
     return tuple(_SESSION_MIRROR[t].split())
 
 
-_CHAT_KEPT = "消息行不删；正文命中的行由 chat.sessions.forget 钩子按行删（forget.CHAT_KEPT），压缩摘要和工具参数也在那里清"
+_CHAT_KEPT = "消息行不删；正文、工具参数和 meta（含 reasoning）命中的行由 chat.sessions.forget 钩子按行删（forget.CHAT_KEPT），压缩摘要也在那里清"
 _FOLLOWUP = "命中只列为「后续事项」交还用户，不改（forget.FOLLOWUP_NOTE）"
 _HOST = {
     "session_owner": "云端：每个会话现在谁有写权、到第几个 epoch。删了 epoch 从头数，Mac 上旧 epoch 的迟到写入会被当成新的接受",
@@ -157,6 +157,21 @@ TABLES: dict[str, Table] = {
     "kv": Table("U03", "store.db", "other", why="键值表：按前缀分属主，见下面的 KV；导出 / 重置按 KV 的 data 分类"),
     "events": Table("U03", "store.events", "other", text_cols=("payload",), on_hit="delete", session_col="session_id", on_session="hook", on_message="hook",
                     hook="pam.store.events:forget", why="事件日志：不导出，导入 / 重置清空。忘掉 X 删命中的行；删会话 / 删消息走 events.forget（sessions.updated 留着）"),
+    # ---- U05 跨 Core 模型资源租约（独立租约库 resource_leases.db，不在 pam.db）
+    "resource_capacities": Table("U05", "model.resource_lease_store", "other",
+                                 why="跨 Core 模型资源容量声明：独立租约库进程协调状态，不存对话原文"),
+    "resource_leases": Table("U05", "model.resource_lease_store", "other",
+                             why="跨 Core 模型资源租约台账：独立租约库进程协调状态，不存对话原文"),
+    "resource_peer_nonces": Table("U05", "model.resource_lease_store", "other",
+                                  why="跨 Core 租约签名防重放 nonce 窗口：独立租约库短暂防重放状态，不存对话原文"),
+    # ---- U25 远程 Agent Worker 登记与持久任务队列
+    "agent_worker_nodes": Table("U25", "entry.agent_workers", "keep",
+                                why="已登记 Agent Worker 能力与并发上限：本机节点登记，同 devices 不导出、重置保留"),
+    "agent_worker_tasks": Table("U25", "entry.agent_workers", "login",
+                                text_cols=("payload", "progress_json", "result_json", "error"),
+                                on_hit="blank", blank_vals=(("payload", "{}"), ("progress_json", "null")),
+                                session_col="parent_session_id", on_session="delete",
+                                why="Agent Worker 持久任务队列与租约状态：本机运行时调度账本，不导出、导入不覆盖、重置清空"),
     # ---- U05 模型 / 作业运行账（usage 的属主模块 ledger 现在登记在 U03，随模块搬家对齐）
     "usage": Table("U05", "store.ledger", "user", session_col="session_id", on_session="null", mirror_cols=_mirror("usage"), append_only=True,
                    why="用量账不存原文；删会话时行保留、会话号置空，用量总数才和上游账单对得上"),
@@ -184,6 +199,12 @@ TABLES: dict[str, Table] = {
     "audit_events": Table("U26", "team.store", "user", created_in="team.store",
                           why="只追加的团队审计：动作名、成员号、设备号、目标号、结果码，meta_json 是键值元数据（不含正文）。"
                               "audit(db, …) 是唯一写入口；追责依据，「忘掉 X」与删会话都不清它（没有会话列）"),
+    "participant_invites": Table("U26", "team.participant", "other", session_col="session_id", on_session="delete",
+                                 why="单会话参与者邀请（只存 token_sha、owner_core/session_id 绑定、有效期与使用/撤销时间；"
+                                     "邀请明文只在创建响应返回一次，不存原文）"),
+    "participants": Table("U26", "team.participant", "other", session_col="session_id", on_session="delete",
+                          why="单会话参与者（只存 credential_sha、owner_core/session_id、显示名、状态与时间；"
+                              "凭据明文只在兑换响应返回一次，不存原文，重连凭据持续到 Owner 撤销）"),
     "iterations": Table("U26", "iteration.pipeline", "share", created_in="team.store",
                         why="iterations.jsonl 的只读投影（账本是唯一真相，这张表可随时 rebuild）：摘要与检查点都是账本行的副本，"
                             "由 iteration 模块重建，不做行级遗忘；按项目级导出"),
@@ -229,11 +250,8 @@ TABLES: dict[str, Table] = {
                                keep=Keep("at", 30, "PAM_KEEP_MEMORY_RECALL_DAYS"),
                                why="注入留痕：哪一轮把哪条记忆带进了 prompt。不存记忆正文（ref 是编号）；query 是他的原话，算原文，所以忘掉命中删行、删会话跟着删"),
     # 放在 memory_items 之后：钩子要在条目删完以后，把源已经没了的索引行一起清（索引里存的是整段原文，不等 reindex）
-    "memory_fts": Table("U10", "mem.memory", "other", text_cols=("text",), on_hit="hook", hook="pam.mem.memory:forget",
-                        why="全文索引：存着条目 / 结论 / 文件分块的整段原文。遗忘当下由钩子删命中的行和源已没了的行（不等 reindex），再按持久标记重建；导出 / 重置不单独处理"),
-    # 放在 memory_fts 之后：它的钩子先删索引行，向量再按索引里已经没有的 ref 删
-    "memory_vectors": Table("U10", "mem.memory_vectors", "other", on_hit="hook", hook="pam.mem.memory_vectors:forget",
-                            why="检索用的向量副本：不存原文（ref 是索引键，vec 是由原文算出的向量）；遗忘时钩子删掉索引里已没有的 ref，模型换了整表作废"),
+    "memory_fts": Table("U10", "mem.forget_run", "other", text_cols=("text", "topic"), on_hit="hook", hook="pam.mem.memory:forget",
+                        why="全文索引：存着条目 / 结论 / 文件分块的整段原文（topic / bigrams 是检索投影）。遗忘当下由钩子删命中的行和源已没了的行（不等 reindex），再按持久标记重建；导出 / 重置不单独处理"),
     "people_same": Table("U10", "mem.people_graph", "user", text_cols=("a", "b", "reason", "page", "extra"), on_hit="hook", hook="pam.mem.people_graph:forget"),
     "people_seen": Table("U10", "mem.people_graph", "user", text_cols=("name", "place"), on_hit="hook", hook="pam.mem.people_graph:forget"),
     "work_links": Table("U10", "mem.work_graph", "user", text_cols=("evidence",), on_hit="hook", on_device="hook", hook="pam.mem.work_graph:forget"),
@@ -250,8 +268,18 @@ TABLES: dict[str, Table] = {
                             why="只追加的删除审计（时间 / 类别 / 条数 / 摘要哈希，不含原文）：触发器禁止 UPDATE 和 DELETE，"
                                 "遗忘清单里它是 keep，所以自己也不清它", created_in="store.db"),
     # ---- U11 摄入
+    # agent_sessions.db（v3 拆库）：其他 AI 工具会话的观察 / 正文 / 来源水位 / 文件水位；属主 U11，建表语句在 store.agent_sessions
+    "agent_observations": Table("U11", "ingest", "user", text_cols=("entities", "event", "raw_ref"), on_hit="hook", on_device="hook", device_col="device_id",
+                                hook="pam.ingest:forget", created_in="store.agent_sessions",
+                                why="agent.* 观察热表（agent_sessions.db）：正文在 agent_observation_bodies；和 pam.db 的 observations 同一个属主规则"),
+    "agent_observation_bodies": Table("U11", "ingest", "user", text_cols=("text",), on_hit="hook", on_device="hook",
+                                      hook="pam.ingest:forget", created_in="store.agent_sessions",
+                                      why="agent.* 观察正文冷表（agent_sessions.db）：和 agent_observations 同事务删 / 改"),
     "agent_ingest_files": Table("U11", "agent_ingest.scanner", "source", text_cols=("state",), on_hit="hook", on_device="delete", hook="pam.ingest:forget",
-                                why="其他 AI 工具会话文件的读取进度；state 里的标题、改过的文件也是读到的内容"),
+                                created_in="store.agent_sessions",
+                                why="其他 AI 工具会话文件的读取进度（agent_sessions.db）；state 里的标题、改过的文件也是读到的内容"),
+    "agent_ingest_sources": Table("U11", "ingest", "source", on_hit="none", created_in="store.agent_sessions",
+                                  why="agent.* 数据源的读取进度（agent_sessions.db）：拆库后的 ingest_sources 对应表，整源删除 / 设备删除由 ingest.forget 与 forget 引擎处理"),
     "ingest_sources": Table("U11", "ingest", "source", why="手机 / 电脑上数据源的读取进度"),
     "observations": Table("U11", "ingest", "user", text_cols=("entities", "event"), on_hit="hook", on_device="hook", device_col="device_id",
                           hook="pam.ingest:forget", why="热表：正文在 observation_bodies（docs/design/observation-cold-storage.md）"),
@@ -283,13 +311,14 @@ TABLES: dict[str, Table] = {
     "message_reactions": Table("U13", "turn.reactions", "user", session_col="session_id", on_session="delete", message_col="message_id", on_message="delete",
                                mirror_cols=_mirror("message_reactions")),
     # ---- U14 会话与人设
-    "messages": Table("U14", "chat.sessions", "user", text_cols=("content", "tool_calls", "meta"), on_hit="keep", why=_CHAT_KEPT,
-                      session_col="session_id", on_session="delete", message_col="message_id", on_message="delete", mirror_cols=_mirror("messages"), upsert="session_store.message_upsert_row"),
+    "messages": Table("U14", "chat.sessions", "user", text_cols=("content", "tool_calls", "meta"), on_hit="hook", hook="pam.chat.sessions:forget",
+                      why=_CHAT_KEPT, session_col="session_id", on_session="delete", message_col="message_id", on_message="delete",
+                      mirror_cols=_mirror("messages"), upsert="session_store.message_upsert_row"),
     "messages_fts": Table("U14", "chat.search", "other", text_cols=("content",), on_hit="keep", why="全文索引：触发器随 messages 同步，导出 / 重置不单独处理"),
     "presentations": Table("U14", "chat.presentations", "user", text_cols=("data", "state"), on_hit="blank", blank_vals=(("data", "{}"), ("state", "{}")),
                            session_col="session_id", on_session="delete", message_col="message_id", on_message="delete", mirror_cols=_mirror("presentations"), upsert="presentations.upsert_row"),
     # 标题 / 摘要是他的东西被召回的另一张脸（聊天列表、侧栏）：遗忘时由会话表的属主钩子 sessions.session_text 按行删（清册里是 hook，不是 keep）
-    "sessions": Table("U14", "chat.sessions", "user", text_cols=("title", "summary"), on_hit="hook", hook="pam.chat.sessions:session_text",
+    "sessions": Table("U14", "turn.turn_registry", "user", text_cols=("title", "summary"), on_hit="hook", hook="pam.chat.sessions:session_text",
                       session_col="session_id", on_session="delete", mirror_cols=_mirror("sessions"), upsert="session_store.session_upsert_row",
                       why="会话的标题和摘要会带着那件事出现在聊天列表上：遗忘时按行删，删空了留占位；context 是本机的来源标记（origin_kind / goal_id / unit_id），不存原文"),
     "todos": Table("U14", "chat.sessions", "user", text_cols=("items",), on_hit="hook", hook="pam.chat.sessions:forget", session_col="session_id", on_session="delete",
@@ -407,7 +436,10 @@ FACE: dict[str, tuple] = {   # 表名 -> (类别, 遗忘方式[, 级联列])
     "people_seen": ("people", "hook"),
     "work_links": ("background", "hook"),
     "work_nodes": ("background", "hook"),
+    "agent_observations": ("background", "hook"),
+    "agent_observation_bodies": ("background", "hook"),
     "agent_ingest_files": ("background", "hook"),
+    "agent_ingest_sources": ("background", "none"),
     "observations": ("background", "hook"),
     "observation_bodies": ("background", "hook"),
     "uploads": ("background", "hook"),
@@ -555,8 +587,6 @@ PENDING_DROP_TABLES: dict[str, Table] = {n: _pending(t) for n, t in {
                                session_col="session_id", on_session="delete",
                                why="云端隔离下来的 Mac 迟到写入：只对配对的 Core 有意义、不导出，但存的是聊天原文，重置照删"),
 }.items()}
-
-
 # ======================================================================== 键值前缀
 # 键按「最长匹配的登记前缀」找属主。读者栏只列「单元外」允许读它的模块；跨单元写别人的键按基线记账（X18 改调属主函数）。
 # 没有 pam.db 的表、存的东西在别处（内存消息流、技能文件、日记模块自己的 diary.db、工作区里的修复线索文件、人物 / 圈子页）：「忘掉 X」时 forget_run 按这个清单调钩子，签名同表钩子
@@ -596,6 +626,8 @@ KV: dict[str, KvPrefix] = {
     "group.review_settings": _p("U26", "review.rpc"),  # WP-05：全局检视设置（默认检视模型 / allowCloudReview）
     "group.review_settings.project:": _p("U26", "review.rpc"),  # + project_id：项目级检视设置
     "group.sync_paused": _p("U26", "share_sync.rpc"),
+    "project.worker_nodes:": _p("U26", "project.rpc", "setting",
+                                why="Owner Core 本地的项目 Agent Worker 授权，不随 project.json / 项目共享同步"),
     # ---- U07 设备网络与中继
     "hybrid.": _p("U07", "hybrid.identity", "keep"),
     "desktop.": _p("U07", "hybrid"),
@@ -631,8 +663,12 @@ KV: dict[str, KvPrefix] = {
     "history_loop.": _p("U10", "mem.history_loop"),
     "agents_md.proposals": _p("U10", "mem.agents_proposals", holds_text=True),  # 模型想补进 AGENTS.md 的做事规矩（待用户采纳的提议原文，Q13）
     # ---- U11 摄入
-    "ingest.": _p("U11", "ingest"),
+    "ingest.": _p("U11", "ingest", readers=("annual_report.familiar_context",)),
     "agent_ingest.": _p("U11", "agent_ingest", readers=("datalife.install_hint",)),
+    "agent_ingest.data_revision": _p("U11", "agent_ingest", "state",
+                                     readers=("annual_report.census", "annual_report.parsers.familiar")),
+    "agent_ingest.identity.": _p("U11", "agent_ingest.aggregate", "keep"),
+    "agent_ingest.aggregate.": _p("U11", "agent_ingest.aggregate", "state", readers=("annual_report.census",)),
     "device_data.seq:": _p("U11", "ingest.device_data", "source"),
     "media_results.error_done_requeued": _p("U11", "ingest.recognition"),
     "media_text.": _p("U11", "ingest.media_text"),
@@ -664,7 +700,6 @@ KV: dict[str, KvPrefix] = {
     "naming_asked": _p("U14", "chat.naming"),
     "onboarding.": _p("U14", "onboarding.state"),  # 首次打开引导：answered（答过哪几屏）/ completed_at（收尾时刻，非空即 completed）
     "nav.bar": _p("U14", "chat.nav_bar"),
-    "archive_told:": _p("U14", "chat.archive_return", per_session=True),
     "output.pref": _p("U14", "chat.output_prefs"),
     "migration.single_content.v1": _p("U13", "turn.turn_queue"),
     "reply.busy_send": _p("U13", "turn.reply_prefs"),
@@ -702,6 +737,10 @@ KV: dict[str, KvPrefix] = {
     # ---- U25 接口层
     "rendering:": _p("U25", "entry.rpc"),
     "data_sources:": _p("U25", "entry.rpc"),
+    # ---- U28 年报任务，键后缀为任务号和订阅会话号
+    "annual_report.accepted:": _p("U28", "annual_report.runner"),
+    "annual_report.pending:": _p("U28", "annual_report.runner"),
+    "annual_report.delivered:": _p("U28", "annual_report.runner"),
     # ---- 没有任何读写、只在数据分类里出现的老前缀（主备）：属主暂填 U03
     "ha.": _p("U03", "store.db", "keep", why="全仓库没有读写，只在 data_controls 的保留名单里；老主备的键"),
 }

@@ -38,6 +38,15 @@ UNATTENDED_ORIGINS = frozenset({"schedule", "hook", "proactive", "proactive_work
 # 主要聊天另收这些来源的卡（结果本来就回主聊天）；其余卡留在发起它的会话
 MAIN_CARD_ORIGINS = ("schedule", "idea", "feed", "proactive")
 
+# 持有 Owner 前台让路权的来源（W2-T2/W2-T3 契约）：只有用户当面发起、且确实需要前台让路的来源算；
+# participant / comm / comm_idle / hook / schedule / subagent / workflow / proactive* / inspiration 都不算。
+GATE_ORIGINS = frozenset({"chat", "side", "user", "upload", "artifact", "card_confirm", "feed", "idea"})
+
+
+def holds_owner_gate(origin: str | None) -> bool:
+    """这个来源的可见回合是否持有 Owner 前台让路权（Agent.user_turn_active / 后台让路 / 模型门共用）。"""
+    return (origin or "chat") in GATE_ORIGINS
+
 # 这一段（一轮回合和它派出去的子任务、管线步骤）是不是没人在场：Agent.run_turn 在自己的 task 里设，子任务的 task 从这里继承
 UNATTENDED: contextvars.ContextVar[bool] = contextvars.ContextVar("pam_unattended", default=False)
 

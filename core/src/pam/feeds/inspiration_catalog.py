@@ -7,6 +7,7 @@ import copy
 import hashlib
 import json
 import os
+import threading
 import re
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -96,8 +97,9 @@ class Catalog:
         self.root = Path(root)
         self.verify_run = verify_run
         # catalog_id → (包指纹, 通过校验的 catalog.json 或 None)；指纹不变就不再 validate（bugs-0.3.9.2 K2）。
-        # RPC 在线程池里调，并发时最多重复算一次，dict 单次读写在 CPython 下是原子的
+        # 按 catalog_id 串行校验，避免启动预热与首批请求同时全量扫包争抢 GIL
         self._validated: dict[str, tuple[str, dict | None]] = {}
+        self._read_lock = threading.RLock()
 
     def _package(self, catalog_id: str) -> Path:
         if not isinstance(catalog_id, str) or not _SAFE_ID.fullmatch(catalog_id):
@@ -146,8 +148,11 @@ class Catalog:
         signature = _signature(package)
         cached = self._validated.get(catalog_id)
         if cached is None or cached[0] != signature:
-            document = None if self._problems(catalog_id, package) else _document(package)
-            cached = self._validated[catalog_id] = (signature, document)
+            with self._read_lock:
+                cached = self._validated.get(catalog_id)
+                if cached is None or cached[0] != signature:
+                    document = None if self._problems(catalog_id, package) else _document(package)
+                    cached = self._validated[catalog_id] = (signature, document)
         if cached[1] is None:
             raise KeyError(catalog_id)
         return copy.deepcopy(cached[1])
@@ -227,9 +232,13 @@ class Catalog:
         if not root.is_dir():
             return ["package_dir must be a directory"]
         # Check undeclared scripts/references too: installation copies the whole package.
+        # Non-symlink entries under an already-resolved root cannot escape; only symlinks need realpath checks.
         try:
-            for path in root.rglob("*"):
-                path.resolve(strict=True).relative_to(root)
+            for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                for name in (*dirnames, *filenames):
+                    full = os.path.join(dirpath, name)
+                    if os.path.islink(full):
+                        Path(full).resolve(strict=True).relative_to(root)
         except (OSError, ValueError, RuntimeError):
             return ["package contains an escaping or broken symlink"]
         for name in ("catalog.json", "skill.yaml", "SKILL.md"):

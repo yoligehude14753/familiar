@@ -7,8 +7,11 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { ChatStore, keepFailed, mergeQueue, moveQueued, queueLabel } from '../src/lib/chat'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { canMoveQueuedToSide, ChatStore, keepFailed, mergeQueue, moveQueued, queueLabel, type QueueItem } from '../src/lib/chat'
 import { steerNote } from '../src/lib/steer'
+import { QueueTray } from '../src/components/QueueTray'
 
 function make(reply: (m: string, p: any) => any = () => ({})) {
   let fn: (e: any) => void = () => {}
@@ -87,6 +90,188 @@ test('message_start{queued} 来自别的端：补进排队；chat.queue.updated 
   assert.deepEqual(store.get('s1').queue.map((x) => x.message_id), ['u5'])
   assert.equal(store.get('s1').messages.at(-1)!.message_id, 'u6')
   assert.equal(store.get('s1').streaming, true)
+})
+
+test('delta.message_start 普通插入：sender 按白名单复制，普通消息结构无 sender 不变', () => {
+  const { store, ev } = make()
+  const raw = { role: 'participant', participant_id: 'p_064', display_name: '访客甲', extra: 'drop', identity: 'participant', owner_token: 'secret' }
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-p', text: '访客的话', sender: raw })
+  const m = store.get('s1').messages.find((x) => x.message_id === 'u-p')!
+  assert.deepEqual(m.sender, { role: 'participant', participant_id: 'p_064', display_name: '访客甲' })
+  assert.deepEqual(Object.keys(m.sender!).sort(), ['display_name', 'participant_id', 'role'])
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-plain', text: '普通的话' })
+  const plain = store.get('s1').messages.find((x) => x.message_id === 'u-plain')!
+  assert.equal(Object.prototype.hasOwnProperty.call(plain, 'sender'), false)
+  assert.deepEqual(Object.keys(plain).sort(), ['created_at', 'message_id', 'presentations', 'role', 'text'])
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-bad', text: '坏 sender', sender: { role: 'owner', participant_id: 'p', display_name: 'x' } })
+  const bad = store.get('s1').messages.find((x) => x.message_id === 'u-bad')!
+  assert.equal(Object.prototype.hasOwnProperty.call(bad, 'sender'), false)
+})
+
+test('queued sender：QueueTray 显示 participant 的 display_name（纯文本转义），标签/编辑/拖动文案保持', () => {
+  const { store, ev } = make()
+  const hostile = '<img src=x onerror=alert(1)>'
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'q-p', text: '访客排队的话', queued: true, sender: { role: 'participant', participant_id: 'p_064', display_name: hostile, extra: 'leak' } })
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'q-o', text: '主人排队的话', queued: true })
+  const [pq, oq] = store.get('s1').queue
+  assert.deepEqual(pq.sender, { role: 'participant', participant_id: 'p_064', display_name: hostile })
+  assert.equal(Object.prototype.hasOwnProperty.call(oq, 'sender'), false)
+  const acts = { sendNow: () => {}, steerNow: () => {}, edit: () => {}, remove: () => {}, reorder: () => {}, toSide: () => {}, retry: () => {} }
+  const html = renderToStaticMarkup(h(QueueTray, { items: store.get('s1').queue, editingId: 'q-p', acts }))
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'), 'display_name 走 React 文本子节点转义')
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt; · '), 'display_name 后接 · 分隔符且仍是纯文本')
+  assert.ok(!html.includes('<img src=x'), '不把 display_name 当 HTML')
+  assert.ok(!html.includes('p_064'), 'QueueTray 不显示 participant_id')
+  assert.ok(html.includes('编辑中'))
+  assert.ok(html.includes('排队'))
+  assert.ok(html.includes('aria-label="拖动调整顺序：访客排队的话"'), '拖动 aria-label 仍用 queueLabel')
+  assert.ok(!readFileSync(resolve('src/components/QueueTray.tsx'), 'utf8').includes('dangerouslySetInnerHTML'))
+})
+
+test('QueueTray：Participant 排队项桌面隐藏插入/编辑/移到新旁聊且不生成空更多菜单；普通 Owner 保留', () => {
+  const acts = { sendNow: () => {}, steerNow: () => {}, edit: () => {}, remove: () => {}, reorder: () => {}, toSide: () => {}, retry: () => {} }
+  const sender = { role: 'participant' as const, participant_id: 'p_064', display_name: '访客丙' }
+  const pq: QueueItem = { message_id: 'q-p', text: '访客排队的话', sender }
+  const oq: QueueItem = { message_id: 'q-o', text: '主人排队的话' }
+
+  const phtml = renderToStaticMarkup(h(QueueTray, { items: [pq], editingId: null, acts }))
+  assert.ok(phtml.includes('访客丙'), '保留姓名')
+  assert.ok(phtml.includes('立即发送'), '保留立即发送')
+  assert.ok(phtml.includes('删除'), '保留删除')
+  assert.ok(!phtml.includes('插入'), 'participant 不显示插入')
+  assert.ok(!phtml.includes('编辑'), 'participant 不显示编辑')
+  assert.ok(!phtml.includes('更多'), '没有可用条目时不生成更多菜单')
+
+  const ohtml = renderToStaticMarkup(h(QueueTray, { items: [oq], editingId: null, acts }))
+  assert.ok(ohtml.includes('插入'), '普通 Owner 保留插入')
+  assert.ok(ohtml.includes('编辑'), '普通 Owner 保留编辑')
+  assert.ok(ohtml.includes('立即发送'), '普通 Owner 保留立即发送')
+  assert.ok(ohtml.includes('删除'), '普通 Owner 保留删除')
+  assert.ok(ohtml.includes('aria-label="更多"'), '普通 Owner 保留更多菜单')
+
+  const p2 = renderToStaticMarkup(h(QueueTray, { items: [pq, { ...pq, message_id: 'q-p2', text: '访客第二条' }], editingId: null, acts }))
+  assert.ok(p2.includes('aria-label="拖动调整顺序：访客排队的话"'), 'participant 保留拖动调整顺序')
+  assert.ok(p2.includes('aria-label="更多"'), 'participant 多条时保留调整顺序菜单')
+  assert.ok(!p2.includes('插入'), 'participant 多条也不显示插入')
+  assert.ok(!p2.includes('编辑'), 'participant 多条也不显示编辑')
+  assert.ok(!p2.includes('移到新旁聊'), 'participant 不显示移到新旁聊')
+
+  assert.equal(canMoveQueuedToSide({}), true)
+  assert.equal(canMoveQueuedToSide(oq), true)
+  assert.equal(canMoveQueuedToSide({ annual_report_trigger: true }), false)
+  assert.equal(canMoveQueuedToSide({ sender }), false, 'helper 明示拒绝 participant')
+  assert.equal(canMoveQueuedToSide({ sender, annual_report_trigger: true }), false)
+})
+
+test('chat.queue.updated 与重拉历史：队列项带服务端 sender 时只复制白名单字段', async () => {
+  const raw = { role: 'participant', participant_id: 'p_064', display_name: '访客甲', extra: 'drop' }
+  const safe = { role: 'participant', participant_id: 'p_064', display_name: '访客甲' }
+  const { store, ev } = make()
+  ev('chat.queue.updated', { session_id: 's1', items: [
+    { message_id: 'q1', text: '一', sender: raw },
+    { message_id: 'q2', text: '二', sender: { role: 'owner', participant_id: 'p', display_name: 'x' } },
+  ] })
+  const q = store.get('s1').queue
+  assert.deepEqual(q.map((x) => x.sender), [safe, undefined])
+  assert.equal(Object.prototype.hasOwnProperty.call(q[1], 'sender'), false)
+
+  const reloaded = make((m) => m === 'chat.history' ? {
+    messages: [
+      { message_id: 'h-p', role: 'user', text: '历史访客', presentations: [], created_at: 1, sender: raw },
+      { message_id: 'h-plain', role: 'user', text: '历史普通', presentations: [], created_at: 2 },
+    ],
+    queue: [{ message_id: 'q3', text: '重拉队列', sender: raw }],
+  } : {})
+  await reloaded.store.load('s1')
+  const st = reloaded.store.get('s1')
+  assert.deepEqual(st.queue[0].sender, safe)
+  assert.deepEqual(st.messages.find((m) => m.message_id === 'h-p')!.sender, safe)
+  const plain = st.messages.find((m) => m.message_id === 'h-plain')!
+  assert.equal(Object.prototype.hasOwnProperty.call(plain, 'sender'), false)
+})
+
+test('queued → dequeued：sender 保留到 messages；认领本地乐观消息也保留 sender', () => {
+  const { store, ev } = make()
+  const safe = { role: 'participant', participant_id: 'p_064', display_name: '访客乙' }
+  const raw = { ...safe, extra: 'drop' }
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-q', text: '排队', queued: true, sender: raw })
+  assert.deepEqual(store.get('s1').queue[0].sender, safe)
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-q', text: '排队', dequeued: true, sender: raw })
+  assert.equal(store.get('s1').queue.length, 0)
+  assert.deepEqual(store.get('s1').messages.find((m) => m.message_id === 'u-q')!.sender, safe)
+
+  ;(store as any).touch('s1', (s: any) => s.messages.push({ message_id: 'local_claim', cmid: 'u-claim', role: 'user', text: '本地', presentations: [], created_at: 1 }))
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-claim', text: '本地', sender: raw })
+  const claimed = store.get('s1').messages.find((m) => m.message_id === 'u-claim')!
+  assert.equal(claimed.key, 'local_claim')
+  assert.deepEqual(claimed.sender, safe)
+
+  ;(store as any).touch('s1', (s: any) => s.queue.push({ message_id: 'local_q', local: true, text: '本地排队', cmid: 'u-claim-q' }))
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-claim-q', text: '本地排队', queued: true, sender: raw })
+  const q = store.get('s1').queue.find((x) => x.message_id === 'u-claim-q')!
+  assert.equal(!!q.local, false)
+  assert.deepEqual(q.sender, safe)
+})
+
+test('同文身份不混：Owner 本地无 cmid 乐观气泡与 participant 同时到达不合并（普通/queued/dequeued）；cmid 同 ID 仍认领', () => {
+  const raw = { role: 'participant', participant_id: 'p_064', display_name: '访客丁', extra: 'drop' }
+  const safe = { role: 'participant', participant_id: 'p_064', display_name: '访客丁' }
+
+  // 普通 message_start
+  const normal = make()
+  ;(normal.store as any).touch('s1', (s: any) => s.messages.push(
+    { message_id: 'local_o1', role: 'user', text: '同一句', presentations: [], created_at: 1 },
+    { message_id: 'local_o2', role: 'user', text: '普通同文', presentations: [], created_at: 2 },
+  ))
+  normal.ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-p1', text: '同一句', sender: raw })
+  let msgs = normal.store.get('s1').messages
+  assert.deepEqual(msgs.map((m) => [m.message_id, m.sender?.role ?? null]), [['local_o1', null], ['local_o2', null], ['u-p1', 'participant']])
+  assert.deepEqual(msgs.find((m) => m.message_id === 'u-p1')!.sender, safe)
+  normal.ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-o2', text: '普通同文' })
+  msgs = normal.store.get('s1').messages
+  assert.equal(msgs.some((m) => m.message_id === 'local_o2'), false, '无 sender 同文仍按文字认领')
+  assert.equal(msgs.find((m) => m.message_id === 'u-o2')!.key, 'local_o2')
+
+  // queued
+  const queued = make()
+  ;(queued.store as any).touch('s1', (s: any) => s.queue.push(
+    { message_id: 'local_q1', local: true, text: '同一句排队' },
+    { message_id: 'local_q2', local: true, text: '普通排队', cmid: 'u-q-o2' },
+  ))
+  queued.ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-pq1', text: '同一句排队', queued: true, sender: raw })
+  let q = queued.store.get('s1').queue
+  assert.deepEqual(q.map((x) => [x.message_id, !!x.local, x.sender?.role ?? null]), [
+    ['local_q1', true, null],
+    ['local_q2', true, null],
+    ['u-pq1', false, 'participant'],
+  ])
+  assert.deepEqual(q.find((x) => x.message_id === 'u-pq1')!.sender, safe)
+  queued.ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-o-q1', text: '同一句排队', queued: true })
+  q = queued.store.get('s1').queue
+  assert.equal(q.some((x) => x.message_id === 'local_q1'), false, 'queued 无 sender 同文仍按文字认领')
+  assert.ok(q.some((x) => x.message_id === 'u-o-q1' && !x.local))
+
+  // dequeued
+  const dequeued = make()
+  ;(dequeued.store as any).touch('s1', (s: any) => s.messages.push(
+    { message_id: 'local_d1', role: 'user', text: '同一句出队', presentations: [], created_at: 1 },
+  ))
+  dequeued.ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-pd1', text: '同一句出队', dequeued: true, sender: raw })
+  msgs = dequeued.store.get('s1').messages
+  assert.deepEqual(msgs.map((m) => [m.message_id, m.sender?.role ?? null]), [['local_d1', null], ['u-pd1', 'participant']])
+  assert.deepEqual(msgs.find((m) => m.message_id === 'u-pd1')!.sender, safe)
+
+  // 已有完全同 ID（cmid）的本地乐观气泡仍认领并保留 sender
+  const exact = make()
+  ;(exact.store as any).touch('s1', (s: any) => s.messages.push(
+    { message_id: 'local_exact', cmid: 'u-exact', role: 'user', text: '同一句出队', presentations: [], created_at: 1 },
+  ))
+  exact.ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u-exact', text: '同一句出队', dequeued: true, sender: raw })
+  msgs = exact.store.get('s1').messages
+  assert.equal(msgs.length, 1)
+  assert.equal(msgs[0].message_id, 'u-exact')
+  assert.equal(msgs[0].key, 'local_exact')
+  assert.deepEqual(msgs[0].sender, safe)
 })
 
 test('删掉的消息（任一端）从排队列表里拿掉', () => {

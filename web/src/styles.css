@@ -2131,12 +2131,15 @@ button.mcard-row:focus-visible { outline: 2px solid var(--accent); outline-offse
 .lp-seg-pick { flex-wrap: wrap; align-self: flex-start; border-radius: var(--r-16); }
 .lp-seg-pick button[aria-checked="true"] { background: var(--fill-primary); color: var(--text-primary); box-shadow: 0 1px 2px var(--black-a100); }
 @media (max-width: 480px) { .lp-kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; } .lp-kv dd + dt { margin-top: 8px; } }
-.bg-panel { display: flex; flex-direction: column; gap: 12px; }
+.bg-panel { display: flex; flex-direction: column; gap: 12px; padding-bottom: 24px; }
 .bg-pause { display: flex; align-items: center; gap: 16px; }
 .bg-sec { margin-top: 8px; }
 .bg-sec > .t-section { margin: 0 0 4px; }
 .bg-sub { margin: 4px 0; }
-.bg-row { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.bg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 8px 0; }
+.bg-row > .chip { flex-shrink: 0; white-space: nowrap; }
+.bg-row > .t-body.grow { flex: 1 1 200px; min-width: 0; overflow-wrap: break-word; }
+.bg-row > .t-caption.muted { flex: 0 1 auto; min-width: 0; max-width: 100%; }
 .bg-row.bg-child { padding-left: 16px; }
 .bg-row.bg-sum { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .bg-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
@@ -2440,6 +2443,16 @@ p.wf-card-body { white-space: pre-wrap; }
 .insp-vis-head .set-chev { transition: transform var(--dur-fast, .15s); }
 .insp-vis-head .set-chev.open { transform: rotate(90deg); }
 .insp-vis-row { padding-left: 28px !important; }
+
+/* 品牌矢量标（components/BrandMark.tsx）：底板 + 内联 SVG；无外部资源，跟随尺寸 prop */
+.brand-mark { display: inline-grid; place-items: center; flex: none; overflow: hidden; border-radius: 7px; line-height: 0; box-shadow: inset 0 0 0 1px rgba(73, 37, 15, .08); }
+.brand-mark > svg { width: 78%; height: 78%; display: block; }
+.mdl-main { display: flex; align-items: flex-start; gap: 10px; }
+.mdl-main > .dev-text { flex: 1; min-width: 0; }
+.mdl-brand { margin-top: 1px; }
+.mdl-preset { display: inline-flex; align-items: center; gap: 6px; }
+.mdl-preset-brand { flex: none; }
+.ds-row > .brand-mark { margin-top: 2px; }
 
 /* 设置 › 模型（pages/Models.tsx，R24） */
 .mdl-row { gap: 8px; }

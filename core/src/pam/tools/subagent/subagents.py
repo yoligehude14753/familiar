@@ -7,7 +7,7 @@
 # 用法：await app.subagents.spawn(ctx, "任务…", agent_type="researcher")；send / resume / close(ctx, agent_id, …)；app.subagents.list(session_id)
 from __future__ import annotations
 
-from ...base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolAccess
+from ...base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolAccess, ToolContext
 
 import asyncio
 import logging
@@ -16,10 +16,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ...base import design, handoff
+from ...base.rpc_base import RpcError
+from ...mesh.nodes import public_nodes_of
 from ...runtime import shutdown
 from ...store.db import new_id, now
 from ...store.events import SUBAGENTS_UPDATED
 from ...jobs.run_clock import CLOCK, WAITING_RESOURCE, Overdue, RunClock, within
+from ...jobs import task_steer
 from ..sandbox import REVIEWER_ALLOW, REVIEWER_DENY, ExecutionSandbox, MountSpec
 
 if TYPE_CHECKING:
@@ -27,7 +30,6 @@ if TYPE_CHECKING:
     from ...store.events import EventBus
     from ...conf.config import Config
     from ...store.db import DB
-    from ...base.tool_api import ToolContext
 
 log = logging.getLogger("pam.subagents")
 
@@ -174,14 +176,15 @@ class Subagents:
         self.bus = bus
         handoff.register(app, HandoffSource(app))  # 交回来源登记表（X34）里的子任务这一家
         self.tasks: dict[str, asyncio.Task] = {}
-        self.inbox: dict[str, list[str]] = {}  # 子 agent 会话 -> 还没读到的补充指示（subagent.send）
+        self.inbox: dict[str, list] = {}  # 子 agent 会话 -> 还没读到的补充指示（subagent.send）：[{text, source_message_id}]
         self.waiting: dict[str, list[tuple[str, asyncio.Task]]] = {}  # 父会话 -> 还没拿到名额的 (agent_id, 任务)（先来先走）
         self.holding: dict[str, set[asyncio.Task]] = {}  # 父会话 -> 占着名额在跑的任务
         self.clocks: dict[str, RunClock] = {}  # 子 agent / 工作流步骤会话 -> 它的运行时钟（运行中心看是不是在排队）
         self._wakers: list[asyncio.Future] = []
 
     async def spawn(self, ctx: "ToolContext", task: str, title: str | None = None, agent_type: str | None = None,
-                    items: list | None = None, project_root: str | Path | None = None) -> dict:
+                    items: list | None = None, project_root: str | Path | None = None,
+                    *, target_node_id: str | None) -> dict:
         """派一个子 agent。agent_type：general / researcher / explorer / reviewer（policies/subagent.toml types）；
         items：[{type:"text", text} | {type:"file", file_id}]，文字接在任务后面，文件作为附件给子 agent（同 chat.stream）。
         project_root：reviewer 只读挂载的项目目录（交付物 + 被引用底稿）；不给就用当前工作区。别的类型不受它影响。"""
@@ -194,6 +197,8 @@ class Subagents:
         kind = (agent_type or "general").strip().lower()
         if kind not in agent_types():
             return {"error": f"没有 {kind} 这种子 agent，可选：{', '.join(agent_types())}"}
+        if kind == "reviewer" and target_node_id:
+            return {"error": "只读检视子任务需要本机沙箱，不能指定 Agent Computer"}
         err = self._cap(ctx.session_id, pol)
         if err:
             return {"error": err}
@@ -217,6 +222,23 @@ class Subagents:
             context["sandbox"] = sandbox_spec(root)
         if (scoped := inherited_allow(ctx.allow, kind)) is not None:
             context["allow"] = scoped
+        project_id = ctx.turn.get("project_id")
+        worker_target, worker_error = (None, None) if kind == "reviewer" else self._worker_target(ctx, target_node_id)
+        if worker_error:
+            return {"error": worker_error}
+        if worker_target and atts:
+            if target_node_id:
+                return {"error": "指定设备执行的子任务暂不支持本机上传附件"}
+            worker_target = None
+        if worker_target:
+            instruction = f"[子任务]\n{task}" + (f"\n\n{brief}" if brief else "")
+            context["agent_worker_dispatch"] = {
+                "task_id": aid,
+                "target_node_id": worker_target,
+                "project_id": str(project_id) if project_id else None,
+                "required_capability": "agent.computer.dsh",
+                "instruction": instruction,
+            }
         sid = self.app.session_store.new_session("subagent", title=name, parent_id=ctx.session_id, depth=depth, context=context)
         if kind == "reviewer":
             _bind_sandbox(sid, context["sandbox"]["root"])
@@ -227,7 +249,10 @@ class Subagents:
 
         push.want_tell(self.app, ctx, f"sub:{aid}")
         pos = self._would_queue(ctx.session_id, pol)
-        self._start(aid, ctx, f"[子任务]\n{task}" + (f"\n\n{brief}" if brief else ""), {"attachments": atts} if atts else None)
+        if worker_target:
+            self._start_worker(aid, ctx, context["agent_worker_dispatch"]["instruction"], kind, [], project_id, worker_target)
+        else:
+            self._start(aid, ctx, f"[子任务]\n{task}" + (f"\n\n{brief}" if brief else ""), {"attachments": atts} if atts else None)
         self._book(aid)
         ctx.turn.setdefault("spawned", []).append(aid)  # 这一轮派过谁：回合末自检（turn/vet.py persist_gap）看它们有没有结果落盘
         self.bus.emit(SUBAGENTS_UPDATED, {"agent_id": aid, "parent_session_id": ctx.session_id, "depth": depth, "change": "spawned"})
@@ -237,6 +262,169 @@ class Subagents:
                             "简短告诉用户派了什么、排在第几，然后结束本轮；不要轮询，结果会自动交回给你。"}
         return {"agent_id": aid, "session_id": sid, "agent_type": kind, "depth": depth, "status": "running",
                 "note": "已在后台开始。简短告诉用户派了什么去做，然后结束本轮；不要轮询 subagent.list，不要预测或编造结果，也不估计要多久。结果会自动交回给你。"}
+
+    def _worker_target(self, ctx: "ToolContext", explicit_target: str | None) -> tuple[str | None, str | None]:
+        """普通会话仅响应明确设备目标；项目会话自动派发须同时命中项目授权、在线节点和 worker capability。"""
+        project_id = ctx.turn.get("project_id")
+        if not project_id and not explicit_target:
+            return None, None
+        required_capabilities = ["agent.computer.dsh"]
+        if project_id:
+            required_capabilities.append(f"agent.computer.dsh.project:{project_id}")
+        authorized: list[str] = []
+        if project_id:
+            try:
+                from ...project.rpc import project_worker_node_ids
+
+                authorized = project_worker_node_ids(self.app, str(project_id))
+            except (ImportError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError):
+                if explicit_target:
+                    return None, "项目执行设备授权暂时不可用，无法派到指定设备"
+                return None, None
+        if explicit_target:
+            node = self.app.nodes.describe(explicit_target)
+            if not isinstance(node, dict) or node.get("platform") == "fake":
+                return None, "指定设备没有登记为 Agent Computer"
+            if not self.app.agent_workers.supports_node(explicit_target, required_capabilities):
+                if project_id:
+                    return None, "指定设备尚未登记当前项目的本地目录映射，不能安全派发"
+                return None, "指定设备尚未登记 DSH worker capability"
+            if project_id and explicit_target not in authorized:
+                return None, "这台设备没有获准执行当前项目的子任务"
+            return explicit_target, None
+        from ...conf import edition
+
+        if not edition.orchestration_unlimited():
+            return None, None
+        if not authorized:
+            return None, None
+        online: set[str] = set()
+        for node in public_nodes_of(self.app.nodes):
+            node_id = node.get("node_id")
+            if not isinstance(node_id, str) or not node.get("online"):
+                continue
+            online.add(node_id)
+        candidate = self.app.agent_workers.select_unique_candidate(
+            required_capabilities, authorized, online
+        )
+        return candidate, None
+
+    def _start_worker(self, aid: str, parent_ctx: "ToolContext", task: str, agent_type: str,
+                      attachments: list[dict], project_id: str | None, target_node_id: str) -> asyncio.Task:
+        """把项目授权/显式指定的子任务写入 durable queue，并用原 subagents 状态机交回结果。"""
+        from ...jobs import origins
+
+        row = self.db.one("SELECT * FROM subagents WHERE agent_id=?", (aid,))
+        session = self.app.session_store.session(row["session_id"])
+        context = session["context"]
+        worker = context["agent_worker_dispatch"]
+        worker_task_id = str(worker["task_id"])
+        token = origins.UNATTENDED.set(parent_ctx.unattended)
+        try:
+            pending = asyncio.create_task(
+                self._run_worker(aid, worker_task_id, row["session_id"], parent_ctx, task, agent_type, attachments,
+                                 project_id, target_node_id, worker["required_capability"], worker.get("dsh_session_id")),
+                name=f"subagent-worker:{aid}",
+            )
+        finally:
+            origins.UNATTENDED.reset(token)
+        self.tasks[aid] = pending
+        self._enqueue(parent_ctx.session_id, aid, pending)
+        return pending
+
+    async def _run_worker(self, aid: str, worker_task_id: str, sid: str, parent_ctx: "ToolContext",
+                          task: str, agent_type: str,
+                          attachments: list[dict], project_id: str | None, target_node_id: str,
+                          required_capability: str, dsh_session_id: str | None) -> None:
+        """等本会话名额后入 durable queue；轮询同一 task_id 的 durable terminal，重启后可重挂。"""
+        pol = design.policy("subagent")
+        clock = RunClock()
+        self.clocks[sid] = clock
+        try:
+            with clock.waiting(WAITING_RESOURCE):
+                await self._slot(aid, parent_ctx.session_id, pol)
+                self._book(aid)
+                row = self.db.one("SELECT status FROM subagents WHERE agent_id=?", (aid,))
+                if row is None or row["status"] not in ("running", "queued"):
+                    return
+                payload = {
+                    "instruction": task,
+                    "agent_type": agent_type,
+                    "attachments": attachments,
+                    "project_id": str(project_id) if project_id else None,
+                    "authorized_relative_paths": ["."] if project_id else [],
+                    "context": {"session_id": sid, "parent_session_id": parent_ctx.session_id},
+                }
+                if dsh_session_id is not None:
+                    payload["context"]["dsh_session_id"] = dsh_session_id
+                self.app.agent_workers.enqueue(
+                    worker_task_id,
+                    parent_ctx.session_id,
+                    "agent.computer.subtask",
+                    payload,
+                    required_capability,
+                    target_node_id,
+                    resume_policy="unknown",
+                )
+                while True:
+                    durable = self.app.agent_workers.get(worker_task_id)
+                    if durable is None:
+                        self._finish_worker(aid, worker_task_id, None, "failed", "", "durable worker task disappeared")
+                        return
+                    if durable["status"] in ("completed", "failed", "unknown", "cancelled", "expired"):
+                        result = durable.get("result") or {}
+                        text = result.get("text") if isinstance(result, dict) else ""
+                        self._finish_worker(
+                            aid,
+                            worker_task_id,
+                            durable,
+                            "succeeded" if durable["status"] == "completed" and isinstance(text, str) and text.strip() else (
+                                "cancelled" if durable["status"] == "cancelled" else "failed"
+                            ),
+                            text if isinstance(text, str) else "",
+                            durable.get("error") or (
+                                durable.get("cancel_reason") if durable["status"] == "cancelled" else None
+                            ),
+                        )
+                        return
+                    await asyncio.sleep(0.5)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.exception("agent worker task %s", aid)
+            self._finish_worker(aid, worker_task_id, None, "failed", "", f"{type(exc).__name__}: {exc}")
+        finally:
+            if self.clocks.get(sid) is clock:
+                self.clocks.pop(sid, None)
+            self._wake()
+
+    def _finish_worker(self, aid: str, worker_task_id: str, durable: dict | None,
+                       status: str, result: str, error: str | None) -> None:
+        row = self.db.one("SELECT * FROM subagents WHERE agent_id=?", (aid,))
+        if row is None or row["status"] not in ("running", "queued"):
+            return
+        if durable is not None and (
+            durable.get("task_id") != worker_task_id
+            or durable.get("parent_session_id") != row["parent_session_id"]
+            or int(durable.get("attempt") or 0) < (
+                0 if durable.get("status") in ("cancelled", "expired") else 1
+            )
+            or int(durable.get("fence") or 0) < 1
+            or durable.get("status") not in ("completed", "failed", "unknown", "cancelled", "expired")
+        ):
+            return
+        if status == "succeeded" and result.strip():
+            self._land(row, result)
+        changed = self._finish_row(aid, status, result, error, book=False)
+        if changed != 1:
+            return
+        parent = row["parent_session_id"]
+        self._book(aid)
+        self.bus.emit(SUBAGENTS_UPDATED, {
+            "agent_id": aid, "parent_session_id": parent, "change": "finished", "status": status
+        })
+        if status != "cancelled" and not self.app.agent.busy(parent):
+            self.app.agent.recovery.handoff_ready(parent)
 
     def _book(self, aid: str) -> None:
         """这一个子任务在登记表里的那一件（jobs/native）：派出 / 续跑 / 轮到 / 收尾 / 重启收口的每个地方叫一下。running 的登记成在做（名额满了在排的是排队中），到头的问它自己的表怎么结束的收工。
@@ -370,31 +558,129 @@ class Subagents:
         return self.db.one("SELECT * FROM subagents WHERE agent_id=? AND parent_session_id=?", (str(aid or ""), ctx.session_id))
 
     # ---------- send / resume / close（Muse subagent.send/resume/close） ----------
-    def send(self, ctx: "ToolContext", aid: str, message: str) -> dict:
+    def _append_inbox(self, row: dict, message: str, source_message_id: str | None = None) -> None:  # default-ok: None = 收件箱条目没有来源用户消息时只存正文
+        """把一句补充指示排进这个子 agent 会话的收件箱，并记下来源用户消息 id（取走时按 id 回执 delivered）。"""
+        self.inbox.setdefault(row["session_id"], []).append(
+            {"text": message, "source_message_id": str(source_message_id) if source_message_id else None})
+
+    def send(self, ctx: "ToolContext", aid: str, message: str, *, source_message_id: str | None = None) -> dict:  # default-ok: None = 没显式给来源时按本轮唯一触发消息解析
         """给运行中的子 agent 补一条指示：排进它的收件箱，它下一步作为隐藏 user 消息读到；这一轮已写完最后一步没读到的，结束后接着再跑一轮。
-        已结束的等同 resume。"""
+        已结束的等同 resume。source_message_id：这句话来自本轮哪条用户消息（Core 校验后随收件箱条目走，取走时回执 delivered）。"""
         row = self._own(ctx, aid)
         if not row:
             return {"error": "找不到这个子 agent（只能给本会话派出的发）"}
         message = (message or "").strip()
         if not message:
             return {"error": "message 不能为空"}
+        if self._worker_dispatch(row):
+            return {
+                "error": "Agent Computer 任务暂不支持追加指示；请关闭它后重新派发到同一设备"
+            }
+        raw_src = str(source_message_id).strip() if source_message_id is not None else None
+        mid, src_err = task_steer.resolve_source_message_for_steer(self.app, ctx, raw_src)
+        if src_err:
+            return src_err
         task = self.tasks.get(aid)
         if row["status"] != "running" or task is None or task.done():
-            return self.resume(ctx, aid, message)
-        self.inbox.setdefault(row["session_id"], []).append(message)
+            return self.resume(ctx, aid, message, source_message_id=mid)  # 已结束的续跑：来源消息由 resume 在交进去时回执 delivered
+        self._append_inbox(row, message, mid)
+        task_steer.mark(self.app, ctx, SubagentSteerTarget(self.app, row), message, task_steer.STEER, task_steer.QUEUED,
+                        source_message_id=mid)
         return {"agent_id": aid, "status": "running", "note": "已转给它，下一步就会读到。不用等它回话，结果照常自动交回。"}
 
     def take_inbox(self, sid: str) -> list[str]:
-        """agent loop 每步开头取走发给这个子 agent 会话的补充指示。"""
-        return self.inbox.pop(sid, None) or []
+        """agent loop 每步开头取走发给这个子 agent 会话的补充指示：返回正文（调用点拼给模型），
+        同时按取走条目的 source_message_id 回执 delivered（没有 agent.py 改动）。"""
+        raw = self.inbox.pop(sid, None) or []
+        texts: list[str] = []
+        mids: list[str] = []
+        for e in raw:
+            if isinstance(e, dict):
+                text = str(e.get("text") or "")
+                texts.append(text)
+                if e.get("source_message_id"):
+                    mids.append(str(e["source_message_id"]))
+            else:
+                texts.append(str(e))
+        if mids:
+            row = self.db.one("SELECT agent_id FROM subagents WHERE session_id=?", (sid,))
+            if row:
+                task_steer.delivered(self.app, "subagent", row["agent_id"], mids)
+        return texts
 
-    def resume(self, ctx: "ToolContext", aid: str, message: str | None = None) -> dict:
+    def resume(self, ctx: "ToolContext", aid: str, message: str | None = None, *, source_message_id: str | None = None) -> dict:  # default-ok: None = 没显式给来源时按本轮唯一触发消息解析
         """在原会话再跑一轮（failed / cancelled / lost / 已完成都可以），结果照常交回；还在跑的等同 send。"""
         row = self._own(ctx, aid)
         if not row:
             return {"error": "找不到这个子 agent（只能续本会话派出的）"}
         msg = (message or "").strip()
+        if (dispatch := self._worker_dispatch(row)) is not None:
+            if row["status"] == "running":
+                return {"agent_id": aid, "status": "running", "note": "Agent Computer 任务仍在设备队列中，结果会自动交回。"}
+            target_node_id = dispatch.get("target_node_id")
+            if not isinstance(target_node_id, str) or not self.app.agent_workers.supports_node(
+                target_node_id, "agent.computer.dsh"
+            ):
+                return {"error": "原 Agent Computer 已不再登记 DSH worker，不能续跑"}
+            node = self.app.nodes.describe(target_node_id)
+            if not isinstance(node, dict) or node.get("platform") == "fake" or not any(
+                (item if isinstance(item, str) else item.get("name") if isinstance(item, dict) else None)
+                == "agent.computer.dsh"
+                for item in (node.get("commands") or ())
+            ):
+                return {"error": "原 Agent Computer 不再是 DSH worker，不能续跑"}
+            try:
+                session = self.app.session_store.session(row["session_id"])
+            except KeyError:
+                return {"error": "原子任务会话已不存在，不能续跑"}
+            instruction = (
+                f"[补充指示]\n{msg}" if msg else
+                f"[子任务]\n接着把原来的任务做完（上一轮{('没做完：' + row['error']) if row.get('error') else '已结束'}）。"
+                "已经做过的不要重做，最后照常写结果。"
+            )
+            # 换 task_id 前读回同一设备的 DSH 续接标识。Familiar 的父、子会话标识始终不变。
+            previous = self.app.agent_workers.get(dispatch["task_id"])
+            if (previous and previous["status"] == "completed" and previous["worker_node_id"] == target_node_id
+                    and previous["parent_session_id"] == ctx.session_id and isinstance(previous["result"], dict)):
+                dsh_sid = previous["result"].get("session_id")
+                if isinstance(dsh_sid, str) and dsh_sid.strip() and "\x00" not in dsh_sid:
+                    dispatch["dsh_session_id"] = dsh_sid
+            dispatch = {**dispatch, "task_id": new_id("aw"), "instruction": instruction}
+            session["context"]["agent_worker_dispatch"] = dispatch
+            from ...store.db import dumps
+
+            self.app.session_store.session_patch(row["session_id"], context=dumps(session["context"]))
+            with self.db.write() as c:
+                c.execute(
+                    "UPDATE subagents SET status='running', result=NULL, error=NULL, finished_at=NULL, delivered=0 "
+                    "WHERE agent_id=?",
+                    (aid,),
+                )
+            self._start_worker(
+                aid,
+                ctx,
+                instruction,
+                str(session["context"].get("agent_type") or "general"),
+                [],
+                dispatch.get("project_id"),
+                target_node_id,
+            )
+            if source_message_id:
+                task_steer.mark(self.app, ctx, SubagentSteerTarget(self.app, row), msg, task_steer.STEER,
+                                task_steer.DELIVERED, source_message_id=source_message_id)
+            self._book(aid)
+            self.bus.emit(SUBAGENTS_UPDATED, {
+                "agent_id": aid,
+                "parent_session_id": ctx.session_id,
+                "depth": row["depth"],
+                "change": "resumed",
+            })
+            return {
+                "agent_id": aid,
+                "status": "running",
+                "target_node_id": target_node_id,
+                "note": "已在原设备重新排队；设备离线时任务会留在该设备的队列中。",
+            }
         try:  # 续跑检视任务：沙箱照旧套上（跑完就摘了，这里按会话里存的那份 spec 重建）
             spec = (self.app.session_store.session(row["session_id"])["context"] or {}).get("sandbox")
         except KeyError:
@@ -402,7 +688,8 @@ class Subagents:
         if (sb := sandbox_of(spec)) is not None:
             _SANDBOX_BY_SESSION[row["session_id"]] = sb
         if row["status"] == "running" and aid in self.tasks and not self.tasks[aid].done():
-            return self.send(ctx, aid, msg) if msg else {"agent_id": aid, "status": "running", "note": "它还在跑，结果会自动交回。"}
+            return (self.send(ctx, aid, msg, source_message_id=source_message_id) if msg
+                    else {"agent_id": aid, "status": "running", "note": "它还在跑，结果会自动交回。"})
         err = self._cap(ctx.session_id, design.policy("subagent"), exclude=aid if row["status"] == "running" else None)
         if err:
             return {"error": err}
@@ -413,6 +700,9 @@ class Subagents:
         pos = self._would_queue(ctx.session_id, design.policy("subagent"))
         self._start(aid, ctx, text)
         self._book(aid)
+        if source_message_id:
+            task_steer.mark(self.app, ctx, SubagentSteerTarget(self.app, row), msg, task_steer.STEER,
+                            task_steer.DELIVERED, source_message_id=source_message_id)
         self.bus.emit(SUBAGENTS_UPDATED, {"agent_id": aid, "parent_session_id": ctx.session_id, "depth": row["depth"], "change": "resumed"})
         if pos:
             return {"agent_id": aid, "status": "queued", "position": pos,
@@ -430,16 +720,31 @@ class Subagents:
         return {"agent_id": aid, "status": "cancelled", "note": "已关掉，它的结果不会再交回。"}
 
     def _cancel(self, row: dict, why: str) -> None:
+        dispatch = self._worker_dispatch(row)
+        if isinstance(dispatch, dict) and isinstance(dispatch.get("task_id"), str):
+            durable = self.app.agent_workers.get(dispatch["task_id"])
+            if durable is not None and durable["status"] not in ("completed", "failed", "unknown", "cancelled", "expired"):
+                self.app.agent_workers.cancel(
+                    dispatch["task_id"], node_id=None, attempt=None, fence=None, reason=why
+                )
         with self.db.write() as c:
             c.execute("UPDATE subagents SET status='cancelled', error=?, delivered=1, finished_at=? WHERE agent_id=?", (why, now(), row["agent_id"]))
         self._book(row["agent_id"])
         self.inbox.pop(row["session_id"], None)
+        task_steer.cancel_pending(self.app, "subagent", row["agent_id"])
         t = self.tasks.get(row["agent_id"])
         if t and not t.done():
             t.cancel()
         self.cancel_for(row["session_id"], why)
         self.app.procs.cancel_for(row["session_id"], why)
         self.bus.emit(SUBAGENTS_UPDATED, {"agent_id": row["agent_id"], "parent_session_id": row["parent_session_id"], "change": "finished", "status": "cancelled"})
+
+    def _worker_dispatch(self, row: dict) -> dict | None:
+        try:
+            dispatch = self.app.session_store.session(row["session_id"])["context"].get("agent_worker_dispatch")
+        except KeyError:
+            return None
+        return dispatch if isinstance(dispatch, dict) else None
 
     async def run_step(self, parent_sid: str | None, task: str, title: str, *, run_id: str, extra_system: str = "", on_start=None,
                        model: str | None = None, agent_type: str | None = None, allow: list | None = None, clock: RunClock | None = None,
@@ -489,7 +794,7 @@ class Subagents:
         self.clocks[sid] = clock
         context = self.app.session_store.session(sid)["context"]
         workflow = "workflow_run" in context
-        turn_options = {"llm_kind": "chat.subagent", **context.get("step_turn", {})}
+        turn_options = {"llm_kind": "chat.subagent", "auto_expanded": True, **context.get("step_turn", {})}
         try:
             up = self.db.one("SELECT parent_session_id FROM subagents WHERE agent_id=?", (aid,))
             if up:
@@ -503,7 +808,8 @@ class Subagents:
                 # 最后一步写完之后才到的补充指示（send）：接着再跑一轮，让它按新指示改完再交回
                 while turn["status"] in ("done", "max_steps") and self.inbox.get(sid):
                     turn = await self.app.agent.run_turn("[补充指示]\n" + "\n".join(self.take_inbox(sid)), session_id=sid, origin="subagent",
-                                                         goal_id=goal_id, acceptance_rules=rules, role="subagent", llm_kind="chat.subagent", hidden_input=True)
+                                                         goal_id=goal_id, acceptance_rules=rules, role="subagent", llm_kind="chat.subagent", hidden_input=True,
+                                                         auto_expanded=True)
                     published.extend(x for x in turn.get("published") or [] if x not in published)
                 return {**turn, "published": published}
 
@@ -551,6 +857,7 @@ class Subagents:
                 if status != "cancelled":
                     self.app.agent.partial_published.pop(sid, None)
                 self.inbox.pop(sid, None)
+                task_steer.cancel_pending(self.app, "subagent", aid)
             self._wake()
         if self.tasks.get(aid) is not asyncio.current_task():  # close 后立即 resume：旧任务的收尾不能覆盖新一轮状态
             return
@@ -569,16 +876,17 @@ class Subagents:
         if not workflow and status != "cancelled" and not self.app.agent.busy(parent):  # 父会话这时不在跑：交给 handoff（可见会话起一轮隐藏回合）
             self.app.agent.recovery.handoff_ready(parent)
 
-    def _finish_row(self, aid: str, status: str, result: str, error: str | None, *, workflow: bool = False, book: bool = True) -> None:
+    def _finish_row(self, aid: str, status: str, result: str, error: str | None, *, workflow: bool = False, book: bool = True) -> int:
         """写子 agent 的终态。只动还在跑的行（running / queued）：
         重启时 recover() 可能已经把这一行记成 failed「被重启时打断…可以用 subagent.resume 接着做」，
         而上一进程那个被取消的任务稍后才收尾——没这道闸，它会把 failed 改成 cancelled，resume 提示就丢了（-n 6 全量里见过）。"""
         cap = int(design.policy("subagent").get("result_max_chars", 20000))
         with self.db.write() as c:
-            c.execute("UPDATE subagents SET status=?, result=?, error=?, finished_at=?, delivered=? WHERE agent_id=? AND status IN ('running','queued')",
-                      (status, result[:cap], error, now(), 1 if workflow or status == "cancelled" else 0, aid))
+            changed = c.execute("UPDATE subagents SET status=?, result=?, error=?, finished_at=?, delivered=? WHERE agent_id=? AND status IN ('running','queued')",
+                                (status, result[:cap], error, now(), 1 if workflow or status == "cancelled" else 0, aid)).rowcount
         if book:
             self._book(aid)
+        return changed
 
     @staticmethod
     def _cards_note(tokens: list[str], result: str) -> str:
@@ -756,6 +1064,45 @@ class Subagents:
             # 父会话是可见会话（交回时另起回合）才续；上一层也是子 agent 的，它续上了（或本来就在跑）才续；定时任务 / 工作流那一轮已经没了，续了也没人收
             up_ok = up["kind"] in VISIBLE_KINDS or (up["kind"] == "subagent" and bool(above and not above.done()))
             parent_ctx = parent_from_record(ctx.get("parent")) if ctx is not None else None
+            dispatch = ctx.get("agent_worker_dispatch") if isinstance(ctx, dict) else None
+            if isinstance(dispatch, dict):
+                if (
+                    parent_ctx is not None
+                    and ctx.get("agent_id") == aid
+                    and not up["archived"]
+                    and fresh
+                    and up_ok
+                    and isinstance(dispatch.get("target_node_id"), str)
+                    and isinstance(dispatch.get("task_id"), str)
+                ):
+                    self._start_worker(
+                        aid,
+                        parent_ctx,
+                        str(dispatch.get("instruction") or f"[子任务]\n{row['task']}"),
+                        str(ctx.get("agent_type") or "general"),
+                        [],
+                        dispatch.get("project_id"),
+                        dispatch["target_node_id"],
+                    )
+                    self.bus.emit(SUBAGENTS_UPDATED, {
+                        "agent_id": aid,
+                        "parent_session_id": parent,
+                        "depth": row["depth"],
+                        "change": "resumed",
+                    })
+                    resumed.append(aid)
+                    continue
+                error = "Familiar 重启时被打断，Agent Computer 任务无法安全接回"
+                with self.db.write() as c:
+                    c.execute(
+                        "UPDATE subagents SET status='failed', error=?, delivered=0, finished_at=? WHERE agent_id=?",
+                        (error, t_now, aid),
+                    )
+                self._book(aid)
+                interrupted.append(aid)
+                if fresh:
+                    ready.append(parent)
+                continue
             if parent_ctx is not None and ctx.get("agent_id") == aid and not up["archived"] and fresh and done < tries and up_ok:
                 self.db.kv_set(f"subagent.restart_resume:{aid}", str(done + 1))
                 text = ("[子任务]\n刚才 Familiar 重启了，这个任务被打断了。已经查到、做完的都在上面，不要重做，接着把原来的任务做完，最后照常写结果交回。"
@@ -813,6 +1160,68 @@ class Subagents:
                     r["status"], r["position"] = "queued", pos
             return rows
         return self.db.all("SELECT * FROM subagents ORDER BY created_at DESC LIMIT 20")
+
+
+class SubagentSteerTarget:
+    """本地子 agent：包 Subagents 的收件箱（steer）和 close（stop）；worker 任务运行中不可追加，不列在这里。"""
+    kind = "subagent"
+
+    def __init__(self, app: "App", row: dict):
+        self.app = app
+        self.row = row
+        self.id = row["agent_id"]
+        self.session_id = row["parent_session_id"]
+        self.started_at = row.get("created_at") or 0.0
+
+    def goal(self) -> str:
+        return (self.row.get("task") or self.row.get("title") or "").strip()
+
+    def progress(self) -> str:
+        cur = self.app.db.one("SELECT status FROM subagents WHERE agent_id=?", (self.id,)) or self.row
+        if cur["status"] == "running":
+            pos = self.app.subagents.position(self.id, self.session_id)
+            return f"queued（排在第 {pos} 个）" if pos else "running"
+        return str(cur["status"])
+
+    def asking(self) -> dict | None:
+        return None
+
+    async def steer(self, text: str, *, source_message_id: str | None = None) -> str:  # default-ok: None = 调用方没有来源用户消息，只存收件箱正文
+        row = self.app.db.one("SELECT * FROM subagents WHERE agent_id=?", (self.id,))
+        if not row or row["status"] != "running":
+            return task_steer.NEXT_TURN
+        if self.app.subagents._worker_dispatch(row):
+            return task_steer.REJECTED
+        message = (text or "").strip()
+        if not message:
+            return task_steer.REJECTED
+        self.app.subagents._append_inbox(row, message, source_message_id)
+        return task_steer.QUEUED
+
+    async def stop(self, why: str) -> dict:
+        ctx = ToolContext(session_id=self.session_id, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
+        return self.app.subagents.close(ctx, self.id, why or "")
+
+
+def _steer_targets(app: "App", sid: str) -> list[SubagentSteerTarget]:
+    """task_steer 的子任务来源：这个会话在途、能收补充指示的本地子 agent（worker 任务运行中不可追加，不算）。"""
+    sub = getattr(app, "subagents", None)
+    if sub is None:
+        return []
+    mgr = getattr(app, "_browser_manager", None)
+    browser_aids = {getattr(e, "agent_id", None) for e in (mgr.entries.values() if mgr else ())}
+    out: list[SubagentSteerTarget] = []
+    for r in sub.in_flight(sid):
+        row = sub.db.one("SELECT * FROM subagents WHERE agent_id=?", (r["agent_id"],))
+        if not row or row["agent_id"] in browser_aids:
+            continue
+        if (row.get("title") or "").startswith("浏览器任务 · ") or sub._worker_dispatch(row):
+            continue
+        out.append(SubagentSteerTarget(app, row))
+    return out
+
+
+task_steer.register("subagent", _steer_targets)
 
 
 class HandoffSource(handoff.Source):

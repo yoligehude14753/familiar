@@ -20,7 +20,7 @@ import { failText, fetchFile, nativeFiles, revealSaved, useFetch } from '../lib/
 import { attach, useDrafts } from '../lib/attach'
 import { appVersion, deviceVerify, hasDeviceVerify, isIosShell, isMacShell, isWindowsShell } from '../lib/bridge'
 import { locale, t } from '../lib/i18n'
-import { confirmParam, confirmReady, dataOpError, markDataOp, rawSkippedNote, recoveryActions, recoveryChoiceLabel, recoveryConfirm, recoveryDecideParams, recoveryHeldLine, recoveryWhat, restoreFitNote, salvageNote, shareAsk, verifyMode, verifyParam, type Confirm, type ExportRaw, type ForgetPending, type RestoreFit, type ImportPreview, type RecoveryChoice, type RecoveryStatus, type Restored, type RestoredItem, type Salvage } from '../lib/dataOps'
+import { confirmParam, confirmReady, dataOpError, markDataOp, rawSkippedNote, recoveryActions, recoveryChoiceLabel, recoveryConfirm, recoveryDecideParams, recoveryHeldLine, recoveryWhat, restoreFitNote, salvageNote, shareAsk, storageVersionsLine, verifyMode, verifyParam, type Confirm, type ExportRaw, type ForgetPending, type RestoreFit, type ImportPreview, type RecoveryChoice, type RecoveryStatus, type Restored, type RestoredItem, type Salvage, type StorageVersions } from '../lib/dataOps'
 import { Switch } from '../components/ui'
 
 const LONG = 15 * 60_000 // 导出 / 导入 / 重置可能要几分钟
@@ -67,7 +67,7 @@ export function DataControls() {
         // macOS 壳：原生桥 file.open {mode: save} 下到“下载”，回最终路径（重名会加 (n)）
         const key = fileKey(d)
         setExp({ state: 'saving', key, raw, fit, size })
-        const res = await fetchFile(c.httpUrl.bind(c), key, r.url, r.name, 'save')
+        const res = await fetchFile(c.httpUrl.bind(c), key, r.url, r.name, 'save', null, () => c.httpAuthHeaders())
         if (res.ok && res.path) {
           const path = res.path
           setExp({ state: 'saved', name: path.split('/').pop() || r.name, raw, fit, size })
@@ -75,7 +75,7 @@ export function DataControls() {
         } else fail(failText(res.reason ?? 'other'))
       } else {
         // 浏览器：交给浏览器下载，页面拿不到完成时刻
-        download(c.httpUrl.bind(c), d)
+        download(c, d)
         setExp({ state: 'started', name: r.name, raw, fit, size })
       }
     } catch (e) { fail(dataOpError(e, t('导出失败。出现错误，请重试。'))) }
@@ -406,8 +406,9 @@ type StoragePart = { key: string; bytes: number }
 const PART_LABEL: Record<string, string> = { db: t('聊天和记忆'), workspace: t('文件和附件'), raw: t('收进来的图片和原始数据'), backups: t('自动备份'), exports: t('导出') }
 // 存储（D35 §2.4）：Familiar 占用多少、Familiar 那台机器还剩多少（data.storage）；快满时标红
 function Storage() {
-  const q = useQuery<{ used: number; free: number; level: 'ok' | 'low' | 'critical' | 'readonly'; parts: StoragePart[] }>('data.storage', {})
+  const q = useQuery<{ used: number; free: number; level: 'ok' | 'low' | 'critical' | 'readonly'; parts: StoragePart[]; versions?: StorageVersions | null }>('data.storage', {})
   const d = q.data
+  const versionsLine = storageVersionsLine(d?.versions)
   const low = d?.level === 'critical' || d?.level === 'readonly'
   return (
     <div className="list-rows sq set-group">
@@ -415,6 +416,7 @@ function Storage() {
         <Icon name="database" size={20} />
         <span className="grow"><span className="t-body">{t('存储')}</span>
           <span className={'t-caption ' + (low ? 'dc-danger' : 'sna-desc')} role="status">{d ? t('Familiar 占用 {0}，这台机器还剩 {1}', fmtSize(d.used), fmtSize(d.free)) : q.status === 'error' ? t('没加载出来') : t('正在量占用…')}</span>
+          {versionsLine && <span className="t-caption sna-desc">{versionsLine}</span>}
           {d && <span className="t-caption sna-desc">{d.parts.filter((p) => p.bytes > 0 && PART_LABEL[p.key]).map((p) => `${PART_LABEL[p.key]} ${fmtSize(p.bytes)}`).join(' · ')}</span>}</span>
         {q.status === 'error' && <button className="btn sm ghost" onClick={q.refetch}>{t('重试')}</button>}
       </div>
@@ -454,7 +456,7 @@ function Backups({ disabled, onRestored }: { disabled: boolean; onRestored: (r: 
     setFetching(b.backup_id)
     try {
       const r = await c.request<{ url: string; name: string }>('data.backups.download', { backup_id: b.backup_id }, LONG)
-      download(c.httpUrl.bind(c), { url: r.url, name: r.name, download_name: r.name })
+      download(c, { url: r.url, name: r.name, download_name: r.name })
     } catch (e) { toast(dataOpError(e, t('没能下载，请重试。')), { tone: 'bad' }) }
     setFetching(null)
   }

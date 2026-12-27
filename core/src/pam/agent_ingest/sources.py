@@ -27,6 +27,7 @@ class Source:
     prefix: str = ""  # 文件名的开头
     env: tuple[tuple[str, str], ...] = field(default_factory=tuple)  # (环境变量, 子路径)：设了就只用它
     exclude_dirs: tuple[str, ...] = ()
+    include_subagents: bool = False  # Claude / WorkBuddy 子代理账单与主会话分离存放：远端同步允许按仅用量模式采集
 
     def accepts(self, path: str, *, include_subagents: bool = False) -> bool:
         p = path.replace("\\", "/")
@@ -44,11 +45,14 @@ class Source:
 
     def match(self) -> dict:
         """下发给客户端的文件谓词（agents.ingest.plan）：客户端照 accepts 的同一套规则判断；skip_dirs 是遍历时整棵不进的目录（同 Core 自己扫盘）"""
-        return {"exts": list(self.exts), "seg": self.seg, "names": list(self.names), "prefix": self.prefix, "skip_dirs": sorted(WALK_SKIP.union(self.exclude_dirs))}
+        skip = WALK_SKIP.union(self.exclude_dirs)
+        if self.include_subagents:
+            skip = skip - {"subagents"}
+        return {"exts": list(self.exts), "seg": self.seg, "names": list(self.names), "prefix": self.prefix, "skip_dirs": sorted(skip)}
 
 
 SOURCES: tuple[Source, ...] = (
-    Source("claude", "claude", "Claude Code", (".claude/projects",), (".claude/projects",), env=(("CLAUDE_CONFIG_DIR", "projects"),)),
+    Source("claude", "claude", "Claude Code", (".claude/projects",), (".claude/projects",), env=(("CLAUDE_CONFIG_DIR", "projects"),), include_subagents=True),
     Source("codex", "codex", "Codex", (".codex/sessions", ".codex/archived_sessions"), (".codex/sessions", ".codex/archived_sessions"),
            exts=(".jsonl", ".jsonl.zst"), prefix="rollout-", env=(("CODEX_HOME", "sessions"), ("CODEX_HOME", "archived_sessions"))),
     Source("cursor", "cursor", "Cursor", (".cursor/projects",), (".cursor/projects",), seg="agent-transcripts"),
@@ -73,7 +77,7 @@ SOURCES: tuple[Source, ...] = (
            names=("wire.jsonl",), env=(("KIMI_CODE_HOME", "sessions"),)),
     Source("qoder", "qoder", "Qoder", (".qoder/projects",), (".qoder/projects",)),
     Source("workbuddy", "workbuddy", "WorkBuddy", (".workbuddy-ai/projects", ".workbuddy/projects"),
-           (".workbuddy-ai/projects", ".workbuddy/projects"), exclude_dirs=("sessions", "traces", "workspace", "audit-log")),
+           (".workbuddy-ai/projects", ".workbuddy/projects"), exclude_dirs=("sessions", "traces", "workspace", "audit-log"), include_subagents=True),
     Source("codebuddy", "codebuddy", "CodeBuddy", (".codebuddy/projects",), (".codebuddy/projects",)),
     Source("devin", "devin", "Devin CLI", ("{XDG_DATA}/devin/cli/sessions.db",), ("{APPDATA}/devin/cli/sessions.db",), fmt="sqlite", exts=(".db",),
            env=(("DEVIN_HOME", "sessions.db"),)),
@@ -126,7 +130,7 @@ def roots(src: Source, plat: str | None = None, h: Path | None = None, env: dict
     但 DSH 例外：Mac / Windows 客户端同时扫描 DSH_HOME/sessions 与 ~/.dsh/sessions，服务端根目录保持同样并集去重"""
     env = dict(os.environ) if env is None else env
     h = h or home()
-    over = []
+    over: list[Path] = []
     if "PAM_AGENT_HOME" not in env:
         over = [Path(env[var]) / sub if sub else Path(env[var]) for var, sub in src.env if env.get(var)]
         if over and src.id != "dsh":
@@ -153,6 +157,6 @@ def owner(path: str, plat: str | None = None, h: Path | None = None) -> Source |
                 base = _mac_path_alias(base)
             if src.fmt == "sqlite" and norm == base:
                 return src
-            if src.fmt != "sqlite" and norm.startswith(base.rstrip("/") + "/") and src.accepts(norm):
+            if src.fmt != "sqlite" and norm.startswith(base.rstrip("/") + "/") and src.accepts(norm, include_subagents=src.include_subagents):
                 return src
     return None

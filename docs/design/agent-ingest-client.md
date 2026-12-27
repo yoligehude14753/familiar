@@ -1,9 +1,31 @@
 # 读其他 AI 工具的会话：客户端那一半
 
+## 2026-12-25 用户决定与当前实现
+
+用户最终选择把年报会话正文同步到 Owner Core。远端桌面端保留本地扫描用于年报匿名计量，同时通过现有 `agents.ingest.plan → diff → push` 通路把已启用来源的转录同步到 Core。Core 继续使用 `agent_ingest` parser，生成 `agent.transcript`、`agent.intent` 与代码变更 observation；写入前经 `SECRET_PATTERNS` 脱敏。正文包含用户和助手消息、工具调用参数、工具结果摘要与代码片段。中央数据可供 Core 上的现有观察检索使用，来源设备离线后仍可查已同步内容。
+
+年度用量聚合仍由同机 Core 或客户端上的 `pam.agent_ingest.local_worker` 使用 `annual_report.parsers` 计算。`agents.ingest.aggregate` 仍只接受设备、年度、parser 版本、覆盖和匿名会话计量，不接收正文或路径。正文同步与年报聚合是两条并行路径，不互相替代。Mac 路径通过定向合成测试和 App typecheck。Windows 路径通过 npm test（405 passed、1 skipped）与 Web relay 定向测试。
+
+1. 读取和同步范围由 Owner 为该设备启用的来源决定。JSONL 只读已写完的行；压缩归档按解压进度分段；SQLite 只读并复用游标。文件截断、覆盖或解析版本变化时重新核对。Core 只从已登记设备提交的发现表路径受理正文，客户端不能指定任意读取路径。
+2. 年报计量和正文 observation 使用不同的数据形状。匿名计量按设备、来源、年度和稳定键替换，完整 generation 原子切换；正文 observation 以现有内容去重键写入中央 observations。年报匿名键仍由 Core 下发的 HMAC secret 生成，同 Core 下同来源会话可跨设备关联。
+3. 关闭来源会停止该来源后续读取和同步。既有中心 observation 按现有数据源清理入口管理，不因关闭来源自动删除。设备不可达或扫描不完整时，年报保留最近可信统计并报告覆盖状态；已经中央同步的正文继续可查。
+4. Participant 权限只分享 Familiar 内被邀请的单一会话及其可见消息附件，不因此获得外部 AI 工具转录、设备来源或 observations 的检索权限。
+
+### 当前未完成项
+
+- `local_worker` 使用 Core 级 HMAC secret，因此同一 Core 下不同设备同一来源的会话可生成相同匿名键，用于去重；它允许跨设备关联。用户选择中央同步正文后，匿名键的设备隔离不再作为本轮阻塞。
+- 年报扫描按本地来源、年度和 parser version 构建 generation。Core aggregate 分批暂存，只有最后一批才原子切换 active generation。
+- 已复现 coverage 误报。合成文件的一次 parser `OSError` 被 `parse_file` 记录后转换为空列表；`scan_local` 仍报告 `status=complete, errors=0`。上游原因是 parser 为了让单文件错误不打断整年扫描而吞掉失败信号，worker 把“解析为空”和“解析失败”当成同一种结果。正在用带状态的文件结果修正，失败文件应计入 errors 并阻止 active generation 完成切换。
+- Mac / Windows 中央正文同步与年报聚合的当前回执仍未绑定最终冻结 Core SHA，整合后要按同一 SHA 重跑。
+
+## Core parser 与上传协议
+
 Core 在服务器上、Claude Code / Codex / Cursor 等在用户的 Mac / Windows 上时，由客户端读盘、Core 解析。
 Core 和 agent 在同一台机器上（本机核）时 Core 自己读盘，客户端不读（`plan` 回 `core_reads_local`）。接口见 `proto/CONTRACT.md`「其他 agent 会话摄取」。
 
-## 为什么客户端只传原始行，不在本机解析
+以下是当前版本的实现理由和行为，等新 parser worker 通过同版测试后再替换。
+
+## 当前客户端上传原始行，Core 解析
 
 - 发现表（18 家工具在 Mac / Windows 上的路径）、解析器、分段、去重、水位已经在 Core（`core/src/pam/agent_ingest/`），而且常改（新工具、格式变）。
   在 Swift 和 TypeScript 里再各写一份解析器，三份会漂；只传原始行，改格式只改 Core。

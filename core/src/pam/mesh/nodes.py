@@ -55,6 +55,25 @@ STATE_NOTE = {
     "sleeping": "这台 Mac 睡着了（合盖或休眠），叫醒后会自己连回来",
     "quit": "这台 Mac 上的 Familiar 退出了，要他在 Mac 上重新打开 Familiar",
 }
+STATE_NOTE_BY_PLATFORM = {
+    "macos": STATE_NOTE,
+    "windows": {
+        "locked": "这台 Windows 电脑锁屏了，屏幕上的操作（点按、打字、截屏、读屏）现在做不了，要他先解锁",
+        "sleeping": "这台 Windows 电脑睡着了（睡眠或休眠），叫醒后会自己连回来",
+        "quit": "这台 Windows 电脑上的 Familiar 退出了，要他在 Windows 上重新打开 Familiar",
+    },
+    "linux": {
+        "locked": "这台 Linux 电脑锁屏了，屏幕上的操作（点按、打字、截屏、读屏）现在做不了，要他先解锁",
+        "sleeping": "这台 Linux 电脑睡着了（睡眠或休眠），叫醒后会自己连回来",
+        "quit": "这台 Linux 电脑上的 Familiar 退出了，要他在 Linux 上重新打开 Familiar",
+    },
+}
+
+
+def state_note(platform_: str, state: str) -> str:
+    """按平台说清楚这台电脑怎么用不了（Mac / Windows / Linux 措辞不同，查不到时退回通用/ Mac 说法）。"""
+    table = STATE_NOTE_BY_PLATFORM.get(platform_ or "", STATE_NOTE)
+    return table.get(state, "")
 # bugs-0.3.9.1 M15：命令已经发到设备、还没回结果连接就断了（用户关了 App）或超时，设备上多半照样跑完了；
 # 模型把旧文案「invoke 未完成」读成「没送到」，断言没做成并重发了一遍有副作用的命令。结果未知的失败带上这段说明。
 UNKNOWN_NOTE = {
@@ -67,7 +86,7 @@ UNKNOWN_NOTE = {
 
 
 def _cancelable(inv: "Invocation") -> bool:
-    if inv.platform == "macos":
+    if inv.platform in DESKTOPS:
         return True
     return inv.platform == "android" and not inv.command.startswith("phone.task") and not shutdown.stopping()
 
@@ -226,6 +245,20 @@ def cmd_names(n: dict) -> set[str]:
     return {c["name"] if isinstance(c, dict) else c for c in n.get("commands") or []}
 
 
+def public_nodes_of(source: object) -> list[dict]:
+    """Public device rows from a Nodes service (or a test double that only exposes list()).
+    Synthetic Echo nodes (platform == "fake") are internal and never part of the public device set."""
+    fn = getattr(source, "public_nodes", None)
+    if callable(fn):
+        rows = fn()
+    else:
+        lister = getattr(source, "list", None)
+        rows = lister() if callable(lister) else []
+    if not isinstance(rows, (list, tuple)):
+        return []
+    return [n for n in rows if isinstance(n, dict) and n.get("platform") != "fake"]
+
+
 def label(n: dict) -> str:
     """给人 / 给模型看的设备称呼：「设备名」(node_id)；没有设备名（或和 node_id 一样）只写 node_id。"""
     name = n.get("display_name") or ""
@@ -235,6 +268,7 @@ def label(n: dict) -> str:
 # ---------- 选设备：手机任务 / 手机工具 / 对外发送 / 电脑与剪贴板 / 浏览器共用这一份 ----------
 OK, NOT_FOUND, WRONG_PLATFORM, NO_COMMAND, ASK, OFFLINE_PICK, NONE_USABLE = "ok", "not_found", "wrong_platform", "no_command", "ask", "offline", "none"
 PHONES = ("android", "ios")
+DESKTOPS = ("macos", "windows", "linux")
 _ready_check: Callable[[object], dict | None] | None = None
 
 
@@ -268,12 +302,18 @@ def _kind(n: dict) -> str:
 
 
 def _noun(n: dict) -> str:
-    """称呼这台设备的名词：手机 / iPhone / 这台 Mac / 这台设备。"""
-    return {"android": "手机", "ios": "iPhone", "macos": "这台 Mac"}.get(str(n.get("platform")), "这台设备")
+    """称呼这台设备的名词：手机 / iPhone / 这台 Mac / 这台 Windows 电脑 / 这台 Linux 电脑 / 这台设备。"""
+    return {"android": "手机", "ios": "iPhone", "macos": "这台 Mac", "windows": "这台 Windows 电脑", "linux": "这台 Linux 电脑"}.get(
+        str(n.get("platform")), "这台设备")
 
 
 def _group(platforms: tuple[str, ...]) -> str:
-    return "手机" if set(platforms) <= set(PHONES) else "Mac" if set(platforms) == {"macos"} else "设备"
+    want = set(platforms)
+    if want and want <= set(PHONES):
+        return "手机"
+    if want and want <= set(DESKTOPS):
+        return "电脑"
+    return "设备"
 
 
 def pick(app, *, platforms: tuple[str, ...], need_cmds: dict[str, tuple[str, ...]] | None = None, device_id: str | None = None,
@@ -290,7 +330,7 @@ def pick(app, *, platforms: tuple[str, ...], need_cmds: dict[str, tuple[str, ...
     def has_cmds(n: dict) -> bool:
         return all(c in cmd_names(n) for c in need.get(str(n.get("platform")), ()))
 
-    allnodes = [n for n in app.nodes.list() if n.get("platform") != "fake"]
+    allnodes = public_nodes_of(app.nodes)
     rows = [n for n in allnodes if n.get("platform") in platforms and has_cmds(n)]
     online = ranked([n for n in rows if n.get("online")])
     if ordered:
@@ -397,7 +437,8 @@ class Nodes:
 
     def offline_note(self, node_id: str) -> str:
         """不在线的原因（给模型照实转告）；说不清时空串"""
-        return STATE_NOTE.get(self.state(node_id) or "", "") if not self.online(node_id) else ""
+        plat = str((self._registered().get(node_id) or {}).get("platform") or "") if self.db else ""
+        return state_note(plat, self.state(node_id) or "") if not self.online(node_id) else ""
 
     def register(self, node_id: str, display_name: str, platform_: str, commands: list[dict], permissions: dict | None = None) -> None:
         """permissions=None 表示这次没报（旧客户端），保留上次的值。"""
@@ -510,7 +551,7 @@ class Nodes:
     async def rouse_for(self, platforms: tuple[str, ...] | None = None, command: str | None = None) -> None:
         """没点名设备时：按 platforms 的先后（None = 不分平台），这个平台有在线的就不用试；没有在线的、有没响应的，先试它们，有一台醒了就够；
         还没有就等刚断开、在重连的那台（最近在用的那台）连回来。command：只看登记了这条命令的设备。"""
-        rows = [n for n in self.list() if n.get("platform") != "fake" and (command is None or self.command(n["node_id"], command) is not None)]
+        rows = [n for n in self.public_nodes() if command is None or self.command(n["node_id"], command) is not None]
         for plat in platforms or (None,):
             mine = [n for n in rows if plat is None or n.get("platform") == plat]
             if any(n.get("online") for n in mine):
@@ -625,6 +666,35 @@ class Nodes:
                         "commands": [{"name": n, "description": (s or {}).get("description") or ""} for n, s in sorted(r["commands"].items())]})
         return out
 
+    def _removed_device_ids(self) -> set[str]:
+        """Device rows explicitly marked removed in the auth registry (boundary check when the table exists)."""
+        if not self.db:
+            return set()
+        try:
+            rows = self.db.all("SELECT node_id FROM devices WHERE removed_at IS NOT NULL")
+        except sqlite3.OperationalError as e:
+            if not missing_table(e):
+                raise
+            return set()
+        return {str(r["node_id"]) for r in rows if r.get("node_id")}
+
+    def public_nodes(self) -> list[dict]:
+        """Single public device projection: real registered devices that are still present in the auth device
+        boundary (not removed). Synthetic Echo (platform == "fake") stays in list() for internal test / Echo use only."""
+        lister = self.list
+        rows = lister() if callable(lister) else []
+        if not isinstance(rows, (list, tuple)):
+            return []
+        removed = self._removed_device_ids()
+        try:
+            from ..identity.auth import INTERNAL_NODES
+
+            internal = set(INTERNAL_NODES)
+        except ImportError:
+            internal = set()
+        return [n for n in rows if isinstance(n, dict) and n.get("platform") != "fake"
+                and n.get("node_id") not in removed and n.get("node_id") not in internal]
+
     def describe(self, node_id: str) -> dict | None:
         """一个节点的详情和完整命令表（含参数 schema、超时）；没登记过返回 None。"""
         if node_id in FAKE_NODES:
@@ -651,7 +721,7 @@ class Nodes:
     def candidates(self, platform: str | tuple[str, ...] | None = None, command: str | None = None) -> list[dict]:
         """在线、平台匹配、（给了 command 时）登记了这条命令的真实节点，最近活跃的在前。不含假节点。"""
         plats = (platform,) if isinstance(platform, str) else platform
-        out = [n for n in self.list() if n.get("online") and n.get("platform") != "fake"
+        out = [n for n in self.public_nodes() if n.get("online")
                and (plats is None or n.get("platform") in plats)
                and (command is None or self.command(n["node_id"], command) is not None)]
         return ranked(out)
@@ -704,8 +774,8 @@ class Nodes:
         send = (self._conns.get(node_id) or [None])[-1]
         if not send:
             raise NodeError(f"节点 {node_id} {self.away(node_id)}")
-        if plat == "macos" and self._screen.get(node_id) == "locked" and command.startswith(SCREEN_CMDS):
-            raise NodeError(f"节点 {node_id}：{STATE_NOTE['locked']}")  # 锁屏时点按、截屏都做不成，不照发
+        if plat in DESKTOPS and self._screen.get(node_id) == "locked" and command.startswith(SCREEN_CMDS):
+            raise NodeError(f"节点 {node_id}：{state_note(plat, 'locked')}")  # 锁屏时点按、截屏都做不成，不照发
         if timeout_ms is None:
             timeout_ms = int((self.command(node_id, command) or {}).get("timeout_ms") or DEFAULT_TIMEOUT_MS)
         iid = new_id("inv")

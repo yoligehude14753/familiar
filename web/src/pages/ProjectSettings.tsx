@@ -1,7 +1,7 @@
 // 项目首页与设置页共用同一张检视设置卡。
 // 模型变更只写模型，启用云端或恢复全局授权需明确确认。
 // 所有生效状态以 reviews.settings.get/set 的回执为准。
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useCore } from '../lib/core'
 import { errorText } from '../lib/errors'
 import { Dialog, Switch, toast } from '../components/ui'
@@ -9,6 +9,7 @@ import { t } from '../lib/i18n'
 import { useGroupQuery } from '../lib/group'
 import { groupErrorText } from '../lib/groupI18n'
 import { reviewGateReasonText, reviewGateRpc, reviewSettingsChanged, type ReviewGatePatch, type ReviewGateSettings } from '../lib/reviewGate'
+import { getProjectWorkerPolicy, reconcileWorkerSelection, setProjectWorkerNodes, workerNodeForProject, type ProjectWorkerPolicy } from '../lib/projectWorkerPolicy'
 
 export function ProjectReviewSettings({ pid }: { pid: string }) {
   return <ReviewGateCard key={pid} pid={pid} />
@@ -16,6 +17,103 @@ export function ProjectReviewSettings({ pid }: { pid: string }) {
 
 export function GlobalReviewSettings() {
   return <ReviewGateCard pid="" />
+}
+
+export function ProjectWorkerSettings({ pid }: { pid: string }) {
+  const c = useCore()
+  const policy = useGroupQuery<ProjectWorkerPolicy>(
+    'project.worker_nodes.get',
+    { project_id: pid },
+    (req) => getProjectWorkerPolicy(req, pid),
+    ['project.updated'],
+    (e) => e.event === 'project.updated' && (e.payload as { project_id?: unknown; change?: unknown } | undefined)?.project_id === pid &&
+      (e.payload as { change?: unknown } | undefined)?.change === 'worker_nodes',
+  )
+  const [selected, setSelected] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const cur = policy.data
+  const baseNodes = (cur?.candidates ?? []).filter((node) =>
+    node.capabilities.includes('agent.computer.dsh'))
+  // 只把映射了当前项目目录的 Worker 列为可授权；没映射目录的单独说明不能派发
+  const nodes = baseNodes.filter((node) => workerNodeForProject(node, pid))
+  const unmapped = baseNodes.filter((node) => !workerNodeForProject(node, pid))
+  const reconciled = reconcileWorkerSelection(selected, cur?.candidates, pid)
+  const legacySelected = reconciled.legacy
+
+  useEffect(() => {
+    if (cur) setSelected(cur.node_ids)
+  }, [cur])
+
+  const save = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      // 旧版本存下但当前已不可派发（未映射 / 不在候选里）的 ID 不提交给 Core，保存即清理。
+      const next = await setProjectWorkerNodes((m, p) => c.request(m, p) as Promise<unknown>, pid, reconciled.selected)
+      setSelected(next.node_ids)
+      policy.refetch()
+      toast(t('项目 Worker 授权已保存'), { tone: 'ok' })
+    } catch (e) {
+      setError(errorText(e, groupErrorText((e as { code?: string })?.code)))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card sq stack" aria-label={t('项目 Worker 执行授权')}>
+      <div>
+        <div className="t-body">{t('允许哪些已配对设备处理这个项目的子任务')}</div>
+        <div className="t-caption" style={{ marginTop: 4 }}>
+          {t('只授权项目目录范围。这里只显示声明了 DSH Worker 能力的设备，派发前本机还会核验 Worker 注册状态。离线设备的授权会保留。')}
+        </div>
+      </div>
+      {policy.error
+        ? <div className="row"><span className="t-caption error-text grow">{policy.error}</span><button className="btn sm" onClick={() => { policy.refetch() }}>{t('重试')}</button></div>
+        : nodes.length === 0
+          ? <div className="t-caption">{t('当前没有已登记当前项目目录映射的 DSH Worker。授权不会自动启用设备能力。')}</div>
+          : <div className="stack" role="group" aria-label={t('可用 Worker')}>
+            {nodes.map((node) => {
+              const checked = selected.includes(node.node_id)
+              return <label key={node.node_id} className="row wrap" style={{ gap: 8 }}>
+                <input type="checkbox" checked={checked} disabled={busy} onChange={(event) => {
+                  setSelected((old) => event.target.checked
+                    ? [...new Set([...old, node.node_id])].sort()
+                    : old.filter((id) => id !== node.node_id))
+                }} />
+                <span className="grow">{node.display_name}</span>
+                <span className="t-caption">{node.online ? t('在线') : t('离线')}</span>
+              </label>
+            })}
+          </div>}
+      {unmapped.length > 0 && (
+        <div className="t-caption" role="note">
+          {t('以下 DSH Worker 没有登记当前项目的本地目录映射，不能派发：{0}', unmapped.map((node) => node.display_name || node.node_id).join('、'))}
+        </div>
+      )}
+      {legacySelected.length > 0 && (
+        <div className="t-caption" role="note">
+          <div>{t('以下已保存的 Worker ID 现在没有登记当前项目的目录映射，保存时会自动移除：{0}', legacySelected.join('、'))}</div>
+          <div className="row wrap" style={{ gap: 8 }}>
+            {legacySelected.map((id) => (
+              <button key={id} type="button" className="btn sm" disabled={busy}
+                onClick={() => setSelected((old) => old.filter((x) => x !== id))}>
+                {t('移除 {0}', id)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {error && <div className="t-caption error-text" role="alert">{error}</div>}
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <button className="btn primary" disabled={busy || !policy.data || !!policy.error} onClick={() => void save()}>
+          {busy ? t('正在保存…') : t('保存 Worker 授权')}
+        </button>
+      </div>
+    </section>
+  )
 }
 
 function ModelStatus({ current }: { current: ReviewGateSettings }) {

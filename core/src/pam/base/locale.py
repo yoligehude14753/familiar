@@ -250,6 +250,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "approval.notify.field.amount": {"zh": "预计总价", "en": "Estimated total"},
     "approval.notify.field.summary": {"zh": "要提交的内容", "en": "Content to submit"},
     "approval.client.windows": {"zh": " Windows 电脑", "en": "Windows PC"},
+    "approval.client.linux": {"zh": " Linux 电脑", "en": "Linux PC"},
     "approval.client.web": {"zh": "网页", "en": "the web"},
     "approval.client.core": {"zh": "另一台 Familiar ", "en": "another Familiar"},
     "approval.client.other": {"zh": "其他设备", "en": "another device"},

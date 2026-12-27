@@ -23,6 +23,14 @@ WHITELIST = {  # (文件, 所在函数, 调用) → 次数：读的是什么
     ("turn/reactions.py", "Reactions.resolve", "fullmatch"): 1,  # 表情 id 格式
     ("turn/reactions.py", "ReplyTagFilter._maybe", "fullmatch"): 1,  # 流式协议记号的前缀
     ("turn/turn_guards.py", "ReplyGuards.regexes", "compile"): 1,  # 只给 local.verify_command_patterns（shell 命令格式）
+    # vet.py（RC6/0.6.3 确定性核对闸 R3/R7）：抽取通过率/分数/序数与逐项检查结论，防止把失败项说成全部通过
+    ("turn/vet.py", "<module>", "compile"): 16,
+    ("turn/vet.py", "_r3_positive_success", "compile"): 1,
+    ("turn/vet.py", "_r3_positive_success", "search"): 1,
+    ("turn/vet.py", "_r3_incomplete_marker", "search"): 1,
+    ("turn/vet.py", "_r3_claims", "finditer"): 1,
+    ("turn/vet.py", "_r7_check_identity_rejection", "search"): 2,
+    ("turn/vet.py", "rewrite_rejection", "search"): 4,
 }
 
 

@@ -1,5 +1,6 @@
-// 真起 Electron 跑一遍 dist/main.js：没有任何入口 → 包内分流页（app://familiar，假 web）→ 选入口换到本地假站点 → 桥接各项 → 重新配置回到分流页。
-// userData / HOME / 包内 Core 都指到临时目录，外链只记录不真开。npm run smoke（需要能跑 Electron 的桌面环境；CI 不跑）
+// 真 Electron 主进程、preload 和桥接，通过包内小页面验证选址、保存、托盘、重置。
+// 在 windows 下运行 npm run smoke，需要已安装的 Electron 桌面运行时。
+// 独立临时目录、仅回环 health 服务，不写系统协议、钥匙串和真实配置。
 const http = require('node:http')
 const fs = require('node:fs')
 const os = require('node:os')
@@ -7,19 +8,19 @@ const path = require('node:path')
 const electron = require('electron')
 const { app, BrowserWindow, shell } = electron
 
-const SITE = `<!doctype html><script type="module">
+const FIRST_OPEN = `<!doctype html><meta charset="utf-8"><div id="root"><button>打开 Familiar</button></div><script type="module">
+const native = window.__PAM_NATIVE__
 const out = {}
 window.addEventListener('keydown', (e) => { if (e.ctrlKey && e.key === 'n') window.__newSide = (window.__newSide || 0) + 1 })
 try { window.pamNative = { setSession() {} }; out.assignPamNative = typeof window.pamNative.setSession } catch (e) { out.assignPamNative = 'threw: ' + e.message }
-out.nativeAtLoad = window.__PAM_NATIVE__ ? { platform: window.__PAM_NATIVE__.platform, node_id: window.__PAM_NATIVE__.node_id, firstOpen: window.__PAM_NATIVE__.firstOpen } : null
-const pam = window.webkit.messageHandlers.pam
-out.save = await pam.postMessage({ type: 'session.save', session: { base: location.origin, token: 'tok-smoke', node_id: 'win-smoke', saved_at: 1 } })
-out.badUrl = await pam.postMessage({ type: 'url.open', url: 'file:///etc/passwd' })
-out.morning = await window.pamWindows.getMorningOptInDone()
-window.__out = out
-</script>`
-const FIRST_OPEN = `<!doctype html><script>
-window.__first = { native: window.__PAM_NATIVE__ ? { firstOpen: window.__PAM_NATIVE__.firstOpen, capabilities: window.__PAM_NATIVE__.capabilities, session: window.__PAM_NATIVE__.session } : null }
+if (native?.firstOpen) window.__first = { native }
+else if (native?.session) {
+  const pam = window.webkit.messageHandlers.pam
+  out.nativeAtLoad = { platform: native.platform, node_id: native.node_id, firstOpen: native.firstOpen, base: native.session.base }
+  out.badUrl = await pam.postMessage({ type: 'url.open', url: 'file:///etc/passwd' })
+  out.morning = await window.pamWindows.getMorningOptInDone()
+  window.__out = out
+} else if (native?.core_base) window.__pending = native.core_base
 </script>`
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'familiar-win-smoke-'))
@@ -27,11 +28,20 @@ const userData = path.join(tmp, 'userData')
 process.env.HOME = path.join(tmp, 'home')
 process.env.USERPROFILE = process.env.HOME
 process.env.PAM_CORE_RUNTIME = path.join(tmp, 'Core')
+process.env.PAM_HOME = path.join(process.env.HOME, '.pam-solo')
+process.env.PAM_RUNTIME_DIR = path.join(tmp, 'runtime')
+process.env.XDG_CONFIG_HOME = ''
+process.env.FAMILIAR_VARIANT_STRICT = '0'
+for (const [k, dir] of Object.entries({ home: process.env.HOME, appData: tmp, userData, sessionData: userData, logs: path.join(tmp, 'logs') })) {
+  fs.mkdirSync(dir, { recursive: true })
+  app.setPath(k, dir)
+}
+app.setAsDefaultProtocolClient = () => true
+app.setLoginItemSettings = () => { throw Error('禁止测试写入登录项') }
 fs.mkdirSync(path.join(process.env.PAM_CORE_RUNTIME, 'web'), { recursive: true })
 fs.writeFileSync(path.join(process.env.PAM_CORE_RUNTIME, 'web', 'index.html'), FIRST_OPEN)
 fs.writeFileSync(path.join(process.env.PAM_CORE_RUNTIME, 'locale'), 'zh')
 delete process.env.PAM_WEB_URL
-app.setPath('userData', userData)
 const opened = []
 shell.openExternal = async (url) => { opened.push(url) }
 // macOS 上真 safeStorage 会弹钥匙串授权、卡住主线程；加密信封由 test/session-store.test.mjs 覆盖
@@ -46,16 +56,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 async function until(f, ms = 8000) { const end = Date.now() + ms; while (Date.now() < end) { const v = await f(); if (v) return v; await wait(50) } return null }
 const js = (win, code) => win.webContents.executeJavaScript(code).catch(() => null)
 
-// 假站点同时要装成一个「连得上的 Core」：entry.ts 的 probeEntry 只接收 health JSON（ok === true 且带 core_id 或 relay === true），
-// 只回网页的话分流页「我已经有入口」一律判 unreachable（12-11 登录体系重写时把这道门槛加进 probeEntry 的）。
+// 只提供健康检查。任何加载远端页面的行为都应导致测试失败。
+let pageRequests = 0
 const server = http.createServer((req, res) => {
   if (String(req.url ?? '').startsWith('/v1/health')) {
     res.setHeader('content-type', 'application/json')
     res.end(JSON.stringify({ ok: true, core_id: 'smoke-core', role: 'primary' }))
     return
   }
-  res.setHeader('content-type', 'text/html')
-  res.end(SITE)
+  pageRequests++
+  res.writeHead(404).end()
 })
 server.listen(0, '127.0.0.1', () => {
   require('../../dist/main.js')
@@ -81,12 +91,15 @@ async function run() {
     const bad = await js(win, "window.webkit.messageHandlers.pam.postMessage({ type: 'firstopen.entry', base: 'javascript:alert(1)' })")
     check('分流页填的非 http(s) 入口被拒', bad?.ok === false, bad)
     const chosen = await js(win, `window.webkit.messageHandlers.pam.postMessage({ type: 'firstopen.entry', base: ${JSON.stringify(site)} })`)
+    const pending = await until(() => js(win, 'window.__pending'))
+    const bundled = () => win.webContents.getURL().split(/[?#]/)[0] === 'app://familiar/index.html'
+    check('选址后窗口仍在包内页面，地址只在内存', chosen?.ok === true && bundled() && pending === site.slice(0, -1) && !pageRequests, { chosen, pending, pageRequests })
+    check('未登录前不持久化入口', !['entry.json', 'session.json', 'custom-entry.json'].some(file => fs.existsSync(path.join(userData, file))), null)
+    const saved = await js(win, `window.webkit.messageHandlers.pam.postMessage({ type: 'session.save', session: { base: window.__pending, node_id: 'win-smoke', access_token: 'tok-smoke', refresh_token: 'ref-smoke', saved_at: 1 } })`)
     const out = await until(() => js(win, 'window.__out'))
-    check('「我已经有入口」后窗口换到那个入口', chosen?.ok === true && win.webContents.getURL() === site, { chosen, url: win.webContents.getURL() })
-    check('入口存下了', fs.readFileSync(path.join(userData, 'entry.json'), 'utf8').includes(site), null)
+    check('登录后重载包内页面并注入会话', saved?.ok && bundled() && !pageRequests && out?.nativeAtLoad?.base === pending, { saved, pageRequests })
     check('web 能给 window.pamNative 赋值', out?.assignPamNative === 'function', out?.assignPamNative)
-    check('__PAM_NATIVE__ 在页面脚本前就在、入口页不是分流页', out?.nativeAtLoad?.platform === 'windows' && /^win-/.test(out?.nativeAtLoad?.node_id ?? '') && out?.nativeAtLoad?.firstOpen === false, out?.nativeAtLoad)
-    check('session.save 收下嵌套的 session', out?.save?.ok === true, out?.save)
+    check('__PAM_NATIVE__ 在页面脚本前就在、入口页不是分流页', out?.nativeAtLoad?.platform === (process.platform === 'linux' ? 'linux' : 'windows') && /^win-/.test(out?.nativeAtLoad?.node_id ?? '') && out?.nativeAtLoad?.firstOpen === false, out?.nativeAtLoad)
     const file = fs.readFileSync(path.join(userData, 'session.json'), 'utf8')
     check('session.json 里没有明文令牌', !file.includes('tok-smoke'), JSON.parse(file).enc)
     check('url.open 不放非 http(s)', out?.badUrl?.ok === false && opened.length === 0, { out: out?.badUrl, opened })
@@ -101,23 +114,32 @@ async function run() {
 
     const before = BrowserWindow.getAllWindows().length
     await js(win, "window.open('https://example.com/x'); window.open('about:blank'); 1")
-    await wait(300)
+    await until(() => opened.includes('https://example.com/x'))
     check('window.open 不开新窗口、http(s) 交浏览器', BrowserWindow.getAllWindows().length === before && opened.includes('https://example.com/x'), { opened })
     const evil = site.replace(/\/$/, '') + '@evil.example/'
     await js(win, `location.href = ${JSON.stringify(evil)}; 1`)
-    await wait(500)
-    check('带 user-info 的前缀绕过被挡、留在原站', win.webContents.getURL() === site && opened.includes(evil), { url: win.webContents.getURL(), opened })
-    await js(win, "location.href = 'app://familiar/index.html'; 1")
-    await wait(300)
-    check('入口页不能自己跳回包内页', win.webContents.getURL() === site, win.webContents.getURL())
-
+    await until(() => opened.includes(evil))
+    check('带 user-info 的站外跳转被挡、留在包内页', bundled() && opened.includes(evil), { url: win.webContents.getURL(), opened })
+    const seeded = await js(win, `new Promise(resolve => {
+      localStorage.setItem('pam.device_secret', 'fixture')
+      sessionStorage.setItem('pam.ownmachine.join', 'fixture')
+      const req = indexedDB.open('pam', 1)
+      req.onupgradeneeded = () => req.result.createObjectStore('kv')
+      req.onsuccess = () => {
+        const tx = req.result.transaction('kv', 'readwrite')
+        tx.objectStore('kv').put('fixture', 'device_secret')
+        tx.oncomplete = () => { req.result.close(); resolve(true) }
+      }
+      req.onerror = () => resolve(false)
+    })`)
+    check('设备凭据和未完成的配对已写入三个存储', seeded === true, seeded)
     const r2 = await js(win, 'window.pamWindows.reconfigureClearLocal()')
-    // 入口文件不会被删掉：pam:reconfigure-clear 清完会话与入口就 go(分流页)，main.ts 的 navigate() 又把分流页 saveEntry 回 entry.json
-    // （store.ts:145 的注释同义：清的是「选过的入口」，不是入口这个文件）。真正要断的是旧站点地址不再出现。
-    const entryAfter = fs.existsSync(path.join(userData, 'entry.json')) ? fs.readFileSync(path.join(userData, 'entry.json'), 'utf8') : ''
-    check('pam:reconfigure-clear 删会话和入口（入口改回分流页，旧站点地址不在了）', r2?.ok === true && !fs.existsSync(path.join(userData, 'session.json')) && !entryAfter.includes(site), { r2, entryAfter })
-    const back = await until(() => win.webContents.getURL().startsWith('app://familiar/') && js(win, 'window.__first'))
-    check('重新配置后回到分流页、没有旧会话', back?.native?.firstOpen === true && back?.native?.session === null, back)
+    const back = await until(() => bundled() && js(win, 'window.__first'))
+    const leftovers = ['session.json', 'entry.json', 'custom-entry.json'].flatMap(file => [file, file + '.bak']).filter(file => fs.existsSync(path.join(userData, file)))
+    check('重新配置时清掉会话、入口和旧备份', r2?.ok === true && !leftovers.length, { r2, leftovers })
+    check('重新配置后回到分流页、没有旧会话', back?.native?.firstOpen === true && back?.native?.session === null && back?.native?.core_base === null, back)
+    const clean = await js(win, `(async () => !localStorage.getItem('pam.device_secret') && !sessionStorage.getItem('pam.ownmachine.join') && !(await indexedDB.databases()).some(db => db.name === 'pam'))()`)
+    check('重新配置后不恢复页面设备凭据和未完成配对', clean === true, clean)
     check('node_id 保留', fs.existsSync(path.join(userData, 'node.json')), null)
     check('没碰真实 ~/.pam-solo', !fs.existsSync(path.join(process.env.HOME, '.pam-solo', 'config.toml')), null)
   } catch (err) {
@@ -125,7 +147,7 @@ async function run() {
   } finally {
     console.log(failures.length ? `\n${failures.length} 项失败` : '\n全部通过')
     server.close()
-    fs.rmSync(tmp, { recursive: true, force: true })
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
     app.exit(failures.length ? 1 : 0)
   }
 }

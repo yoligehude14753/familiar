@@ -99,8 +99,9 @@ def test_ci_entry_runs_every_script():
     """早失败入口（check_ratchets.sh）真的在跑上面这些脚本：只认以 run 开头的行，注释掉的不算。"""
     sh = (CI / "check_ratchets.sh").read_text(encoding="utf-8")
     active_run_lines = [line for line in sh.splitlines() if line.lstrip().startswith("run ")]
-    for needle in ("dupname.py", "check_dead.py", "ratchet_misc.py", "contract_scan.py", "ratchet_stale_status.py", "ratchet_route_kind.py", "ratchet_fake_sig.py"):
+    for needle in ("dupname.py", "check_dead.py", "ratchet_misc.py", "contract_scan.py", "ratchet_stale_status.py", "ratchet_route_kind.py", "ratchet_fake_sig.py", "check_annual_docs.py", "gen_brand_marks.py"):
         assert any(needle in line for line in active_run_lines), needle
+    assert not any("if [ -f" in line and "gen_brand_marks.py" in line for line in sh.splitlines())
 
 
 def test_m60_legacy_mechanisms_stay_deleted():

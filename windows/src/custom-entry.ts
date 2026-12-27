@@ -1,10 +1,35 @@
-// 自选入口（web 设置 › 用我自己的机器配对成功后的 <relay>/h/<host_id>）：页面经桥 entry.custom.set 交壳存，壳在 __PAM_NATIVE__.custom_entry 注入。
+// 自选路线必须属于当前绑定，随会话一起存。旧版独立文件仅迁移时读取。
 // 同 macOS Store.customEntry：只收 http(s) 地址，url 去掉首尾空格和斜杠，空 = 清掉；重新配置本设备时清除。
 // 不依赖 Electron，测试里直接调。
 import { rmSync } from 'node:fs'
 import { readPrivateJson, writePrivateJson } from './private-json'
+import type { StoredSession } from './session-store'
 
 export interface CustomEntry { url: string; host_id?: string; core_pub?: string; saved_at?: number }
+
+export function validCoreUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https?:\/\//i.test(value) || /[\s?#\\]/.test(value)) return false
+  try {
+    const u = new URL(value)
+    return !!u.hostname && !u.username && !u.password
+  } catch { return false }
+}
+
+/** 不把另一台主机的旧自选路线或公钥带入新会话。没有主机标识的旧记录只能匹配同一地址。 */
+export function customEntryFor(session: StoredSession, raw: unknown): CustomEntry | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const url = typeof o.url === 'string' ? o.url.trim().replace(/\/+$/, '') : ''
+  if (!validCoreUrl(url)) return null
+  if (o.host_id && o.host_id !== session.host_id) return null
+  if (o.core_pub && o.core_pub !== session.core_pub) return null
+  if (url !== session.base.replace(/\/+$/, '') && (!o.host_id || !o.core_pub)) return null
+  const result: CustomEntry = { url }
+  if (typeof session.host_id === 'string' && session.host_id) result.host_id = session.host_id
+  if (typeof session.core_pub === 'string' && session.core_pub) result.core_pub = session.core_pub
+  if (typeof o.saved_at === 'number' && Number.isFinite(o.saved_at)) result.saved_at = o.saved_at
+  return result
+}
 
 const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
 

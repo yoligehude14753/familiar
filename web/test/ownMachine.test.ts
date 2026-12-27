@@ -61,11 +61,13 @@ function fakeSocket(reply: (hello: any, s: ClaimSocket) => void) {
 }
 const online = (): OnlineInfo => ({ host_id: HOST, core_pub: PUB, relay_url: RELAY, claim: 'claim-secret-0123456789' })
 const stored = () => JSON.parse(localStorage.getItem('pam.session') || 'null')
+const ok = { type: 'hello_ok', core_id: 'c9', host_id: HOST,
+  auth: { host_id: HOST, core_pub: PUB, access_token: 'pat', refresh_token: 'prt', expires_in: 60, roster: [] } }
 
 test('claim 登录成功：hello 带 claim 不带令牌，令牌存进会话，base 是中继，core_pub 当 pin，claim 清空', async () => {
   localStorage.removeItem('pam.session')
   const { log, factory } = fakeSocket((h, s) => s.onmessage?.({ data: JSON.stringify({
-    type: 'hello_ok', core_id: 'c9', seq: 0,
+    type: 'hello_ok', core_id: 'c9', host_id: HOST, seq: 0,
     auth: { access_token: 'pat_new', refresh_token: 'prt_new', expires_in: 43200, owner_id: 'o1', core_pub: PUB, host_id: HOST,
       roster: [{ core_id: 'f', url: PUBLIC_CORE_URL, priority: 0 }, { core_id: 'c9', url: ENTRY, priority: 1, kind: 'relay' }] },
   }) }))
@@ -82,9 +84,32 @@ test('claim 登录成功：hello 带 claim 不带令牌，令牌存进会话，b
   const s = stored()
   assert.equal(s.access_token, 'pat_new'); assert.equal(s.refresh_token, 'prt_new')
   assert.equal(s.base, ENTRY); assert.equal(s.core_pub, PUB); assert.equal(s.host_id, HOST)
+  assert.deepEqual(s.custom_entry, { url: ENTRY, host_id: HOST, core_pub: PUB, saved_at: s.saved_at })
   assert.deepEqual(s.roster.map((r: any) => r.url), [ENTRY, PUBLIC_CORE_URL])
   assert.equal(localStorage.getItem('pam.lastcore'), 'c9')
   assert.equal(o.claim, '')
+})
+
+test('claim 拒绝回包里缺失或矛盾的主机身份、空令牌，保留原会话和入口', async () => {
+  const old = JSON.stringify({ host_id: 'A', base: 'https://a.example', custom_entry: { host_id: 'A', url: 'https://a.example' } })
+  localStorage.setItem('pam.session', old)
+  localStorage.setItem('pam.lastcore', 'A')
+  for (const [reply, code] of [
+    [{ ...ok, host_id: 'A' }, 'host_mismatch'],
+    [{ ...ok, host_id: undefined }, 'host_mismatch'],
+    [{ ...ok, core_pub: 'other' }, 'host_mismatch'],
+    [{ ...ok, auth: { ...ok.auth, host_id: 'A' } }, 'host_mismatch'],
+    [{ ...ok, auth: { ...ok.auth, host_id: undefined } }, 'host_mismatch'],
+    [{ ...ok, auth: { ...ok.auth, core_pub: 'other' } }, 'host_mismatch'],
+    [{ ...ok, auth: { ...ok.auth, core_pub: undefined } }, 'host_mismatch'],
+    [{ ...ok, auth: { ...ok.auth, access_token: '' } }, 'bad_reply'],
+    [{ ...ok, auth: { ...ok.auth, refresh_token: '' } }, 'bad_reply'],
+  ] as const) {
+    const { factory } = fakeSocket((_h, s) => s.onmessage?.({ data: JSON.stringify(reply) }))
+    await assert.rejects(claimLogin(online(), { socket: factory }), (e: any) => e instanceof ClaimError && e.code === code)
+    assert.equal(localStorage.getItem('pam.session'), old)
+    assert.equal(localStorage.getItem('pam.lastcore'), 'A')
+  }
 })
 
 test('host_id 对不上：不开连接、不存会话、claim 留着', async () => {
@@ -185,7 +210,7 @@ test('adopt 遇 closed：仍在重试白名单里（Core 可能还没起好）�
     const s: ClaimSocket = { onopen: null, onmessage: null, onclose: null, close() {}, send() {
       setTimeout(() => {
         if (attempt === 1) { s.onclose?.({ code: 1006 }); return }
-        s.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'c9', auth: { access_token: 'pat', refresh_token: 'prt', expires_in: 60, roster: [] } }) })
+        s.onmessage?.({ data: JSON.stringify(ok) })
       }, 0)
     } }
     setTimeout(() => s.onopen?.(), 0)

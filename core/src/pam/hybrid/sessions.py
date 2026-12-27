@@ -221,6 +221,12 @@ class SessionOwners:
         r = self.get(session_id)
         return r["owner"] == origin and r["epoch"] == epoch and r["lease_until"] > now()
 
+    @staticmethod
+    def _applied_upto(c: sqlite3.Connection, origin: str, session_id: str) -> int:
+        return c.execute(
+            "SELECT COALESCE(MAX(lseq),0) FROM session_push_receipts WHERE origin_core=? AND session_id=? AND outcome='applied'",
+            (origin, session_id)).fetchone()[0]
+
     def _expire(self, c: sqlite3.Connection) -> list[dict]:
         expired = [dict(r) for r in c.execute("SELECT * FROM session_owner WHERE owner!='cloud' AND lease_until<=?", (now(),))]
         for r in expired:
@@ -277,9 +283,13 @@ class SessionOwners:
                     return _error("bad_request", "普通会话不能声明子 agent 关系")
                 self.sessions_store.new_session(kind, title=title, parent_id=parent_id, depth=depth, session_id=session_id, seen=False, notify=False, c=c)
             epoch = old["epoch"] + (old["owner"] != origin)
+            if old["owner"] == origin:
+                uploaded_upto = old["uploaded_upto"]
+            else:
+                uploaded_upto = self._applied_upto(c, origin, session_id)
             c.execute("INSERT INTO session_owner(session_id,owner,epoch,lease_until,uploaded_upto) VALUES(?,?,?,?,?) "
                       "ON CONFLICT(session_id) DO UPDATE SET owner=excluded.owner,epoch=excluded.epoch,lease_until=excluded.lease_until,uploaded_upto=excluded.uploaded_upto",
-                      (session_id, origin, epoch, t + LEASE_S, old["uploaded_upto"]))
+                      (session_id, origin, epoch, t + LEASE_S, uploaded_upto))
             return {**self.get(session_id), "lease_s": LEASE_S}
 
     def renew(self, origin: str, session_id: str, epoch: int) -> dict:
@@ -340,7 +350,12 @@ class SessionOwners:
                         counts["conflicts"] += seen[1] == "conflict"
                         continue
                     if active and lseq <= current["uploaded_upto"]:
-                        raise ValueError("out_of_order")
+                        applied_upto = self._applied_upto(c, origin, session_id)
+                        if lseq <= applied_upto:
+                            raise ValueError("out_of_order")
+                        # 认领游标可能属于另一来源，按当前来源的已应用回执校正。
+                        current["uploaded_upto"] = applied_upto
+                        c.execute("UPDATE session_owner SET uploaded_upto=? WHERE session_id=?", (applied_upto, session_id))
                     outcome = "applied" if active else "conflict"
                     if not active:
                         c.execute("INSERT INTO session_conflicts(origin_core,session_id,lseq,epoch,tbl,op,row_json,ts) VALUES(?,?,?,?,?,?,?,?)",

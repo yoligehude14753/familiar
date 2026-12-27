@@ -8,7 +8,7 @@ import { installFailure } from './installFail'
 import { findJoinLink, parseJoinLink } from './join'
 import { BODY_LEN } from './codes.generated'
 import { findCode, formatCode, normalizeCode } from './shareCode'
-import { availabilityText } from './modelRecovery'
+import { availabilityText, hasPreciseRecovery, type ModelRecoveryView } from './modelRecovery'
 
 export type Engine = {
   kind: string; name: string; base_url: string; where: 'local' | 'lan'; host: string; state: EngineState
@@ -73,8 +73,17 @@ export const hasEngineSetup = (v: { autosetup?: AutosetupState | null; chat_stat
 const NO_CAP = new Set(['unknown_method', 'method_not_found', 'not_implemented', 'not_supported', 'module_disabled'])
 export const noEngineSetup = (e: unknown) => NO_CAP.has((e as { code?: string } | null)?.code ?? '')
 
+/** 五大本机引擎的规范显示名（Core 偶尔只给 kind 或名字为空）：Strata / llama.cpp / Ollama / vLLM / SGLang。 */
+const ENGINE_KIND_NAMES: Record<string, string> = {
+  strata: 'Strata', llamacpp: 'llama.cpp', llama_cpp: 'llama.cpp', ollama: 'Ollama', vllm: 'vLLM', sglang: 'SGLang',
+  lmstudio: 'LM Studio', tgi: 'TGI',
+}
+export const engineKindLabel = (kind: string) => {
+  const key = String(kind || '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  return ENGINE_KIND_NAMES[key] || kind
+}
 /** 「Ollama · 本机」/「vLLM · 192.0.2.20」。本机 = Core 所在的那台机器 */
-export const engineLabel = (e: Pick<Engine, 'name' | 'kind' | 'where' | 'host'>) => `${e.name || e.kind} · ${e.where === 'local' ? t('本机@@engine') : e.host}`
+export const engineLabel = (e: Pick<Engine, 'name' | 'kind' | 'where' | 'host'>) => `${e.name || engineKindLabel(e.kind)} · ${e.where === 'local' ? t('本机@@engine') : e.host}`
 
 /** 引擎下面那行小字：在跑且有 Core 认可的聊天模型才写模型名。
  *  不再退回 models[0]——Core 可能只返回 embedding / rerank / 语音等非聊天模型，或明确 chat_capable=false。 */
@@ -569,7 +578,7 @@ export function engineStatus(e: Pick<Engine, 'state' | 'chat_capable' | 'install
 /** 新 Core 给 actions 时只按 actions；旧 Core 没有 actions 时不冒充新动作。 */
 export function engineCanStartAndUse(e: Engine): boolean {
   if (Array.isArray(e.actions)) return e.actions.includes('start_and_use') && e.chat_capable !== false
-  return canStart(e)
+  return false // 旧 Core 没有 start_and_use 恢复动作：走普通 models.engine_start（canStart 那一路）
 }
 
 /** 外部引擎的普通启动：Core 显式给 actions:["start"] 时转到原 models.engine_start({kind})。 */
@@ -579,6 +588,22 @@ export function engineCanPlainStart(e: Engine): boolean {
 
 export function engineCanVerifyAndUse(e: Engine): boolean {
   return Array.isArray(e.actions) && e.actions.includes('verify_and_use') && e.chat_capable !== false
+}
+
+/** 一台引擎当前该走哪条连接动作。新版统一恢复契约下，运行中的本机引擎（即使 discover 仍为兼容给出 adopt）
+ *  也走精确 verify_and_use，由 Core 的 recovery operation 持续推进 stage / 终态；旧 Core 才保留 models.adopt。 */
+export type EngineConnectMode = 'start_and_use' | 'verify_and_use' | 'adopt' | 'install_and_use' | 'start'
+export function engineConnectMode(e: Engine, view?: ModelRecoveryView | null): EngineConnectMode | null {
+  if (engineCanStartAndUse(e)) return 'start_and_use'
+  if (engineCanVerifyAndUse(e)) return 'verify_and_use'
+  // 精确恢复只针对本机实例（engine_id 只在本机发现里有意义）；局域网引擎保持显式 adopt，
+  // 否则 Core 会按本机实例查不到而报「没有找到这个本机引擎实例」。
+  if (hasPreciseRecovery(view) && e.where === 'local' && canAdopt(e) && !!e.engine_id) return 'verify_and_use'
+  if (Array.isArray(e.actions) && e.actions.includes('install_and_use')) return 'install_and_use'
+  if (canAdopt(e)) return 'adopt'
+  if (engineCanPlainStart(e)) return 'start'
+  if (!Array.isArray(e.actions) && canStart(e)) return 'start'
+  return null
 }
 
 /** 等待类状态：不做启动/接入按钮，交给 Core 的 recovery 进度与刷新。 */

@@ -89,6 +89,7 @@ _CJK = re.compile(r"[\u4e00-\u9fff]")
 # 点号键名：两边至少一边带下划线才算内部键（`Familiar.io` 这种产品名不算）
 _KEY_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*")
 _PROJECT_CODE = re.compile(r"(?i)\bproject\s*[A-Z0-9]\b")
+_MATERIAL_ID_RE = re.compile(r"(?i)(?<![A-Za-z0-9])(?:p|d|n)[1-9]\d*(?![A-Za-z0-9])")
 _BAD_CHARS = re.compile(r"[/\\@<>|]")
 # 目录名里的纯结构词（worktree / 仓库 / 临时目录这类）：对「在做什么」没有一丝信息量，人话化前先摘掉
 _STRUCTURAL_SEGS = frozenset({"wt", "worktree", "repo", "git", "tmp", "temp", "checkout", "clone", "master", "main"})
@@ -235,14 +236,24 @@ def _generic_name(text: str) -> bool:
     return privacy.is_placeholder_project(body)
 
 
-def _name_ok(text: str, language: str = "zh") -> bool:
-    """一个名字够不够当「人话项目名」：长度、中文、无路径、无用户名、无键名、无禁用词、无 Project A。"""
+def _material_id_echo(value: Any) -> bool:
+    """模型是否把素材里的对位编号（p1 / d1 / n1 之类）当成名字抄了回来。"""
+    text = _normalize(value)
+    return bool(text and _MATERIAL_ID_RE.search(text))
+
+
+def _name_ok(text: str, language: str = "zh", *, allow_latin: bool = False) -> bool:
+    """一个名字够不够当「人话项目名」：长度、中文、无路径、无用户名、无键名、无禁用词、无 Project A。
+
+    `allow_latin=True` 只给语料里权威登记过的拉丁项目名（Atlas / Phoenix 这类）开口子。
+    """
     if language == "en":
         return _name_ok_en(text)
     if not text or not (NAME_MIN <= len(text) <= NAME_CAP):
         return False
     if not _CJK.search(text):  # 纯英文 / 纯分词碎片不是人话
-        return False
+        if not (allow_latin and _HINT_LATIN.search(text)):
+            return False
     if _BAD_CHARS.search(text) or _has_key_name(text) or _PROJECT_CODE.search(text):
         return False
     if _banned(text) or _generic_name(text):
@@ -269,11 +280,13 @@ def _name_ok_en(text: str) -> bool:
     return not (home and home.lower() in text.lower())
 
 
-def _accept_name(value: Any, cap: int | None = None, *, language: str = "zh") -> str:
+def _accept_name(value: Any, cap: int | None = None, *, language: str = "zh",
+                 authoritative: Any = ()) -> str:
     """模型给的名字 → 可用的名字；过不了闸返回空串（调用方退回兜底）。
 
     `language="en"` 时长上限换成 `NAME_CAP_EN`（英文名字按字符卡），其余判据与中文同一套：
     用户名 / 绝对路径 / 键名 / Project A / 禁用词 / 占位名一律照挡。
+    中文实例里，`authoritative` 给出的权威拉丁项目名可以逐字采用。
     """
     limit = cap if cap is not None else (NAME_CAP_EN if language == "en" else NAME_CAP)
     plain = privacy.clean(" ".join(str(value or "").split()))
@@ -285,7 +298,11 @@ def _accept_name(value: Any, cap: int | None = None, *, language: str = "zh") ->
         return ""
     if len(t) > limit:  # 兜底名字自带上限，模型名字超了就整条不认（宁可平，不要半句）
         return ""
-    return t if _name_ok(t, language) else ""
+    allowed = {_normalize(item).casefold() for item in (authoritative or ())
+               if isinstance(item, str) and _normalize(item)}
+    if _MATERIAL_ID_RE.search(t) and t.casefold() not in allowed:
+        return ""
+    return t if _name_ok(t, language, allow_latin=t.casefold() in allowed) else ""
 
 
 L1_MIN = 2   # L1 名字最短 2 个字符：用户可能就把那个活叫「AI」或「BI」，不拿中文门槛挡他
@@ -801,7 +818,7 @@ def _day_texts(block: dict, date: str, dataset: list[dict]) -> list[str]:
             seen.add(t)
             texts.append(t)
 
-    for key in ("text", "quote", "samples"):
+    for key in ("text", "quote", "quotes", "samples"):
         value = block.get(key)
         if isinstance(value, list):
             for item in value:
@@ -880,8 +897,14 @@ def _material(census: dict, context: Any = None) -> dict:
     projects_meta = census.get("projects") if isinstance(census.get("projects"), dict) else {}
     project_count = (_as_int(projects_meta.get("count"))
                      if "count" in projects_meta else len(projects))
+    authoritative_names = tuple(dict.fromkeys(
+        str(row.get("name") or "").strip()
+        for row in _top_rows(census)
+        if not row.get("unnamed") and str(row.get("name") or "").strip()
+    ))
     return {"year": year, "language": language, "projects": projects, "quote_pool": _quote_pool(census),
             "strict": strict, "project_count": project_count,
+            "authoritative_names": authoritative_names,
             "busiest_day": _day_block(census, "busiest_day", dataset),
             "latest_night": _day_block(census, "latest_night", dataset)}
 
@@ -938,7 +961,9 @@ def prompt(material: dict) -> str:
     if material.get("language") != "en":
         return text
     reminder = ("Reminder: every project / day / night name must be written in English; `quote` stays "
-                "verbatim from `samples` and is never translated.")
+                "verbatim from `samples` and is never translated. Never echo material IDs such as "
+                "p1, d1 or n1 as names; write a natural activity name instead (for example "
+                "'Wrapping up a release', not 'd1').")
     return f"{text}\n\n{reminder}"
 
 
@@ -989,7 +1014,8 @@ def _repair_prompt(material: dict) -> str:
             '"busiest_day":{"name":"...","quote":"..."},'
             '"latest_night":{"name":"...","quote":"..."}}\n'
             "Include only blocks present in the material. A quote must be copied verbatim from that block's samples; "
-            "omit an unusable quote, and never use ellipsis, punctuation-only text, or redaction placeholders."
+            "omit an unusable quote, and never use ellipsis, punctuation-only text, or redaction placeholders. "
+            "Never echo material IDs such as p1, d1 or n1 as names; write a natural activity name instead."
         )
     return (
         "上一次回复没有形成完整可用的 JSON 对象。现在只返回一个完整、配平的 JSON 对象："
@@ -1002,11 +1028,12 @@ def _repair_prompt(material: dict) -> str:
         '"latest_night":{"name":"...","quote":"..."}}\n'
         "只写素材中存在的 projects / busiest_day / latest_night；quote 必须逐字取自对应 samples，"
         "不能用省略号、纯标点或脱敏占位代替；没有合格原话就省略 quote。"
+        "不要把素材里的编号（p1、d1、n1）当成名字；名字要写自然语言，例：不要写 d1，要写 赶发版前的一次收尾。"
     )
 
 
 def _run_stage(call: Callable[[str], Any] | None, material: dict) -> tuple[dict | None, dict]:
-    """执行本阶段（至多一次短格式修复）并返回 `(payload, diagnostic)`，不触碰其他阶段。"""
+    """执行本阶段（结构失败时至多两次聚焦修复）并返回 `(payload, diagnostic)`，不触碰其他阶段。"""
     if not _has_evidence(material):  # L3：一处可用正文语料都没有 → 连模型都不问（问了也只能得到编造）
         log.debug("素材里没有合格用户原话，直接走 L3（只认仓库名）")
         return None, llm.skipped_stage_diagnostic("semantics", "no_material")
@@ -1048,15 +1075,15 @@ def _run_stage(call: Callable[[str], Any] | None, material: dict) -> tuple[dict 
         detail = llm.stage_parse_detail(raw, "semantics")
         state["parse_result"] = detail["parse_result"]
         data, reason = detail["data"], detail["fallback_reason"]
-        # G2 兼容：没有具名项目、只靠 ≥2 条原话追问时，旧的明确空项目应答
+        # G2 边界：没有具名项目、只靠 ≥2 条原话追问时，明确的空项目应答
         # `{"projects":[]}` 仍算可解析回复（engine 记 llm），不放宽其他空壳 / 错类型。
         if (data is None and reason == "schema_mismatch" and not material.get("projects")
                 and len(material.get("quote_pool") or ()) >= POOL_MIN):
-            compatible = raw if isinstance(raw, dict) else llm.parse_json(raw)
-            if compatible == {"projects": []}:
+            parsed_empty = raw if isinstance(raw, dict) else llm.parse_json(raw)
+            if parsed_empty == {"projects": []}:
                 state["parse_result"] = "ok"
                 state["fallback_reason"] = None
-                return compatible, None
+                return parsed_empty, None
         if (data is None and state["finish_reason"] == "length"
                 and state["parse_result"] in {"empty_body", "invalid_json"}):
             state["parse_result"] = "truncated"
@@ -1065,7 +1092,10 @@ def _run_stage(call: Callable[[str], Any] | None, material: dict) -> tuple[dict 
         return data, reason
 
     data, reason = attempt(prompt(material), repair=False)
-    if data is None and reason in {"empty_body", "truncated", "invalid_json", "schema_mismatch"}:
+    recoverable = {"empty_body", "truncated", "invalid_json", "schema_mismatch"}
+    repair_round = 0
+    while data is None and reason in recoverable and repair_round < 2:
+        repair_round += 1
         data, reason = attempt(_repair_prompt(material), repair=True)
     if data is None:
         log.warning("语义命名回包不可用（%s），退回兜底", reason or "unknown")
@@ -1080,7 +1110,7 @@ def _run_stage(call: Callable[[str], Any] | None, material: dict) -> tuple[dict 
 
 
 def _ask(call: Callable[[str], Any], material: dict) -> dict | None:
-    """问一次阶段模型（含至多一次短格式修复）并只返回 payload；诊断由 `_run_stage` 提供。"""
+    """问一次阶段模型（含结构失败时的聚焦修复）并只返回 payload；诊断由 `_run_stage` 提供。"""
     payload, _diagnostic = _run_stage(call, material)
     return payload
 
@@ -1181,22 +1211,41 @@ def _day_fallback_name(block: dict, label_map: dict[str, str], default: str,
 
 def _accept_quote(value: Any, texts: list[str]) -> str:
     """模型给的原话 → 可用原话：必须能在素材原话里逐字找到，且不踩禁用词 / 不带路径；否则不采信。"""
+    raw = " ".join(str(value or "").split())
     t = _normalize(value)  # 归一化里已过 privacy.clean：路径 / 密钥 / 邮箱都被换掉了
-    if not t or _banned(t) or _BAD_CHARS.search(t) or localization.is_raw_request(t):
+    if not t or _banned(t) or _BAD_CHARS.search(t):
+        return ""
+    if not re.match(r"^(?:请)?帮我|^帮我们|^帮忙", t) and localization.is_raw_request(t):
         return ""
     pool = [" ".join(_normalize(text).split()) for text in texts]
-    if not any(t in text for text in pool if text):
+    pool = [text for text in dict.fromkeys(pool) if text]
+    outer = raw.strip(" \t\"'`“”‘’「」『』")
+    if outer.endswith("...") or outer.endswith("…"):
+        if outer.endswith("....") or outer.endswith("……"):
+            return ""
+        ellipsis = "..." if outer.endswith("...") else "…"
+        prefix = " ".join(_normalize(outer[:-len(ellipsis)].rstrip()).split())
+        if len(prefix) < 16:
+            return ""
+        matches = [text for text in pool
+                   if text.startswith(prefix) or prefix in text]
+        if len(matches) == 1:
+            return matches[0]
+        return ""
+    if not any(t in text for text in pool):
         return ""
     return _clip(t)
 
 
 def _day_out(block: dict | None, payload: dict | None, key: str, label_map: dict[str, str],
-             default: str, context: Any = None, language: str = "zh") -> dict | None:
+             default: str, context: Any = None, language: str = "zh", *,
+             authoritative: Any = ()) -> dict | None:
     """最忙日 / 最晚凌晨的输出块：模型的名字与原话过闸，过不了就整条用兜底。"""
     if not block:
         return None
-    name = (_accept_name(_pick_field(payload, key, "name"), language=language)
-            or _accept_name(_day_fallback_name(block, label_map, default, language), language=language)
+    name = (_accept_name(_pick_field(payload, key, "name"), language=language, authoritative=authoritative)
+            or _accept_name(_day_fallback_name(block, label_map, default, language), language=language,
+                            authoritative=authoritative)
             or default)
     quote = (_accept_quote(_pick_field(payload, key, "quote"), block["texts"])
              or _accept_quote(block.get("fallback_quote"), block["texts"])
@@ -1212,11 +1261,12 @@ def _day_out(block: dict | None, payload: dict | None, key: str, label_map: dict
     return out
 
 
-def _day_live(payload: dict | None, language: str = "zh") -> bool:
+def _day_live(payload: dict | None, language: str = "zh", *, authoritative: Any = ()) -> bool:
     """模型到底有没有给出能用的日 / 那一夜的名字（只用来打 engine 标记，不参与装配）。"""
     if not isinstance(payload, dict):
         return False
-    return any(bool(_accept_name(_pick_field(payload, key, "name"), language=language))
+    return any(bool(_accept_name(_pick_field(payload, key, "name"), language=language,
+                                 authoritative=authoritative))
                for key in ("busiest_day", "latest_night"))
 
 
@@ -1227,6 +1277,8 @@ def _slot_report(material: dict, payload: dict | None, out: dict, context: Any =
     if not isinstance(payload, dict):
         return report
     rows = material.get("projects") or []
+    authoritative = tuple(material.get("authoritative_names") or ()) + tuple(
+        str(row.get("authoritative_name") or "") for row in rows if isinstance(row, dict))
     if not material.get("strict"):
         raw_projects = payload.get("projects")
         if "projects" in payload and not isinstance(raw_projects, list):
@@ -1242,8 +1294,11 @@ def _slot_report(material: dict, payload: dict | None, out: dict, context: Any =
             pinned = row.get("l1") or ""
             if pinned:
                 continue
+            raw_name = _pick_project(payload, row["id"], index, valid_ids)
+            suggested = _accept_name(raw_name, language=language, authoritative=authoritative)
+            if not suggested and _material_id_echo(raw_name):
+                continue
             report["expected"] += 1
-            suggested = _accept_name(_pick_project(payload, row["id"], index, valid_ids), language=language)
             if not suggested:
                 continue
             final = suggested
@@ -1269,12 +1324,14 @@ def _slot_report(material: dict, payload: dict | None, out: dict, context: Any =
         out_block = out.get(key) or {}
         default = (DEFAULT_BUSIEST_EN if key == "busiest_day" else DEFAULT_NIGHT_EN) if language == "en" else (
             DEFAULT_BUSIEST if key == "busiest_day" else DEFAULT_NIGHT)
-        report["expected"] += 1
-        suggested = _accept_name(_pick_field(payload, key, "name"), language=language)
-        if suggested:
-            final = _ctx_scrub(context, suggested) or default if context is not None else suggested
-            if out_block.get("name") == final:
-                report["accepted"] += 1
+        raw_name = _pick_field(payload, key, "name")
+        suggested = _accept_name(raw_name, language=language, authoritative=authoritative)
+        if not (not suggested and _material_id_echo(raw_name)):
+            report["expected"] += 1
+            if suggested:
+                final = _ctx_scrub(context, suggested) or default if context is not None else suggested
+                if out_block.get("name") == final:
+                    report["accepted"] += 1
         if block.get("texts"):
             report["expected"] += 1
             quote = _accept_quote(_pick_field(payload, key, "quote"), block["texts"])
@@ -1296,6 +1353,8 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
     rows = material["projects"]
     language = material.get("language") or "zh"
     last_resort = LAST_RESORT_EN if language == "en" else LAST_RESORT
+    authoritative = tuple(material.get("authoritative_names") or ()) + tuple(
+        str(row.get("authoritative_name") or "") for row in rows if isinstance(row, dict))
     if material.get("strict"):
         # 当前结构化事实：项目身份 / 名字 / 计数全部来自 census，模型回包里的 projects 字段一概不采信。
         projects: list[dict[str, Any]] = []
@@ -1309,7 +1368,7 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
                              "provenance": row.get("provenance") or {}})
             names.append(name)
         label_map = _label_map(rows, names)
-        engine = "llm" if _day_live(payload, language) else "offline"
+        engine = "llm" if _day_live(payload, language, authoritative=authoritative) else "offline"
         if engine == "offline" and payload is not None and not rows and material.get("quote_pool"):
             engine = "llm"
         busiest_default = DEFAULT_BUSIEST_EN if language == "en" else DEFAULT_BUSIEST
@@ -1329,7 +1388,8 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
             if project_count == 0 and re.search(r"项目|\bprojects?\b", name, re.I):
                 bad = True
             if bad:
-                fallback = (_accept_name(_day_fallback_name(block or {}, label_map, default, language), language=language)
+                fallback = (_accept_name(_day_fallback_name(block or {}, label_map, default, language),
+                                         language=language, authoritative=authoritative)
                             or default)
                 if context is not None:
                     fallback = _ctx_scrub(context, fallback) or default
@@ -1338,10 +1398,12 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
         return {
             "projects": projects,
             "busiest_day": safe_activity(_day_out(material["busiest_day"], payload, "busiest_day", label_map,
-                                                  busiest_default, context, language),
+                                                  busiest_default, context, language,
+                                                  authoritative=authoritative),
                                          material["busiest_day"], "busiest_day", busiest_default),
             "latest_night": safe_activity(_day_out(material["latest_night"], payload, "latest_night", label_map,
-                                                   night_default, context, language),
+                                                   night_default, context, language,
+                                                   authoritative=authoritative),
                                           material["latest_night"], "latest_night", night_default),
             "engine": engine,
         }
@@ -1349,11 +1411,13 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
     names: list[str] = []
     live = 0
     for index, row in enumerate(rows):
-        suggested = _accept_name(_pick_project(payload, row["id"], index, valid_ids), language=language)
+        suggested = _accept_name(_pick_project(payload, row["id"], index, valid_ids), language=language,
+                                 authoritative=authoritative)
         pinned = row.get("l1") or ""
         if suggested and not pinned:
             live += 1
-        fallback = _accept_name(row["fallback_name"], language=language) or last_resort
+        fallback = _accept_name(row["fallback_name"], language=language,
+                                authoritative=authoritative) or last_resort
         name = pinned or suggested or fallback or last_resort
         if context is not None:
             name = _ctx_scrub(context, name) or last_resort
@@ -1361,7 +1425,7 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
     projects = [{"cwd": row["cwd"], "name": name, "sessions": row["sessions"]}
                 for row, name in zip(rows, names)]
     label_map = _label_map(rows, names)
-    engine = "llm" if (live or _day_live(payload, language)) else "offline"
+    engine = "llm" if (live or _day_live(payload, language, authoritative=authoritative)) else "offline"
     if engine == "offline" and payload is not None and not rows and material.get("quote_pool"):
         # G2：没有具名项目可命名、但有真人原话的那一档，模型被问过也回了可解析的回包 ——
         # 记成 offline 会让整份语义素材被判成「什么都没拿到」，卡片上就一句「今年在忙什么」都没有。
@@ -1371,11 +1435,28 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
     return {
         "projects": projects,
         "busiest_day": _day_out(material["busiest_day"], payload, "busiest_day", label_map,
-                                busiest_default, context, language),
+                                busiest_default, context, language, authoritative=authoritative),
         "latest_night": _day_out(material["latest_night"], payload, "latest_night", label_map,
-                                 night_default, context, language),
+                                 night_default, context, language, authoritative=authoritative),
         "engine": engine,
     }
+
+
+def _payload_material_id_echo(payload: dict | None, material: dict) -> bool:
+    """回包里是否有把素材编号（p1 / d1 / n1）直接当名字输出的情况。"""
+    if not isinstance(payload, dict):
+        return False
+    rows = material.get("projects") or []
+    valid_ids = {row["id"] for row in rows}
+    for index, row in enumerate(rows):
+        if row.get("l1"):
+            continue
+        if _material_id_echo(_pick_project(payload, row["id"], index, valid_ids)):
+            return True
+    for key in ("busiest_day", "latest_night"):
+        if material.get(key) and _material_id_echo(_pick_field(payload, key, "name")):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------- 对外
@@ -1406,6 +1487,25 @@ def build(census: dict, call: Callable[[str], Any] | None = None, context: Any =
             out, llm.skipped_stage_diagnostic("semantics", "no_material"))
     payload, diagnostic = _run_stage(call, material)
     out = _assemble(material, payload, context)
+    if (payload is not None and call is not None
+            and diagnostic.get("parse_result") == "ok"
+            and _payload_material_id_echo(payload, material)):
+        try:
+            raw = llm.invoke_stage_call(call, _repair_prompt(material), retry=True)
+        except (TypeError, ValueError, KeyError, IndexError, AttributeError, RuntimeError,
+                OSError, StopIteration) as error:
+            log.warning("语义命名编号回显修复调用失败（%s），保留可用部分", type(error).__name__)
+        else:
+            error_kind = llm.call_error_kind(call) if raw is None else None
+            if not error_kind:
+                detail = llm.stage_parse_detail(raw, "semantics")
+                repaired = detail.get("data") if isinstance(detail.get("data"), dict) else None
+                if repaired is not None:
+                    payload = repaired
+                    diagnostic["finish_reason"] = llm.call_finish_reason(call)
+                    diagnostic["body_length"] = llm.stage_body_length(raw)
+                    diagnostic["parse_result"] = str(detail.get("parse_result") or "ok")
+                    out = _assemble(material, payload, context)
     if payload is not None and diagnostic.get("parse_result") == "ok":
         report = _slot_report(material, payload, out, context)
         diagnostic["accepted_slots"] = report["accepted"]

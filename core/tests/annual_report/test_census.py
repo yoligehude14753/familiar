@@ -352,6 +352,8 @@ CONTRACT_KEYS = {
     "censused_with",
     # T-01：统计截止语义；截止时间本身仍只复用 generated_at，不新增重复时间字段
     "cutoff",
+    # v3：人格信号（persona_v3 / 叙事消费）
+    "persona_signals",
 }
 
 
@@ -376,7 +378,9 @@ def test_contract_keys(home: Path) -> None:
                                 # 唯一逻辑 Agent 读取策略：冲突 / 不可判定的来源标在 complete=false 的元数据里
                                 "source_policy",
                                 # 有效隐私范围绑定：屏蔽目录 / 遗忘词 / 来源策略变化使旧 census 失效
-                                "privacy_fingerprint"}
+                                "privacy_fingerprint",
+                                # W4-T2：远端快照水位与显式读失败状态（读失败不冒充空数据）
+                                "remote_watermark", "remote_read_failed"}
     assert set(data["tokens"]) == {"input", "cached_input", "cache_write", "output", "total", "read_ratio",
                                    "measured_tokens", "measured_cached_input", "cached_input_share", "estimated_tokens", "unsplit_input",
                                    "write_ratio", "cache_hit_ratio",
@@ -394,7 +398,8 @@ def test_contract_keys(home: Path) -> None:
     assert set(data["sessions"]) == {"human", "spawned", "total", "with_usage", "estimated"}
     # v4.2 §2：brand_id 由数据层给出（前端只查表，不许拿名字正则猜图标）
     assert set(data["agents"][0]) == {"id", "name", "brand_id", "sessions", "human", "tokens", "usd", "share"}
-    assert set(data["models"][0]) == {"id", "name", "brand_id", "sessions", "tokens", "usd", "share"}
+    assert set(data["models"][0]) == {"id", "name", "brand_id", "sessions", "tokens",
+                                      "usd", "share", "priced", "pricing_status"}
     # excluded = 被噪声口径剔掉的会话条数；passersby = 被「仅 1–2 次」剔掉的组数；unnamed = 名字是占位名
     # （Project / Unknown / 未命名 / 纯数字）被整条剔掉的组数（P1 收口，都对账用）
     assert set(data["projects"]) == {"count", "excluded", "passersby", "unnamed", "top",

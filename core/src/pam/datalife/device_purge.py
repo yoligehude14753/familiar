@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import sqlite3
 from typing import TYPE_CHECKING, Any
 
 from ..store.db import now
@@ -22,7 +23,14 @@ SAMPLES = 5
 DISK_MARGIN = 1 << 30  # 做备份前除了库大小的两倍再留 1GB
 
 
+def _adb(app: "App"):
+    return getattr(app, "agent_db", None)
+
+
 def _has_table(app: "App", t: str) -> bool:
+    dbx = _adb(app) if t in ("agent_ingest_files", "agent_observations", "agent_observation_bodies", "agent_ingest_sources") else None
+    if dbx is not None and dbx.one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?", (t,)):
+        return True
     return bool(app.db.one("SELECT 1 AS x FROM sqlite_master WHERE type='table' AND name=?", (t,)))
 
 
@@ -32,7 +40,8 @@ def _refs(ref: str | None) -> list[str]:
 
 def _cwds(app: "App", where: str, args: tuple) -> set[str]:
     out = set()
-    for r in app.db.all(f"SELECT state FROM agent_ingest_files WHERE {where}", args):
+    dbx = _adb(app) or app.db
+    for r in dbx.all(f"SELECT state FROM agent_ingest_files WHERE {where}", args):
         try:
             cwd = str((json.loads(r["state"] or "{}") or {}).get("cwd") or "").rstrip("/\\")
         except ValueError:
@@ -47,7 +56,15 @@ def plan(app: "App", node: str) -> dict:
     from ..mem import history_loop as hl
 
     p: dict[str, Any] = {"node_id": node}
-    obs = app.db.all("SELECT o.id, o.source, o.kind, o.raw_ref, substr(b.text, 1, 80) AS t FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,))
+    obs = list(app.db.all("SELECT o.id, o.source, o.kind, o.raw_ref, substr(b.text, 1, 80) AS t FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,)))
+    adb = _adb(app)
+    if adb is not None:
+        try:
+            obs += list(adb.all("SELECT o.id, o.source, o.kind, o.raw_ref, substr(b.text, 1, 80) AS t FROM agent_observations o JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,)))
+        except sqlite3.OperationalError as e:
+            from ..store.db import missing_table
+            if not missing_table(e):
+                raise
     ids = {o["id"] for o in obs}
     p["observations"] = [o["id"] for o in obs]
     by_src: dict[str, int] = {}
@@ -59,11 +76,19 @@ def plan(app: "App", node: str) -> dict:
     if raws:
         others = {(r["raw_ref"] or "").split("#", 1)[0] for r in app.db.all(
             "SELECT DISTINCT raw_ref FROM observations WHERE raw_ref LIKE 'raw:%' AND (device_id IS NULL OR device_id<>?)", (node,))}
+        if adb is not None:
+            try:
+                others |= {(r["raw_ref"] or "").split("#", 1)[0] for r in adb.all(
+                    "SELECT DISTINCT raw_ref FROM agent_observations WHERE raw_ref LIKE 'raw:%' AND (device_id IS NULL OR device_id<>?)", (node,))}
+            except sqlite3.OperationalError as e:
+                from ..store.db import missing_table
+                if not missing_table(e):
+                    raise
         raws -= others
     p["raw_files"] = sorted(raws)
 
     prefix = f"node:{node}:"
-    files = [r["path"] for r in app.db.all("SELECT path FROM agent_ingest_files WHERE path LIKE ?", (prefix + "%",))] if _has_table(app, "agent_ingest_files") else []
+    files = [r["path"] for r in (_adb(app) or app.db).all("SELECT path FROM agent_ingest_files WHERE path LIKE ?", (prefix + "%",))] if _has_table(app, "agent_ingest_files") else []
     p["agent_ingest_files"] = files
     mine = _cwds(app, "path LIKE ?", (prefix + "%",)) if files else set()
     theirs = _cwds(app, "path NOT LIKE ?", (prefix + "%",)) if files else set()
@@ -152,7 +177,8 @@ def _backup(app: "App") -> dict:
     from . import data_controls as dc
 
     db = app.cfg.data_dir / "pam.db"
-    need = (db.stat().st_size if db.exists() else 0) * 2 + DISK_MARGIN
+    adb = app.cfg.data_dir / "agent_sessions.db"
+    need = ((db.stat().st_size if db.exists() else 0) + (adb.stat().st_size if adb.exists() else 0)) * 2 + DISK_MARGIN
     free = shutil.disk_usage(app.cfg.data_dir).free
     if free < need:
         raise OSError(f"磁盘剩余 {free >> 20} MB，做删除前的备份至少要 {need >> 20} MB")
@@ -170,7 +196,8 @@ def execute(app: "App", p: dict, pause: float = 0.0, goals: bool = True) -> dict
     texts = [r["text"] for r in p["memory_items"]] + [r["name"] for r in p["history_projects"] if r["name"]]
     # 各表的清法在属主那里（登记表 on_device）：只删 plan 点名的行（plan 之后才出现的行不在清单里，不会被删；删过的再删是 0），分批、短事务
     scope = forget_run.ForgetScope(device=node, pause=pause, keys={
-        "observations": tuple(p["observations"]), "agent_ingest_files": tuple(p["agent_ingest_files"]),
+        "observations": tuple(p["observations"]), "agent_observations": tuple(p["observations"]),
+        "agent_ingest_files": tuple(p["agent_ingest_files"]),
         "memory_items": tuple(r["item_id"] for r in p["memory_items"]), "history_projects": tuple(r["project"] for r in p["history_projects"]),
         "history_candidates": tuple(r["cand_id"] for r in p["history_candidates"])})
     reports = forget_run.run(app, scope)
@@ -226,6 +253,15 @@ def routes(app) -> "list[Route]":
             raise RpcError("bad_request", "内部节点不能这样删")
         known = app.db.one("SELECT 1 AS x FROM devices WHERE node_id=?", (node,)) or app.db.one("SELECT 1 AS x FROM observations WHERE device_id=? LIMIT 1", (node,))
         if not known:
+            adb = _adb(app)
+            if adb is not None:
+                try:
+                    known = adb.one("SELECT 1 AS x FROM agent_observations WHERE device_id=? LIMIT 1", (node,)) or adb.one("SELECT 1 AS x FROM agent_ingest_files WHERE path LIKE ? LIMIT 1", (f"node:{node}:%",))
+                except sqlite3.OperationalError as e:
+                    from ..store.db import missing_table
+                    if not missing_table(e):
+                        raise
+        if not known:
             raise RpcError("not_found", "没有这台设备")
         pl = await app.job_manager.thread(plan, app, node, kind="device_purge")
         pv = preview(pl)
@@ -265,9 +301,18 @@ def removed_with_data(app: "App") -> list[dict]:
     from ..identity.auth import INTERNAL_NODES
 
     obs = {r["device_id"]: r["n"] for r in app.db.all("SELECT device_id, COUNT(*) AS n FROM observations WHERE device_id IS NOT NULL GROUP BY device_id")}
+    adb = _adb(app)
+    if adb is not None:
+        try:
+            for r in adb.all("SELECT device_id, COUNT(*) AS n FROM agent_observations WHERE device_id IS NOT NULL GROUP BY device_id"):
+                obs[r["device_id"]] = obs.get(r["device_id"], 0) + int(r["n"])
+        except sqlite3.OperationalError as e:
+            from ..store.db import missing_table
+            if not missing_table(e):
+                raise
     ing: dict[str, int] = {}
     if _has_table(app, "agent_ingest_files"):
-        for r in app.db.all("SELECT path FROM agent_ingest_files WHERE path LIKE 'node:%'"):
+        for r in (_adb(app) or app.db).all("SELECT path FROM agent_ingest_files WHERE path LIKE 'node:%'"):
             nid = r["path"][5:].split(":", 1)[0]
             ing[nid] = ing.get(nid, 0) + 1
     out = []

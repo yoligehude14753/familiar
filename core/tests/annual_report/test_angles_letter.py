@@ -19,7 +19,7 @@ BANNED = (
 NIGHT_WORDS = ("熬夜", "凌晨", "深夜", "通宵", "半夜")
 SAMPLE_HEAVY = (
     "你常把一个问题拆到最细，确认每一步都站得住，才肯往下走。\n\n"
-    "嘴上说着随便，手上却把每个细节改到顺眼，累了也很少吭声。\n\n"
+    "嘴上说着随便，手上却把每个细节改到顺眼，累了也很少吭声；遇到拿不准的地方，你会把两版并排放在一起，看到底哪一处对不上。\n\n"
     "2026 快过去了，偶尔也允许自己慢一点。"
 )
 SAMPLE_LIGHT = (
@@ -60,11 +60,11 @@ def board(*, night: bool = True, projects: int = 2, projects_top: list | None = 
 def assert_letter_shape(text: str, *, language: str = "zh") -> None:
     assert isinstance(text, str) and text.strip() == text
     paragraphs = [p for p in text.split("\n\n") if p.strip()]
-    assert 2 <= len(paragraphs) <= 3, f"来信必须是 2–3 小段：{text!r}"
+    assert 1 <= len(paragraphs) <= 14, f"来信必须是 1–14 小段：{text!r}"
     if language == "zh":
-        assert len(re.sub(r"\s+", "", text)) <= 130
+        assert 30 <= len(re.sub(r"\s+", "", text)) <= 1800
     else:
-        assert len(text.split()) <= 55
+        assert 15 <= len(text.split()) <= 600
     for word in BANNED:
         assert word not in text, f"来信命中禁用词 {word}：{text!r}"
     assert "…" not in text
@@ -75,8 +75,11 @@ def test_prompt_carries_year_facts_filtered_quotes_and_two_few_shot_tiers() -> N
     text = angles.prompt(board(pool=["别绕直接给根因", "…", "[已隐去]", "...",
                                      "帮我把这个爬虫改成异步的"]), "magazine")
     assert "2026" in text
-    assert "岁末短来信" in text and "分档 Few-Shot" in text
-    assert "100" in text and "2 到 3 小段" in text and "不要有标题" in text
+    assert "岁末来信" in text and "分档 Few-Shot" in text
+    assert "2026年快要结束了，请给我写一封信吧" in text
+    assert "1800" in text and "1 到 14 个小段" in text and "不要有标题" in text
+    assert "letter_preview" in text and "72" in text
+    assert "不是 100 字短笺" not in text
     assert '"has_prompt_text":true' in text.replace(" ", "")
     assert '"first_day":"2026-01-02"' in text.replace(" ", "")
     assert '"last_day":"2026-12-10"' in text.replace(" ", "")
@@ -88,7 +91,12 @@ def test_prompt_carries_year_facts_filtered_quotes_and_two_few_shot_tiers() -> N
     for sample in (SAMPLE_HEAVY, SAMPLE_LIGHT):
         assert sample.replace("\n", "\\n") in text
         assert_letter_shape(sample)
-        assert len(re.sub(r"\s+", "", sample)) <= 100
+    samples = [json.loads(line)["letter"] for line in text.splitlines()
+               if line.startswith('{"letter":')
+               and angles._letter_ok(json.loads(line)["letter"], "zh")]
+    assert len(samples) == 2
+    for sample in samples:
+        assert angles._letter_ok(sample, "zh")
 
 
 def test_prompt_never_feeds_fake_avg_user_chars_or_keywords_without_prompt_text() -> None:
@@ -137,11 +145,12 @@ def test_llm_letter_is_accepted_cleans_paragraphs_and_clears_golden_quote() -> N
 
 @pytest.mark.parametrize("letter", [
     "只有一整段，没有分段，也没有空行。",
-    "第一段。\n\n第二段。\n\n第三段。\n\n第四段。",
-    "第一段有 99999 天。\n\n第二段。",
-    "第一段包含 card_badge 键名。\n\n第二段。",
-    "第一段包含脱敏占位…。\n\n第二段。",
-    "第一段。\n\n第二段。" + "很长" * 80,
+    "第一段。\n\n第二段。",
+    "这一年有 99999 天都留下了记录，最长连着 38 天，还有很多对话。\n\n第二段。",
+    "这一年很长，第一段包含 card_badge 键名。\n\n第二段，最长连着 38 天。",
+    "这一年很长，第一段包含脱敏占位…。\n\n第二段，最长连着 38 天。",
+    "\n\n".join(["这是一段足够长的来信正文，记录着真实发生过的日子。"] * 15),
+    "第一段。\n\n第二段。" + "很长" * 1000,
 ])
 def test_llm_invalid_letter_falls_back_to_offline(letter: str) -> None:
     offline = angles.build(board(), "magazine")
@@ -181,24 +190,64 @@ def test_no_named_projects_rejects_invented_project_claims() -> None:
     for bad in ("这一年做了 5 个项目。\n\n最长连着 38 天。", "Finished 3 projects this year.\n\n140 active days."):
         language = "en" if bad.isascii() else "zh"
         assert not angles._letter_ok(bad, language, census=data), bad
-    good = "这一年有记录的日子是 140 天。\n\n最长连着 38 天，很少断。"
+    good = "这一年有记录的日子是 140 天。\n\n最长连着 38 天，很少断，节奏一直很稳。"
     assert angles._letter_ok(good, "zh", census=data)
 
 
 def test_letter_length_boundaries_zh_and_en() -> None:
-    # 中文去空白 ≤130 硬上限；121–130 不误杀
-    ok_long = "甲" * 60 + "。\n\n" + "乙" * 60 + "。"
-    assert len(re.sub(r"\s+", "", ok_long)) == 122
+    # 中文去空白 30–1800；长信合法、超过 1800 被拒、不足 30 被拒
+    ok_long = "甲" * 500 + "。\n\n" + "乙" * 500 + "。"
+    assert 30 <= len(re.sub(r"\s+", "", ok_long)) <= 1800
     assert angles._letter_ok(ok_long, "zh", census=board())
-    too_long = "甲" * 66 + "。\n\n" + "乙" * 66 + "。"
-    assert len(re.sub(r"\s+", "", too_long)) > 130
+    too_long = "甲" * 1000 + "。\n\n" + "乙" * 1000 + "。"
+    assert len(re.sub(r"\s+", "", too_long)) > 1800
     assert not angles._letter_ok(too_long, "zh", census=board())
-    # 英文 ≤55 words
-    en_ok = " ".join(["word"] * 27) + ".\n\n" + " ".join(["edge"] * 28) + "."
-    assert len(en_ok.split()) == 55
+    assert not angles._letter_ok("太短了。\n\n真的。", "zh", census=board())
+    # 英文 15–600 words
+    en_ok = " ".join(["word"] * 150) + ".\n\n" + " ".join(["edge"] * 150) + "."
+    assert len(en_ok.split()) == 300
     assert angles._letter_ok(en_ok, "en", census=board())
-    en_too_long = " ".join(["word"] * 28) + ".\n\n" + " ".join(["edge"] * 28) + "."
+    en_too_long = " ".join(["word"] * 350) + ".\n\n" + " ".join(["edge"] * 260) + "."
+    assert len(en_too_long.split()) > 600
     assert not angles._letter_ok(en_too_long, "en", census=board())
+    assert not angles._letter_ok("Too short.\n\nStill short.", "en", census=board())
+
+
+def test_long_letter_one_to_fourteen_paragraphs_and_meta_fields() -> None:
+    long_letter = "\n\n".join([
+        "这一年你把很多个晚上留给了手里的项目，遇到对不上的地方，总要先核对一遍才肯往下走。",
+        "有些事你嘴上说得轻，手上却做得很细；改到顺眼之前，很少真的放下。",
+        "更多的话不必写满，愿这些真实留下的记录，在年末替你作个见证。",
+    ] * 4)
+    assert 1 <= len(long_letter.split("\n\n")) <= 14
+    assert angles._letter_ok(long_letter, "zh", census=board())
+    data = board()
+    bundle = angles.build(data, "magazine", call=lambda _p, **_k: {"letter": long_letter})
+    assert bundle["engine"] == "llm" and bundle["letter"] == long_letter
+    assert bundle["letter_salutation"] == "见字好，"
+    assert bundle["letter_signoff"] == "Mili\n二〇二六年十二月"
+    assert bundle["letter_date_label"] == "Dec. 2026"
+    assert bundle["letter_export_default_hidden"] is True
+    preview = bundle["letter_preview"]
+    lines = preview.split("\n")
+    assert 2 <= len(lines) <= 4
+    assert len(re.sub(r"\s+", "", preview)) <= 72
+    assert re.sub(r"\s+", "", long_letter).startswith(re.sub(r"\s+", "", preview))
+
+
+def test_model_preview_is_used_when_compliant_else_auto_extracted() -> None:
+    data = board()
+    letter = "你总把问题拆到最细，确认每一步都站得住，才肯往下走。\n\n这一年 140 天有记录，最长连着 38 天。"
+    good_preview = "你总把问题拆到最细，\n确认每一步都站得住，才肯往下走。"
+    bundle = angles.build(data, "magazine",
+                          call=lambda _p, **_k: {"letter": letter, "letter_preview": good_preview})
+    assert bundle["engine"] == "llm" and bundle["letter_preview"] == good_preview
+    bad_preview = "这不是正文开头，\n也不合规。"
+    bundle2 = angles.build(data, "magazine",
+                           call=lambda _p, **_k: {"letter": letter, "letter_preview": bad_preview})
+    assert bundle2["engine"] == "llm" and bundle2["letter_preview"] != bad_preview
+    assert 2 <= len(bundle2["letter_preview"].split("\n")) <= 4
+    assert re.sub(r"\s+", "", letter).startswith(re.sub(r"\s+", "", bundle2["letter_preview"]))
 
 
 # ---------------------------------------------------------------- 离线 letter
@@ -218,6 +267,8 @@ def test_offline_letter_is_deterministic_two_paragraph_and_grounded(skin: str) -
     assert_letter_shape(empty_letter)
     assert not re.search(r"\d", empty_letter)
     assert not any(word in empty_letter for word in NIGHT_WORDS)
+    assert angles._letter_ok(empty_letter, "zh", census=empty)
+    assert 2 <= len(bundle["letter_preview"].split("\n")) <= 4
 
 
 # ---------------------------------------------------------------- 旧回包兼容 / 阶段解析
@@ -340,7 +391,10 @@ def test_repair_prompt_uses_fixed_2026_and_pages_context() -> None:
     )
     assert "年份：2026" in text and "2026" in text and "{{year}}" not in text
     assert "栗子" in text
-    assert "年度主线" in text and "一整年的长摘要" in text and "P1 的标题" in text
+    assert "年度主线" in text and "P1 的标题" in text
+    assert "一整年的长摘要" not in text
+    assert '"p1_overview"' not in text and "p2_tools_models" not in text
+    assert '{"letter":"...","letter_preview":"..."}' in text
     assert "月 日天津往返" not in text and '"goal"' not in text.replace(" ", "")
 
 
@@ -359,14 +413,15 @@ def test_prompt_drops_digit_mangled_goal_from_context() -> None:
 def test_build_threads_themes_narrative_and_assistant_name_into_prompt() -> None:
     data = board()
     captured: list[str] = []
+    letter = "第一段，留下了 140 天的记录。\n\n第二段，最长连着 38 天，节奏一直很稳。"
     bundle = angles.build(
         data, "magazine",
-        call=lambda prompt, **_k: captured.append(prompt) or {"letter": "第一段。\n\n第二段。"},
+        call=lambda prompt, **_k: captured.append(prompt) or {"letter": letter},
         themes={"themes": [{"title": "主题甲", "summary": "摘要甲"}], "prompts": []},
         narrative={"p1": {"headline": "头部文案"}},
         assistant_name="栗子",
     )
-    assert bundle["engine"] == "llm" and bundle["letter"] == "第一段。\n\n第二段。"
+    assert bundle["engine"] == "llm" and bundle["letter"] == letter
     assert captured and "栗子" in captured[0]
     assert "主题甲" in captured[0] and "头部文案" in captured[0]
     assert "身边的 mili" not in captured[0]

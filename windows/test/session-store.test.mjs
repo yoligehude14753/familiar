@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { clearSessionFiles, readSession, writeSession } from '../dist/session-store.js'
+import { clearSessionFiles, isStoredSession, readSession, writeSession } from '../dist/session-store.js'
 
 // 假 safeStorage：可逆、且密文里看不到原文
 const codec = (available = true) => ({
@@ -12,7 +12,7 @@ const codec = (available = true) => ({
   encrypt: (t) => Buffer.from(Buffer.from(t, 'utf8').toString('base64').split('').reverse().join(''), 'utf8'),
   decrypt: (b) => Buffer.from(b.toString('utf8').split('').reverse().join(''), 'base64').toString('utf8'),
 })
-const SESSION = { base: 'https://familiar.yoliyoli.uk', token: 'tok-secret', refresh_token: 'ref-secret', node_id: 'win-1', saved_at: 1 }
+const SESSION = { base: 'https://familiar.yoliyoli.uk', access_token: 'tok-secret', refresh_token: 'ref-secret', node_id: 'win-1', saved_at: 1 }
 
 async function withDir(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'familiar-win-session-'))
@@ -28,12 +28,42 @@ test('the token never reaches disk in clear when encryption is available', () =>
   if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
 }))
 
-test('a torn write falls back to the previous complete session', () => withDir(async (path) => {
-  writeSession(path, { ...SESSION, token: 'old' }, codec())
+test('a missing or damaged binding never brings back a previous host', () => withDir(async (path) => {
   writeSession(path, SESSION, codec())
+  writeSession(path, { ...SESSION, access_token: 'new' }, codec())
+  assert.equal(existsSync(`${path}.bak`), false)
+  await writeFile(`${path}.bak`, JSON.stringify(SESSION))
   await writeFile(path, '{"v":1,"enc":"safeS')
-  assert.equal(readSession(path, codec())?.token, 'old')
+  assert.equal(readSession(path, codec()), null)
+  await rm(path)
+  assert.equal(readSession(path, codec()), null)
+  assert.equal(existsSync(path), false)
 }))
+
+test('atomic replacement keeps the last complete session if encrypting the next session fails', () => withDir(async (path) => {
+  writeSession(path, SESSION, codec())
+  assert.throws(() => writeSession(path, { ...SESSION, base: 'https://other.invalid' }, { ...codec(), encrypt() { throw Error('locked') } }))
+  assert.deepEqual(readSession(path, codec()), SESSION)
+}))
+
+test('binding completeness is independent of reachability and rejects only a missing managed local Core', () => {
+  const local = { url: 'http://127.0.0.1:18820', installed: false }
+  for (const patch of [{ base: '' }, { base: 'app://familiar' }, { access_token: ' ' }, { refresh_token: '' }, { node_id: null }, { roster: {} }, { roster: [null] }]) {
+    assert.equal(isStoredSession({ ...SESSION, ...patch }, local), false)
+  }
+  assert.equal(isStoredSession({ ...SESSION, base: local.url + '/' }, local), false)
+  assert.equal(isStoredSession({ ...SESSION, base: local.url }, { ...local, installed: true }), true)
+  const managed = { ...SESSION, base: local.url, host_id: 'ovfhx4r6tihnqhrg' }
+  for (const hostId of ['aaaaaaaaaaaaaaaa', '']) {
+    assert.equal(isStoredSession(managed, { ...local, installed: true, hostId }), false)
+  }
+  assert.equal(isStoredSession(managed, { ...local, installed: true, hostId: managed.host_id }), true)
+  assert.equal(isStoredSession({ ...SESSION, base: 'http://127.0.0.1:12345' }, local), true)
+  assert.equal(isStoredSession({ ...SESSION, base: 'https://offline.invalid' }, local), true)
+  const relay = { ...SESSION, base: 'https://relay.example/h/ovfhx4r6tihnqhrg', host_id: 'ovfhx4r6tihnqhrg', core_pub: 'pub' }
+  assert.equal(isStoredSession(relay, local), true)
+  for (const patch of [{ core_pub: '' }, { host_id: '' }, { host_id: 'other' }]) assert.equal(isStoredSession({ ...relay, ...patch }), false)
+})
 
 test('a plaintext session from the old shell is read once and rewritten encrypted, without a plaintext .bak', () => withDir(async (path) => {
   await writeFile(path, JSON.stringify(SESSION, null, 2), { mode: 0o644 })
@@ -59,7 +89,7 @@ test('an encrypted file is not readable once the key is gone, and garbage is not
 
 test('clearing removes the session and its backup', () => withDir(async (path) => {
   writeSession(path, SESSION, codec())
-  writeSession(path, SESSION, codec())
+  await writeFile(`${path}.bak`, JSON.stringify(SESSION))
   assert.equal(existsSync(`${path}.bak`), true)
   clearSessionFiles(path)
   assert.equal(existsSync(path), false)

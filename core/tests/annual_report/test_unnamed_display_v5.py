@@ -10,7 +10,7 @@
 #   - 聚合行成立时 `activity.busiest_day.project` / `activity.latest_night.project` 一律是该常量，
 #     并各带 `project_unnamed: true`（渲染层据此决定印名字 / 不印计数）；
 #   - 叙事切片在这种盘面上给 `{"unnamed": true, "unnamed_label": ..., "top": [...]}`，**不出现** `count: 0`；
-#   - 模板的项目位只读数据（`projects.top[].unnamed_label` / `project_unnamed`），不许写第二份同义文案。
+#   - v3 模板的 P4 人格卡只读 `angles["persona_v3"]` 数据；模板本身不写第二份项目文案、也不印项目计数。
 #
 # 纪律：census 侧用 tmp_path 真造目录（不读真实 $HOME、不联网、不调模型）；模板只做**静态**断言
 # （本机不跑 JS）。具名项目的盘面逐字不变，这一条用「有名字的目录 → 真项目名 + 无 project_unnamed」锁住。
@@ -291,26 +291,51 @@ def _template_text() -> str:
 
 
 def test_template_has_no_second_copy_of_the_label() -> None:
-    """模板里没有那句文案：出现展示名的地方必须来自数据（census 落盘的 `unnamed_label` / `project`）。"""
+    """v3 模板里没有那句文案：P4 人格卡只读 `angles.persona_v3`，不再持有旧项目位与 unnamed 字段。"""
     html = _template_text()
     assert census.UNNAMED_PROJECT_LABEL not in html, "模板里写死了第二份展示名，应改成读数据"
-    # 取值点都在：P3 的 `project_unnamed`、P4 聚合行与无主题兜底的 `unnamed_label`
-    assert "project_unnamed" in html
-    assert "'projects.top'" in html and "unnamedRow.unnamed_label" in html
-    assert "title === unnamedLabel" in html
+    assert "ANG.persona_v3" in html and "ANG.hardware_v3" in html
+    # v3 删掉了旧 P4 项目计数布局；`project_unnamed` / `unnamed_label` 只存在于数据里。
+    for dead in ("project_unnamed", "'projects.top'", "unnamedRow.unnamed_label",
+                 "title === unnamedLabel"):
+        assert dead not in html, f"旧模板项目位还在：{dead}"
     assert "txt(unnamedLabel," not in html
 
 
 def test_template_prints_the_project_count_only_when_there_are_named_projects() -> None:
-    """P4 的项目计数只在 `projects > 0` 时渲染（现状如此，这里锁住）；P5 的「0 项目」格同理不印。"""
+    """v3 的 P4 人格卡 / P5 硬件卡只在有具名项目时提项目数；G2 聚合盘面不印「0 个项目」。"""
+    from pam.annual_report import hardware_v3, persona_v3
+
     html = _template_text()
-    count_lines = [line.strip() for line in html.splitlines() if "index += txt(int(projects)" in line]
-    assert len(count_lines) == 1, f"P4 的项目计数行应当只有一处：{count_lines}"
-    assert count_lines[0].startswith("if (projects > 0)")
-    assert "T.projectsSuffix" in count_lines[0]
+    # 模板不再自己拼项目计数句，数据只从 persona_v3 / hardware_v3 来。
+    assert "txt(int(projects)" not in html
     assert localization.template_copy("zh")["projectsSuffix"] == " 个项目"
-    # P5 底条：具名项目 0 个时整格收起（否则同一张海报上会同时说「没有项目」和聚合展示名）
-    assert "namedProjects > 0 ? [[namedProjects, T.factProjects]]" in html
+    assert "namedProjects > 0 ? [[namedProjects, T.factProjects]]" not in html
+
+    # P4 人格卡：G2 盘面的可见字段（名字 / 导语 / 观测文案 / facts）不出现 0 个项目、不复制展示名、
+    # 也不把聚合行的自然说法当项目名上卡。
+    g2 = persona_v3.build_persona(_g2_census(), lang="zh")
+    visible = "\n".join([g2["name"], g2["line"], g2["copy"]]
+                        + [f"{label} {value}" for label, value in g2["facts"]])
+    assert "个项目" not in visible and "0 个" not in visible
+    assert census.UNNAMED_PROJECT_LABEL not in visible
+    assert "里的日常" not in visible
+    # 计数事实本身有门槛：具名项目 0 个时给同项的 Agent 替代，有具名项目才给项目数。
+    g2_facts = persona_v3._build_facts(
+        "MULTI_WINDOW", True,
+        {"subagent_ratio": 0.5, "projects_count": 0, "agents_count": 3})
+    assert ["多线推进项目", "0 个"] not in g2_facts and ["协同 AI Agent", "3 款"] in g2_facts
+    named_facts = persona_v3._build_facts(
+        "MULTI_WINDOW", True,
+        {"subagent_ratio": 0.5, "projects_count": 4, "agents_count": 3})
+    assert ["多线推进项目", "4 个"] in named_facts
+
+    # P5 硬件卡：具名项目 0 个时导语不提项目；有具名项目才提「推进过 N 个项目」。
+    base = {"days_active": 10, "sessions_total": 5, "agents_count": 2}
+    g2_body = hardware_v3._body_for_tier("multi", {**base, "projects_count": 0}, "zh")
+    assert "推进过 0 个项目" not in g2_body and "项目" not in g2_body
+    named_body = hardware_v3._body_for_tier("multi", {**base, "projects_count": 4}, "zh")
+    assert "推进过 4 个项目" in named_body
 
 
 # ---------------------------------------------------------------- 4. 唯一常量：全仓只此一份

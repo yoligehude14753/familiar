@@ -20,17 +20,17 @@
 
 | 项 | 值 |
 |---|---|
-| 重命名条数 | 168 |
-| 变更文件 | 4431 |
-| 新增行 | 240423 |
-| 删除行 | 33203 |
-| `FAMILIAR_` 变量 | 54 |
+| 重命名条数 | 171 |
+| 变更文件 | 5344 |
+| 新增行 | 484167 |
+| 删除行 | 47459 |
+| `FAMILIAR_` 变量 | 63 |
 | launchd label | 4 |
 | scheme 注册点 | 6 |
 | `@inject` 合计 | 47 |
 | `@inject` 分档 | internal 21 / official-cn 13 / official-global 13 / open 0 / parallel 0 |
 | base 提交 | eba9524d |
-| 生成时间 | 2026-12-15T18:55:08Z |
+| 生成时间 | 2026-12-25T14:08:38Z |
 | 生成工具 | ops/ci/rename_ledger.py |
 
 <!-- rename-ledger:end -->

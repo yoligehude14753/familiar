@@ -8,8 +8,7 @@ import { useSyncExternalStore } from 'react'
 import type { CoreClient } from './client'
 import { t } from './i18n'
 import { toast } from '../components/ui'
-import { uploadResumable } from './resumable'
-import { httpFetch } from './http'
+import { cancelUploadSession, uploadResumable } from './resumable'
 
 export const MAX_BYTES = 4 * 1024 * 1024 * 1024
 export const MAX_COUNT = 10
@@ -62,6 +61,7 @@ export class AttachStore {
   private subs = new Set<() => void>()
   private off: (() => void) | null = null
   private inflight = new Set<AbortController>()
+  private uploads = new Map<string, AbortController>()
   version = 0
   constructor(private c: CoreClient | null) {}
   /** 挂到连接上（main.tsx 的 effect 调）：连上了就把「等待上传」的接着传。可重入——StrictMode 会 mount → dispose → mount */
@@ -73,15 +73,25 @@ export class AttachStore {
   /** 卸掉：退订、中止正在传的、清空草稿（放掉 blob:）。换连接 / 退出登录 / 卸载都走这里，不留上一台的草稿 */
   dispose() {
     this.off?.(); this.off = null
-    for (const ac of this.inflight) ac.abort()
-    this.inflight.clear()
     this.clearAll()
   }
   subscribe = (f: () => void) => { this.subs.add(f); return () => { this.subs.delete(f) } }
   private emit() { this.version++; this.subs.forEach((f) => f()) }
   list(k: string) { return this.drafts.get(k) ?? [] }
+  private keyOf(k: string, id: string) { return k + '\u0000' + id }
+  private abortDraft(k: string, id: string) {
+    const key = this.keyOf(k, id)
+    const ac = this.uploads.get(key)
+    if (ac) { ac.abort(); this.uploads.delete(key) }
+  }
+  private cancelDrafts(list: Draft[]) {
+    if (!this.c) return
+    for (const d of list) if (d.uploadId && d.status !== 'done') void cancelUploadSession(this.c, d.uploadId)
+  }
   private patch(k: string, id: string, p: Partial<Draft>) {
-    this.drafts.set(k, this.list(k).map((d) => (d.id === id ? { ...d, ...p } : d))); this.emit()
+    const cur = this.list(k)
+    if (!cur.some((d) => d.id === id)) return
+    this.drafts.set(k, cur.map((d) => (d.id === id ? { ...d, ...p } : d))); this.emit()
   }
 
   add(k: string, files: FileList | File[]) {
@@ -105,9 +115,10 @@ export class AttachStore {
 
   remove(k: string, id: string) {
     const d = this.list(k).find((x) => x.id === id)
+    this.abortDraft(k, id)
     if (d?.preview && d.status !== 'done') URL.revokeObjectURL(d.preview)
-    // 分块上传到一半被移除：告诉 Core 丢掉半截文件（不等它，失败也不管；Core 24 小时后也会清）
-    if (d?.uploadId && d.status !== 'done' && this.c) httpFetch(this.c.bulkUrl('/v1/uploads/' + d.uploadId), { method: 'DELETE', headers: { authorization: 'Bearer ' + this.c.session.access_token } }).catch(() => {})
+    // 分块上传到一半被移除：先中止本端这一条，再告诉当前连接的 Core 丢掉半截文件（走当前线路 / 中继隧道，失败留 warn；Core 24 小时后也会清）
+    if (d?.uploadId && d.status !== 'done' && this.c) void cancelUploadSession(this.c, d.uploadId)
     this.drafts.set(k, this.list(k).filter((x) => x.id !== id)); this.emit()
   }
 
@@ -135,14 +146,25 @@ export class AttachStore {
   /** 丢掉这个键下的全部附件（离开新旁聊草稿页时用，sidechat S-02） */
   clear(k: string) {
     if (!this.drafts.has(k)) return
-    for (const d of this.list(k)) if (d.preview && d.status !== 'done') URL.revokeObjectURL(d.preview)
+    const list = this.list(k)
+    for (const d of list) {
+      this.abortDraft(k, d.id)
+      if (d.preview && d.status !== 'done') URL.revokeObjectURL(d.preview)
+    }
+    this.cancelDrafts(list)
     this.drafts.delete(k); this.emit()
   }
 
   /** 丢掉全部键下的附件（切 host_id / dispose 时用）：preview 的 blob: 一律释放，不跟着旧连接留着 */
   clearAll() {
+    for (const ac of this.inflight) ac.abort()
+    this.inflight.clear()
+    this.uploads.clear()
     if (!this.drafts.size) return
-    for (const [, l] of this.drafts) for (const d of l) if (d.preview && d.status !== 'done') URL.revokeObjectURL(d.preview)
+    for (const [, l] of this.drafts) {
+      for (const d of l) if (d.preview && d.status !== 'done') URL.revokeObjectURL(d.preview)
+      this.cancelDrafts(l)
+    }
     this.drafts.clear(); this.emit()
   }
 
@@ -152,6 +174,7 @@ export class AttachStore {
     if (!d0 || d0.status === 'uploading' || d0.status === 'done') return
     this.patch(k, id, { status: 'uploading', progress: d0.uploadId ? d0.progress : 0, err: undefined }) // 续传：进度环从已传的位置接着走，不先归零
     let file = d0.kind === 'image' ? await shrink(d0.file) : d0.file
+    if (!this.list(k).some((x) => x.id === id)) return // shrink 期间已被移除 / 清空：别再发上传
     if (CONVERT.includes(d0.file.type)) {
       const j = await shrink(d0.file)
       if (j !== d0.file) { file = j; this.patch(k, id, { kind: 'image', file: j, mime: j.type, name: j.name, size: j.size, preview: URL.createObjectURL(j) }) }
@@ -163,6 +186,10 @@ export class AttachStore {
   private async uploadChunked(k: string, id: string, file: File, uploadId?: string) {
     if (!this.c) return
     const ac = new AbortController()
+    const key = this.keyOf(k, id)
+    const prev = this.uploads.get(key)
+    if (prev) prev.abort()
+    this.uploads.set(key, ac)
     this.inflight.add(ac)
     try {
       const r = await uploadResumable(this.c, file, {
@@ -173,7 +200,10 @@ export class AttachStore {
       if (r.err === 'gone') return
       if (r.err === 'too_large') return this.patch(k, id, { status: 'error', err: t('文件太大，单个不能超过 4 GB') })
       this.patch(k, id, { status: online(this.c) ? 'error' : 'waiting', err: t('没传上去，点一下重试') })
-    } finally { this.inflight.delete(ac) }
+    } finally {
+      this.inflight.delete(ac)
+      if (this.uploads.get(key) === ac) this.uploads.delete(key)
+    }
   }
 }
 

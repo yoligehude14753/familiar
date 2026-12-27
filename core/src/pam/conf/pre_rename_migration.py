@@ -48,7 +48,9 @@ OFFICIAL_PREFIX = "official"  # 官方档的 profile_id（C1 身份契约 offici
 # mcp_auth/ 不是首启就落盘，但同样是 Core 自己写（MCP 登录令牌）、用户不会手建的。
 # workspace/ 与 workspace.git/ 故意不在这里：里面是用户的 AGENTS.md / USER.md / artifacts / 提交历史，删掉就是删用户文件，
 # 宁可判成外来文件交给人看。
-SHELL_ENTRIES = {"config.toml", "pam.db", "pam.db-wal", "pam.db-shm", "design", "logs",
+SHELL_ENTRIES = {"config.toml", "pam.db", "pam.db-wal", "pam.db-shm",
+                 "agent_sessions.db", "agent_sessions.db-wal", "agent_sessions.db-shm",
+                 "design", "logs",
                  "core.json", "core.lock", "core-build", "runtime",
                  "diary.db", "diary.db-wal", "diary.db-shm", "connectors.toml", "keys", "mcp_auth",
                  MARK_ENV, MARK_DIR, MARK_APPS, "familiar.env"}
@@ -268,6 +270,14 @@ def _db_state(db: Path, *, no_side_effects: bool = False) -> str:
         return "content"  # 纯提示：不为了报个数字去复制整库，宁可当有数据
     # 主库看不见行、-wal 里还有页：数据可能只在 WAL 里，得让连接回放 WAL 才看得见 —— 那只能问副本
     return _state_from_copy(db) or "content"
+
+
+def _dir_db_state(data_dir: Path, *, no_side_effects: bool = False) -> str:
+    """目录里 pam.db 与 agent_sessions.db 的合并状态：任一含用户行即 content；否则任一建了空表即 shell；都空即 absent。"""
+    states = [_db_state(data_dir / name, no_side_effects=no_side_effects) for name in ("pam.db", "agent_sessions.db")]
+    if "content" in states:
+        return "content"
+    return "shell" if "shell" in states else "absent"
 
 
 def _old_data_dirs(data_dir: Path) -> tuple[list[Path], list[str]]:
@@ -613,15 +623,18 @@ def _snapshot_before_takeover(data_dir: Path, src: Path) -> tuple[Path | None, s
     try:
         from . import familiar_env  # 当前文件名只有这一个来源
 
-        db = src / "pam.db"
-        if db.is_file():
-            manifest["db"] = _snapshot_db(db, dest / "pam.db")
-            manifest["items"].append("pam.db")
-            for suffix in ("-wal", "-shm"):  # 原始 WAL 留档用：加 .raw 后缀，别让 sqlite 打开快照时去回放它
-                raw = Path(f"{db}{suffix}")
-                if raw.is_file():
-                    shutil.copy2(raw, dest / f"pam.db{suffix}.raw")
-                    manifest["items"].append(f"pam.db{suffix}.raw")
+        for db_name in ("pam.db", "agent_sessions.db"):
+            db = src / db_name
+            if db.is_file():
+                how = _snapshot_db(db, dest / db_name)
+                if db_name == "pam.db":
+                    manifest["db"] = how
+                manifest["items"].append(db_name)
+                for suffix in ("-wal", "-shm"):  # 原始 WAL 留档用：加 .raw 后缀，别让 sqlite 打开快照时去回放它
+                    raw = Path(f"{db}{suffix}")
+                    if raw.is_file():
+                        shutil.copy2(raw, dest / f"{db_name}{suffix}.raw")
+                        manifest["items"].append(f"{db_name}{suffix}.raw")
         for name in ("keys", "config.toml", familiar_env.NAME, *(_identity().get("env_files") or [])):
             one = src / name
             if not one.exists() and not one.is_symlink():
@@ -654,12 +667,13 @@ def _archive_current(data_dir: Path, report: dict) -> Path | None:
     while dest.exists():  # 同一秒里跑两次：不覆盖上一份留档
         dest = data_dir.parent / f"{data_dir.name}.replaced-{stamp}-{n}"
         n += 1
-    db = data_dir / "pam.db"
-    if db.is_file():
+    snap_dbs = [name for name in ("pam.db", "agent_sessions.db") if (data_dir / name).is_file()]
+    if snap_dbs:
         snapdir = data_dir.parent / BACKUP_DIR / f"replaced-{stamp}"
         snapdir.mkdir(parents=True, exist_ok=True)
-        how = _snapshot_db(db, snapdir / "pam.db")
-        report["steps"].append(f"data-dir: 当前库换之前的只读快照（{how}）-> {snapdir / 'pam.db'}")
+        for name in snap_dbs:
+            how = _snapshot_db(data_dir / name, snapdir / name)
+            report["steps"].append(f"data-dir: 当前库换之前的只读快照（{how}）-> {snapdir / name}")
     os.replace(data_dir, dest)  # 同盘改名：原来那份一个字节不动，只是换了名字
     report["replaced"] = str(dest)
     report["steps"].append(f"data-dir: 当前目录挪到一边（不删）-> {dest}")
@@ -746,12 +760,12 @@ def _migrate_data_dir(data_dir: Path, profile_id: str, report: dict, *, decision
     if data_dir.is_symlink():
         _block(data_dir, "target-link", f"{data_dir} 是指向别处的符号链接，接管不能跨过它，由人处理", report)
         return
-    state = _db_state(data_dir / "pam.db")
+    state = _dir_db_state(data_dir)
     foreign = [] if state == "content" else _foreign_entries(data_dir)
     if state == "content" or foreign:
         if decision != "takeover_old":  # 没有人的明确决定：两份都不动，只报（软阻塞）
             if state == "content":
-                _block(data_dir, "two-databases", f"{old} 和 {data_dir} 都有用户数据（pam.db 里有表有行），两份都不动，由人决定用哪一份", report)
+                _block(data_dir, "two-databases", f"{old} 和 {data_dir} 都有用户数据（数据库里有表有行），两份都不动，由人决定用哪一份", report)
             else:
                 _block(data_dir, "foreign-files", f"{data_dir} 里已有非首启文件（{', '.join(foreign[:5])}），不动，由人确认后再接管 {old}", report)
             return
@@ -995,7 +1009,7 @@ def startup_notices(data_dir: Path) -> list[dict]:
     用户看到的「数据不见了」通常就是它们。只读：不接管、不写标记、不改任何文件；读不出来的项跳过，不抛异常。"""
     d = Path(data_dir).expanduser()
     try:
-        empty = _db_state(d / "pam.db", no_side_effects=True) != "content"
+        empty = _dir_db_state(d, no_side_effects=True) != "content"
     except (OSError, sqlite3.Error):
         empty = False
     notices: list[dict] = []

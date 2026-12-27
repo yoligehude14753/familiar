@@ -16,23 +16,32 @@ app = pathlib.Path(sys.argv[1]).read_text()
 core = pathlib.Path(sys.argv[2]).read_text()
 
 a = app.index('    func signedOutByWeb() {')
-b = app.index('    /// 被移除页「用我自己的 Familiar」', a)
-signed_out = app[a:b].rstrip() + '\n'
+a_end = app.index('\n', a)
+r_start = app.index('    func resetThisMac() {', a_end)
+r_end = app.index('    private func closePreviousConnection() {', r_start)
+signed_out = app[a:a_end + 1] + '\n' + app[r_start:r_end].rstrip() + '\n'
 
 c = core.index('    /// 登录 / 刷新 / 申请带上设备绑定的 host_id')
-d = core.index('    static func refresh(_ base: String, token: String) async throws -> AuthResult {', c)
+d = core.index('    /// 验证新本机核时不用旧主机的绑定', c)
 device = core[c:d].rstrip() + '\n'
 
 prefix = '''import Foundation
 struct AuthResult: Equatable { let access: String; let rejoin: Bool }
 enum CoreError: Error, Equatable { case http(Int, String), bad(String) }
-enum Store { static let nodeID = "mac-node-1"; static let displayName = "我的 Mac"; static var boundHost = "" }
+enum Store {
+    static let nodeID = "mac-node-1"; static let displayName = "我的 Mac"; static var boundHost = ""
+    static var forgetCalls = 0
+    static func forgetCore() { forgetCalls += 1; Keychain.clearSession() }
+}
 enum Keychain {
     static var setCalls = 0; static var lastValue: String? = "unset"; static var clearCalls = 0
     static func set(_ v: String?) { setCalls += 1; lastValue = v }
     /// 退出登录：凭据文件里的刷新令牌 + 设备凭据一起清（AppState.signedOutByWeb 走这条）
     static func clearSession() { clearCalls += 1; setCalls += 1; lastValue = nil }
+    /// 重置本机设置：同步清掉 refresh_token + device_secret（AppState.resetThisMac 走这条）
+    static func clearSessionNow() { clearCalls += 1; setCalls += 1; lastValue = nil }
 }
+enum OwnMachineEntry { static func clear() {} }
 final class FakeClient { var closed = false; func close() { closed = true } }
 enum Conn: Equatable { case offline, connected }
 
@@ -54,23 +63,27 @@ prefix += device
 prefix += '''}
 
 final class Harness {
-    var firstRun = false
-    var loopTask: Task<Void, Never>?
-    var backoff: Task<Void, Never>?
-    var refreshTask: Task<Void, Never>?
+    static let reloadWebNote = Notification.Name("test.reloadWebNote")
+    var showsFirstOpen = false
+    var stopCalls = 0
     var client: FakeClient? = FakeClient()
     var accessToken: String? = "old-access"
     var refreshToken: String? = "old-refresh"
-    var loginBase: String? = "https://core.example"
-    var warm: Int? = 3
     var conn: Conn = .connected
     var removed = true
-    var loginIssue: String? = "too_many"
-    var reverify = true
-    var connected = 0
-    var applied = ""
-    func apply(_ r: AuthResult) { applied = r.access }
-    func startConnection() { connected += 1 }
+    var firstRun = false
+    var reverify = false
+    var wrongCore = false
+    var loginIssue: String?
+    var entryInvite = false
+    var corePub = ""
+    var firstOpenNotice: String?
+    func stopConnection() {
+        stopCalls += 1
+        client?.close(); client = nil
+        accessToken = nil; refreshToken = nil
+        conn = .offline
+    }
 '''
 suffix = '''
 }
@@ -81,7 +94,7 @@ func check(_ name: String, _ ok: Bool) {
 }
 func reset(_ reply: [String: Any] = ["access_token": "AT"], error: CoreError? = nil) {
     CoreHTTP.lastPath = ""; CoreHTTP.lastBody = [:]; CoreHTTP.reply = reply; CoreHTTP.error = error
-    Store.boundHost = ""; Keychain.setCalls = 0; Keychain.clearCalls = 0; Keychain.lastValue = "unset"
+    Store.boundHost = ""; Store.forgetCalls = 0; Keychain.setCalls = 0; Keychain.clearCalls = 0; Keychain.lastValue = "unset"
 }
 
 // 1. device 通道：/v1/auth/login 的请求体（没有 passphrase，带设备身份；bound 只在本机绑定时带）
@@ -112,23 +125,23 @@ var saw503 = false
 do { _ = try await CoreHTTP.login("https://core.example") } catch CoreError.http(let c, _) where c == 503 { saw503 = true }
 check("核心还没有主人时 503 原样抛出", saw503)
 
-// 3. logout 通道：signedOutByWeb 丢掉本机令牌、清钥匙串、断开重连，入口 / 名册不动
+// 3. logout 通道：signedOutByWeb 经 resetThisMac 停连接、清绑定与凭据、清移除态
 reset()
 let h = Harness()
 let oldClient = h.client
+var reloaded = 0
+let tok = NotificationCenter.default.addObserver(forName: Harness.reloadWebNote, object: nil, queue: nil) { _ in reloaded += 1 }
 h.signedOutByWeb()
-check("退出登录：内存里的 access / refresh 令牌都清掉", h.accessToken == nil && h.refreshToken == nil)
-check("退出登录：凭据文件里的令牌清掉一次", Keychain.clearCalls == 1 && Keychain.lastValue == nil)
-check("退出登录：连接关掉、状态回 offline", oldClient?.closed == true && h.client == nil && h.conn == .offline)
-check("退出登录：已移除 / 太频繁 / 需要重新加入三个标记清掉", !h.removed && h.loginIssue == nil && !h.reverify)
-check("退出登录：走回主循环（重新免登录 / 需要重新加入）", h.connected == 1)
-check("退出登录：入口和登录基线不丢（设备还在名册里）", h.loginBase == nil && h.warm == nil)
+check("退出登录：停掉连接并清掉内存令牌", h.stopCalls == 1 && oldClient?.closed == true && h.client == nil && h.accessToken == nil && h.refreshToken == nil && h.conn == .offline)
+check("退出登录：调用 Store.forgetCore 清掉绑定和凭据", Store.forgetCalls == 1 && Keychain.clearCalls == 2 && Keychain.lastValue == nil)
+check("退出登录：已移除标记清掉且未在首启页时不额外发重载通知", !h.removed && reloaded == 0)
 
-// 4. 首次打开时还没进过主界面：signedOutByWeb 什么都不做（页面回传的 session.clear 不打断首启）
+// 4. 已在首启页收到退出登录/重置：发一次重载通知刷新页面状态
 reset()
-let idle = Harness(); idle.firstRun = true; idle.connected = 0
-idle.signedOutByWeb()
-check("首启页收到 session.clear：不动连接", idle.connected == 0 && idle.accessToken == "old-access" && Keychain.setCalls == 0 && Keychain.clearCalls == 0)
+let onFirstOpen = Harness(); onFirstOpen.showsFirstOpen = true
+onFirstOpen.signedOutByWeb()
+check("首启页重置：发重载通知且照常清理", onFirstOpen.stopCalls == 1 && Store.forgetCalls == 1 && reloaded == 1)
+NotificationCenter.default.removeObserver(tok)
 
 print(failures == 0 ? "device / logout 全部通过" : "\\(failures) 处失败")
 exit(failures == 0 ? 0 : 1)

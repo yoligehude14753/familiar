@@ -6,6 +6,8 @@ from compaction_fakes import set_budget
 
 
 async def test_no_compaction_when_only_previous_summary_is_old(app, fake_llm, monkeypatch):
+    from pam.store import tables
+
     set_budget(monkeypatch, trigger=500, keep_recent=100)
     st = app.session_store
     t = 1000.0
@@ -13,6 +15,9 @@ async def test_no_compaction_when_only_previous_summary_is_old(app, fake_llm, mo
     st.add_message("main", "user", "第一个问题", created_at=t + 1)
     for i in range(8):
         st.add_message("main", "assistant", "主动消息" * 40, created_at=t + 2 + i)
+    if "settled_turn_seq" in tables.columns_of(app.db, "sessions") and "session_seq" in tables.columns_of(app.db, "messages"):
+        with app.db.write() as c:
+            c.execute("UPDATE sessions SET settled_turn_seq=(SELECT COALESCE(MAX(session_seq),0) FROM messages WHERE session_id='main') WHERE session_id='main'")
     compactor = app.agent.compaction
     assert compactor.measure("main", compactor._compact_rows("main")) > 500
     n = len(fake_llm.calls)

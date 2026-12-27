@@ -22,7 +22,7 @@ object SettingsRows {
         SettingsSectionDef("main", listOf(row("memory"), row("skills", "skills"), row("artifacts", null, true), row("connectors", "connectors"), row("feed", "feed", true), row("goals", "goals", true), row("workflows", "workflows", true))),
         // 模型与设备：设备行永远在（退出登录 / 换地址的入口），兜底分区也是这一组
         SettingsSectionDef("models", listOf(row("model"), row("devices"), row("bots", "bots"), row("default-assistant", "default_assistant"))),
-        // 提醒与偏好：称呼（原顶部账号卡附近的那一行）、回复偏好、主动、通知
+        // 提醒与偏好：外观与称呼（称呼并进 appearance）、主动、通知
         SettingsSectionDef("preferences", listOf(row("appearance"), row("proactive", "proactive"), row("notifications"))),
         // 数据与权限：数据源、权限（无限制模式在这一页里）、应用锁、备份与重置
         SettingsSectionDef("security", listOf(row("data-sources", "ingest"), row("permissions"), row("app-lock", "app_lock"), row("data-controls", "data_controls"))),

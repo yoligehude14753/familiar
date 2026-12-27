@@ -395,26 +395,33 @@ class Bg:
     async def stop_all(self, deadline_s: float = 5.0) -> list[str]:
         """统一停：cancel 的立刻取消；wait 的先 set 它的 stop 事件、等它自己收尾（每条 grace_s，没给就是 deadline_s；都不超过 deadline_s），到点再取消。
         返回到点仍没停下来的名字（线程、external 不算：线程停不了，external 由各自的主人停）。登记在手，所以漏登的循环这里看不到——起循环一律经 spawn / loop。"""
-        mine = [e for e in list(self._entries.values()) if e.kind != "thread" and e.mode != "external" and e.task is not None and not e.task.done()]
         deadline = max(0.0, float(deadline_s))
-        for e in mine:
-            if e.mode == "cancel":
-                e.task.cancel()
-            elif e.stop is not None:
-                e.stop.set()
+        t0 = time.monotonic()
+        seen: dict[int, Entry] = {}
 
-        async def settle(e: Entry) -> None:
+        async def settle(e: Entry, rem: float) -> None:
             t = e.task
             assert t is not None
             if e.mode == "wait":
-                await asyncio.wait({t}, timeout=min(deadline, e.grace_s if e.grace_s is not None else deadline))
+                await asyncio.wait({t}, timeout=min(rem, e.grace_s if e.grace_s is not None else rem))
                 if not t.done():
                     t.cancel()
-            await asyncio.wait({t}, timeout=min(CANCEL_GRACE_S, max(deadline, 0.1)) if e.mode == "cancel" else CANCEL_GRACE_S)
+            await asyncio.wait({t}, timeout=min(CANCEL_GRACE_S, max(rem, 0.1)) if e.mode == "cancel" else CANCEL_GRACE_S)
 
-        if mine:
-            await asyncio.gather(*(settle(e) for e in mine), return_exceptions=True)
-        return sorted(e.name for e in mine if e.task is not None and not e.task.done())
+        for _ in range(5):
+            mine = [e for e in list(self._entries.values())
+                    if e.kind != "thread" and e.mode != "external" and e.task is not None and not e.task.done() and e.eid not in seen]
+            if not mine:
+                break
+            rem = max(0.0, deadline - (time.monotonic() - t0))
+            for e in mine:
+                seen[e.eid] = e
+                if e.mode == "cancel" or rem <= 0:
+                    e.task.cancel()
+                elif e.stop is not None:
+                    e.stop.set()
+            await asyncio.gather(*(settle(e, rem) for e in mine), return_exceptions=True)
+        return sorted(e.name for e in seen.values() if e.task is not None and not e.task.done())
 
     def pending(self, prefix: str = "", *, kind: str | None = None) -> list["asyncio.Task[Any]"]:
         """名字以 prefix 开头、还没结束的任务（等一批同类任务收尾用，比如停手机任务时等它们落账）。"""

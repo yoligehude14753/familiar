@@ -160,7 +160,7 @@ def test_studying_drop_goal_and_compaction_writes(app):
     row = {"compaction_id": "cmp1", "session_id": "s", "first_message_id": "a", "last_message_id": "b", "replaced": 2, "summary_message_id": "m", "summary_text": "摘要",
            "flushed": 0, "model": "mm", "created_at": 1.0}
     app.session_store.compaction_add(row)
-    assert app.db.one("SELECT * FROM compactions WHERE compaction_id='cmp1'") == row
+    assert app.db.one("SELECT * FROM compactions WHERE compaction_id='cmp1'") == {**row, "first_seq": None, "last_seq": None}
     compaction_summary_in(app.db, "cmp1", "新摘要")
     assert app.db.one("SELECT summary_text FROM compactions WHERE compaction_id='cmp1'")["summary_text"] == "新摘要"
 

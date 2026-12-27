@@ -65,7 +65,13 @@ def touch_later(p: Path) -> None:
 def test_registry_complete():
     assert design.check() == []  # 字段齐全、id 不重复、路径存在、包内文件和人设模板都登记了、used_by 与 LAYOUTS 一致
     ids = {u["id"] for u in design.registry()}
-    assert {"reply.style", "persona.soul", "persona.identity", "proactive.heartbeat", "proactive.preferences", "design.index"} <= ids
+    assert {"reply.style", "persona.soul", "persona.identity", "proactive.heartbeat", "proactive.preferences", "design.index", "design.decisions", "memory.design"} <= ids
+    doc_paths = {u["id"]: u["path"] for u in design.registry() if u["kind"] == "doc"}
+    assert doc_paths["design.index"] == "docs/design/README.md"
+    assert doc_paths["design.decisions"] == "docs/design/DECISIONS_AND_BOUNDARIES.md"
+    assert doc_paths["memory.design"] == "docs/design/memory.md"
+    assert {"orchestration.policy", "runtime.supervisor_snapshot"} <= ids
+    assert {"user_chat", "side_chat"} == set(next(u for u in design.registry() if u["id"] == "runtime.supervisor_snapshot")["used_by"])
     paths = {u["path"] for u in design.registry()}
     assert all(f"blocks/{b}.md" in paths for bs in prompts.LAYOUTS.values() for b in bs)
 

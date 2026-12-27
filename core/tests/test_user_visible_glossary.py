@@ -109,7 +109,7 @@ def _annual_report_token_unit(h: gs.Hit) -> bool:
     """年报里模型处理的文本量用 Token 计量，额度和凭据仍按术语表第 6 条检查。"""
     report = _ANNUAL_REPORT
     if h.term != "token" or h.path not in {
-        f"{report}/{name}.py" for name in ("angles", "badges", "billing", "census", "narrative")
+        f"{report}/{name}.py" for name in ("angles", "badges", "billing", "census", "hardware_v3", "narrative")
     }:
         return False
     lines = (gs.ROOT / h.path).read_text("utf-8").splitlines()
@@ -129,6 +129,7 @@ def _annual_report_token_unit(h: gs.Hit) -> bool:
             "未完整上报的 Token 账单": "caption_incomplete",
             "暂无已上报的 Token 账单": "caption_empty",
             "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。": "note_unpriced",
+            "正文估算不计入 Token 消耗量或已计价小计。": "note_estimated",
             "Some models are unpriced: their tokens are kept, no default price is applied, "
             "and the amount covers priced usage only.": "note_unpriced",
         }
@@ -136,6 +137,10 @@ def _annual_report_token_unit(h: gs.Hit) -> bool:
         if key and f'"{key}"' in line_text:
             return True
         return h.text == " Token" and 'f"{row[\'label\']} {row[\'compact\']} Token"' in line_text
+    if h.path == f"{report}/hardware_v3.py":
+        return h.text == " 个项目，Token 总量 " and "f\"{signals.get('agents_count', 0)} 款 Agent，{signals.get('projects_count', 0)} 个项目，\"" in line_text or (
+            h.text == " 个项目，Token 总量 " and "Token 总量 {signals.get('tokens_total', 0)}" in (lines[h.line] if h.line < len(lines) else "")
+        )
     if h.path == f"{report}/narrative.py":
         if re.fullmatch(
             r"\{year\}，你在(?: \{agents\} 个 AI Agent 上一共|一个 AI Agent 上)烧了 \{tokens\} Token"
@@ -171,6 +176,8 @@ def _annual_report_token_unit(h: gs.Hit) -> bool:
     }
     if h.text == " Token":
         literal = ('f"全年 {human_tokens(facts.tokens_total)} Token"' if h.path == f"{report}/badges.py"
+                   else 'f"{tokens} Token"' if h.path == f"{report}/angles.py" and 'f"{tokens} Token"' in line_text
+                   else 'f"全年走过 {tokens} Token"' if h.path == f"{report}/narrative.py" and 'f"全年走过 {tokens} Token"' in line_text
                    else "f\"全年 {facts['tokens']} Token\"")
     else:
         literal = units.get(h.text)
@@ -184,7 +191,7 @@ def _internal_contract_assertion(h: gs.Hit) -> bool:
         h.path == f"{PAM}/model/recovery.py"
         and h.term == "Core"
         and h.text == "operation_id 由 Core 统一生成，不能在请求字段里指定"
-        and h.line == 120
+        and h.line == 122
     )
 
 

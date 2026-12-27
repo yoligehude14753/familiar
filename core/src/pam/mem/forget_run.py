@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import itertools
+import json
 import logging
 import re
 import sqlite3
@@ -21,15 +22,89 @@ import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 from ..store import tables as tb
 from ..store.db import dumps, new_id, now
+from ..base import oscompat
 
 if TYPE_CHECKING:
     from ..app import App
 
 log = logging.getLogger("pam.forget_run")
+# W3-T1 把 agent.* 观察/登记拆进 agent_sessions.db：这些表名在活库上路由到 app.agent_db。
+# T1 还没合入时用同一组名字兜底，保证策略一致；T1 合入后以 store.agent_sessions.AGENT_TABLE_NAMES 为准（取并集）。
+_AGENT_TABLE_FALLBACK = frozenset(("agent_observations", "agent_observation_bodies", "agent_ingest_files", "agent_ingest_sources"))
+AGENT_TABLE_NAMES: frozenset[str] = _AGENT_TABLE_FALLBACK
+
+
+def _agent_table_names() -> frozenset[str]:
+    """当前认作 agent_sessions.db 的表名：兜底集合 + T1 声明的 AGENT_TABLE_NAMES（有则并进来）。"""
+    names = set(_AGENT_TABLE_FALLBACK) | set(AGENT_TABLE_NAMES)
+    try:
+        from ..store import agent_sessions
+    except (ImportError, AttributeError):
+        return frozenset(names)
+    declared = getattr(agent_sessions, "AGENT_TABLE_NAMES", None)
+    if declared:
+        try:
+            names |= {str(x) for x in declared}
+        except TypeError:
+            pass
+    return frozenset(names)
+
+
+def agent_db_of(app: Any):
+    """活库的 agent_sessions.db 包装（T1 提供 app.agent_db）；没有 / 测试未接时返回 None。"""
+    if app is None:
+        return None
+    db = getattr(app, "agent_db", None)
+    return db if db is not None else None
+
+
+def _agent_fallback_tables() -> dict[str, tb.Table]:
+    """T1 还没合入（tables.py 还没登记 agent_* 表）时的兜底登记：名字 / 原文字段与 T1 的登记保持一致。"""
+    return {
+        "agent_observations": tb.Table("U11", "ingest", "user", text_cols=("entities", "event", "raw_ref"),
+                                       on_hit="delete", on_device="delete", device_col="device_id",
+                                       user_visible=True, user_category="background", forget_mode="delete"),
+        "agent_observation_bodies": tb.Table("U11", "ingest", "user", text_cols=("text",), on_hit="delete",
+                                              user_visible=True, user_category="background", forget_mode="delete"),
+        "agent_ingest_files": tb.Table("U11", "agent_ingest.scanner", "source", text_cols=("state",), on_hit="blank",
+                                       blank_vals=(("state", "{}"),), on_device="delete",
+                                       user_visible=True, user_category="background", forget_mode="blank"),
+        "agent_ingest_sources": tb.Table("U11", "ingest", "source", text_cols=(), on_hit="none",
+                                         user_visible=True, user_category="background", forget_mode="none"),
+    }
+
+
+def _main_has_agent_tables(app: Any) -> bool:
+    db = getattr(app, "db", None) if app is not None else None
+    if db is None:
+        return False
+    try:
+        rows = db.all("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('agent_observations','agent_observation_bodies','agent_ingest_files','agent_ingest_sources')")
+    except (sqlite3.DatabaseError, AttributeError, TypeError):
+        return False
+    return bool(rows)
+
+
+def _table_registry(app: Any = None) -> dict[str, tb.Table]:
+    out = dict(tb.all_tables())
+    if agent_db_of(app) is not None or _main_has_agent_tables(app):
+        for name, t in _agent_fallback_tables().items():
+            out.setdefault(name, t)
+    return out
+
+
+def _category(name: str) -> str:
+    try:
+        return tb.category(name)
+    except KeyError:
+        return "background"
+
+
 REMOVED_ZH, REMOVED_EN = "（已按你的要求删去）", "(Removed at your request)"
 REDACTED_QUERY = "（已删去）"  # 「忘掉」计划那次工具调用里的说法换成它
 SCAN_BATCH = 5000
@@ -202,8 +277,8 @@ DATA_LIFECYCLE = DataLifecycleLock()  # 全进程一把：遗忘与数据操作�
 MAX_ATTEMPTS = 5  # 补偿队列一条最多试几次：还是失败就留在 failed 里（verified_clean 照样是 False，不假装成功）
 AUDIT_HEAD_KV = "forget.audit_head"  # 审计链头（只追加的那条链的当前末端摘要）
 _READY: set[str] = set()
-RECOVERABLE = (sqlite3.Error, OSError, ValueError, KeyError, RuntimeError)
-"""回放 / 清理里「这一次没跑成、下次还能再跑」的那一类错：库忙 / 磁盘满（sqlite3.Error、OSError）、
+RECOVERABLE = (sqlite3.DatabaseError, OSError, ValueError, KeyError, RuntimeError)
+"""回放 / 清理里「这一次没跑成、下次还能再跑」的那一类错：库忙 / 磁盘满（sqlite3.DatabaseError、OSError）、
 数据本身对不上（ValueError、KeyError）、运行时状态不对（RuntimeError）。
 编程错误（AttributeError、TypeError、NameError、AssertionError…）**不在**这一类里：那是代码坏了，
 得带 traceback 按 error 报出来、并让「没做成」成为可见状态，不能当成「可恢复」静默吞掉
@@ -277,7 +352,7 @@ def audit_scope(db, scope: "ForgetScope", reports: list["ForgetReport"], *, op: 
         rows = [("", {})]
     out = []
     for name, layers in rows:
-        cat = tb.category(name) if name in tb.all_tables() else "background"
+        cat = _category(name)
         n = sum(layers.values())
         ids = sorted(k for k, v in layers.items() if v)
         out.append(audit(db, op or _op_of(scope), cat, n, digest=_digest(name, *ids), detail={"table": name, "layers": {k: v for k, v in layers.items() if v}}))
@@ -383,9 +458,14 @@ def _replay_in(db, c) -> int:
     claims = [x for x in tombstone_claims(c) if x]
     for part in chunks(claims, 200):
         n += c.execute(f"DELETE FROM memory_fts WHERE ref IN ({','.join('?' * len(part))})", part).rowcount or 0
+    fts_cols = {r[1] for r in c.execute("PRAGMA table_info(memory_fts)").fetchall()}
+    search_cols = [col for col in ("text", "topic", "bigrams") if col in fts_cols]
+    if not search_cols:
+        return n
     for t in [x for x in tombstone_terms(c) if len(x) >= 2]:
         like = "%" + t.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-        n += c.execute("DELETE FROM memory_fts WHERE text LIKE ? ESCAPE '\\'", (like,)).rowcount or 0
+        cond = " OR ".join(f'"{col}" LIKE ? ESCAPE \'\\\'' for col in search_cols)
+        n += c.execute(f"DELETE FROM memory_fts WHERE {cond}", (like,) * len(search_cols)).rowcount or 0
     return n
 
 
@@ -431,7 +511,7 @@ def drain(app: "App", *, forget=None) -> dict[str, Any]:
         ok = False
         try:
             ok = bool(forget and forget.retry_compensation(job))
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 一条重试失败不挡别的，留着重试
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError):  # 一条重试失败不挡别的，留着重试
             log.exception("补偿队列 %s 重试失败", job["job_id"])
         if ok:
             settled(app.db, job["job_id"])
@@ -605,23 +685,91 @@ class _Cur:
         return self.cx.executemany(sql, seq)
 
 
+class _DualWrite:
+    """同一个 `with d.write() as c:` 里可能写主库或 agent 库：按每条 SQL 的表名懒开对应库的写事务。
+    两个库各自一个事务，退出时一起提交 / 一起回滚（跨库不是单事务，但每个库内保持原子）。"""
+
+    def __init__(self, conn: "Conn"):
+        self.conn = conn
+        self._stack: list[tuple[Any, Any]] = []
+        self._by_key: dict[int, Any] = {}
+
+    def __enter__(self):
+        return self
+
+    def _c(self, sql: str):
+        db = self.conn._db_for_sql(sql)
+        key = id(db)
+        if key not in self._by_key:
+            cm = db.write()
+            c = cm.__enter__()
+            self._by_key[key] = c
+            self._stack.append((cm, c))
+        return self._by_key[key]
+
+    def execute(self, sql, params=()):  # default-ok: 空元组 = SQL 没有占位参数（sqlite3.execute 的常态，None 不被接受）
+        return self._c(sql).execute(sql, params)
+
+    def executemany(self, sql, seq):
+        return self._c(sql).executemany(sql, seq)
+
+    def __exit__(self, exc_type, exc, tb):
+        err = None
+        for cm, c in reversed(self._stack):
+            try:
+                cm.__exit__(exc_type, exc, tb)
+            except (sqlite3.DatabaseError, OSError, RuntimeError, ValueError, TypeError, AttributeError) as e:  # 提交失败要抛回调用方
+                if err is None:
+                    err = e
+        self._stack.clear()
+        self._by_key.clear()
+        if err is not None and exc_type is None:
+            raise err
+        return False
+
+
+_SQL_TABLE = re.compile(r'\b(?:FROM|JOIN|UPDATE|INTO|TABLE)\s+["\'`]?([A-Za-z_][A-Za-z0-9_]*)', re.IGNORECASE)
+
+
 class Conn:
     def __init__(self, app: "App", cx=None):
         self.app, self.cx = app, cx
-        self.db = None if app is None else app.db  # 备份包副本上 app 是 None（只读 cx，不碰库）
-        self._info: dict[str, list[dict]] = {}
-        self._tables: set[str] | None = None
+        self.db = None if app is None else getattr(app, "db", None)  # 备份包副本上 app 是 None（只读 cx，不碰库）
+        self.agent_db = agent_db_of(app) if cx is None else None
+        self._info: dict[tuple[int, str], list[dict]] = {}
+        self._tables: dict[int, set[str]] = {}
+        self._agent_tables = _agent_table_names()
 
     @property
     def archive(self) -> bool:
         return self.cx is not None
 
+    @staticmethod
+    def _table_from_sql(sql: str) -> str:
+        sql = sql or ""
+        m = re.search(r'PRAGMA\s+\w+\s*\(\s*["\'`]?([A-Za-z_][A-Za-z0-9_]*)', sql, re.IGNORECASE)
+        if not m:
+            m = _SQL_TABLE.search(sql)
+        return m.group(1).lower() if m else ""
+
+    def _db_for_table(self, table: str):
+        if self.agent_db is not None and str(table).lower() in self._agent_tables:
+            return self.agent_db
+        return self.db
+
+    def _db_for_sql(self, sql: str):
+        return self._db_for_table(self._table_from_sql(sql))
+
     def _rows(self, sql: str, params=()) -> list[dict]:
-        if self.cx is None:
-            return self.db.all(sql, params)
-        cur = self.cx.execute(sql, params)
-        names = [x[0] for x in cur.description or ()]
-        return [dict(zip(names, r)) for r in cur.fetchall()]
+        if self.cx is not None:
+            cur = self.cx.execute(sql, params)
+            names = [x[0] for x in cur.description or ()]
+            return [dict(zip(names, r)) for r in cur.fetchall()]
+        if self.agent_db is not None:
+            db = self._db_for_sql(sql)
+        else:
+            db = self.db
+        return db.all(sql, params)
 
     def all(self, sql: str, params=()) -> list[dict]:
         return self._rows(sql, params)
@@ -631,22 +779,51 @@ class Conn:
         return rows[0] if rows else None
 
     @contextmanager
-    def write(self) -> Iterator[Any]:
-        if self.cx is None:
+    def write(self, table: str | None = None) -> Iterator[Any]:
+        if self.cx is not None:
+            yield _Cur(self.cx)
+            return
+        if table is not None:
+            with self._db_for_table(table).write() as c:
+                yield c
+            return
+        if self.agent_db is None:
             with self.db.write() as c:
                 yield c
-        else:
-            yield _Cur(self.cx)
+            return
+        with _DualWrite(self) as c:
+            yield c
+
+    def _tables_on(self, db) -> set[str]:
+        key = id(db)
+        if key not in self._tables:
+            self._tables[key] = {r["name"] for r in db.all("SELECT name FROM sqlite_master WHERE type='table'")}
+        return self._tables[key]
 
     def has(self, table: str) -> bool:
-        if self._tables is None:
-            self._tables = {r["name"] for r in self._rows("SELECT name FROM sqlite_master WHERE type='table'")}
-        return table in self._tables
+        if self.cx is not None:
+            key = id(self.cx)
+            if key not in self._tables:
+                self._tables[key] = {r["name"] for r in self._rows("SELECT name FROM sqlite_master WHERE type='table'")}
+            return table in self._tables[key]
+        db = self._db_for_table(table)
+        if db is None:
+            return False
+        return table in self._tables_on(db)
 
     def info(self, table: str) -> list[dict]:
-        if table not in self._info:
-            self._info[table] = self._rows(f'PRAGMA table_info("{table}")') if self.has(table) else []
-        return self._info[table]
+        if self.cx is not None:
+            key = (id(self.cx), table)
+            if key not in self._info:
+                self._info[key] = self._rows(f'PRAGMA table_info("{table}")') if self.has(table) else []
+            return self._info[key]
+        db = self._db_for_table(table)
+        if db is None:
+            return []
+        key = (id(db), table)
+        if key not in self._info:
+            self._info[key] = db.all(f'PRAGMA table_info("{table}")') if self.has(table) else []
+        return self._info[key]
 
     def cols(self, table: str) -> set[str]:
         return {r["name"] for r in self.info(table)}
@@ -722,6 +899,24 @@ def prefilter(scope: ForgetScope, cols, where: str = "") -> str:
     return f"({where}) AND {cond}" if where else cond
 
 
+def _scan_rids_on(app: Any, db: Any, table: str, cols: tuple[str, ...], where: str, spec: tuple) -> list[int] | None:
+    """大表命中行号在指定库（agent_sessions.db）的子进程里比出来：heavy_workers.scan_rids 只看 app.db。"""
+    from . import heavy_workers
+
+    try:
+        top = db.one(f'SELECT MAX(rowid) AS n FROM "{table}"')
+    except sqlite3.DatabaseError:
+        return None
+    if not top or (top["n"] or 0) < heavy_workers.SCAN_MIN_ROWS:
+        return None
+    path = getattr(db, "path", None)
+    if not path:
+        return None
+    key = f"{table}:" + hashlib.sha1(json.dumps([cols, where, spec], ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+    return heavy_workers.heavy_sync(app, "forget_scan", key, heavy_workers.scan_hits, str(path), table, tuple(cols), where, spec,
+                                    heavy_workers.scan_workers(), label=f"遗忘扫描 {table}")
+
+
 def big_hits(d: "Conn", scope: ForgetScope, table: str, cols, where: str = "") -> list[int] | None:
     """大表的命中行号在子进程里比出来（再分段并行，heavy_workers.scan_hits）：
     活库经重活入口（forget_scan）；备份包副本（本进程已经在重活子进程里）直接分段并行比。
@@ -736,7 +931,11 @@ def big_hits(d: "Conn", scope: ForgetScope, table: str, cols, where: str = "") -
     if d.cx is None:
         if d.app is None:
             return None
-        rids = heavy_workers.scan_rids(d.app, table, tuple(cols), where, scope.spec_fn())
+        db = d._db_for_table(table)
+        if db is not d.db and db is not None:
+            rids = _scan_rids_on(d.app, db, table, tuple(cols), where, scope.spec_fn())
+        else:
+            rids = heavy_workers.scan_rids(d.app, table, tuple(cols), where, scope.spec_fn())
     else:
         path = next((r[2] for r in d.cx.execute("PRAGMA database_list") if r[1] == "main"), "")
         rids = heavy_workers.scan_file(path, table, tuple(cols), where, scope.spec_fn()) if path else None
@@ -957,16 +1156,29 @@ def _exec_content(d: Conn, scope: ForgetScope, name: str, t: tb.Table, rep: Forg
     if not rids:
         return
     sets = _blank_sets(d, name, cols, t) if t.on_hit == "blank" else {}
+    fallback_agent = name in _agent_fallback_tables() and name not in tb.all_tables()
     for part in chunks(rids):
         q = ",".join("?" * len(part))
-        with d.write() as c:
+        with d.write(name) as c:
             if t.on_hit == "delete":
+                if fallback_agent and name == "agent_observation_bodies":
+                    ids = [r[0] for r in c.execute(f'SELECT obs_id FROM "agent_observation_bodies" WHERE rowid IN ({q})', part).fetchall()]
+                elif fallback_agent and name == "agent_observations":
+                    ids = [r[0] for r in c.execute(f'SELECT id FROM "agent_observations" WHERE rowid IN ({q})', part).fetchall()]
+                else:
+                    ids = []
                 c.execute(f'DELETE FROM "{name}" WHERE rowid IN ({q})', part)
+                if ids:
+                    iq = ",".join("?" * len(ids))
+                    if name == "agent_observation_bodies":
+                        c.execute(f'DELETE FROM "agent_observations" WHERE id IN ({iq})', ids)
+                    elif name == "agent_observations":
+                        c.execute(f'DELETE FROM "agent_observation_bodies" WHERE obs_id IN ({iq})', ids)
             else:
                 _blank_write(c, name, sets, f"rowid IN ({q})", part)
         if scope.pause:
             time.sleep(scope.pause)
-    k = tb.category(name)
+    k = _category(name)
     rep.layers[k] = rep.layers.get(k, 0) + len(rids)
 
 
@@ -976,7 +1188,7 @@ def _exec_by_col(d: Conn, scope: ForgetScope, name: str, col: str, ids, how: str
     for part in chunks(ids):
         q = ",".join("?" * len(part))
         extra = f" AND ({where})" if where else ""
-        with d.write() as c:
+        with d.write(name) as c:
             if how == "delete":
                 n += c.execute(f'DELETE FROM "{name}" WHERE "{col}" IN ({q}){extra}', part).rowcount or 0
             elif how == "blank":
@@ -1011,6 +1223,329 @@ def _rule(t: tb.Table, scope: ForgetScope, kind: str) -> str:
     return {"content": t.on_hit, "session": t.on_session, "message": t.on_message, "device": t.on_device}[kind]
 
 
+# ======================================================================== 升级 / 迁移快照清理与统一核验
+def _backup_dirs(app: Any) -> list[Path]:
+    """主库 / agent 库 / 数据目录下的 backups 目录（去重，顺序稳定）。"""
+    dirs: list[Path] = []
+    if app is None:
+        return dirs
+    for key in ("db", "agent_db"):
+        db = getattr(app, key, None)
+        path = getattr(db, "path", None) if db is not None else None
+        if path:
+            try:
+                dirs.append(Path(path).parent / "backups")
+            except (TypeError, ValueError):
+                pass
+    cfg = getattr(app, "cfg", None)
+    data_dir = getattr(cfg, "data_dir", None) if cfg is not None else None
+    if data_dir:
+        try:
+            dirs.append(Path(data_dir) / "backups")
+        except (TypeError, ValueError):
+            pass
+    return list(dict.fromkeys(dirs))
+
+
+def _looks_like_method(fn: Any, name: str) -> bool:
+    """只把真实实现（不是测试注入替换的 lambda）当作可信任的清理器，下面才补旧 db.py 不认识的迁移快照。"""
+    func = getattr(fn, "__func__", None)
+    if func is None:
+        return False
+    return str(getattr(func, "__qualname__", "")).split(".")[-1] == name
+
+
+def _positive(value: Any) -> bool:
+    if isinstance(value, bool):
+        return False
+    if isinstance(value, (int, float)):
+        return value > 0
+    if isinstance(value, (list, tuple, set, dict)):
+        return len(value) > 0
+    return False
+
+
+def _result_deleted(scope: ForgetScope) -> bool:
+    """钩子把实际删掉的行数留在 scope.result（claims / items / labels / raw_files…），不都走 report.layers。"""
+    for key in ("claims", "items", "labels", "raw_files", "files", "index_rows", "people_removed"):
+        if _positive(scope.result.get(key)):
+            return True
+    return False
+
+
+def deletions_occurred(reports: list[ForgetReport] | None = None, scope: ForgetScope | None = None,  # default-ok: None = 不检查 scope 侧证据，只按报告/清理记录/文件判断是否删过东西（调用点只传已有维度）
+                       cleared: dict | None = None, files_deleted: bool = False) -> bool:
+    """这一次是否真的删掉过东西：报告层 / 钩子 scope.result / 文件层 cleared / 工作区文件。
+    用来决定要不要清升级前整库快照（快照里有全部原文，只有真的删过才需要动）。"""
+    if any(r.total for r in (reports or ())):
+        return True
+    if scope is not None and _result_deleted(scope):
+        return True
+    if cleared and any(_positive(v) for v in cleared.values()):
+        return True
+    return bool(files_deleted)
+
+
+def drop_upgrade_copies(app: Any) -> list[str]:
+    """升级前 / 迁移前整库快照里有全部原文：主库 + agent 库一起清；返回清理失败项（空 = 都清成了）。
+    同步调用两边 DB 自带的 drop_upgrade_copies()；旧版 DB 只认 backups/pre-upgrade-v*，
+    迁移配对快照 backups/migration-v2-v3-* 由这里补删（T1 合入后 DB 方法自己也会删，幂等）。"""
+    errors: list[str] = []
+    callables: list[Any] = []
+    for label, db in (("db", getattr(app, "db", None)), ("agent_db", getattr(app, "agent_db", None))):
+        if db is None:
+            continue
+        fn = getattr(db, "drop_upgrade_copies", None)
+        if not callable(fn):
+            continue
+        callables.append(fn)
+        try:
+            fn()
+        except (OSError, sqlite3.DatabaseError, RuntimeError, ValueError, TypeError, AttributeError) as e:
+            log.exception("%s.drop_upgrade_copies 失败", label)
+            errors.append(f"{label}.drop_upgrade_copies: {type(e).__name__}")
+    if callables and not errors and all(_looks_like_method(fn, "drop_upgrade_copies") for fn in callables):
+        for d in _backup_dirs(app):
+            if not d.is_dir():
+                continue
+            for p in sorted(d.glob("migration-v2-v3-*")):
+                try:
+                    if p.is_dir() and not p.is_symlink():
+                        oscompat.rmtree(p)
+                    else:
+                        p.unlink()
+                except OSError as e:
+                    log.warning("迁移快照 %s 删不掉", p, exc_info=True)
+                    errors.append(f"migration_snapshot {p}: {type(e).__name__}")
+    return errors
+
+
+def migration_snapshots(app: Any) -> list[str]:
+    """仍留在盘上的升级 / 迁移快照路径（pre-upgrade-v* / migration-v2-v3-*）。"""
+    out: list[str] = []
+    for d in _backup_dirs(app):
+        if not d.exists():
+            continue
+        for pat in ("pre-upgrade-v*", "migration-v2-v3-*"):
+            for p in sorted(d.glob(pat)):
+                out.append(str(p))
+    return sorted(dict.fromkeys(out))
+
+
+def _frontmatter_len(rows: list[str]) -> int:
+    if not rows or rows[0].strip() != "---":
+        return 0
+    return next((i + 1 for i in range(1, len(rows)) if rows[i].strip() == "---"), 0)
+
+
+def _file_verify(app: Any, scope: ForgetScope) -> list[str]:
+    """按清册的文件面（lines / rows）和人 / 圈子 INDEX.md 复扫命中行；与执行器共用 scope.hit。"""
+    if not scope.matching:
+        return []
+    ws = getattr(app, "ws", None)
+    cfg = getattr(app, "cfg", None)
+    if ws is None or cfg is None:
+        return []
+    bad: list[str] = []
+    for s in tb.file_surfaces():
+        if s.forget_mode not in ("lines", "rows"):
+            continue
+        root = ws.root if s.root == "ws" else cfg.data_dir
+        seen: set[str] = set()
+        for pat in s.paths:
+            for p in sorted(Path(root).glob(pat)):
+                if not p.is_file():
+                    continue
+                rel = p.relative_to(root).as_posix()
+                if p.name in s.exclude or rel in s.exclude or rel in seen:
+                    continue
+                seen.add(rel)
+                try:
+                    lines = p.read_text(encoding="utf-8").splitlines()
+                except (OSError, UnicodeError, ValueError):
+                    bad.append(rel)
+                    bad.append(f"{rel}:unreadable")
+                    continue
+                skip = _frontmatter_len(lines) if s.forget_mode == "lines" else 0
+                hit = False
+                for i, ln in enumerate(lines, 1):
+                    fm_ok = s.user_category == "people" and i <= skip and ln.startswith("summary:")
+                    if (i <= skip and not fm_ok) or ln.startswith("#") or not ln.strip():
+                        continue
+                    if scope.hit(ln):
+                        hit = True
+                        break
+                if hit:
+                    bad.append(rel)
+    try:
+        from ..store.workspace import GROUPS_INDEX, PEOPLE_INDEX
+    except ImportError:
+        GROUPS_INDEX, PEOPLE_INDEX = "memory/groups/INDEX.md", "memory/people/INDEX.md"
+    for rel in (PEOPLE_INDEX, GROUPS_INDEX):
+        try:
+            text = ws.read(rel)
+        except (OSError, ValueError, UnicodeError):
+            bad.append(rel)
+            bad.append(f"{rel}:unreadable")
+            continue
+        if any(scope.hit(ln) for ln in text.splitlines() if ln.strip() and not ln.startswith("#")):
+            bad.append(rel)
+    return bad
+
+
+def _snap_residue(d: "Conn", scope: ForgetScope, snap: dict | None, bad: list[str], specs: dict[str, tb.Table]) -> None:
+    if not isinstance(snap, dict):
+        return
+
+    def cols_of(table: str) -> list[str]:
+        if not d.has(table):
+            return []
+        t = specs.get(table)
+        wanted = t.text_cols if t is not None else ()
+        have = d.cols(table)
+        return [c for c in wanted if c in have]
+
+    def rows_by(table: str, pk: str, ids, cols: list[str]) -> list[dict]:
+        part = [str(x) for x in ids if x]
+        if not part or not d.has(table) or pk not in d.cols(table):
+            return []
+        sel = ", ".join([f'"{pk}"', *[f'"{c}"' for c in cols]])
+        out: list[dict] = []
+        for p in chunks(sorted(set(part)), 200):
+            q = ",".join("?" * len(p))
+            out += d.all(f'SELECT {sel} FROM "{table}" WHERE "{pk}" IN ({q})', p)
+        return out
+
+    claims_ids = snap.get("claims") or []
+    if claims_ids and d.has("memory_claims"):
+        cols = cols_of("memory_claims")
+        text_cols = [c for c in cols if c not in ("status", "target")]
+        for r in rows_by("memory_claims", "claim_id", claims_ids, ["status", *text_cols]):
+            if r.get("status") != "forgotten" or any(str(r.get(c) or "") for c in text_cols):
+                bad.append("memory_claims")
+                break
+    items_ids = snap.get("items") or []
+    if items_ids and d.has("memory_items"):
+        if rows_by("memory_items", "item_id", items_ids, []):
+            bad.append("memory_items")
+    if scope.matching:
+        msg_ids = []
+        for key in ("summaries", "messages", "tool_msgs"):
+            msg_ids += list(snap.get(key) or [])
+        if msg_ids and d.has("messages"):
+            cols = cols_of("messages")
+            if cols and any(scope.hit(row_text(r, cols)) for r in rows_by("messages", "message_id", msg_ids, cols)):
+                bad.append("messages")
+        for key, (table, pk) in (("goals", ("goals", "goal_id")), ("tasks", ("tasks", "job_id")),
+                                 ("ideas", ("ideas", "idea_id")), ("sessions", ("sessions", "session_id"))):
+            ids = snap.get(key) or []
+            if not ids:
+                continue
+            cols = cols_of(table)
+            if cols and any(scope.hit(row_text(r, cols)) for r in rows_by(table, pk, ids, cols)):
+                bad.append(table)
+        obs_ids = snap.get("observations") or []
+        if obs_ids:
+            for table in ("observations", "agent_observations"):
+                if not d.has(table):
+                    continue
+                cols = [c for c in cols_of(table) if c != "text"]
+                if "raw_ref" in d.cols(table) and "raw_ref" not in cols:
+                    cols.append("raw_ref")
+                if cols and any(scope.hit(row_text(r, cols)) for r in rows_by(table, "id", obs_ids, cols)):
+                    bad.append(table)
+
+
+def verify_scope(app: "App", scope: ForgetScope, snap: dict | None = None, audit_id: str | None = None) -> list[str]:  # default-ok: None = 不做审计号过滤，核验补偿队列全部待处理项
+    """按统一清册复扫所有用户可见表（含 agent_sessions.db 的 agent_* 表）、文件面、快照点名的编号、
+    补偿队列和升级 / 迁移快照。返回残留清单（空 = clean）；Forget._verify 直接复用它。"""
+    if app is None:
+        return []
+    bad: list[str] = []
+    d = Conn(app)
+    specs = _table_registry(app)
+    for name, t in specs.items():
+        if not t.user_visible or not t.text_cols or t.data == "privacy":
+            continue
+        if not d.has(name):
+            continue
+        have = d.cols(name)
+        cols = [c for c in t.text_cols if c in have]
+        if name in ("observations", "agent_observations") and "raw_ref" in have and "raw_ref" not in cols:
+            cols.append("raw_ref")
+        if not cols:
+            continue
+        if scope.matching and scope.hit_rows(d, name, cols):
+            bad.append(name)
+    if scope.matching and d.has("memory_fts"):
+        has_cols = d.cols("memory_fts")
+        cols = [c for c in ("text", "topic", "bigrams") if c in has_cols]
+        if cols:
+            for r in d.scan(", ".join(cols), "memory_fts"):
+                if scope.hit(row_text(r, cols)):
+                    bad.append("memory_fts")
+                    break
+    _snap_residue(d, scope, snap, bad, specs)
+    bad += _file_verify(app, scope)
+    try:
+        jobs = compensations(app.db, claim_id=audit_id) if audit_id else compensations(app.db)
+        if jobs:
+            bad.append("compensation")
+    except (sqlite3.DatabaseError, AttributeError, TypeError) as e:
+        log.exception("遗忘核验：补偿队列读不出来")
+        bad.append("compensation")
+        bad.append(f"compensation:unreadable:{type(e).__name__}")
+    bad += migration_snapshots(app)
+    return sorted(set(bad))
+
+
+def _sweep_agent_obs(app: Any, scope: ForgetScope, d: "Conn", reports: list[ForgetReport], cx=None) -> None:
+    """agent_sessions.db 观察表的兜底清扫：T4 引擎在属主钩子（T1 的 ingest.forget）之后复扫命中的 agent 观察 /
+    正文（按同一 scope.hit 与 keys），已清掉就是 0 条；属主钩子报错时不动，留给 verify_scope 报残留。"""
+    if cx is not None:
+        return
+    if any(r.name == "pam.ingest:forget" and r.error for r in reports):
+        return
+    obs_keys = {str(x) for x in (scope.keys.get("agent_observations") or ())}
+    if not (scope.matching or obs_keys):
+        return
+    if not (d.has("agent_observations") and d.has("agent_observation_bodies")):
+        return
+    ids = set(obs_keys)
+    if scope.matching:
+        for name, cols, extra in (("agent_observations", ("entities", "event", "raw_ref"), ("id",)),
+                                  ("agent_observation_bodies", ("text",), ("obs_id",))):
+            have = [c for c in cols if c in d.cols(name)]
+            if not have:
+                continue
+            try:
+                rows = scope.hit_rows(d, name, have, extra=extra)
+            except sqlite3.DatabaseError:
+                continue
+            for r in rows:
+                key = r.get("obs_id") if name == "agent_observation_bodies" else r.get("id")
+                if key is not None:
+                    ids.add(str(key))
+    if not ids:
+        return
+    rep = ForgetReport("agent_observations")
+    try:
+        n = 0
+        for part in chunks(sorted(ids)):
+            q = ",".join("?" * len(part))
+            with d.write("agent_observations") as c:
+                n += c.execute(f"SELECT COUNT(*) FROM agent_observations WHERE id IN ({q})", part).fetchone()[0] or 0
+                c.execute(f"DELETE FROM agent_observations WHERE id IN ({q})", part)
+                c.execute(f"DELETE FROM agent_observation_bodies WHERE obs_id IN ({q})", part)
+        if n:
+            rep.layers[_category("agent_observations")] = n
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:  # best-effort: 清 agent 观察失败记进 rep.error，不挡其他表清理，整次可重跑
+        log.exception("遗忘 agent_observations 失败")
+        rep.error = f"agent_observations: {type(e).__name__}"
+    if rep.total or rep.error:
+        reports.append(rep)
+
+
 def run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
     """按登记表清一遍。返回每张表 / 每个钩子一条报告；失败的带 error，不影响后面的。
     活库上进行中时，全文索引的后台合并先不动（fts_hold）：删一个目标会连着跑十几次，合并抢库锁会把每次都拖慢。"""
@@ -1041,7 +1576,7 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
         try:
             out = _hook(path)(app, scope, cx) or {}
             rep.layers = dict(out) if isinstance(out, dict) else {}
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 一个钩子失败不挡后面的：记下来，整次可以重跑
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:  # 一个钩子失败不挡后面的：记下来，整次可以重跑
             log.exception("遗忘钩子 %s 失败", path)
             rep.error = f"{name}: {type(e).__name__}"
         reports.append(rep)
@@ -1049,11 +1584,13 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
         for fn in pending:
             try:
                 fn()
-            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 原 best-effort 捕获，收窄后保持静默
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:  # 原 best-effort 捕获，收窄后记进报告
                 log.exception("遗忘钩子 %s 的收尾失败", path)
+                if not rep.error:
+                    rep.error = f"{path}:after:{type(e).__name__}"
 
     for kind in kinds:
-        for name, t in sorted(tb.all_tables().items(), key=lambda kv: _order(*kv)):
+        for name, t in sorted(_table_registry(app).items(), key=lambda kv: _order(*kv)):
             how = _rule(t, scope, kind)
             if how in ("none", "keep"):
                 continue
@@ -1070,7 +1607,7 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
                     if scope.keys.get(name) is not None and how == "delete":
                         n = _exec_keys(d, scope, name, scope.keys[name], "delete")
                         if n:
-                            rep.layers[tb.category(name)] = n
+                            rep.layers[_category(name)] = n
                     _exec_content(d, scope, name, t, rep)
                 elif kind == "session":
                     col = t.session_col
@@ -1078,22 +1615,22 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
                         rep.skipped = f"没有列 {col}"
                     else:
                         n = _exec_by_col(d, scope, name, col, scope.sessions, how, t.session_where)
-                        rep.layers[tb.category(name)] = n
+                        rep.layers[_category(name)] = n
                 elif kind == "message":
                     col = t.message_col
                     if col not in d.cols(name):
                         rep.skipped = f"没有列 {col}"
                     else:
                         sets = _blank_sets(d, name, [x for x in t.text_cols if x in d.cols(name)], t) if how == "blank" else None
-                        rep.layers[tb.category(name)] = _exec_by_col(d, scope, name, col, scope.messages, how, sets=sets)
+                        rep.layers[_category(name)] = _exec_by_col(d, scope, name, col, scope.messages, how, sets=sets)
                 else:
                     keys = scope.keys.get(name)
                     if keys is not None:
                         n = _exec_keys(d, scope, name, tuple(keys), "delete")
                     else:
                         n = _exec_by_col(d, scope, name, t.device_col, [scope.device], "delete") if t.device_col in d.cols(name) else 0
-                    rep.layers[tb.category(name)] = n
-            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 原 best-effort 捕获，收窄后保持静默
+                    rep.layers[_category(name)] = n
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:  # 原 best-effort 捕获，收窄后保持静默
                 log.exception("遗忘 %s 失败", name)
                 rep.error = f"{name}: {type(e).__name__}"
             reports.append(rep)
@@ -1105,9 +1642,11 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
                     call_hook(kp.hook, prefix)
             for path in tb.STORE_HOOKS:
                 call_hook(path, path)
+            _sweep_agent_obs(app, scope, d, reports, cx)
     if cx is None:
-        if any(r.total for r in reports):
-            app.db.drop_upgrade_copies()  # 升级前的整库副本里还有这些原文
+        if deletions_occurred(reports, scope):
+            for err in drop_upgrade_copies(app):  # 升级前 / 迁移前快照里还有这些原文：主库 + agent 库一起清
+                reports.append(ForgetReport("migration_snapshots", error=err))
         # 删完把 WAL 里的旧页赶走（secure_delete 管空闲页，这里管 WAL）；全文索引都开了 FTS5 secure-delete 时删行当下词项就清掉，
         # 只有没开的索引（SQLite 低于 3.42）才记账交后台重建（不在这里同步做：大库一次几十秒到几分钟；账记在持久标记里，进程退出下次接着做）
         if mem is not None:
@@ -1115,7 +1654,11 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
         db = app.db
         if scope.content:
             replay(app)  # 按墓碑把刚被写回索引的行再清一遍（fts5 虚表上不能建触发器，回放只能在这里做）
-        db.scrub()
+        did_delete = deletions_occurred(reports, scope)
+        db.scrub(vacuum=did_delete)
+        adb = getattr(app, "agent_db", None)
+        if adb is not None:
+            adb.scrub(vacuum=did_delete)
         tables = db.fts_tables_for({r.name for r in reports if r.total or r.error})
         if tables:  # 只重建删过行的那几张索引：别让一次遗忘把几GB的聊天索引也重建一遍
             db.fts_owe(tables)
@@ -1134,7 +1677,7 @@ def _kv_sessions(d: Conn, scope: ForgetScope, reports: list[ForgetReport]) -> No
                 for key in d.kv_keys(prefix, sid):
                     d.drop_key(key)
                     rep.layers["background"] = rep.layers.get("background", 0) + 1
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 原 best-effort 捕获，收窄后保持静默
+    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:  # 原 best-effort 捕获，收窄后保持静默
         log.exception("遗忘按会话的键值失败")
         rep.error = f"kv: {type(e).__name__}"
     reports.append(rep)

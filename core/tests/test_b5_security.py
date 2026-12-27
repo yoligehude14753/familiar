@@ -401,7 +401,7 @@ def test_phone_use_dispatch_allows_task_runs_but_not_assistant_made_jobs():
     from pam.phone import phone_use
 
     assert phone_use._scheduled_by_user(None, _ctx(origin="proactive")) is False
-    assert phone_use._scheduled_by_user(None, _ctx(origin="schedule")) is True, "定时任务在跑：建任务那一刻就是他授权"
+    assert phone_use._scheduled_by_user(None, _ctx(origin="schedule")) is False, "查不到任务行 / 没有库：fail closed，不当成用户授权"
 
     class _Db:
         def __init__(self, by):

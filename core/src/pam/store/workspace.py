@@ -52,11 +52,6 @@ TEMPLATES = respath.pkg_file("prompts", "persona", "templates")  # {zh,en}/<文�
 CORE_NAMES = ("SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md", "TOOLS.md", "MEMORY.md", "HEARTBEAT.md", "PROACTIVE_PREFERENCES.md")
 
 
-def remove_path(path: Path) -> None:
-    """删数据目录下的一个文件或整个子目录（目录走 oscompat.rmtree：Windows 上只读文件也删得掉）。库升级清空观察原始文件时用。"""
-    oscompat.rmtree(path) if path.is_dir() else path.unlink()
-
-
 def template_dir(lang: str = "zh") -> Path:
     """实例语言对应的模板目录；没有该语言就用中文。"""
     return TEMPLATES / (lang if lang and (TEMPLATES / lang).is_dir() else "zh")

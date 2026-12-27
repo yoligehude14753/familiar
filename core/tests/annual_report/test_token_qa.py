@@ -69,7 +69,7 @@ def test_main_direct_nested_and_clone(tmp_path, monkeypatch, source):
     write(children / 'agent-a.jsonl', message('parent'), message('child'))
     write(children / 'workflow/agent-b.jsonl', message('child'), message('nested'))
     write(children / 'workflow/agent-copy.jsonl', message('nested'))
-    files = list(iter_files(tmp_path, since=0, until=float('inf')))
+    files = list(iter_files(tmp_path, since=0, until=float('inf'), only_source_ids=None))
     assert len(files) == 4
     for order in (files, files[::-1]):
         rows = collect(tmp_path, order)

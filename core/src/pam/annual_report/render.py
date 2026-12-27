@@ -1,7 +1,7 @@
-# 年度报告渲染层（v3.3）：把一份 census 与叙事 / 语义 / 主题 / 视角注入「自包含 5 屏 HTML」。
+# 年度报告渲染层（v3）：把一份 census 与叙事 / 语义 / 主题 / 视角注入「自包含 6 屏 HTML」。
 # 口径（渲染契约见 docs/design/annual-report.md；五屏结构由 narrative 给出，这里只做纯展示）：
-#   - 5 屏：p1 年度 Token 账单 · p2 最常用的 Agent 与模型 · p3 时间节律 · p4 主题与标签 · p5 收官海报；
-#     **没有 p6**，没有脱敏开关、没有雷达图、没有置信度；
+#   - 6 屏：p1 年度账单 · p2 年度搭档 · p3 时间节律 · p4 年度人格 · p5 年度硬件 · p6 岁末来信；
+#     没有脱敏开关、没有雷达图、没有置信度；
 #   - templates/wrapped.html 是唯一渲染源：纯自包含、零外链、零 `<script src=`；
 #   - 唯一注入点是 `<script id="pam-wrapped-data" type="application/json">__PAM_WRAPPED_DATA__</script>`，
 #     payload 形状固定为 `{census, narrative, semantics, themes, angles, lang, theme}`（safe/display 双轨已取消）；
@@ -18,10 +18,12 @@
 #     的 brand_id**（标本身在 `brand_marks.py`，模板只按 brand_id 精确查这张注入表，再不看名字猜）。
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import math
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -37,6 +39,10 @@ from .types import cutoff_metadata
 PLACEHOLDER = "__PAM_WRAPPED_DATA__"
 # 注入的 JSON 挂在哪个 id 上（模板与测试共用这一个常量）。
 DATA_ID = "pam-wrapped-data"
+_DATA_SCRIPT_RE = re.compile(
+    r'<script\b[^>]*\bid=["\']' + re.escape(DATA_ID) + r'["\'][^>]*>(.*?)</script>',
+    re.S | re.I,
+)
 # 模板可见文案单独从 localization 注入到渲染脚本之前；报告数据 payload 的七键契约不变。
 COPY_PLACEHOLDER = "__PAM_WRAPPED_COPY__"
 
@@ -63,6 +69,26 @@ QUANTILES = (0.25, 0.50, 0.75, 0.90)
 QUOTE_SOURCES = ("user", "fact")
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "wrapped.html"
+ASSETS_PATH = Path(__file__).resolve().parent / "assets"
+
+# 静态 WebP 资源占位符（模板里每个占位符只放一次，渲染时全部替换成 data URI）。
+_ASSET_PLACEHOLDERS: tuple[tuple[str, str], ...] = (
+    ("__PAM_ASSET_MILI_2X2__", "mili_sprite_2x2.webp"),
+    ("__PAM_ASSET_MILI_EXTRA__", "mili_extra_3x1.webp"),
+    ("__PAM_ASSET_MILI_PEEK__", "mili_peek.webp"),
+    ("__PAM_ASSET_MILI_DUO__", "mili_duo.webp"),
+    ("__PAM_ASSET_DEVICE_MILI__", "device_mili.webp"),
+)
+
+
+@lru_cache(maxsize=1)
+def _load_v3_assets() -> dict[str, str]:
+    """读取 5 张静态 WebP 并转成 `data:image/webp;base64,...`（模板零外链）。"""
+    assets: dict[str, str] = {}
+    for placeholder, filename in _ASSET_PLACEHOLDERS:
+        raw = (ASSETS_PATH / filename).read_bytes()
+        assets[placeholder] = "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
+    return assets
 
 # `<` 开头的危险序列：先换 `</`（契约要求的形态），再处理 `<!` 与行分隔符。
 _ESCAPES: tuple[tuple[str, str], ...] = (
@@ -353,8 +379,61 @@ def _theme(value: Any) -> str:
     return text if text in THEMES else "auto"
 
 
+def _ensure_v3_angles(angles_block: dict[str, Any], census_block: Mapping[str, Any],
+                      semantic_block: Mapping[str, Any], topics: Mapping[str, Any],
+                      language: str) -> None:
+    """补齐 P4 年度人格 / P5 年度硬件的展示层数据。
+
+    优先复用调用方已有的 `angles["persona_v3"]` / `angles["hardware_v3"]`，其次退回
+    `census` 里同名键；都缺失且盘面非空时用确定性构建器补齐（不调用 LLM）。
+    """
+    for key, builder_name in (("persona_v3", "persona_v3"), ("hardware_v3", "hardware_v3")):
+        existing = angles_block.get(key)
+        if not isinstance(existing, Mapping):
+            existing = census_block.get(key)
+        if isinstance(existing, Mapping):
+            angles_block[key] = _finite(_scrub(dict(existing)))
+            continue
+        if census_block.get("empty"):
+            continue
+        if builder_name == "persona_v3":
+            from . import persona_v3 as builder_module
+            value = builder_module.build_persona(dict(census_block), dict(semantic_block),
+                                                 dict(topics), lang=language)
+        else:
+            from . import hardware_v3 as builder_module
+            value = builder_module.build_hardware(dict(census_block), dict(semantic_block),
+                                                 dict(topics), lang=language)
+        angles_block[key] = _finite(_scrub(value))
+
+
+def _strip_full_letter(angles_block: dict[str, Any], narrative_block: dict[str, Any],
+                       language: str) -> None:
+    """导出 / 分享默认隐藏完整来信：保留卡面开头摘录，彻底剥掉全文。"""
+    raw_letter = angles_block.get("letter")
+    p5 = narrative_block.get("p5")
+    if not isinstance(raw_letter, str) and isinstance(p5, Mapping):
+        raw_letter = p5.get("letter")
+    preview = angles_block.get("letter_preview")
+    if (not isinstance(preview, str) or not preview.strip()) and isinstance(p5, Mapping):
+        p5_preview = p5.get("letter_preview")
+        if isinstance(p5_preview, str) and p5_preview.strip():
+            preview = p5_preview
+    if (not isinstance(preview, str) or not preview.strip()) and isinstance(raw_letter, str) and raw_letter.strip():
+        from . import angles as angles_module
+        preview = angles_module.extract_letter_preview(raw_letter, language)
+    if isinstance(preview, str) and preview.strip():
+        angles_block["letter_preview"] = preview
+    angles_block.pop("letter", None)
+    if isinstance(p5, Mapping):
+        patched = dict(p5)
+        patched.pop("letter", None)
+        narrative_block["p5"] = patched
+
+
 def boot_payload(census: Any, narrative: Any, *, semantic: Any = None, themes: Any = None,
-                 angles: Any = None, lang: str = "zh", theme: str = "auto") -> dict[str, Any]:
+                 angles: Any = None, lang: str = "zh", theme: str = "auto",
+                 include_full_letter: bool = True) -> dict[str, Any]:
     """组装注入用的 JSON：`{census, narrative, semantics, themes, angles, lang, theme}` 七个键。
 
     只有一份 census（v3.3 取消 safe / display 双轨）；`semantics` 是入参 `semantic` 的落地键名。
@@ -365,12 +444,23 @@ def boot_payload(census: Any, narrative: Any, *, semantic: Any = None, themes: A
         topics["prompts"] = [row for row in topics["prompts"] if isinstance(row, dict)
                              and (not localization.is_raw_request(row.get("text"))
                                   or (language == "en" and is_english_prompt(row)))]
+    census_block = _census(census)
+    narrative_block = _narrative(narrative, language)
+    semantic_block = _block(semantic, "semantics")
+    angles_block = _angles_block(angles)
+    _ensure_v3_angles(angles_block, census_block, semantic_block, topics, language)
+    if include_full_letter:
+        angles_block["letter_full_included"] = True
+    else:
+        _strip_full_letter(angles_block, narrative_block, language)
+        angles_block["letter_full_included"] = False
+        angles_block["letter_export_default_hidden"] = True
     return {
-        "census": _census(census),
-        "narrative": _narrative(narrative, language),
-        "semantics": _block(semantic, "semantics"),
+        "census": census_block,
+        "narrative": narrative_block,
+        "semantics": semantic_block,
         "themes": topics,
-        "angles": _angles_block(angles),
+        "angles": angles_block,
         "lang": language,
         "theme": _theme(theme),
     }
@@ -404,6 +494,15 @@ def _js_literal(value: Any) -> str:
     for old, new in _ESCAPES:
         raw = raw.replace(old, new)
     return raw
+
+
+def _asset_js_uri(uri: str) -> str:
+    """把 data URI 安全放进 JS 双引号字符串，同时避免 base64 里偶然出现 NaN / Infinity / undefined。"""
+    safe = uri.replace("\\", "\\\\").replace('"', '\\"')
+    for token, escaped in (("NaN", "N\\x61N"), ("Infinity", "\\x49nfinity"), ("undefined", "\\x75ndefined")):
+        while token in safe:
+            safe = safe.replace(token, escaped, 1)
+    return safe
 
 
 def template_text() -> str:
@@ -441,7 +540,7 @@ def sidecar_path_for(path: str | Path, source: str) -> Path:
 
 def render_html(census: Any, narrative: Any, *, semantic: Any = None, themes: Any = None,
                 angles: Any = None, lang: str = "zh", theme: str = "auto",
-                sidecar: bool | str = False) -> str:
+                sidecar: bool | str = False, include_full_letter: bool = True) -> str:
     """渲染 5 屏自包含 HTML。
 
     口径：
@@ -457,9 +556,55 @@ def render_html(census: Any, narrative: Any, *, semantic: Any = None, themes: An
       - 返回值是完整 HTML 文本，含 5 个 `<section id="pN">`、零外链、单点注入的 JSON。
     """
     payload = boot_payload(census, narrative, semantic=semantic, themes=themes, angles=angles,
-                           lang=lang, theme=theme)
+                           lang=lang, theme=theme, include_full_letter=include_full_letter)
     html, _ = _render_document(payload, sidecar)
     return html
+
+
+def guest_html(body: bytes, *, include_full_letter: bool = False) -> bytes | None:
+    """owner 侧访客分享 / 导出渲染：默认 ``include_full_letter=False``，显式 ``True`` 才保留完整长信。
+
+    - 普通（无 ``pam-wrapped-data`` 注入点）HTML 原样返回，由 owner 边界保证不会把普通产物
+      当成可访客读取的年报；
+    - 已识别的年报 HTML 重渲染失败 / payload 损坏 / 缺少 census 时返回 ``None``，
+      绝不回退到含完整长信的原始字节。"""
+    if not isinstance(body, (bytes, bytearray)):
+        return None
+    raw = bytes(body)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        if b"pam-wrapped-data" in raw:
+            return None
+        return raw
+    found = list(_DATA_SCRIPT_RE.finditer(text))
+    if not found:
+        return raw
+    if len(found) != 1:
+        return None
+    try:
+        payload = json.loads(found[0].group(1))
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(payload, dict) or not isinstance(payload.get("census"), dict):
+        return None
+    try:
+        html = render_html(
+            payload.get("census"),
+            payload.get("narrative") or {},
+            semantic=payload.get("semantics") or {},
+            themes=payload.get("themes") or {},
+            angles=payload.get("angles") or {},
+            lang=payload.get("lang") or "zh",
+            theme=payload.get("theme") or "auto",
+            include_full_letter=bool(include_full_letter),
+        )
+    except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
+            UnicodeError, LookupError, ArithmeticError, ImportError):
+        return None
+    if not isinstance(html, str) or not html:
+        return None
+    return html.encode("utf-8")
 
 
 def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[str, str | None]:
@@ -480,6 +625,11 @@ def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[s
     localized = text.replace(COPY_PLACEHOLDER, copy_js, 1)
     if language == "en":
         localized = localized.replace('<html lang="zh"', '<html lang="en"', 1)
+    assets = _load_v3_assets()
+    for placeholder, _filename in _ASSET_PLACEHOLDERS:
+        if placeholder not in localized:
+            raise RuntimeError(f"模板里缺少静态资源占位符：{placeholder}")
+        localized = localized.replace(placeholder, _asset_js_uri(assets[placeholder]))
     html = localized.replace(PLACEHOLDER, _dumps(payload))
     script = render_script_source(text) if sidecar is True else None
     name = sidecar_name(script) if script is not None else (str(sidecar) if sidecar else "")
@@ -490,7 +640,7 @@ def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[s
     return html, script
 
 
-def write(path: str | Path, sidecar: bool = False, **kw: Any) -> Path:
+def write(path: str | Path, sidecar: bool = False, include_full_letter: bool = True, **kw: Any) -> Path:
     """渲染并落盘，返回写出的路径。
 
     用法：`write(p, census=…, narrative=…, semantic=…, themes=…, angles=…, lang="zh", theme="auto")`；
@@ -507,6 +657,7 @@ def write(path: str | Path, sidecar: bool = False, **kw: Any) -> Path:
     unknown = sorted(set(kw) - allowed)
     if unknown:
         raise TypeError("write() 不认识的参数：" + "、".join(unknown))
+    kw["include_full_letter"] = include_full_letter
     payload = boot_payload(kw.pop("census", None), kw.pop("narrative", None), **kw)
     html, script = _render_document(payload, bool(sidecar))
     target = Path(path).expanduser()

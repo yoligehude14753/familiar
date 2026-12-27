@@ -6,7 +6,10 @@
 // 由 Core 就绪后的「接受算力分享」确认框接上——全链路只输入一次链接，不再让用户手贴第二条；壳里同时写一次壳那份暂存（跨源唯一通道）。
 // H5 拿到 device_secret 后立刻静默种一次 POST /v1/auth/device 的 HttpOnly cookie（清缓存后靠它自愈）；
 // 经中继加入成功时中继自己没有这个接口，改由名册里探路真通了的第一条非中继入口补种（绝不在中继 URL 上 POST，也不对着探不通的局域网 IP 干等）。
-import { nativePost, nodeId, saveSession, type StoredSession } from './bridge'
+import { sha256 } from '@noble/hashes/sha2.js'
+import { base32 } from './bytes'
+import { customEntry, isNative, isNativeTransportShell, loadSession, nativePost, nodeId, persistSession, shellCan, type StoredSession } from './bridge'
+import { nativeAuthJoin } from './transport/nativeTransport'
 import { saveDeviceSecret } from './deviceSecret'
 import { deviceFamily, displayName, plantDeviceCookie, platform } from './client'
 import { helloTimeoutFor, isRelayUrl, pickRoute, probeHealth, routeTier } from './net'
@@ -230,7 +233,7 @@ export type JoinSocketFactory = (url: string, pin: Uint8Array) => ClaimSocket
  *  连不上、超时、公钥对不上 → 'unreachable'（换下一条地址还有救）。
  *  握手阶段的上限按入口类型给（helloTimeoutFor：局域网 6 s，其余 20 s），和平时连 Core 同一套——原来写死 10 s，
  *  经中继 / Cloudflare 的第一次握手常要 10–20 s，第一次必超时、重试时通道已热才成功（Mac 冒烟 74 F4） */
-function tryOne(base: string, j: JoinInfo, open: JoinSocketFactory): Promise<LoginResult> {
+function tryOne(base: string, j: JoinInfo, open: JoinSocketFactory, stillWanted?: () => boolean): Promise<{ host_id?: string; core_pub?: string; auth?: LoginResult }> {
   return new Promise((resolve, reject) => {
     let ws: ClaimSocket
     try { ws = open(base.replace(/^http/, 'ws') + '/v1/noise', b64u(j.corePub)) } catch { reject(new JoinError('unreachable')); return }
@@ -238,6 +241,8 @@ function tryOne(base: string, j: JoinInfo, open: JoinSocketFactory): Promise<Log
     const finish = (f: () => void) => { if (done) return; done = true; clearTimeout(timer); f(); try { ws.close() } catch { /* 已关 */ } }
     let timer = setTimeout(() => finish(() => reject(new JoinError('unreachable'))), helloTimeoutFor(base))
     ws.onopen = () => {
+      if (done) return
+      if (stillWanted && !stillWanted()) { finish(() => reject(new JoinCancelled('join superseded'))); return }
       clearTimeout(timer)
       timer = setTimeout(() => finish(() => reject(new JoinError('unreachable'))), JOIN.replyMs)
       ws.send(JSON.stringify({ type: 'hello', pairing_token: j.token, node_id: nodeId(), platform: platform(),
@@ -246,9 +251,10 @@ function tryOne(base: string, j: JoinInfo, open: JoinSocketFactory): Promise<Log
     ws.onmessage = (m) => {
       let f: any
       try { f = JSON.parse(m.data) } catch { return }
-      if (f.type === 'hello_ok' && f.auth?.access_token) finish(() => resolve(f.auth as LoginResult))
+      // 收到 hello_ok 后这张码可能已消耗，回包校验或写盘失败都不能再换线路兑换。
+      if (f?.type === 'hello_ok') finish(() => resolve(f))
       // Core 的码原样带出（P0-2）：先处理错误帧，随后的 4401 闭码被 done 守卫挡住，不会覆盖成笼统的一条
-      else if (f.type === 'error') {
+      else if (f?.type === 'error') {
         const raw = String(f?.error?.code ?? f?.code ?? '')
         finish(() => reject(new JoinError(joinFrameCode(raw), undefined, raw || undefined)))
       }
@@ -280,6 +286,8 @@ export type JoinOptions = {
   plantCookie?: boolean
   /** 每次要落存储前问一次：false = 这次加入已经作废（reset/换轮），不写 localStorage / IndexedDB / cookie */
   stillWanted?: () => boolean
+  /** 设置页换主机时，选中的路线与会话一并提交。 */
+  customEntry?: boolean
 }
 
 /** 探路这一步在 tried 里的原因码 */
@@ -291,6 +299,37 @@ export function joinTried(e: unknown): JoinTried[] {
   return e instanceof JoinError ? e.tried : []
 }
 
+/** Contract v1: native transport owns the join handshake / credential exchange (transport.auth.join). */
+async function joinWithNative(link: string, j: JoinInfo, opts: JoinOptions): Promise<StoredSession> {
+  if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
+  let ns
+  try {
+    ns = await nativeAuthJoin({ link, node_id: nodeId(), display_name: displayName(), platform: platform() })
+  } catch (e) {
+    const code = e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string' ? String((e as { code: string }).code) : ''
+    if (code === 'node_taken' || code === 'device_removed' || code === 'client_too_old' || code === 'wrong_core' || code === 'unauthorized') {
+      throw new JoinError(joinFrameCode(code), undefined, code)
+    }
+    throw new JoinError('unreachable')
+  }
+  if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
+  if ((ns.host_id && ns.host_id !== j.hostId) || (ns.core_pub && ns.core_pub !== j.corePub)) {
+    throw new JoinError('wrong_core', undefined, undefined, j.roster.map((r) => ({ url: r.url, ...(r.kind ? { kind: r.kind } : {}), reason: 'wrong_core' })))
+  }
+  const auth: LoginResult = { ...ns, access_token: ns.access_token, expires_in: ns.expires_in ?? 0, owner_id: ns.owner_id ?? '', roster: ns.roster ?? [] } as LoginResult
+  // Native owns refresh_token/device_secret: omit absent values instead of sending empty strings in session.save.
+  if (!ns.refresh_token) delete (auth as { refresh_token?: string }).refresh_token
+  if (!ns.device_secret) delete auth.device_secret
+  const base = j.roster.find((r) => r.kind !== 'relay')?.url ?? j.roster[0]?.url ?? ns.base
+  const s: StoredSession = { ...auth, base, node_id: ns.node_id || nodeId(), host_id: j.hostId, core_pub: j.corePub, saved_at: Date.now() }
+  const withEntry = opts.customEntry || shellCan('custom_entry') || !!customEntry() || (!isNative() && !!(await loadSession()))
+  if (withEntry) await persistSession(s, { url: s.base, host_id: j.hostId, core_pub: j.corePub, saved_at: s.saved_at })
+  else await persistSession(s)
+  markJoinUsed(j.token)
+  if (j.shareCode) { stashPendingCode(j.shareCode); nativePost({ type: 'share.pending.set', code: j.shareCode }) }
+  return s
+}
+
 /** 按名册顺序逐条试的老路径（探路全不通时的退路，也保留给只看名册顺序的调用方）。
  *  只有白名单里的码（unauthorized / node_taken / device_removed / client_too_old / wrong_core）才停——
  *  那是 Core 给这次加入定的性，换地址也不会变（P0-2）。别的码只说明这条入口不可用：Core 忙着（too_many）、参数不被这版 Core 认（bad_request）、
@@ -298,6 +337,8 @@ export function joinTried(e: unknown): JoinTried[] {
 export async function joinWithLink(link: string, open: JoinSocketFactory = (u, pin) => new NoiseSocket(u, pin), opts: JoinOptions = {}): Promise<StoredSession> {
   const j = parseJoinLink(link)
   if (!j) throw new JoinError('rejected')
+  if (base32(sha256(b64u(j.corePub)).subarray(0, 10)) !== j.hostId) throw new JoinError('wrong_core')
+  if (isNativeTransportShell()) return joinWithNative(link, j, opts)
   const probe = opts.probe ?? probeHealth
   /** 探路结果：true / false（undefined = 没探到，比如胜出后提前结束） */
   const probed = new Map<string, boolean>()
@@ -329,37 +370,55 @@ export async function joinWithLink(link: string, open: JoinSocketFactory = (u, p
   // 有人回过话但不在白名单里：比「连不上」具体，留着等全部试完再报（第一条有答复的优先，名册里越靠前越能代表真实原因）
   let refused: JoinError | null = null
   for (const r of order) {
+    if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
+    let reply
     try {
-      if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
-      const auth = await tryOne(r.url, j, open)
-      if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
-      const s: StoredSession = { ...auth, base: r.url, node_id: nodeId(), saved_at: Date.now() }
-      if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
-      saveSession(s)
-      saveDeviceSecret(auth.device_secret) // 本地那张 pds_ 凭据：cookie 被清掉时还靠它自己回来
-      markJoinUsed(j.token)
-      // §3.1：载荷自带算力链接（s）——配对成功就进既有待兑换队列，Core 就绪后「接受算力分享」框直接问，不用再贴第二条。
-      // 壳里页面源和 Core 的页面不是同一个源（app://familiar → https://…），localStorage 不通，所以再写一次壳那份暂存（同 lib/shareCode 的唯一一套通道）。
-      if (j.shareCode) { stashPendingCode(j.shareCode); nativePost({ type: 'share.pending.set', code: j.shareCode }) }
-      // H5：这次给的 device_secret 立刻种进 HttpOnly cookie（pam_device），清缓存 / 7 天回收后能自己回来。
-      // 中继没有 /v1/auth/device（打过去必 404，白等一个往返），所以：中继那条绝不 POST；
-      // 经中继加入成功、而名册里还有别的入口时，拿**探路确实通了的第一条非中继入口**补种一次（P0）：
-      //   cookie 是「这台设备自己回来」的唯一凭据，中继-only 的加入不补种就等于这次给了凭据却没人用（P2）；
-      //   但跨网时名册里那条局域网 IP 通常根本不通——对着它 POST 既种不上（credentials:'same-origin' 跨域），
-      //   又要等浏览器几十秒才放弃，把「已经加入成功」卡在这一步。探不通就不补种，加完立刻返回。
-      // 非中继胜出的那条线路就是这次刚握过手的入口（老 Core 探路失败也不影响它通），照旧补种。
-      if (opts.plantCookie !== false) {
-        const plantAt = relayRoute(r) ? (j.roster.find((x) => !relayRoute(x) && probed.get(x.url) === true)?.url ?? '') : r.url
-        if (plantAt) await plantDeviceCookie(plantAt, auth.device_secret)
-      }
-      return s
+      reply = await tryOne(r.url, j, open, opts.stillWanted)
     } catch (e) {
       if (e instanceof JoinCancelled) throw e
       const je = e instanceof JoinError ? e : new JoinError('unreachable')
       reasons.set(r.url, je.coreCode ?? je.code)
       if (terminalJoinCode(je)) { je.tried = tried(); throw je }
       if (!refused && je.code !== 'unreachable') refused = je
+      continue
     }
+
+    if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
+    const auth = reply.auth
+    if (reply.host_id !== j.hostId || (reply.core_pub !== undefined && reply.core_pub !== j.corePub)
+      || auth?.host_id !== j.hostId || auth.core_pub !== j.corePub) {
+      reasons.set(r.url, 'wrong_core')
+      throw new JoinError('wrong_core', undefined, undefined, tried())
+    }
+    if (typeof auth.access_token !== 'string' || !auth.access_token || typeof auth.refresh_token !== 'string' || !auth.refresh_token) {
+      reasons.set(r.url, 'rejected')
+      throw new JoinError('rejected', undefined, undefined, tried())
+    }
+    const s: StoredSession = { ...auth, base: r.url, node_id: nodeId(), saved_at: Date.now() }
+    // 壳在换地址页隐藏原会话，深链也可能直接替换旧绑定。两种入口都只提交一次。
+    const withEntry = opts.customEntry || shellCan('custom_entry') || !!customEntry() || (!isNative() && !!(await loadSession()))
+    if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
+    if (withEntry) {
+      await persistSession(s, { url: s.base, host_id: j.hostId, core_pub: j.corePub, saved_at: s.saved_at })
+    } else await persistSession(s)
+    if (opts.stillWanted && !opts.stillWanted()) throw new JoinCancelled('join superseded')
+    if (!withEntry) saveDeviceSecret(auth.device_secret) // 换机时由 bridge 与旧设备凭据一起处理。
+    markJoinUsed(j.token)
+    // §3.1：载荷自带算力链接（s）——配对成功就进既有待兑换队列，Core 就绪后「接受算力分享」框直接问，不用再贴第二条。
+    // 壳里页面源和 Core 的页面不是同一个源（app://familiar → https://…），localStorage 不通，所以再写一次壳那份暂存（同 lib/shareCode 的唯一一套通道）。
+    if (j.shareCode) { stashPendingCode(j.shareCode); nativePost({ type: 'share.pending.set', code: j.shareCode }) }
+    // H5：这次给的 device_secret 立刻种进 HttpOnly cookie（pam_device），清缓存 / 7 天回收后能自己回来。
+    // 中继没有 /v1/auth/device（打过去必 404，白等一个往返），所以：中继那条绝不 POST；
+    // 经中继加入成功、而名册里还有别的入口时，拿**探路确实通了的第一条非中继入口**补种一次（P0）：
+    //   cookie 是「这台设备自己回来」的唯一凭据，中继-only 的加入不补种就等于这次给了凭据却没人用（P2）；
+    //   但跨网时名册里那条局域网 IP 通常根本不通——对着它 POST 既种不上（credentials:'same-origin' 跨域），
+    //   又要等浏览器几十秒才放弃，把「已经加入成功」卡在这一步。探不通就不补种，加完立刻返回。
+    // 非中继胜出的那条线路就是这次刚握过手的入口（老 Core 探路失败也不影响它通），照旧补种。
+    if (opts.plantCookie !== false) {
+      const plantAt = relayRoute(r) ? (j.roster.find((x) => !relayRoute(x) && probed.get(x.url) === true)?.url ?? '') : r.url
+      if (plantAt) await plantDeviceCookie(plantAt, auth.device_secret)
+    }
+    return s
   }
   const err = refused ?? new JoinError('unreachable')
   err.tried = tried()

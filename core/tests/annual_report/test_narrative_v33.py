@@ -46,8 +46,8 @@ def census_v33() -> dict:
         "scan": {"agents": [a["id"] for a in agents], "files": 6_500, "sessions": 13_000,
                  "bytes": 900_000_000, "elapsed_ms": 14_000, "estimated_sessions": 20,
                  "estimated_share": 0.0015},
-        "tokens": {"input": 3_000_000_000, "cached_input": 105_000_000_000, "cache_write": 6_430_000_000,
-                   "output": 300_000_000, "total": TOKENS_TOTAL,
+        "tokens": {"input": 3_000_000_000, "cached_input": 101_720_000_000, "cache_write": 9_700_000_000,
+                   "output": 310_000_000, "total": TOKENS_TOTAL,
                    "input_ratio": 0.9973, "output_ratio": 0.0027, "cache_hit_ratio": 0.889,
                    "new_input_ratio": 0.0261},
         "cost": {"usd": 153_847.0, "cache_savings_usd": 412_964.0, "raw_cost_usd": 566_811.0,
@@ -221,7 +221,8 @@ def test_offline_json_has_exactly_five_screens():
     # v4.2 §3.1：p5 = skin（机器字段）+ card_badge（称号）+ subtitle（副标题）+ 三个兼容副本 + insights/golden_quote/mini_stats
     assert set(out["p5"]) == {"skin", "card_badge", "subtitle", "angle", "angle_title",
                               "verdict_title", "insights", "golden_quote", "golden_quote_source",
-                              "letter", "mini_stats"}
+                              "letter", "letter_preview", "letter_salutation", "letter_signoff",
+                              "letter_date_label", "letter_export_default_hidden", "mini_stats"}
     # 金句来源：`user` = 他的原话，`fact` = 事实兜底（渲染层据此不给它「他的话」的位置）
     assert out["p5"]["golden_quote_source"] in ("user", "fact")
     # 兼容副本必须与主字段逐字相同：verdict_title 不再是另一句长判词
@@ -543,7 +544,9 @@ def test_zero_values_are_hidden_not_printed_as_zero():
     census = census_v33()
     census["cost"]["cache_savings_usd"] = 0.0
     census["activity"]["night_share"] = 0.0
-    census["tokens"]["cache_hit_ratio"] = 0.0
+    # 比例由四项整数重算：缓存命中为 0 要真的把 cached_input 归零并保持四项守恒。
+    census["tokens"].update({"cached_input": 0, "cache_hit_ratio": 0.0,
+                             "total": 3_000_000_000 + 9_700_000_000 + 310_000_000})
     census["badges"] = []
     out = nar.build(census)
     assert "$0" not in out["p1"]["bill_note"] and "省下" not in out["p1"]["bill_note"]
@@ -932,7 +935,7 @@ def test_d05_wrong_count_fraction_denominator_or_numerator_is_rejected(lang: str
     ("zh", "agent_note", "所有对话中，Claude Code 和 Familiar 合计占 96.9%。"),
     ("en", "agent_note", "Of all sessions, Claude Code and Familiar handled 96.9%."),
 ])
-def test_d05_ambiguous_fronted_dialogue_share_falls_back_to_counts_and_art2(
+def test_d05_ambiguous_fronted_dialogue_share_falls_back_to_counts_and_p2(
         lang: str, field: str, text: str):
     census = _d05_census(lang)
     fallback = nar.build(census, lang=lang)
@@ -943,9 +946,11 @@ def test_d05_ambiguous_fronted_dialogue_share_falls_back_to_counts_and_art2(
     painted = copy.deepcopy(out)
     if field == "agent_note":
         painted["p2"]["model_note"] = ""
-    art2 = _art2_visible_text(census, painted, lang)
-    assert re.sub(r"\s+", "", out["p2"][field]) in art2
-    assert "%" not in art2
+    p2_text = _p2_visible_text(census, painted, lang)
+    compact = lambda value: re.sub(r"\s+", "", value)  # noqa: E731
+    assert compact(out["p2"]["headline"]) in p2_text
+    assert compact(text) not in p2_text
+    assert "%" not in p2_text
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -958,7 +963,7 @@ def test_d05_partial_billing_prefers_count_sentences_for_both_notes(lang: str):
     assert "17" in out["p2"]["model_note"] and "20" in out["p2"]["agent_note"]
 
 
-def _art2_visible_text(census: dict, story: dict, lang: str) -> str:
+def _p2_visible_text(census: dict, story: dict, lang: str) -> str:
     sync_api = pytest.importorskip("playwright.sync_api")
     with sync_api.sync_playwright() as pw:
         try:
@@ -968,30 +973,33 @@ def _art2_visible_text(census: dict, story: dict, lang: str) -> str:
         try:
             page = browser.new_page(viewport={"width": 1280, "height": 800})
             page.set_content(render.render_html(census, story, lang=lang), wait_until="load")
-            page.wait_for_function("document.querySelectorAll('#art2 text').length > 0")
-            raw = "".join(page.locator("#art2 text").all_text_contents())
+            page.wait_for_function("document.querySelectorAll('#p2-pairs .pair').length > 0")
+            raw = page.locator("#p2").inner_text()
         finally:
             browser.close()
     return re.sub(r"\s+", "", raw)
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
-def test_d05_paint2_prefers_model_note_and_falls_back_to_agent_note(lang: str):
+def test_d05_paint2_shows_truthful_rankings_without_note_shares(lang: str):
     census = _d05_census(lang)
     story = nar.build(census, lang=lang)
     compact = lambda value: re.sub(r"\s+", "", value)  # noqa: E731
-    model_note = compact(story["p2"]["model_note"])
-    agent_note = compact(story["p2"]["agent_note"])
 
-    art2 = _art2_visible_text(census, story, lang)
-    assert model_note in art2 and "%" not in art2
-    assert agent_note not in art2
+    p2_text = _p2_visible_text(census, story, lang)
+    assert compact(story["p2"]["headline"]) in p2_text
+    for name in ("Claude Code", "Familiar", "Claude Sonnet 4.5", "Claude Haiku 4.5"):
+        assert compact(name) in p2_text
+    assert "%" not in p2_text
 
-    no_model = copy.deepcopy(story)
-    no_model["p2"]["model_note"] = ""
-    fallback_art2 = _art2_visible_text(census, no_model, lang)
-    assert agent_note in fallback_art2 and "%" not in fallback_art2
-    assert model_note not in fallback_art2
+    # 模型 / Agent 的对话份额句不再画进 P2；就算被塞进份额百分比也不许泄漏到页面
+    poisoned = copy.deepcopy(story)
+    poisoned["p2"]["model_note"] = "Claude Sonnet 4.5 89.0%"
+    poisoned["p2"]["agent_note"] = "Claude Code 96.9%"
+    poisoned_text = _p2_visible_text(census, poisoned, lang)
+    assert poisoned_text == p2_text
+    assert "89.0%" not in poisoned_text and "96.9%" not in poisoned_text
+    assert "%" not in poisoned_text
 
 
 @pytest.mark.parametrize(("lang", "field", "wrong", "right", "correct_pct"), [
@@ -1004,7 +1012,7 @@ def test_d05_paint2_prefers_model_note_and_falls_back_to_agent_note(lang: str):
     ("en", "agent_note", "Of all sessions, Claude Code handled 96.9%.",
      "Of all sessions, Claude Code handled 95.2%.", "95.2%"),
 ])
-def test_d05_fixed_replies_are_scrubbed_and_actual_art2_paints_correct_text(
+def test_d05_fixed_replies_are_scrubbed_and_p2_dom_never_paints_share_percentages(
         lang: str, field: str, wrong: str, right: str, correct_pct: str):
     census = _d05_census(lang)
     fallback = nar.build(census, lang=lang)
@@ -1014,21 +1022,24 @@ def test_d05_fixed_replies_are_scrubbed_and_actual_art2_paints_correct_text(
         painted = copy.deepcopy(story)
         if field == "agent_note":
             painted["p2"]["model_note"] = ""
-        return _art2_visible_text(census, painted, lang)
+        return _p2_visible_text(census, painted, lang)
 
     rejected = _d05_injected(wrong, field=field, lang=lang)
     assert f"p2.{field}" in rejected["dropped"]
     assert rejected["p2"][field] == fallback["p2"][field]
-    rejected_art2 = paint(rejected)
-    assert compact(fallback["p2"][field]) in rejected_art2
-    assert compact(wrong) not in rejected_art2
-    assert correct_pct not in rejected_art2 and "%" not in rejected_art2
+    rejected_p2 = paint(rejected)
+    assert compact(rejected["p2"]["headline"]) in rejected_p2
+    assert compact(wrong) not in rejected_p2
+    assert correct_pct not in rejected_p2 and "%" not in rejected_p2
 
     accepted = _d05_injected(right, field=field, lang=lang)
     assert f"p2.{field}" not in accepted["dropped"]
     assert accepted["p2"][field] == right
-    accepted_art2 = paint(accepted)
-    assert compact(right) in accepted_art2 and correct_pct in accepted_art2
+    assert correct_pct in accepted["p2"][field]
+    accepted_p2 = paint(accepted)
+    assert compact(accepted["p2"]["headline"]) in accepted_p2
+    assert compact(right) not in accepted_p2
+    assert correct_pct not in accepted_p2 and "%" not in accepted_p2
 
 
 # ---------------------------------------------------------------- F-07 / F-09 回归
@@ -1138,7 +1149,7 @@ def test_f07_f09_narrative_prompt_states_share_and_streak_contracts():
         "占全年 Token 的 x%",
         "只写次数句",
         "`streak_days` 是有用户原话的自然日最长连续天数",
-        "`longest_session_minutes` 是单场会话跨度分钟数",
+        "`longest_session_minutes` 是单场对话跨度分钟数",
         "两者不得互换",
     ):
         assert needle in text, needle

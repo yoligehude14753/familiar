@@ -76,6 +76,39 @@ test('握手带上设备绑定的 host_id；两边一致照常连上', async () 
   c.stop()
 })
 
+test('Electron 只有在握手身份匹配后才收到主机确认，旧 Core 不补猜身份', async () => {
+  const { webkit, __PAM_NATIVE__ } = g
+  const connected: unknown[] = []
+  try {
+    g.__PAM_NATIVE__ = { platform: 'windows', capabilities: ['update_on_connect'] }
+    g.webkit = { messageHandlers: { pam: { postMessage(m: { type: string; host_id?: string }) {
+      if (m.type === 'update.connected') connected.push(m.host_id)
+    } } } }
+    for (const hostId of [B, A, undefined]) {
+      const base = `http://${hostId ?? 'old'}.lan`
+      behaviour = { [base]: { hostId } }
+      const c = new CoreClient(session(base))
+      try {
+        c.start()
+        assert.ok(await until(() => hostId === B ? c.info.error === 'wrong_core' : c.info.state === 'connected'))
+      } finally { c.stop() }
+    }
+    assert.deepEqual(connected, [A, undefined])
+  } finally { Object.assign(g, { webkit, __PAM_NATIVE__ }) }
+})
+
+test('同一主机更新令牌保留设备凭据，换主机不继承旧凭据和公钥', () => {
+  const c = new CoreClient({ ...session('http://a.lan'), device_secret: 'pds_a', core_pub: 'pub_a' })
+  ;(c as any).open = () => {}
+  try {
+    c.adopt(session('http://a-2.lan'))
+    assert.equal(c.session.device_secret, 'pds_a')
+    c.adopt(session('http://b.lan', [], B))
+    assert.equal(c.session.device_secret, undefined)
+    assert.equal(c.session.core_pub, undefined)
+  } finally { c.stop() }
+})
+
 test('老 Core（hello_ok 没有 host_id）或老会话（没有绑定）：不核对，照常连', async () => {
   behaviour = { 'http://old.lan': {} }
   const c1 = new CoreClient(session('http://old.lan'))
@@ -202,7 +235,8 @@ test('「换到这个 Familiar」：不把清空后的空令牌 session.save 写
   const posted: any[] = []
   const savedNative = g.__PAM_NATIVE__
   const savedWebkit = g.webkit
-  g.webkit = { messageHandlers: { pam: { postMessage: (m: any) => { posted.push(m); return Promise.resolve(null) } } } }
+  // Contract v1 session.save waits for an ack; legacy macOS shells reply { ok: true } after persisting.
+  g.webkit = { messageHandlers: { pam: { postMessage: (m: any) => { posted.push(m); return Promise.resolve({ ok: true }) } } } }
   g.__PAM_NATIVE__ = { platform: 'macos', node_id: 'mac-1' }
   try {
     const c = new CoreClient(session('http://bad.lan', ['http://good.lan']))
@@ -262,4 +296,12 @@ test('mismatch：任何一边没有 host_id 都不算对不上，大小写不分
   assert.equal(mismatch(undefined, B), false)
   assert.equal(mismatch(A, undefined), false)
   assert.equal(mismatch('', ''), false)
+})
+
+test('用户选定的直连地址保持实际线路类型，只有中继入口标成 relay', () => {
+  for (const [url, kind] of [['http://192.168.1.2:18820', 'lan'], ['https://relay.example/h/' + A, 'relay'], ['http://127.0.0.1:18820', 'local']]) {
+    const order = entryOrder({ url, host_id: A, saved_at: 1 }, url, undefined, [])
+    assert.equal(order.length, 1)
+    assert.equal(order[0].kind, kind, url)
+  }
 })

@@ -20,8 +20,12 @@ async def memory_search(app, ctx, a):
     mp = design.policy("memory")
     qs = as_list(a.get("queries")) or as_list(a.get("query"))
     qs = [q for q in qs if isinstance(q, str) and q.strip()][: max(1, mp.get("retrieval.max_queries", 3))]
-    hits = app.memory.search_many(qs, top_k=int(a.get("top_k") or mp.get("retrieval.tool_top_k", app.cfg.memory_top_k)))
-    n = mp.get("retrieval.snippet_chars", 500)
+    # snippet / top_k 按当前模型窗口的召回预算一起收放（num_audit1：memory_recall_budget = clamp(W*0.03, 256, 4000)）；
+    # 显式给了 top_k 就只按它重算片段长度，不把模型指定的条数改掉。
+    raw_top = a.get("top_k")
+    top_k = int(raw_top) if raw_top is not None and str(raw_top).strip() not in ("", "None") else None
+    top_k, n = app.memory.recall_limits(top_k=top_k)
+    hits = app.memory.search_many(qs, top_k=top_k)
     return {"hits": [{**h, "text": h["text"][:n]} for h in hits]}
 
 
@@ -29,7 +33,16 @@ async def _memory_note(app, ctx, a):
     """companion design §3.2：同步写 claims 表，立刻能被检索和预取命中；只有 stored=True 才可以说“记住了”（agent-execution-contract §2.4）。
     先判依据（memory_source.note_evidence，MC1）：只有模型自己的说法（没有他的原话、没有本轮工具的真实输出）不记；
     明说“记住”（explicit）只认他自己的话。判不成立时把「哪句原文能当 quote」一起交回去——判定不放宽，但模型一次重试就能记对。"""
+    from ...mem.memory import REJECTED, note_result
+    from ...mem.memory_provenance import normalize_about
     from ...mem.memory_source import note_evidence
+
+    try:
+        normalize_about(a.get("about"))
+    except ValueError:
+        zh = i18n.effective(app) != "en"
+        return note_result(REJECTED, "bad_about", reason="about 不认识" if zh else "unknown about",
+                           error="about 只能是 self / other / unsure" if zh else "about must be self, other or unsure")
 
     text, quote, kind = str(a.get("text") or ""), str(a.get("quote") or ""), a.get("kind") or "fact"
     src, diag = note_evidence(app, ctx, text, quote, kind)
@@ -38,7 +51,8 @@ async def _memory_note(app, ctx, a):
     return await app.memory.note(text, kind=kind, quote=quote, valid_until=a.get("valid_until"),
                                  explicit=bool(a.get("explicit")) and src["basis"] == "user", target=a.get("target") or "memory", owed_by=a.get("owed_by"),
                                  sensitivity=a.get("sensitivity") or "normal", source_message_id=ctx.turn.get("input_id"),
-                                 supersedes=a.get("supersedes"), basis=src["basis"], evidence=src["evidence"], turn_ref=src["turn_ref"])
+                                 supersedes=a.get("supersedes"), about=a.get("about"), topic=a.get("topic"),
+                                 basis=src["basis"], evidence=src["evidence"], turn_ref=src["turn_ref"])
 
 
 def _unsourced(app, diag: dict) -> dict:
@@ -216,9 +230,11 @@ def register(reg: ToolRegistry) -> None:
         "get": Action(_memory_get, {"ref": STR}, ["ref"], "按出处读记忆原文：ref 可以是检索结果的 ref、日记路径 memory/YYYY-MM-DD.md 或 claim id；文件用 #L起-L止 按连续整行分页，按 next_ref 续读。结果超单条上限会报错，需缩小范围"),
         "note": Action(_memory_note, {"text": STR, "kind": {"type": "string", "enum": NOTE_KINDS}, "quote": STR, "valid_until": STR, "explicit": {"type": "boolean"},
                                       "supersedes": STR, "owed_by": {"type": "string", "enum": ["familiar", "user"]}, "target": {"type": "string", "enum": ["memory", "user"]},
+                                      "about": {"type": "string", "enum": ["self", "other", "unsure"]}, "topic": STR,
                                       "sensitivity": {"type": "string", "enum": ["normal", "sensitive"]}}, ["text", "kind"],
                        "记下一条关于用户的事（写进记忆，立刻能被检索到；整理管线稍后并进长期记忆）。text：一句第三人称短陈述；quote：用户原话；"
                        "kind：fact/preference/event/state/commitment/boundary/person/correction/action（action=你替他做成的事或他确认的结果，要有工具结果或他的确认）；"
+                       "about：这句话说的是谁（self=他本人，other=别人/别人给的，unsure=不确定；决定来源分级）；topic：这件事的主题词（如 酒店预订，也进检索入口）；"
                        "会过期的近况和带日期的事给 valid_until（YYYY-MM-DD）；用户明确说“记住”时 explicit=true；commitment 填 owed_by（familiar=你答应的，user=他要做的）；"
                        "名字、称呼、时区 target=user。事情变了、被纠正时 kind=correction，supersedes 填检索或预取结果里旧条方括号中的 clm_ 编号。"
                        "返回只有三态：stored=true 才算记住（可以对他说记住了）；skipped（stored=false）是明确没记——测试对话、测试内容、磁盘不够；"

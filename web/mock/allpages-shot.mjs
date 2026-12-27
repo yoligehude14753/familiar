@@ -4,7 +4,7 @@
 // 浏览器版本与 playwright-core 不配套时 CHROME=<浏览器路径>（daheng 上用完整 Chromium，headless shell 会崩）。
 // 需要三个 mock（已 npm run build）：
 //   MOCK_URL        有数据，MOCK_APPROVAL=1（默认 http://127.0.0.1:18931/）
-//   MOCK_BARE_URL   MOCK_EMPTY=1 MOCK_NAMING=1 MOCK_FIRST_SCREEN=none：空态、首次引导（称呼）、需要确认登录（默认 :18934）
+//   MOCK_BARE_URL   MOCK_EMPTY=1 MOCK_FIRST_SCREEN=none：空态、未绑定设备、首次配置（默认 :18934）
 //   MOCK_FAIL_URL   MOCK_RPC_FAIL=<列表方法> MOCK_LOGIN=removed：加载失败、设备已移除、连接中 / 连不上、断线条（默认 :18935）
 // 输出：<目录>/<页面>__<宽度>-<配色>.png、report.json、report.md（按页面汇总）；--check 时有「错误」级问题退出码 1。
 // 「只记录」的页面（共享算力、口令落地页由 visual-shot.mjs 管）问题照报，但不计入退出码。
@@ -42,40 +42,40 @@ const VPS = (opt('vp')?.split(',') || Object.keys(ALL_VPS)).map((k) => [k, ALL_V
 const SCHEMES = opt('scheme')?.split(',') || ['dark', 'light']
 const keep = (name) => !grep || grep.split(',').some((g) => name.includes(g))
 
-// 应用锁、密码只在 Mac App 里有，浏览器里打开回设置首页（截到的是首页）
+// 旧链接要检查实际跳转目的地。桌面设置根页打开第一项，手机显示目录。
 // [名字, 路由, 等待选择器, { sub: 子页（手机要有返回键）, record: 只记录不计退出码, mock: main|bare|fail, session: false 不登录, native: 原生首启 }]
 const S = (p, extra = '') => `#/settings?p=${p}${extra}`
 const PAGES = [
   // 聊天
-  ['chat', '#/chat', '.composer'], ['chat-side', '#/chat?s=ses_side1', '.thread .bubble', { sub: true }], ['chat-long', '#/chat?s=ses_long', '.thread .bubble', { sub: true }],
-  ['chat-report', '#/chat?s=ses_report', '.composer', { sub: true }], ['chat-data', '#/chat?s=ses_data', '.composer', { sub: true }],
+  ['chat', '#/chat', '.app-root .thread .bubble'], ['chat-side', '#/chat?s=ses_side1', '.thread .bubble', { sub: true }], ['chat-long', '#/chat?s=ses_long', '.thread .bubble', { sub: true }],
+  ['chat-report', '#/chat?s=ses_report', '.comm-origin', { sub: true }], ['chat-data', '#/chat?s=ses_data', '.thread .md', { sub: true }],
   // 一级页
-  ['feed', '#/feed', '.feed-head'], ['inspiration', '#/inspiration', '.insp-list-page'], ['goals', '#/goals', '.goals-head'], ['goal-detail', '#/goals?g=g1', null, { sub: true }], ['goal-job', '#/goals?job=job_brief', null, { sub: true }],
+  ['feed', '#/feed', '.feed-page .fcard-open'], ['inspiration', '#/inspiration', '.insp-list-page'], ['goals', '#/goals', '.goals-rows:not([aria-hidden]) .goal-row'], ['goal-detail', '#/goals?g=g1', '.gd-title', { sub: true }], ['goal-job', '#/goals?job=job_brief', '[role=dialog]', { sub: true }],
   ['artifacts', '#/artifacts', '.art-open'], ['artifact-html', '#/artifacts?a=art_html', '.ap-frame.html:not(.hidden)', { sub: true }], ['artifact-md', '#/artifacts?a=art_brief', '.ap-doc table', { sub: true }],
-  ['ideas', '#/ideas'], ['idea-detail', '#/ideas?i=i1', null, { sub: true }], ['diaries', '#/diaries'],
+  ['ideas', '#/ideas', '.goals-discovery .dw-item', { sub: true }], ['idea-detail', '#/ideas?i=i1', '.idd-top-title', { sub: true }], ['diaries', '#/diaries', '.dy-page .fcard-open'],
   // 其它页
-  ['search', '#/search', '.as-field input', { sub: true }], ['search-q', '#/search?q=耳机', '#as-list [role=option] .as-a mark', { sub: true }], ['browser', '#/browser', '.browser-page', { sub: true }], ['memory', '#/memory', '.mem-home', { sub: true }],
-  ['workflows', '#/workflows', null, { sub: true }], ['archived', '#/archived', null, { sub: true }], ['trash', '#/trash', null, { sub: true }], ['new-group', '#/newgroup', null, { sub: true }],
-  ['admin', '#/admin', null, { sub: true }],
+  ['search', '#/search', '.as-field input', { sub: true }], ['search-q', '#/search?q=耳机', '#as-list [role=option] .as-a mark', { sub: true }], ['browser', '#/browser', '.browser-page .cp-row', { sub: true }], ['memory', '#/memory', '.mem-home', { sub: true }],
+  ['workflows', '#/workflows', '.wf-list .wf-row', { sub: true }], ['archived', '#/archived', '.archived-open', { sub: true }], ['trash', '#/trash', '.archived-open', { sub: true }], ['new-group', '#/newgroup', '.ng-name-row', { sub: true }],
+  ['admin', '#/admin', '.mod-groups', { sub: true }],
   // 设置
-  ['settings', '#/settings', '.set-account'], ['set-naming', S('naming'), null, { sub: true }], ['set-permissions', S('permissions'), null, { sub: true }],
-  ['set-notifications', S('notifications'), null, { sub: true }], ['set-proactive', S('proactive'), null, { sub: true }], ['set-appearance', S('appearance'), null, { sub: true }],
-  ['set-devices', S('devices'), null, { sub: true }], ['set-device', S('devices', '&d=pixel-9'), null, { sub: true }], ['set-connectors', S('connectors'), null, { sub: true }],
-  ['set-skills', S('skills'), null, { sub: true }],
-  ['set-model', S('model'), null, { sub: true }], ['set-model-new', S('model', '&s=new'), null, { sub: true }], ['set-model-edit', S('model', '&s=u1'), null, { sub: true }],
-  ['set-own-machine', S('own-machine'), null, { sub: true }], ['set-bots', S('bots'), null, { sub: true }], ['set-bot-new', S('bots', '&b=new'), null, { sub: true }],
-  ['set-applock', S('app-lock')], ['set-vault', S('vault')], ['set-data', S('data-controls'), null, { sub: true }], ['set-report', S('report-issue'), null, { sub: true }],
-  ['set-about', S('about'), null, { sub: true }], ['set-developer', S('developer'), null, { sub: true }], ['set-modules', '#/admin?p=advanced', '.admin-adv[aria-expanded="true"]', { sub: true }],
+  ['settings', '#/settings'], ['legacy-naming', S('naming'), '.nm-field input', { sub: true }], ['set-permissions', S('permissions'), '.perm-row', { sub: true }],
+  ['set-notifications', S('notifications'), '.sna-notify', { sub: true }], ['set-proactive', S('proactive'), null, { sub: true }], ['set-appearance', S('appearance'), '.nm-field input', { sub: true }],
+  ['set-devices', S('devices'), 'button.dev-row', { sub: true }], ['set-device', S('devices', '&d=pixel-9'), '.dev-kv', { sub: true }], ['set-connectors', S('connectors'), '.cn-row', { sub: true }],
+  ['set-skills', S('skills'), '.skills-page', { sub: true }],
+  ['set-model', S('model'), '.model-settings .mdl-status', { sub: true }], ['set-model-new', S('model', '&s=new'), '.model-settings .t-section', { sub: true }], ['set-model-edit', S('model', '&s=u1'), '.mdl-upstream-btn', { sub: true }],
+  ['set-own-machine', S('own-machine'), null, { sub: true }], ['set-bots', S('bots'), '.bs-row', { sub: true }], ['set-bot-new', S('bots', '&b=new'), '#new-bot', { sub: true }],
+  ['legacy-applock', S('app-lock')], ['legacy-vault', S('vault')], ['set-data', S('data-controls'), null, { sub: true }], ['set-report', S('report-issue'), null, { sub: true }],
+  ['set-about', S('about'), '.set-ver', { sub: true }], ['set-developer', S('developer'), '.mod-groups', { sub: true }], ['set-modules', '#/admin?p=advanced', '.mod-groups .set-row', { sub: true }],
   ['set-share', S('share'), null, { sub: true, record: true }], ['set-share-new', S('share', '&s=new'), null, { sub: true, record: true }],
   // 空态 + 首次引导
-  ['empty-chat', '#/chat', '.composer', { mock: 'bare' }], ['empty-feed', '#/feed', null, { mock: 'bare' }], ['empty-goals', '#/goals', null, { mock: 'bare' }],
-  ['empty-artifacts', '#/artifacts', null, { mock: 'bare' }], ['empty-ideas', '#/ideas', null, { mock: 'bare' }], ['empty-archived', '#/archived', null, { mock: 'bare', sub: true }],
-  ['empty-trash', '#/trash', null, { mock: 'bare', sub: true }], ['empty-search', '#/search?q=没有的东西', '.as-state .t-card-title', { mock: 'bare', sub: true }], ['empty-browser', '#/browser', null, { mock: 'bare', sub: true }],
-  ['onboard-naming', '#/chat', '.frg-card .naming input', { mock: 'bare', naming: true }], ['need-approval', '#/chat', null, { mock: 'bare', session: false }],
+  ['empty-chat', '#/chat', '.app-root .first-screen', { mock: 'bare' }], ['empty-feed', '#/feed', '.feed-page .onboard h2', { mock: 'bare' }], ['empty-goals', '#/goals', '.goals-group .goals-note:not([role=alert])', { mock: 'bare' }],
+  ['empty-artifacts', '#/artifacts', '.art-page .art-state', { mock: 'bare' }], ['empty-ideas', '#/ideas', '.goals-discovery .goals-note:not([role=alert])', { mock: 'bare' }], ['empty-archived', '#/archived', '.archived-empty .empty-text', { mock: 'bare', sub: true }],
+  ['empty-trash', '#/trash', '.archived-empty .t-card-title', { mock: 'bare', sub: true }], ['empty-search', '#/search?q=没有的东西', '.as-state .t-card-title', { mock: 'bare', sub: true }], ['empty-browser', '#/browser', '.browser-page .cp-state', { mock: 'bare', sub: true }],
+  ['need-join', '#/chat', '.reconnect-input', { mock: 'bare', session: false }],
   ['welcome-firstrun', '#/chat', '.first-run.entry-page h1', { mock: 'bare', session: false, native: true }],
   // 加载失败
-  ['fail-feed', '#/feed', null, { mock: 'fail' }], ['fail-goals', '#/goals', null, { mock: 'fail' }], ['fail-artifacts', '#/artifacts', null, { mock: 'fail' }],
-  ['fail-ideas', '#/ideas', null, { mock: 'fail' }], ['fail-devices', S('devices'), null, { mock: 'fail', sub: true }], ['fail-model', S('model'), null, { mock: 'fail', sub: true }],
+  ['fail-feed', '#/feed', '.feed-page .page-state-btn', { mock: 'fail' }], ['fail-goals', '#/goals', '.goals-group .goals-note[role=alert] button', { mock: 'fail' }], ['fail-artifacts', '#/artifacts', '.art-page .page-state-btn', { mock: 'fail' }],
+  ['fail-ideas', '#/ideas', '.goals-discovery .goals-note button', { mock: 'fail' }], ['fail-devices', S('devices'), '.dev-load-error button', { mock: 'fail', sub: true }], ['fail-model', S('model'), '.model-settings .empty-act button', { mock: 'fail', sub: true }],
   ['device-removed', '#/chat', '.reconnect-input', { mock: 'fail', session: false }],
 ]
 // ---------- 页面里跑的断言 ----------
@@ -288,15 +288,16 @@ async function login(mock) {
 async function newCtx(vp, scheme, o = {}) {
   const mock = o.mock || 'main', base = URLS[mock]
   const ctx = await browser.newContext({ ...ALL_VPS[vp], colorScheme: scheme, permissions: ['clipboard-write'] })
+  // 不让样例中的图片、服务地址或重连路线发往外部。仅允许这三个 mock。
+  const origins = new Set(Object.values(URLS).map((u) => new URL(u).origin))
+  await ctx.route('**/*', (route) => origins.has(new URL(route.request().url()).origin) ? route.continue() : route.abort())
+  await ctx.routeWebSocket((url) => !origins.has(url.origin.replace(/^ws/, 'http')), (socket) => socket.close())
   const session = o.session === false ? null : { ...await login(mock), base: base.replace(/\/$/, ''), node_id: `allpages-${vp}-${scheme}`, saved_at: Date.now() }
   await ctx.addInitScript(({ session, scheme, o }) => {
-    if (sessionStorage.getItem('apqa')) return
+    if (window !== window.top || sessionStorage.getItem('apqa')) return
     sessionStorage.setItem('apqa', '1')
     localStorage.setItem('pam.theme', scheme)
     if (!o.disclosure) localStorage.setItem('pam.disclosure_v1', '1')
-    // 多个视口共用 bare。禁止 SilentNaming 写掉未回答的称呼，仅在命名场景重放引导，避免覆盖其他空态页。
-    localStorage.setItem('pam.naming_asked', '1')
-    if (o.naming) localStorage.setItem('pam.onboarding.replay', '1')
     localStorage.setItem('pam.dev', '1')
     if (session) localStorage.setItem('pam.session', JSON.stringify(session))
   }, { session, scheme, o })
@@ -337,15 +338,30 @@ async function runPage(page, base, [name, hash, wait, o = {}], vp, scheme) {
   const missing = page.missing = new Set()
   try {
     if (name === 'search-q' && lang === 'en') hash = '#/search?q=headphones'
-    if (name === 'device-removed') {
+    if (name === 'device-removed' || name === 'need-join') {
       const [login] = await Promise.all([
         page.waitForResponse((r) => new URL(r.url()).pathname === '/v1/auth/login' && r.request().method() === 'POST', { timeout: 10000 }),
         page.goto(new URL(hash, base).href),
       ])
-      assert.equal(login.status(), 403)
-      assert.equal((await login.json()).error?.code, 'device_removed')
+      assert.equal(login.status(), name === 'device-removed' ? 403 : 401)
+      if (name === 'device-removed') assert.equal((await login.json()).error?.code, 'device_removed')
     } else await page.goto(new URL(hash, base).href)
-    if (wait) await page.locator(wait).first().waitFor({ timeout: 10000 })
+    // 旧入口直接转向新页面，检查最终路由和内容，避免把上一页、骨架或登录页当成通过。
+    const settingsRoot = ['settings', 'legacy-applock', 'legacy-vault'].includes(name)
+    const target = settingsRoot ? (desk ? '#/memory' : '#/settings')
+      : hash === '#/ideas' ? '#/goals?v=discovery' : hash.startsWith('#/admin') ? S('developer') : hash
+    await page.waitForURL(new URL(target, base).href, { timeout: 5000 })
+    if (settingsRoot) wait = desk ? '.set-pane .mem-home' : '.set-sec button.set-row'
+    const ready = page.locator(wait || '.set-pane .cn-head h1').first()
+    await ready.waitFor({ timeout: 6000 })
+    if (name.startsWith('fail-')) {
+      assert.match((await ready.innerText()).trim(), /^(重试|Retry|Try again)$/i)
+      await ready.click({ trial: true, timeout: 2500 })
+    }
+    if (name === 'welcome-firstrun') {
+      assert.match(await ready.innerText(), /Agent Computer/)
+      await page.locator('.entry-page button:enabled').first().click({ trial: true, timeout: 2500 })
+    }
     if (name === 'search-q') {
       const query = new URLSearchParams(hash.split('?')[1]).get('q')
       const side = page.getByRole('group', { name: lang === 'en' ? 'Side chats' : '旁聊', exact: true })
@@ -353,7 +369,7 @@ async function runPage(page, base, [name, hash, wait, o = {}], vp, scheme) {
       assert.equal(await row.locator('.as-a mark').first().innerText({ timeout: 5000 }), query)
       assert.match(await row.locator('.as-b').innerText(), /^(旁聊|Side chat) · /)
     }
-    if (name === 'device-removed' || name === 'need-approval') {
+    if (name === 'device-removed' || name === 'need-join') {
       const input = page.locator('.reconnect-input')
       await input.waitFor({ timeout: 10000 })
       const title = page.locator('.page-state-col').filter({ has: input }).locator('.page-state-title')
@@ -361,7 +377,7 @@ async function runPage(page, base, [name, hash, wait, o = {}], vp, scheme) {
       const ordinary = lang === 'en' ? 'Connect to this Familiar' : '接上这台 Familiar'
       await title.waitFor({ timeout: 5000 })
       assert.equal(await title.innerText(), name === 'device-removed' ? removed : ordinary)
-      if (name === 'device-removed') {
+      {
         const join = page.getByRole('button', { name: lang === 'en' ? 'Join with link' : '用链接加入', exact: true })
         assert.ok(await input.isEditable() && await join.isDisabled())
         const payload = { v: 1, t: 'mock-pair', k: Buffer.alloc(32).toString('base64url'), r: [{ url: base }] }
@@ -376,7 +392,9 @@ async function runPage(page, base, [name, hash, wait, o = {}], vp, scheme) {
       assert.match(await heading.innerText(), /12 周跑步计划|12-week running plan/)
     }
     if (name === 'artifact-md') assert.match(await page.locator('.ap-doc').innerText(), /Agents SDK 2\.0/)
-    await page.waitForTimeout(wait ? 600 : 1200)
+    await page.waitForTimeout(350)
+    assert.equal(new URL(page.url()).hash, new URL(target, base).hash, '页面加载后跳到了其他入口')
+    assert.ok(await ready.isVisible(), `期望内容消失：${wait || target}`)
     await page.evaluate(() => document.activeElement?.blur?.()) // 上一页 Tab 检查留下的焦点框不带进这张图
     await page.screenshot({ path: path.join(out, file) }); shots++
     const issues = await page.evaluate(audit, { desk, sub: !!o.sub, lang })
@@ -384,7 +402,7 @@ async function runPage(page, base, [name, hash, wait, o = {}], vp, scheme) {
     if (missing.size) issues.push({ level: 'info', rule: 'mock-missing', msg: `mock 没有这些方法，页面显示的是失败态：${[...missing].join('、')}`, at: '' })
     note(name, vp, scheme, file, issues, o)
   } catch (e) {
-    note(name, vp, scheme, file, [{ level: 'error', rule: 'load', msg: `页面没出来：${e.message.split('\n')[0]}`, at: '' }], o)
+    note(name, vp, scheme, file, [{ level: 'error', rule: 'load', msg: `页面没出来：${wait || hash} · ${e.message.split('\n')[0]}`, at: '' }], o)
     await page.screenshot({ path: path.join(out, file) }).catch(() => {})
   }
 }
@@ -435,7 +453,7 @@ async function flows(vp, scheme) {
     const test = page.locator('.btn:not(:disabled)', { hasText: /^测试$|^Test$/ }).first()
     if (!await test.count()) issues.push({ level: 'warn', rule: 'flow', msg: '模型来源 u1 没有可点的「测试」（mock 没有 models.list？），没看到引擎自检', at: '' })
     else {
-      await test.click(); await page.waitForTimeout(2500); await snap('model-test')
+      await test.click(); await page.locator('.mdl-check').first().waitFor({ timeout: 6000 }); await snap('model-test')
       issues.push(...(await page.evaluate(audit, { desk, sub: true, lang })).map((x) => ({ ...x, msg: `模型测试：${x.msg}` })))
     }
   } catch (e) { bad('flow', `走不下去：${e.message.split('\n')[0]}`); await snap('fail').catch(() => {}) }
@@ -471,7 +489,7 @@ async function connStates(vp, scheme) {
 
 async function combo(vp, scheme) {
   const groups = {}
-  for (const p of PAGES.filter(([n]) => keep(n))) { const o = p[3] || {}; const k = o.session === false || o.naming || o.native || o.disclosure ? `solo:${p[0]}` : o.mock || 'main'; (groups[k] ??= []).push(p) }
+  for (const p of PAGES.filter(([n]) => keep(n))) { const o = p[3] || {}; const k = o.session === false || o.native || o.disclosure ? `solo:${p[0]}` : o.mock || 'main'; (groups[k] ??= []).push(p) }
   for (const [k, list] of Object.entries(groups)) {
     const { ctx, base } = await newCtx(vp, scheme, list[0][3] || {})
     const errors = []

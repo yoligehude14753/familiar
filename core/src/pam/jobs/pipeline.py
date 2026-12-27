@@ -90,8 +90,10 @@ def fail_stale_runs(db, summary: str = "interrupted", at: float | None = None, c
 class _ModelStepState:
     loop: loop_contract.LoopContext
     tool_context: ToolContext
+    privacy_scope: Any
     messages: list[dict] = field(default_factory=list)
     research_rounds: int = 0
+    privacy_scrubbed: bool = False
 
 
 class StepError(RuntimeError):
@@ -414,6 +416,14 @@ class Workflow:
           allowed_tools 非 None 时只收窄本步的研究工具（取交集，不会给调用点没给的工具）。这里的重做因「形状不对」而起，只读 retry（形状重问），不读 call_retry（整次调用重试）。"""
         app = self.app
         t0 = now()
+        from ..mem import privacy_scope
+
+        # 所有辅助管线（memory/alignment/relationships/portrait/about_you/studying/quiet_moment…）共用的唯一模型输入边界：
+        # 一次任务读一份策略快照，按句剔除命中已遗忘 / 屏蔽目录 / 围栏的内容；策略读坏直接抛出（fail closed），不发请求。
+        scope = privacy_scope.load(app)
+        task = scope.sanitize_text(task) if isinstance(task, str) else task
+        if images:
+            images = scope.scrub_images(images)
         if self.progress:
             self.progress.stage(step)  # 模型步骤动辄几十秒：开始就告诉端“正在撰写”
         kcfg = kind_cfg(app, llm_kind) if llm_kind else None
@@ -437,7 +447,9 @@ class Workflow:
         state = _ModelStepState(loop_contract.LoopContext(
             loop_contract.WORKFLOW_OWNER, self.run_id,
             max(0, max_tool_rounds) + len(plan) * (max(0, pol.max) + 2)),
-            ToolContext(session_id=f"wf:{self.run_id}", origin="workflow", audience="worker", turn_id=self.run_id, allow=ALLOW_ALL))
+            ToolContext(session_id=f"wf:{self.run_id}", origin="workflow", audience="worker", turn_id=self.run_id, allow=ALLOW_ALL),
+            privacy_scope=scope)  # 本任务的策略快照：研究工具结果 / 每一轮外发消息都用它，不能再绕过去
+        state.privacy_scrubbed = True  # task / images 已在 _model 按本任务策略快照清洗过（直接调 _attempt 时由它自己洗）
         for i, (mdl, temp) in enumerate(plan):
             with model_gate.level(self.tier()), model_gate.job(self.workflow):
                 data, errs, used = await self._run_polite(lambda m=mdl or primary, t=temp: self._attempt(
@@ -509,6 +521,16 @@ class Workflow:
                        *, allow_cloud_images: Callable[[], bool] | None = None) -> tuple[Any, list[str], str]:
         """一次完整尝试（研究轮 + 交付 + 最多修一次）。返回 (data, errs, 实际模型)。"""
         app = self.app
+        scope = getattr(state, "privacy_scope", None)
+        if not getattr(state, "privacy_scrubbed", False) or scope is None:
+            from ..mem import privacy_scope
+
+            scope = privacy_scope.load(app)
+            task = scope.sanitize_text(task) if isinstance(task, str) else task
+            if images:
+                images = scope.scrub_images(images)
+            state.privacy_scope = scope
+            state.privacy_scrubbed = True
         # 能力由 kind 的 require 定（没给 kind 的步骤默认要求 json_schema）；选中的模型可能是 require 判断后换的，下面用 pl.model
         pl = await kind_call.plan(app, kcfg or KindCfg(role=role, require=("json_schema",)), role=role, schema=schema,
                                   model=None if model == app.cfg.model_for(role) else model)
@@ -549,11 +571,12 @@ class Workflow:
 
         async def chat(m: list[dict], **more):
             # 管线没有会话：用量记 origin=pipeline、run_ref=工作流运行号（以前把 "wf:<运行号>" 当会话号写进 usage，线上约 77% 的行指向不存在的会话）
+            outbound = scope.scrub_messages(m)  # 出站统一边界：工具结果 / 修格式消息 / 历史里都不许带遗忘或屏蔽内容（fail closed）
             with ledger.scope(origin="pipeline", run_ref=f"wf:{self.run_id}", run_id=self.run_id, kind=kcfg.kind if kcfg is not None else None):
                 if self.background:
-                    return await app.background.model_call(lambda: timed(app.llm.chat(list(m), role=role, **kw, **more)), wait=False,
+                    return await app.background.model_call(lambda: timed(app.llm.chat(list(outbound), role=role, **kw, **more)), wait=False,
                                                            yield_user=self._tier is None or self._tier >= model_gate.IDLE)
-                return await timed(app.llm.chat(m, role=role, **kw, **more))
+                return await timed(app.llm.chat(outbound, role=role, **kw, **more))
 
         workflow = self
 
@@ -631,7 +654,8 @@ class Workflow:
                 return ToolResult(call.call_id, call.name, out["status"], out["content"])
 
             async def record_tool(hooks, loop, result):
-                message = {"role": "tool", "tool_call_id": result.call_id, "content": result.content}
+                clean = scope.scrub_value(result.content)
+                message = {"role": "tool", "tool_call_id": result.call_id, "content": clean}
                 msgs.append(message)
                 state.messages.append(message)
 

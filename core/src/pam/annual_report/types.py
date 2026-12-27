@@ -608,12 +608,12 @@ def to_json(obj: Any) -> str:
 
 
 def pct(x: float, digits: int = 1) -> str:
-    """0.9963 → '99.6%'（通用百分比展示口径，兼容既有调用）。"""
+    """0.9963 → '99.6%'（通用百分比展示口径，供既有调用复用）。"""
     return f"{x * 100:.{digits}f}%"
 
 
 def pct_auto(value: Any) -> str:
-    """按现有展示精度（常规 1 位、极小值 2 位）格式化已有比例（旧形状兼容）。"""
+    """按现有展示精度（常规 1 位、极小值 2 位）格式化已有比例。"""
     if isinstance(value, bool) or value is None:
         return ""
     try:

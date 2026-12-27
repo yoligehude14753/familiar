@@ -24,6 +24,8 @@ object OwnMachineSetup {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state
     private var job: Job? = null
+    /** 最近一次 start 的参数（只在内存，reset 时丢掉）：ownmachine.ssh.retry 用它重放，不落盘密码 */
+    private var lastArgs: (() -> Unit)? = null
     /** 进度页正显示着（SshProgress 写）：正看着就不再发系统通知 */
     @Volatile var watching = false
     /** 指纹变了停下时留着这次的参数，用户确认后原样再装；密码只在内存，reset 时丢掉 */
@@ -31,6 +33,7 @@ object OwnMachineSetup {
 
     @Synchronized fun start(g: Graph, host: String, port: Int, user: String, password: String) {
         if (job?.isActive == true) return
+        lastArgs = { start(g, host, port, user, password) }
         again = null
         _state.value = State(Phase.RUNNING, InstallProgress(0))
         val kv = dev.yoli.pam.ui.PlainKv.of(g.app)
@@ -46,8 +49,10 @@ object OwnMachineSetup {
             try {
                 val p = inst.run(host, port, user, password)
                 Pending.clear(kv)
+                synchronized(this@OwnMachineSetup) { lastArgs = null }
                 _state.update { it.copy(phase = Phase.READY, hostId = p.hostId) }
             } catch (e: CancellationException) {
+                synchronized(this@OwnMachineSetup) { lastArgs = null; again = null }
                 _state.value = State(); throw e
             } catch (e: Throwable) {
                 val changed = e is SshError.HostFingerprintMismatch
@@ -63,11 +68,32 @@ object OwnMachineSetup {
     /** 「这是我重装的，继续」：忘掉这台服务器记下的旧指纹，用同样的地址、账号、密码从头接着装 */
     @Synchronized fun trustNewHostKey() { val f = again ?: return; again = null; job = null; f() }
 
-    /** 回到表单（重试 / 离开就绪页）：还在跑就停掉 */
-    @Synchronized fun reset() { job?.cancel(); job = null; again = null; _state.value = State() }
+    /** 回到表单（重试 / 离开就绪页）：还在跑就停掉；内存里的密码参数一起丢掉 */
+    @Synchronized fun reset() { job?.cancel(); job = null; again = null; lastArgs = null; _state.value = State() }
 
-    /** 不再续装（用户点了「不用了」或装好了） */
-    fun forgetPending(g: Graph) = Pending.clear(dev.yoli.pam.ui.PlainKv.of(g.app))
+    /** 用最近一次（仍在内存里的）参数重新装：没装过 / 已 reset 返回 false */
+    @Synchronized fun retry(g: Graph): Boolean {
+        if (job?.isActive == true) return true
+        val f = lastArgs ?: return false
+        again = null
+        job = null
+        f()
+        return true
+    }
+
+    /** 不再续装（用户点了「不用了」或装好了）：待装记录与内存里的密码参数一起丢掉。 */
+    @Synchronized fun forgetPending(g: Graph) {
+        Pending.clear(dev.yoli.pam.ui.PlainKv.of(g.app))
+        lastArgs = null
+        again = null
+    }
+
+    /** 装好并结束（ownmachine.ssh.finish）：不再续装，清掉密码闭包。 */
+    @Synchronized fun finish(g: Graph) {
+        Pending.clear(dev.yoli.pam.ui.PlainKv.of(g.app))
+        lastArgs = null
+        again = null
+    }
     /** 上次装到一半 App 被关掉 / 进程被杀：表单里预填、提示接着装（密码不存，要再填） */
     fun pending(g: Graph): Pending? = if (job?.isActive == true) null else Pending.load(dev.yoli.pam.ui.PlainKv.of(g.app))
 

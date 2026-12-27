@@ -6,7 +6,7 @@
 #   ① 同一段（app + intent + 店 / 商品 + 车次 / 日期 / 时段 / 席别）停在付款确认前后，同段任何 run / reply 都不真派，
 #      回 {paused, reason:"waiting_user_confirm", hint, resume_when:"user_confirmed"}——goal 改写也照样挡住；
 #   ② 不同段（返程换了车次 / 日期）不受影响；
-#   ③ 带 user_confirmed=true / 用户本人说「确认支付」→ 解闩，照常派；
+#   ③ 用户本人说「确认支付」/ 点确认卡 → 解闩，照常派；模型自报的 user_confirmed 一律忽略；
 #   ④ 没有付款风险的 needs_user（只读查询超时之类）不置闩；
 #   ⑤ 灰度键关掉（PAM_PHONE_PAY_LATCH=0 / policy [phone] pay_latch=0）→ 旧行为。
 # 跑：uv run --frozen python -m pytest tests/test_phone_pay_latch.py -q
@@ -96,16 +96,16 @@ async def test_another_segment_is_not_blocked(on, monkeypatch):
     assert len(pay_latch.rows("main")) == 2  # 返程自己也停在付款前：各段各一条
 
 
-# ---------- ③ 用户确认 / user_confirmed=true → 解闩，照常派 ----------
-async def test_user_confirmed_releases_the_latch(on, monkeypatch):
+# ---------- ③ 用户确认 → 解闩；模型自报 user_confirmed 不算 ----------
+async def test_model_supplied_user_confirmed_is_ignored(on, monkeypatch):
     ph = fake(on, PAY_STOP)
     monkeypatch.setattr(on, "nodes", ph)
     h = use(on)
     await h(on, ctx(), run_args())
     out = await h(on, ctx(), {**run_args(), "goal": "接着把这一单付了", "user_confirmed": True})
-    assert "paused" not in out
-    assert len(ph.sent("phone.task")) == 2
-    assert pay_latch.rows("main") == []  # 确认一次就解掉
+    assert out["paused"] is True and out["reason"] == "waiting_user_confirm"
+    assert len(ph.sent("phone.task")) == 1  # 模型不能替用户点头：没有往手机派新单
+    assert pay_latch.rows("main")  # 付款闩还在
 
 
 async def test_the_user_own_words_confirming_release_the_latch(on, monkeypatch):

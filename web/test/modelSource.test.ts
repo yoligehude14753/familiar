@@ -5,7 +5,7 @@ import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ChatStore } from '../src/lib/chat'
-import { draftSourceName, fallbackNote, filterUpstreamModels, formatModelDraft, freeComputeEntry, paidAskButtons, paidAskOf, parseModelDraft, sourceLine, sourceOf, toggleDraftModel, turnErrorRestore, visionTip, type UpstreamModel } from '../src/lib/modelSource'
+import { draftSourceName, fallbackNote, filterUpstreamModels, formatModelDraft, freeComputeEntry, looksLocalBaseUrl, paidAskButtons, paidAskOf, parseMaxInflight, parseModelDraft, sourceLine, sourceOf, toggleDraftModel, turnErrorRestore, visionTip, type UpstreamModel } from '../src/lib/modelSource'
 import { capLabel, heldLine, money, todayLine } from '../src/lib/bgPaid'
 
 function make() {
@@ -201,4 +201,30 @@ test('来源命名：单模型沿用原规则；多模型填名称拼「名称 �
   assert.ok(long.startsWith('来'.repeat(10)))
   assert.equal(draftSourceName('', 'm'.repeat(60), 2).length, 40)
   assert.equal(draftSourceName('n'.repeat(60), 'm', 1).length, 40)
+})
+
+test('ModelResource UI 辅助：可选 max_inflight 只收 1–64 整数，空 / 越界 / 小数按未填', () => {
+  assert.equal(parseMaxInflight(''), null)
+  assert.equal(parseMaxInflight('   '), null)
+  assert.equal(parseMaxInflight(null), null)
+  assert.equal(parseMaxInflight(undefined), null)
+  assert.equal(parseMaxInflight('1'), 1)
+  assert.equal(parseMaxInflight('64'), 64)
+  assert.equal(parseMaxInflight(8), 8)
+  assert.equal(parseMaxInflight('0'), null)
+  assert.equal(parseMaxInflight('65'), null)
+  assert.equal(parseMaxInflight('2.5'), null)
+  assert.equal(parseMaxInflight('abc'), null)
+  assert.equal(parseMaxInflight(-3), null)
+})
+
+test('本地自有来源识别：本机 / 局域网 / tailnet / .local 地址才给物理并发入口', () => {
+  for (const url of [
+    'http://localhost:11434/v1', 'http://127.0.0.1:8000/v1', 'http://[::1]:8080/v1',
+    'http://192.168.1.9:1234/v1', 'http://10.0.0.5:8000/v1', 'http://172.20.3.4:8000/v1',
+    'http://100.100.1.2:8000/v1', 'http://mymac.local:11434/v1',
+  ]) assert.equal(looksLocalBaseUrl(url), true, url)
+  for (const url of ['https://api.openai.com/v1', 'https://api.deepseek.com', '', null, 'not a url']) {
+    assert.equal(looksLocalBaseUrl(url), false, String(url))
+  }
 })

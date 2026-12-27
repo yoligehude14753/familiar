@@ -24,8 +24,12 @@ def _full(app):
     rows = [(f"MEMORY.md#{i}", "file", ch) for i, ch in enumerate(M.chunk_markdown(app.ws.read("MEMORY.md")))]
     for rel in mem.diary_files():
         rows += [(f"{rel}#{i}", "diary", ch) for i, ch in enumerate(M.chunk_markdown(app.ws.read(rel), 600))]
-    rows += [(it["item_id"], "item", it["text"]) for it in app.db.all("SELECT item_id, text FROM memory_items WHERE consolidated=0")]
-    rows += [(c["claim_id"], "claim", c["text"]) for c in mem.open_claims(M.INDEXED) if c["text"]]  # 条目行只存正文，日期和标记出结果时现拼
+    # 单一投影：整理过的条目（extracted / skipped_no_quote）也留在索引里，只排除 blocked_secret / dropped_judge。
+    rows += [(it["item_id"], "item", it["text"]) for it in app.db.all(
+        "SELECT item_id, text FROM memory_items WHERE consolidation_state NOT IN ('blocked_secret','dropped_judge') AND text<>''")]
+    rows += [(c["claim_id"], "claim", c["text"]) for c in app.db.all(
+        f"SELECT claim_id, text FROM memory_claims WHERE status IN ({','.join('?' * len(M.INDEXED + M.OLD_STATUSES))}) AND text<>''",
+        M.INDEXED + M.OLD_STATUSES)]  # 条目行只存正文，日期和标记出结果时现拼
     return set(rows)
 
 
@@ -47,7 +51,7 @@ def test_reindex_only_touches_what_changed(app):
         c.execute("UPDATE memory_items SET consolidated=1 WHERE item_id=?", (gone,))
     app.ws.write("MEMORY.md", "# MEMORY\n- 喜欢手冲\n")
     app.memory.reindex()
-    assert _fts(app) == _full(app)  # 整理掉的条目移出索引，改了的文件块换成新内容
+    assert _fts(app) == _full(app)  # 整理过的条目仍在同一索引里，改了的文件块换成新内容
     assert not any("美式" in h["text"] for h in app.memory.search("美式咖啡")) and app.memory.search("喜欢手冲")
 
 
@@ -66,7 +70,7 @@ def test_reindex_items_synced_in_db_match_full_rebuild(app):
     assert app.db.one("SELECT COUNT(*) AS n FROM memory_fts WHERE ref=?", (ids[2],))["n"] == 1
     after = {r["ref"]: r["rowid"] for r in app.db.all("SELECT rowid, ref FROM memory_fts WHERE kind='item'")}
     assert {k: v for k, v in after.items() if k in rowids and k not in ids[:3]} == {k: v for k, v in rowids.items() if k not in ids[:3]}
-    assert app.memory.search("线上开会") and app.memory.search("取快递")
+    assert app.memory.search("线上 开会") and app.memory.search("取快递 明天")
 
 
 def test_writing_diary_with_large_backlog_keeps_event_loop_responsive(app):

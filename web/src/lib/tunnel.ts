@@ -9,6 +9,7 @@ import { STREAM_MAX } from './noise'
 import { BULK_CONN } from './bulkRoute'
 import { bulkTunnel, touchBulk } from './bulkConn'
 import { interceptFailure } from './http'
+import type { CoreTransport, TransportWsHandle } from './transport/types'
 
 const REQ = 1, BODY = 2, END = 3, RES = 4, DATA = 5, FIN = 6, RESET = 7, ACK = 8
 const ACK_EVERY = 256 * 1024 // 每收 256 KB 回一次 ACK（Core 每条流最多领先 1 MB，tunnel.py WINDOW）
@@ -149,8 +150,14 @@ export interface WsSink { open(protocol: string): void; message(data: string | A
 export interface WsHandle { send(d: string | Uint8Array): void; close(): void }
 
 let current: Tunnel | null = null
+/** Native Transport v1：外壳实现 transport.ws.*（relay tunnel）；页面不构造 WebSocket。 */
+let nativeWsTransport: CoreTransport | null = null
+/** CoreClient 在原生传输模式下注册/注销（只有声明 ws_tunnel 的外壳才注册）。 */
+export function setTunnelTransport(t: CoreTransport | null) { nativeWsTransport = t }
 /** 现在有没有 Noise 隧道（查看器决定要不要让查看页走隧道） */
 export const hasTunnel = () => !!current
+/** 浏览器 Noise 隧道或原生 transport.ws.* 可用（查看页决定 tunnel=1 与 WS 流走哪条）。 */
+export const hasWsTunnel = () => !!current || !!nativeWsTransport
 
 /**
  * 查看页（iframe）要一条经隧道的 WebSocket：它发来 {path, protocols} 和一个 MessagePort，这里开 WS 流，消息经端口来回。
@@ -158,19 +165,100 @@ export const hasTunnel = () => !!current
  */
 export function bridgeWsPort(port: MessagePort, path: string, protocols: string[]) {
   const t = current
-  if (!t) { port.postMessage({ t: 'close', code: 1006 }); port.close(); return }
-  let h: WsHandle | null = null
-  h = t.openWs(path, protocols, {
-    open: (protocol) => port.postMessage({ t: 'open', protocol }),
-    message: (data) => port.postMessage({ t: 'msg', data }, typeof data === 'string' ? [] : [data]),
-    close: (code) => { port.postMessage({ t: 'close', code }); port.close(); h = null },
-  })
+  if (t) {
+    let h: WsHandle | null = null
+    h = t.openWs(path, protocols, {
+      open: (protocol) => port.postMessage({ t: 'open', protocol }),
+      message: (data) => port.postMessage({ t: 'msg', data }, typeof data === 'string' ? [] : [data]),
+      close: (code) => { port.postMessage({ t: 'close', code }); port.close(); h = null },
+    })
+    port.onmessage = (e) => {
+      const m = e.data
+      if (m?.t === 'send') h?.send(typeof m.data === 'string' ? m.data : new Uint8Array(m.data))
+      else if (m?.t === 'close') { h?.close(); h = null }
+    }
+    return
+  }
+  const nt = nativeWsTransport
+  if (!nt) { port.postMessage({ t: 'close', code: 1006 }); port.close(); return }
+  // Native shell owns transport.ws.*: bridge the viewer MessagePort to CoreTransport.openWs.
+  let handle: TransportWsHandle | null = null
+  let closed = false
+  let closeAfterOpen = false
+  const queued: Array<string | Uint8Array> = []
+  const closePort = (code: number) => {
+    if (closed) return
+    closed = true
+    port.postMessage({ t: 'close', code })
+    port.close()
+  }
   port.onmessage = (e) => {
     const m = e.data
-    if (m?.t === 'send') h?.send(typeof m.data === 'string' ? m.data : new Uint8Array(m.data))
-    else if (m?.t === 'close') { h?.close(); h = null }
+    if (!m || closed) return
+    if (m.t === 'send') {
+      const data = typeof m.data === 'string' ? m.data : new Uint8Array(m.data)
+      if (handle) handle.send(data)
+      else queued.push(data)
+    } else if (m.t === 'close') {
+      if (handle) handle.close()
+      else closeAfterOpen = true
+    }
+  }
+  nt.openWs(path, protocols).then((h) => {
+    if (closed) { try { h.close() } catch { /* already closed */ } return }
+    handle = h
+    h.onMessage((data) => {
+      if (closed) return
+      if (typeof data === 'string') port.postMessage({ t: 'msg', data })
+      else {
+        const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer
+        port.postMessage({ t: 'msg', data: buf }, [buf])
+      }
+    })
+    h.onClose((code) => closePort(code))
+    port.postMessage({ t: 'open', protocol: '' })
+    for (const q of queued.splice(0)) h.send(q)
+    if (closeAfterOpen) { closePort(1000); try { h.close() } catch { /* already closed */ } }
+  }).catch(() => closePort(1006))
+}
+/** Open a tunnel WebSocket stream with delayed callbacks (CoreTransport.openWs / native adapter parity). */
+export function openTunnelWsHandle(path: string, protocols: string[] = []): { send(d: string | ArrayBuffer | Uint8Array): void; close(code?: number, reason?: string): void; onMessage(fn: (d: string | Uint8Array) => void): void; onClose(fn: (code: number, reason: string) => void): void } | null {
+  const t = current
+  if (!t) return null
+  const msgFns: Array<(d: string | Uint8Array) => void> = []
+  const closeFns: Array<(code: number, reason: string) => void> = []
+  const queue: Array<{ kind: 'msg'; data: string | Uint8Array } | { kind: 'close'; code: number }> = []
+  let closed = false
+  let closedCode = 0
+  const h = t.openWs(path, protocols, {
+    open: () => {},
+    message: (data) => {
+      const v = typeof data === 'string' ? data : new Uint8Array(data)
+      if (msgFns.length) msgFns.forEach((fn) => fn(v))
+      else queue.push({ kind: 'msg', data: v })
+    },
+    close: (code) => {
+      closed = true; closedCode = code
+      if (closeFns.length) closeFns.forEach((fn) => fn(code, ''))
+      else queue.push({ kind: 'close', code })
+    },
+  })
+  return {
+    send: (d) => { h.send(typeof d === 'string' ? d : d instanceof Uint8Array ? d : new Uint8Array(d)) },
+    close: () => { h.close() },
+    onMessage: (fn) => {
+      msgFns.push(fn)
+      for (const q of queue.filter((x) => x.kind === 'msg')) fn((q as { data: string | Uint8Array }).data)
+      queue.splice(0, queue.length, ...queue.filter((x) => x.kind !== 'msg'))
+    },
+    onClose: (fn) => {
+      closeFns.push(fn)
+      if (closed) fn(closedCode, '')
+      else for (const q of queue.filter((x) => x.kind === 'close')) fn((q as { code: number }).code, '')
+    },
   }
 }
+
 /** CoreClient 在 Noise 连上 / 断开时调 */
 export function setTunnel(t: Tunnel | null) { current?.fail(); current = t; announce() }
 

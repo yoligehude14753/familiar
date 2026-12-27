@@ -29,6 +29,11 @@ journal_size_limit_mb = 64  # WAL 文件上限：checkpoint 后截回这么大�
 tmp_days = 7                # 工作区 tmp/ 里这么多天没动过的文件每天清一次（删之前不提交）；0 = 不清
 shots_days = 3              # 电脑操作截图 computer/shots/（Core 自己写的，C09-05）这么多天没动过的每天清一次；只清这个目录；0 = 不清
 
+[migration_backups]
+# 升级前 / 迁移前快照（backups/pre-upgrade-v*.db* 与 backups/migration-v2-v3-*）：保留 keep_days 天，超过后每天自动清一次；0 = 不自动清。
+# 进行中的 *.tmp 不碰；Forget 仍按原逻辑立即删除这些快照，不受保留天数限制。
+keep_days = 7
+
 [core_log]
 # 本机 Core（Mac、Windows）的 stdout / stderr 日志 <数据目录>/pam-core.log：超过 max_mb 就挪成 .1 … .keep、原文件截空。启动时和每小时查一次（Windows 上文件被启动它的 cmd 占着、Core 截不断，改由 Windows 壳在起核前按同样的大小改名轮转）
 max_mb = 20

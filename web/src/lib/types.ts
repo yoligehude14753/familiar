@@ -6,6 +6,13 @@ import type { Reasoning } from './trace'
 import type { ConnectorIssue } from './connectorIssue'
 export type Role = 'user' | 'assistant' | 'system' | 'tool'
 
+/** 服务端附在用户消息 / 排队项上的发言人（Participant 访客消息才有；字段是服务端落库值，不是客户端 meta） */
+export interface MessageSender {
+  role: 'participant'
+  participant_id: string
+  display_name: string
+}
+
 export interface Presentation {
   presentation_id?: string
   kind: 'idea' | 'option' | 'file' | 'letter' | 'generic_list' | 'external_link' | 'browser_task' | string
@@ -32,7 +39,7 @@ export interface ToolCall {
 
 /** 给在途的一轮 / 任务说话的状态（CONTRACT chat.steer.updated）：target 缺省 = 没并进去（rejected） */
 export type SteerState = 'queued' | 'delivered' | 'queued_for_next_turn' | 'cancelled' | 'rejected'
-export interface Steer { target?: { kind: 'turn' | 'phone' | 'browser'; id: string }; as?: 'steer' | 'stop'; state: SteerState }
+export interface Steer { target?: { kind: 'turn' | 'phone' | 'browser' | 'subagent'; id: string }; as?: 'steer' | 'stop'; state: SteerState }
 
 export interface Message {
   forked?: boolean // session.fork 从来源会话复制来的（sidechat S-13）
@@ -87,6 +94,8 @@ export interface Message {
   // 跨会话通信（session_comm，CONTRACT「跨会话通信」）：别的会话送来的用户消息带 origin 和 meta.comm
   origin?: string
   meta?: { comm?: { delivery_id?: string; from_session?: string; from_title?: string; from_address?: string; hop?: number; summary?: string; idle_of?: string } }
+  /** 服务端给的发言人（Participant 访客消息才有；普通消息不带这个字段） */
+  sender?: MessageSender
 }
 export type ReactionTone = 'red' | 'yellow' | 'blue' | 'accent'
 export interface ReactionSummary { user: string | null; assistant: string | null }

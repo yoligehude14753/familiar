@@ -1,6 +1,6 @@
 # 核对首屏年报和历史邀请的单卡交付、文件兜底及旧消息归属。
+# 旧邀请改由通用直接动作 provider 认领；不再有独立的主动邀请生成模块。
 # 在 core 下运行 pytest tests/annual_report/test_confirmed_delivery.py。
-# 使用项目 app、临时数据库和离线盘面，不读取本机对话或调用外部模型。
 from __future__ import annotations
 
 import json
@@ -10,10 +10,11 @@ from unittest.mock import Mock
 import pytest
 from card_click import click
 from test_first_screen import rpc as chat_rpc, turn_done
+from test_profile_seed import point_at
 from test_proactive_card_run import run_of
 from test_proactive_exits import daytime  # noqa: F401  让邀请立即显示在主聊天
 
-from pam.annual_report import census, proactive, render, rpc
+from pam.annual_report import census, render, rpc
 from pam.base import clock
 from pam.base.rpc_base import RpcError
 from pam.chat.presentations import token
@@ -31,12 +32,22 @@ def offline_census(monkeypatch):
     return data
 
 
-@pytest.fixture
-def invitation(app, monkeypatch, offline_census):
-    monkeypatch.setattr(proactive, "_year_files", lambda app, year: 1)
-    item = proactive.maybe_notify(app, year=offline_census["year"])
+def legacy_invitation(app, year: int) -> str:
+    """历史年度邀请卡的等价形态：走主动出口的真实卡行，由插件 provider 识别并认领。"""
+    label = "生成我的年度总结"
+    item = app.proactive_exits.post(
+        exit="suggest", seen=f"{year} 年的年度总结", did="你点头我就去做", why="",
+        button=(label, "go"), dismiss=None, topic=f"{year} 年度总结",
+        kind="annual_report", origin=f"annual_report:{year}", timely=True,
+        payload={"year": year}, do=f"帮我把 {year} 年的年度总结做出来",
+    )
     assert item and item["exit"] == "suggest"
     return item["item_id"]
+
+
+@pytest.fixture
+def invitation(app, offline_census):
+    return legacy_invitation(app, clock.now_local().year)
 
 
 def _assert_delivered(app, iid, via):
@@ -66,7 +77,9 @@ def _assert_report_reply(app, user_message_id):
 
 
 @pytest.mark.parametrize("language", ["zh", "en"])
-async def test_first_screen_delivers_one_report_in_app_language(app, fake_llm, offline_census, language):
+async def test_first_screen_delivers_one_report_in_app_language(monkeypatch, tmp_path, app, fake_llm, offline_census, language):
+    point_at(monkeypatch, tmp_path, "open")
+    monkeypatch.setattr(app.first_screen, "doing", lambda background: None)  # 首屏「正在做的事」后台任务与年报交付无关，避免抢答假模型调用
     app.cfg.language = language
     client = chat_rpc(app)
     assert not (await client.call("home.first_screen", {}))["starters"]
@@ -127,8 +140,8 @@ async def test_model_copying_all_legacy_report_references_still_delivers_one_car
     await app.agent.run_turn("请生成我的 AI 年报", session_id=sid)
 
     latest = rpc.latest(app)
-    assert latest["embed_token"] != latest["preview"]["embed_token"]  # API 返回仍保留旧引用
-    assert seen_result["embed_token"] == seen_result["preview"]["embed_token"]  # 模型只看到选中卡的引用
+    assert latest["embed_token"] != latest["preview"]["embed_token"]
+    assert seen_result["embed_token"] == seen_result["preview"]["embed_token"]
     [reply] = app.db.all("SELECT message_id FROM messages WHERE session_id=? AND role='assistant' AND content LIKE '%年度总结好了%'",
                          (sid,))
     [card] = app.presentations.for_message(reply["message_id"])
@@ -233,14 +246,12 @@ async def test_stale_invitation_cannot_start_generation(app, invitation):
     census.scan.assert_not_called()
 
 
-async def test_previous_year_invitation_cannot_generate_this_year(app, invitation):
-    previous = proactive.maybe_notify(app, year=clock.now_local().year - 1)
-    iid = previous["item_id"]
-    assert iid != invitation
-    ack = await click(app.proactive_exits, iid, "go")
+async def test_previous_year_invitation_cannot_generate_this_year(app, offline_census):
+    previous = legacy_invitation(app, clock.now_local().year - 1)
+    ack = await click(app.proactive_exits, previous, "go")
     if ack["accepted"]:
-        await run_of(app, iid)
-        assert app.proactive_exits.get(iid)["progress"]["state"] == "failed"
+        await run_of(app, previous)
+        assert app.proactive_exits.get(previous)["progress"]["state"] == "failed"
     census.scan.assert_not_called()
     assert not app.db.one("SELECT 1 FROM messages WHERE role='tool' AND name='annual_report.generate'")
 

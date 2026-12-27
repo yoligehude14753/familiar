@@ -8,6 +8,7 @@ import { BrowserFileCard } from './BrowserFileCard'
 import { toast } from './ui'
 import { t } from '../lib/i18n'
 import { canTakeover } from '../lib/browserView'
+import { useTicketSrc } from '../lib/client'
 
 export { canTakeover }
 
@@ -41,7 +42,10 @@ export function openViewer(id: string, takeover = false) { go('browser', { task:
 export function Thumb({ bt, className = 'thumb' }: { bt: BrowserTaskRecord; className?: string }) {
   const c = useCore()
   const shot = bt.latest_screenshot?.url
-  return <span className={className}>{shot ? <img src={/^https?:/.test(shot) ? shot : c.httpUrl(shot)} alt="" /> : <Icon name="globe" />}</span>
+  // Relative screenshots need a short-lived ticket URL in native mode (httpUrl is tokenless there).
+  const ticket = useTicketSrc(c, shot && !/^https?:/.test(shot) ? shot : '')
+  const src = shot ? (/^https?:/.test(shot) ? shot : ticket) : ''
+  return <span className={className}>{src ? <img src={src} alt="" /> : <Icon name="globe" />}</span>
 }
 
 /** 窗口用不了时的原因和建议（record.unavailable）：卡片、列表、查看器共用 */

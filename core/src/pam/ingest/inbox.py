@@ -10,10 +10,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import design
-from ..store.db import now
+from ..store.db import missing_table, now
 
 if TYPE_CHECKING:
     from ..app import App
@@ -293,10 +294,45 @@ class Inbox:
         """订阅 event.in（同步回调，别在里面做慢事：要调模型就自己排任务）。"""
         self._subs.append(fn)
 
+    def _obs_dbs(self):
+        """观察可能落在 pam.db（observations）或 agent_sessions.db（agent_observations）：按 id / 来源查要覆盖两库。"""
+        yield self.db, "observations", "observation_bodies"
+        adb = getattr(self.app, "agent_db", None)
+        if adb is not None:
+            yield adb, "agent_observations", "agent_observation_bodies"
+
+    def _query_rows(self, where_sql: str, args: tuple, order_sql: str = "") -> list[dict]:
+        rows: list[dict] = []
+        for dbx, obs_t, body_t in self._obs_dbs():
+            try:
+                rows.extend(dbx.all(
+                    f"SELECT o.*, b.text FROM {obs_t} o JOIN {body_t} b ON b.obs_id=o.id WHERE {where_sql} {order_sql}", args))
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+            except AttributeError:
+                pass
+        return rows
+
+    def _one_obs(self, obs_id: str) -> dict | None:
+        for dbx, obs_t, body_t in self._obs_dbs():
+            try:
+                r = dbx.one(f"SELECT o.*, b.text FROM {obs_t} o JOIN {body_t} b ON b.obs_id=o.id WHERE o.id=?", (obs_id,))
+            except sqlite3.OperationalError as e:
+                if not missing_table(e):
+                    raise
+                continue
+            except AttributeError:
+                continue
+            if r:
+                return r
+        return None
+
     def emit_rows(self, ids: list[str], replay: bool = False) -> int:
         if not ids:
             return 0
-        rows = self.db.all(f"SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id IN ({','.join('?' * len(ids))}) ORDER BY o.created_at, o.id", tuple(ids))
+        rows = self._query_rows(f"o.id IN ({','.join('?' * len(ids))})", tuple(ids))
+        rows.sort(key=lambda r: (r.get("created_at") or 0, str(r.get("id") or "")))
         for r in rows:
             p = row_event(r, replay)
             self.bus.emit(EVENT_IN, wire_event(p))
@@ -309,7 +345,7 @@ class Inbox:
 
     def replay(self, obs_id: str) -> dict:
         """把一条已入库的观察当成刚到的事件再发一次（重放：测试样例原则 5「当场出结果」）；下游按 replay=true 跳过新鲜度判断。"""
-        r = self.db.one("SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.id=?", (obs_id,))
+        r = self._one_obs(obs_id)
         if not r:
             raise KeyError(f"没有这条观察：{obs_id}")
         self.emit_rows([obs_id], replay=True)
@@ -326,5 +362,6 @@ class Inbox:
         else:
             before = now()
             added = self.app.ingest.put_observations(source, [item], device_id=device_id)
-        r = self.db.one("SELECT o.*, b.text FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.source=? AND o.created_at>=? ORDER BY o.created_at DESC, o.id DESC LIMIT 1", (source, before)) if added else None
+        rows = self._query_rows("o.source=? AND o.created_at>=?", (source, before)) if added else []
+        r = max(rows, key=lambda x: (x.get("created_at") or 0, str(x.get("id") or ""))) if rows else None
         return {"added": added, **({"obs_id": r["id"], "event": row_event(r)} if r else {})}

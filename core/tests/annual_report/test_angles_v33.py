@@ -378,7 +378,9 @@ def test_build_offline_structure_and_numbers(skin: str) -> None:
     assert bundle["angle"] == skin       # v3.3 的 `angle` 现在只是 `skin` 的兼容副本
     assert bundle["engine"] == "offline"
     assert set(bundle) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
-                           "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter"}
+                           "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter",
+                           "letter_preview", "letter_salutation", "letter_signoff",
+                           "letter_date_label", "letter_export_default_hidden"}
 
     # 称号：6–12 字、专属（不是通用词）、不是判词（不收句尾标点）；verdict_title 是它的逐字副本
     badge = bundle["card_badge"]
@@ -731,10 +733,10 @@ def test_prompt_carries_only_the_chosen_rules() -> None:
     census = profile_roast()
     text = angles.prompt(census, "roast", SEMANTIC)
     assert "{{" not in text and "}}" not in text
-    assert "岁末短来信" in text
+    assert "岁末来信" in text
     assert "2026" in text                                  # {{year}} 渲染了真实年份
-    assert "分档 Few-Shot" in text and "100" in text
-    assert "\\n\\n" in text                             # 2–3 小段的分段要求
+    assert "分档 Few-Shot" in text and "1800" in text
+    assert "\\n\\n" in text                             # 1–14 小段的分段要求
     assert angles.build(census, "roast")["skin"] == "roast"
     assert "1.5B" in text                                  # 事实切片真的塞进去了
     assert "has_prompt_text" in text and "named_projects_count" in text
@@ -1049,10 +1051,13 @@ def _full_angle_payload() -> dict:
 def test_angle_diagnostic_wrapper_keeps_contract_mapping_and_distinguishes_skips() -> None:
     offline = angles.build(profile_hype(), "hype")
     assert set(offline) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
-                            "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter"}
+                            "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter",
+                            "letter_preview", "letter_salutation", "letter_signoff",
+                            "letter_date_label", "letter_export_default_hidden"}
     diag = llm.stage_diagnostic(offline)
     assert diag == {"stage": "angles", "attempted": False, "finish_reason": None, "body_length": 0,
-                    "parse_result": "not_attempted", "accepted_slots": 0, "fallback_reason": "not_configured"}
+                    "parse_result": "not_attempted", "accepted_slots": 0, "fallback_reason": "not_configured",
+                    "stage_failure_kind": "model_not_configured", "gate_reason": None}
     empty = angles.build(profile_empty(), "diagnosis")
     assert llm.stage_diagnostic(empty)["fallback_reason"] == "no_material"
     plain, taken = llm.take_stage_diagnostic(offline)
@@ -1088,7 +1093,7 @@ def test_angle_invalid_json_repairs_once_with_clean_facts_not_raw_error() -> Non
     assert diag["body_length"] == len(json.dumps(_full_angle_payload(), ensure_ascii=False))
 
 
-def test_angle_truncated_repair_attempts_at_most_once_without_raw_log(caplog) -> None:
+def test_angle_truncated_repair_attempts_two_focused_repairs_without_raw_log(caplog) -> None:
     import logging
 
     class TruncatedAngle:
@@ -1105,11 +1110,13 @@ def test_angle_truncated_repair_attempts_at_most_once_without_raw_log(caplog) ->
     call = TruncatedAngle()
     with caplog.at_level(logging.DEBUG, logger="pam.annual_report.angles"):
         bundle = angles.build(profile_hype(), "hype", call=call, semantic=SEMANTIC)
-    assert len(call.calls) == 2 and call.calls[1][1].get("retries") == 0
+    assert len(call.calls) == 3
+    assert call.calls[1][1].get("retries") == 0 and call.calls[2][1].get("retries") == 0
     assert bundle["engine"] == "offline"
     diag = llm.stage_diagnostic(bundle)
     assert diag["attempted"] is True and diag["finish_reason"] == "length"
     assert (diag["parse_result"], diag["fallback_reason"]) == ("truncated", "truncated")
+    assert diag["stage_failure_kind"] == "llm_output_invalid"
     assert diag["body_length"] == len('{"card_badge":"RAW_ANGLE_SECRET 半截')
     assert diag["accepted_slots"] == 0
     assert "RAW_ANGLE_SECRET" not in caplog.text
@@ -1120,9 +1127,10 @@ def test_angle_schema_mismatch_repairs_once_and_stays_structure_specific() -> No
     calls: list[str] = []
     raw = '{"foo":"RAW_ANGLE_SECRET"}'
     bundle = angles.build(board, "hype", call=lambda p, **kw: calls.append(p) or raw, semantic=SEMANTIC)
-    assert len(calls) == 2 and "RAW_ANGLE_SECRET" not in calls[1]
+    assert len(calls) == 3 and "RAW_ANGLE_SECRET" not in calls[1] and "RAW_ANGLE_SECRET" not in calls[2]
     diag = llm.stage_diagnostic(bundle)
     assert (diag["parse_result"], diag["fallback_reason"]) == ("schema_mismatch", "schema_mismatch")
+    assert diag["stage_failure_kind"] == "llm_output_invalid"
     assert diag["attempted"] is True and diag["accepted_slots"] == 0
 
 
@@ -1200,7 +1208,7 @@ def test_angle_compound_example_only_repairs_once_and_never_reaches_output() -> 
         "hype", semantic=SEMANTIC,
         call=lambda prompt, **kwargs: calls.append(prompt) or example,
     )
-    assert len(calls) == 2
+    assert len(calls) == 3
     diag = llm.stage_diagnostic(bundle)
     assert diag["attempted"] is True
     assert diag["parse_result"] == "schema_mismatch"

@@ -61,17 +61,21 @@ LAYOUTS: dict[str, list[str]] = {
                            "shared/action_policy", "shared/presentations", "shared/date_time",
                            "shared/safety", "shared/hard_stops", "shared/writing_style", "shared/formatting", "shared/soul", "shared/pupu_persona",
                            "proactive_delivery/handoff", "proactive_delivery/present", "user_chat/alignment_pointer", "shared/runtime_files"],
+    "participant_chat": ["participant/who_you_are", "participant/safety", "shared/hard_stops",
+                         "shared/writing_style", "shared/formatting"],
 }
 
 # 会话类型 -> 本轮上下文消息的块序（每轮现算，放在这一轮输入的前面，不进系统提示、不入库）
 CONTEXT: dict[str, list[str]] = {
-    "user_chat": ["context/now", "context/new_events", "context/memory_hits", "context/todo", "context/brief", "context/goals", "user_chat/goal_leads", "context/tracking",
-                  "context/proactivity", "context/open_items", "runtime/tasks_in_flight", "runtime/approvals_pending"],
-    "side_chat": ["context/now", "context/extra", "context/memory_hits", "context/todo", "context/brief", "context/goal_thread", "context/goals", "context/tracking", "context/open_items", "runtime/tasks_in_flight", "runtime/approvals_pending"],
-    "subagent": ["context/now", "context/memory_hits"],
-    "scheduler_worker": ["context/now", "context/memory_hits", "context/goals"],
+    "user_chat": ["context/now", "context/time_context", "context/runtime_context", "context/new_events", "context/memory_hits", "context/todo", "context/brief", "context/goals", "user_chat/goal_leads", "context/tracking",
+                  "context/proactivity", "context/open_items", "runtime/tasks_in_flight", "runtime/approvals_pending", "runtime/supervisor_snapshot"],
+    "side_chat": ["context/now", "context/time_context", "context/runtime_context", "context/extra", "context/memory_hits", "context/todo", "context/brief", "context/goal_thread", "context/goals", "context/tracking", "context/open_items", "runtime/tasks_in_flight", "runtime/approvals_pending", "runtime/supervisor_snapshot"],
+    "subagent": ["context/now", "context/time_context", "context/runtime_context", "context/extra", "context/memory_hits"],
+    "scheduler_worker": ["context/now", "context/time_context", "context/runtime_context", "context/memory_hits", "context/goals"],
+    "goal_loop": ["context/now", "context/time_context", "context/runtime_context", "context/memory_hits", "context/goals"],
     "pipeline_step": [],
-    "proactive_delivery": ["context/now", "context/memory_hits", "context/todo", "context/goals"],
+    "proactive_delivery": ["context/now", "context/time_context", "context/runtime_context", "context/memory_hits", "context/todo", "context/goals"],
+    "participant_chat": [],
 }
 
 # 按 policy 开关条件拼的块：块 -> (领域, 键)，值为 false 时 assemble 跳过（B:goals-tasks-prompts，tracking 默认关，见 docs/design/goals.md）
@@ -88,13 +92,16 @@ REQUIRES: dict[str, str] = {
     "side_chat/this_chat_forked": "forked",  # 分叉出来的旁聊（sidechat S-14）
     "shared/phone_routing": "phone_paired",  # 配对过安卓手机才拼「他的手机」（没手机的用户每轮不带这块，phone.use 也不下发）
     "shared/phone_routing_detached": "phone_paired",
-    "shared/local_device": "mac_online",  # 有在线的 Mac 才拼「在他自己的 Mac 上做事」（bugs-0.3.9.1 M8–M12）
+    "shared/local_device": "mac_paired",  # 配过 Mac 就拼「在他自己的 Mac 上做事」；此刻在不在线看本轮运行态事实（不随上下线改系统提示，bugs-0.3.9.1 M8–M12）
     "context/extra": "turn_extra",
     "context/goal_thread": "goal_thread",  # 会话绑了目标（目标讨论线程）才拼
     "context/proactivity": "proactive_settings",
     "context/open_items": "open_replies",
     "runtime/approvals_pending": "approvals_pending",
     "runtime/tasks_in_flight": "tasks_in_flight",
+    "runtime/supervisor_snapshot": "supervisor_snapshot",
+    "context/time_context": "tz",
+    "context/runtime_context": "runtime_context",
     "shared/output_cards": "output_cards",  # 产出偏好（pam.output_prefs）：卡片和网页 / 文档二选一
     "shared/output_documents": "output_documents",
 }
@@ -172,16 +179,55 @@ def _new_events_block() -> str:
 # 本轮现算的块（内容不给 kw 传：拼装时按当前 App 现查库）。没登记的就是 blocks/<名>.md 按 kw 渲染。
 LIVE: dict[str, Callable[[], str]] = {"context/new_events": _new_events_block}
 
+# 虚拟块（不落 .md 文件）：动态的时间 / 时区事实只进本轮上下文，系统提示里的日期规则保持逐字节稳定。
+VIRTUAL: dict[str, str] = {
+    "context/time_context": (
+        "# 时间与时区\n"
+        "- 他的时区是 {{tz}}。每条消息前的时间标签例如 {{time_tag_example}}，用的是他现在所在地的时区（跟着他最近在用的设备，手机在线时以手机为准）；"
+        "标签后面还跟着设备时间时（例如 {{device_tag_example}}），这条是从另一个时区的设备上发的：他说\"现在\"\"今晚\"\"8 点\"按那台设备当地的时间理解。\n"
+        "- 他说出长期住在或工作在哪个时区时，用 memory.note 记下来，target=user，text 里写\"{{tz_label}}<IANA 名>\"，例如\"{{tz_label}}America/Vancouver\"。{{tz_fixed_note}}"
+    ),
+    "context/runtime_context": "{{runtime_context}}",
+}
+
 
 def _block(name: str, kw: dict) -> str:
     live = LIVE.get(name)
-    return live() if live else fill(load(f"blocks/{name}"), kw)
+    if live:
+        return live()
+    template = VIRTUAL.get(name)
+    return fill(template if template is not None else load(f"blocks/{name}"), kw)
+
+
+def rendered(layout: str, kw: dict, skip: set[str] | None = None, *, context: bool = False) -> list[tuple[str, str]]:
+    """按块序返回这轮真正拼进去的 (块名, 文本)：系统块或本轮上下文块（不含标题 / 本轮指令）。"""
+    if context:
+        names = CONTEXT.get(layout, [])
+    else:
+        if layout not in LAYOUTS:
+            raise KeyError(f"未知会话类型 {layout}，可选 {sorted(LAYOUTS)}")
+        names = LAYOUTS[layout]
+    out: list[tuple[str, str]] = []
+    for b in names:
+        if not enabled(b) or b in (skip or ()) or (b in REQUIRES and not kw.get(REQUIRES[b])) \
+                or (b in EXCLUDES and kw.get(EXCLUDES[b])):
+            continue
+        text = _block(b, kw).strip()
+        if text:
+            out.append((b, text))
+    return out
 
 
 def _join(blocks: list[str], kw: dict, skip: set[str] | None) -> str:
-    parts = [_block(b, kw).strip() for b in blocks if enabled(b) and b not in (skip or ()) and (b not in REQUIRES or kw.get(REQUIRES[b]))
-             and not (b in EXCLUDES and kw.get(EXCLUDES[b]))]
-    return "\n\n".join(p for p in parts if p)
+    parts = []
+    for b in blocks:
+        if not enabled(b) or b in (skip or ()) or (b in REQUIRES and not kw.get(REQUIRES[b])) \
+                or (b in EXCLUDES and kw.get(EXCLUDES[b])):
+            continue
+        text = _block(b, kw).strip()
+        if text:
+            parts.append(text)
+    return "\n\n".join(parts)
 
 
 def assemble(layout: str, kw: dict, skip: set[str] | None = None) -> str:

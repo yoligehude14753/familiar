@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { CoreClient, WrongCoreError, refreshOverNoise } from '../src/lib/client'
+import { customEntry, loadSession, persistSession, type StoredSession } from '../src/lib/bridge'
 import { NET } from '../src/lib/net'
 
 NET.helloTimeoutMs = 60
@@ -58,7 +59,8 @@ test('资源地址只接受短期票据，非契约地址不能替换资源或�
     calls++
     return (calls === 1 ? { url: 'https://other.test/file' } : { ticket: 'example', expires_in: 60 }) as T
   }
-  assert.equal(await c.ticketSrc(path), c.httpUrl(path))
+  assert.equal(await c.ticketSrc(path), c.httpUrl(path, { mode: 'none' }))
+  assert.equal(/[?#&]access_token=/.test(await c.ticketSrc(path)), false, '回退地址也不带 bearer token')
   assert.equal(await c.ticketSrc(path), 'https://core.test/v1/files/demo?inline=1&ticket=example')
   assert.equal(calls, 2)
 })
@@ -127,6 +129,51 @@ test('刷新令牌失效、本机免登录也不成（503）：进加入门（ne
   assert.equal(calls.length, n, '进了加入门还在重发')
   c.stop()
 })
+
+for (const phase of ['自动登录', '手动登录', '刷新拒绝', '老核刷新', '新绑定已写入', '同机重试']) {
+  test(`认证回包晚于换机或重试时只保留当前主机的令牌（${phase}）`, async () => {
+    const a = { ...session('http://a.lan'), host_id: 'aaaaaaaaaaaaaaaa', device_secret: 'pds_a' }
+    const b = { ...session('http://b.lan'), host_id: 'bbbbbbbbbbbbbbbb', device_secret: 'pds_b', access_token: 'pat_b', refresh_token: 'prt_b' }
+    const commit = (s: StoredSession) => persistSession(s, { url: s.base, host_id: s.host_id, saved_at: s.saved_at })
+    const client = new CoreClient(a)
+    const original = g.fetch
+    const loginUrls: string[] = []
+    let answer!: (r: Response) => void
+    const delayed = new Promise<Response>((resolve) => { answer = resolve })
+    const delayRefresh = phase === '刷新拒绝' || phase === '老核刷新'
+    g.fetch = async (url: string) => {
+      if (url.endsWith('/auth/refresh')) return delayRefresh ? delayed : new Response('{}', { status: 401 })
+      if (url.endsWith('/auth/login')) { loginUrls.push(url); return delayed }
+      throw new Error('offline')
+    }
+    try {
+      await commit(a)
+      const auth = phase === '手动登录' ? client.relogin() : (client as any).refreshAuth()
+      if (!delayRefresh) assert.ok(await until(() => loginUrls.length === 1))
+      if (phase === '同机重试') client.retryNow(true)
+      else {
+        await commit(b)
+        if (phase !== '新绑定已写入') client.adoptCommitted(b)
+      }
+      answer(phase === '刷新拒绝' ? new Response('{}', { status: 401 }) : Response.json({
+        ...(phase === '老核刷新' ? {} : { host_id: a.host_id }), access_token: 'pat_new', refresh_token: 'prt_new', device_secret: 'pds_new',
+      }))
+      await auth
+      assert.deepEqual(loginUrls, delayRefresh ? [] : [a.base + '/v1/auth/login'])
+      const expected = phase === '同机重试' ? { ...a, refresh_token: 'prt_new', device_secret: 'pds_new' } : b
+      assert.equal((await loadSession())?.refresh_token, expected.refresh_token)
+      assert.equal(customEntry()?.url, expected.base)
+      assert.equal(localStorage.getItem('pam.device_secret'), expected.device_secret)
+      if (phase !== '新绑定已写入') {
+        assert.equal(client.session.host_id, expected.host_id)
+        assert.equal(client.session.refresh_token, expected.refresh_token)
+      }
+    } finally {
+      client.stop(); g.fetch = original
+      localStorage.removeItem('pam.session'); localStorage.removeItem('pam.device_secret')
+    }
+  })
+}
 
 test('原生推来新令牌：没连着就立刻用新令牌重连', async () => {
   opened = []
@@ -335,6 +382,24 @@ test('D12 契约 2：刷新令牌也过期（4401）→ 自动用 device_secret 
   assert.ok(!('refresh_token' in hellos[1]), '兜底那一帧不再带作废的刷新令牌')
   assert.equal(hellos[1].node_id, 'n1')
   assert.equal(hellos[1].route, 'relay')
+})
+
+test('包内页面刷新中继会话时只使用当前主机的设备凭据，不读另一台的缓存', async () => {
+  const original = g.location
+  try {
+    g.location = { protocol: 'app:', origin: 'app://familiar' }
+    localStorage.setItem('pam.device_secret', 'pds_old_host')
+    for (const device_secret of [undefined, 'pds_current_host']) {
+      const hellos: any[] = []
+      const result = await refreshOverNoise({
+        url: RELAY, pin: PIN, session: { ...relaySession, device_secret },
+        open: (u) => new FakeNoiseSock(u, hellos, (_f, n) => n === 1 ? { close: 4401 } : { auth: authOk('b') }) as any,
+      })
+      assert.equal(hellos.length, device_secret ? 2 : 1)
+      assert.equal(hellos[1]?.device_secret, device_secret)
+      assert.ok(result && (device_secret ? 'res' in result : 'rejected' in result))
+    }
+  } finally { g.location = original; localStorage.removeItem('pam.device_secret') }
 })
 
 test('D12：错误帧 unauthorized 也算「这张凭据不认了」，同样落到 device_secret 兜底', async () => {

@@ -196,6 +196,26 @@ def _meta(st: dict, **kv: Any) -> None:
 # 元组格式与 workbuddy 已验证路径完全一致：[ts, key, model, data]；
 # data = [input, cached_input, cache_write, output, reasoning, reported, derived, raw_input]。
 # 每条按 key 收敛（流式重复只留合并后的最终值），避免同一轮反复堆进解析状态。
+USAGE_VER = 2
+
+
+def tracks_usage(agent: str) -> bool:
+    """该 agent 的行/文档解析器会往 st["usage_rounds"] 写逐轮用量（远端 diff 凭此判断老水位需不需要补读一次）。"""
+    return agent in LINE_PARSERS or agent in ("gemini", "cline", "hermes")
+
+
+def _touch_ts(st: dict, ts: float | None) -> None:
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or ts <= 0:
+        return
+    val = float(ts)
+    prev_first = st.get("first_ts")
+    if not isinstance(prev_first, (int, float)) or prev_first <= 0 or val < prev_first:
+        st["first_ts"] = val
+    prev_last = st.get("last_ts")
+    if not isinstance(prev_last, (int, float)) or val > prev_last:
+        st["last_ts"] = val
+
+
 def _usage_round_data(usage: Any) -> list:
     ev = getattr(usage, "evidence", None)
     reported = [str(x) for x in (getattr(ev, "reported", ()) or ())]
@@ -348,9 +368,13 @@ def _claude_family(o: dict, st: dict, agent: str) -> list[dict]:
                     if usage is not None and not jg.common.placeholder_model(round_model):
                         key = jg.round_key(o, len(st.get("usage_rounds") or ()) + 1, ts or None, entry_id=True)
                         _add_usage_round(st, ts, key, round_model, usage)
-    if o.get("isMeta") or o.get("isSidechain"):
+    _meta(st, sid=o.get("sessionId"), cwd=o.get("cwd"), branch=o.get("gitBranch"), model=model or msg.get("model"))
+    if o.get("isSidechain"):
+        if ts:
+            _touch_ts(st, ts)
         return []
-    _meta(st, sid=o.get("sessionId"), cwd=o.get("cwd"), branch=o.get("gitBranch"), model=msg.get("model"))
+    if o.get("isMeta"):
+        return []
     if o.get("entrypoint") == "sdk-cli":  # claude -p / SDK：别的程序或 agent 派出去的会话，不是人开的
         st.setdefault("spawned", "sdk")
     human = o.get("humanInput") if isinstance(o.get("humanInput"), dict) else None  # Qoder：人打的字单独放

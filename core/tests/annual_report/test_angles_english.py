@@ -105,7 +105,16 @@ def test_english_offline_skin_is_english_and_keeps_contract(skin: str) -> None:
     assert bundle["skin"] == skin and bundle["angle"] == skin
     assert bundle["engine"] == "offline"
     assert set(bundle) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
-                           "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter"}
+                           "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter",
+                           "letter_preview", "letter_salutation", "letter_signoff",
+                           "letter_date_label", "letter_export_default_hidden"}
+    assert bundle["letter_salutation"] == "Dear you,"
+    assert bundle["letter_signoff"] == "Mili\nDecember 2026"
+    assert bundle["letter_date_label"] == "Dec. 2026"
+    assert bundle["letter_export_default_hidden"] is True
+    assert 2 <= len(bundle["letter_preview"].split("\n")) <= 4
+    assert len(bundle["letter_preview"].split()) <= 28
+    assert angles._letter_ok(bundle["letter"], "en", census=board)
 
     badge = bundle["card_badge"]
     assert not has_cjk(badge), badge
@@ -306,7 +315,7 @@ def test_english_prompt_explicitly_requires_english(skin: str) -> None:
     assert "Language requirement: English" in text
     assert "English only" in text
     assert "Reminder: write the `letter` in English" in text
-    assert "55 words" in text
+    assert "600 words" in text and "letter_preview" in text
     assert "{{" not in text
     assert skin in text
     for other in angles.SKINS:

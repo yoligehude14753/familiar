@@ -18,7 +18,7 @@ def add(app, agent, path, sid, cwd, ts, title, *, pending=None, done="", turns=2
     st = {"sid": sid, "cwd": cwd, "title": title, "turns": turns, "last_ts": ts, "files": files or [f"{cwd}/a.py"], "pending": pending or []}
     if parent:
         st["parent"] = parent
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                   (path, agent, agent, 10, ts, 10, json.dumps(st, ensure_ascii=False), 0 if pending else 1, ts, ts))
     if done:

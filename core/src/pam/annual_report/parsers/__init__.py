@@ -90,7 +90,18 @@ def parse_file(source, path: Path | str | None, *, year: int, tz=None) -> list[S
         return rows
     except _DIRT as exc:  # 单文件脏数据不许打断整年扫描；原因记 debug，别静默
         log.debug("annual_report: 解析失败 %s %s：%r", getattr(source, "id", "?"), path, exc)
+        from .common import record_parse_error
+        record_parse_error()
         return []
+
+
+def parse_file_with_status(source, path: Path | str | None, *, year: int, tz=None) -> tuple[list[Session], bool]:
+    """与 parse_file 相同地隔离单文件失败，并把内部已记录的失败状态交给本地 coverage 扫描。"""
+    from .common import capture_parse_errors
+
+    with capture_parse_errors() as state:
+        rows = parse_file(source, path, year=year, tz=tz)
+    return rows, bool(state["failed"])
 
 
 OWN_DB_REL = (".pam", "pam.db")  # Familiar 默认数据目录（`PAM_HOME` 没改过时的形状）
@@ -196,15 +207,28 @@ def _lex_resolve_symlinks(path: str, stop_roots: tuple[str, ...] = ()) -> str:
 
 
 
+_AUTO_OWN_DB = object()
+
+
 def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ...] = (),
                disabled: frozenset[str] = frozenset(), all_off: bool = False,
-               pin_home: bool = False) -> Iterator[tuple]:
+               pin_home: bool = False, only_source_ids: frozenset[str] | None,
+               own_db: Path | None | object = _AUTO_OWN_DB) -> Iterator[tuple]:
     """(Source, Path)：按发现表找会话文件，跳过整棵不该进的目录；元数据在发现阶段就按来源/屏蔽范围剪枝。
 
     关闭来源不进入根，已知屏蔽目录/根目录在 `scandir` 前剪掉；只有合法且未屏蔽的文件才交给解析器。
     SQLite 源的根是库文件本身，不按目录遍历；不存在的来源根静默跳过。
     `pin_home=True` 表示显式指定了 home：只按这个家目录找根，忽略各家环境变量覆盖，且不改进程环境。
+    `only_source_ids` 供本地 worker 精确筛 physical Source.id，不把同一 agent 下的来源一并打开。
+    `own_db` 由调用方给出 Familiar 自己的数据库路径；缺省时只认 `home` 下的默认位置。
     """
+    from .common import record_discovery_error
+
+    def discovery_failed(exc: OSError) -> None:
+        # 缺失来源是正常情况，权限、设备 I/O 和目录类型错误会让 coverage 失真。
+        if not isinstance(exc, FileNotFoundError):
+            record_discovery_error()
+
     # 屏蔽根目录时，没有任何来源可读：连自带库、来源根都不能 stat/scandir。
     if any(_canonical(str(item)) == "/" for item in blocked):
         return
@@ -213,7 +237,10 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
         env["PAM_AGENT_HOME"] = str(Path(home))
     disabled_roots: list[str] = []
     for dsrc in _sources.SOURCES:
-        if all_off or dsrc.id in disabled or str(getattr(dsrc, "agent", "") or "") in disabled:
+        disabled_by_source = dsrc.id in disabled or str(getattr(dsrc, "agent", "") or "") in disabled
+        if only_source_ids is not None:
+            disabled_by_source = dsrc.id not in only_source_ids or dsrc.id in disabled
+        if all_off or disabled_by_source:
             for droot in _sources.roots(dsrc, h=Path(home), env=env):
                 label = _lex_abs(droot)
                 if not label:
@@ -224,7 +251,10 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                         disabled_roots.append(candidate)
     disabled_root_tuple = tuple(disabled_roots)
     for src in (() if all_off else _sources.SOURCES):
-        if src.id in disabled or str(getattr(src, "agent", "") or "") in disabled:
+        if only_source_ids is not None:
+            if src.id not in only_source_ids or src.id in disabled:
+                continue
+        elif src.id in disabled or str(getattr(src, "agent", "") or "") in disabled:
             continue
         for root in _sources.roots(src, h=Path(home), env=env):
             if _blocked(root, blocked):
@@ -242,7 +272,8 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                 try:
                     if os.path.isfile(str(root)):
                         yield src, root
-                except OSError:
+                except OSError as exc:
+                    discovery_failed(exc)
                     continue
                 continue
             visited: set[str] = set()
@@ -257,7 +288,8 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                     # 采纳的十条素材在不同机器上漂移；with 保证 scandir 句柄关闭。
                     with os.scandir(str(directory)) as it:
                         entries = sorted(it, key=lambda entry: entry.name)
-                except OSError:
+                except OSError as exc:
+                    discovery_failed(exc)
                     return
                 for entry in entries:
                     path = Path(entry.path)
@@ -265,7 +297,8 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                         # 不跟随目录/文件软链：既避免绕进已关闭来源（如 Claude 下的 alias→Cursor），也不探其元数据。
                         if entry.is_symlink():
                             continue
-                    except OSError:
+                    except OSError as exc:
+                        discovery_failed(exc)
                         continue
                     if _blocked(path, blocked):
                         continue
@@ -284,13 +317,16 @@ def iter_files(home: Path, *, since: float, until: float, blocked: tuple[str, ..
                         if not src.accepts(str(path), include_subagents=include_subagents):
                             continue
                         mtime = entry.stat(follow_symlinks=False).st_mtime
-                    except OSError:
+                    except OSError as exc:
+                        discovery_failed(exc)
                         continue
                     if mtime < since:
                         continue
                     yield src, path
 
             yield from walk(root)
-    own = familiar_db_path(Path(home))
+    own = familiar_db_path(Path(home)) if own_db is _AUTO_OWN_DB else own_db
+    if only_source_ids is not None and OWN_SOURCE.id not in only_source_ids:
+        own = None
     if own is not None and not _blocked(own, blocked):
         yield OWN_SOURCE, own

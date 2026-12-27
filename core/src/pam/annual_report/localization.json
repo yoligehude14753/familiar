@@ -268,7 +268,26 @@
       "cacheRead": "缓存读取",
       "measuredUsage": "Token 消耗量",
       "outputShare": "输出占比",
-      "totalUsage": "合计用量"
+      "totalUsage": "合计用量",
+      "pageTitles": [
+        "年度账单",
+        "年度搭档",
+        "时间节律",
+        "年度人格",
+        "年度硬件",
+        "岁末来信"
+      ],
+      "p1title": "年度账单",
+      "p2title": "年度搭档",
+      "p3title": "时间节律",
+      "p4title": "年度人格",
+      "p5title": "年度硬件",
+      "p6title": "岁末来信",
+      "yearLetter": "岁末来信",
+      "readLetter": "读完整封信",
+      "letterSalutation": "见字好，",
+      "letterSignoff": "Mili\n{zhYear}年十二月",
+      "letterDateLabel": "Dec. {year}"
     },
     "en": {
       "p1receipt": "Annual bill / token receipt",
@@ -477,7 +496,26 @@
       "cacheRead": "Cache reads",
       "measuredUsage": "Token usage",
       "outputShare": "Output share",
-      "totalUsage": "Total usage"
+      "totalUsage": "Total usage",
+      "pageTitles": [
+        "Annual Bill",
+        "Annual Crew",
+        "Rhythm of the Year",
+        "Annual Persona",
+        "Annual Hardware",
+        "Year-End Letter"
+      ],
+      "p1title": "Annual Bill",
+      "p2title": "Annual Crew",
+      "p3title": "Rhythm of the Year",
+      "p4title": "Annual Persona",
+      "p5title": "Annual Hardware",
+      "p6title": "Year-End Letter",
+      "yearLetter": "Year-End Letter",
+      "readLetter": "Read the full letter",
+      "letterSalutation": "Dear you,",
+      "letterSignoff": "Mili\nDecember {year}",
+      "letterDateLabel": "Dec. {year}"
     }
   },
   "field_rules": {
@@ -509,7 +547,11 @@
       "angles": {
         "card_badge": "自然中文专属称号；技术名词按准确写法保留。",
         "insights[].text": "自然中文短句；面向用户的次数单位用「对话」，技术明细可用 Agent、Token 等准确术语。",
-        "golden_quote": "用户原话，逐字摘录，不翻译、不改写；没有合适原话就留空。"
+        "golden_quote": "用户原话，逐字摘录，不翻译、不改写；没有合适原话就留空。",
+        "letter": "自然中文私人长信，1–14 段，段间用空行；至少 30 字、不超过 1800 字；只写记录里真实存在的细节、项目、节奏与原话，没有熬夜记录不写熬夜，没有原话不编聊天内容。",
+        "letter_preview": "从 letter 开头自然截取的 2–4 短行，不超过 72 个字，断在句号、问号、逗号或自然边界，不截断半句。",
+        "letter_salutation": "固定为「见字好，」。",
+        "letter_signoff": "固定为「Mili\\n二〇二六年十二月」。"
       }
     },
     "en": {
@@ -540,7 +582,11 @@
       "angles": {
         "card_badge": "Natural English personal title; keep technical nouns accurate.",
         "insights[].text": "Natural English sentence; Sessions, Agents, Tokens are normal domain nouns.",
-        "golden_quote": "Verbatim user quote, even when Chinese; never translate, polish or invent it."
+        "golden_quote": "Verbatim user quote, even when Chinese; never translate, polish or invent it.",
+        "letter": "Natural English personal letter in 1–14 paragraphs separated by a blank line; at least 15 words and at most 600 words; use only real recorded details, projects, rhythm and quotes; never mention late nights without a night record or invent chat content.",
+        "letter_preview": "A 2–4 line opening excerpt taken naturally from the start of letter, at most 28 words, cut at a sentence or clause boundary and never mid-sentence.",
+        "letter_salutation": "Fixed as `Dear you,`.",
+        "letter_signoff": "Fixed as `Mili\\nDecember 2026`."
       }
     }
   },
@@ -649,15 +695,15 @@
   },
   "zh_common": "- 目标语言：中文。面向用户的标题、摘要、指标名、表头、单位与正文优先自然中文：一次运行写「对话」，次数单位写「个对话」，工具相关的面向用户指标写「使用的工具」。\n- Agent、Token、Prompt、模型名等准确技术名词只在技术明细、原始素材或用户原文中照原样保留；不要为了“纯中文”把它们机械删改，也不要把用户原文、真实项目名、工具品牌名、原始引用或技术标识翻译改写。\n- 不设“Session”等全局禁词，也不做事后字符串替换：只检查当前字段是否用目标语言表达清楚；原文引用、品牌名和技术标识不参与语言改写。\n- 数字、账单、项目数、工具/模型数、占比与项目身份只来自当前给定的结构化事实；模型只组织措辞，不改数、不四舍五入、不补造，也不覆盖确定性数据。",
   "zh_stage_fields": {
-    "semantics": "- 字段：`projects[].name`、`busiest_day.name`、`latest_night.name` 用自然中文；`*.quote` 必须逐字来自素材，原话是英文也不翻译。\n- 长度与命名口径沿用下文的中文要求（项目名 8–16 字左右）；真实项目名、产品名和技术标识原样保留。",
-    "narrative": "- 字段：`p1.*`、`p2.*`、`p3.*`、`p4.*` 的用户可见句子用自然中文；`p2.agent_note` 写「N 个对话」，`p4.headline` 要改写成语法完整、自然、可独立成立的短句，不直接照搬主题短语，不把中英文词生硬拼成残句，不虚构项目；项目数只照切片。",
+    "semantics": "- 字段：`projects[].name`、`busiest_day` 的 `name`、`latest_night` 的 `name` 用自然中文；`*.quote` 必须逐字来自素材，原话是英文也不翻译。\n- 长度与命名口径沿用下文的中文要求（项目名 8–16 字左右）；真实项目名、产品名和技术标识原样保留。",
+    "narrative": "- 字段：`p1.*`、`p2.*`、`p3.*`、`p4.*` 的用户可见句子用自然中文；`p2` 的 `agent_note` 写「N 个对话」，`p4` 的 `headline` 要改写成语法完整、自然、可独立成立的短句，不直接照搬主题短语，不把中英文词生硬拼成残句，不虚构项目；项目数只照切片。",
     "themes": "- 字段：`themes[].title` 与 `themes[].summary` 用自然中文；summary 写「N 个对话」但不写数字；真实项目名可原样作为标题的一部分，不因原文是英文而丢弃或改写。",
-    "angles": "- 字段：`card_badge` 与每条 `insights[].text` 用自然中文；次数优先写「对话」，技术明细可保留准确 Agent、Token；`golden_quote` 必须逐字来自 `quote_pool`，原话是中文或英文都不改。"
+    "angles": "- 字段：`card_badge` 与每条 `insights[].text` 用自然中文；次数优先写「对话」，技术明细可保留准确 Agent、Token；`golden_quote` 必须逐字来自 `quote_pool`，原话是中文或英文都不改。`letter` 写 1–14 段、至少 30 字且不超过 1800 字的自然中文长信，只依据已授权记录；`letter_preview` 从正文开头截 2–4 短行、不超过 72 字、不截断半句。"
   },
   "en_stage_rules": {
-    "semantics": "## Language requirement: English\n\nThe target language of this report is English. Write every `name` (`projects[].name`, `busiest_day.name`, `latest_night.name`) in natural English. Keep the evidence rules and bans below, but the names themselves must be English.\n\n- project names: 2–8 words, at most 56 characters, verb-led where possible.\n- Keep the user's own project names, product names, module names and every `quote` exactly as given; never translate, polish or invent them. A `quote` stays in its original language.\n- Where the Chinese rules below say 字, read it as characters for English.\n- English only, except for proper nouns copied verbatim from the material; never translate a quote.",
-    "narrative": "## Language requirement: English\n\nThe target language of this report is English. Write every visible field in `p1`, `p2`, `p3` and `p4` in natural English. Use Sessions, Agents and Tokens as normal English domain nouns. Keep project names, tool brands, model names and quoted user material exactly as given; never translate a quote. Take every number and project fact from the slices; never override structured data.\n\n- English only, except proper nouns and verbatim quotes copied from the slices.\n- `p2.headline`: keep it concise and at most 48 characters (for example `Claude Code and Codex led your year`) so the P2 layout never truncates it with an ellipsis.\n- `p3.late_note`: use the formatted `night_pct` percentage from the slices (for example `33.3% of sessions took place after midnight.`); never write raw decimal ratios such as 0.xxx.\n- `p4.headline`: one grammatically complete, natural, standalone sentence that rewrites the theme or work content. Never paste a raw theme title, splice Chinese and English fragments into a sentence, or invent projects or project counts. Keep real project names, tool brands and model names verbatim; never turn scattered records into named projects.",
+    "semantics": "## Language requirement: English\n\nThe target language of this report is English. Write every `name` (`projects[].name`, `busiest_day` name, `latest_night` name) in natural English. Keep the evidence rules and bans below, but the names themselves must be English.\n\n- project names: 2–8 words, at most 56 characters, verb-led where possible.\n- Keep the user's own project names, product names, module names and every `quote` exactly as given; never translate, polish or invent them. A `quote` stays in its original language.\n- Where the Chinese rules below say 字, read it as characters for English.\n- English only, except for proper nouns copied verbatim from the material; never translate a quote.",
+    "narrative": "## Language requirement: English\n\nThe target language of this report is English. Write every visible field in `p1`, `p2`, `p3` and `p4` in natural English. Use Sessions, Agents and Tokens as normal English domain nouns. Keep project names, tool brands, model names and quoted user material exactly as given; never translate a quote. Take every number and project fact from the slices; never override structured data.\n\n- English only, except proper nouns and verbatim quotes copied from the slices.\n- `p2.headline`: keep it concise and at most 48 characters (for example `Claude Code and Codex led your year`) so the P2 layout never truncates it with an ellipsis.\n- `p3` `late_note`: use the formatted `night_pct` percentage from the slices (for example `33.3% of sessions took place after midnight.`); never write raw decimal ratios such as 0.xxx.\n- `p4.headline`: one grammatically complete, natural, standalone sentence that rewrites the theme or work content. Never paste a raw theme title, splice Chinese and English fragments into a sentence, or invent projects or project counts. Keep real project names, tool brands and model names verbatim; never turn scattered records into named projects.",
     "themes": "## Language requirement: English\n\nThe target language of this report is English. Write every `title` and `summary` in natural English. The rules below are written in Chinese; keep their evidence discipline, tone and structure, but the copy itself must be English.\n\n- `title`: a complete phrase, 2–8 words, at most 48 characters; no numbers, no percentages.\n- `summary`: one sentence, 8–28 words, at most 120 characters; name the action or output. Sessions is the normal English noun for a run; Agents and Tokens are normal domain nouns.\n- Keep project names, product names, model names, repo names and people's names exactly as given; do not translate proper nouns. If a project name is Chinese, keep it in Chinese.\n- `projects[].samples`, `keywords` and `prompts` are verbatim user material: read them, never translate or rewrite them, and never copy a sample wholesale as a title.\n- Validate the target field, not a global word list: English Sessions is valid domain usage; do not mechanically reject or string-replace it.\n- Do not answer in Chinese. English only; output only the JSON object.",
-    "angles": "## Language requirement: English\n\nEnglish only. Write `letter` in 2-3 short paragraphs separated by a blank line (\\n\\n), at most 55 words in total. Keep proper names and numbers exact. Use only English quotes verbatim and never translate or invent quotes."
+    "angles": "## Language requirement: English\n\nEnglish only. Write `letter` in 1 to 14 paragraphs separated by a blank line (\\n\\n), at least 15 words and at most 600 words in total. Optionally add `letter_preview`, a 2 to 4 line opening excerpt taken verbatim from the start, at most 28 words, cut at a sentence or clause boundary and never mid-sentence. Keep proper names and numbers exact. Use only English quotes verbatim and never translate or invent quotes; never mention late nights without a night record, and never invent projects or chat content."
   }
 }

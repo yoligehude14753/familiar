@@ -1,14 +1,16 @@
 // Core 连接：HTTP 免口令自动登录/刷新 + WS hello/req/res/event，last_seq 续推；连之前名册全部并发探测选路（./net pickRoute：档位先、同档按质量），
 // 连着时定时 / 当前入口变差 / 名册变了再比一次，明显更好就等空闲换过去（recheck，docs/design/conn-route.md）
 // 存活检测与重连节奏见 ./net（入站帧即存活、回复中 2 s 无帧补 ping、3 s 无回应判死；断开先立即重连再 0.5 s 起退避；online / 回前台立刻探测）
-import { nodeId, saveSession, loadSession, isElectronShell, isIosShell, isMacShell, isNative, onNativeSession, appVersion, customEntry, nativePost, shellCan, type CustomEntry, type StoredSession } from './bridge'
+import { nodeId, persistSession, saveSession, loadSession, nativeCoreBase, isElectronShell, isIosShell, isMacShell, isAndroidShell, isNativeTransportShell, isNative, onNativeSession, appVersion, customEntry, nativePost, shellCan, setTicketSource, nativeTransportDescriptor, type CustomEntry, type NativeSession, type StoredSession } from './bridge'
+import { NativeTransport, nativeAuthLogin, nativeAuthDevice, nativeAuthRefresh } from './transport/nativeTransport'
+import { TransportError, type TransportWsHandle } from './transport/types'
 import { handleNotifyEvent, noteCoreNow, onNotifyConnected, onNotifyDisconnected } from './notifyPrefs'
 import { onAgentRelayConnected, relayEvent } from './agentRelay'
 import type { EventFrame, LoginResult } from './types'
 import { t as tr, lang } from './i18n'
 import { Liveness, NET, PROTO, ROUTE, RETRY_LATER_BACKOFF_MS, RETRY_LATER_CODES, RouteStats, betterKnown, dropCountsAgainstRoute, helloTimeoutFor, isReadMethod, isRelayUrl, jitteredBackoff, pickRoute, probeHealth, protoIssue, raceAlternate, resendSafe, shouldSwitch } from './net'
 import { NoiseSocket, PIN_MISMATCH, b64u } from './noise'
-import { Tunnel, hasTunnel, setTunnel, tunnelFetch } from './tunnel'
+import { Tunnel, hasTunnel, openTunnelWsHandle, setTunnel, setTunnelTransport, tunnelFetch } from './tunnel'
 import { bulkMinBytes, directBase, useSecondConn } from './bulkRoute'
 import { bindBulk } from './bulkConn'
 import { clientConfig } from './clientConfig'
@@ -33,11 +35,22 @@ export interface ConnInfo { state: ConnState; coreId?: string; retryIn?: number;
   credentialMasking?: boolean
   /** 计划内重启（core.restarting / hello_ok.restarting，proto/CONTRACT.md）：soon = 准备重启中，顶部提示「服务即将重启…」；
    *  now = Core 正在关停或刚断开，断线这段显示「Familiar 正在升级，马上回来」而不是连不上；重新连上清掉 */
-  restarting?: 'soon' | 'now' }
+  restarting?: 'soon' | 'now'
+  /** hello_ok.client_config 带 orchestration 段：新 Core 设置页才调 orchestration.get / set（老版本 Core 没有这个方法） */
+  orchestration?: boolean }
 
 /** core.restarting 的 phase → ConnInfo.restarting：draining / ready 准备中，stopping 正在关停，cancelled 撤销 */
 export function restartPhase(phase: unknown): ConnInfo['restarting'] {
   return phase === 'cancelled' ? undefined : phase === 'stopping' ? 'now' : 'soon'
+}
+
+/** hello_ok.client_config 有没有带 orchestration 能力段（新 Core 带 {values:{orchestration:{unlimited}}, rev}；老版本 Core 不带） */
+export function clientConfigSupportsOrchestration(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const cc = raw as Record<string, unknown>
+  const values = cc.values && typeof cc.values === 'object' && !Array.isArray(cc.values) ? cc.values as Record<string, unknown> : cc
+  const orchestration = values.orchestration
+  return !!orchestration && typeof orchestration === 'object' && typeof (orchestration as { unlimited?: unknown }).unlimited === 'boolean'
 }
 
 type Listener = (e: EventFrame) => void
@@ -57,11 +70,19 @@ export class CoreError extends Error {
   }
 }
 
-/** Electron 壳（Windows / Linux）报 web：它们不执行 Mac 节点的动作（电脑操作、截屏等），Core 不能把它们当在线的 Mac；
- *  报的值只能在 CONTRACT 的 macos / android / ios / web 里挑，Linux 桌面就以 web 进来 */
-export const platform = () => (isIosShell() ? 'ios' : isNative() && !isElectronShell() ? 'macos' : 'web')
-/** 设备页只分手机 / 电脑（settings-devices §8.2）：iPhone 壳是手机，其余壳是电脑；浏览器按 UA */
-export const deviceFamily = (): 'phone' | 'computer' => (isIosShell() || (!isNative() && /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) ? 'phone' : 'computer')
+/** Contract v1 platform detection: native transport shells report their injected platform (windows/linux/android/macos);
+ *  legacy Electron shells reporting no transport keep legacy 'web' behavior. */
+export const platform = () => {
+  const injected = (window as any).__PAM_NATIVE__?.platform
+  if (isIosShell()) return 'ios'
+  if (isAndroidShell()) return 'android'
+  if (isMacShell()) return 'macos'
+  if (isElectronShell() && isNativeTransportShell() && (injected === 'windows' || injected === 'linux')) return injected
+  if (isElectronShell()) return 'web'
+  return 'web'
+}
+/** 设备页只分手机 / 电脑（settings-devices §8.2）：Android/iOS 壳是手机，其余壳是电脑；浏览器按 UA */
+export const deviceFamily = (): 'phone' | 'computer' => (isIosShell() || isAndroidShell() || (!isNative() && /Android|iPhone|iPad|Mobile/.test(navigator.userAgent)) ? 'phone' : 'computer')
 
 /** 连接条 / 整屏按它说原因：needs_join = 这台设备不能自己进来（公网入口 / 凭据失效 / 被移除），要一条加入链接（ReconnectGate）；
  *  lan_only = 这台 Familiar 只允许局域网；too_many = 请求太频繁（429）。后两种照常退避重试 */
@@ -119,19 +140,68 @@ export class NeedsJoinError extends Error { constructor() { super('needs_join') 
  *  signal：首次连接页「立即重试」用来中止挂着的请求；另有 10 s 超时，对端不响应时不会一直挂着（onboarding-empty §8.4）
  *  bound：null = 用户明确选了「换到这个 Familiar」，不带绑定；省略 = 用会话里记的那台 */
 export async function autoLogin(base: string, opts: { signal?: AbortSignal; bound?: string | null } = {}): Promise<StoredSession> {
+  const s = await requestLogin(base, opts)
+  if (opts.signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  await persistSession(s)
+  saveDeviceSecret(s.device_secret)
+  return s
+}
+
+function mapNativeAuthError(e: unknown): Error {
+  const code = e instanceof TransportError ? e.code : (e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string' ? String((e as { code: string }).code) : '')
+  if (code === 'device_removed') return new DeviceRemovedError()
+  if (code === 'lan_only') return new LanOnlyError()
+  if (code === 'too_many') return new TooManyError()
+  if (code === 'wrong_core') return new WrongCoreError()
+  if (code === 'needs_join' || code === 'unauthorized' || code === 'token_expired' || code === 'token_invalid' || code === 'invalid_session') return new NeedsJoinError()
+  return e instanceof Error ? e : new Error(code || 'native_auth_failed')
+}
+
+/** Contract v1 native auth reply -> Web session. Never fabricate empty refresh_token/device_secret: native owns them. */
+function nativeStoredSession(ns: NativeSession, base: string, nodeIdOverride?: string): StoredSession {
+  const out: Record<string, unknown> = {
+    ...ns,
+    access_token: ns.access_token,
+    owner_id: ns.owner_id ?? '',
+    expires_in: ns.expires_in ?? 0,
+    roster: ns.roster ?? [],
+    base,
+    node_id: ns.node_id || nodeIdOverride || nodeId(),
+    saved_at: Date.now(),
+  }
+  if (!ns.refresh_token) delete out.refresh_token
+  if (!ns.device_secret) delete out.device_secret
+  return out as unknown as StoredSession
+}
+
+/** 只取登录响应。试连新主机时连同源 Set-Cookie 也不能提前覆盖当前设备凭据。 */
+async function requestLogin(base: string, opts: { signal?: AbortSignal; bound?: string | null; candidate?: boolean }): Promise<StoredSession> {
   const { signal, bound } = opts
-  const node_id = nodeId()
   base = base.replace(/\/$/, '')
   const host = bound === null ? undefined : bound || await boundNow()
+  if (isNativeTransportShell()) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    try {
+      const ns = await nativeAuthLogin({ base, node_id: nodeId(), display_name: displayName(), device_family: deviceFamily(), ...(host ? { bound: host } : {}) })
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+      checkBound(host, ns, base)
+      return nativeStoredSession(ns, base)
+    } catch (e) {
+      throw mapNativeAuthError(e)
+    }
+  }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  const node_id = nodeId()
   // 不用 AbortSignal.any / timeout：旧版 WKWebView（Safari < 17.4）没有
   const ac = new AbortController()
-  const to = setTimeout(() => ac.abort(), 10000)
-  signal?.addEventListener('abort', () => ac.abort(), { once: true })
+  const abort = () => ac.abort()
+  const to = setTimeout(abort, 10000)
+  signal?.addEventListener('abort', abort, { once: true })
   const r = await fetch(base + '/v1/auth/login', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    signal: ac.signal,
+    signal: ac.signal, credentials: opts.candidate ? 'omit' : 'same-origin',
     body: JSON.stringify({ node_id, platform: platform(), display_name: displayName(), device_family: deviceFamily(), ...(host ? { bound: host } : {}) }),
-  }).finally(() => clearTimeout(to))
+  }).finally(() => { clearTimeout(to); signal?.removeEventListener('abort', abort) })
   const fail = await loginFailure(r)
   if (fail) throw fail
   // 401 才是 AuthN：这台设备不免登录（公网入口、没有凭据的新设备）——只能去拿加入链接
@@ -143,10 +213,7 @@ export async function autoLogin(base: string, opts: { signal?: AbortSignal; boun
   if (!r.ok) throw Object.assign(new Error('auto_login ' + r.status), { status: r.status }) // 只在 main.tsx 重试循环里被吞掉，不上屏
   const res: LoginResult = await r.json()
   checkBound(host, res, base)
-  saveDeviceSecret(res.device_secret) // 同一台手机下次丢了令牌也能自己回来（docs/design/device-secret.md）
-  const s: StoredSession = { ...res, base, node_id, saved_at: Date.now() }
-  saveSession(s)
-  return s
+  return { ...res, base, node_id, saved_at: Date.now() }
 }
 
 /** 种 cookie 这一下的上限：跨域（局域网 IP、公网入口）时 credentials:'same-origin' 根本种不上，
@@ -159,7 +226,7 @@ export const PLANT_COOKIE_TIMEOUT_MS = 3_000
  *  以前这里漏传导致 Core 用 node_id 把配对时记下的设备名冲掉（E2E-Sunny）。
  *  timeoutMs 只给单测压时间用；调用方一律用默认值。 */
 export async function plantDeviceCookie(base: string, secret: string | undefined, timeoutMs = PLANT_COOKIE_TIMEOUT_MS): Promise<void> {
-  if (!secret) return
+  if (!secret || isNativeTransportShell()) return
   // 不用 AbortSignal.timeout / any：旧版 WKWebView（Safari < 17.4）没有
   const ac = new AbortController()
   const to = setTimeout(() => ac.abort(), Math.max(0, timeoutMs))
@@ -187,6 +254,22 @@ export async function deviceLogin(base: string, signal?: AbortSignal): Promise<S
   const secret = await loadDeviceSecret()
   base = base.replace(/\/$/, '')
   const host = await boundNow()
+  if (isNativeTransportShell()) {
+    if (signal?.aborted) return null
+    try {
+      const ns = await nativeAuthDevice({ secret: secret ?? '', base, node_id: nodeId(), display_name: displayName(), ...(host ? { bound: host } : {}) })
+      if (signal?.aborted) return null
+      checkBound(host, ns, base)
+      const node = ns.node_id || nodeId()
+      if (ns.node_id) { try { localStorage.setItem('pam.node_id', ns.node_id) } catch { /* ignore */ } }
+      const s = nativeStoredSession(ns, base, node)
+      saveSession(s)
+      return s
+    } catch (e) {
+      if (e instanceof WrongCoreError) throw e
+      return null
+    }
+  }
   const ac = new AbortController()
   const to = setTimeout(() => ac.abort(), 10000)
   signal?.addEventListener('abort', () => ac.abort(), { once: true })
@@ -216,8 +299,8 @@ export async function deviceLogin(base: string, signal?: AbortSignal): Promise<S
   } finally { clearTimeout(to) }
 }
 
-/** 页面由 Core 托管：Core 地址就是当前 origin */
-export const defaultBase = () => (location.protocol.startsWith('http') ? location.origin : 'http://127.0.0.1:18810')
+/** 浏览器沿用当前站点。包内页面只连接壳中明确选定的 Core。 */
+export const defaultBase = () => (location.protocol.startsWith('http') ? location.origin : nativeCoreBase())
 
 // ---- D12 / 契约 2：中继上换令牌（Noise WS 的 hello 换 hello_ok.auth）----
 // 中继只认 Noise WS（<relay>/h/<host_id>，HTTP 打不过去），所以「出门 >12h」时 HTTP /v1/auth/refresh 没有可用地址：
@@ -243,8 +326,8 @@ const AUTH_CLOSE_CODES = [4401, 4001, 1008]
 export async function refreshOverNoise(o: {
   url: string
   pin: Uint8Array
-  session: { node_id: string; host_id?: string; refresh_token: string }
-  /** 不给就读本机存着的那张（lib/deviceSecret） */
+  session: { node_id: string; host_id?: string; refresh_token: string; device_secret?: string }
+  /** 显式覆盖仅用于调用方已识别当前设备的情况，null 禁止回退。 */
   deviceSecret?: string | null
   open?: RefreshSocketFactory
 }): Promise<NoiseRefresh> {
@@ -282,7 +365,9 @@ export async function refreshOverNoise(o: {
   if (first && 'res' in first) return first
   if (!first) return null // 连不上 / 超时：不是凭据的事，别拿设备凭据去烧
   // 刷新令牌也过期了（或上次旋转的回包丢在路上）：用设备凭据再来一次（契约 2）
-  const secret = o.deviceSecret === undefined ? await loadDeviceSecret() : o.deviceSecret
+  // 固定页面源下，未分主机的浏览器缓存可能属于上一台电脑，只能取当前绑定里的凭据。
+  const secret = o.deviceSecret !== undefined ? o.deviceSecret
+    : location.protocol === 'app:' ? o.session.device_secret : await loadDeviceSecret()
   if (!secret) return { rejected: true }
   return await attempt({ device_secret: secret })
 }
@@ -335,6 +420,54 @@ function openSocket(base: string, pin?: string): WebSocket | NoiseSocket | null 
   if (pin) return new NoiseSocket(base.replace(/^http/, 'ws') + '/v1/noise', b64u(pin))
   return isRelay(base) ? null : new WebSocket(wsUrl(base))
 }
+
+/** 直连换机只验证一条控制连接，不接管当前 reader、隧道或存储。确认写入由调用方完成。 */
+export async function loginCandidate(base: string, signal?: AbortSignal, expectedHost?: string): Promise<StoredSession> {
+  if (isRelay(base)) throw new NeedsJoinError()
+  if (isNativeTransportShell()) {
+    const s = await requestLogin(base, { signal, bound: null, candidate: true })
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (typeof s.host_id !== 'string' || !s.host_id.trim() || mismatch(expectedHost, s.host_id)) throw new WrongCoreError(s.host_id, s.base)
+    if (!s.access_token) throw new NeedsJoinError()
+    return s
+  }
+  const s = await requestLogin(base, { signal, bound: null, candidate: true })
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+  if (typeof s.host_id !== 'string' || !s.host_id.trim() || mismatch(expectedHost, s.host_id)) throw new WrongCoreError(s.host_id, s.base)
+  if (!s.access_token || !s.refresh_token) throw new NeedsJoinError()
+  const ws = openSocket(s.base, s.core_pub)
+  if (!ws) throw new NeedsJoinError()
+  return new Promise((resolve, reject) => {
+    const abort = () => finish(new DOMException('Aborted', 'AbortError'))
+    const timer = setTimeout(() => finish(new CoreError('timeout')), helloTimeoutFor(s.base))
+    const finish = (error?: Error) => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
+      ws.onopen = ws.onmessage = ws.onerror = ws.onclose = null
+      ws.close()
+      if (error) reject(error)
+      else resolve(s)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    ws.onopen = () => {
+      try {
+        ws.send(JSON.stringify({ type: 'hello', connection_role: 'control', access_token: s.access_token, node_id: s.node_id,
+          platform: platform(), last_seq: 0, proto: PROTO, bound: s.host_id, route: urlKind(s.base) }))
+      } catch { finish(new CoreError('offline')) }
+    }
+    ws.onmessage = (m: { data: string }) => {
+      let f: any
+      try { f = JSON.parse(m.data) } catch { finish(new CoreError('bad_shape')); return }
+      if (f?.type === 'error') { finish(new CoreError(f.error?.code ?? f.code ?? 'offline')); return }
+      if (f?.type !== 'hello_ok') return
+      if (typeof f.host_id !== 'string' || !f.host_id || mismatch(s.host_id, f.host_id)) { finish(new WrongCoreError(f.host_id, s.base)); return }
+      if (protoIssue({ coreProto: f.proto }) === 'core') { finish(new CoreError('core_too_old')); return }
+      finish()
+    }
+    ws.onerror = () => finish(new CoreError('offline'))
+    ws.onclose = ({ code }: { code: number }) => finish(code === 4412 || code === PIN_MISMATCH ? new WrongCoreError(undefined, s.base) : new CoreError('offline'))
+  })
+}
 const seqKey = (core: string) => `pam.seq.${core}`
 /** Core 的数据纪元（hello_ok.epoch）：别的设备重置 / 导入数据后会变，握手带上，Core 据此让这端整页重拉 */
 const epochKey = (core: string) => `pam.epoch.${core}`
@@ -372,7 +505,7 @@ export function entryOrder(custom: CustomEntry | null, base: string, lastCore: s
     if (hit) { hit.core_id ??= core_id; hit.kind ??= kind }
     else list.push({ url, core_id, ...(kind ? { kind } : {}), ...(core_pub ? { core_pub } : {}) })
   }
-  if (custom?.url) add(custom.url, undefined, 'relay', custom.core_pub)
+  if (custom?.url) add(custom.url, undefined, urlKind(custom.url), custom.core_pub)
   add(base, lastCore)
   for (const r of [...roster].sort((a, b) => a.priority - b.priority)) {
     const k = ROUTE_KINDS.includes(r.kind as RouteKind) ? (r.kind as RouteKind) : undefined
@@ -386,9 +519,13 @@ type Target = ReturnType<typeof entryOrder>[number]
 interface Race { socks: Set<WebSocket | NoiseSocket>; alt?: Target; started: boolean; winner?: WebSocket | NoiseSocket; timer?: number }
 
 export class CoreClient {
+  private native?: NativeTransport
+  private ticketCleanup?: () => void
+  private ticketSourceAllowed = false
   private ws?: WebSocket | NoiseSocket
   private pending = new Map<string, Pending>()
   private listeners = new Set<Listener>()
+  private stopListeners = new Set<() => void>()
   private stateListeners = new Set<(c: ConnInfo) => void>()
   private nextId = 1
   private attempt = 0
@@ -432,10 +569,15 @@ export class CoreClient {
   /** 当前这次连接尝试（可能有两条入口在赛跑）：旧尝试的回调据此知道自己已经过期 */
   private race?: Race
   private openGen = 0
+  // 同一主机换路后仍须收下轮换的令牌。退出或换绑定才作废在途认证。
+  private bindingGen = 0
   private rechecking = false
 
-  constructor(public session: StoredSession) {
+  constructor(public session: StoredSession, opts: { mode?: 'web' | 'native' } = {}) {
     trackJobs(this) // job.progress 与动态预取（./jobs）
+    this.ticketSourceAllowed = isNative() && opts.mode !== 'web'
+    if (this.ticketSourceAllowed) this.ticketCleanup = setTicketSource((path, o) => this.ticketSrc(path, o))
+    if (isNativeTransportShell() && opts.mode !== 'web') { this.setupNativeTransport(); return }
     // 切网（Wi-Fi↔4G、回家 / 出门）/ 回到前台：清掉入口失败记忆；连着就立刻探一下（半开连接 5 s 内判死）并重新选路，
     // 有更好一档的入口（如回家后的局域网）就等当前回复结束再换；没连着就跳过退避立即重连
     const kick = (net: boolean) => {
@@ -461,6 +603,146 @@ export class CoreClient {
     })
   }
 
+  private setupNativeTransport() {
+    const t = new NativeTransport(this.session)
+    this.native = t
+    this.registerNativeTunnel()
+    t.onHello((h) => this.handleNativeHello(h))
+    t.onState((raw: any) => this.handleNativeState(raw))
+    t.onEvent((f) => this.handleNativeEvent(f))
+    t.onSession((s) => {
+      if (s) this.session = { ...this.session, ...(s as StoredSession), base: this.session.base } as StoredSession
+    })
+  }
+
+  /** Expose native WS tunnel (transport.ws.*) to the cloud-browser viewer helper. */
+  private registerNativeTunnel() {
+    if (!this.native) { setTunnelTransport(null); return }
+    const descriptor = nativeTransportDescriptor()
+    setTunnelTransport(descriptor?.ws_tunnel === false ? null : this.native)
+  }
+
+  /** Contract v1 transport.hello: carry the full hello_ok (client_config/disk/deps/voice/soul/...) and fire parity side effects. */
+  private handleNativeHello(h: Record<string, unknown> & { coreId?: string; seq?: number }) {
+    const coreId = typeof h.coreId === 'string' ? h.coreId : (typeof h.core_id === 'string' ? h.core_id : '')
+    const seq = typeof h.seq === 'number' ? h.seq : 0
+    const hostId = typeof h.host_id === 'string' ? h.host_id : undefined
+    if (hostId && mismatch(this.session.host_id, hostId)) {
+      this.wrongCore(this.session.base, hostId)
+      return
+    }
+    const role = typeof h.role === 'string' ? h.role : undefined
+    const local = role === 'local' || helloIsLocal({ role, core_id: coreId })
+    const payload: Record<string, unknown> = {
+      ...h,
+      type: 'hello_ok',
+      core_id: coreId,
+      seq,
+      last_seq: typeof h.last_seq === 'number' ? h.last_seq : 0,
+      ...(typeof h.host_id === 'string' ? { host_id: h.host_id } : {}),
+      ...(typeof h.client_config === 'object' && h.client_config ? { client_config: h.client_config } : {}),
+      ...(typeof h.naming_asked === 'boolean' ? { naming_asked: h.naming_asked } : {}),
+      ...(typeof h.credential_masking === 'boolean' ? { credential_masking: h.credential_masking } : {}),
+      ...(typeof h.now_ms === 'number' ? { now_ms: h.now_ms } : {}),
+      ...(typeof h.started_at === 'number' ? { started_at: h.started_at } : {}),
+      ...(role ? { role } : {}),
+    }
+    if (h.resync === true) payload.reset = true
+    noteCoreNow(h.now_ms)
+    if (typeof h.started_at === 'number') this.startedAt = h.started_at
+    this.everUp = true
+    this.attempt = 0; this.failsBeforeHello = 0; this.relayRetried = false
+    const restarting = h.restarting === 'soon' || h.restarting === 'now' ? h.restarting : undefined
+    this.setInfo({
+      state: local ? 'local' : 'connected',
+      ...(coreId ? { coreId } : {}),
+      error: undefined,
+      fails: 0,
+      restarting: restarting === 'soon' ? 'soon' : undefined,
+      orchestration: clientConfigSupportsOrchestration(h.client_config),
+      ...(typeof h.naming_asked === 'boolean' ? { namingAsked: h.naming_asked } : {}),
+      ...(typeof h.credential_masking === 'boolean' ? { credentialMasking: h.credential_masking } : {}),
+      ...(role ? { role } : {}),
+    })
+    if (shellCan('update_on_connect') && hostId) nativePost({ type: 'update.connected', host_id: hostId })
+    this.emitEvent({ type: 'event', event: '_connected', payload, seq: 0, ts_ms: Date.now() })
+    onNotifyConnected((m, p) => this.request(m, p), assistantName, seq)
+    onAgentRelayConnected((m, p) => this.request(m, p))
+    // hello_ok 不带 role 时用 core.status 判断是否已落到本机 Core（与浏览器路径一致）。
+    this.request('core.status').then((s: any) => {
+      if (s?.role) this.setInfo({ role: s.role, state: s.role === 'local' || local ? 'local' : 'connected' })
+    }).catch((e) => console.warn('[pam] core.status 探测失败:', e))
+  }
+
+  private handleNativeState(raw: any) {
+    const prev = this.info.state
+    const state = raw?.state
+    if (typeof state !== 'string') return
+    const patch: Partial<ConnInfo> = { state: state as ConnState }
+    if (raw.coreId !== undefined) patch.coreId = raw.coreId
+    if (raw.error !== undefined) patch.error = raw.error
+    else if (state === 'connected' || state === 'local') patch.error = undefined
+    if (raw.retryIn !== undefined) patch.retryIn = raw.retryIn
+    if (raw.fails !== undefined) patch.fails = raw.fails
+    if (raw.role !== undefined) patch.role = raw.role
+    if (raw.restarting !== undefined) patch.restarting = raw.restarting
+    if (typeof raw.namingAsked === 'boolean') patch.namingAsked = raw.namingAsked
+    if (typeof raw.credentialMasking === 'boolean') patch.credentialMasking = raw.credentialMasking
+    this.setInfo(patch)
+    const up = state === 'connected' || state === 'local'
+    const wasUp = prev === 'connected' || prev === 'local'
+    if (up) this.everUp = true
+    // _connected is emitted by transport.hello so the full hello_ok payload reaches listeners; state alone only handles disconnect.
+    if (!up && wasUp) {
+      this.emitEvent({ type: 'event', event: '_disconnected', payload: {}, seq: 0, ts_ms: Date.now() })
+      onNotifyDisconnected()
+    }
+  }
+
+  private handleNativeEvent(f: EventFrame) {
+    if (this.info.coreId && f.seq) {
+      const k = seqKey(this.info.coreId)
+      if (f.seq > Number(localStorage.getItem(k) || 0)) localStorage.setItem(k, String(f.seq))
+    }
+    if (f.event === 'core.restarting') this.setInfo({ restarting: restartPhase(f.payload?.phase) })
+    handleNotifyEvent(f, assistantName)
+    relayEvent(f)
+    this.emitEvent(f)
+  }
+
+  private nativeError(e: unknown): CoreError {
+    if (e instanceof TransportError) {
+      interceptFailure(undefined, e.code)
+      const ce = new CoreError(e.code, e.raw ?? '', undefined, e.data)
+      ce.remote = true
+      return ce
+    }
+    if (e instanceof CoreError) return e
+    const code = e && typeof e === 'object' && typeof (e as { code?: unknown }).code === 'string' ? String((e as { code: string }).code) : 'offline'
+    return new CoreError(code, e instanceof Error ? e.message : '')
+  }
+
+  private async nativeRequest<T>(method: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
+    try { return await this.native!.request<T>(method, params, timeoutMs) }
+    catch (e) { throw this.nativeError(e) }
+  }
+
+  private nativeHttpBase(): string {
+    const base = this.native?.httpBase() || this.session.base || ''
+    return base.replace(/\/+$/, '')
+  }
+
+  private nativeUrl(path: string): string {
+    const base = this.nativeHttpBase()
+    if (!base) return path
+    try {
+      const u = new URL(base + path)
+      u.hash = ''
+      u.searchParams.delete('access_token')
+      return u.toString()
+    } catch { return base + path }
+  }
+
   /** 存活检测判死：不等关闭握手（半开连接上它永远等不到），直接按断线处理 */
   private dropDead() {
     const ws = this.ws
@@ -483,17 +765,70 @@ export class CoreClient {
     const up = this.info.state === 'connected' || this.info.state === 'local'
     if (up) this.downSince = 0
     else if (!this.downSince) this.downSince = Date.now()
-    this.stateListeners.forEach((l) => l(this.info))
+    this.stateListeners.forEach((l) => {
+      try { l(this.info) } catch (e) { console.warn('[pam] state listener failed:', e) }
+    })
+  }
+
+  /** Deliver one event to every listener even when an earlier listener throws. */
+  private emitEvent(e: EventFrame) {
+    this.listeners.forEach((l) => {
+      try { l(e) } catch (err) { console.warn('[pam] event listener failed:', err) }
+    })
+  }
+
+  private emitStopped() {
+    for (const l of [...this.stopListeners]) {
+      try { l() } catch (err) { console.warn('[pam] stop listener failed:', err) }
+    }
   }
 
   onState(l: (c: ConnInfo) => void) { this.stateListeners.add(l); l(this.info); return () => { this.stateListeners.delete(l) } }
   on(l: Listener) { this.listeners.add(l); return () => { this.listeners.delete(l) } }
+  /** 当前 Core 的 hello_ok.client_config 带了 orchestration 段：老版本 Core 没有该方法，设置页据此跳过 orchestration.get */
+  supportsOrchestration(): boolean { return this.info.orchestration === true }
+  /** 连接被 stop()（退出登录 / 换连接）时通知；断线重连不触发。返回退订函数。 */
+  onStop(l: () => void) { this.stopListeners.add(l); return () => { this.stopListeners.delete(l) } }
 
-  start() { this.stopped = false; this.watchTz(); this.open() }
+  start() {
+    this.stopped = false
+    if (this.ticketSourceAllowed && !this.ticketCleanup) this.ticketCleanup = setTicketSource((path, o) => this.ticketSrc(path, o))
+    if (this.native) {
+      this.native.attach()
+      this.registerNativeTunnel()
+      if (this.info.state === 'idle') this.setInfo({ state: 'connecting' })
+      this.native.start(this.session)
+      return
+    }
+    this.watchTz(); this.open()
+  }
 
   stop() {
     this.stopped = true
+    this.bindingGen++
+    if (this.native) {
+      const wasUp = this.info.state === 'connected' || this.info.state === 'local'
+      this.native.stop('user')
+      this.native.detach()
+      setTunnelTransport(null)
+      this.setInfo({ state: 'idle' })
+      if (wasUp) {
+        this.emitEvent({ type: 'event', event: '_disconnected', payload: {}, seq: 0, ts_ms: Date.now() })
+        onNotifyDisconnected()
+      }
+      if (this.ticketCleanup) { this.ticketCleanup(); this.ticketCleanup = undefined }
+      this.emitStopped()
+      return
+    }
     this.teardown()
+    if (this.ticketCleanup) { this.ticketCleanup(); this.ticketCleanup = undefined }
+    this.emitStopped()
+  }
+
+  /** Finalizer for discarding a client (stop() is reversible and keeps native push subscriptions alive). */
+  destroy() {
+    this.stop()
+    this.native?.dispose()
   }
 
   /** 丢掉当前连接和在途的尝试：换会话 / 重试 / 换令牌 / 换入口 / 停都走这里，善后只写这一份。
@@ -509,11 +844,16 @@ export class CoreClient {
     setTunnel(null); bindBulk(null)
     for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new CoreError('disconnected')) }
     this.pending.clear()
-    if (wasUp) { this.listeners.forEach((l) => l({ type: 'event', event: '_disconnected', payload: {}, seq: 0, ts_ms: Date.now() })); onNotifyDisconnected() }
+    if (wasUp) { this.emitEvent({ type: 'event', event: '_disconnected', payload: {}, seq: 0, ts_ms: Date.now() }); onNotifyDisconnected() }
   }
 
   /** 重连的唯一入口：teardown 后重新选路连接；to = 已经选好的入口（换入口时直连它） */
   private restart(to?: Target) {
+    if (this.native) {
+      this.native.attach()
+      this.native.start(this.session)
+      return
+    }
     this.teardown()
     if (to) this.openTo(to); else this.open()
   }
@@ -538,6 +878,7 @@ export class CoreClient {
 
   /** 连之前选路：名册全部同时探 health（pickRoute）；中继原地重试时沿用上一条；一条都探不通（如跨源被浏览器拦）时按名册顺序轮着试 */
   private open() {
+    if (this.native) return // native transport owns the connection; Web must never construct WS/Noise
     const gen = ++this.openGen
     this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', retryIn: undefined })
     const targets = this.routes()
@@ -684,11 +1025,13 @@ export class CoreClient {
           // core_id 只是配置里的名字（新装的 Familiar 默认就叫 local，F68），不能当成「本机核」：主备层删除后 Core 一律上报 primary，按 core_id 判会让每个新装的 Familiar 都显示「云端暂时连不上」
           const local = helloIsLocal(f)
           this.setInfo({ state: local ? 'local' : 'connected', coreId: f.core_id, error: undefined, fails: 0, restarting: f.restarting ? 'soon' : undefined, ...(typeof f.naming_asked === 'boolean' ? { namingAsked: f.naming_asked } : {}),
+            orchestration: clientConfigSupportsOrchestration(f.client_config),
             ...(typeof f.credential_masking === 'boolean' ? { credentialMasking: f.credential_masking } : {}) })
-          if (shellCan('update_on_connect')) nativePost({ type: 'update.connected' }) // 发版会重启 Core：重连时让壳查一次新版（windows/src/main.ts）
+          // 只有通过绑定校验的 hello_ok 才能确认已接通这台主机。旧核未上报时不补猜身份。
+          if (shellCan('update_on_connect')) nativePost({ type: 'update.connected', host_id: f.host_id })
           clearInterval(this.pingTimer)
           this.live.start()
-          this.listeners.forEach((l) => l({ type: 'event', event: '_connected', payload: f, seq: 0, ts_ms: Date.now() }))
+          this.emitEvent({ type: 'event', event: '_connected', payload: f, seq: 0, ts_ms: Date.now() })
           if (!isRelay(t.url)) void checkWebBuild(t.url)
           this.adoptRoster(f.roster)
           onNotifyConnected((m, p) => this.request(m, p), assistantName, f.seq) // hello_ok.seq：判补推按 seq，不比时钟；补弹断线期间仍在等的审批（settings-notify-appearance §3.8）
@@ -729,14 +1072,14 @@ export class CoreClient {
           if (f.event === 'core.restarting') this.setInfo({ restarting: restartPhase(f.payload?.phase) })
           handleNotifyEvent(f, assistantName) // 弹不弹系统通知（settings-notify-appearance §3.8）
           relayEvent(f) // Windows 壳本机采集要的几个事件
-          this.listeners.forEach((l) => l(f))
+          this.emitEvent(f)
           break
         }
         case 'stream.frame': case 'stream.snapshot':
-          if (isCur()) this.listeners.forEach((l) => l({ type: 'event', event: f.type, payload: f, seq: 0, ts_ms: Date.now() }))
+          if (isCur()) this.emitEvent({ type: 'event', event: f.type, payload: f, seq: 0, ts_ms: Date.now() })
           break
         case 'voice.transcript': case 'voice.error': // 语音听写的下行帧（顶层帧、不是 event）：转给监听者，lib/dictation 按 id 认
-          if (isCur()) this.listeners.forEach((l) => l({ type: 'event', event: f.type, payload: f, seq: 0, ts_ms: Date.now() }))
+          if (isCur()) this.emitEvent({ type: 'event', event: f.type, payload: f, seq: 0, ts_ms: Date.now() })
           break
         case 'bye': // Core 要重启 / 停服：接下来的断开和探测不通不记成入口坏了
           bye = true
@@ -769,7 +1112,7 @@ export class CoreClient {
       if (!isCur()) return // 输掉赛跑被关的、被新尝试顶掉的：和这次连接无关，不动它的请求、计数、退避
       clearInterval(this.pingTimer)
       this.live.stop()
-      if (helloOk) this.listeners.forEach((l) => l({ type: 'event', event: '_disconnected', payload: {}, seq: 0, ts_ms: Date.now() })) // 听写等据此收尾
+      if (helloOk) this.emitEvent({ type: 'event', event: '_disconnected', payload: {}, seq: 0, ts_ms: Date.now() }) // 听写等据此收尾
       for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new CoreError('disconnected')) }
       this.pending.clear()
       if (this.stopped || this.halted()) return
@@ -879,32 +1222,75 @@ export class CoreClient {
     this.restart()
   }
 
-  /** 「换到这个 Familiar」：用户明确选了。丢掉对原来那台的绑定（令牌、公钥、名册一并换掉），在这条地址上重新登录（公网上要已登录设备确认），之后绑到这台上。
-   *  中继地址上没法做 HTTP 登录，不提供（界面只给「继续用原来的 Familiar」） */
+  /** 「换到这个 Familiar」只在候选握手和绑定写入都成功后离开选择页。 */
   async switchHere() {
     const w = this.wrong
     if (!w || isRelay(w.url)) return
-    clearRejected()
+    if (this.native) {
+      const s = await loginCandidate(w.url, undefined, w.hostId)
+      if (this.stopped || this.wrong !== w) return
+      await persistSession(s, { url: s.base, host_id: s.host_id, core_pub: s.core_pub, saved_at: s.saved_at })
+      if (!this.stopped) this.adoptCommitted(s)
+      return
+    }
+    const s = await loginCandidate(w.url, undefined, w.hostId)
+    if (this.stopped || this.wrong !== w) return
+    await persistSession(s, { url: s.base, host_id: s.host_id, core_pub: s.core_pub, saved_at: s.saved_at })
+    if (!this.stopped) this.adoptCommitted(s)
+  }
+
+  /** 换机已写盘。丢弃原主机的连接、选路和资源票据，第一条 reader 走刚验证的地址。 */
+  adoptCommitted(s: StoredSession) {
+    this.bindingGen++
+    if (this.native) {
+      this.session = s
+      this.wrong = undefined
+      clearRejected()
+      bootClear()
+      this.route = new RouteStats()
+      this.target = undefined; this.pendingDrop = undefined; this.startedAt = undefined
+      this.relayRetried = this.authRejected = this.lanLatched = this.lanOnly = this.everUp = false
+      this.urlIdx = this.attempt = this.failsBeforeHello = this.deadStrikes = 0
+      this.info = { state: 'connecting' }
+      this.setInfo(this.info)
+      this.native.attach()
+      this.native.start(s)
+      return
+    }
+    this.teardown()
+    this.session = s
     this.wrong = undefined
-    this.session = { ...this.session, base: w.url, access_token: '', refresh_token: '', host_id: undefined, core_pub: undefined, roster: [], saved_at: Date.now() }
-    // 上面只是清掉内存里的旧绑定；空令牌绝不落盘（原生 session.save 会把 session.json 覆写成无令牌形态），等 autoLogin 拿到真实令牌再存
-    this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', error: undefined, retryIn: undefined })
-    try { this.adopt(await autoLogin(w.url, { bound: null })) } catch (e) { this.loginFailed(e) }
+    clearRejected()
+    bootClear()
+    this.ticketCache.clear(); this.ticketInflight.clear()
+    this.route = new RouteStats()
+    this.target = undefined; this.pendingDrop = undefined; this.startedAt = undefined
+    this.relayRetried = this.authRejected = this.lanLatched = this.lanOnly = this.everUp = false
+    this.urlIdx = this.attempt = this.failsBeforeHello = this.deadStrikes = 0
+    this.info = { state: 'connecting' }
+    this.setInfo(this.info)
+    this.openTo({ url: s.base, kind: urlKind(s.base), core_pub: s.core_pub })
   }
 
   /** 「重新登录」（连接条 / 整屏）：重新自动登录；要加入链接就进 ReconnectGate，被移除同此，其他失败照常退避 */
   async relogin() {
     clearTimeout(this.retryTimer)
-    this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', retryIn: undefined, error: undefined })
-    try { this.adopt(await autoLogin(this.session.base)) } catch (e) { this.loginFailed(e) }
+    if (this.native) {
+      await this.refreshAuth(true)
+      return
+    }
+    await this.refreshAuth(true)
   }
 
   /** 确认卡里别的设备点了允许 / 重新登录成功：换上新会话，从头连 */
   adopt(s: StoredSession) {
-    this.session = { ...this.session, ...s, saved_at: Date.now() }
+    const sameHost = s.host_id ? s.host_id === this.session.host_id : !this.session.host_id && s.base === this.session.base
+    if (!sameHost) this.bindingGen++
+    this.session = { ...(sameHost ? this.session : {}), ...s, saved_at: Date.now() }
     saveSession(this.session) // 同 refreshAuth、Android Graph.rejoin：合并后的会话当场落盘
     this.failsBeforeHello = 0; this.attempt = 0
     this.setInfo({ state: 'connecting', error: undefined })
+    if (this.native) { this.native.attach(); this.native.start(this.session); return }
     this.restart()
   }
 
@@ -931,22 +1317,50 @@ export class CoreClient {
     this.attempt = 0; this.urlIdx = 0; this.failsBeforeHello = 0
     if (this.downSince) this.downSince = Date.now()
     if (this.info.state !== 'connected' && this.info.state !== 'local') this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', fails: 0, error: undefined, retryIn: undefined })
+    if (this.native) { this.native.attach(); this.registerNativeTunnel(); this.native.start(this.session); return }
     this.restart()
   }
 
   /** 刷新令牌；刷新令牌也失效就静默自动登录。任何失败（含超时、公网入口要确认的 401/503）都按退避继续试，不停（F77） */
-  private async refreshAuth() {
+  private async refreshAuth(relogin = false) {
+    if (this.native) {
+      this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', retryIn: undefined, ...(relogin ? { error: undefined } : {}) })
+      try {
+        const ns = relogin
+          ? await nativeAuthLogin({ base: this.session.base, node_id: this.session.node_id, bound: this.session.host_id })
+          : await nativeAuthRefresh()
+        if (this.stopped) return
+        const updated = { ...this.session, ...ns, base: this.session.base, node_id: ns.node_id || this.session.node_id, saved_at: Date.now() } as StoredSession
+        if (!ns.refresh_token) delete (updated as { refresh_token?: string }).refresh_token
+        if (!ns.device_secret) delete (updated as { device_secret?: string }).device_secret
+        this.session = updated
+        this.failsBeforeHello = 0
+        this.native.attach()
+        this.native.start(updated)
+        return
+      } catch (e) {
+        if (this.stopped) return
+        const mapped = mapNativeAuthError(e)
+        if (mapped instanceof DeviceRemovedError) this.markRemoved()
+        else if (mapped instanceof NeedsJoinError) this.needsJoin()
+        else if (mapped instanceof WrongCoreError) this.wrongCore(mapped.url ?? this.session.base, mapped.hostId)
+        else this.loginFailed(mapped)
+        return
+      }
+    }
     // 刷新途中有人重连过（立即重试 / 换会话 / stop 会把 openGen 加一）：刷新回来不再开第二条连接，也不再记失败
     const gen = this.openGen
+    const binding = this.bindingGen
     const stale = () => this.stopped || gen !== this.openGen
-    this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', retryIn: undefined })
+    this.setInfo({ state: this.everUp ? 'reconnecting' : 'connecting', retryIn: undefined, ...(relogin ? { error: undefined } : {}) })
     try {
-      const res = await this.refreshTokens()
-      if (this.stopped) return // 已经 stop（退出 / 换会话）：别把换到的新令牌再写回存储
+      const res = relogin ? await requestLogin(this.session.base, { bound: this.session.host_id ?? null }) : await this.refreshTokens()
+      if (this.stopped || binding !== this.bindingGen) return
       checkBound(this.session.host_id, res, this.session.base) // 老 Core 不核对 bound：落到了别的 Familiar 上也不静默换过去（这里以前直接覆盖会话）
-      this.session = { ...this.session, ...res, saved_at: Date.now() }
-      saveDeviceSecret(res.device_secret) // 换令牌时 Core 可能顺手换了设备凭据：照存，下次丢了令牌还靠它回来
-      saveSession(this.session) // 新令牌照存：已经连上的那条下次重连就用它
+      const updated = { ...this.session, ...res, saved_at: Date.now() }
+      if (!saveSession(updated)) return // 新绑定可能已写入，但页面还没接管它。
+      this.session = updated
+      saveDeviceSecret(res.device_secret)
       if (stale()) return // 过期的刷新也要往下走到存会话：Core 已轮换刷新令牌，丢掉回包手里就只剩作废的旧令牌
       this.failsBeforeHello = 0
       this.restart()
@@ -958,6 +1372,7 @@ export class CoreClient {
   /** 换一对令牌：中继入口只认 Noise WS（契约 2），HTTP /v1/auth/refresh 打不通时也改走它；其余照旧走 HTTP */
   private async refreshTokens(): Promise<LoginResult> {
     if (this.stopped) throw new Error('refresh_stopped') // 已经 stop（退出 / 换会话）：这次刷新不作数，连请求都不发
+    const binding = this.bindingGen
     const relay = this.relayEntry()
     // 只剩中继这一条路（加入时就是经中继进的）：HTTP 那边根本没有可用的地址，直接走 Noise
     if (relay && isRelay(this.session.base)) return this.refreshOverRelay(relay)
@@ -965,6 +1380,7 @@ export class CoreClient {
       return await this.refreshOverHttp()
     } catch (e) {
       // 出门在外：名册里的局域网 / 公网入口都不通，只有中继活着——换 Noise 通道，别等到回家才连得上
+      if (this.stopped || binding !== this.bindingGen) throw e
       if (!relay || !(e as { unreachable?: boolean }).unreachable) throw e
       return this.refreshOverRelay(relay)
     }
@@ -989,13 +1405,15 @@ export class CoreClient {
 
   /** HTTP 换令牌（本机 / 局域网 / 公网入口）；打不通（fetch 抛错、超时）时标记 unreachable，交给 refreshTokens 决定要不要改走 Noise */
   private async refreshOverHttp(): Promise<LoginResult> {
+    const binding = this.bindingGen
+    const { base, host_id, node_id, refresh_token } = this.session
     const ac = new AbortController()
     const to = window.setTimeout(() => ac.abort(), NET.authTimeoutMs) // 对端不应答时 fetch 会一直挂着，重连就此停住
     let r: Response
     try {
-      r = await fetch(this.session.base + '/v1/auth/refresh', {
+      r = await fetch(base + '/v1/auth/refresh', {
         method: 'POST', headers: { 'content-type': 'application/json' }, signal: ac.signal,
-        body: JSON.stringify({ refresh_token: this.session.refresh_token, node_id: this.session.node_id, bound: this.session.host_id || undefined }),
+        body: JSON.stringify({ refresh_token, node_id, bound: host_id || undefined }),
       }).finally(() => clearTimeout(to))
     } catch (e) {
       // 这条地址打不通（出门只剩中继 / 名册地址都不在）：不是令牌的问题，让调用方换 Noise 通道
@@ -1007,19 +1425,33 @@ export class CoreClient {
     // 403 先看码：授权类 403（围栏、角色不够、策略锁定…）说明这个令牌还有效，只是这件事不许做，
     // 拿它去换一个新会话既没用又会让页面以为被踢出去；老码（device_removed / lan_only / wrong_core）照旧走 autoLogin 分开抛。
     const forbiddenCode = r.status === 403 ? await failureCode(r) : undefined
-    if (r.status === 401) return await autoLogin(this.session.base)
-    if (r.status === 403) {
-      if (isAuthzCode(forbiddenCode)) { interceptFailure(403, forbiddenCode); throw Object.assign(new Error('refresh_forbidden'), { status: 403 }) }
-      return await autoLogin(this.session.base)
-    }
+    if (this.stopped || binding !== this.bindingGen) throw new Error('refresh_stopped')
+    if (r.status === 403 && isAuthzCode(forbiddenCode)) { interceptFailure(403, forbiddenCode); throw Object.assign(new Error('refresh_forbidden'), { status: 403 }) }
+    if (r.status === 401 || r.status === 403) return requestLogin(base, { bound: host_id ?? null })
     if (!r.ok) throw new Error(String(r.status))
     return await r.json()
   }
 
   private send(f: unknown) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(f)) }
 
+  /** Open a WebSocket stream through the active transport (native transport.ws.* in native mode). */
+  openWs(path: string, protocols: string[] = []): Promise<TransportWsHandle> {
+    if (this.native) return this.native.openWs(path, protocols)
+    if (hasTunnel()) {
+      const h = openTunnelWsHandle(path, protocols)
+      if (h) return Promise.resolve({
+        send: (d) => h.send(d),
+        close: (code = 1000, reason = '') => h.close(code, reason),
+        onMessage: (fn) => h.onMessage(fn),
+        onClose: (fn) => h.onClose(fn),
+      })
+    }
+    return Promise.reject(new CoreError('unsupported'))
+  }
+
   /** 发一条二进制业务帧（语音上行）：Noise 连接走 sendBytes，明文 WebSocket 直接发字节；没连上返回 false */
   sendBinary(b: Uint8Array): boolean {
+    if (this.native) return this.native.sendBinary(b)
     const ws = this.ws
     if (!ws || ws.readyState !== 1) return false
     if (ws instanceof NoiseSocket) return ws.sendBytes(b)
@@ -1030,6 +1462,7 @@ export class CoreClient {
   /** 发一个 req 并等 res。刚连上的首批请求若因「线路是死路」被换路打断，安全的（读 / 幂等写，resendSafe）在新连接上补发一次；
    *  其余照常抛 disconnected，由调用方决定要不要重来。 */
   request<T = any>(method: string, params: Record<string, unknown> = {}, timeoutMs = 30_000): Promise<T> {
+    if (this.native) return this.nativeRequest<T>(method, params, timeoutMs)
     const gen = this.deadGen
     return this.requestOnce<T>(method, params, timeoutMs).catch(async (e) => {
       if (e instanceof CoreError && e.remote && RETRY_LATER_CODES.has(e.code) && isReadMethod(method)) { // Core 说「稍后再试」：读类等一会儿重试一次
@@ -1098,6 +1531,7 @@ export class CoreClient {
    * Core 对名册里的地址开了 /v1/uploads、/v1/files 的跨域（含 X-Pam-Bulk、Range）。
    */
   bulkRoute(path: string, size = -1): { url: string; direct: boolean; conn?: boolean } {
+    if (this.native) return this.native.bulkRoute(path, size)
     const base = this.httpBase()
     const min = bulkMinBytes(clientConfig())
     const d = directBase(base, this.session.roster ?? [], size, min, urlKind, location.protocol)
@@ -1110,16 +1544,45 @@ export class CoreClient {
   /** 不关心直连时用（删半截上传等小请求）：当前地址 */
   bulkUrl(path: string, size = -1) { return this.bulkRoute(path, size).url }
 
+  /** 取消半截上传（DELETE /v1/uploads/{id}）：小请求，跟随当前线路；经中继时必须走 Noise 隧道
+   *  （中继不转普通 HTTP，P1-2），令牌始终现读走 Authorization。
+   *  这是后台 best-effort 清理：不经过全局 401/403 分流，旧连接的附件删除绝不能把新账号 / 新绑定踢出去。
+   *  中继线路但隧道不在（例如 client.stop() 后）时不能退回普通 HTTP——中继会回 404 被误当成已删除，直接返回 false。
+   *  返回是否已确认删除 / 已不存在；网络失败返回 false（调用方按 best-effort 取消，不抛错）。 */
+  async deleteUpload(uploadId: string): Promise<boolean> {
+    if (this.native) return this.native.deleteUpload(uploadId)
+    const id = encodeURIComponent(String(uploadId || '').trim())
+    if (!id) return false
+    const path = `/v1/uploads/${id}`
+    const headers = this.httpAuthHeaders()
+    try {
+      let r: Response
+      const base = this.httpBase()
+      if (isRelay(base) || isRelayUrl(base)) {
+        if (!hasTunnel()) return false
+        r = await tunnelFetch(path, { method: 'DELETE', headers })
+      } else {
+        // 不走 httpFetch：它会对 401/403 触发全局拦截（清会话 / 重新登录）。
+        r = await fetch(this.bulkUrl(path, -1), { method: 'DELETE', headers })
+      }
+      return r.ok || r.status === 404
+    } catch (e) {
+      console.warn('[pam] 取消上传失败:', e)
+      return false
+    }
+  }
+
   /** 落到本机核时由哪台设备回答：连的是回环地址才是这台设备（壳内 mac，浏览器按 UA 分手机 / 电脑）；
    *  连的是别处的 local 角色 Core（临时云端、别的设备）认不出是谁，返回 null，横幅用中性说法 */
   answeredBy(): 'mac' | 'phone' | 'computer' | null {
+    if (this.native) return this.native.answeredBy()
     const u = this.via ?? this.target?.url
     if (!u || urlKind(u) !== 'local') return null
     return isMacShell() ? 'mac' : deviceFamily()
   }
 
   /** 现在是经中继连着的（按入口类型，不看主机）：中继只转 Noise WS，要 WebSocket 的地方（云电脑画面）得走隧道 */
-  viaRelay() { return !!this.via && isRelay(this.via) && this.ws instanceof NoiseSocket }
+  viaRelay() { return this.native ? this.native.viaRelay() : (!!this.via && isRelay(this.via) && this.ws instanceof NoiseSocket) }
 
   /** 连着时系统时区变了（换了地方、手动改了）：回到前台时报给 Core（device.timezone），所在地不用等下次重连（R3-29） */
   private sentTz: string | undefined
@@ -1137,13 +1600,15 @@ export class CoreClient {
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check() })
   }
 
-  /** 当前 HTTP 用的基地址（本机核走当前入口，其余走会话 base） */
+  /** 附件跟随已完成握手的线路。切网不改绑定，也不把鉴权头发给尚未验证的候选地址。 */
   httpBase(): string {
-    return this.info.state === 'local' ? (this.via ?? this.target?.url ?? this.session.base) : this.session.base
+    if (this.native) return this.native.httpBase() || this.session.base
+    return this.via ?? this.session.base
   }
 
   /** 当前 HTTP 目标在中继上且 Noise 隧道活着：中继不转普通 HTTP，只能走隧道 */
   usesRelayHttp(): boolean {
+    if (this.native) return this.native.usesRelayHttp()
     const base = this.httpBase()
     return hasTunnel() && (isRelay(base) || isRelayUrl(base))
   }
@@ -1159,6 +1624,7 @@ export class CoreClient {
    *   - 'none'：一个令牌都不带。要用 Authorization 头自己发请求时用这个（配合 httpAuthHeaders / httpFetchAuth）。
    *  能发 header 的一律走 header（fetch），只有 iframe 这类带不了 header 的才要 fragment。 */
   httpUrl(path: string, opts: { mode?: 'fragment' | 'none' } = {}) {
+    if (this.native) return this.nativeUrl(path)
     const base = this.httpBase()
     const u = new URL(base + path)
     u.hash = '' // 调用方自己带的 #t=0.001 之类会被覆盖：这里只管鉴权片段，别的片段由调用方最后拼
@@ -1172,6 +1638,11 @@ export class CoreClient {
   /** 发给 Core 的 HTTP 请求头（B8）：令牌只走 Authorization，地址里一个字节都不带。
    *  壳里由壳另外补 `X-Pam-Local`（本机身份，契约第 1 条）；浏览器里没有那个凭据，只带 Bearer。 */
   httpAuthHeaders(extra: Record<string, string> = {}): Record<string, string> {
+    if (this.native) {
+      const h: Record<string, string> = {}
+      for (const [k, v] of Object.entries(extra)) if (!/^(authorization|cookie|x-pam-local)$/i.test(k)) h[k] = v
+      return h
+    }
     const h: Record<string, string> = { ...extra }
     if (this.session.access_token) h.authorization = 'Bearer ' + this.session.access_token
     return h
@@ -1180,6 +1651,7 @@ export class CoreClient {
   /** 带身份头 + 全局 401/403 分流的 HTTP 请求（产物原文、下载、截图…凡是能在 JS 里发的都走这条）：
    *  地址不带令牌、头里带；401 清会话、403 device_limit 只提示不清会话（lib/http.ts 的分流）。 */
   httpFetchAuth(path: string, init: RequestInit = {}): Promise<Response> {
+    if (this.native) return this.nativeHttpFetch(path, init)
     const h = this.httpAuthHeaders((init.headers as Record<string, string> | undefined) ?? {})
     if (this.usesRelayHttp()) {
       return tunnelFetch(path, { ...init, headers: h }).then((r) => {
@@ -1188,6 +1660,39 @@ export class CoreClient {
       })
     }
     return httpFetch(this.httpUrl(path, { mode: 'none' }), { ...init, headers: h })
+  }
+
+  private async nativeHttpFetch(path: string, init: RequestInit = {}): Promise<Response> {
+    const rawHeaders = init.headers
+    const headers: Record<string, string> = {}
+    if (rawHeaders) {
+      if (typeof Headers !== 'undefined' && rawHeaders instanceof Headers) rawHeaders.forEach((v, k) => { headers[k] = v })
+      else if (Array.isArray(rawHeaders)) for (const [k, v] of rawHeaders) headers[String(k)] = String(v)
+      else for (const [k, v] of Object.entries(rawHeaders as Record<string, string>)) if (v != null) headers[k] = String(v)
+    }
+    let body: Uint8Array | ReadableStream<Uint8Array> | string | undefined
+    const rb = init.body
+    if (rb != null) {
+      if (typeof rb === 'string') body = rb
+      else if (rb instanceof Uint8Array) body = rb
+      else if (rb instanceof ArrayBuffer) body = new Uint8Array(rb)
+      else if (ArrayBuffer.isView(rb)) body = new Uint8Array(rb.buffer, rb.byteOffset, rb.byteLength)
+      else if (typeof URLSearchParams !== 'undefined' && rb instanceof URLSearchParams) body = rb.toString()
+      else if (typeof Blob !== 'undefined' && rb instanceof Blob) body = new Uint8Array(await rb.arrayBuffer())
+      else if (typeof ReadableStream !== 'undefined' && rb instanceof ReadableStream) body = rb as ReadableStream<Uint8Array>
+      else body = new Uint8Array(await new Response(rb as BodyInit).arrayBuffer())
+    }
+    const method = (init.method ?? 'GET').toUpperCase() as 'GET' | 'POST' | 'PUT' | 'DELETE' | 'HEAD'
+    const r = await this.native!.http(path, {
+      method: ['GET', 'POST', 'PUT', 'DELETE', 'HEAD'].includes(method) ? method : 'GET',
+      headers, auth: 'session', body,
+      ...(init.signal ? { signal: init.signal } : {}),
+    })
+    const bytes = r.body instanceof Uint8Array ? r.body : new Uint8Array(await new Response(r.body as ReadableStream<Uint8Array>).arrayBuffer())
+    const nullBody = [101, 204, 205, 304].includes(r.status)
+    const resp = new Response(nullBody ? null : (bytes as unknown as BodyInit), { status: r.status, headers: r.headers })
+    if (!resp.ok && (resp.status === 401 || resp.status === 403)) void failureCode(resp).then((c) => interceptFailure(resp.status, c))
+    return resp
   }
 
   /** 给 src / href 和原生 file.open 换短期票据。Core 只返回 ticket 和 expires_in。
@@ -1208,6 +1713,7 @@ export class CoreClient {
    *  内部异步换票、拼 `?ticket=…`（原有 query 保留）；未登录 / 老 Core 没这个 RPC / 壳内本机凭据场景
    *  **退回 httpUrl(path)**，不让换票失败把图变成空白。path 为空（外部地址、data:）原样交出。 */
   async ticketSrc(path: string, opts: { fresh?: boolean; retries?: number } = {}): Promise<string> {
+    if (this.native) return this.native.ticketSrc(path, opts)
     if (!path || !path.startsWith('/')) return path
     const now = Date.now()
     const hit = this.ticketCache.get(path)
@@ -1237,6 +1743,7 @@ export class CoreClient {
 
   /** 这张带票地址已经用掉了（加载失败 / 401）：把缓存条目丢掉，下次 ticketSrc 重取新票 */
   dropTicket(path: string) {
+    if (this.native) { this.native.dropTicket(path); return }
     this.ticketCache.delete(path)
   }
 
@@ -1252,8 +1759,8 @@ export class CoreClient {
         u.searchParams.set('ticket', ticket)
         return { url: u.toString(), ticket, expiresIn }
       }
-    } catch { /* 老 Core 没这个 RPC / 没登录 / 本机凭据：退回片段地址 */ }
-    return { url: this.httpUrl(path), ticket: '', expiresIn: 0 }
+    } catch { /* 老 Core 没这个 RPC / 没登录 / 本机凭据：退回不带令牌的地址（由调用方补 Authorization 头） */ }
+    return { url: this.httpUrl(path, { mode: 'none' }), ticket: '', expiresIn: 0 }
   }
 }
 
@@ -1262,13 +1769,16 @@ export class CoreClient {
  *  这些地址本来就是能力地址，不该带着登录令牌走。 */
 export function stripToken(url: string): string {
   try {
-    const u = new URL(url)
+    const absolute = /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)
+    const u = new URL(url, 'http://local.invalid')
     u.searchParams.delete('access_token')
     if (u.hash) {
       const h = new URLSearchParams(u.hash.slice(1))
-      if (h.has('access_token')) { h.delete('access_token'); u.hash = h.toString() }
+      if (h.has('access_token')) { h.delete('access_token'); u.hash = h.has('') || h.toString() ? h.toString() : '' }
     }
-    return u.toString()
+    if (absolute) return u.toString()
+    const rel = u.pathname + u.search + u.hash
+    return url.startsWith('/') || rel.startsWith('/') ? rel : url
   } catch { return url }
 }
 
@@ -1299,9 +1809,20 @@ export function useTicketSrc(c: CoreClient, path: string, n = 0, fresh = false):
     // 已有会话刷新时 WS 还没握手完，换票会先失败；退避重试在 ticketSrc 内部（它不 reject），
     // 这里只把最终地址（带票，或拿不到票时的回退地址）交给 <img>。
     c.ticketSrc(path, { fresh: fresh || n > 0, retries: 3 })
-      .then((u) => { if (alive) setSrc(u) })
-      .catch(() => { if (alive) setSrc(c.httpUrl(path)) })
-    return () => { alive = false }
+      .then((u) => {
+        if (!alive) return
+        if (/[?#&]access_token=/.test(u)) {
+          // Never hand a bearer-token URL to <img>/<video>: fall back to an authenticated blob fetch.
+          c.httpFetchAuth(path)
+            .then((r) => (r.ok ? r.blob() : Promise.reject(new Error('http ' + r.status))))
+            .then((b) => { if (alive) { objectUrl = URL.createObjectURL(b); setSrc(objectUrl) } })
+            .catch(() => { if (alive) setSrc('') })
+          return
+        }
+        setSrc(u)
+      })
+      .catch(() => { if (alive) setSrc(c.httpUrl(path, { mode: 'none' })) })
+    return () => { alive = false; if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null } }
   }, [c, path, n, fresh])
   return src
 }

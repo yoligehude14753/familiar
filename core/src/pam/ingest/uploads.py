@@ -179,21 +179,28 @@ def public(att: dict, ws=None) -> dict:
 
 def describe(att: dict, lang: str, *, uploads: "Uploads | None" = None) -> str:
     """给模型的一行附件说明（只进模型输入，不改库里的 content）。给了 uploads 时附上这个附件的识别结果（recognition.note：正在识别 / 转写 / 图上的字与描述）。"""
-    t, sz = type_label(att["name"], att["mime"]), human_size(int(att["size"]))
+    name = str(att.get("name") or att.get("file_id") or "")
+    mime = str(att.get("mime") or "application/octet-stream")
+    sz = human_size(int(att.get("size") or 0))
+    t = type_label(name, mime)
+    rel_path = str(att.get("path") or "")
     if lang == "en":
-        base = f"[Attachment] {att['name']} ({t}, {sz}) path {att['path']}"
+        base = f"[Attachment] {name} ({t}, {sz}) path {rel_path}" if rel_path else f"[Attachment] {name} ({t}, {sz})"
     else:
-        base = f"[附件] {att['name']}（{t}，{sz}）路径 {att['path']}"
+        base = f"[附件] {name}（{t}，{sz}）路径 {rel_path}" if rel_path else f"[附件] {name}（{t}，{sz}）"
     if uploads is None:
         return base
     scope = privacy_scope.load(uploads.app)
-    row = uploads.get(att["file_id"])
+    fid = att.get("file_id")
+    row = uploads.get(fid) if fid else None
     created = (row or {}).get("created_at") or att.get("created_at")
-    full_path = uploads.ws.path(row["path"] if row and row.get("path") else att["path"])
-    if scope.path_blocked(full_path):
-        return ""
+    effective_path = (row.get("path") if row else None) or rel_path
+    if effective_path:
+        full_path = uploads.ws.path(effective_path)
+        if scope.path_blocked(full_path):
+            return ""
     base = scope.scrub(base, at=created)
-    result = recognition.result_for(uploads.app, recognition.UPLOAD, att["file_id"], scope=scope)
+    result = recognition.result_for(uploads.app, recognition.UPLOAD, fid, scope=scope) if fid else None
     seen = recognition.note(result, lang)
     return "\n".join(x for x in (base, seen) if x)
 

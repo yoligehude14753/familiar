@@ -29,6 +29,7 @@ cp "$ROOT/macos/scripts/run_core.sh" "$CORE/run-core"
 cat > "$T/fake-python" <<EOF
 #!/bin/bash
 if [[ "\$1" == -c ]]; then echo '{}'; exit 0; fi
+if [[ "\$1" == -I ]]; then exec "$REAL_PY" "\$@"; fi
 echo "\$0 \$* DEPS=\$PAM_DEPS_STATUS" >> "$T/core.log"
 EOF
 chmod +x "$T/fake-python"

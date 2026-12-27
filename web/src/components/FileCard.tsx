@@ -104,15 +104,16 @@ export function download(core: CoreClient | ((p: string) => string), d: FileInfo
   if (!u) { toast(t('这个文件没有下载地址'), { tone: 'bad' }); return }
   const c = typeof core === 'function' ? null : core
   const httpUrl = typeof core === 'function' ? core : core.httpUrl.bind(core)
-  const headers = c?.httpAuthHeaders()
   if (nativeFiles() && !/^https?:/.test(u)) {
-    void fetchFile(httpUrl, fileKey(d), u, d.download_name || fileName(d), 'save', null, headers).then((r) => {
+    void fetchFile(httpUrl, fileKey(d), u, d.download_name || fileName(d), 'save', null, c ? () => c.httpAuthHeaders() : undefined).then((r) => {
       if (r.ok && r.path) toast(t('已存到“下载”'), { tone: 'ok', action: { label: t('在 Finder 中显示'), run: () => revealSaved(r.path!) } })
       else if (!r.ok) toast(failText(r.reason ?? 'other'), { tone: 'bad' })
     })
     return
   }
-  browserDownload(httpUrl, u, d.download_name || fileName(d), headers)
+  const name = d.download_name || fileName(d)
+  if (c) browserDownload(c, u, name, () => c.httpAuthHeaders())
+  else browserDownload(httpUrl, u, name)
   toast(t('开始下载 {0}', fileName(d)))
 }
 
@@ -235,7 +236,7 @@ export function useFileActions(d: FileInfo, src: 'artifact' | 'file', anchor: ()
   const k = fileKey(d)
   const native = nativeFiles()
   // 壳的原生下载也把令牌头一起交给它（B8：地址里不带令牌）
-  const nat = (then: Then) => fetchFile(httpUrl, k, fileUrl(d), d.download_name || name, then, then === 'share' ? anchor() : null, c.httpAuthHeaders())
+  const nat = (then: Then) => fetchFile(httpUrl, k, fileUrl(d), d.download_name || name, then, then === 'share' ? anchor() : null, () => c.httpAuthHeaders())
   const preview = () => {
     if (src === 'file' && d.file_id) openUpload(d.file_id, { name, size: d.size, mime: d.mime, url: d.url, preview_url: d.preview_url })
     else if (d.artifact_id) openArtifact(d.artifact_id, { title: d.title || name, ext, viewer: d.viewer, page_unit: d.page_unit, pages: d.pages }, presentationId)
@@ -258,7 +259,7 @@ export function useFileActions(d: FileInfo, src: 'artifact' | 'file', anchor: ()
     src === 'artifact' && !!d.artifact_id && { label: t('历史版本'), onSelect: () => openVersions(d.artifact_id!, { title: d.title || name, ext, viewer: d.viewer }) },
   ]
   // 拖出到 Finder（MF-13）：只在 macOS 壳里，网页产物不拖
-  const drag = native && !site && isMacShell() ? { draggable: true, onDragStart: dragOut(httpUrl, k, fileUrl(d), d.download_name || name) } : {}
+  const drag = native && !site && isMacShell() ? { draggable: true, onDragStart: dragOut(httpUrl, k, fileUrl(d), d.download_name || name, () => c.httpAuthHeaders()) } : {}
   return { open, items, kind, k, name, ext, drag }
 }
 

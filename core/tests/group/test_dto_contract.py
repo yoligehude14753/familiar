@@ -126,8 +126,8 @@ def test_group_methods_are_all_one_and_forty_five_and_all_page_aware():
     """分母钉住 46（45 + B5 的 iterations.compare + v2 的 member.join）；五个 rpc 模块的每条 Route 都套了 translated（分页归一就在那一层，谁都不能绕过）。"""
     group = {m["name"] for m in json.loads((REPO / "proto/methods.json").read_text(encoding="utf-8"))["methods"]
              if str(m.get("owner") or "").startswith("U26-group-")}
-    # 44 → 45：`member.join`（邀请兑换口）。旧的 44 是 WP-02 下线三条之后的口径，不是规格里的常数。
-    assert len(group) == 45, "group 方法表的条数变了：先确认接口矩阵，再改这里（WP-02 下线三条 + member.join）"
+    # 44 → 45：`member.join`（邀请兑换口）；45 → 47：`project.worker_nodes.get` / `project.worker_nodes.set`（0.6.4 本地 Agent Worker 授权）。
+    assert len(group) == 47, "group 方法表的条数变了：先确认接口矩阵，再改这里（WP-02 下线三条 + member.join + project.worker_nodes.*）"
     for rel in RPC_FILES:
         src = (RPC_DIR / rel).read_text(encoding="utf-8")
         routes = [line.strip() for line in src.splitlines() if line.strip().startswith("Route(")]

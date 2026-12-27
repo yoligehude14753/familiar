@@ -62,6 +62,6 @@ test('全列出的 isWindowsShell 调用点都换成了 isElectronShell（Linux 
   assert.match(b, /export const isLinuxShell = \(\) => isNative\(\) && \(window as any\)\.__PAM_NATIVE__\?\.platform === 'linux'/, 'platform=linux 才算 Linux 壳')
   assert.match(b, /export const isElectronShell = \(\) => isWindowsShell\(\) \|\| isLinuxShell\(\)/, 'NEW-05 的合成口径')
   assert.match(b, /export const isMacShell = \(\) => isNative\(\) && !isElectronShell\(\) && !isIosShell\(\)/, 'Mac 壳排除 Electron 与 iOS')
-  assert.match(b, /export const isShellFirstOpen = \(\) => \(isElectronShell\(\) \|\| isMacShell\(\)\) && !!\(window as any\)\.__PAM_NATIVE__\?\.firstOpen/, '包内分流页按壳判（Electron 或 Mac），并由 firstOpen 声明')
+  assert.match(b, /export const isShellFirstOpen = \(\) => \(isElectronShell\(\) \|\| isMacShell\(\) \|\| isAndroidShell\(\)\) && !!\(window as any\)\.__PAM_NATIVE__\?\.firstOpen/, '包内分流页按壳判（Electron / Mac / Android），并由 firstOpen 声明')
   assert.equal(posted.length, before, '这几处判断本身不该往原生发消息')
 })

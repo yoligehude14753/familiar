@@ -40,7 +40,8 @@ log = logging.getLogger(__name__)
 # v7：Familiar 活跃库改走事件边界直读并跳过文件缓存；清掉旧口径可能含控制输入/旧 usage 的行。
 # v14：Codex 迟到 last 补齐首轮与嵌套缓存回执（input_tokens_details.cached_tokens）修正计量；
 # 旧缓存可能带着修复前的 usage/切片证据，必须整表失效重解析，不能复用旧计量。
-CACHE_SCHEMA = 14
+# v15：按轮区分 Codex 的相同用量，失效文件级旧计量。
+CACHE_SCHEMA = 15
 
 DB_NAME = "scan_cache.sqlite"
 STATE_SUBDIR = "annual_report"  # 与 rpc.state_path 同一个落盘目录（<data_dir>/annual_report/）
@@ -301,8 +302,12 @@ def _close(conn: sqlite3.Connection | None) -> None:
         pass
 
 
+_MAX_PINNED_CONNS = 4
+
+
 def _pinned() -> dict[str, tuple[int, sqlite3.Connection]]:
-    """本线程的连接表（`路径 → (pid, 连接)`）。fork 出来的子进程 pid 变了，旧句柄一律不用。"""
+    """本线程的连接表（`路径 → (pid, 连接)`，按最近使用顺序保底上限 `_MAX_PINNED_CONNS`）。
+    fork 出来的子进程 pid 变了，旧句柄一律不用；切到新库超过上限时主动关闭最久未用连接，避免 FD 泄漏。"""
     table = getattr(_local, "conns", None)
     if table is None:
         table = {}
@@ -318,11 +323,17 @@ def _acquire(db: Path) -> sqlite3.Connection | None:
     entry = table.get(key)
     if entry is not None:
         if entry[0] == pid:
+            table[key] = table.pop(key)  # 移到 LRU 尾部
             return entry[1]
         table.pop(key, None)  # fork 前留下的句柄：父进程的 fd，不许用
     conn = _open(db)
     if conn is None:
         return None
+    while len(table) >= _MAX_PINNED_CONNS:
+        oldest_key = next(iter(table))
+        oldest = table.pop(oldest_key)
+        if oldest[0] == pid:
+            _close(oldest[1])
     table[key] = (pid, conn)
     return conn
 

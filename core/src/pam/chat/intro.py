@@ -75,7 +75,7 @@ SELF_MAX = 80
 FOLLOWUPS = {"focus": (-1, ("最想让我帮你哪类事？", "What kind of things would you most like my help with?")),
              "style": (-2, ("我回答你的时候，你喜欢简短点还是讲细一点？", "When I answer you, do you prefer it short or more detailed?"))}
 DEVICE_LABELS = {"timezone": ("时区", "Timezone"), "locale": ("语言", "Language"), "device": ("设备", "Devices")}
-PLATFORM_NAMES = {"android": "Android", "macos": "Mac", "windows": "Windows", "ios": "iPhone", "web": ("浏览器", "browser")}
+PLATFORM_NAMES = {"android": "Android", "macos": "Mac", "windows": "Windows", "linux": "Linux", "ios": "iPhone", "web": ("浏览器", "browser")}
 _BAD = re.compile(r"[\x00-\x1f\x7f<>]")
 
 

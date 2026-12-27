@@ -1,6 +1,8 @@
-# 产品决策记录（用户拍板，按时间追加）
+# 产品决策记录（用户拍板，历史流水）
 
-只记已定的决定和原话要点；设计细节见各 docs/design 文档。新决定追加在末尾，改变旧决定时写明替代了哪一条。
+> **历史决定流水（2026-12-27 起只读）**：本页保留旧决定的追加记录，不再追加新决定；当前权威决策、边界与 `PENDING SIGN-OFF` 见 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md)，项目现状见 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)。
+
+只记已定的决定和原话要点；设计细节见各 docs/design 文档。本页只读保留旧记录；新决定记入 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md)，改变旧决定时在那边写明替代了哪一条。
 
 ## 2026-11-15 之前已定（来自历次对话）
 
@@ -67,4 +69,3 @@
 49. 已登录的设备打开另一个 Familiar 的加入链接仍拒绝并提示（Mac、Android 现状），要换去设置里改入口（会走选择页）；Android 被移除的设备用加入链接加入是明确动作，改绑并退休本机核（Q6）。
 50. 升级前已经分裂的用户不自动合并（Q7）：设备绑到升级后第一次登录到的那台，之后碰到另一台才走选择页；没有账号，无从判断哪台是「主」。想手动处理用 `pam retire`。备份恢复到另一台机器后新旧两台同时在跑（`host_id` 相同）是已知缺口，靠运维约定「迁移后旧机停服」。
 51. 实现拆开合（Q8）：Core、web、Windows、Android 各自一个 PR（Core 随常规发版，不为此重启线上 Core）；Mac 单独一个 PR，必须在真 Mac 上编译并跑过 `macos/scripts/test_local_binding.sh` 才合。线上 Core 对新客户端本来就返回 `host_id`，所以先升客户端也安全，409 强制校验在 Core 升级后生效。
-

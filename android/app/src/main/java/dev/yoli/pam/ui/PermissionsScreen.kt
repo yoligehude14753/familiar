@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -1221,13 +1222,15 @@ fun NodeAskHost() {
     fun pick(d: String) = g.nodePolicy.decide(a.id, d)
     val title = tr(a.group.ask)
     androidx.compose.ui.window.Dialog(onDismissRequest = { pick("deny") }) {
-        MuseCard {
-            Text(title, style = MuseType.cardTitle, modifier = Modifier.padding(bottom = 16.dp))
-            listOf("allow_once" to R.string.np_allow_once, "deny" to R.string.np_deny, "allow_always" to R.string.np_mode_allow, "deny_always" to R.string.np_mode_deny)
-                .forEach { (d, l) ->
-                    Text(tr(l), style = MuseType.body.copy(color = if (d.startsWith("allow")) Muse.accent else Muse.text),
-                        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(d) }.padding(vertical = 12.dp))
-                }
+        Box(Modifier.safeDrawingPadding()) {
+            MuseCard {
+                Text(title, style = MuseType.cardTitle, modifier = Modifier.padding(bottom = 16.dp))
+                listOf("allow_once" to R.string.np_allow_once, "deny" to R.string.np_deny, "allow_always" to R.string.np_mode_allow, "deny_always" to R.string.np_mode_deny)
+                    .forEach { (d, l) ->
+                        Text(tr(l), style = MuseType.body.copy(color = if (d.startsWith("allow")) Muse.accent else Muse.text),
+                            modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(d) }.padding(vertical = 12.dp))
+                    }
+            }
         }
     }
 }

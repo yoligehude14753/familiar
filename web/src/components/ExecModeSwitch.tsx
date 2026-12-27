@@ -44,7 +44,7 @@ export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
           items={st.saving ? [] : EXEC_MODES.map(mode => ({ label: EXEC_MODE_LABEL[mode], checked: st.mode === mode,
             radio: true, danger: mode === 'full', onSelect: () => void pick(mode) }))} />
       ) : (
-        <button type="button" className="exec-mode-trigger" disabled={!st.failed} onClick={() => void retryExecMode(c)}>{label}</button>
+        <button type="button" className="exec-mode-trigger" onClick={() => void retryExecMode(c)}>{label}</button>
       )}
       {confirming !== undefined && confirming === key && st.mode !== 'full' && (
         <Dialog title={t('开启完全权限？')} onClose={() => setConfirming(undefined)}>

@@ -7,6 +7,7 @@ import { useChat } from '../App'
 import { isMacShell } from '../lib/bridge'
 import { DRAFT, MAIN, busyText, canResend, loadErrAfter, loadErrHere, loadFailReason, type ChatStore, type LoadErr, type QueueItem } from '../lib/chat'
 import { QueueTray } from '../components/QueueTray'
+import { ParticipantSharePanel } from '../components/ParticipantSharePanel'
 import { busySendLabel, otherBusySend, steerNote, type BusySend } from '../lib/steer'
 import { goOtherEntry } from '../components/OtherEntry'
 import { CONN_UI } from '../lib/net'
@@ -36,6 +37,7 @@ import type { Message, Presentation, Session } from '../lib/types'
 import { trailingTools } from '../lib/webSteps'
 import { statusText, traceByShown, type TraceItem } from '../lib/trace'
 import { Process, StatusLine, stepLabel } from '../components/Trace'
+import { ContextInspector } from '../components/ContextInspector'
 import { Icon } from '../components/Icon'
 import { PresentationCard, type CardActions } from '../components/Cards'
 import { StoppedNote } from '../components/WebSteps'
@@ -43,8 +45,8 @@ import { live, runningTool } from '../lib/toolStep'
 import { shownMsg, shownPresentation } from '../lib/chatPresentation'
 import { ApprovalBatch, ApprovalCard } from '../components/ApprovalCard'
 import type { Approval } from '../lib/types'
-import { ModuleOff, reducedMotion, toast } from '../components/ui'
-import { userMessage } from '../lib/errors'
+import { Dialog, ModuleOff, reducedMotion, toast } from '../components/ui'
+import { cleanTurnFailure, userMessage } from '../lib/errors'
 import { fallbackNote, paidAskButtons, paidAskOf, sourceLine, visionTip, type PaidAsk, type PaidPolicy, type VisionState } from '../lib/modelSource'
 import { AttachmentFile, FileBadge, fmtSize } from '../components/FileCard'
 import { ProcessFold } from '../components/ProcessFold'
@@ -79,12 +81,13 @@ import { FirstScreen } from '../components/FirstScreen'
 import { InstallPhoneHint } from '../components/InstallHint'
 import { BriefBar } from '../components/BriefBar'
 import { Delegated } from '../components/Delegated'
+import { supplementDraft } from '../lib/delegated'
 import { firstScreenExpired, runParams, showFirstScreen } from '../lib/firstScreen'
 // WP-3：3 步导览第 3 步（计划 §三 WP-3 / CONTRACT §3.3）：`#/chat` 的预制对话气泡（lib/tourPreview.ts 纯只读）
 // 与收尾后的扫码加手机轻卡（只复用本页 InstallPhoneHint 的样式，不写 Core）。
 import { demoAt, hidePhoneCard, phoneCardWanted, useTour } from '../lib/onboarding'
 import { TOUR_CHAT_HEAD, TOUR_CHAT_PLACEHOLDER, TOUR_CHAT_REPLY, TOUR_CHAT_USER, TOUR_PHONE_ACTION, TOUR_PHONE_BODY, TOUR_PHONE_DISMISS, TOUR_PHONE_TITLE, TOUR_SAMPLE } from '../lib/tourPreview'
-import { deviceFamily } from '../lib/client'
+import { deviceFamily, useTicketSrc } from '../lib/client'
 
 // 照 Muse 桌面的 8 条（R7.2）；/stop 前端本地停，其余原样发给 Core（agent.SLASH）
 const SLASH = [
@@ -369,11 +372,22 @@ export function Chat() {
   // 手机没有工具栏槽：主聊天的「会话信息」进 ⋯，不再单独占一行
   const commOn = useCommEnabled()
   const [commInfo, setCommInfo] = useState(false)
+  const teamOn = useModule('team')
+  const member = useQuery<{ me: { member_id: string } }>('member.me', {}, ['modules.updated'], teamOn && online && !touring)
+  const shareSid = isMain ? store.mainId || 'main' : sid
+  const canShare = online && !touring && !isDraft && st.loaded && (!teamOn || member.data?.me?.member_id === 'mem_owner')
+    && (isMain || (me?.session_id === sid && me.kind === 'side' && !me.archived))
+  const [sharing, setSharing] = useState<string | null>(null)
+  useEffect(() => { setSharing(null) }, [core, shareSid])
+  const shareLabel = tr('邀请参与者')
+  const openShare = () => setSharing(shareSid)
+  const shareButton = canShare && <button className="icon-btn" onClick={openShare} aria-label={shareLabel} title={shareLabel}><Icon name="people" /></button>
   // 清空对话：只在主聊天给入口（能力是会话通用的）；旧 Core 的 chat.history 不带 cleared_at，不显示
   const clear = useClearChat(store, sid, identity.name)
   usePageMenu([
     browserOn && { label: tr('浏览器'), onSelect: () => go('browser', { from: 'app' }) },
     isMain && !tools && commOn && { label: tr('会话信息'), onSelect: () => setCommInfo(true) },
+    canShare && isMain && !tools && { label: shareLabel, onSelect: openShare },
     isMain && online && st.loaded && store.canClear(sid) && { label: tr('清空对话'), onSelect: clear.open },
   ])
   // 导览第 3 步：整页换成预制对话（顶栏 Familiar + 轻标「示例」+ 真输入框占位「消息」）；收尾立刻回真实空聊天
@@ -396,6 +410,7 @@ export function Chat() {
     <div className={'chat' + (isMain ? ' main-chat' : '')}>
       {!isDraft && browserOn && <BrowserBanner same={(x) => store.key(x) === store.key(sid)} />}
       {tools && createPortal(<>
+        {shareButton}
         {isGroup && <button className="icon-btn" onClick={() => setInfo(true)} aria-label={tr('群信息')} title={tr('群信息')}><Icon name="info" /></button>}
         {!isDraft && !isGroup && <CommInfoButton sid={sid} />}
       </>, tools)}
@@ -406,11 +421,15 @@ export function Chat() {
           {isGroup && group ? (
             <span className="grow group-title"><h1 className="t-card-title ellipsis">{sideTitle}</h1><span className="t-caption">{tr('{0} 个 Bot', group.members.length)}</span></span>
           ) : <h1 className="t-card-title ellipsis grow">{sideTitle}</h1>}
+          {shareButton}
           {isGroup && <button className="icon-btn" onClick={() => setInfo(true)} aria-label={tr('群信息')} title={tr('群信息')}><Icon name="info" /></button>}
           {!isDraft && !isGroup && <CommInfoButton sid={sid} />}
         </div>
       )}
       {commInfo && <CommInfoDialog sid={sid} onClose={() => setCommInfo(false)} />}
+      {canShare && sharing === shareSid && <Dialog title={isMain ? tr('共享主要聊天') : tr('共享旁聊「{0}」', sideTitle)} onClose={() => setSharing(null)}>
+        <ParticipantSharePanel key={shareSid} core={core} sessionId={shareSid} />
+      </Dialog>}
       {clear.dialog}
       {info && group && <GroupInfo group={group} onClose={() => setInfo(false)} onChanged={(g) => setGroup(g)} />}
       {phoneCard && <TourPhoneCard />}
@@ -441,7 +460,8 @@ export function Chat() {
             onRevise={async (patch, goal) => { await store.send(sid, tr('按这个理解重新来：{0}', goal), false, undefined, undefined, undefined, patch, 'brief.revise') }} />}
           {isMain && !gate && <ClipShare />}
           {isMain && !gate && <NoModelEntry variant="chat" />}
-          {!isDraft && !isGroup && <Delegated sessionId={isMain ? null : sid} onJump={(m) => go('chat', isMain ? { m } : { s: sid, m })} />}
+          {!isDraft && !isGroup && <Delegated sessionId={isMain ? null : sid} onJump={(m) => go('chat', isMain ? { m } : { s: sid, m })}
+            onSupplement={(x) => window.dispatchEvent(new CustomEvent('pam:focus-composer', { detail: { draftKey: store.key(sid), prefill: supplementDraft(x), target: { kind: x.kind, key: x.key } } }))} />}
           {!isDraft && !isGroup && <QueueTray items={st.queue} editingId={editing?.message_id ?? null} acts={queueActs} />}
         </div>
         {gate && !editing ? <><ModelGate /><GatedComposer /></>
@@ -656,6 +676,16 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
   const visible = messages.slice(-shown).filter(shows)
   const traces = useMemo(() => traceByShown(messages, shows), [messages, shows]) // 每条显示出来的回复前面这一段的思考和步骤（lib/trace）
   const tailTools = useMemo(() => trailingTools(messages, shows), [messages, shows]) // 停下时还没归到回复上的工具：「已停止」那行带上停在哪一步（MC23）
+  // 上下文清单持久化在本轮用户输入消息上；普通助手回复映射到同一轮最近的用户消息，找不到再交回助手自己的 id（Core 兜底）
+  const turnMids = useMemo(() => {
+    const out = new Map<string, string>()
+    let userMid: string | undefined
+    for (const m of messages) {
+      if (m.role === 'user') userMid = m.message_id
+      else if (m.role === 'assistant' && userMid && !m.source && !m.task_id && !m.label && !commOf(m)) out.set(m.message_id, userMid)
+    }
+    return out
+  }, [messages])
   const commOn = useCommEnabled()
   const onScroll = () => {
     const el = ref.current!
@@ -687,6 +717,7 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
     // 同一次定时任务运行的几条成一组（tasks-tracking D6），不和前后普通消息合并
     const sameRun = (a: Message, b: Message) => !!a.task_id && a.task_id === b.task_id && (a.run_id ?? '') === (b.run_id ?? '')
     const joins = (i: number) => i > 0 && !gapAt[i] && visible[i - 1].role === visible[i].role && (visible[i - 1].bot_id ?? '') === (visible[i].bot_id ?? '') // 群聊：不同 Bot 不并组
+      && visible[i - 1].sender?.participant_id === visible[i].sender?.participant_id
       && ((!solo(visible[i]) && !solo(visible[i - 1])) || sameRun(visible[i - 1], visible[i]))
     return visible.map((m, i) => {
       const prev = visible[i - 1]
@@ -815,7 +846,7 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
               {m.message_id === firstKept && <div className="ts-row" role="separator">{tr('清空前还没办完的事')}</div>}
               {group && m.role === 'assistant' && !joinP && <AuthorRow group={group} botId={m.bot_id} />}
               {commOn && isIdle(m) ? <CommIdleLine m={m} /> :
-                <MessageView m={m} sid={sid} joinP={joinP} joinN={joinN} cls={`${joinP ? '' : 'first'} ${flash === m.message_id ? 'reply-hl' : ''}`} taskHead={taskHead} name={name} trace={traces.get(m.message_id)} traceLive={busy !== 'idle' && messages.indexOf(m) > turnFrom} status={m.message_id === statusHost ? liveText : null} phoneRuns={phoneRuns} phoneAct={phoneAct} onJump={jumpTo} onOption={onOption} onOptionText={onOptionText} onList={onList} replying={busy !== 'idle'} onQuote={onQuote} onRetry={retry} />}
+                <MessageView m={m} sid={sid} turnMid={turnMids.get(m.message_id)} joinP={joinP} joinN={joinN} cls={`${joinP ? '' : 'first'} ${flash === m.message_id ? 'reply-hl' : ''}`} taskHead={taskHead} name={name} trace={traces.get(m.message_id)} traceLive={busy !== 'idle' && messages.indexOf(m) > turnFrom} status={m.message_id === statusHost ? liveText : null} phoneRuns={phoneRuns} phoneAct={phoneAct} onJump={jumpTo} onOption={onOption} onOptionText={onOptionText} onList={onList} replying={busy !== 'idle'} onQuote={onQuote} onRetry={retry} />}
               {anchored.by.has(m.message_id) && renderCards(anchored.by.get(m.message_id)!)}
               {m.message_id === lastForked && <div className="ts-row" role="separator">{forkLabel}</div>}
               {m.message_id === lastCleared && <div className="ts-row" role="separator">{tr('以上是清空前的对话')}</div>}
@@ -870,11 +901,12 @@ function commRuns<T extends { m: Message }>(items: T[], on: boolean): T[][] {
 
 /** 回复出错时保留可操作的原因和重试，原始诊断信息只在开发者模式显示。 */
 function FailNote({ reason, detail, onRetry, ask }: { reason?: string; detail?: string; onRetry: () => void; ask?: PaidAsk }) {
-  if (!reason) return <div className="t-caption status-note"><button className="link-btn" onClick={onRetry}>{tr('这条没回复完 · 重试')}</button></div>
+  const clean = cleanTurnFailure(reason, detail)
+  if (!clean.reason) return <div className="t-caption status-note"><button className="link-btn" onClick={onRetry}>{tr('这条没回复完 · 重试')}</button></div>
   return (
     <div className="t-caption status-note fail-note">
-      <span>{reason}</span> · {ask ? <PaidAskButtons ask={ask} onAllowed={onRetry} /> : <><NoModelFix /><button className="link-btn" onClick={onRetry}>{tr('重试')}</button></>}
-      {detail && isDevMode() && <> · <details className="fail-detail"><summary>{tr('详情')}</summary><code className="small">{detail}</code></details></>}
+      <span>{clean.reason}</span> · {ask ? <PaidAskButtons ask={ask} onAllowed={onRetry} /> : <><NoModelFix /><button className="link-btn" onClick={onRetry}>{tr('重试')}</button></>}
+      {clean.detail && isDevMode() && <> · <details className="fail-detail"><summary>{tr('详情')}</summary><code className="small">{clean.detail}</code></details></>}
     </div>
   )
 }
@@ -973,7 +1005,7 @@ function piecesOf(ps: Presentation[]): Piece[] {
 /** 角帽（E06）：组内贴邻一侧的角收小；cap-t / cap-b 表示上 / 下还有同组条目 */
 const cap = (top: boolean, bottom: boolean) => `${top ? 'cap-t' : ''} ${bottom ? 'cap-b' : ''}`
 
-function MessageView({ m, sid, cls, joinP, joinN, taskHead, name, trace, traceLive, status, phoneRuns, phoneAct, onJump, onOption, onOptionText, onList, replying, onQuote, onRetry }: { m: Message; sid: string; cls: string; joinP: boolean; joinN: boolean; taskHead?: boolean; name: string; trace?: TraceItem[]; traceLive: boolean; status?: string | null; phoneRuns: Map<string, string>; phoneAct: PhoneCardActions; onJump: (id: string) => void; onOption: CardActions['onOption']; onOptionText: CardActions['onOptionText']; onList: CardActions['onList']; replying: boolean; onQuote: (m: Message, text?: string, pid?: string) => void; onRetry: (after: string) => void }) {
+function MessageView({ m, sid, turnMid, cls, joinP, joinN, taskHead, name, trace, traceLive, status, phoneRuns, phoneAct, onJump, onOption, onOptionText, onList, replying, onQuote, onRetry }: { m: Message; sid: string; turnMid?: string | null; cls: string; joinP: boolean; joinN: boolean; taskHead?: boolean; name: string; trace?: TraceItem[]; traceLive: boolean; status?: string | null; phoneRuns: Map<string, string>; phoneAct: PhoneCardActions; onJump: (id: string) => void; onOption: CardActions['onOption']; onOptionText: CardActions['onOptionText']; onList: CardActions['onList']; replying: boolean; onQuote: (m: Message, text?: string, pid?: string) => void; onRetry: (after: string) => void }) {
   const store = useChat()
   const c = useCore()
   const { on: reactOn, tones } = useContext(TrayCtx) // core.status.features.reactions=false：不出心情入口
@@ -1032,11 +1064,14 @@ function MessageView({ m, sid, cls, joinP, joinN, taskHead, name, trace, traceLi
   const badgeOnAtts = !!badge && !shown && lastPiece < 0
   const stopped = isA && m.status === 'interrupted' && !m.streaming
   const failed = isA && m.status === 'failed' && !m.streaming
+  const ctxMid = m.role === 'user' ? m.message_id : (turnMid || m.message_id)
   return (
     <div className={`msg ${comm ? 'assistant comm-msg' : m.role} ${cls} ${badge ? 'has-react' : ''}`} id={'msg-' + m.message_id}>
+      {m.role === 'user' && m.sender?.role === 'participant' && !joinP &&
+        <div className="t-caption status-note">{tr('参与者')} · <bdi>{m.sender.display_name}</bdi></div>}
       {isA && discovery.label ? <MsgLabel label={discovery.label} /> : isTask && taskHead && <TaskLabel m={m} /> /* 旧 Core 不给 label：定时任务结果照旧画小标签 */}
       {comm && commOn && <CommOrigin m={m} />}
-      {isA && (!!trace?.length || !!status) && <Process items={trace ?? []} live={traceLive} status={status} end={m.status} />}
+      {isA && (!!trace?.length || !!status) && <Process items={trace ?? []} live={traceLive} status={status} end={m.status} sid={sid} mid={ctxMid} />}
       {showQuote && <ReplyContext from={isA ? 'assistant' : 'user'} quote={quote} name={name} onJump={onJump} />}
       {hasAtts ? (
         // 只发了附件的消息也能回复 / 删除（CONTRACT：可被 reply_to、可删）；用户消息没有心情入口（RU-M3）。有正文时栏只在正文上
@@ -1082,6 +1117,8 @@ function MessageView({ m, sid, cls, joinP, joinN, taskHead, name, trace, traceLi
       })}
       {/* 回复下面不标来源（用户 11-11：多余）；只有这条没用上本该用的来源时说一句（Core 的 instead_of）。用了哪个来源在「⋯」菜单里看 */}
       {isA && !joinN && !m.streaming && m.model_source && fallbackNote(m.model_source) && <div className="t-caption status-note msg-fallback" role="note">{fallbackNote(m.model_source)}</div>}
+      {!m.streaming && stableId(m.message_id) && (m.role === 'user' || !(trace?.length || status)) &&
+        <div className="msg-context-inspector"><ContextInspector sessionId={sid} messageId={ctxMid} /></div>}
     </div>
   )
 }
@@ -1134,8 +1171,17 @@ export function Composer({ draftKey, streaming, disabled, onSend, onStop, placeh
   useEffect(() => { if (quote) ta.current?.focus() }, [quote])
   useLayoutEffect(() => { if (draftKey === DRAFT || draftKey.endsWith('#edit')) ta.current?.focus({ preventScroll: true }) }, [draftKey])
   useEffect(() => {
-    const f = () => {
-      if (draftKey === DRAFT) {
+    const f = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ draftKey?: string; prefill?: string }>).detail
+      if (detail?.draftKey && detail.draftKey !== draftKey) return
+      if (typeof detail?.prefill === 'string') {
+        const prefill = detail.prefill
+        setTextRaw((prev) => {
+          const next = prev.includes(prefill) ? prev : prefill + prev
+          if (next) sessionStorage.setItem(dk, next); else sessionStorage.removeItem(dk)
+          return next
+        })
+      } else if (draftKey === DRAFT) {
         const prefill = sessionStorage.getItem(dk)
         if (prefill != null) setTextRaw(prefill)
       }
@@ -1362,6 +1408,22 @@ function VisionTip() {
 }
 
 /** 已选附件条（§2.3）：图片缩略图 / 文件色块 + 名称 + 大小；上传中进度环，失败红边点一下重传，× 移除 */
+/** 草稿图片预览：本地刚选的是 blob: 地址；编辑排队消息 restore 回来的是 /v1/files 相对地址，
+ *  图片标签带不了 Authorization 头，必须像聊天气泡里的图一样走短期票据（P1-3）。 */
+function DraftImage({ preview, alt }: { preview: string; alt: string }) {
+  const c = useCore()
+  const remote = preview.startsWith('/')
+  const [retry, setRetry] = useState(0)
+  const [bad, setBad] = useState(false)
+  const src = useTicketSrc(c, remote ? preview : '', retry)
+  if (remote && bad) return <FileBadge ext="img" size={36} />
+  return <img src={remote ? src || undefined : preview} alt={alt} onError={() => {
+    if (!remote) return
+    if (retry < 1) { c.dropTicket(preview); setRetry((n) => n + 1); return }
+    setBad(true)
+  }} />
+}
+
 function AttachStrip({ k, drafts }: { k: string; drafts: Draft[] }) {
   const c = useCore()
   const s = attach(c)
@@ -1375,7 +1437,7 @@ function AttachStrip({ k, drafts }: { k: string; drafts: Draft[] }) {
           <div key={d.id} role="listitem" className={`attach-item ${d.kind} ${d.status}`} title={label ? `${d.name} · ${label}` : d.name}>
             <button className="attach-body" onClick={() => d.status === 'error' && s.retry(k, d.id)} disabled={d.status !== 'error'} aria-label={d.status === 'error' ? tr('重新上传 {0}', d.name) : d.name}>
               {d.kind === 'image' && d.preview
-                ? <img src={d.preview} alt="" />
+                ? <DraftImage preview={d.preview} alt="" />
                 : <><FileBadge ext={ext} size={36} /><span className="attach-meta"><span className="ell">{d.name}</span><span className="xs muted ell">{label || fmtSize(d.size)}</span></span></>}
               {busy && <span className="attach-ring" style={{ ['--p' as string]: Math.round(d.progress * 100) }} aria-hidden="true" />}
             </button>

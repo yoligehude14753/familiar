@@ -8,6 +8,8 @@ import logging
 import mimetypes
 import re
 import threading
+import zipfile
+import zlib
 from datetime import timezone
 from email.utils import formatdate, parsedate_to_datetime
 from pathlib import Path
@@ -26,6 +28,25 @@ if TYPE_CHECKING:
     from ..app import App
 
 log = logging.getLogger("pam.files_http")
+
+
+def _office_preview_errors() -> tuple[type[BaseException], ...]:
+    """office 预览解析（python-docx / python-pptx / openpyxl / lxml）与文件读取可能抛出的具体异常。
+    解析库在第一次预览时才导入，这里也只在出错路径才导入它们的异常类。"""
+    from docx.opc.exceptions import OpcError
+    from openpyxl.utils.exceptions import InvalidFileException
+    from pptx.exc import PythonPptxError
+
+    return (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, ImportError,
+            SyntaxError, zipfile.BadZipFile, OpcError, PythonPptxError, InvalidFileException)
+
+
+def _thumbnail_errors() -> tuple[type[BaseException], ...]:
+    """缩略图渲染失败（PDF / Chromium 缺失 / Playwright 报错）与 office 解析失败的具体异常。"""
+    from playwright.async_api import Error as PlaywrightError
+
+    return (*_office_preview_errors(), PlaywrightError)
+
 
 # create_web_static 托管页面：不透明源（不带 allow-same-origin，读不到本站存的令牌）；web / Android 预览的 iframe sandbox 与此一致
 SITE_TAG_SEG, SITE_VER_SEG = re.compile(r"~[A-Za-z0-9]{1,40}"), re.compile(r"@[1-9][0-9]{0,5}")  # 站点地址里的内容指纹段 / 版本段（gateway._site_serve）
@@ -551,7 +572,7 @@ class FilesHttp:
             coding = negotiated(req)
             try:
                 packed = await bg.current().thread(encode, body, coding, kind="data_controls", name="artifact.compress")
-            except Exception:  # 压不出来：退回 FileResponse（它按原长写头，头仍然自洽）
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, zlib.error):  # 压不出来：退回 FileResponse（它按原长写头，头仍然自洽）
                 log.warning("artifact head precompress failed: %s", p.name, exc_info=True)
                 return None
             resp = web.Response(body=packed, headers={**headers, "Content-Encoding": coding})
@@ -647,7 +668,7 @@ class FilesHttp:
         _, p = r
         try:
             html = await asyncio.to_thread(preview_html, p)
-        except Exception:  # 文件坏了：端上退回文件块 + 下载
+        except _office_preview_errors():  # 文件坏了：端上退回文件块 + 下载
             log.warning("office preview failed: %s", p.name, exc_info=True)
             return err(422, "unreadable", "这个文件读不出来")
         return web.Response(body=html.encode(), headers={"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PREVIEW_CSP,
@@ -701,7 +722,7 @@ class FilesHttp:
                 p.write_bytes(data)
                 try:
                     html = await asyncio.to_thread(preview_html, p)
-                except Exception:  # 同 /preview：端上退回文件块 + 下载
+                except _office_preview_errors():  # 同 /preview：端上退回文件块 + 下载
                     log.warning("office preview failed: %s@%d", name, n, exc_info=True)
                     return err(422, "unreadable", "这个文件读不出来")
             return web.Response(body=html.encode(), headers={"Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": PREVIEW_CSP,
@@ -740,7 +761,7 @@ class FilesHttp:
         try:
             async with lock:
                 out = await thumbnail(p, self.cfg.data_dir / "cache" / "thumbs" / f"{a['artifact_id']}.png")
-        except Exception:  # Chromium 缺失 / 文件坏了：200 + 类型占位图（不落缓存，下次再试），网格卡不再退成色块报错
+        except _thumbnail_errors():  # Chromium 缺失 / 文件坏了：200 + 类型占位图（不落缓存，下次再试），网格卡不再退成色块报错
             log.warning("thumbnail failed: %s", p.name, exc_info=True)
             return web.Response(body=await asyncio.to_thread(placeholder_png, p.suffix), headers={**headers, "X-Thumb-Placeholder": "1"})
         return web.FileResponse(out, headers=headers)
@@ -889,10 +910,12 @@ class FilesHttp:
         """只读能力地址：每个文件请求都检查分享与删除状态；不跳到原站点地址、不注入或写入站点 storage。"""
         from ..works.builders import site_token
 
-        a = self.app.artifacts.shared(req.match_info["token"])
+        token = req.match_info["token"]
+        a = self.app.artifacts.shared(token)
         if not a:
             return web.Response(status=404, headers=SHARE_HEADERS)
         tok, tail = site_token(a["path"]), req.match_info.get("tail")
+        owner, _hooks = self.app.artifacts.guest_view_owner(a["artifact_id"], a)
         if tok:
             if tail is None:
                 return web.HTTPFound(f"{req.path}/", headers=SHARE_HEADERS)
@@ -903,9 +926,14 @@ class FilesHttp:
             resp = self._site_serve(req, a, tok, root, tail, f"/v1/shared/{req.match_info['token']}", redirect_headers=SHARE_HEADERS, shared=True)
         elif tail is not None:
             return web.Response(status=404, headers=SHARE_HEADERS)
-        elif not req.query.get("download") and self.app.artifacts._is_annual_view(a["artifact_id"], a) \
-                and (resp := await self._shared_annual_preview(a)) is not None:
-            pass
+        elif owner:
+            body = await self._shared_guest_body(token)
+            if not body:
+                return web.Response(status=404, headers=SHARE_HEADERS)
+            resp = (await self._shared_guest_download(req, a, body) if req.query.get("download")
+                    else await self._shared_guest_preview(req, a, body))
+            if resp is None:
+                return web.Response(status=404, headers=SHARE_HEADERS)
         elif not req.query.get("download") and (resp := await self._shared_preview(a)) is not None:
             pass
         else:
@@ -913,23 +941,21 @@ class FilesHttp:
         resp.headers.update(SHARE_HEADERS)
         return resp
 
-    async def _shared_annual_preview(self, a: dict) -> web.Response | None:
-        """直连分享的年报页面加一个官网入口，报告本体和下载链接保持分离。
+    async def _shared_guest_body(self, token: str) -> bytes | None:
+        try:
+            return await bg.current().thread(self.app.artifacts.shared_guest_html, token,
+                                             kind="data_controls", name="artifact.read")
+        except (OSError, ValueError, TypeError, KeyError):
+            return None
 
-        Relay 查看页由站点外壳提供同一入口。HTTPS 直连不会经过那个外壳，
-        所以只在读取有效年报 HTML 时注入一个不带令牌的固定官网下载链接。
-        ``?download=1`` 仍走原始文件下载分支，不重复注入。
-        """
+    async def _shared_guest_preview(self, req: web.Request, a: dict, body: bytes) -> web.Response | None:
+        """直连分享的访客页面加一个官网入口，报告本体和下载链接保持分离；正文统一来自 shared_guest_html。"""
         from html import escape
         from ..conf import familiar_env
 
         try:
-            p = self.ws.path(a["path"])
-            if not p.is_file():
-                return None
-            body = await bg.current().thread(p.read_bytes, kind="data_controls", name="artifact.read")
             html = body.decode("utf-8")
-        except (OSError, UnicodeDecodeError, ValueError, KeyError):
+        except UnicodeDecodeError:
             return None
 
         # 生成器只会写 zh/en。未知值按中文入口处理，不从用户原文猜语言。
@@ -958,6 +984,50 @@ class FilesHttp:
                      **SANDBOX_HTML["text/html"]},
         )
 
+    async def _shared_guest_download(self, req: web.Request, a: dict, body: bytes) -> web.Response:
+        """访客查看产物的下载路径：和预览共用 shared_guest_html 的正文（已隐藏私密正文），保留 Range / ETag / 304。"""
+        from ..works.artifacts import download_name
+
+        info = self.app.artifacts.file_info(a)
+        name = info.get("download_name") or download_name(a.get("path") or "file.html")
+        etag = f'"{hashlib.sha256(body).hexdigest()[:CONTENT_ETAG_LEN]}"'
+        headers = {"Content-Type": "text/html; charset=utf-8", "Content-Disposition": disposition(name, False),
+                   "X-Content-Type-Options": "nosniff", "Cache-Control": ARTIFACT_CACHE,
+                   "Accept-Ranges": "bytes", "ETag": etag}
+        headers.update(SANDBOX_HTML.get("text/html", {}))
+        try:
+            st = self.ws.path(a["path"]).stat()
+        except (OSError, ValueError):
+            st = None
+        if st is not None:
+            headers["Last-Modified"] = formatdate(st.st_mtime, usegmt=True)
+            if _not_modified(req, etag, st.st_mtime):
+                return web.Response(status=304, headers=headers)
+        data, status = body, 200
+        range_header = req.headers.get(getattr(hdrs, "RANGE", "Range"))
+        if range_header and range_header.strip().startswith("bytes="):
+            spec = range_header.strip()[6:].split(",", 1)[0].strip()
+            try:
+                left, right = (part.strip() for part in spec.split("-", 1))
+                if left == "":
+                    n = int(right)
+                    start, end = max(0, len(body) - n), len(body) - 1
+                else:
+                    start = int(left)
+                    end = int(right) if right else len(body) - 1
+                if start < 0 or end < start or start >= len(body):
+                    raise ValueError("unsatisfiable")
+                end = min(end, len(body) - 1)
+                data, status = body[start:end + 1], 206
+                headers["Content-Range"] = f"bytes {start}-{end}/{len(body)}"
+            except (ValueError, TypeError):
+                headers["Content-Range"] = f"bytes */{len(body)}"
+                return web.Response(status=416, headers=headers)
+        if req.method == "HEAD":
+            headers["Content-Length"] = str(len(data))
+            return web.Response(status=status, headers=headers)
+        return web.Response(status=status, body=data, headers=headers)
+
     async def _shared_preview(self, a: dict) -> web.Response | None:
         """分享链接打开 docx / pptx / xlsx：手机浏览器多半不能直接看 office 文件，先给预览页（同 /preview），顶上一行「下载原文件」（?download=1）。
         读不出来返回 None，照常给原文件。"""
@@ -974,7 +1044,7 @@ class FilesHttp:
             return None
         try:
             html = await asyncio.to_thread(preview_html, p)
-        except Exception:
+        except _office_preview_errors():
             log.warning("shared preview failed: %s", p.name, exc_info=True)
             return None
         bar = ("<div style='position:sticky;top:0;z-index:9;display:flex;gap:12px;align-items:center;justify-content:space-between;"
@@ -1033,8 +1103,21 @@ class FilesHttp:
             return None
         return p if p.is_file() and not any(x.startswith(".") for x in rel.parts) else None
 
+    def _site_cors(self, req: web.Request | None) -> dict:
+        """托管网页的 CORS：只有带 Origin 的请求才回。不透明源（sandbox 页面 Origin: null）保持 `*`（不带凭证）；
+        具名来源只反射 trust.origin_ok 认的合法来源（本机 / 局域网 / 配置入口 / 壳内包页），不反射任意外站，
+        也不对带 Origin 的请求一律回 `*`（P0-4）。"""
+        origin = (req.headers.get("Origin") or "").strip() if req is not None else ""
+        if not origin:
+            return {}
+        if origin.lower() == "null":
+            return {"Access-Control-Allow-Origin": "*", "Vary": "Origin"}
+        if trust.origin_ok(self.app, trust.origin_of(req, self.app), req.path):
+            return {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+        return {}
+
     @staticmethod
-    def _site_headers(name: str) -> dict:
+    def _site_headers(name: str, cors: dict | None = None) -> dict:
         from ..works.artifacts import is_text, mime_of
 
         ctype, suf = mime_of(name), Path(name).suffix
@@ -1042,7 +1125,7 @@ class FilesHttp:
             ctype = {".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css"}.get(suf, ctype) + "; charset=utf-8"
         return {"Content-Type": ctype, "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache",
                 "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex",
-                "Access-Control-Allow-Origin": "*",  # sandbox 里页面是不透明源，fetch 自己的 JSON 要 CORS；不带凭证
+                **(cors or {}),
                 "Content-Security-Policy": SITE_CSP}
 
     @staticmethod
@@ -1061,7 +1144,7 @@ class FilesHttp:
         p = self._site_target(a, root, tail)
         if p is None:
             return self._site_gone(missing=True)
-        headers = self._site_headers(p.name)
+        headers = self._site_headers(p.name, self._site_cors(req))
         if storage_url and p.suffix.lower() in (".html", ".htm"):
             return self._html_response(req, inject_storage(p.read_bytes(), root, storage_url), headers)
         return web.FileResponse(p, headers=headers)
@@ -1087,7 +1170,7 @@ class FilesHttp:
         data = self.ws.show(commit, path) if path in files else None
         if data is None:
             return self._site_gone(missing=True)
-        headers = self._site_headers(path)
+        headers = self._site_headers(path, self._site_cors(req))
         if path.endswith((".html", ".htm")):
             return self._html_response(req, inject_storage(data, root, ""), headers)
         return web.Response(body=data, headers=headers)
@@ -1128,7 +1211,7 @@ class FilesHttp:
         页面来自不透明源（Origin: null），body 是 text/plain（简单请求，不走预检）。"""
         from ..works.builders import SITE_STORE_MAX, site_dir, site_store_write
 
-        cors = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"}
+        cors = {"Cache-Control": "no-store", **self._site_cors(req)}
         tok = site_dir(self.app, req.match_info["token"]) or ""
         if not self._site_row(tok):
             return web.Response(status=404, headers=cors)

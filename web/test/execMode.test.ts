@@ -11,10 +11,12 @@ function fake(respond: (method: string) => unknown) {
   const calls: { method: string; params: unknown }[] = []
   const err = (code: string) => Object.assign(new Error(code), { code })
   const events = new Set<(e: { event: string }) => void>()
+  const stateSubs = new Set<(info: { state: string }) => void>()
   const c = {
     calls,
     info: { state: 'connected' },
     emit(event: string) { events.forEach(fn => fn({ event })) },
+    emitState(state: string) { c.info.state = state; stateSubs.forEach(fn => fn(c.info)) },
     request: async (method: string, params: unknown = {}) => {
       calls.push({ method, params })
       const r = respond(method)
@@ -24,6 +26,7 @@ function fake(respond: (method: string) => unknown) {
       return r
     },
     on(fn: (e: { event: string }) => void) { events.add(fn); return () => events.delete(fn) },
+    onState(fn: (info: { state: string }) => void) { stateSubs.add(fn); fn(c.info); return () => stateSubs.delete(fn) },
   }
   return c as any
 }

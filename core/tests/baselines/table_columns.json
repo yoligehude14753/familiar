@@ -15,6 +15,41 @@
    "state": "TEXT",
    "updated_at": "REAL"
   },
+  "agent_ingest_sources": {
+   "created_at": "REAL",
+   "cursor": "TEXT",
+   "deleted_at": "REAL",
+   "error": "TEXT",
+   "items_count": "INTEGER",
+   "last_synced_at": "REAL",
+   "origin": "TEXT",
+   "permission": "TEXT",
+   "platform": "TEXT",
+   "read_enabled": "INTEGER",
+   "source": "TEXT",
+   "state": "TEXT",
+   "sync_enabled": "INTEGER",
+   "updated_at": "REAL"
+  },
+  "agent_observation_bodies": {
+   "obs_id": "TEXT",
+   "text": "TEXT"
+  },
+  "agent_observations": {
+   "content_hash": "TEXT",
+   "created_at": "REAL",
+   "device_id": "TEXT",
+   "entities": "TEXT",
+   "event": "TEXT",
+   "event_class": "TEXT",
+   "id": "TEXT",
+   "kind": "TEXT",
+   "observed_at": "REAL",
+   "raw_ref": "TEXT",
+   "source": "TEXT",
+   "summarized_at": "REAL",
+   "ttl_until": "REAL"
+  },
   "apns_live_tokens": {
    "node_id": "TEXT",
    "token": "TEXT",
@@ -204,8 +239,10 @@
    "compaction_id": "TEXT",
    "created_at": "REAL",
    "first_message_id": "TEXT",
+   "first_seq": "INTEGER",
    "flushed": "INTEGER",
    "last_message_id": "TEXT",
+   "last_seq": "INTEGER",
    "model": "TEXT",
    "replaced": "INTEGER",
    "session_id": "TEXT",
@@ -797,9 +834,11 @@
    "stance": "TEXT"
   },
   "memory_fts": {
+   "bigrams": "",
    "kind": "",
    "ref": "",
-   "text": ""
+   "text": "",
+   "topic": ""
   },
   "memory_items": {
    "consolidated": "INTEGER",
@@ -824,14 +863,6 @@
    "session_id": "TEXT",
    "turn_ref": "TEXT"
   },
-  "memory_vectors": {
-   "dim": "INTEGER",
-   "hash": "TEXT",
-   "model": "TEXT",
-   "ref": "TEXT",
-   "updated_at": "REAL",
-   "vec": "BLOB"
-  },
   "message_reactions": {
    "by": "TEXT",
    "emoji": "TEXT",
@@ -853,6 +884,7 @@
    "reply_to": "TEXT",
    "role": "TEXT",
    "session_id": "TEXT",
+   "session_seq": "INTEGER",
    "tool_call_id": "TEXT",
    "tool_calls": "TEXT",
    "updated_at": "REAL"
@@ -903,6 +935,29 @@
    "status": "TEXT",
    "subject": "TEXT",
    "via": "TEXT"
+  },
+  "participant_invites": {
+   "created_at": "REAL",
+   "created_by": "TEXT",
+   "expires_at": "REAL",
+   "invite_id": "TEXT",
+   "owner_core": "TEXT",
+   "revoked_at": "REAL",
+   "session_id": "TEXT",
+   "token_sha": "TEXT",
+   "used_at": "REAL"
+  },
+  "participants": {
+   "created_at": "REAL",
+   "credential_sha": "TEXT",
+   "display_name": "TEXT",
+   "invite_id": "TEXT",
+   "last_seen_at": "REAL",
+   "owner_core": "TEXT",
+   "participant_id": "TEXT",
+   "revoked_at": "REAL",
+   "session_id": "TEXT",
+   "status": "TEXT"
   },
   "pay_consents": {
    "app": "TEXT",
@@ -1197,6 +1252,28 @@
    "rc_id": "TEXT",
    "seq": "INTEGER"
   },
+  "resource_capacities": {
+   "capacity": "INTEGER",
+   "resource_id": "TEXT",
+   "updated_at": "REAL"
+  },
+  "resource_leases": {
+   "attempt": "INTEGER",
+   "closed_at": "REAL",
+   "expires_at": "REAL",
+   "issued_at": "REAL",
+   "lease_id": "TEXT",
+   "owner_core": "TEXT",
+   "owner_task": "TEXT",
+   "renewed_at": "REAL",
+   "resource_id": "TEXT",
+   "state": "TEXT"
+  },
+  "resource_peer_nonces": {
+   "expires_at": "REAL",
+   "nonce": "TEXT",
+   "peer_core": "TEXT"
+  },
   "review_feedback": {
    "at": "REAL",
    "feedback_id": "TEXT",
@@ -1288,11 +1365,13 @@
    "depth": "INTEGER",
    "kind": "TEXT",
    "manual_unread": "INTEGER",
+   "next_message_seq": "INTEGER",
    "parent_id": "TEXT",
    "pinned": "INTEGER",
    "pinned_at": "REAL",
    "seen_at": "REAL",
    "session_id": "TEXT",
+   "settled_turn_seq": "INTEGER",
    "summary": "TEXT",
    "title": "TEXT",
    "updated_at": "REAL"

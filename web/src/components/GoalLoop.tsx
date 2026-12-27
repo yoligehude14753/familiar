@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { go, useCore } from '../lib/core'
 import { when } from '../lib/format'
-import { bgHeld, canResume, canRunNow, EVERY_PRESETS, everyText, finishedText, lastStepDoParams, lastStepExecutable, lastStepResult, lastStepRetry, loopLine, loopOn, loopProgress, loopTone, nextText, runResult, segmentList, tokens, triggerText, untilText, usageText, waitingConfirm, waitingYou, type GoalLoop, type LoopOp, type LoopRun } from '../lib/goalLoop'
+import { bgHeld, canResume, canRunNow, EVERY_PRESETS, everyText, finishedText, lastStepDoParams, lastStepExecutable, lastStepResult, lastStepRetry, loopLine, loopOn, loopProgress, loopTone, nextText, runErrorText, runResult, segmentList, tokens, triggerText, untilText, usageText, waitingConfirm, waitingYou, type GoalLoop, type LoopOp, type LoopRun } from '../lib/goalLoop'
 import { t as tr } from '../lib/i18n'
 import type { Goal } from '../lib/types'
 import { Icon } from './Icon'
@@ -85,7 +85,8 @@ function LoopCard({ g, l, system, onChanged }: { g: Detail; l: GoalLoop; system:
   const lr = l.last_run
   const [lrText, lrTone] = lr ? runResult(lr.status, lr.error, lr.reason_code) : ['', '' as const]
   const next = nextText(l)
-  const err = l.display?.state === 'failing' ? (lr?.error || (l.reason && !['user', 'no_progress', 'done', 'deadline', 'stopped', 'goal_done'].includes(l.reason) ? l.reason : '')) : ''
+  const err = l.display?.state === 'failing' ? runErrorText(lr?.error) : ''
+  const lrErr = lr?.status === 'failed' ? runErrorText(lr.error) : ''
   return (
     <div className="lp-card">
       <p className="lp-status"><span className={`chip ${tone}`}>{loopLine(l)}</span></p>
@@ -100,7 +101,7 @@ function LoopCard({ g, l, system, onChanged }: { g: Detail; l: GoalLoop; system:
         <dt>{tr('上次运行')}</dt>
         <dd>{lr ? <>
           <span>{when(lr.at)}</span> <span className={`chip ${lrTone}`}>{lrText}</span>
-          {(lr.note || (lr.status === 'failed' && lr.error)) && <span className="lp-note muted">{lr.note || lr.error}</span>}
+          {(lr.note || lrErr) && <span className="lp-note muted">{lr.note || lrErr}</span>}
         </> : <span className="muted">{tr('还没跑过')}</span>}</dd>
         <dt>{tr('下次运行')}</dt><dd>{next || <span className="muted">{bgHeld(l) ? tr('后台已暂停') : canResume(l) ? tr('停着，不会自动运行') : tr('还没定')}</span>}</dd>
         <dt>{tr('用量')}</dt><dd>{usageText(l)}</dd>
@@ -123,7 +124,7 @@ function LoopCard({ g, l, system, onChanged }: { g: Detail; l: GoalLoop; system:
       </div>
       <Runs goalId={g.goal_id} stamp={`${l.rounds ?? 0}:${lr?.run_id ?? ''}:${lr?.status ?? ''}`} />
       {confirmStop && <Dialog title={tr('停止持续推进？')} onClose={() => setConfirmStop(false)}>
-        <p className="t-body">{tr('停止后 mili 不再自动推进这个目标，目标本身还在。之后可以在「⋯」里重新开始。')}</p>
+        <p className="t-body">{tr('停止后 mili 不再持续推进这个目标，目标本身还在。之后可以在「⋯」里重新开始。')}</p>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button className="btn" onClick={() => setConfirmStop(false)}>{tr('取消')}</button>
           <button className="btn danger" disabled={!!busy} onClick={async () => { if (await run('stop')) setConfirmStop(false) }}>{tr('停止@@loop')}</button>
@@ -214,13 +215,14 @@ function Runs({ goalId, stamp }: { goalId: string; stamp: string }) {
           {runs.map((r) => {
             const [txt, tone] = runResult(r.status, r.error, r.reason_code)
             const why = triggerText(r.trigger)
+            const rErr = runErrorText(r.error)
             return <li key={r.run_id} className="lp-run">
               <span className="lp-run-head">
                 <span className="t-body">{when(r.started_at)}</span>
                 <span className={`chip ${tone}`}>{txt}</span>
                 {why && <span className="t-caption muted">{why}</span>}
               </span>
-              {(r.note || r.error) && <span className={`t-body ${r.status === 'failed' && !r.note ? 'lp-err' : 'muted'}`}>{r.note || r.error}</span>}
+              {(r.note || rErr) && <span className={`t-body ${r.status === 'failed' && !r.note ? 'lp-err' : 'muted'}`}>{r.note || rErr}</span>}
               {!!r.tokens && <span className="t-caption muted">{tr('用量 {0}', tokens(r.tokens))}</span>}
             </li>
           })}

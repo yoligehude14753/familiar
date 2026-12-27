@@ -1,9 +1,8 @@
 // 出处：nanoMuse harness/desktop/tests/navigation.test.mjs（GPL-3.0-or-later，commit f86708a）
-// Where the main window may navigate (src/navigation.ts): the Host's origin compared as a
-// parsed URL, the shell's own pages from disk, http(s) to the browser, the rest dropped.
+// 主框架只放行包内文档，http(s) 一律交给外部浏览器。
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { installNavigationGuard, mediaPermissionAllowed, navigationGuard, navigationVerdict, ownPage, sameOrigin } from "../dist/navigation.js";
+import { installNavigationGuard, mediaPermissionAllowed, navigationGuard, navigationVerdict, sameOrigin } from "../dist/navigation.js";
 
 const HOST = "http://127.0.0.1:38421/?token=abc";
 const OWN = "file:///opt/nanoMuse/resources/app.asar/resources";
@@ -28,21 +27,18 @@ test("the Familiar site: user-info, sibling hosts and http downgrade are not our
   assert.equal(sameOrigin("http://familiar.yoliyoli.uk/", FAMILIAR), false);
 });
 
-test("only the shell's own pages come from disk", () => {
-  assert.equal(ownPage(`${OWN}/loading.html?lang=zh`, OWN), true);
-  assert.equal(ownPage("file:///etc/passwd", OWN), false);
-  assert.equal(ownPage(`${OWN}-other/x.html`, OWN), false, "a sibling directory with the same prefix is not ours");
-  assert.equal(ownPage("http://127.0.0.1:38421/loading.html", OWN), false);
-});
-
-test("the verdict: stay, open outside, or drop", () => {
-  assert.equal(navigationVerdict("http://127.0.0.1:38421/x", HOST, OWN), "allow");
-  assert.equal(navigationVerdict(`${OWN}/loading.html`, HOST, OWN), "allow");
-  assert.equal(navigationVerdict("https://nanomuse.cn/docs/desktop", HOST, OWN), "external");
-  assert.equal(navigationVerdict("http://127.0.0.1:38421@evil.example/", HOST, OWN), "external", "to the browser, never into the window");
-  assert.equal(navigationVerdict("javascript:alert(1)", HOST, OWN), "deny");
-  assert.equal(navigationVerdict("file:///etc/passwd", HOST, OWN), "deny");
-  assert.equal(navigationVerdict("data:text/html,<b>x</b>", HOST, OWN), "deny");
+test("the verdict: stay in the bundled UI, open outside, or drop", () => {
+  assert.equal(navigationVerdict("app://familiar/index.html#/settings"), "allow");
+  assert.equal(navigationVerdict("app://familiar/group-disabled.html"), "allow");
+  assert.equal(navigationVerdict("app://familiar/other.html"), "deny");
+  assert.equal(navigationVerdict("http://127.0.0.1:38421/x"), "external");
+  assert.equal(navigationVerdict("https://relay.example/h/ovfhx4r6tihnqhrg/"), "external");
+  assert.equal(navigationVerdict(`${OWN}/loading.html`), "deny");
+  assert.equal(navigationVerdict("https://nanomuse.cn/docs/desktop"), "external");
+  assert.equal(navigationVerdict("http://127.0.0.1:38421@evil.example/"), "external");
+  assert.equal(navigationVerdict("javascript:alert(1)"), "deny");
+  assert.equal(navigationVerdict("file:///etc/passwd"), "deny");
+  assert.equal(navigationVerdict("data:text/html,<b>x</b>"), "deny");
 });
 
 test("will-navigate and will-redirect share one guard (win_session_only_host)", () => {
@@ -54,13 +50,13 @@ test("will-navigate and will-redirect share one guard (win_session_only_host)", 
 
 test("the guard cancels off-host top-level moves and hands http(s) to the browser", () => {
   const opened = [];
-  const guard = navigationGuard({ hostUrl: () => HOST, ownResourcesHref: OWN, openExternal: (u) => opened.push(u) });
+  const guard = navigationGuard({ openExternal: (u) => opened.push(u) });
   const run = (url, extra = {}) => {
     let cancelled = false;
     guard({ url, preventDefault: () => { cancelled = true; }, ...extra });
     return cancelled;
   };
-  assert.equal(run("http://127.0.0.1:38421/#/chat"), false, "same origin stays");
+  assert.equal(run("app://familiar/index.html#/chat"), false, "bundled UI stays");
   assert.equal(run("https://evil.example/steal"), true, "a redirect to another site is cancelled");
   assert.deepEqual(opened, ["https://evil.example/steal"]);
   assert.equal(run("javascript:alert(1)"), true);
@@ -74,7 +70,7 @@ test("the guard cancels off-host top-level moves and hands http(s) to the browse
 
 test("the special hook runs first and takes the navigation", () => {
   const seen = [];
-  const guard = navigationGuard({ hostUrl: () => HOST, ownResourcesHref: OWN, openExternal: () => assert.fail("must not open"), special: (u) => { seen.push(u); return u === "app://familiar/__reopen"; } });
+  const guard = navigationGuard({ openExternal: () => assert.fail("must not open"), special: (u) => { seen.push(u); return u === "app://familiar/__reopen"; } });
   let cancelled = false;
   guard({ url: "app://familiar/__reopen", preventDefault: () => { cancelled = true; } });
   assert.equal(cancelled, true);

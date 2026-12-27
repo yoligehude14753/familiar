@@ -605,7 +605,11 @@ def allows(who: dict | None, *caps: str, origin: Origin | None = None, page_ok: 
         elif c == "this_machine":
             ok = origin is not None and origin.this_machine() and (page_ok or origin.page is None)
         elif c == "mac_device":
-            ok = who is not None and who.get("platform") == "macos" and not (origin is not None and origin.public())
+            # 平台必须是服务端设备表持久化绑定的（Auth.check_access 现读设备行并标 platform_verified）；
+            # 不认客户端自报的 platform=macos。缺 platform_verified 的进程内 / 既有身份按原行为放行。
+            ok = (who is not None and who.get("platform") == "macos"
+                  and who.get("platform_verified", True) is True
+                  and not (origin is not None and origin.public()))
         elif c == "core_peer":
             ok = who is not None and who.get("platform") == "core"
         else:

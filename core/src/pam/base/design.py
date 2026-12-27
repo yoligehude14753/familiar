@@ -30,7 +30,7 @@ _cache: dict[Path, tuple[tuple[int, int] | None, Any]] = {}
 STAT_TTL_S = 1.0  # 同一个文件两次 stat 之间至少隔这么久：prompt / policy 在热路径上一轮读成千上万次，每次 stat 在 Windows 杀软 / 慢盘上一慢就是秒级、全压在事件循环线程；热加载「下一轮对话生效」1 s 足够
 _checked: dict[Path, float] = {}  # 文件上次 stat 的 monotonic 时刻
 _errors: dict[Path, dict] = {}  # 覆盖文件 / 注册表读坏的原因（policy_error 读；文件修好或删掉就清）
-_policies: dict[str, tuple[tuple, Any, Any, "Policy"]] = {}
+_policies: dict[str, tuple[tuple, Any, Any, "Policy", tuple[Path, ...]]] = {}
 _editable_index: list = [None, {}]  # [注册表 units 对象, {(kind, path): (第几条, editable)}]
 _warned: set = set()
 
@@ -193,7 +193,7 @@ class Policy:
     def __init__(self, domain: str, data: dict, sources: list[str]):
         self.domain, self.data, self.sources = domain, data, sources
 
-    def get(self, key: str, default: Any = None) -> Any:
+    def _lookup(self, key: str, default: Any = None) -> Any:
         cur: Any = self.data
         for part in key.split("."):
             if not isinstance(cur, dict) or part not in cur:
@@ -204,7 +204,15 @@ class Policy:
                 _warned.add((self.domain, key))
                 log.warning("policy %s.%s 的值 %r 和默认值类型不符，改用默认值 %r", self.domain, key, cur, default)
             return default
+        return cur
+
+    def get(self, key: str, default: Any = None) -> Any:
+        cur = self._lookup(key, default)
         return copy.deepcopy(cur) if isinstance(cur, (dict, list)) else cur  # 同一个 Policy 会被多次取用（policy() 有缓存），调用方改了也不串
+
+    def raw(self, key: str, default: Any = None) -> Any:
+        """只读取值：同一套类型判定，但不复制表 / 数组；调用方约定不修改返回值。"""
+        return self._lookup(key, default)
 
     def as_dict(self) -> dict:
         return copy.deepcopy(self.data)
@@ -261,14 +269,21 @@ def policy(domain: str) -> Policy:
     if not DOMAIN_RE.match(domain or ""):
         raise ValueError(f"领域名只能是小写字母、数字、下划线：{domain!r}")
     rel = f"policies/{domain}.toml"
-    base = _read(PROMPTS_DIR / rel, tomllib.loads, strict=True)
+    base_p = PROMPTS_DIR / rel
     dd = design_dir()
-    over = _read(dd / rel, tomllib.loads, strict=False) if dd is not None and _editable(("policy",), rel) else None
+    key = (str(base_p), str(dd) if dd is not None else None)
+    now = time.monotonic()
+    hit = _policies.get(domain)
+    if (hit and hit[0] == key and all(now - _checked.get(p, -STAT_TTL_S) < STAT_TTL_S for p in hit[4])):
+        return hit[3]
+    over_p = dd / rel if dd is not None and _editable(("policy",), rel) else None
+    base = _read(base_p, tomllib.loads, strict=True)
+    over = _read(over_p, tomllib.loads, strict=False) if over_p is not None else None
+    files = (base_p, over_p, PROMPTS_DIR / REGISTRY) if over_p is not None else (base_p, PROMPTS_DIR / REGISTRY)
     # _read 按 (mtime, size) 缓存解析结果：两个文件都没变时拿到的是同一对对象，直接复用上次合好的 Policy。
     # 列表接口每条记录要取好几次参数（goals.list 900 个目标约 5000 次），每次深拷贝 + 合并占了大半耗时。
-    key = (dd, id(base), id(over))
-    hit = _policies.get(domain)
-    if hit and hit[0] == key and hit[1] is base and hit[2] is over:
+    if hit and hit[1] is base and hit[2] is over:
+        _policies[domain] = (key, base, over, hit[3], files)
         return hit[3]
     data = copy.deepcopy(base) if isinstance(base, dict) else {}
     sources = [str(PROMPTS_DIR / rel)] if isinstance(base, dict) else []
@@ -276,7 +291,7 @@ def policy(domain: str) -> Policy:
         data = merge(data, copy.deepcopy(over))
         sources.append(str(dd / rel))
     pol = Policy(domain, data, sources)
-    _policies[domain] = (key, base, over, pol)
+    _policies[domain] = (key, base, over, pol, files)
     return pol
 
 

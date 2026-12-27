@@ -100,13 +100,14 @@ def test_registry_fields_are_valid(scanned):
     assert not set(T.TABLES) & set(T.PENDING_DROP_TABLES) and not set(T.KV) & set(T.PENDING_DROP_KV)
 
 
-# ---------------------------------------------------------------- Familiar Group 的 15 张表（FIX-08）
+# ---------------------------------------------------------------- Familiar Group 的团队与协作表
 
-# 团队核（U26）的 14 张表：teams / members / audit_events、五个域面的迭代 / 检视 / 打包分享 / 项目。
-# B1 时属主先记在 U06（身份与访问）下面，U26 进 UNITS.toml 后正式迁过来；这 14 张不许再回退到 U06。
+# 团队核（U26）的表：团队、单会话邀请与参与者、迭代、检视、打包分享、项目。
+# B1 时属主先记在 U06（身份与访问）下面，U26 进 UNITS.toml 后正式迁过来；这些表不许再回退到 U06。
 # WP-02（REV-02）：project_acl 已下线（路径级 ACL 与 6 角色矩阵一起移除），从名单里删掉。
 GROUP_TABLES = (
     "teams", "members", "audit_events",
+    "participant_invites", "participants",
     "iterations", "checkpoints", "it_sessions",
     "reviews", "review_findings", "review_feedback",
     "bundles", "sync_jobs", "share_links",
@@ -115,7 +116,7 @@ GROUP_TABLES = (
 
 
 def test_group_tables_owned_by_u26(scanned):
-    """14 张 Group 表的属主单元必须都是 U26（团队核），且属主模块 / 建表模块都登记在同一个单元下。"""
+    """Group 表的属主单元必须都是 U26（团队核），且属主模块 / 建表模块都登记在同一个单元下。"""
     units = {u["id"]: u["name"] for u in tomllib.loads((ROOT / "core/UNITS.toml").read_text(encoding="utf-8"))["unit"]}
     assert "U26" in units, "UNITS.toml 里没有 U26：团队核的单元登记丢了"
     for name in GROUP_TABLES:
@@ -125,7 +126,7 @@ def test_group_tables_owned_by_u26(scanned):
         assert r.module and scanned.module_unit.get(r.module) == "U26", f"{name}: 属主模块 {r.module} 不在 U26 下"
         assert not r.created_in or scanned.module_unit.get(r.created_in) == "U26", \
             f"{name}: 建表模块 {r.created_in} 不在 U26 下"
-    # 这 14 张之外的表不该挂在 U26 上（团队核只登记自己这 14 张）
+    # 名单之外的表不该挂在 U26 上
     stray = sorted(n for n, r in T.all_tables().items() if r.owner == "U26" and n not in GROUP_TABLES)
     assert not stray, f"U26 下多登记了不属于团队核的表：{stray}"
     # U06 只留身份与访问自己的表

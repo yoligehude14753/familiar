@@ -49,7 +49,7 @@ test('进行中的那句分本机 / 本机加局域网', () => {
 test('引擎一行：名字 · 本机 / 地址，下面写模型或说明', () => {
   assert.equal(engineLabel(eng()), 'Ollama · 本机')
   assert.equal(engineLabel(vllm), 'vLLM · 192.168.1.20')
-  assert.equal(engineLabel(eng({ name: '', kind: 'sglang', where: 'lan', host: '10.0.0.8' })), 'sglang · 10.0.0.8')
+  assert.equal(engineLabel(eng({ name: '', kind: 'sglang', where: 'lan', host: '10.0.0.8' })), 'SGLang · 10.0.0.8')
   assert.equal(engineSub(eng()), 'qwen2.5:7b')
   assert.equal(engineSub(eng({ model: null })), '引擎运行中，尚未确认可聊天的模型') // 不再从 models[0] 自推聊天候选
   assert.equal(engineSub(eng({ model: null, models: ['nomic-embed-text'], chat_capable: false })), '引擎运行中，但缺少可聊天的模型')

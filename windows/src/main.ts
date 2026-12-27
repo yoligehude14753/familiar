@@ -5,21 +5,25 @@ import * as os from 'os'
 import * as path from 'path'
 import { pathToFileURL } from 'url'
 import { createTray, destroyTray, refreshTrayMenu, setTrayUpdate } from './tray'
-import { deviceId, fromHost, setupBridge } from './bridge'
+import { deviceId, fromHost, pushTransportToContents, setupBridge, type TransportPushKind } from './bridge'
 import { setupAgentIngest } from './agent-ingest-host'
 import { IngestHub } from './ingest-host'
-import { hostUrl, setHostUrl } from './host'
+import { choosingHost, hostUrl, setPendingCoreBase } from './host'
 import { PLATFORM_SHARE_UA_TOKEN, handleWindowOpen, installNavigationGuard, navigationGuard, sameOrigin } from './navigation'
 import { installWindowPermissions } from './window-permissions'
-import { FIRST_OPEN_URL, appFile, appReloadUrl, entryUrl, fallbackUrls, isFirstOpen, joinLoadUrl, joinedAlreadyText, pageEntryUrl, preferLiveLocal, teamInviteLoadUrl, trustedBootstrap } from './entry'
-import { resolveLoadFailure, resolveStart, resolveTarget, type Route } from './entry-route'
+import { FIRST_OPEN_URL, appFile, appReloadUrl, joinLoadUrl, joinedAlreadyText, pageEntryUrl, teamInviteLoadUrl } from './entry'
+import { bundledPage, resolveStart, resolveTarget, trustedBootstrap, type Route } from './entry-route'
 import { GROUP_ENABLED, shellPage } from './features'
-import { boundedLoad, JoinSwitch, switchFailedText, type SwitchOutcome } from './entry-switch'
+import { JoinSwitch, switchFailedText, type SwitchOutcome } from './entry-switch'
 import type { StoredSession } from './session-store'
-import { LocalCore, SOLO_URL, isLocalCoreUrl, coreJsonPort, defaultHome, pamLocalHeaders, paths, portMismatchHint, setInstallLang } from './local-core'
+import { LocalCore, defaultHome, pamLocalHeaders, setInstallLang } from './local-core'
 import { KEEPER_LOGIN_NAME, haltKeeper, keeperEndpoint, keeperKillCommand, launchKeeper } from './core-keeper'
 import { installCoreUpdate } from './core-maintenance'
-import { clearEntry, discardSwitchBackups, restoreSession, saveSession, savePendingJoin, savePendingShare, keeperLoginDone, loadCustomEntry, loadEntry, loadSession, loginItemDone, saveCustomEntry, saveEntry, setKeeperLoginDone, setLoginItemDone } from './store'
+import {
+  clearEntry, discardSwitchBackups, loadBinding, loadCustomEntry, loadEntry, loadSession, restoreSession,
+  saveCustomEntry, saveEntry, saveSession, savePendingJoin, savePendingShare,
+  keeperLoginDone, hasLocalBinding, loginItemDone, setKeeperLoginDone, setLoginItemDone,
+} from './store'
 import { keepAwakeOffFile, keepAwakeWanted } from './keep-awake'
 import { LoginItem } from './login-item'
 import { loadBuildInfo } from './build-info'
@@ -28,11 +32,14 @@ import { VARIANT, acceptedSchemes } from './variant'
 import { INSTALLER_TIMEOUT_MS, UPDATE_OFF, Updater, installLinuxPackage, installerBusyCommand, isUpdateInstaller, replaceFileAtomic, updateBases, updateOff, updatePlatform, type ReadyUpdate } from './update'
 import { Reminder, remindsUpdate, updateLabels } from './update-remind'
 import { judge, readSignature } from './signature'
-import { CHANGE_ENTRY_URL, REOPEN_URL, SPLASH_BG, USE_LOCAL_URL, splashUrl } from './splash'
+import { REOPEN_URL, SPLASH_BG, splashUrl } from './splash'
 import { shareInvite } from './share-code'
 import { describeLink, inviteLink, joinLink, redactArgs, shareLink } from './deep-link'
 import { logLine, openLog } from './exit-log'
 import { GPU_SOFT_SWITCHES, gpuAfterCrash, gpuAfterHealthyLoad, gpuAfterQuit, gpuBootPlan, gpuBootSentinel, parseGpuState, shouldRelaunchForGpu, type GpuCrashState } from './gpu-heal'
+import { shellPlatform } from './capabilities'
+import { NativeCoreTransport } from './transport/native-transport'
+import { NodeService } from './node'
 
 const APP_ID = VARIANT.appId
 // 认 / 登记的深链 scheme 全集：本档协议 + 构建期注入的历史别名（build-info.json 的 variant.legacy_schemes）。
@@ -44,6 +51,8 @@ const UPDATE_EVERY_MS = 30 * 60_000
 
 let mainWindow: BrowserWindow | null = null
 let windowReady = false
+let nativeTransport: NativeCoreTransport | null = null
+let nodeService: NodeService | null = null
 /** 冷启动时命令行 / open-url 带来的壳内地址（`app://familiar/index.html#join=…` 的加入链接，或无团队档的团队邀请说明页）：
  *  窗口还没建，createWindow 首次加载就用它。链接原文不落盘（带令牌），这里只存壳要加载的地址。 */
 let pendingLinkUrl: string | null = null
@@ -131,10 +140,7 @@ app.on('quit', (_e, code) => logLine(`quit exitCode=${code}`))
 
 const CRASH_RELOAD_GAP_MS = 5 * 60_000
 
-/** 入口连着失败几轮之后给逃生钮（NEW-05 / BUG-17）：包内页不计（它永远打得开，resolveLoadFailure 直接 ignore），
- *  远端入口和起不来的本机核都算 —— 两种都是「用户此刻打不开 Familiar」，都该有个能点的出口 */
-const ESCAPE_AFTER_ROUNDS = 3
-let remoteFailures = 0
+const PAGE_TIMEOUT_MS = 3000
 
 /** 自己要退出的地方都走这里，日志里写明是谁要退 */
 function quitFor(reason: string): void {
@@ -152,7 +158,10 @@ const localCore = new LocalCore(
   () => haltKeeper(keeperEndpoint(os.userInfo().username)))
 // 「保持这台电脑常开」由本机核看护持有（core-keeper.ts / keep-awake.ts）：退出 Familiar 也照样不睡。这里只管开关——关掉写 keep-awake-off，打开删掉，看护 ≤10 秒跟上
 const keepAwakeOff = () => keepAwakeOffFile(localCore.layout.home)
-const keepAwakeState = () => ({ hosting: localCore.installed, on: keepAwakeWanted(localCore.installed, existsSync(keepAwakeOff())) })
+const keepAwakeState = () => {
+  const hosting = hasLocalBinding(localCore)
+  return { hosting, on: keepAwakeWanted(hosting, existsSync(keepAwakeOff())) }
+}
 function setKeepAwake(on: boolean): { ok: boolean; hosting: boolean; on: boolean } {
   let ok = true
   try {
@@ -172,14 +181,11 @@ const loginItem = new LoginItem(
   },
   process.execPath,
   KEEPER_LOGIN_NAME,
-  () => app.isPackaged && localCore.installed,
+  () => app.isPackaged && hasLocalBinding(localCore),
   () => { setLoginItemDone(); setKeeperLoginDone() },
 )
 // 登录时随壳启动：带 --hidden 只进托盘
 const launchedHidden = process.argv.includes('--hidden')
-// 入口连不上时轮换的地址（起始入口 + 出厂入口）；用户换了入口就重算
-let candidates: string[] = []
-
 /** 包内 Core 的界面语言（package_core.mjs --locale），没带 Core 时用发版写的语言 */
 function uiLocale(): typeof buildInfo.locale {
   const f = path.join(runtimeDir, 'locale')
@@ -198,7 +204,7 @@ function readTextFile(f: string): string {
 const updateSources = (): string[] => {
   const env = readFamiliarEnv(localCore.layout.home, localCore.layout.runtime)
   if (updateOff(env.PAM_UPDATE_SITES)) return [UPDATE_OFF]
-  return updateBases(hostUrl(), SOLO_URL, updateSitesFrom(env, VARIANT.publicUpdate !== false))
+  return updateBases(loadSession(localCore)?.base, localCore.url, updateSitesFrom(env, VARIANT.publicUpdate !== false))
 }
 
 const updater = new Updater({
@@ -301,6 +307,7 @@ async function stopCoreForUpdate(): Promise<void> {
 
 /** 覆盖安装没成：把看护与核按这一版拉回来（安装程序接管时不走这里，新版自己会起） */
 async function startCoreAfterUpdate(): Promise<void> {
+  if (!hasLocalBinding(localCore)) return
   await startKeeper()
   if (!(await localCore.waitServing(30_000))) throw new Error('30 秒内没有就绪')
   logLine('更新：本机核已按这一版重新拉起')
@@ -331,7 +338,7 @@ function installLinuxUpdate(r: ReadyUpdate): boolean {
       setImmediate(() => quitFor('installing update'))
     },
     // failed 走这里：没换成、已经回滚。壳**不重启**，留在原地把这一版的核拉回可用（否则用户落到「壳开着、核没了」）
-    rollback: () => localCore.start(),
+    rollback: () => hasLocalBinding(localCore) ? localCore.start() : undefined,
     fail: (reason) => updater.installFailed(reason),
   }, logLine)
   return true
@@ -383,12 +390,10 @@ if (!gotTheLock) {
     const seen = describeLink(args, SCHEMES)
     if (seen !== 'none') logLine(`deep link: ${seen}`) // 只记种类和长度，不记内容（含一次性令牌 / 口令）
     const join = joinLink(args, SCHEMES)
-    if (join && !loadSession()) {
+    if (join && (choosingHost || !loadSession(localCore))) {
+      setPendingCoreBase(null)
       savePendingJoin(join)
-      // 两种写法都变成「窗口加载一个带 #join= 载荷的地址」：网页入口（https://…#join=…）直接加载它；
-      // 自家 scheme（familiar://join#…）交给包内分流页，载荷放进 hash（app://familiar/index.html#join=…，见 entry.joinLoadUrl）。
-      // 页面自己擦 hash、Noise 兑换、种 cookie。以前自家 scheme 只发一条 pam-join-link 事件，web 没有监听者，冷启动时窗口还没建，没人接。
-      // 不写 entry.json（用 load 而不是 navigate：URL 里带着一次性配对令牌）。冷启动也走同一条 pendingLinkUrl，等窗口建好首次加载。
+      // 两种写法都只把载荷交给包内前端。令牌不进日志或绑定记录。
       const target = joinLoadUrl(join)
       if (!target) return
       if (mainWindow && !mainWindow.isDestroyed()) void load(target)
@@ -419,7 +424,11 @@ if (!gotTheLock) {
     if (w && !w.isDestroyed()) void w.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent('pam-share-code', { detail: ${JSON.stringify(code)} }))`).catch(() => {})
   }
   app.on('second-instance', (_event, args) => { receiveLink(args); showWindow() })
-  app.on('open-url', (event, url) => { event.preventDefault(); receiveLink([url]); showWindow() })
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    // 加密会话要等系统存储就绪后才能判断，冷启动不能提前把已绑定用户当作首启。
+    void app.whenReady().then(() => { receiveLink([url]); showWindow() })
+  })
 
   app.whenReady().then(() => {
     nativeTheme.themeSource = 'light' // 标题栏、菜单和包内 Web 共用固定的浅暖色外观
@@ -434,8 +443,55 @@ if (!gotTheLock) {
       const file = appFile(webDir, req.url)
       return file ? net.fetch(pathToFileURL(file).href) : new Response('not found', { status: 404 })
     })
+    const pushTransport = (kind: TransportPushKind, payload: unknown): void => {
+      const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+      pushTransportToContents(contents, kind, payload)
+    }
+    const nodePlatform = shellPlatform(process.platform)
+    nativeTransport = new NativeCoreTransport({
+      platform: nodePlatform,
+      userData: app.getPath('userData'),
+      getWebContents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
+      onSession: (session, _reason) => {
+        pushTransport('session', session)
+        if (session) {
+          try {
+            const binding = loadBinding(localCore)
+            const stored = { ...session, base: session.base } as StoredSession
+            saveSession(stored, binding, localCore)
+          } catch (err) {
+            logLine('原生会话落盘失败（原生存储仍持有刷新令牌）', err)
+          }
+        }
+      },
+      onState: (state) => {
+        pushTransport('state', state)
+        if ((state.state === 'connected' || state.state === 'local') && nodeService) {
+          const service = nodeService
+          void service.start()
+            .then(() => service.startAgentWorker())
+            .catch((err) => logLine('节点服务注册失败', err))
+        }
+      },
+      onHello: (hello) => pushTransport('hello', hello),
+      onEvent: (event) => pushTransport('event', event),
+      onHttpPush: (push) => pushTransport('http', push),
+      onWsPush: (push) => pushTransport('ws', push),
+      localCoreUrl: localCore.url,
+      localCoreHeaders: () => pamLocalHeaders(localCore.layout.home),
+      displayName: () => os.hostname(),
+      build: String(buildInfo.build || ''),
+    })
+    nodeService = new NodeService({
+      transport: nativeTransport,
+      platform: nodePlatform,
+      nodeId: deviceId(loadSession(localCore)),
+      displayName: os.hostname(),
+      userData: app.getPath('userData'),
+      localCore,
+    })
     setupBridge({
-      navigate: (url) => navigate(url),
+      navigate,
       entryFollowSession,
       switching: () => !!joinSwitch.active,
       clearLocalStorage: async () => {
@@ -450,6 +506,9 @@ if (!gotTheLock) {
       showWindow,
       keepAwake: { get: keepAwakeState, set: setKeepAwake },
       loginItem: { get: () => loginItem.get(), set: (on) => loginItem.set(on) },
+      transport: nativeTransport,
+      node: nodeService,
+      getWebContents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
     })
     // 读本机其他 AI 工具的会话传给 Core（页面连上 Core 后开始，Core 就在本机时它会说不用）；浏览记录、书签、文件同 Mac 一样采集后推给 Core
     const ingest = IngestHub.create({
@@ -458,7 +517,7 @@ if (!gotTheLock) {
       dataDir: path.join(app.getPath('userData'), 'ingest'),
       log: (m) => console.warn(m),
     })
-    setupAgentIngest({ contents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null), fromHost, deviceId, ingest })
+    setupAgentIngest({ contents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null), fromHost, deviceId: () => deviceId(loadSession(localCore)), ingest })
     // 安装版第一次运行登记开机自启（--hidden 只进托盘，后台收通知）；之后以用户在系统「启动应用」里的设置为准，不再改
     if (app.isPackaged && !loginItemDone()) {
       app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] })
@@ -476,75 +535,72 @@ if (!gotTheLock) {
   })
 }
 
-app.on('before-quit', () => { quitting = true; logLine('before-quit') })
+app.on('before-quit', () => {
+  quitting = true
+  logLine('before-quit')
+  try { nativeTransport?.stopSync('user') } catch { /* exiting */ }
+  void nodeService?.stopAgentWorker().catch(() => {})
+})
 
-/** 换入口：记成用户选的入口（分流页也记，下次打开还在分流页，startUrl）；本机核入口先确保它在跑 */
+/** 登录前只把用户明确选的地址传给包内 Web，关闭进程后不会恢复半份绑定。 */
 function navigate(url: string): void {
-  // 中继不是可加载的网页入口：纵深防御，任何调用方都不许把中继 URL 写进 entry.json / 交给窗口
-  const target = pageEntryUrl(url) ?? (isFirstOpen(url) ? url : FIRST_OPEN_URL)
-  remoteFailures = 0 // 用户/壳自己选了一个新入口：连着失败的轮数从头数
-  saveEntry(target)
-  setCandidates(target)
-  void load(target)
+  const base = pageEntryUrl(url)
+  setPendingCoreBase(base)
+  void load(url)
 }
 
-/** 轮换候选入口：换入口 / 加入成功之后按新入口重算（本机核退休时候选里的本机地址由 entry-route 剔掉） */
-function setCandidates(url: string): void {
-  const sessionBase = loadSession()?.base
-  candidates = isFirstOpen(url) ? [] : fallbackUrls({ entry: url, sessionBase, bootstrap: trustedBootstrap(buildInfo.bootstrap, [url, sessionBase]) })
-}
-
-let navigationId = 0
-
-/** 让窗口加载一个入口；真的加载出来才返回 true（切入口失败要据此回滚，见 entry-switch.ts）。
- *  地址先过入口状态机：本机核退休了就不再加载它的地址（转分流页 / 会话里的远端），其余原样。 */
-async function load(url: string, joining = false): Promise<boolean> {
-  const win = mainWindow
-  if (!win || win.isDestroyed()) return false
-  const id = ++navigationId
-  const route = resolveTarget(url, { installed: localCore.installed, sessionBase: loadSession()?.base })
-  if (route.url !== url) {
-    logLine(`route: ${url} → ${route.url}（${route.reason}）`)
-    url = route.url
-  }
-  setHostUrl(url)
-  if (isLocalCoreUrl(url) && localCore.installed) {
+// 只有绑定在这台电脑上的 Core 才需要唤起。启动和恢复由 Web 展示进度，加载静态页面不等服务。
+function startBoundCore(): void {
+  if (!hasLocalBinding(localCore)) return
+  const start = async () => {
     try {
       if (process.platform === 'win32') await startKeeper()
       else await localCore.start()
-      // 没等到就绪时把「我等的那一头」和「核自己记着的那一头」摆在一起（D-3）：核可能被登录自启的看护起在了默认端口上，
-      // 那种情况下再等 30 秒也不会有结果，日志里得留下能照做的一句话
-      if (!(await localCore.waitServing(30_000))) {
-        const hint = portMismatchHint(localCore.port, coreJsonPort(readTextFile(paths(localCore.layout).coreJson)))
-        if (hint) logLine(hint)
-        const notice = localCore.failureNotice(uiLocale())
-        if (notice) logLine(`route: 本机 Familiar 没能起来：${notice}`)
-      }
-    } catch (err) {
-      console.error('Failed to start local core:', err)
-    }
+      if (await localCore.waitServing(30_000)) return
+    } catch (err) { logLine('本机 Familiar 启动失败', err) }
+    // 看护在另一个进程里自愈失败时保留具体修复建议，不把已加载的 Web 换成原生遮罩。
+    const notice = localCore.failureNotice(uiLocale())
+    const win = mainWindow
+    if (!notice || !win || win.isDestroyed() || !hasLocalBinding(localCore)) return
+    logLine(`本机 Familiar 没能起来：${notice}`)
+    await dialog.showMessageBox(win, { type: 'warning', message: notice })
   }
-  if (mainWindow !== win || win.isDestroyed() || id !== navigationId) return false
-  const open = async () => {
-    await win.loadURL(appReloadUrl(win.webContents.getURL(), url))
-    return id === navigationId && mainWindow === win
+  void start().catch((err) => logLine('本机 Familiar 状态提示失败', err))
+}
+
+/** 加载本地资源失败时提供手动重开；过时的加载结果不得覆盖新的页面。 */
+let loading = 0
+async function load(target: string, _joining = false): Promise<boolean> {
+  const win = mainWindow
+  if (!win || win.isDestroyed()) return false
+  const attempt = ++loading
+  // 地址先过入口状态机：中继 / 已退休的本机核地址都不作为页面地址；真正加载的永远收口到包内页面。
+  const route = resolveTarget(target, { installed: localCore.installed, sessionBase: loadSession(localCore)?.base })
+  if (route.url !== target) logLine(`route: ${target} → ${route.url}（${route.reason}）`)
+  const page = bundledPage(route.url)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const opened = win.loadURL(appReloadUrl(win.webContents.getURL(), page)).then(async () => {
+    if (attempt !== loading || win.isDestroyed()) return false
+    if (!page.startsWith(FIRST_OPEN_URL)) return true // 无团队版的说明页自带返回按钮
+    // did-finish-load 也会在 index.html 引用的 JS 缺失时触发。确认占位已经被接管，避免空白页。
+    return win.webContents.executeJavaScript(`new Promise(resolve => {
+      const ready = () => document.querySelector('#root > :not(.boot-hold)') || window.pamNative
+      if (ready()) return resolve(true)
+      const observer = new MutationObserver(() => {
+        if (ready()) { observer.disconnect(); resolve(true) }
+      })
+      observer.observe(document.documentElement, { childList: true, subtree: true })
+    })`) as Promise<boolean>
+  })
+  const timeout = new Promise<false>((done) => { timer = setTimeout(() => done(false), PAGE_TIMEOUT_MS) })
+  const ok = await Promise.race([opened, timeout]).catch(() => false)
+  clearTimeout(timer)
+  if (attempt !== loading || mainWindow !== win || win.isDestroyed()) return false
+  if (!ok) {
+    logLine('包内页面未能就绪，等待用户重新打开')
+    void win.loadURL(splashUrl({ locale: uiLocale() })).catch(() => {})
   }
-  try {
-    // join 的时限覆盖整个 deps.load，回滚前不能让包内页读到待撤销的会话。
-    if (joining) return await open()
-    const ok = await boundedLoad(open, () => {
-      if (id === navigationId && !win.isDestroyed()) win.webContents.stop()
-    })
-    if (!ok && id === navigationId && mainWindow === win && !isFirstOpen(url)) {
-      logLine('入口加载超时，改用包内页面')
-      setCandidates(FIRST_OPEN_URL)
-      await load(FIRST_OPEN_URL)
-    }
-    return ok
-  } catch (err) {
-    logLine(`loadURL 失败：${err instanceof Error ? err.message : String(err)}`)
-    return false
-  }
+  return ok
 }
 
 /** 本机核交给看护起和重起（core-keeper.ts），第一次用时登记它的登录自启；已有看护在跑时新起的那个自己退出 */
@@ -561,8 +617,18 @@ function startKeeper(): Promise<void> {
 /** 同一时刻只跑一次切换：session.save 和 firstopen.done 都会喊（页面两个都发），重复的并到同一次上 */
 const joinSwitch = new JoinSwitch()
 
-function entryFollowSession(session: StoredSession, before?: StoredSession | null): void {
+function entryFollowSession(session: StoredSession, beforeOrReload?: StoredSession | null | boolean): void {
+  const reloadArg = typeof beforeOrReload === 'boolean' ? beforeOrReload : undefined
+  const before = beforeOrReload && typeof beforeOrReload === 'object' ? beforeOrReload : undefined
+  setPendingCoreBase(null)
+  // Wave5：运行中换主机由 Web 保留现场，不重载页面、不写入口。
+  if (reloadArg === false) {
+    if (process.platform === 'win32' && sameOrigin(session.base, localCore.url)) startBoundCore()
+    refreshTrayMenu()
+    return
+  }
   if (joinSwitch.active) return
+  if (process.platform === 'win32' && sameOrigin(session.base, localCore.url)) startBoundCore()
   const win = mainWindow
   let attempt = 0
   void joinSwitch.run(session, {
@@ -571,14 +637,12 @@ function entryFollowSession(session: StoredSession, before?: StoredSession | nul
     load: async (url) => {
       if (!win || mainWindow !== win) return false
       const pending = load(url, true)
-      attempt = navigationId
-      const ok = await pending
-      if (ok) setCandidates(url)
-      return ok
+      attempt = loading
+      return await pending
     },
     stop: () => {
-      if (attempt !== navigationId || !win || win.isDestroyed()) return
-      ++navigationId
+      if (attempt !== loading || !win || win.isDestroyed()) return
+      ++loading
       win.webContents.stop()
     },
     retire: (hostId) => localCore.retireIfOther(hostId),
@@ -586,6 +650,7 @@ function entryFollowSession(session: StoredSession, before?: StoredSession | nul
   }).then((outcome) => {
     if (outcome.ok) logLine(`join: 入口 → ${outcome.url}（切换=${outcome.switched} 退休=${outcome.retired}）`)
     else if (win && mainWindow === win) void offerRetry(session, outcome)
+    refreshTrayMenu()
   }).catch((err) => logLine('join: 切入口出错', err))
 }
 
@@ -599,8 +664,8 @@ async function offerRetry(session: StoredSession, outcome: SwitchOutcome): Promi
       ? dialog.showMessageBox(w, { type: 'warning', message: t.message, detail: t.detail, buttons: [t.retry, t.later], defaultId: 0, cancelId: 1, noLink: true })
       : dialog.showMessageBox({ type: 'warning', message: t.message, detail: t.detail, buttons: [t.retry, t.later], defaultId: 0, cancelId: 1, noLink: true }))
     if (response === 0 && !joinSwitch.active) {
-      const before = loadSession()
-      if (saveSession(session)) entryFollowSession(session, before)
+      const before = loadSession(localCore)
+      if (saveSession(session, loadBinding(localCore), localCore)) entryFollowSession(session, before)
     }
   } catch (err) {
     logLine('切入口失败后弹提示失败：', err)
@@ -644,28 +709,13 @@ function createWindow(): void {
   win.webContents.setWindowOpenHandler(({ url }) => {
     return handleWindowOpen(url, (target) => { void shell.openExternal(target).catch(() => {}) })
   })
-  // 主页面去哪只按 navigationVerdict 判（origin 按解析后的 URL 比，前缀比较会放过 https://entry@evil.example/）；
-  // will-redirect 挂同一个处理函数：服务器重定向不经过 will-navigate，以前能把主页面带到别的网站
+  // 主框架只允许包内文档。链接与重定向共用一处判定。
   installNavigationGuard(win.webContents as unknown as Parameters<typeof installNavigationGuard>[0], navigationGuard({
-    hostUrl,
-    ownResourcesHref: pathToFileURL(webDir).href,
     openExternal: (url) => void shell.openExternal(url),
     special: (url) => {
       if (url === REOPEN_URL) {
         reloadedAt = Date.now()
-        void load(hostUrl() || FIRST_OPEN_URL)
-        return true
-      }
-      // 逃生钮①「换个地址」：回包内分流页重填（它永远打得开，也是「我已经有入口」那一页）
-      if (url === CHANGE_ENTRY_URL) {
-        remoteFailures = 0
-        navigate(FIRST_OPEN_URL)
-        return true
-      }
-      // 逃生钮②「切到这台电脑上的 Familiar」：装好了就去它；没装就去分流页的「在这台电脑上运行」（#own）
-      if (url === USE_LOCAL_URL) {
-        remoteFailures = 0
-        navigate(localCore.installed ? `${SOLO_URL}/` : `${FIRST_OPEN_URL}#own`)
+        void load(FIRST_OPEN_URL)
         return true
       }
       return false
@@ -680,48 +730,14 @@ function createWindow(): void {
     if (mainWindow !== win || d.reason === 'clean-exit') return
     if (Date.now() - reloadedAt > CRASH_RELOAD_GAP_MS) {
       reloadedAt = Date.now()
-      void load(hostUrl() || FIRST_OPEN_URL)
+      void load(FIRST_OPEN_URL)
       return
     }
-    void win.loadURL(splashUrl({ locale: uiLocale(), crashed: true })).catch(() => {})
+    void win.loadURL(splashUrl({ locale: uiLocale() })).catch(() => {})
   })
 
-  // 入口连不上（本机核还在起、网络断、地址失效）：3 s 后换下一个候选入口（只有一个就重试它）。
-  // 往哪走由入口状态机定（entry-route.ts）：本机核已经退休就不要再加载它的地址、也不要轮换回它 ——
-  // 以前 candidates 里只有那个退休的本机核地址，轮换一圈还是它，窗口永久停在「暂时连不上，正在重试」。
-  win.webContents.on('did-fail-load', (_e, code, _desc, url, isMainFrame) => {
-    if (!isMainFrame || code === -3 /* ERR_ABORTED：被新导航取代 */) return
-    const failure = { url, installed: localCore.installed, candidates, switching: !!joinSwitch.active, sessionBase: loadSession()?.base, env: process.env.PAM_WEB_URL }
-    const act = resolveLoadFailure(failure)
-    if (act.action === 'ignore') return
-    if (act.action === 'divert') { // 本机核已退休：直接回分流页 / 会话里的远端，不重试也不等 3 s
-      logLine(`route: ${url} 连不上（本机核已退休）→ ${act.url}（${act.reason}）`)
-      setCandidates(act.url)
-      void load(act.url)
-      return
-    }
-    // 一轮 = 换了一个远端入口还是连不上。连着几轮之后就别再让用户干等：那一版启动底上多两个逃生钮（换个地址 / 切本机 Familiar）
-    remoteFailures += 1
-    const escape = remoteFailures >= ESCAPE_AFTER_ROUNDS ? { rounds: remoteFailures, local: localCore.installed } : null
-    if (remoteFailures === ESCAPE_AFTER_ROUNDS) logLine(`route: ${url} 连续 ${remoteFailures} 轮连不上，给出逃生钮`)
-    // W5：连不上的如果是这台电脑上的 Familiar，且本机核状态里有真实的权限类错误（数据目录 ACL 把当前用户挡在外面），
-    // 把原因和恢复提示带到启动底上，不再只循环一句「暂时连不上 Familiar，正在重试…」
-    const notice = sameOrigin(url, SOLO_URL) ? localCore.failureNotice(uiLocale()) : null
-    if (notice) logLine(`route: 本机 Familiar 连不上：${notice}`)
-    void win.loadURL(splashUrl({ locale: uiLocale(), retrying: true, escape, ...(notice ? { notice } : {}) })).catch(() => {}) // 失败后页面是空的：换成「暂时连不上，正在重试」
-    setTimeout(() => {
-      if (mainWindow !== win || !sameOrigin(url, hostUrl())) return
-      const next = resolveLoadFailure({ ...failure, candidates, switching: !!joinSwitch.active })
-      if (next.action === 'rotate') void load(next.url)
-      else if (next.action === 'divert') { setCandidates(next.url); void load(next.url) }
-    }, 3000)
-  })
-  // 真的加载出来了：连着失败的轮数清零（重试底是 data: 地址，不算——不然刚画完就被自己清掉），
-  // 顺手撤掉 GPU 哨兵、把崩溃计数清零（P10：画面画出来了，这一轮 GPU 没崩；降级标记保留，软渲染可以一直用下去）。
-  // 壳自己的启动底（data: 那几版：正在重试 / 页面崩了）不算「界面出来了」：它不依赖 GPU 也不依赖网络，
-  // 拿它清哨兵会把「上次其实没进主界面」这条证据抹掉。
+  // 包内页面加载后即显示。Core 离线、重试和切换路线都不触发浏览器导航。
   win.webContents.on('did-finish-load', () => {
-    if (sameOrigin(win.webContents.getURL(), hostUrl())) remoteFailures = 0
     if (!isSplashUrl(win.webContents.getURL())) {
       const gpu = readGpuState()
       if (gpu.booting || gpu.count) writeGpuState(gpuAfterHealthyLoad(gpu, Date.now()))
@@ -729,55 +745,35 @@ function createWindow(): void {
     showOnce()
   })
 
+  // 关窗收进托盘，已绑定的包内首页才能响应设置和旁聊菜单。
+  const hasTray = createTray(win, { locale: uiLocale(), hasSession: () => !choosingHost && !!loadSession(localCore) })
   win.webContents.on('did-navigate', () => refreshTrayMenu())
-  let hasTray = false
-  // 首份文档完成后才允许托盘或窗口显示，启动时不靠计时器猜测页面是否就绪。
+  let shown = false
+  // 登录自启带 --hidden 时只进托盘；没有可用托盘则必须显示窗口。
   const showOnce = (): void => {
-    if (windowReady || mainWindow !== win || win.isDestroyed()) return
+    if (shown || windowReady || mainWindow !== win || win.isDestroyed()) return
+    shown = true
     windowReady = true
-    hasTray = createTray(win, { locale: uiLocale() })
     if (!(launchedHidden && hasTray)) win.show()
   }
-
-  const entry = loadEntry(), sessionBase = loadSession()?.base
+  const entry = loadEntry()
+  const sessionBase = loadSession(localCore)?.base
   const facts = { env: process.env.PAM_WEB_URL, entry, sessionBase, bootstrap: trustedBootstrap(buildInfo.bootstrap, [entry, sessionBase]), installed: localCore.installed }
-  // P9 日志：把「还没装」和「装过但已退休」分开说。以前一律写「本机核已退休」——第一次装的人看到这句只会以为坏了
-  const localState = localCore.installed
-    ? ''
-    : localCore.retired
-      ? '；本机 Familiar 已退休（retired.json 在：这台电脑加入了别处，旧数据在 archive/）'
-      : '；这台电脑还没装本机 Familiar（没有 config.toml，首次打开走分流页）'
-  /** 第一个要加载的入口（P9）：先看本机默认端口上有没有已经健康答话的本机核（登录自启的看护常常已经起好了），
-   *  有就直接进主界面，不绕道分流页；否则照旧走入口状态机。 */
-  const boot = async (): Promise<void> => {
-    const id = navigationId
-    try {
-      await boundedLoad(async () => {
-        await win.loadURL(splashUrl({ locale: uiLocale() }))
-        return true
-      }, () => { if (id === navigationId && !win.isDestroyed()) win.webContents.stop() })
-    } catch (err) { logLine('启动页加载失败', err) }
-    const live = await localCore.liveNow()
-    if (id !== navigationId || mainWindow !== win) return
-    const picked = preferLiveLocal(resolveStart(facts), { installed: localCore.installed, live, url: localCore.url })
-    const route: Route = picked.route
-    if (picked.fast) logLine(`route: 本机核已在 ${localCore.url} 答话，直接进入（不绕道分流页）`)
-    // 老用户升级自愈：旧磁盘里可能留着脏的 entry.json（比如指向 https://relay.../h/... 的中继 URL）。
-    // resolveStart 已落到 kind='relay'（加载包内前端 app://familiar/index.html），顺手把 entry.json 修成 FIRST_OPEN_URL。
-    if (route.kind === 'relay') {
-      const stored = loadEntry()
-      if (stored !== FIRST_OPEN_URL) {
-        if (saveEntry(FIRST_OPEN_URL)) logLine(`route: 旧 entry.json（${stored ?? '空'}）不是可加载的网页入口，已改写为 ${FIRST_OPEN_URL}`)
-        else logLine('route: entry.json 自愈写不进去（不影响这次加载包内前端）')
-      }
+  const route: Route = resolveStart(facts)
+  // 老用户升级自愈：旧磁盘里可能留着脏的 entry.json（比如指向 https://relay.../h/... 的中继 URL）。
+  if (route.kind === 'relay') {
+    const stored = loadEntry()
+    if (stored !== FIRST_OPEN_URL) {
+      if (saveEntry(FIRST_OPEN_URL)) logLine(`route: 旧 entry.json（${stored ?? '空'}）不是可加载的网页入口，已改写为 ${FIRST_OPEN_URL}`)
+      else logLine('route: entry.json 自愈写不进去（不影响这次加载包内前端）')
     }
-    logLine(`route: 启动 ${route.kind} ${route.url}（${route.reason}${localState}）`)
-    setCandidates(route.url)
-    const url = pendingLinkUrl ?? route.url
-    pendingLinkUrl = null
-    await load(url)
   }
-  void boot()
+  logLine(`route: 启动 ${route.kind} ${route.url}（${route.reason}）`)
+  const firstPage = pendingLinkUrl ?? route.url
+  pendingLinkUrl = null
+  setPendingCoreBase(null)
+  void load(firstPage).then(showOnce)
+  startBoundCore()
   win.on('close', (e) => {
     if (hasTray && !quitting) {
       e.preventDefault()

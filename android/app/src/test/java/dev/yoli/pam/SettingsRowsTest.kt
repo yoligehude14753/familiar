@@ -36,7 +36,7 @@ class SettingsRowsTest {
         // 契约 1：main / models / preferences / security / about（旧 assistant / background / sources / appearance 已并进这 5 组）
         assertEquals(listOf("main", "models", "preferences", "security", "about"), secs.map { it.id })
         assertEquals("行重复", rowKeys.size, rowKeys.toSet().size)
-        assertTrue("proactive" in rowKeys && "naming" in rowKeys && "default-assistant" in rowKeys && "permissions" in rowKeys)
+        assertTrue("proactive" in rowKeys && "appearance" in rowKeys && "default-assistant" in rowKeys && "permissions" in rowKeys)
     }
 
     @Test fun sectionTitlesAreTheFiveContractNames() {

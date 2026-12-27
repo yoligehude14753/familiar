@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { go, useCore, useQuery } from '../lib/core'
 import { t as tr } from '../lib/i18n'
 import { userMessage } from '../lib/errors'
-import { headLine, itemLine, itemName, opensInline, type DelegatedItem } from '../lib/delegated'
+import { askingLine, canSupplement, headLine, itemLine, itemName, opensInline, progressLine, supplementDraft, type DelegatedItem } from '../lib/delegated'
 import type { Message } from '../lib/types'
 import { Icon } from './Icon'
 import { openViewer } from './Browser'
@@ -14,7 +14,7 @@ import { usePoll } from '../lib/poll'
 
 const EVENTS = ['agent.status', 'subagents.updated', 'workflow.updated', 'tasks.updated', 'delta.turn_done', 'delta.tool_started', 'delta.tool_completed']
 
-export function Delegated({ sessionId, onJump }: { sessionId: string | null; onJump: (mid: string) => void }) {
+export function Delegated({ sessionId, onJump, onSupplement }: { sessionId: string | null; onJump: (mid: string) => void; onSupplement?: (item: DelegatedItem) => void }) {
   const c = useCore()
   const q = useQuery<{ items: DelegatedItem[] }>('chat.delegated', sessionId ? { session_id: sessionId } : {}, EVENTS)
   const items = q.data?.items ?? []
@@ -39,6 +39,10 @@ export function Delegated({ sessionId, onJump }: { sessionId: string | null; onJ
     if (x.kind === 'browser' && x.view.task_id) return openViewer(x.view.task_id)
     if (x.kind === 'phone' && x.view.message_id) return onJump(x.view.message_id)
   }
+  const supplement = (x: DelegatedItem) => {
+    if (onSupplement) { onSupplement(x); return }
+    window.dispatchEvent(new CustomEvent('pam:focus-composer', { detail: { prefill: supplementDraft(x), target: { kind: x.kind, key: x.key } } }))
+  }
   return (
     <section className="dlg-box" aria-label={tr('交办的事')}>
       <button className="dlg-head t-caption" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -51,9 +55,13 @@ export function Delegated({ sessionId, onJump }: { sessionId: string | null; onJ
           return (
             <li key={id} className="dlg-row">
               <button className="dlg-main" onClick={() => show(x)}>
-                <span className="t-body dlg-name">{itemName(x)}</span>
-                <span className="t-caption dlg-sub">{itemLine(x, now)}</span>
+                <span className="t-body dlg-name">{itemName(x)}
+                  {canSupplement(x) && <span className="chip dlg-cap">{tr('可补充')}</span>}
+                </span>
+                <span className="t-caption dlg-sub">{[itemLine(x, now), progressLine(x)].filter(Boolean).join(' · ')}</span>
+                {x.asking && askingLine(x.asking) && <span className="t-caption dlg-ask" role="status">{askingLine(x.asking)}</span>}
               </button>
+              {canSupplement(x) && <button className="btn sm" disabled={stopping.has(id)} onClick={() => supplement(x)}>{tr('补充')}</button>}
               <button className="btn sm" disabled={stopping.has(id)} onClick={() => void stop(x)}>{stopping.has(id) ? tr('正在停…') : tr('停止')}</button>
             </li>
           )

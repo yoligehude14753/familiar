@@ -227,10 +227,16 @@ def test_unknown_model_excluded_from_by_model(home: Path) -> None:
     # 每一个进榜的模型都必须「真实有价」
     assert all(book.is_priced(row["model"]) for row in by_model)
     assert by_model[0]["model"] == KNOWN_MODEL  # 有价模型排序照 usd 降序
-    # 未知模型归 "unknown"（§8.2），那不是给用户看的模型名 → 不进 models 榜
+    # 未知名字 "unknown" 不是可展示的模型身份；有名字的无价模型按观测用量进入 models 榜，
+    # 但 pricing_status 明确标 unpriced、usd 为 None，cost.by_model 仍只放有价模型。
     model_ids = [row["id"] for row in data["models"]]
-    assert "unknown" not in model_ids and UNKNOWN_MODEL not in model_ids
+    assert "unknown" not in model_ids and UNKNOWN_MODEL in model_ids
     assert KNOWN_MODEL in model_ids
+    known_row = next(row for row in data["models"] if row["id"] == KNOWN_MODEL)
+    unknown_row = next(row for row in data["models"] if row["id"] == UNKNOWN_MODEL)
+    assert known_row["priced"] is True and known_row["pricing_status"] == "priced"
+    assert unknown_row["priced"] is False and unknown_row["pricing_status"] == "unpriced"
+    assert unknown_row["usd"] is None and unknown_row["tokens"] > 0
     # 它的 token 一分没丢：全量仍在 tokens.total 里（含未知模型那 440,000）
     assert data["tokens"]["total"] == 1_115_000 + 2_200_000 + 3_300_000 + 440_000 + 8_000
     # notes 去防御化：不含「含估算来源 / 含代理价」这类标签
@@ -309,7 +315,7 @@ def test_zero_entries_are_hidden(home: Path) -> None:
         # P2：Agent 的真实会话数就是有效度量；只有「0 会话且 0 token 且 0 美元」的空壳才隐藏。
         assert row["sessions"] > 0 or row["tokens"] > 0 or row["usd"] > 0
     for row in data["models"]:
-        assert row["tokens"] > 0 or row["usd"] > 0
+        assert row["tokens"] > 0 or row["sessions"] > 0 or (row["usd"] or 0) > 0
     # 显式项目 2 个 —— alpha（h1/h2/h3 同根合并成 1 个）+ h4（显式登记，1 次也保留）；
     # h5 与分身未登记，只算零散活动（不计项目数），不是「过客」。
     assert data["projects"]["count"] == 2

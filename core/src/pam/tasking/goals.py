@@ -345,6 +345,19 @@ class Goals:
         if sid:
             self.bus.emit(SESSIONS_UPDATED, {"session_id": sid, "change": "deleted"})
 
+    def discard_new(self, goal_id: str) -> None:
+        """撤销刚由 create 建出、还没对外交付的目标（建目标后的下一步失败，如 cron.add 排程 / 参数校验不过）：
+        DB 行 / 会话 / 事件照常删（同 delete），并把这次刚建出来的工作区目录 goals/<slug>/ 一起删掉。
+        delete 故意保留工作文件给用户；但失败回滚时那目录是这条操作刚建的，留下会让同名新目标只能拿到 <slug>-2。"""
+        g = self._row(goal_id)
+        rel = self.goal_dir(g)
+        self.delete(goal_id)
+        p = self.ws.path(rel)
+        if p.exists():
+            from ..base import oscompat
+
+            oscompat.rmtree(p, ignore_errors=True)
+
     def add_update(self, goal_id: str, title: str, summary: str = "", source: str = "") -> dict:
         """source="proactive"：Familiar 没人交代时自己做的（目标时间线上标出来）；空 = 对话里 / 用户自己。"""
         self._row(goal_id)

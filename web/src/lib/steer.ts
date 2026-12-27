@@ -8,7 +8,8 @@ export const STEER_STATES: SteerState[] = ['queued', 'delivered', 'queued_for_ne
 /** 这条话下面的小字；没有对象信息（只有 rejected）按「插入」说 */
 export function steerNote(s: Steer | null | undefined): string | null {
   if (!s) return null
-  const task = s.target?.kind === 'phone' || s.target?.kind === 'browser'
+  // 任务补充：手机 / 浏览器 / 本机子任务都按「送达」说（不是并进当前这一轮）
+  const task = s.target?.kind === 'phone' || s.target?.kind === 'browser' || s.target?.kind === 'subagent'
   switch (s.state) {
     case 'queued': return task ? tr('待送达') : tr('将插入当前这一轮')
     case 'delivered': return task ? tr('已送达') : tr('已插入')

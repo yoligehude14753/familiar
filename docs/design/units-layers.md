@@ -1,5 +1,7 @@
 # 单元与分层
 
+> **现行口径指针（2026-12-27）**：本页只作历史分层存档；当前单元登记以 `core/UNITS.toml` 为准，现行架构与决定边界见 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md) 与 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)。
+
 > **2026-11-29：分层与同层依赖检查、`app.<属性>` 计数、资源路径棘轮已删除**（脚本 `gen_il_baseline.py`、`ratchet_app_access.py`、`ratchet_respath.py`、`core/.importlinter`、`UNITS.toml` 的 `[exceptions]`/`[shell]` 都已不存在）。本页下文涉及这些检查的段落仅作历史存档；`core/UNITS.toml` 现在只负责「每个 .py 恰好登记一次」，`layer` 只是归类标签。
 
 `core/src/pam` 下每个 `.py` 恰好属于一个单元，单元在四层中的一层。登记表是 `core/UNITS.toml`，本页的单元数、模块数以它为准。

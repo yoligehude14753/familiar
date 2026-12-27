@@ -51,7 +51,7 @@ def test_registry_fields_and_refs(app):
         assert s.name_zh and s.name_en, s.id
         assert (s.summary_zh and s.summary_en) or s.id in NO_SUMMARY, s.id
         assert all(r in ids and r != s.id for r in s.requires), f"{s.id} requires 里有不存在的模块"
-        assert set(s.platforms) <= {"android", "macos", "web"}, f"{s.id}: platforms 只能写 android / macos / web"
+        assert set(s.platforms) <= {"android", "macos", "windows", "linux", "web", "ios"}, f"{s.id}: platforms 只能写 android / macos / windows / linux / web / ios"
         if s.core:
             assert not any(s.owns[k] for k in OWN_KEYS), f"基础功能 {s.id} 不该拥有可关的东西"
             continue

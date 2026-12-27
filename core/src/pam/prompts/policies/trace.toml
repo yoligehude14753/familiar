@@ -90,6 +90,7 @@ label = "deepseek-v4-gateway"
 model = ["deepseek-v4*"]
 on = { reasoning_effort = "medium" }
 off = { reasoning_effort = "none" }
+echo = true
 
 [[thinking.rule]]
 label = "kimi-thinking"
@@ -111,6 +112,7 @@ label = "deepseek-by-model"
 model = ["deepseek*"]
 on = {}
 off = { thinking = { type = "disabled" } }
+echo = true
 
 # 工具步骤的一行摘要：按「显示名.动作参数」（message.use.send）、显示名、组名的顺序取模板，{x} 换成从参数里取的第一个非空字段（脱敏后截到 max_chars）。
 # running 是执行中，done 是做完，failed 是没做成（后面由代码接「 · 原因」，原因截到 reason_chars）；

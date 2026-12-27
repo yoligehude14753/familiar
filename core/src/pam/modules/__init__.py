@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import sqlite3
 import time
 import tomllib
 from dataclasses import dataclass, field
@@ -84,8 +85,9 @@ def sensitive_owner(kind: str, name: str) -> str | None:
 
 
 DEVICE_NEUTRAL = frozenset({"notify", "device.info", "echo"})
-DEVICE_PLATFORM = {"macos": "computer_use", "android": "phone"}
+DEVICE_PLATFORM = {"macos": "computer_use", "windows": "computer_use", "linux": "computer_use", "android": "phone"}
 MAC_COMMANDS = frozenset({"computer", "system", "window", "fs", "file"})
+LOCAL_COMMANDS = MAC_COMMANDS
 MESSAGE_CHANNEL = {"email": "mail_send", "sms": "phone_sms"}
 MAIL_SEND_ACTIONS = frozenset({"draft", "send", "reply", "forward"})
 MAIL_SEND_COMMANDS = frozenset({"email.send"})
@@ -113,7 +115,7 @@ class Spec:
     core: bool = False
     default: bool = True
     requires: tuple[str, ...] = ()
-    platforms: tuple[str, ...] = ()  # 只在这些端上有用（android / macos / web）；空 = 各端都有
+    platforms: tuple[str, ...] = ()  # 只在这些端上有用（android / macos / windows / linux / web）；空 = 各端都有
     hidden: bool = False  # 功能没做完：关着时不进 public()（用户和助理都看不到、改不了），已经开着的（老用户配置过）照常显示，能关；代码和数据保留，config.toml [modules] 照样能开
     group: str = "appearance"  # 功能开关页的用途组（GROUPS）；默认关的一律是 experiment，不看这里（sensitive 的除外）
     sensitive: bool = False  # 高敏手机能力：默认关但不是实验项，照 group 显示；无限制模式开着时由派生层打开（Modules.derived_ids、layered_value）
@@ -260,7 +262,7 @@ class Modules:
     def _write_edition_mark(self, mark: tuple[bool, int]) -> None:
         try:
             self.db.kv_set(EDITION_MARK_KEY, json.dumps({"unrestricted": mark[0], "epoch": mark[1]}))
-        except Exception:  # 写不进库（只读库、关闭中）时本进程照旧按内存里的标记算，下次切换再写
+        except (sqlite3.DatabaseError, TypeError, ValueError):  # 写不进库（只读库、关闭中）时本进程照旧按内存里的标记算，下次切换再写
             log.warning("记无限制模式标记失败", exc_info=True)
 
     def _advanced_mark(self, current_unrestricted: bool, previous: tuple[bool, int]) -> tuple[bool, int]:
@@ -434,7 +436,7 @@ class Modules:
             if changed:
                 try:
                     self.app.tasks.sync_modules(changed)
-                except Exception:  # 已提交：同步失败不能拖累事件派发，也不能把事务说成失败
+                except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 已提交：同步失败不能拖累事件派发，也不能把事务说成失败
                     log.exception("同步模块作业失败：%s", changed)
                 self._halt(off)
 
@@ -467,7 +469,7 @@ class Modules:
                 if changed:
                     try:
                         self.app.tasks.sync_modules(changed)
-                    except Exception:  # 已提交：同步失败不能拖累事件派发，也不能把事务说成失败
+                    except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 已提交：同步失败不能拖累事件派发，也不能把事务说成失败
                         log.exception("同步模块作业失败：%s", changed)
                     self._halt(off)
 
@@ -556,7 +558,7 @@ class Modules:
 
     def device_owner(self, command: str, node_id: str = "") -> str | None:
         """一条设备命令归哪个模块：高敏手机能力的命令归各自的模块（PHONE_COMMAND_MODULE，改手机日程在里面）；写改删通讯录归 accounts
-        （读归数据来源，不拦）；剪贴板归 computer_use；其余看目标设备（没点名就看登记了这条命令的设备）：Mac 归 computer_use，安卓归 phone。
+        （读归数据来源，不拦）；剪贴板归 computer_use；其余看目标设备（没点名就看登记了这条命令的设备）：Mac / Windows / Linux 归 computer_use，安卓归 phone。
         弹通知、设备信息不归模块。"""
         if (m := sensitive_owner("command", command)):
             return m
@@ -568,7 +570,9 @@ class Modules:
             return None
         if command.startswith("clipboard."):
             return "computer_use"
-        nodes = [n for n in self.app.nodes.list() if n.get("platform") != "fake"]
+        from ..mesh.nodes import public_nodes_of
+
+        nodes = public_nodes_of(self.app.nodes)
         if node_id:
             plats = {n.get("platform") for n in nodes if n["node_id"] == node_id}
         else:

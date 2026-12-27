@@ -1,0 +1,270 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Familiar 桌面端如何连接与切换主机",
+    "locale": "zh-CN",
+    "output": "docs/architecture/overview.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "url": "https://gitee.com/yoligehude/Familiar147.git",
+      "revision": "fa1fe154753f2bb0dd16ad070d3dcb81ae647f27",
+      "link_mode": "local-only"
+    }
+  },
+  "layout": {
+    "mode": "auto"
+  },
+  "components": [
+    {
+      "id": "mac",
+      "type": "frontend",
+      "label": "Mac 桌面端",
+      "sublabel": "WKWebView 加载本地资源",
+      "sources": [
+        {
+          "path": "macos/Sources/PamMac/WebView.swift",
+          "line": 291,
+          "end_line": 330
+        },
+        {
+          "path": "macos/Sources/PamMac/AppState.swift",
+          "line": 747,
+          "end_line": 769
+        }
+      ]
+    },
+    {
+      "id": "windows",
+      "type": "frontend",
+      "label": "Windows 桌面端",
+      "sublabel": "Electron 限定包内页面",
+      "sources": [
+        {
+          "path": "windows/src/entry-route.ts",
+          "line": 7,
+          "end_line": 18
+        },
+        {
+          "path": "windows/src/main.ts",
+          "line": 495,
+          "end_line": 516
+        }
+      ]
+    },
+    {
+      "id": "ui",
+      "type": "frontend",
+      "label": "包内 Web 界面",
+      "sublabel": "首启、恢复与选择主机",
+      "sources": [
+        {
+          "path": "web/src/main.tsx",
+          "line": 419,
+          "end_line": 443
+        },
+        {
+          "path": "web/src/pages/OwnMachine.tsx",
+          "line": 234,
+          "end_line": 256
+        },
+        {
+          "path": "web/src/components/OtherEntry.tsx",
+          "line": 10,
+          "end_line": 14
+        }
+      ]
+    },
+    {
+      "id": "candidate",
+      "type": "security",
+      "label": "验证候选主机",
+      "sublabel": "握手成功后核对身份",
+      "sources": [
+        {
+          "path": "web/src/lib/client.ts",
+          "line": 347,
+          "end_line": 384
+        },
+        {
+          "path": "web/src/lib/join.ts",
+          "line": 353,
+          "end_line": 371
+        },
+        {
+          "path": "web/src/lib/ownMachine.ts",
+          "line": 144,
+          "end_line": 169
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "type": "backend",
+      "label": "提交绑定",
+      "sublabel": "会话与入口一起保存",
+      "sources": [
+        {
+          "path": "web/src/lib/bridge.ts",
+          "line": 259,
+          "end_line": 292
+        },
+        {
+          "path": "windows/src/bridge.ts",
+          "line": 146,
+          "end_line": 159
+        },
+        {
+          "path": "macos/Sources/PamMac/AppState.swift",
+          "line": 517,
+          "end_line": 547
+        }
+      ]
+    },
+    {
+      "id": "storage",
+      "type": "database",
+      "label": "本机绑定记录",
+      "sublabel": "每端保存自己的快照",
+      "sources": [
+        {
+          "path": "macos/Sources/PamMac/ShellBinding.swift",
+          "line": 87,
+          "end_line": 115
+        },
+        {
+          "path": "windows/src/store.ts",
+          "line": 89,
+          "end_line": 115
+        },
+        {
+          "path": "web/src/lib/bridge.ts",
+          "line": 271,
+          "end_line": 283
+        }
+      ]
+    },
+    {
+      "id": "reader",
+      "type": "backend",
+      "label": "切换活动连接",
+      "sublabel": "关闭旧连接并启用新主机",
+      "sources": [
+        {
+          "path": "web/src/lib/client.ts",
+          "line": 934,
+          "end_line": 962
+        },
+        {
+          "path": "web/src/pages/OwnMachine.tsx",
+          "line": 61,
+          "end_line": 85
+        },
+        {
+          "path": "macos/Sources/PamMac/AppState.swift",
+          "line": 753,
+          "end_line": 770
+        }
+      ]
+    },
+    {
+      "id": "core",
+      "type": "backend",
+      "label": "已连接的 Core",
+      "sublabel": "直连或经中继传输附件",
+      "sources": [
+        {
+          "path": "web/src/lib/client.ts",
+          "line": 1212,
+          "end_line": 1221
+        },
+        {
+          "path": "web/src/lib/client.ts",
+          "line": 1251,
+          "end_line": 1263
+        },
+        {
+          "path": "web/src/lib/client.ts",
+          "line": 702,
+          "end_line": 722
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "mac-ui",
+      "from": "mac",
+      "to": "ui",
+      "label": "加载页面",
+      "variant": "emphasis"
+    },
+    {
+      "id": "windows-ui",
+      "from": "windows",
+      "to": "ui",
+      "label": "加载页面",
+      "variant": "emphasis"
+    },
+    {
+      "id": "ui-candidate",
+      "from": "ui",
+      "to": "candidate",
+      "label": "地址或加入链接",
+      "variant": "emphasis"
+    },
+    {
+      "id": "candidate-commit",
+      "from": "candidate",
+      "to": "commit",
+      "label": "身份匹配",
+      "variant": "security"
+    },
+    {
+      "id": "commit-storage",
+      "from": "commit",
+      "to": "storage",
+      "label": "原子写入"
+    },
+    {
+      "id": "commit-reader",
+      "from": "commit",
+      "to": "reader",
+      "label": "写入成功",
+      "variant": "emphasis"
+    },
+    {
+      "id": "reader-core",
+      "from": "reader",
+      "to": "core",
+      "label": "建立会话",
+      "variant": "emphasis"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "启动时",
+      "items": [
+        "桌面端从安装包打开界面。没有完整绑定时显示首启页。",
+        "已绑定的主机暂时离线时，可以重试、换地址或重置。"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "换主机时",
+      "items": [
+        "旧会话保留到新主机握手、身份核对和写入都成功。",
+        "Mac 切回本机时，由原生端核对本机目录身份并试连。"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "切换完成后",
+      "items": [
+        "附件跟随已连接的线路。中继模式下，附件通过 Noise 隧道传输。",
+        "只有明确重置才清除本设备的连接配置。"
+      ]
+    }
+  ]
+}

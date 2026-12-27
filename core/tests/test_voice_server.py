@@ -222,8 +222,10 @@ async def test_load_and_decode_threads_are_registered_and_released(client, app):
     finally:
         sa.Session._step = real_step
         gate.set()
-    assert [r["thread_kind"] for r in seen["load"]] == ["asr_load"] and seen["load"][0]["name"] == "voice.asr_load"
-    assert "asr_decode" in [r["thread_kind"] for r in seen["decode"]]
+    load_rows = [r for r in seen["load"] if r["thread_kind"] == "asr_load"]
+    assert len(load_rows) == 1 and load_rows[0]["name"] == "voice.asr_load", seen["load"]
+    decode_rows = [r for r in seen["decode"] if r["thread_kind"] == "asr_decode"]
+    assert decode_rows and all(r["name"] == "voice.asr_decode" for r in decode_rows), seen["decode"]
     for _ in range(100):
         if app.job_manager.bg.names("thread") == []:
             break

@@ -515,7 +515,7 @@ async def test_hello_ping_and_bad_frames(client, app):
     assert ok.pop("naming_asked") is False  # 首次引导：这台 Core 还没问过称呼，端上握手时就知道要出那一屏
     assert isinstance(ok.pop("now_ms"), int)  # Core 的钟（G-C8-07，tests/test_clock_skew.py）
     assert isinstance(ok.pop("started_at"), int) and (ok.pop("proto"), ok.pop("min_proto")) == (gw_mod.PROTO, gw_mod.MIN_CLIENT_PROTO)  # 协议版本 / 启动时刻（tests/test_conn_protocol.py）
-    assert ok.pop("client_config")["values"] == {"tunnel": {"deny": list(tunnel.DENY)}, "edition": {"unrestricted": True}, "media": {"bulk_min_mb": 8, "bulk_parallel": 2}}  # 客户端下发配置（docs/design/hotcfg.md §2）：隧道排除名单 + 无限制模式（夹具打开）+ 大文件直连阈值与并行数，其余端上用自己的默认
+    assert ok.pop("client_config")["values"] == {"tunnel": {"deny": list(tunnel.DENY)}, "edition": {"unrestricted": True}, "media": {"bulk_min_mb": 8, "bulk_parallel": 2}, "orchestration": {"unlimited": True}}  # 客户端下发配置（docs/design/hotcfg.md §2）：隧道排除名单 + 无限制模式（夹具打开）+ 大文件直连阈值与并行数 + 编排无限制开关，其余端上用自己的默认
     assert ok.pop("host_id") == app.keys.host_id  # 这台 Familiar 的身份（docs/design/one-core-per-user.md）：端核对「是不是我加入的那台」
     assert ok.pop("active_streams") == []  # stream v2：本 Core 正在写的消息，这时没有回合在跑（proto/CONTRACT.md「临时消息流 v2」）
     assert ok == {"type": "hello_ok", "core_id": "local", "role": "primary", "epoch": app.epoch, "seq": app.bus.last_seq()}

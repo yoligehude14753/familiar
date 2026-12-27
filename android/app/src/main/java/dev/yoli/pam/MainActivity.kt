@@ -7,6 +7,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import dev.yoli.pam.ui.enableWarmSystemBars
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -16,9 +20,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.yoli.pam.proto.str
+import dev.yoli.pam.shell.ShellWebHost
 import androidx.lifecycle.repeatOnLifecycle
 import dev.yoli.pam.net.AuthApi
 import dev.yoli.pam.net.ConnState
@@ -28,12 +34,11 @@ import dev.yoli.pam.ota.Updater
 import dev.yoli.pam.service.CoreService
 import dev.yoli.pam.service.KeepAliveWorker
 import dev.yoli.pam.service.Notifier
-import dev.yoli.pam.ui.FirstOpenScreen
 import dev.yoli.pam.ui.GroupLink
 import dev.yoli.pam.ui.GroupLinks
 import dev.yoli.pam.ui.InviteIssue
 import dev.yoli.pam.ui.LocalGraph
-import dev.yoli.pam.ui.MainScaffold
+import dev.yoli.pam.ui.Muse
 import dev.yoli.pam.ui.NoGroupScreen
 import dev.yoli.pam.ui.OpenRequest
 import dev.yoli.pam.ui.PamTheme
@@ -42,6 +47,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainActivity : ComponentActivity() {
     private val g get() = App.graph
@@ -52,6 +58,8 @@ class MainActivity : ComponentActivity() {
     /** 点「Familiar 想用<功能>」授权通知带进来的那一项（Notifier.permissionAsk）。系统框弹出来才算处理过：锁着、还没回到前台时一直留着 */
     private class AskTap(val item: String, val perms: List<String>, val anyOf: Boolean)
     private val askTaps = MutableStateFlow<AskTap?>(null)
+    private val joinCompleted = MutableStateFlow(0L)
+    private var joinWatchStarted = false
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         // 经 PermissionBroker 弹的系统框（按需询问、模块打开、点授权通知回来）都从这里回来：统一记系统层「问过」，权限页据此区分没问过 / 拒绝且不再询问
@@ -84,11 +92,13 @@ class MainActivity : ComponentActivity() {
         enableWarmSystemBars()
         // 崩溃频发安全模式（diag/CrashGuard.kt）：只显示安全模式页，不碰 Graph；「继续打开」后重建走正常启动
         if (dev.yoli.pam.diag.CrashGuard.safeMode) {
-            setContent { PamTheme { dev.yoli.pam.diag.SafeModeScreen(
-                onShare = { dev.yoli.pam.diag.shareLogs(this, tr(R.string.crash_safe_share)) },
-                onContinue = { dev.yoli.pam.diag.CrashGuard.continueNormally(this); recreate() },
-                reason = dev.yoli.pam.diag.CrashGuard.lastReason(this),
-            ) } }
+            setContent { PamTheme { Box(Modifier.fillMaxSize().background(Muse.bg)) {
+                dev.yoli.pam.diag.SafeModeScreen(
+                    onShare = { dev.yoli.pam.diag.shareLogs(this@MainActivity, tr(R.string.crash_safe_share)) },
+                    onContinue = { dev.yoli.pam.diag.CrashGuard.continueNormally(this@MainActivity); recreate() },
+                    reason = dev.yoli.pam.diag.CrashGuard.lastReason(this@MainActivity),
+                )
+            } } }
             return
         }
         // 算力链接只在用户刚点开时处理一次：系统重建 Activity（进程被杀后恢复）或从「最近任务」重开时会把当初的 VIEW Intent 原样再交一遍，那不是又点了一次
@@ -161,6 +171,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             PamTheme {
+              Box(Modifier.fillMaxSize().background(Muse.bg)) {
                 val modules by dev.yoli.pam.ui.ModuleStore.state.collectAsStateWithLifecycle()
                 CompositionLocalProvider(LocalGraph provides g, dev.yoli.pam.ui.LocalModules provides modules) {
                     // 首启：首屏（公开包首次打开：扫码 / 粘贴加入链接）→ 主框架（五屏引导 → 后台保活页，都在主框架里）→ 不再显示免责告知页
@@ -185,31 +196,21 @@ class MainActivity : ComponentActivity() {
                     // 连不上页点了「重新登录」（会话已清）：一个入口都没有就回首屏，让用户扫码或粘贴链接
                     val relogins by g.relogins.collectAsStateWithLifecycle()
                     androidx.compose.runtime.LaunchedEffect(relogins) { if (relogins > 0 && route == Route.Main && needsFirstOpen()) route = Route.FirstOpen }
+                    val joined by joinCompleted.collectAsStateWithLifecycle()
+                    androidx.compose.runtime.LaunchedEffect(joined) { if (joined > 0 && route == Route.FirstOpen) route = Route.Main }
                     // 乙链路（4.4）：Core 就绪后弹隐私确认对话框
                     val pendingCode by g.pendingShareCode.collectAsStateWithLifecycle()
                     // 应用锁锁屏盖在所有路由上（告知页、引导页也一样，冷启动一律先锁，app-lock §3.5）
                     dev.yoli.pam.ui.AppLockGate { when (route) {
-                        Route.FirstOpen -> FirstOpenScreen(onDone = { route = Route.Main },
-                            onOpenTab = { t -> route = Route.Main; openRequests.value = OpenRequest(null, t, System.nanoTime()) })
+                        // Option A：首启与主界面都由统一 React WebView 承载；旧的 Compose Chat/Settings 不再路由
+                        Route.FirstOpen -> ShellWebHost(firstOpen = true, onFirstOpenDone = { route = Route.Main }, onShowFirstOpen = { route = Route.FirstOpen })
                         Route.Main -> {
-                            // 这台设备在设备页被移除（settings-devices §7.4）：整屏提示，点「重新连接」恢复
-                            val conn by g.client.state.collectAsStateWithLifecycle()
+                            // 别的设备重置 / 导入数据后整套界面重建（WebView 重载，native 会话/传输保持）
                             val dataResets by g.client.dataResets.collectAsStateWithLifecycle()
-                            when {
-                                // 6 位确认码页 / 称呼开屏问卷都已删除：新手机只走一次性加入链接（首屏），连上即进主框架
-                                conn is ConnState.Removed -> dev.yoli.pam.ui.ProvideSnack {
-                                    dev.yoli.pam.ui.DeviceRemovedScreen()
-                                }
-                                conn is ConnState.Outdated -> dev.yoli.pam.ui.VersionMismatchScreen((conn as ConnState.Outdated).side)
-                                conn is ConnState.WrongCore -> dev.yoli.pam.ui.WrongCoreScreen((conn as ConnState.WrongCore).base) // 连到的不是这台设备加入的 Familiar：整屏问一次
-                                // 本次运行从没连上过：整页居中连接遮罩盖在主框架上，连上后淡出（ConnectCover.kt）
-                                else -> dev.yoli.pam.ui.ConnectGate {
-                                    // 落后超过补推上限 / 别的设备重置或导入了数据（hello_ok.reset）：整套界面重建，各页重新拉数据
-                                    // 称呼不再拦开屏（握手后 NamingSilent 静默标过），「恢复 / 重置确认」在 MainScaffold 里面弹（要 LocalSnack）
-                                    androidx.compose.runtime.key(dataResets) { MainScaffold(openRequests) }
-                                }
+                            androidx.compose.runtime.key(dataResets) {
+                                ShellWebHost(firstOpen = false, openRequests = openRequests, onShowFirstOpen = { route = Route.FirstOpen })
                             }
-                        } // OTA 小标记挂在顶栏设置按钮旁（ota/UpdateBadge.kt）
+                        }
                     } }
                     // 手机三档「每次询问」的应用内对话框（settings-permissions）：挂在最外层，告知页、引导页上也能答；锁着时不弹，解锁后再弹
                     val askLocked by AppLock.locked.collectAsStateWithLifecycle()
@@ -217,6 +218,7 @@ class MainActivity : ComponentActivity() {
                     // 外部链接可能在应用尚未显示时送达。提示保留至解锁并由用户关闭。
                     if (!askLocked) linkNotice?.let { message ->
                         AlertDialog(
+                            modifier = Modifier.safeDrawingPadding(),
                             onDismissRequest = { linkNotice = null },
                             text = { Text(tr(message)) },
                             confirmButton = { TextButton(onClick = { linkNotice = null }) { Text(tr(R.string.close)) } },
@@ -228,11 +230,14 @@ class MainActivity : ComponentActivity() {
                     }
                     // 无 Group 版收到 join / invite 深链：固定屏（标题 / 说明 / 返回首页）。不解析载荷、不发 RPC、不提示；
                     // 「返回首页」= 关掉这一屏回主聊天。锁着时不弹（同其它外链提示），解锁后再出。
-                    if (noGroup && !askLocked) NoGroupScreen(onBack = {
-                        noGroup = false
-                        openRequests.value = OpenRequest(null, "chat", System.nanoTime())
-                    })
+                    if (noGroup && !askLocked) Box(Modifier.fillMaxSize().background(Muse.bg).safeDrawingPadding()) {
+                        NoGroupScreen(onBack = {
+                            noGroup = false
+                            openRequests.value = OpenRequest(null, "chat", System.nanoTime())
+                        })
+                    }
                 }
+              }
             }
         }
     }
@@ -319,7 +324,10 @@ class MainActivity : ComponentActivity() {
                 GroupLink.NotGroup -> {}
                 is GroupLink.Join -> linkNotice = when (r.action) {
                     JoinLink.DeepLink.AlreadyIn -> R.string.join_already_in
-                    JoinLink.DeepLink.Join -> if (g.join(i.dataString)) null else R.string.join_incomplete
+                    JoinLink.DeepLink.Join -> if (g.join(i.dataString)) {
+                        watchJoinCompletion()
+                        null
+                    } else R.string.join_incomplete
                     JoinLink.DeepLink.BadLink -> R.string.join_incomplete
                 }
                 is GroupLink.Invite -> when (r.issue) {
@@ -379,6 +387,20 @@ class MainActivity : ComponentActivity() {
     private var linkCode = false
     /** 从别的 App 点审批通知进来的那张卡：批完 moveTaskToBack 回原来的界面 */
     private var backAfterApproval: String? = null
+
+    /** 深链原生加入成功（连上并落盘会话）后通知 Compose 从首开分流页切到主界面，React FirstOpen 不再卡住。 */
+    private fun watchJoinCompletion() {
+        if (joinWatchStarted) return
+        joinWatchStarted = true
+        lifecycleScope.launch {
+            try {
+                withTimeoutOrNull(60_000) { g.client.state.first { it is ConnState.Connected } }
+                if (g.store.session() != null) joinCompleted.value = System.nanoTime()
+            } finally {
+                joinWatchStarted = false
+            }
+        }
+    }
 
     /** 分享进来：文件 / 图片进附件条（选中即上传），EXTRA_TEXT 预填输入框（超长的转成 txt 附件，ui/LongText.kt），不自动发送。
      *  落点（ui/ShareTarget.kt，A13）：Familiar 前台正开着某个旁聊就进那个旁聊，否则进主聊天。

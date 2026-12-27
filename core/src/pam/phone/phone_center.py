@@ -103,15 +103,17 @@ class Pending:
 class Inbox:
     def __init__(self) -> None:
         self.steers: list[str] = []
+        self.steer_sources: list[str | None] = []  # 与 steers 一一对应：这一句来自哪条用户消息（task_steer 回执关联）
         self.taken: list[str] = []      # 已经交给操作器的插话（给界面 / 恢复看）
         self.said: list[str] = []       # 用户在这件任务中途说的每一句（插话和交给等着那一处的回答，按先后）：换引擎时整段带过去
         self.pending: Pending | None = None
         self.closed = False
         self.cancelled = False
-        self.on_delivered: Callable[[list[str]], None] | None = None  # 操作器取走插话时回调（task_steer：消息上的状态改 delivered）
+        self.on_delivered: Callable[[list[str]], None] | None = None  # 操作器取走插话时回调（task_steer：来源消息 id 改 delivered）
 
-    def steer(self, text: str) -> str:
-        """用户的一句话：有人在等就交给它（回答 / 交还 / 接着做），否则排进插话，下一次调模型前交给操作器。已收尾的回 NEXT_TASK。"""
+    def steer(self, text: str, *, source_message_id: str | None = None) -> str:  # default-ok: None = 插话没有来源用户消息时只存正文
+        """用户的一句话：有人在等就交给它（回答 / 交还 / 接着做），否则排进插话，下一次调模型前交给操作器。已收尾的回 NEXT_TASK。
+        source_message_id：这句话来自本轮哪条用户消息（只记在插话队列里，取走时按 id 回执 delivered）。"""
         if self.closed:
             return NEXT_TASK
         self.said.append(text)
@@ -119,6 +121,7 @@ class Inbox:
             self.pending.future.set_result({"text": text})
             return ACCEPTED
         self.steers.append(text)
+        self.steer_sources.append(str(source_message_id) if source_message_id else None)
         return ACCEPTED
 
     def answer(self, text: str, ask_id: str | None = None) -> str:
@@ -141,17 +144,23 @@ class Inbox:
         return ACCEPTED
 
     def take_steers(self) -> list[str]:
-        out, self.steers = self.steers, []
+        """取走还没交给操作器的插话：返回正文（调用点仍只拿字符串拼给操作器）；on_delivered 回调拿来源消息 id 列表。"""
+        out, sources = self.steers, self.steer_sources
+        self.steers, self.steer_sources = [], []
         self.taken += out
-        if out and self.on_delivered is not None:
-            self.on_delivered(out)
+        mids = [str(s) for s in sources if s]
+        if out and mids and self.on_delivered is not None:
+            self.on_delivered(mids)
         return out
+
+    def clear_steers(self) -> None:
+        self.steers, self.steer_sources = [], []
 
     def cancel(self) -> str:
         if self.closed:
             return CLOSED
         self.cancelled = True
-        self.steers = []  # 任务被停：没交出去的插话作废，不再被当成下一件开出来
+        self.clear_steers()  # 任务被停：没交出去的插话作废，不再被当成下一件开出来
         if self.pending is not None and not self.pending.future.done():
             self.pending.future.set_result({"stop": True})
         return ACCEPTED
@@ -175,6 +184,7 @@ class Inbox:
         """收尾：之后的话不再进这件，返回没来得及交出去的插话（调用方排成下一件）。"""
         self.closed = True
         left, self.steers = self.steers, []
+        self.steer_sources = []
         if self.pending is not None and not self.pending.future.done():
             self.pending.future.set_result({"stop": True})
         return left

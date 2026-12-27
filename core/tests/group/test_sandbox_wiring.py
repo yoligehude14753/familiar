@@ -167,7 +167,7 @@ def test_reviewer_sandbox_spec_roundtrip(project):
 
 async def test_spawn_reviewer_binds_a_readonly_sandbox(app, fake_llm, project):
     ctx = ToolContext("main", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    r = await app.subagents.spawn(ctx, "审一下交付物", agent_type="reviewer", project_root=project)
+    r = await app.subagents.spawn(ctx, "审一下交付物", agent_type="reviewer", project_root=project, target_node_id=None)
     assert "error" not in r, r
     sid = r["session_id"]
     spec = app.session_store.session(sid)["context"]["sandbox"]
@@ -181,7 +181,7 @@ async def test_spawn_reviewer_binds_a_readonly_sandbox(app, fake_llm, project):
 
 async def test_spawn_reviewer_defaults_to_the_workspace(app, fake_llm):
     ctx = ToolContext("main", depth=0, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    r = await app.subagents.spawn(ctx, "审一下", agent_type="reviewer")
+    r = await app.subagents.spawn(ctx, "审一下", agent_type="reviewer", target_node_id=None)
     assert "error" not in r, r
     spec = app.session_store.session(r["session_id"])["context"]["sandbox"]
     assert Path(spec["root"]) == Path(app.ws.root)

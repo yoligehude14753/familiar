@@ -20,6 +20,7 @@ import sqlite3
 import sys
 import threading
 import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -33,7 +34,7 @@ from ..jobs import bg
 from ..store.db import missing_table
 from ..store.events import AGENTS_SESSION_ENDED as SESSION_ENDED  # 会话结束事件名只有一处定义（store/events.py）
 from ..chat.first_screen import HOME_UPDATED  # 首屏重拉事件只有一处定义（与 first_screen / install_hint 同一个常量）
-from . import inject, policy, toolchain
+from . import aggregate, inject, policy, toolchain
 from .obs import KINDS
 from .remote import Remote
 from .scanner import QUICK_DAYS, QUICK_SESSIONS, Scanner
@@ -119,10 +120,11 @@ class AgentIngest:
     def __init__(self, app: "App", db: "DB", cfg: "Config", bus: "EventBus", h: Path | None = None, plat: str | None = None):
         self.app = app
         self.db = db
+        self.agent_db = getattr(app, "agent_db", None) or db
         self.cfg = cfg
         self.bus = bus
         self.h, self.plat = h, plat
-        self.scanner = Scanner(self.db, self.accept, h=h, plat=plat, enabled=self.agent_on, batch_masker=app.redactor.batch_masker)
+        self.scanner = Scanner(self.agent_db, self.accept, h=h, plat=plat, enabled=self.agent_on, batch_masker=app.redactor.batch_masker)
         self.port: int | None = None
         self.last_scan: dict[str, Any] = {}
         self._wake = asyncio.Event()
@@ -134,7 +136,7 @@ class AgentIngest:
         self._probe_lock = threading.Lock()
         self._probe: sqlite3.Connection | None = None
         self._probe_users = 0
-        policy.migrate(self.db)  # 只在装配时迁移，运行时查询不写策略。
+        policy.migrate(self.db, sources_db=self.agent_db)  # 只在装配时迁移，运行时查询不写策略。
 
     # ---------- 设置 ----------
     def _stored(self) -> "dict[str, Any] | None":
@@ -186,12 +188,21 @@ class AgentIngest:
     def _save(self, s: dict) -> None:
         self.db.kv_set(SETTINGS_KEY, json.dumps(s, ensure_ascii=False))
 
+    @contextmanager
+    def _write_all(self):
+        """主库与 agent_sessions.db 的跨库写事务：设置批量写 / 启用中途失败时两库一起回滚。"""
+        with ExitStack() as stack:
+            stack.enter_context(self.db.write())
+            if self.agent_db is not None and self.agent_db is not self.db:
+                stack.enter_context(self.agent_db.write())
+            yield
+
     def agent_on(self, agent: str) -> bool:
         """这个逻辑 Agent 读不读：唯一策略（agent_ingest.policy）是唯一判定处。
         普通采集、远端 plan/diff/push、hook、工具链、模型输入、年报都走同一条逻辑决定。"""
         if agent not in AGENTS:
             return False
-        return policy.effective_read(self.db, agent)
+        return policy.effective_read(self.db, agent, sources_db=self.agent_db)
 
     def apply_agent_settings(self, updates: dict[str, bool]) -> None:
         """显式 agents.ingest.set：逐个逻辑 Agent 走既有设置入口，一次解决冲突并镜像两处旧状态。"""
@@ -201,7 +212,7 @@ class AgentIngest:
             if ing is not None and hasattr(ing, "set_switches") and ing.get_source(src) is not None:
                 ing.set_switches(src, read_enabled=on)
                 continue
-            res = policy.set_user_decision(self.db, agent, on)
+            res = policy.set_user_decision(self.db, agent, on, sources_db=self.agent_db)
             emit_many = getattr(ing, "_emit_many", None)
             if callable(emit_many):
                 emit_many(res["touched"], "settings")
@@ -219,7 +230,7 @@ class AgentIngest:
         modules = getattr(self.app, "modules", None)
         # 模块开关、数据源行、策略和旧配置镜像共用一次事务：任一写入失败整体回滚，
         # 模块事件/需求同步的副作用也只随最外层提交派发。
-        with self.db.write():
+        with self._write_all():
             st = self.settings()
             for agent in AGENTS:
                 on = agent in want
@@ -229,7 +240,7 @@ class AgentIngest:
                     ing.register_source(src, platform=platform, origin_kind=ORIGIN_KIND)
                     ing.set_switches(src, read_enabled=on, sync_enabled=on)
                 else:
-                    policy.set_user_decision(self.db, agent, on, sync_enabled=on)
+                    policy.set_user_decision(self.db, agent, on, sync_enabled=on, sources_db=self.agent_db)
             st["hooks"] = bool(hooks)
             self._save(st)
             if control_only:
@@ -260,6 +271,14 @@ class AgentIngest:
             tok = secrets.token_urlsafe(24)
             self.db.kv_set(TOKEN_KEY, tok)
         return tok
+
+    def identity_secret(self) -> str:
+        """本 Core 的 identity HMAC secret：由 owner Core 生成并留在本机；plan 只下发给通过 subject_nodes 验证的设备。"""
+        return aggregate.identity_secret(self.db)
+
+    def aggregate(self, params: dict) -> dict:
+        """匿名会话计量聚合（agents.ingest.aggregate）：校验、暂存与完成切换都走 aggregate.apply。"""
+        return aggregate.apply(self.db, params, expected_device=None)
 
     @property
     def hook_dir(self) -> Path:
@@ -331,7 +350,7 @@ class AgentIngest:
 
     def observation_counts(self) -> dict[str, dict[str, int]]:
         try:
-            rows = self.db.all("SELECT source, kind, COUNT(*) AS n FROM observations WHERE source GLOB 'agent.*' GROUP BY source, kind")
+            rows = self.agent_db.all("SELECT source, kind, COUNT(*) AS n FROM agent_observations WHERE source GLOB 'agent.*' GROUP BY source, kind")
         except sqlite3.OperationalError as e:
             if not missing_table(e):
                 raise
@@ -352,7 +371,7 @@ class AgentIngest:
         原来那几条（我们装的、用户自己加的）都留着，不会被「当作没装 → 全量 uninstall」静默拆掉。
         只有显式关掉（设置里 hooks: false / 模块关 / 不在本机）、用户不再读这个工具、或这个工具已经不在这台机器上时才拆。"""
         want = self.on() and self.local() and self.hooks_wanted()
-        decisions = policy.safe_evaluate_db(self.db)
+        decisions = policy.safe_evaluate_db(self.db, sources_db=self.agent_db)
         out = []
         if want and any(decisions.get(t, {}).get("read") and inject.present(t, self.h) for t in inject.TARGETS):
             inject.write_scripts(self.hook_dir, self.hook_url(), self.token())
@@ -480,7 +499,7 @@ class AgentIngest:
 
     def _hot(self) -> set[str]:
         cutoff = time.time() - 2 * 3600
-        return {r["path"].split("#")[0] for r in self.db.all("SELECT path FROM agent_ingest_files WHERE mtime > ? AND path NOT LIKE '%#%' AND path NOT LIKE 'node:%'", (cutoff,))}
+        return {r["path"].split("#")[0] for r in self.agent_db.all("SELECT path FROM agent_ingest_files WHERE mtime > ? AND path NOT LIKE '%#%' AND path NOT LIKE 'node:%'", (cutoff,))}
 
     # ---------- 拍式循环（登记名 agent_ingest）----------
     def start(self, jm, stop: asyncio.Event, port: int | None = None):
@@ -530,7 +549,7 @@ class AgentIngest:
 
     # ---------- 状态 ----------
     def _read_stats(self, key, compute):
-        """仅在重叠调用期间用同一只读连接比较 data_version，不占读池或写锁。"""
+        """仅在重叠调用期间用同一只读连接比较 data_version，不占读池或写锁（pam.db 与 agent_sessions.db 任一变都刷新）。"""
         pool = self.db._readers
         if pool is None or self.db.in_write() or getattr(self.db._tl, "snap", None) is not None:
             return compute()
@@ -543,15 +562,25 @@ class AgentIngest:
                         uri = self.db.path.absolute().as_uri() + "?mode=ro"
                         self._probe = sqlite3.connect(uri, uri=True, timeout=0, check_same_thread=False)
                     version = self._probe.execute("PRAGMA data_version").fetchone()[0]
+                    apath = getattr(self.agent_db, "path", None)
+                    aversion = None
+                    if apath is not None and apath.exists() and str(apath) != str(self.db.path):
+                        if getattr(self, "_probe_agent", None) is None:
+                            self._probe_agent = sqlite3.connect(apath.absolute().as_uri() + "?mode=ro", uri=True, timeout=0, check_same_thread=False)
+                        aversion = self._probe_agent.execute("PRAGMA data_version").fetchone()[0]
             except sqlite3.OperationalError:
                 return compute()
-            return self._stats.run((key, pool, version), compute)
+            return self._stats.run((key, pool, version, aversion), compute)
         finally:
             with self._probe_lock:
                 self._probe_users -= 1
                 if not self._probe_users and self._probe is not None:
                     self._probe.close()
                     self._probe = None
+                    pa = getattr(self, "_probe_agent", None)
+                    if pa is not None:
+                        pa.close()
+                        self._probe_agent = None
 
     def list_progress(self, keys: set[tuple[str, str | None]]) -> dict:
         return self._read_stats(frozenset(keys), lambda: self.remote.progress_many(keys))
@@ -561,7 +590,7 @@ class AgentIngest:
 
     def _agent_controls(self) -> list[dict]:
         """只读取有效策略。设置回执在同一写事务中取值，不借统计读槽。"""
-        decisions = policy.safe_evaluate_db(self.db)
+        decisions = policy.safe_evaluate_db(self.db, sources_db=self.agent_db)
         return [{"agent": a, "name": NAMES.get(a, a), "enabled": bool(decisions[a]["read"]), "source_policy": decisions[a]}
                 for a in AGENTS]
 
@@ -586,7 +615,7 @@ class AgentIngest:
 
 
 def routes(app) -> "list[Route]":
-    from ..base.rpc_base import RpcError, need
+    from ..base.rpc_base import Field, RpcError, Schema, need
 
     def svc() -> AgentIngest:
         return app.agent_ingest
@@ -609,7 +638,7 @@ def routes(app) -> "list[Route]":
 
         def update() -> dict:
             ai = svc()
-            with ai.db.write():
+            with ai._write_all():
                 s = ai.settings()
                 s.update({k: p[k] for k in ("hooks", "local") if k in p})
                 if "agents" in p:
@@ -679,6 +708,63 @@ def routes(app) -> "list[Route]":
                 raise RpcError("not_found", str(e)) from None
         return call
 
+    async def plan(p: dict, conn: "Conn | None") -> dict:
+        """agents.ingest.plan 的既有响应加上 identity_secret（只下发给通过 subject_nodes 的当前设备）。"""
+        nid = node(p, conn)
+        try:
+            out = await bg.current().thread(lambda: svc().remote.plan(p, nid), kind="agent_ingest",
+                                            name="agent_ingest.plan")
+        except ValueError as e:
+            raise RpcError("bad_request", str(e)) from None
+        except LookupError as e:
+            raise RpcError("not_found", str(e)) from None
+        if not isinstance(out, dict):
+            return out
+        return {**out, "identity_secret": svc().identity_secret()}
+
+    aggregate_schema = Schema(fields={
+        "device_id": Field("json", required=True),
+        "year": Field("json", required=True),
+        "timezone": Field("json", required=True),
+        "parser_version": Field("json", required=True),
+        "generation": Field("json", required=True),
+        "complete": Field("json", required=True),
+        "coverage": Field("json", required=True),
+        "sessions": Field("json", required=True),
+    }, strict=True)
+
+    async def aggregate_call(p: dict, conn: "Conn | None") -> dict:
+        nid = node(p, conn)
+        request = {
+            "device_id": p["device_id"],
+            "year": p["year"],
+            "timezone": p["timezone"],
+            "parser_version": p["parser_version"],
+            "generation": p["generation"],
+            "complete": p["complete"],
+            "coverage": p["coverage"],
+            "sessions": p["sessions"],
+        }
+        try:
+            result = await bg.current().thread(lambda: aggregate.apply(svc().db, request, expected_device=nid),
+                                               kind="agent_ingest", name="agents.ingest.aggregate")
+            return {
+                "ok": result["ok"],
+                "device_id": result["device_id"],
+                "year": result["year"],
+                "generation": result["generation"],
+                "complete": result["complete"],
+                "accepted": result["accepted"],
+                "added": result["added"],
+                "staged": result["staged"],
+                "active": result["active"],
+                "sources": result["sources"],
+                "active_generations": result["active_generations"],
+                "idempotent": result["idempotent"],
+            }
+        except ValueError as e:
+            raise RpcError("bad_request", str(e)) from None
+
     async def publish(p: dict, conn: "Conn | None") -> dict:
         need(p, "device_id", "items")
         nid, items = node(p, conn), p["items"]
@@ -702,7 +788,9 @@ def routes(app) -> "list[Route]":
         Route("agents.ingest.enable", enable, owner="U11-ingest", kind="write", audience="client"),
         Route("agents.ingest.scan", scan, owner="U11-ingest", kind="write", audience="internal", category="ops"),
         Route("agents.ingest.publish", publish, owner="U11-ingest", kind="write", audience="internal", category="ops"),
-            Route("agents.ingest.plan", remote_call(lambda p, nid: svc().remote.plan(p, nid)), owner="U11-ingest", kind="read"),
+            Route("agents.ingest.aggregate", aggregate_call, owner="U11-ingest", kind="write", audience="client",
+                  params_schema=aggregate_schema),
+            Route("agents.ingest.plan", plan, owner="U11-ingest", kind="read"),
             Route("agents.ingest.diff", remote_call(lambda p, nid: svc().remote.diff(p, nid)), owner="U11-ingest", kind="write"),
             Route("agents.ingest.push", remote_call(lambda p, nid: svc().remote.push(p, nid)), owner="U11-ingest", kind="write")]
 

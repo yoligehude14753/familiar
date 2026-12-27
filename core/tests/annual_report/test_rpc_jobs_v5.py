@@ -239,7 +239,8 @@ def install_siblings(monkeypatch, seen: Seen, *, reply='{"ok": 1}') -> Seen:
     def angles_match(c):
         return "magazine"
 
-    def angles_build(c, angle, *, call=None, semantic=None, context=None):
+    def angles_build(c, angle, *, call=None, semantic=None, context=None, themes=None, narrative=None,
+                     assistant_name="mili"):
         seen.angles.append({"angle": angle, "call": call, "context": context})
         if call is not None:
             call(f"视角：{angle} 的三句洞察")
@@ -247,6 +248,15 @@ def install_siblings(monkeypatch, seen: Seen, *, reply='{"ok": 1}') -> Seen:
                 "verdict_title": "这一年你把工具当成了同事",
                 "insights": [{"text": "凌晨四点还在调间距", "evidence": ["activity.latest_night.local_time"]}],
                 "golden_quote": "写完这一版，天才刚亮"}
+
+    def persona_build(c, semantics=None, themes=None, *, call=None, lang="zh"):
+        return {"id": "observed", "matched": False, "name": "", "art": "", "line": "",
+                "copy": "", "facts": [], "evidence": {}, "engine": "llm" if call is not None else "deterministic"}
+
+    def hardware_build(c, semantics=None, themes=None, *, call=None, lang="zh"):
+        return {"mode": "ideal", "title": "", "lead": "", "panel_title": "", "facts": [],
+                "body": "", "footer_note": "", "evidence": {},
+                "engine": "llm" if call is not None else "deterministic"}
 
     def narrative_build(c, *, angle=None, semantic=None, themes=None, call=None, lang="zh"):
         seen.narrative.append({"angle": angle, "call": call, "lang": lang})
@@ -270,7 +280,12 @@ def install_siblings(monkeypatch, seen: Seen, *, reply='{"ok": 1}') -> Seen:
                         SimpleNamespace(ANGLES=ANGLES, match=angles_match, build=angles_build), raising=False)
     monkeypatch.setattr(annual_report_pkg, "narrative", SimpleNamespace(build=narrative_build), raising=False)
     monkeypatch.setattr(annual_report_pkg, "render", SimpleNamespace(render_html=render_html), raising=False)
-    monkeypatch.setattr(annual_report_pkg, "privacy", SimpleNamespace(audit=audit), raising=False)
+    monkeypatch.setattr(annual_report_pkg, "privacy",
+                        SimpleNamespace(audit=audit, scrub_text=lambda text: text), raising=False)
+    monkeypatch.setattr(annual_report_pkg, "persona_v3",
+                        SimpleNamespace(build_persona=persona_build), raising=False)
+    monkeypatch.setattr(annual_report_pkg, "hardware_v3",
+                        SimpleNamespace(build_hardware=hardware_build), raising=False)
     monkeypatch.setattr(annual_report_pkg, "llm", FakeLLM(seen, reply), raising=False)
     monkeypatch.setattr(annual_report_pkg, "familiar_context", SimpleNamespace(collect=collect), raising=False)
     monkeypatch.setattr(annual_report_pkg, "badges",
@@ -508,7 +523,8 @@ def _themes_engine(monkeypatch, engine: str, *, corpus: list[str] | None = None,
 
 
 def _angles_engine(monkeypatch, engine: str, *, include_engine: bool = True) -> None:
-    def angles_build(c, angle, *, call=None, semantic=None, context=None):
+    def angles_build(c, angle, *, call=None, semantic=None, context=None, themes=None, narrative=None,
+                     assistant_name="mili"):
         if call is not None:
             call(f"视角：{angle} 的三句洞察")
         doc = {"angle": angle, "angle_title": f"{angle} 的那一版",
@@ -533,7 +549,7 @@ def test_host_generate_blocks_before_scan_when_no_model_is_configured(tmp_path, 
 
     r = rpc.generate(app, force=True)
 
-    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert (r["ok"], r["reason"]) == (False, "model_not_configured")
     assert r["note"] == rpc.LLM_NOT_CONFIGURED_NOTE
     assert (r["artifact_id"], r["presentation_id"], r["embed_token"], r["preview"]) == (None, None, None, None)
     assert seen.scan == [] and seen.semantics == [] and seen.themes == [] and seen.angles == []
@@ -543,7 +559,7 @@ def test_host_generate_blocks_before_scan_when_no_model_is_configured(tmp_path, 
     assert not app.artifacts.creates and not app.presentations.cards
 
     r_en = rpc.generate(app, force=True, language="en")
-    assert (r_en["ok"], r_en["reason"]) == (False, "llm_unavailable")
+    assert (r_en["ok"], r_en["reason"]) == (False, "model_not_configured")
     assert r_en["note"] == rpc.LLM_NOT_CONFIGURED_NOTE_EN
     assert seen.scan == []
 
@@ -573,8 +589,9 @@ def test_host_generate_blocks_when_angles_falls_back_to_offline(tmp_path, monkey
 
     r = rpc.generate(app, force=True)
 
-    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
-    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert (r["ok"], r["reason"]) == (False, "stage_rejected")
+    assert r["note"] == rpc.LLM_STAGE_REJECTED_NOTE
+    assert r["gate_reason"] == "angles_offline" and r["stage_failure_kind"] == "stage_rejected"
     assert len(seen.scan) == 1 and seen.render == []
     state = tmp_path / "data" / "annual_report" / "state.json"
     assert not state.exists()
@@ -593,8 +610,9 @@ def test_host_generate_blocks_when_themes_falls_back_to_offline_with_real_corpus
 
     r = rpc.generate(app, force=True)
 
-    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
-    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert (r["ok"], r["reason"]) == (False, "stage_rejected")
+    assert r["note"] == rpc.LLM_STAGE_REJECTED_NOTE
+    assert r["gate_reason"] == "themes_offline" and r["stage_failure_kind"] == "stage_rejected"
     assert len(seen.scan) == 1 and seen.render == []
     state = tmp_path / "data" / "annual_report" / "state.json"
     assert not state.exists()
@@ -676,8 +694,9 @@ def test_host_reangle_blocks_when_angles_falls_back_to_offline_and_keeps_state(t
 
     r = rpc.reangle(app, angle="roast")
 
-    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
-    assert r["note"] == rpc.LLM_FAILED_NOTE
+    assert (r["ok"], r["reason"]) == (False, "stage_rejected")
+    assert r["note"] == rpc.LLM_STAGE_REJECTED_NOTE
+    assert r["gate_reason"] == "angles_offline"
     assert state_path.read_bytes() == before, "门禁失败不许改写 state.json"
     assert len(app.presentations.cards) == cards_before and len(app.artifacts.bumps) == bumps_before
 
@@ -697,7 +716,7 @@ def test_host_reangle_blocks_before_model_when_no_model_is_configured(tmp_path, 
     host = _install_host_caller(monkeypatch)
     r = rpc.reangle(app, angle="roast")
 
-    assert (r["ok"], r["reason"]) == (False, "llm_unavailable")
+    assert (r["ok"], r["reason"]) == (False, "model_not_configured")
     assert r["note"] == rpc.LLM_NOT_CONFIGURED_NOTE
     assert host.calls == 0
     assert state_path.read_bytes() == before

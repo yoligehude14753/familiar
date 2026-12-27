@@ -7,7 +7,8 @@ import re
 
 _BASE_KINDS = ("connect", "proxy", "auth", "quota", "region", "forbidden", "rate", "model", "timeout", "network", "upstream", "bad_request", "config", "unknown",
          "credential_missing", "credential_unreadable",
-         "paid_fallback_needs_ok", "vision", "image", "address", "source_gone", "plain_http", "too_long", "context", "empty_reply")
+         "paid_fallback_needs_ok", "vision", "image", "address", "source_gone", "plain_http", "too_long", "context", "empty_reply",
+         "resource_lease_unavailable", "resource_lease_unknown")
 
 # 回包里的关键词（小写匹配）；顺序有意义：地区限制和额度先于泛泛的 403 / 429 / 400
 _REGION = re.compile(r"unsupported_country|country,? region,? or territory|not available in your (country|region)|location is not supported|"
@@ -110,6 +111,8 @@ MESSAGES: dict[str, dict[str, str]] = {
     "credential_unreadable": {"zh": "读不到这个模型来源的凭据，请检查文件权限或重新填写凭据。",
                               "en": "The credential for this model source couldn't be read. Check its permissions or enter it again."},
     "unknown": {"zh": "模型调用没有成功，请稍后再试。", "en": "The model call didn't succeed. Try again later."},
+    "resource_lease_unavailable": {"zh": "共享模型资源协调器暂时不可用，这次没有发送模型请求。", "en": "The shared model resource authority is unavailable. No model request was sent."},
+    "resource_lease_unknown": {"zh": "模型请求已经启动，但共享资源租约中断，结果未知。请查看会话状态，不要自动重试。", "en": "The model request started, but its shared resource lease was lost. The outcome is unknown. Check the session before retrying."},
     "vision": {"zh": "模型服务的看图部分出错了（模型服务的图片编码器没起来），这一轮没做成。去掉这张图重试：再发一次就只送文字，这张图不会再带给它；"
                      "有别的模型来源时会自动改用，或等模型服务恢复（一般重启它就好）。",
                "en": "The model service's image reader failed (its image encoder didn't start), so this turn didn't go through. "

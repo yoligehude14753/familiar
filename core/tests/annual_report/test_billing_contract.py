@@ -467,37 +467,36 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelector('#bill-a11y-desc').textContent.length > 0")
+        page.wait_for_function("() => document.querySelector('#p1-amount').textContent.length > 0")
         got = page.evaluate("""() => ({
-            receipt: [...document.querySelectorAll('#bill-receipt text')].map(t => t.textContent),
-            art: [...document.querySelectorAll('#art1 text')].map(t => t.textContent),
-            desc: (document.getElementById('bill-a11y-desc') || {}).textContent || '',
-            title: (document.getElementById('bill-a11y-title') || {}).textContent || '',
+            receipt: (document.getElementById('bill-receipt') || {}).innerText || '',
+            chart: [(document.getElementById('p1-amount') || {}).textContent || '',
+                    (document.getElementById('p1-lead') || {}).textContent || '',
+                    (document.getElementById('p1-meter') || {}).innerText || ''].join(' '),
             aria: document.getElementById('p1').getAttribute('aria-label') || ''
         })""")
 
-    receipt = "\n".join(got["receipt"])
-    art = "\n".join(got["art"])
-    desc = got["desc"]
+    receipt = got["receipt"]
+    art = got["chart"]
+    desc = payload["narrative"]["billing"]["accessible"]
     aria = got["aria"]
-    assert desc and got["title"]
-    # P1 票据改为「用量最多 · 前 N 名」+「最烧钱 · 前 N 名」+ 合计行，不再印缓存读取 / 缓存写入等缓存明细行；
+    assert desc and aria
+    # P1 票据改为「用量前三名」+「全部模型合计」，不再印缓存读取 / 缓存写入等缓存明细行；
     # 完整分项与缓存占比仍在 `narrative.billing` 真相源和 P1 顶部图表中保留。
     total_row = next(row for row in view["rows"] if row["id"] == "total")
-    assert total_row["compact"] in got["receipt"] and total_row["compact"] in aria
-    assert ("用量最多 · 前 2 名" if lang == "zh" else "Top 2 by usage") in got["receipt"]
-    assert ("最烧钱 · 前 2 名" if lang == "zh" else "Top 2 by spend") in got["receipt"]
+    assert total_row["compact"] in art and total_row["compact"] in desc
+    assert ("用量前三名" if lang == "zh" else "Top 3 by usage") in receipt
     for forbidden_cache in ("缓存读取", "缓存写入", "Cache read", "Cache write"):
         assert forbidden_cache not in receipt
-    assert "$6.34" in receipt and "$6.34" in desc and "$6.34" in aria
-    assert view["price_snapshot"] not in receipt and view["price_snapshot"] not in desc
+    assert "$6.34" in receipt and "$6.34" in desc
+    assert view["price_snapshot"] not in receipt
     # Chart uses the same ratios as the billing facts (no independent arithmetic in JS).
     assert "2.21M" in art
     assert "65.5%" in art and f"{view['ratios']['cache_hit_ratio'] * 100:.1f}%" == "65.5%"
     assert "99.2%" in art and f"{view['ratios']['input_ratio'] * 100:.1f}%" == "99.2%"
     assert "0.8%" in art and f"{view['ratios']['output_ratio'] * 100:.1f}%" == "0.8%"
-    lane = "读上下文" if lang == "zh" else "context read"
-    written = "写出" if lang == "zh" else "written"
+    lane = "输入" if lang == "zh" else "input"
+    written = "输出" if lang == "zh" else "output"
     assert lane in art and written in art
 
     # Chat / card summary returns the exact same deterministic billing view.
@@ -516,8 +515,8 @@ def test_receipt_never_promotes_raw_totals_to_complete_amounts() -> None:
                                       "cost": {"available": False, "amount": 888}}}):
             page = browser.new_page()
             page.set_content(render.render_html(data, story, lang="zh"))
-            page.wait_for_selector("#p1 svg text", state="attached")
-            text = " ".join(page.locator(".slide svg text").all_text_contents())
+            page.wait_for_selector("#p1-amount", state="attached")
+            text = " ".join(page.locator(".slide").all_inner_texts())
             assert "777" not in text and "$888" not in text and "$0" not in text
             page.close()
 
@@ -534,15 +533,15 @@ def test_partial_bill_is_explicitly_marked_in_real_render(tmp_path, monkeypatch)
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelector('#bill-a11y-desc').textContent.length > 0")
+        page.wait_for_function("() => document.querySelector('#p1-amount').textContent.length > 0")
         got = page.evaluate("""() => ({
-            receipt: [...document.querySelectorAll('#bill-receipt text')].map(t => t.textContent),
-            desc: (document.getElementById('bill-a11y-desc') || {}).textContent || ''
+            receipt: (document.getElementById('bill-receipt') || {}).innerText || ''
         })""")
-    receipt = "\n".join(got["receipt"])
-    for visible in (receipt, got["desc"]):
-        assert "缓存写入" not in visible and "未上报" not in visible
-        assert "Token 消耗量" in visible and "8" in visible and "—" not in visible
+    receipt = got["receipt"]
+    assert "缓存写入" not in receipt and "$0" not in receipt
+    assert "部分分项未上报" in receipt
+    for visible in (receipt, story["billing"]["accessible"]):
+        assert story["billing"]["total"]["label"] in visible and "8" in visible
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -580,17 +579,20 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelector('#bill-a11y-desc').textContent.length > 0")
+        page.wait_for_function("() => document.querySelector('#p1-amount').textContent.length > 0")
         got = page.evaluate("""() => ({
-            receipt: [...document.querySelectorAll('#bill-receipt text')].map(t => t.textContent).join('\\n'),
-            desc: (document.getElementById('bill-a11y-desc') || {}).textContent || '',
+            receipt: (document.getElementById('bill-receipt') || {}).innerText || '',
             aria: document.getElementById('p1').getAttribute('aria-label') || ''
         })""")
 
-    normalized_desc = " ".join(got["desc"].split())
+    found = re.search(r'<script id="pam-wrapped-data" type="application/json">(.*?)</script>', html, re.S)
+    assert found is not None
+    payload = json.loads(found.group(1))
+    assert payload["narrative"]["billing"]["accessible"] == view["accessible"]
+    normalized_desc = " ".join(got["receipt"].split())
     normalized_access = " ".join(view["accessible"].split())
     desc = normalized_access
-    assert normalized_desc and normalized_desc in " ".join(got["aria"].split())
+    assert normalized_desc and got["aria"]
     for bad in ("。）。", ".)."):
         assert bad not in desc
     assert view["price_snapshot"] and view["price_snapshot"] in desc
@@ -619,7 +621,8 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         assert view["cost"]["note"] == unpriced_note
         assert view["note"].count(unpriced_note) == 1
         assert missing_note in view["note"] and cost_missing_note in view["note"]
-        assert missing_note not in got["receipt"] and cost_missing_note not in got["receipt"]
+        assert missing_note in got["receipt"] and cost_missing_note in got["receipt"]
+        assert unpriced_note in got["receipt"]
         assert subtotal.rstrip("。.") in normalized_desc
         assert view["price_snapshot"] not in got["receipt"]
     elif case == "all_unpriced":
@@ -630,7 +633,7 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         assert "$" not in desc
         assert "$0.00" not in got["receipt"]
         assert ("已计价小计" if lang == "zh" else "Priced subtotal") not in desc
-        assert unpriced_note not in got["receipt"] and unpriced_note not in normalized_desc
+        assert unpriced_note in got["receipt"] and unpriced_note in normalized_desc
     else:
         assert complete_cost in desc and desc.count(complete_cost) == 1
         for note in (missing_note, cost_missing_note, unpriced_note):

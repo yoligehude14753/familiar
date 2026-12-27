@@ -12,17 +12,31 @@ import pam.mem.memory as memory_mod
 
 def put_rows(app, rows: list[tuple[str, str, str]]) -> None:
     """直接往 memory_fts 写行（绕开整理 / 重建：这里只量检索面的排序）。"""
+    from pam.mem.memory import bigram_tokens
+
+    cols = {r["name"] for r in app.db.all("PRAGMA table_info(memory_fts)")}
     with app.db.write() as c:
-        c.executemany("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", rows)
+        if {"topic", "bigrams"} <= cols:
+            c.executemany("INSERT INTO memory_fts(ref,kind,text,topic,bigrams) VALUES(?,?,?,?,?)",
+                          [(ref, kind, text, "", bigram_tokens(text)) for ref, kind, text in rows])
+        else:
+            c.executemany("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", rows)
 
 
 def add_claim(app, cid, text, *, status="kept", kind="fact", at=None, salience=2, topic=None):
+    from pam.mem.memory import bigram_tokens
+
     t = at if at is not None else time.time()
+    cols = {r["name"] for r in app.db.all("PRAGMA table_info(memory_fts)")}
     with app.db.write() as c:
         c.execute("INSERT INTO memory_claims(claim_id,kind,text,source,quote,status,created_at,target,origin,confidence,"
                   "hypothesis,explicit,first_seen,reinforced_at,salience,topic) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                   (cid, kind, text, "x", "", status, t, "memory", "user_said", 0.8, 0, 1, t, t, salience, topic))
-        c.execute("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", (cid, "claim", text))
+        if {"topic", "bigrams"} <= cols:
+            c.execute("INSERT INTO memory_fts(ref,kind,text,topic,bigrams) VALUES(?,?,?,?,?)",
+                      (cid, "claim", text, topic or "", bigram_tokens(f"{text} {topic or ''}".strip())))
+        else:
+            c.execute("INSERT INTO memory_fts(ref,kind,text) VALUES(?,?,?)", (cid, "claim", text))
 
 
 # ---------- ① topic 是独立入口：正文里没有那个词，topic 有就算命中 ----------

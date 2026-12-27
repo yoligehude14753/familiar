@@ -1,6 +1,8 @@
 # 待办总表（还有没有漏的需求）
 
-**2026-11-17 补注**：下面的基线已过期（线上现为 0.3.9.84，集成线 `claude/next-merge-1113` 已合并 R1～R7、`llm_kinds`、卡按钮文字交给模型、遗忘移出事件循环等，见 `ARCHITECTURE_FEATURE_LEDGER.md` 末行）；当前的未做 / 未合并清单以 `familiar-demo-videos/raw/audit/OPEN-ITEMS-20261117.md` 为准，治理方案见同目录 `PLAN-governance-20261117.md`。
+> **历史基线（2026-11-17，已归档语义）**：本文只保留当时的待办总表与基线，不代表现状；现行决策与边界见 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md)，项目现状见 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)，过期设计稿归档在 [archive/](archive/)。
+
+**2026-11-17 补注**：下面的基线已过期（线上现为 0.3.9.84，集成线 `claude/next-merge-1113` 已合并 R1～R7、`llm_kinds`、卡按钮文字交给模型、遗忘移出事件循环等；相关现行记录见 [DECISIONS_AND_BOUNDARIES.md](DECISIONS_AND_BOUNDARIES.md) 与 [ARCHITECTURE_FEATURE_LEDGER.md](../../ARCHITECTURE_FEATURE_LEDGER.md)）；当前的未做 / 未合并清单以 `familiar-demo-videos/raw/audit/OPEN-ITEMS-20261117.md` 为准，治理方案见同目录 `PLAN-governance-20261117.md`。
 
 状态：基线 `gitee/release/0.3.9.3-next`（`bb52e6a89`，线上 0.3.9.75）+ 本分支 `claude/backlog-sweep` 的修复。只登记事项和处理建议，不写时间估算；产品取舍只给推荐，不替用户定。
 

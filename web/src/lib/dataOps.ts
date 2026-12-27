@@ -153,3 +153,29 @@ export function recoveryConfirm(st: RecoveryStatus, choice: RecoveryChoice): { t
 /** data.recovery.decide 的参数：必须带 confirm（Core 拒不带 confirm 的），verify 由页面按这台设备的方式给 */
 export const recoveryDecideParams = (choice: RecoveryChoice, verify: Record<string, unknown>): Record<string, unknown> =>
   ({ confirm: true, choice, verify })
+
+/** data.storage.versions（T1 契约）：主库 / Agent 会话库的表结构版本；旧 Core 没这个方法时返回 null 不显示 */
+export interface StorageVersions {
+  pam?: number | null
+  agent_sessions?: number | null
+  main?: number | null
+  main_db?: number | null
+  agent?: number | null
+  agent_db?: number | null
+  versions?: StorageVersions | null
+}
+export function storageVersionItems(v: StorageVersions | null | undefined): { key: 'main' | 'agent'; version: number }[] {
+  if (!v || typeof v !== 'object') return []
+  const src = v.versions && typeof v.versions === 'object' ? v.versions : v
+  const out: { key: 'main' | 'agent'; version: number }[] = []
+  const main = src.pam ?? src.main ?? src.main_db
+  const agent = src.agent_sessions ?? src.agent ?? src.agent_db
+  if (typeof main === 'number' && Number.isFinite(main)) out.push({ key: 'main', version: main })
+  if (typeof agent === 'number' && Number.isFinite(agent)) out.push({ key: 'agent', version: agent })
+  return out
+}
+export function storageVersionsLine(v: StorageVersions | null | undefined): string | null {
+  const items = storageVersionItems(v)
+  if (!items.length) return null
+  return items.map((it) => it.key === 'main' ? t('主库 v{0}', it.version) : t('Agent 会话库 v{0}', it.version)).join(' · ')
+}

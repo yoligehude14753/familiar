@@ -345,7 +345,7 @@ function RunHere({ autoStart = false, computeCode = '' }: { autoStart?: boolean;
 /** 手机上（Android 壳没有本机核、手机浏览器）：配不了本机核，扫码或粘贴加入链接进已有的那台 */
 function isPhoneOffer(offer: ReturnType<typeof localCoreOffer>): boolean {
   if (offer.k === 'run-here') return false
-  if (offer.k === 'none') return true // 壳里但装不了本机核：手机壳
+  // 桌面精简包也可能没有本机核，仍然要保留桌面加入入口。
   return /Android|iPhone|iPad/i.test(navigator.userAgent)
 }
 
@@ -516,6 +516,17 @@ export function stashForShell(code: string | null | undefined): boolean {
   return true
 }
 
+/** 会话已经保存。只通知壳完成首启，不再次兑换一次性链接。成功后由壳重载包内页面。
+ *  拒绝、桥未响应或确认后仍未换页时，旧文档都必须给用户重试入口。 */
+export function finishShellFirstOpen(onFailure: () => void, timeoutMs = 3000): () => void {
+  let active = true
+  const cancel = () => { active = false; clearTimeout(timer) }
+  const fail = () => { if (active) { cancel(); onFailure() } }
+  const timer = setTimeout(fail, timeoutMs)
+  void nativeCall<{ ok: boolean }>({ type: 'firstopen.done' }).then((reply) => { if (!reply?.ok) fail() })
+  return cancel
+}
+
 export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览器里从加入页点进来时给：首屏的「← 返回」回到那一页（没有可回的页不给，不画返回） */ onExit?: () => void }) {
   const offer = localCoreOffer({ native: isNative(), localCore: hasLocalCore(), ua: navigator.userAgent })
   const phone = isPhoneOffer(offer)
@@ -641,7 +652,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
           ? <ScanJoin onDone={onDone} onNeedPaste={() => setPasteOpen(true)} />
           : installsHere
             ? <RunHere autoStart={startHere} computeCode={compute?.code ?? ''} />
-            : offer.k === 'linux'
+            : offer.k === 'none' ? null : offer.k === 'linux'
               ? (
                 <button ref={serverButton} className="btn block primary" onClick={() => setServer(true)}>
                   <Icon name="code" />{t('部署到远程 / 云端主机')}
@@ -659,7 +670,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
               : <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setPasteOpen(true)}><Icon name="link" size={16} />{t('粘贴加入链接')}</button>)
           : (joinOpen
               ? <JoinBox onDone={onDone} onMisuse={onMisuse} />
-              : <button className="btn block" onClick={() => setJoinOpen(true)}>{t('连接我已有的 Agent Computer')}</button>)}
+              : <button className={offer.k === 'none' ? 'btn block primary' : 'btn block'} onClick={() => setJoinOpen(true)}>{t('连接我已有的 Agent Computer')}</button>)}
         {phone && notice && <p className="t-body" role="status" style={{ color: 'var(--text-secondary)', margin: 0 }}>{notice}</p>}
       </div>
       {/* 复制失败：把算力链接原样摆出来（长按 / 选中即可复制）——这是跨 origin 续接的唯一手段，不能只吞掉 */}

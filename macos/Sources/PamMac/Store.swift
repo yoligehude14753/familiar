@@ -1,4 +1,4 @@
-// 持久化：node_id、名册、last_seq、权限、前端地址存 UserDefaults；刷新令牌存应用专属 0600 文件（SecretsFile.swift，design.md §9）。
+// 绑定与会话由 ShellBinding 原子保存。设备身份、事件游标和权限仍为本机偏好。
 // 访问令牌只在内存（CoreClient 里）。
 import Foundation
 
@@ -22,9 +22,11 @@ enum Store {
         return freshNodeID()
     }
 
-    /// 生成并落盘一个新的设备标识（没有语义，只负责写）。首次读取和显式轮换都走这里。
-    private static func freshNodeID() -> String {
-        let v = "mac-" + UUID().uuidString.lowercased().prefix(8)
+    /// 被移除后试连本机时先生成候选身份。只有新会话成功写盘才替换当前身份。
+    static func newNodeID() -> String { "mac-" + UUID().uuidString.lowercased().prefix(8) }
+
+    private static func freshNodeID(_ candidate: String? = nil) -> String {
+        let v = candidate ?? newNodeID()
         d.set(v, forKey: "node_id")
         return v
     }
@@ -32,12 +34,12 @@ enum Store {
     /// 换一个设备标识：旧值直接丢掉、重新生成并立刻落盘，返回新值（P0-3）。
     /// 这是一件「换一台机器」量级的动作：Core 上会多出一行新设备，旧那行的 perm.* 与配对都留在旧身份上。
     /// 所以只在两处显式调，别处一律保留原身份（否则设备列表出现重复条目、原设备的权限配置也丢）：
-    ///   1. AppState.useOwnFamiliar（被移除页「用我自己的 Familiar」：换核 / 被移除后换机）
+    ///   1. 被移除后切到本机，AppState.apply 写盘成功后采用候选身份。
     ///   2. FirstOpenView 的 node_taken 脱困按钮「用新设备标识重试」
     /// 普通退出登录、设备被移除后点「重新连接」（AppState.rejoin）、重置本机设置（AppState.resetThisMac → forgetCore）都不换。
     @discardableResult
-    static func rotateNodeID() -> String {
-        freshNodeID()
+    static func rotateNodeID(to candidate: String? = nil) -> String {
+        freshNodeID(candidate)
     }
 
     /// 设备名：本机名；display_name 键（调试 / 测试构建用，免得测试设备的登录确认看着像这台 Mac 本身）优先
@@ -59,8 +61,8 @@ enum Store {
 
     /// 这台 Mac 自己连过的地址：上次会话地址、Core 下发后存下的名册、自选入口
     static var ownURLs: [String] {
-        let saved = d.data(forKey: "roster").flatMap { try? JSONDecoder().decode([RosterEntry].self, from: $0) }?.map(\.url) ?? []
-        return saved + [d.string(forKey: "core_url"), customEntry?.url].compactMap { $0 }
+        let profile = ShellBinding.current
+        return profile.roster.map(\.url) + [profile.coreURL, profile.customEntry?.url].compactMap { $0 }
     }
 
     static func seedApplies(_ seed: [String], own: [String]) -> Bool {
@@ -76,7 +78,7 @@ enum Store {
     }
 
     /// 云端核心默认地址：core_url（defaults write … core_url URL 或 --args -core_url URL）优先，否则第一个出厂入口。
-    static var defaultCoreURL: String { d.string(forKey: "core_url") ?? bootstrap.first ?? AppVariant.current.coreFallbackURL }
+    static var defaultCoreURL: String { ShellBinding.current.coreURL ?? bootstrap.first ?? AppVariant.current.coreFallbackURL }
 
     /// 默认名册：core_url + 出厂入口，按给的顺序当优先级；连上后以 Core 给的名册为准。都连不上才拉起本地核。
     static var defaultRoster: [RosterEntry] {
@@ -88,45 +90,36 @@ enum Store {
     /// 名册：自选入口（customEntry）恒排第一，其后是 Core 给的 / 出厂名册。自选入口单独存，不写进 roster 键，清掉后不残留。
     static var roster: [RosterEntry] {
         get {
-            var v = (d.data(forKey: "roster").flatMap { try? JSONDecoder().decode([RosterEntry].self, from: $0) }).flatMap { $0.isEmpty ? nil : $0 } ?? defaultRoster
+            var v = ShellBinding.current.roster
+            if v.isEmpty { v = defaultRoster }
             v.sort { $0.priority < $1.priority }
             guard let c = customEntry else { return v }
             return [RosterEntry(core_id: customID, url: c.url, priority: -2)] + v.filter { $0.url != c.url }
         }
-        set { d.set(try? JSONEncoder().encode(newValue.filter { $0.core_id != customID && $0.url != customEntry?.url }), forKey: "roster") }
+        set { ShellBinding.update { profile in
+            profile.roster = newValue.filter { $0.core_id != customID && $0.url != profile.customEntry?.url }
+        } }
     }
 
-    /// 自选入口（设置 › 用我自己的机器，web pages/OwnMachine.tsx 经桥 entry.custom.set 写）：配对成功后的 <relay>/h/<host_id>。
-    /// App 自己写 UserDefaults（custom_entry 键，JSON），不需要用户 defaults write；注入页面为 __PAM_NATIVE__.custom_entry。
-    struct CustomEntry: Codable, Equatable { var url: String; var host_id: String?; var core_pub: String?; var saved_at: Double? }
+    /// 自选入口是当前主机的一条路线，和绑定、名册及凭据一起存放。
+    typealias CustomEntry = ShellBinding.CustomEntry
     static let customID = "custom"
     static var customEntry: CustomEntry? {
-        get {
-            guard let data = d.data(forKey: "custom_entry"), var v = try? JSONDecoder().decode(CustomEntry.self, from: data) else { return nil }
-            v.url = v.url.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
-            return v.url.isEmpty ? nil : v
-        }
-        set {
-            if let v = newValue, !v.url.trimmingCharacters(in: CharacterSet(charactersIn: " /")).isEmpty { d.set(try? JSONEncoder().encode(v), forKey: "custom_entry") }
-            else { d.removeObject(forKey: "custom_entry") }
-        }
+        get { ShellBinding.current.customEntry }
+        set { _ = saveCustomEntry(newValue) }
     }
 
-    /// 这台设备加入的那台 Familiar（host_id，登录响应给的）：第一次登录成功时记下，之后登录 / 刷新 / 握手都带上（bound），
-    /// 对不上就不连、不换（docs/design/one-core-per-user.md）。boundLocal：当时是经本机回环绑上的（绑的就是本机核，本机核回退才合理）
-    static var boundHost: String {
-        get { d.string(forKey: "bound_host") ?? "" }
-        set { newValue.isEmpty ? d.removeObject(forKey: "bound_host") : d.set(newValue, forKey: "bound_host") }
-    }
-    static var boundLocal: Bool {
-        get { d.bool(forKey: "bound_local") }
-        set { d.set(newValue, forKey: "bound_local") }
+    static func saveCustomEntry(_ value: CustomEntry?) -> Bool {
+        var entry = value
+        entry?.url = (value?.url ?? "").trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+        return ShellBinding.update { $0.customEntry = entry?.url.isEmpty == false ? entry : nil }
     }
 
-    /// Core 的 Noise 静态公钥（base64url）：连 /v1/noise 时钉住
+    static var boundHost: String { ShellBinding.current.boundHost }
+    static var boundLocal: Bool { ShellBinding.current.ownsLocalCore }
     static var corePub: String {
-        get { d.string(forKey: "core_pub") ?? "" }
-        set { d.set(newValue, forKey: "core_pub") }
+        get { ShellBinding.current.corePub }
+        set { ShellBinding.update { $0.corePub = newValue } }
     }
 
     static var lastSeq: Int {
@@ -140,11 +133,8 @@ enum Store {
         set { d.set(newValue, forKey: "data_epoch") }
     }
 
-    /// 本地核地址；平时待命，云端两台都不可用时接管（design.md §5.1）。
-    static var localURL: String {
-        get { d.string(forKey: "local_url") ?? AppVariant.current.coreFallbackURL }
-        set { d.set(newValue, forKey: "local_url") }
-    }
+    /// 本机核入口只由构建渠道决定。
+    static var localURL: String { AppVariant.current.soloURL }
 
     /// 显式 local_cmd 保留给开发；默认入口随 .app 打包，路径含空格也不经 shell 拆错。
     static var localCommandOverride: String? {
@@ -158,7 +148,6 @@ enum Store {
         set { d.set(newValue, forKey: "local_cmd") }
     }
 
-    /// 前端地址覆盖（开发时指向 Vite dev server）；空 = 用当前核心的 GET /。
     /// 「接受算力分享」已处理过的口令（确认框显示过，或 Core 说已经加过；页面经桥 share.pending.clear {handled} 记进来，最多 50 条）：
     /// 启动 / 首次分流页读剪贴板时不再把这些口令记成待兑换，免得剪贴板里留着同一个口令就每次启动都弹
     static var handledShareCodes: [String] {
@@ -168,7 +157,7 @@ enum Store {
 
     /// 用户明确点过「不用这条算力」的口令（规范形，最新在前，最多 50 条）。
     /// 与 handledShareCodes 分开存：那份是「问过 / 兑换过，别再自动问」，这份是「用户说了不要」——
-    /// 换核（useOwnFamiliar）本来会把上一次问过的码重新记成待兑换，但显式拒绝不该被换核这个动作推翻，
+    /// 被移除后切到本机会把上一次问过的码重新记成待兑换，但显式拒绝不该被换核这个动作推翻，
     /// 只有用户重新粘贴同一条（或换成另一条新码）才允许再进队列。重置本机设置也不清它。
     static var rejectedShareCodes: [String] {
         get { d.stringArray(forKey: "rejected_share_codes") ?? [] }
@@ -178,21 +167,23 @@ enum Store {
     /// 忘掉原来连的那台 Core：名册、会话地址、Core 公钥、自选入口、序号、首次分流标记、绑定关系一起清；没了这些，包里的入口也不再生效（bootstrap）。
     /// 这里**不换设备标识**：清入口不等于换一台机器。node_id 一变，Core 上就多一行新设备，原设备的 perm.* 与配对全留在旧身份上，
     /// 而「重置本机设置」的语义只是重置这台 Mac 自己的设置（AppState.resetThisMac），重置后用口令 / 加入链接连回同一台 Familiar 必须还是同一台设备。
-    /// 真要换身份只有两处，由调用方显式调 Store.rotateNodeID()：AppState.useOwnFamiliar 与「用新设备标识重试」。
-    static func forgetCore() {
-        for k in ["roster", "core_url", "core_pub", "custom_entry", "last_seq", "first_open_pending", "device_removed", "bound_host", "bound_local"] { d.removeObject(forKey: k) }
+    /// 只有被移除后成功切到本机与「用新设备标识重试」会显式调用 Store.rotateNodeID。
+    @discardableResult
+    static func forgetCore() -> Bool {
+        Keychain.flush()
+        return ShellBinding.reset(d)
     }
 
     /// 这台设备已在设备页被移除（settings-devices §7.4）：落盘，重启后也不再自动登录，等用户点「重新连接」
     static var deviceRemoved: Bool {
-        get { d.bool(forKey: "device_removed") }
-        set { d.set(newValue, forKey: "device_removed") }
+        get { ShellBinding.current.deviceRemoved }
+        set { ShellBinding.update { $0.deviceRemoved = newValue } }
     }
 
     /// 分流页贴的入口 / 加入链接还没连上过：连接页 / 「需要重新加入」页给「换一个入口」回分流页；第一次连上就清掉（AppState）
     static var firstOpenPending: Bool {
-        get { d.bool(forKey: "first_open_pending") }
-        set { d.set(newValue, forKey: "first_open_pending") }
+        get { ShellBinding.current.firstOpenPending }
+        set { ShellBinding.update { $0.firstOpenPending = newValue } }
     }
 
     /// 乙链路（2.4）：启动时剪贴板识别到的 FAMILIAR- 口令；连上 Core 后自动兑换（4.4），兑换后清空
@@ -304,18 +295,18 @@ enum Keychain {
 
     static func get() async -> String? {
         await withCheckedContinuation { c in
-            queue.async { c.resume(returning: SecretSession.load(bundleID: bundleID).refresh) }
+            queue.async { c.resume(returning: SecretSession.current().refresh) }
         }
     }
 
     /// 同一台设备的长期凭据（内存里不必留：只在 4401 回退那一次读）
     static func deviceSecret() async -> String? {
         await withCheckedContinuation { c in
-            queue.async { c.resume(returning: SecretSession.load(bundleID: bundleID).secret) }
+            queue.async { c.resume(returning: SecretSession.current().secret) }
         }
     }
 
-    /// 存刷新令牌；nil = 清掉（过期令牌被 Core 拒、重置本机设置、换核都走这里）
+    /// 令牌明确作废时仅清刷新令牌，重置和换核由 ShellBinding 一次提交整份状态。
     static func set(_ token: String?) {
         queue.async { _ = SecretSession.setToken(token, bundleID: bundleID) }
     }

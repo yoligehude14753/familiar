@@ -4,7 +4,8 @@
 // 只存已写完的消息（最多 BOOT_MSGS 条）、会话列表前 BOOT_SESSIONS 条；整体超过 MAX_CHARS 不存；换了账号不读上一个账号的；被移除、退出登录时整份删掉（bootClear）。
 import type { Message, Session } from './types'
 
-const KEY = 'pam.boot.v1'
+export const BOOT_CACHE_KEY = 'pam.boot.v1'
+export const KEY = BOOT_CACHE_KEY
 export const BOOT_MSGS = 30
 export const BOOT_SESSIONS = 80
 const MAX_CHARS = 400_000
@@ -38,8 +39,15 @@ export function bootSet(owner: string | undefined, slot: Slot, v: Message[] | Se
 }
 
 /** 这台设备被移除、退出登录（回分流页换入口）时清掉：被移除的设备上不留聊天内容（原则 28） */
-export function bootClear() {
-  try { localStorage.removeItem(KEY) } catch { /* 无痕模式 */ }
+export function bootClear(): boolean {
+  try {
+    localStorage.removeItem(KEY)
+    return localStorage.getItem(KEY) === null
+  } catch { return false }
+}
+/** Whether boot cache key currently exists (logout parity assertions). */
+export function bootCachePresent(): boolean {
+  try { return localStorage.getItem(BOOT_CACHE_KEY) !== null } catch { return false }
 }
 
 /** 要存的消息：去掉流式中 / 工具还在跑 / 发送失败的、还没等到 ack 的用户消息（正文可能还是 Core 要隐去的原文），留最后 BOOT_MSGS 条，本地状态字段不存 */

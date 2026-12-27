@@ -52,7 +52,11 @@ async def test_compaction(app, fake_llm, monkeypatch):
         fake_llm.push("回答" * 60)
         await app.agent.run_turn(f"第{i}个问题 " + "x" * 50, session_id="main")
     fake_llm.queue.clear()
-    set_budget(monkeypatch, trigger=500)  # 回合开头超过 hard（= 2 × trigger）就同步压
+    comp = app.agent.compaction
+    fixed = comp._fixed_tokens(*comp._fixed_context("main", None, None))
+    before = comp.measure("main", comp._compact_rows("main"))
+    # 预算按实测固定开销缩放：回合开头 history 超过 hard 触发同步压，压完固定开销 + 保留原文低于 trigger，不再补一轮后台压。
+    set_budget(monkeypatch, trigger=fixed + 900, hard=before - 1)
 
     flush_prompts: list[str] = []
 

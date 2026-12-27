@@ -256,3 +256,21 @@ async def _two_goal_candidates(app):
         with app.db.write() as c:
             c.execute("UPDATE goals SET momentum_status='at_risk', momentum='落后' WHERE goal_id=?", (g["goal_id"],))
 
+
+def test_feed_judge_schema_accepts_empty_drop_reason_for_kept_cards():
+    from pathlib import Path
+    from pam.feeds import feed as feed_mod
+    from pam.jobs.pipeline import obj, S, validate
+
+    # Inspect the actual production schema definition in feed.py so reverting feed.py breaks this test
+    src = Path(feed_mod.__file__).read_text(encoding="utf-8")
+    assert '[*DROP_REASONS, ""]' in src
+    schema = obj({"reviews": {"type": "array", "items": obj({
+        "index": {"type": "integer"}, "grounded": {"type": "boolean"}, "fresh": {"type": "boolean"},
+        "score": {"type": "integer", "minimum": 1, "maximum": 5},
+        "verdict": {"type": "string", "enum": ["keep", "fix", "drop"]},
+        "drop_reason": {"type": "string", "enum": [*feed_mod.DROP_REASONS, ""]}, "fix": S,
+    }, ["index", "verdict"])}})
+    assert validate({"reviews": [{"index": 0, "verdict": "keep", "drop_reason": ""}]}, schema) == []
+    assert validate({"reviews": [{"index": 1, "verdict": "drop", "drop_reason": "copied"}]}, schema) == []
+    assert validate({"reviews": [{"index": 2, "verdict": "drop", "drop_reason": "bogus"}]}, schema) != []

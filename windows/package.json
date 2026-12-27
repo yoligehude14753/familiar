@@ -2,7 +2,7 @@
   "name": "familiar-windows",
   "productName": "Familiar",
   "version": "1.0.0",
-  "description": "Familiar Windows 客户端（Electron 壳，加载 Core 托管的网页）",
+  "description": "Familiar Windows 客户端（Electron 壳，加载包内前端）",
   "homepage": "https://familiar.yoliyoli.uk",
   "main": "dist/boot.js",
   "scripts": {

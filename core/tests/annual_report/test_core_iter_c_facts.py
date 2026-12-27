@@ -458,8 +458,9 @@ def test_invalid_json_repair_once_and_stage_diagnostics_compat() -> None:
 
     prose_text = "We need output JSON only. Let me think about the badge first."
     built = nar.build(census, lang="zh", call=prose)
-    assert len(prompts) == 2, "invalid JSON gets exactly one short structure repair"
+    assert len(prompts) == 3, "invalid JSON gets up to two focused structure repairs"
     assert "必需形状" in prompts[1] and "评审" not in prompts[1]
+    assert "必需形状" in prompts[2] and "评审" not in prompts[2]
     assert built["engine"] == "offline"
     diag = nar._stage_read(built)
     assert diag["stage"] == "narrative" and diag["attempted"] is True
@@ -587,10 +588,13 @@ def test_boot_payload_keeps_seven_keys_scrub_and_ratio_display() -> None:
     assert payload["narrative"]["billing"]["accessible"] == story["billing"]["accessible"]
 
     template = render.TEMPLATE_PATH.read_text(encoding="utf-8")
-    assert "const busyTokenText = billTokensOk && busyTokens > 0" in template
-    assert "const nightQuote = text(late.quote);" in template
-    assert "text(raw.quote) || text(raw.text)" not in template
-    assert "BVdisplay" in template
+    assert "var busy = a.busiest_day || {};" in template
+    assert "busy.tokens" not in template
+    assert "var late = SEM.latest_night || {};" in template
+    assert "late.quote" not in template and "raw.quote" not in template and "raw.text" not in template
+    assert "var ratios = exact ? (view.ratios || null) : null;" in template
+    assert "var ratioDisp = exact ? (view.ratio_display || null) : null;" in template
+    assert "function exactUsage()" in template
 
 
 @contextlib.contextmanager
@@ -633,13 +637,13 @@ def test_partial_bill_rendered_p3_and_p2_do_not_show_raw_tokens_or_shares() -> N
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelectorAll('#day-latest text').length > 0")
+        page.wait_for_function("() => document.querySelectorAll('#p3-grid i').length > 0")
         got = page.evaluate("""() => ({
-            p3text: [...document.querySelectorAll('#day-latest text, #day-busiest text')].map(t => t.textContent).join(' '),
-            p2text: [...document.querySelectorAll('#agent-ranking text, #model-ranking text')].map(t => t.textContent).join(' '),
-            p5text: [...document.querySelectorAll('#art5 text')].map(t => t.textContent).join(' ')
+            p3text: (document.getElementById('p3') || {}).innerText || '',
+            p2text: (document.getElementById('p2') || {}).innerText || '',
+            p5text: (document.getElementById('p5') || {}).innerText || ''
         })""")
-    assert "发布夜" in got["p3text"]
+    assert "12 月 6 日" in got["p3text"]
     assert " Token" not in got["p3text"] and "289.65K" not in got["p3text"]
     assert "全年占比" not in got["p2text"]
     assert "1.42M" not in got["p2text"] and "100.0%" not in got["p2text"]
@@ -653,10 +657,10 @@ def test_u02_rendered_chart_and_accessible_use_single_canonical_ratio() -> None:
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html)
-        page.wait_for_function("() => document.querySelectorAll('#art1 text').length > 0")
+        page.wait_for_function("() => document.querySelector('#p1-amount').textContent.length > 0")
         got = page.evaluate("""() => ({
-            art: [...document.querySelectorAll('#art1 text')].map(t => t.textContent).join(' '),
-            desc: (document.getElementById('bill-a11y-desc') || {}).textContent || ''
+            art: (document.getElementById('p1') || {}).innerText || ''
         })""")
+        desc = story["billing"]["accessible"]
     assert "0.8%" in got["art"] and "0.9%" not in got["art"]
-    assert "输出占比 0.8%" in got["desc"] and "输出占比 0.9%" not in got["desc"]
+    assert "输出占比 0.8%" in desc and "输出占比 0.9%" not in desc

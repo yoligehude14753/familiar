@@ -8,9 +8,12 @@ from __future__ import annotations
 from ..base.tool_api import ALLOW_ALL
 
 import asyncio
+import hashlib
+import inspect
 import json
 import logging
 import sqlite3
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -31,12 +34,12 @@ from ..model import model_gate, kind_call
 from ..model.context_budget import session_context
 from ..phone import phone_use
 from ..runtime import shutdown
-from ..chat import sidechat
+from ..chat import first_screen, sidechat
 from ..store.db import new_id, now, storage_failure
-from ..store.events import AGENT_STATUS, APPROVAL_DECIDED, APPROVAL_REQUESTED, DELTA_MESSAGE_DONE, DELTA_MESSAGE_START, DELTA_PRESENTATION, DELTA_TURN_DONE, MESSAGE_DELETED, SESSIONS_UPDATED, SUBAGENTS_UPDATED, TURN_STATUS
-from ..chat.presentations import TOKEN, card_id, reply_notify_body, strip_card_markers, strip_tokens, token
+from ..store.events import AGENT_STATUS, APPROVAL_DECIDED, APPROVAL_REQUESTED, CONTEXT_ASSEMBLED, DELTA_MESSAGE_START, DELTA_PRESENTATION, DELTA_TURN_DONE, MESSAGE_DELETED, SESSIONS_UPDATED, SUBAGENTS_UPDATED, TURN_STATUS
+from ..chat.presentations import TOKEN, reply_notify_body, strip_card_markers, strip_tokens, token
 from ..tools import source_ok
-from ..tools.annual_report import NO_OPTIONS
+from ..tools.reply import DELIVERABLE_DELIVERED
 from ..model.llm_kinds import kind_cfg, kind_for_origin
 from .turn_compaction import Compactor
 from .turn_guards import ReplyGuards
@@ -44,11 +47,14 @@ from .turn_queue import InputQueue
 from .turn_registry import Busy, TurnHandle, TurnRegistry
 from .turn_recovery import TurnRecovery
 from .turn_tools import StepBudget, convert_pseudo_calls
-from .turn_prompt import ORIGIN_SPECS, WORKER_LAYOUTS, PromptBuilder, mark_echo, origin_spec, with_turn_context
+from .turn_prompt import WORKER_LAYOUTS, PromptBuilder, mark_echo, origin_spec, with_turn_context
+from .context_assembler import canonical_manifest_sha256
 from .project_binding import bind_if_project
 from ..initiative import push as push_rules
 from ..base.tool_api import ToolContext, canonical, group_of
-from ..model.llm import LLMError, foreground, is_foreground, share_scope
+from ..model.llm import AUTO_EXPANDED, LLMError, foreground, is_foreground, share_scope
+from ..model.model_sources import chat_provider_caps
+from ..model.tokens import estimate_text_budget
 from ..guard.safety import iso_local
 from ..model.model_errors import RESEND_NOTE, wait_note
 from ..chat.session_store import MAIN, VISIBLE_KINDS, SessionStore, last_user_text
@@ -63,6 +69,13 @@ AUDIENCE = {"user_chat": "chat", "side_chat": "side", "subagent": "subagent", "s
 STOP_HOWS = ("user", "follow_up", "interrupt", "host", "handoff")  # 停止来源（Agent.cancel 的 how）；kv stop:<sid> 的值也只认这五个
 STOP_SLOW_S = 8.0  # cancel 之后这么久回合还没收尾：记日志并抓一次栈（观测，不改行为）
 _WARNED_BUFFERED: set[str] = set()  # 已经提醒过「声明是 buffered 但调用方没传」的来源（每个来源只吵一次）
+# 与 W2-T3 jobs.origins.GATE_ORIGINS 对齐的兜底：只有这些来源持有 Owner 前台让路权。
+# W2-T3 合入后 origins.holds_owner_gate 存在就以它为准；这里保持同一份集合，Participant / Comm / Hook / Schedule / Subagent / Workflow / Proactive 不会自堵后台。
+GATE_ORIGINS = frozenset({"chat", "side", "user", "upload", "artifact", "card_confirm", "feed", "idea"})
+
+
+def _fallback_holds_owner_gate(origin: str | None) -> bool:
+    return (origin or "chat") in GATE_ORIGINS
 
 
 class InputGone(RuntimeError):
@@ -90,6 +103,7 @@ class Agent:
         self.partial_published: dict[str, list[str]] = {}  # 被取消 / 出错的子 agent 回合已挂的卡 token（subagents._run 超时交回时取走）
         self._status_sent: dict[str, tuple] = {}  # 上次发出的 agent.status，去重
         self._note: dict[str, str] = {}  # 模型来源在排队（共享并发满）时状态行上的一句话（agent.status.note）
+        self._context_emitted: dict[tuple[str, str, str], bool] = {}  # 已发过 context.assembled 的 (session_id, message_id, manifest_sha256)
         self._turn_st: dict[str, dict] = {}  # 回合正在做什么（turn.status）：sid -> {phase, text, since, tool_call_id?}
         self._stopping: dict[str, str] = {}  # 被停止的会话 → 停止来源 how（STOP_HOWS）；区别于投递被抢占、正常关停这类没有来源的取消
         self._stopped_with: dict[str, list[dict]] = {}  # 用户点停止时一起停掉的手机 / 浏览器任务（{kind, key, title}），回合收尾写停止汇报时取
@@ -246,10 +260,143 @@ class Agent:
         self.recovery.handoff_ready(row["parent_session_id"])
 
     # ---------- 滚动 compaction（逆向 C4） ----------
-    async def maybe_compact(self, sid: str, force: bool = False, *, background: bool = False, trigger: str | None = None) -> dict | None:
-        return await self.compaction.run(sid, force, background, trigger=trigger)  # 滚动压缩在 turn_compaction.py
+    @staticmethod
+    def _compaction_kwargs(fn, system: str | None, tools: list[dict] | None) -> dict:
+        """T2 的 Compactor 若接受 system / tools（固定开销计量），按签名传进去；旧树没有这两个形参就原样调用。"""
+        kw: dict[str, Any] = {}
+        try:
+            params = inspect.signature(fn).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if system is not None and "system" in params:
+            kw["system"] = system
+        if tools is not None and "tools" in params:
+            kw["tools"] = tools
+        return kw
+
+    def _note_fixed(self, sid: str, system: str, tools: list[dict]) -> None:
+        fn = getattr(self.compaction, "note_fixed", None)
+        if callable(fn):
+            try:
+                params = inspect.signature(fn).parameters
+            except (TypeError, ValueError):
+                params = {}
+            if len(params) >= 3 or "sid" in params or "session_id" in params:
+                fn(sid, system, tools)
+            else:
+                fn(system, tools)
+
+    def _provider_caps(self, model: str) -> dict:
+        try:
+            ms = getattr(self.app, "model_sources", None)
+            fn = getattr(ms, "chat_provider_caps", None)
+            caps = fn(model) if callable(fn) else chat_provider_caps(model)
+            if isinstance(caps, dict):
+                return {"supports_system": True, "supports_consecutive_user": True, **caps}
+        except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
+            pass
+        try:
+            return chat_provider_caps(model, cfg=self.cfg)
+        except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
+            return {"supports_system": True, "supports_consecutive_user": True}
+
+    def _fold_turn_context_for(self, model: str) -> bool:
+        caps = self._provider_caps(model)
+        return not bool(caps.get("supports_consecutive_user", True)) or not bool(caps.get("supports_system", True))
+
+    def preview_fixed_overhead(self, sid: str, *, layout: str | None = None, origin: str = "chat",  # default-ok: chat = 预览普通对话来源（仅用于分流与布局，不是权限判定）
+                               model: str | None = None) -> tuple[str, list[dict]]:  # default-ok: None = 使用当前配置的默认 chat 模型（预览固定开销只看默认模型）
+        """纯预览：这一轮不产生任何副作用地拼出固定提示词（系统提示）和工具 schema，给预算观测 / 小窗口裁剪用。"""
+        lay = self.prompt.layout_for(sid, layout)
+        system, _turn = self.prompt.build_prompt(sid, "", None, layout=lay, origin=origin, preview=True, model=model)
+        ctx = ToolContext(session_id=sid, origin=origin, turn_id=None, allow=ALLOW_ALL, audience=AUDIENCE.get(lay, "chat"))
+        return system, self._fit_tools_budget(self.executor.tools_for(ctx), model=model)
+
+    def _fit_tools_budget(self, tools: list[dict], model: str | None = None) -> list[dict]:  # default-ok: None = 使用当前配置的默认 chat 模型（调用点选中模型时显式传）
+        """小窗口（<=48K）时把常驻工具 schema 按预算裁剪：优先留核心工具，超出的按 schema 大小丢掉（仍可由 tool_search 加载）。
+        大窗口原样返回，不改任何既有行为。"""
+        plan = self.prompt.fixed_window_plan(model)
+        if plan is None or not tools:
+            return tools
+        budget = plan["tools_budget"]
+        costs = [estimate_text_budget(json.dumps(t, ensure_ascii=False)) for t in tools]
+        if sum(costs) <= budget:
+            return tools
+        keep_order = ("file", "exec", "memory", "chat", "tool_search", "web_search", "web_fetch", "date", "skill_search")
+        selected: set[int] = set()
+        used = 0
+        by_name = {str((t.get("function") or {}).get("name") or ""): i for i, t in enumerate(tools)}
+        for name in keep_order:
+            i = by_name.get(name)
+            if i is None or costs[i] + used > budget:
+                continue
+            selected.add(i)
+            used += costs[i]
+        for i in sorted(range(len(tools)), key=lambda k: (costs[k], k)):
+            if i in selected:
+                continue
+            if used + costs[i] > budget:
+                continue
+            selected.add(i)
+            used += costs[i]
+        return [t for i, t in enumerate(tools) if i in selected]
+
+    def _persist_context_manifest(self, mid: str, entry: dict) -> None:
+        try:
+            self.app.session_store.message_meta_set([mid], {"context_manifest": entry}, role="user")
+        except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, AttributeError):
+            log.exception("context_manifest 没写进消息 meta（message=%s）", mid)
+
+    def _emit_context_assembled(self, sid: str, mid: str, turn_id: str | None, step: int, layout: str,
+                                origin: str, lang: str, manifest: dict, *, persist: bool = True) -> str:
+        msha = canonical_manifest_sha256(manifest)
+        key = (sid, str(mid), msha)
+        if key not in self._context_emitted:
+            if len(self._context_emitted) > 512:
+                self._context_emitted.clear()
+            self._context_emitted[key] = True
+            self.bus.emit(CONTEXT_ASSEMBLED, {
+                "session_id": sid, "turn_id": turn_id, "message_id": mid, "step": step,
+                "layout": layout, "origin": origin, "lang": lang,
+                "manifest": manifest, "manifest_sha256": msha,
+            })
+        if persist and mid:
+            self._persist_context_manifest(mid, {
+                "schema": manifest.get("schema") or "context-assembler/v1",
+                "layout": layout, "origin": origin, "lang": lang,
+                "manifest": manifest, "manifest_sha256": msha, "at": int(now() * 1000),
+            })
+        return msha
+
+    async def maybe_compact(self, sid: str, force: bool = False, *, background: bool = False, trigger: str | None = None,
+                            system: str | None = None, tools: list[dict] | None = None) -> dict | None:
+        run = self.compaction.run
+        kw = self._compaction_kwargs(run, system, tools)
+        return await run(sid, force, background, trigger=trigger, **kw)  # 滚动压缩在 turn_compaction.py
+
+    def _after_turn_compaction(self, turn: SimpleNamespace) -> None:
+        """回合收尾后才量压缩（T2 的 finished watermark 已在 turns.finish 里推进，本轮消息这才算已完成回合）。"""
+        try:
+            after = self.compaction.after_turn
+            ctx_turn = turn.ctx.turn
+            system = ctx_turn.get("_loop_system")
+            tools = ctx_turn.get("_loop_tools")
+            kw = self._compaction_kwargs(after, system, tools)
+            try:
+                if "turn_input_id" in inspect.signature(after).parameters:
+                    kw["turn_input_id"] = ctx_turn.get("input_id")
+            except (TypeError, ValueError):
+                pass
+            after(turn.sid, **kw)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            log.exception("compact_after_turn failed (session=%s)", turn.sid)
 
     # ---------- 斜杠命令 ----------
+    def is_slash_command(self, text: str) -> bool:
+        """首词在斜杠命令名单里才算命令；不在名单里的 /xxx 按普通消息处理。"""
+        t = str(text or "").strip()
+        return t.startswith("/") and bool(t.split()) and t.split()[0].lower() in SLASH
+
     async def slash(self, sid: str, text: str, held: bool = False) -> dict:
         cmd = text.strip().split()[0].lower()
         lang = i18n.effective(self.app)
@@ -315,8 +462,20 @@ class Agent:
         return self.turns.busy(sid) and self.turns.visible(sid)
 
     def user_turn_active(self) -> bool:
-        """有用户看得见的回合在跑（主聊天 / 旁聊；定时、主动、投递这类安静回合不算）：后台模型步骤据此让路（pipeline.Workflow polite）。"""
-        return any(self.turns.busy(sid) and self.turns.visible(sid) for sid in self.turns.tasks())
+        """有持有 Owner 前台让路权的可见回合在跑（主聊天 / 旁聊等用户当面来源）：后台模型步骤据此让路（pipeline.Workflow polite）。
+        只“可见”不等于持有让路权：Participant / Comm / Hook / Schedule / Subagent / Workflow / Proactive 的可见回合不为后台制造阻塞。"""
+        holds = getattr(origins, "holds_owner_gate", _fallback_holds_owner_gate)
+        runs = self.turns.runs()
+        tasks = self.turns.tasks() if hasattr(self.turns, "tasks") else {}
+        for sid in set(runs) | set(tasks):
+            if not (self.turns.busy(sid) and self.turns.visible(sid)):
+                continue
+            run = runs.get(sid) or {}
+            holder = self.turns.holder(sid)
+            origin = run.get("origin") or (holder.origin if holder is not None else None)
+            if holds(origin):
+                return True
+        return False
 
     def working_on(self, sid: str, mid: str | None) -> bool:
         """这条消息所在的那一轮此刻正在跑，而且是亮着工作状态的回合（隐藏的续跑 / 交回 / 投递回合不算）：任务理解条只在这时显示（brief.shown）。"""
@@ -467,8 +626,8 @@ class Agent:
                        buffered: bool = False, input_reply_target: str | None = None,
                        on_interim: Callable[[str], Awaitable[None]] | None = None, vet: Callable[[dict], str | None] | None = None,
                        model: str | None = None, background: bool | str = False, tier: int | None = None, llm_kind: str | None = None,
-                       annual_report_trigger: bool = False, annual_report_trigger_year: int | None = None,
-                       handle: TurnHandle | None = None) -> dict:
+                       handle: TurnHandle | None = None, auto_expanded: bool = False, direct_action: dict | None = None,
+                       **extra_kw: Any) -> dict:
         """llm_kind（docs/design/llm-kinds.md）：这一轮在 LLM 任务配置层里是哪一种事；给了就每一步调模型前现取 kind_cfg（热更新）：
         model（优先级低于工作流步骤 / Bot 指定的模型；空 = 按角色）、temperature / max_tokens、timeout_s（每一次模型请求最多等多久）、allowed_tools（收窄这一步下发的工具）、
         retry（只在这一次请求还没往外吐过一个字时才重试，吐过的不重放）；各项空 = 现状。不给 = 原样。
@@ -479,12 +638,20 @@ class Agent:
         buffered（主动投递回合）：回合内不向端推 delta.*，结束时确定要发才整条补发一次；不发、被打断、出错时端上什么都收不到（R-D9）。
         handle：调用方已占好的这次运行（排队取出的那条、混合执行接续）；不给就在这里占，会话正被别的运行占着时抛 Busy。
         这次运行的完整生命周期只在这里：占住 → 执行 → finish 交还 → 收尾广播 → 通知排队接着取下一条。收尾广播既不交还也不起下一轮。"""
+        if direct_action is None and extra_kw:
+            from ..chat import first_screen
+
+            direct_action = first_screen.direct_action_of_kwargs(extra_kw)
+            if direct_action is None:
+                raise TypeError(f"run_turn() got unexpected keyword arguments: {', '.join(sorted(extra_kw))}")
         origin_spec(origin)  # 未注册的来源在提交入口直接报错（块1，C1-10）：不猜它该不该亮工作状态、该不该自动续跑
         text, input_meta, src = redact_input(self.app, text, hidden_input, input_meta, origin)
         sid = session_id or self.app.session_store.new_session("side", title=sidechat.side_title(text))
         if sid == MAIN:
             self.app.session_store.main_session_id()
         is_slash = text.strip().startswith("/") and text.strip().split()[0].lower() in SLASH
+        if is_slash and origin == "participant":
+            return {"session_id": sid, "status": "error", "error": "Participant 不能调用斜杠命令"}
         if is_slash and handle is None:  # /stop 这类命令要在会话正忙时也能用：不占会话
             return await self.slash(sid, text)
         if handle is None:
@@ -500,15 +667,19 @@ class Agent:
                                           role=role, extra_system=extra_system, layout=layout, hidden_input=hidden_input, input_meta=input_meta,
                                           input_message_id=input_message_id, max_steps=max_steps, buffered=buffered, input_reply_target=input_reply_target,
                                           on_interim=on_interim, vet=vet, model=model, background=background, tier=tier, llm_kind=llm_kind,
-                                          annual_report_trigger=annual_report_trigger,
-                                          annual_report_trigger_year=annual_report_trigger_year, src=src)
+                                          direct_action=direct_action, src=src, auto_expanded=auto_expanded)
             try:
                 await wait_inner(self.app, turn.inner, turn.state)
             finally:
                 self.executor.clear_step(sid)
         finally:
             settled_as = turn.state["status"] if turn is not None else "aborted"
-            self.turns.finish(handle, settled_as)  # 先交还会话：收尾里的 emit_status / 排队接着取都按「已空闲」算
+            released = self.turns.finish(handle, settled_as)
+            if released and turn is not None and turn.visible:
+                # 模型门在唤醒时重读 visible_busy，须先交还会话，再让后台利用两轮之间的空档。
+                gate = gate_of(self.app)
+                if gate is not None:
+                    gate.user_turn_done()
             try:
                 if turn is not None:
                     try:
@@ -522,8 +693,12 @@ class Agent:
                         stream_v2.TURN_WRITER.reset(turn.writer)
                         turn.state.pop("all_ids", None)
             finally:
-                if turn is None or turn.continues:
-                    self._continue_session(sid, turn)
+                try:
+                    if turn is not None:
+                        self._after_turn_compaction(turn)
+                finally:
+                    if turn is None or turn.continues:
+                        self._continue_session(sid, turn)
         state = turn.state
         state.pop("ack", None)
         self.queue.complete(state.pop("steered", []), {"session_id": sid, **state})
@@ -556,18 +731,19 @@ class Agent:
                           acceptance_rules: list | None, role: str, extra_system: str, layout: str | None, hidden_input: bool, input_meta: dict | None,
                           input_message_id: str | None, max_steps: int | None, buffered: bool, input_reply_target: str | None,
                           on_interim: Callable[[str], Awaitable[None]] | None, vet: Callable[[dict], str | None] | None, model: str | None,
-                          background: bool | str, tier: int | None, llm_kind: str | None, annual_report_trigger: bool,
-                          annual_report_trigger_year: int | None, src: str | None) -> SimpleNamespace:
+                          background: bool | str, tier: int | None, llm_kind: str | None,
+                          direct_action: dict | None, src: str | None, auto_expanded: bool = False) -> SimpleNamespace:
         """开轮：建上下文、起模型循环的任务并登记到这次运行的句柄上。返回收尾要用的这一轮（含写者令牌，由 run_turn 收尾时复位）。"""
         sid, spec = handle.session_id, origin_spec(origin)
         if self.app.freeze.on():
             await self._wait_out_freeze(handle)  # 冻结中（恢复 / 重置）：等放开；他在这段窗口里按了停止就不等了，下面按已停止收尾
         lay, ctx = self._open_turn(handle, text, origin, layout, job_id, goal_id, idea_id, acceptance_rules, background, tier, on_interim, buffered,
                                    hidden_input, input_meta, input_message_id, src)
-        ctx.turn["annual_report_trigger"] = bool(annual_report_trigger)
-        ctx.turn["annual_report_trigger_year"] = annual_report_trigger_year if annual_report_trigger else None
+        ctx.turn["auto_expanded"] = bool(auto_expanded)
+        if isinstance(direct_action, dict) and direct_action.get("owner"):
+            ctx.turn["direct_action"] = dict(direct_action)
         # claim 之后、任务绑上之前就被点了停止（C1-04）：这一轮不再查执行环境事实、不再往里跑，直接按已停止收尾。
-        exits = None if handle.cancelled or annual_report_trigger else await self._card_and_venue(
+        exits = None if handle.cancelled or direct_action else await self._card_and_venue(
             sid, text, origin, hidden_input, input_meta, lay, ctx)
         state: dict = {"text": "", "message_ids": [], "tool_calls": [], "status": "running", "error": None, "all_ids": [], "presentations": [], "published": [],
                        "reply_batches": []}  # reply_batches：本轮每一步、每一段落库的 [(message_id, 正文)]，发卡时按它把 token 认领回原来那条（card-split）
@@ -671,10 +847,14 @@ class Agent:
             try:
                 if pi := (input_meta or {}).get("proactive_item"):
                     attempt = input_meta.get("proactive_attempt")
-                    # 串到另一条输入时不能先消耗那次年报认领。turn_started 仍会原子地检查并开工。
+                    # 串到另一条输入时不能先消耗那次直接动作认领。turn_started 仍会原子地检查并开工。
                     pc = exits.confirm_context(pi, attempt) if attempt else None
-                    if pc and ("annual_report_message_id" not in pc or pc["annual_report_message_id"] == ctx.turn.get("input_id")):
-                        ctx.turn["proactive"] = exits.turn_started(pi, attempt)
+                    direct_msg = ((pc or {}).get("direct_action") or {}).get("message_id")
+                    if pc and (not direct_msg or direct_msg == ctx.turn.get("input_id")):
+                        started = exits.turn_started(pi, attempt)
+                        ctx.turn["proactive"] = started
+                        if started and isinstance(started.get("direct_action"), dict):
+                            ctx.turn["direct_action"] = started["direct_action"]
                 elif lay == "side_chat":  # 旁聊里自己办卡上那件事：挂到卡上（§7.6 断点 3）
                     exits.match_side(sid, text)
             except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 卡上状态写不上不挡这一轮
@@ -692,7 +872,7 @@ class Agent:
 
     def _settle_turn(self, t: SimpleNamespace) -> None:
         """回合收尾（会话已交还）：停止来源、关半截输出、写出错说明、推 turn_done。不起下一轮：接着做由 run_turn 交给 _continue_session。"""
-        sid, origin, buffered, visible, state = t.sid, t.origin, t.buffered, t.visible, t.state
+        sid, origin, visible, state = t.sid, t.origin, t.visible, t.state
         stop_how = self._stopping.pop(sid, None)
         if state["status"] != "cancelled":
             stop_how = None
@@ -718,7 +898,7 @@ class Agent:
             state["error"] = state["error"] or self.app.redactor.mask_text(f"{type(e).__name__}: {e}", i18n.effective(self.app))
         finally:  # 这一轮没来得及并入的待并入行也要退回排队，不能带着「待并入」标记停在那里（M39）
             try:
-                self.queue.release_steers(sid)
+                self.queue.release_steers(sid, t.ctx.turn_id or None)
             finally:  # 回合级必走出口：分条回复里流式时已发 message_done、还没入库的段放开等它的点表情（RC-DATA-3）；点了“收到”却没开工的撤回（RC-TOOL-5）。收尾中途出错也要走到这里
                 self.app.reactions.release_turn(t.ctx.turn_id or "")
                 try:
@@ -1114,8 +1294,13 @@ class Agent:
         tok = CURRENT_SESSION.set(sid)
         ltok = ledger.enter(origin=ctx.origin, session_id=sid)  # 这一轮的模型调用在 usage 表里记的发起类型（ledger.py）
         share_scope(ctx.origin, lambda info: self._wait_note(sid, info))  # 这一轮能不能用朋友的共享算力、排队时往哪个会话报（只在这一轮的 task 里生效）
+        auto_tok = AUTO_EXPANDED.set(bool(
+            AUTO_EXPANDED.get() or ctx.turn.get("auto_expanded")
+            or ctx.origin in ("subagent", "workflow", "workflow_done") or ctx.audience == "subagent"
+        ))
         model_gate.enter_turn(ctx.origin, background=ctx.turn.get("background") or False, buffered=bool(self._delivering.get(sid)),
                              tier=ctx.turn.get("tier"))  # 这一轮的模型调用排第几档
+        r: SimpleNamespace | None = None
         try:
             if ctx.turn.get("proactive_item") and not ctx.turn.get("proactive"):
                 # 认领已经失效或被消费。按钮附带的说明不能再当成一条新的用户指令。
@@ -1130,55 +1315,88 @@ class Agent:
                 return
             loop = loop_contract.LoopContext(loop_contract.SESSION_OWNER, sid, r.max_steps)
             session = SessionLoop(self, r)
-            if ctx.turn.get("annual_report_trigger") or "annual_report_year" in (ctx.turn.get("proactive") or {}):
-                # 首屏入口与旧邀请都直跑工具，不让主模型决定是否生成。
+            from ..chat import first_screen
+
+            direct_action = first_screen.direct_action_of_turn(ctx.turn)
+            if direct_action is not None:
+                # 首屏入口与旧主动卡直接动作都交给 provider 执行器，不让主模型决定是否执行。
                 await self.app.drain.hold(sid)
                 state["steps"] = 1
-                await session.finish_annual(loop)
+                await session.run_direct_action(loop, direct_action)
                 return
             if await loop_contract.run_loop(session, loop) is loop_contract.LoopSignal.SKIP:
                 self._reached_max_steps(r)
         finally:
             CURRENT_SESSION.reset(tok)
             ledger.CTX.reset(ltok)
-            try:  # 用户当面的回合说完了：后台让路到此为止，叫排队中的和模型门里等着的立刻再看一眼（不等整例跑完）
-                g = gate_of(self.app)
-                if g is not None:
-                    g.user_turn_done()
-            except Exception:  # 收尾的这一步不能影响回合结果
-                log.warning("回合收尾：叫醒让路的后台出错", exc_info=True)
-            try:
-                self.compaction.after_turn(sid)  # 历史超过触发值：收尾后在后台压，不放在下一个回合开头让用户等
-            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 收尾的这一步不能影响回合结果
-                log.exception("compact_after_turn failed (session=%s)", sid)
+            AUTO_EXPANDED.reset(auto_tok)
 
     async def _begin_loop(self, sid: str, text: str, ctx: ToolContext, role: str, extra_system: str, state: dict, opts: dict) -> SimpleNamespace:
         """回合循环开始前：（超硬上限才）压缩、输入入库、拼系统提示、定 Bot 白名单和模型、步数预算；返回各步共用的那一摊（r）。"""
         await self.compaction.before_turn(sid)
         state["ack"] = []  # 「只说这一次」的说明（表情回流、刚压缩过、被打断续跑、上一轮卡住）：第一次模型回复成功后才算说过（_confirm_notes）
         uid = self._save_input(sid, text, ctx, state, opts)
+        self.turns.bind_input(sid, getattr(ctx, "turn_id", None), uid)
         self.app.briefs.turn_started(sid)  # 卡上改过理解后重来的这一轮：理解条跟着亮起来
         q = text or " ".join(a["name"] for a in opts["meta"].get("attachments") or [])  # 只发附件时拿文件名检索记忆
-        if ctx.turn.get("annual_report_trigger") or "annual_report_year" in (ctx.turn.get("proactive") or {}):
-            system, turn_ctx = "", ""  # 年报专用入口和旧确认卡都不拼主模型提示词。
+        bmode = self._break_mode(sid, ctx)
+        bot = self.app.bots.bot_of_session(sid)  # 多 Bot：工具白名单（旧命名空间换成新组；空 = 同主 Bot）与模型
+        try:
+            k0 = kind_cfg(self.app, opts["llm_kind"])
+            kind_model = (k0.chat_kwargs().get("model") if k0 is not None and callable(getattr(k0, "chat_kwargs", None)) else "") or ""
+        except (AttributeError, TypeError, ValueError, KeyError):
+            kind_model = ""
+        selected_model = opts.get("model") or (bot["model"] if bot and bot["model"] else "") or kind_model or self.cfg.model_for(role)
+        fold_tc = self._fold_turn_context_for(selected_model)
+        self.prompt.clear_last_assembly(sid)
+        if ctx.origin == "participant":
+            system, turn_ctx = self.prompt.build_prompt(
+                sid, q, None, layout="participant_chat", origin=ctx.origin, turn_ref=uid, fold_turn_context=fold_tc,
+                model=selected_model,
+            )
+        elif first_screen.direct_action_of_turn(ctx.turn) is not None:
+            system, turn_ctx = "", ""  # 直接动作入口和直接动作确认卡都不拼主模型提示词。
         elif ctx.turn.get("project_id"):
             from ..project.chat import INSTRUCTIONS
             # 共享项目不拼个人工作区的常驻文件、记忆、设备列表和其他会话任务。
             system, turn_ctx = INSTRUCTIONS, extra_system
         else:
             system, turn_ctx = self.prompt.build_prompt(sid, q, ctx.goal_id, extra_system, layout=opts["layout"], origin=ctx.origin,
-                                                      venue_facts=ctx.turn.get("venue"), pending=state["ack"])
-        bmode = self._break_mode(sid, ctx)
-        bot = self.app.bots.bot_of_session(sid)  # 多 Bot：工具白名单（旧命名空间换成新组；空 = 同主 Bot）与模型
+                                                      venue_facts=ctx.turn.get("venue"), pending=state["ack"],
+                                                      turn_ref=uid, fold_turn_context=fold_tc, model=selected_model)
         ctx.allow = self._turn_allow(ctx, bot, opts)
         bot_model = {"model": bot["model"]} if bot and bot["model"] else {}
+        tools0 = [] if ctx.origin == "participant" else self._fit_tools_budget(self.executor.tools_for(ctx), model=selected_model)
+        if system:
+            self._note_fixed(sid, system, tools0)
+        ctx.turn["_loop_system"] = system if system else None
+        ctx.turn["_loop_tools"] = tools0 if system else None
+        asm_mid, assembly = self.prompt.get_last_assembly(sid)
+        manifest = None
+        manifest_sha = None
+        context_turn_id = getattr(ctx, "turn_id", None)
+        context_layout = (assembly.manifest.get("layout") if assembly is not None else opts["layout"])
+        context_lang = (assembly.manifest.get("lang") if assembly is not None else i18n.effective(self.app))
+        if assembly is not None:
+            manifest = dict(assembly.manifest)
+            tsha = hashlib.sha256(json.dumps(tools0, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            if manifest.get("tools_sha256") != tsha:
+                manifest["tools_sha256"] = tsha
+                assembly = replace(assembly, manifest=manifest)
+                self.prompt.set_last_assembly(sid, asm_mid, assembly)
+            manifest_sha = self._emit_context_assembled(
+                sid, uid, context_turn_id, 0, context_layout, ctx.origin, context_lang, manifest,
+            )
         rp = rx.pol()
         quotes_left = int(rp.get("quote.assistant_max_per_turn", 1))
         inherit = rp.get("quote.inherit_user_target", False) and not rx.is_card(opts.get("reply_target")) and opts.get("reply_target")  # 引用卡片不继承（短标签只给消息）
         max_steps = self.cfg.max_steps if opts.get("max_steps") is None else opts["max_steps"]  # 点子执行等按自己的 policy 传更小的上限
         budget = StepBudget(max_steps, i18n.effective(self.app), loop=opts["layout"] == "goal_loop", ws=None if ctx.turn.get("project_id") else self.ws, tools=self.app.tools)
         return SimpleNamespace(sid=sid, text=text, ctx=ctx, role=role, state=state, opts=opts, uid=uid, system=system, turn_ctx=turn_ctx, bmode=bmode,
-                               bot_model=bot_model, quotes_left=quotes_left, inherit=inherit, max_steps=max_steps, budget=budget)
+                               bot_model=bot_model, quotes_left=quotes_left, inherit=inherit, max_steps=max_steps, budget=budget,
+                               fold_turn_context=fold_tc, context_manifest=manifest, context_manifest_sha=manifest_sha,
+                               context_turn_id=context_turn_id, context_layout=context_layout, context_lang=context_lang,
+                               context_tools=tools0, selected_model=selected_model)
 
     def _turn_allow(self, ctx: ToolContext, bot: dict | None, opts: dict):
         """这一轮能用哪些工具：子 agent 类型的白名单、Bot 白名单、任务类别（llm_kinds.allowed_tools）三者取交集，写进 ctx.allow。
@@ -1188,6 +1406,8 @@ class Agent:
         from ..tools.aliases import expand_ns
 
         loaders = frozenset({"groups", "tool_search"})
+        if ctx.origin == "participant":
+            return frozenset()
         allow = ctx.allow
         bot_tools = expand_ns(json.loads(bot["tools"] or "[]")) if bot else set()
         if bot_tools:
@@ -1214,7 +1434,19 @@ class Agent:
             if existing["session_id"] != sid or existing["role"] != "user":
                 raise ValueError("输入消息标识与会话不匹配")
             uid = opts["mid"]
-            self.app.session_store.message_meta_set([uid], {"origin": ctx.origin, "tier": meta["tier"]})  # 先入库排着的那句（queue_input）补记这一轮的来源和档位（resume_tier 读）
+            updates = {"origin": ctx.origin, "tier": meta["tier"]}
+            queued = bool(opts["meta"].get("queued_input"))
+            reallocate = getattr(self.app.session_store, "reallocate_seq", None) if queued else None
+            if callable(reallocate):
+                # 只有排队复用的输入才把序号 / 时间挪到此刻（与补记来源 / 档位同一笔事务）；重试等非排队复用历史消息不动顺序。
+                with self.db.write() as c:
+                    try:
+                        reallocate(uid, c=c)
+                    except TypeError:  # 旧树 reallocate_seq 没有 c 形参
+                        reallocate(uid)
+                    self.app.session_store.message_meta_set([uid], updates, c=c)
+            else:
+                self.app.session_store.message_meta_set([uid], updates)  # 先入库排着的那句（queue_input）补记这一轮的来源和档位（resume_tier 读）
         else:
             uid = self.app.session_store.add_message(sid, "user", text, meta=meta, message_id=opts.get("mid"), reply_target=opts.get("reply_target"))
         if not opts["hidden"]:
@@ -1245,37 +1477,14 @@ class Agent:
         ctx.turn["input_id"] = uid  # chat.react 省略 message_id 时点这条
         return uid
 
-    def _annual_cards(self, sid: str, result: dict) -> list[str]:
-        """确认生成只认领一张交互式报告卡；HTML产物仍保存在产物库，不再另挂文件卡。"""
-        aid = result.get("artifact_id")
-        pid = result.get("presentation_id") or card_id(result.get("embed_token"))
-        preview = result.get("preview")
-        preview_pid = (preview.get("presentation_id") or card_id(preview.get("embed_token"))) if isinstance(preview, dict) else None
-        if isinstance(preview_pid, str) and preview_pid:
-            pid = preview_pid
-        else:
-            preview = None
-        if not isinstance(aid, str) or not aid or not isinstance(pid, str) or not pid:
-            return []
-        try:
-            card = self.app.presentations.get(pid)
-            path, _ = self.app.artifacts.file_of(aid)
-            expected_kind = "html_widget" if isinstance(preview, dict) else "file"
-            if (card["kind"] != expected_kind or card["data"].get("artifact_id") != aid
-                    or (expected_kind == "html_widget" and not card["data"].get("html"))
-                    or card["message_id"] or card["session_id"] not in (None, sid)
-                    or not path.is_file() or not path.stat().st_size):
-                return []
-        except (KeyError, OSError, ValueError):
-            return []
-        return [pid]
-
-    def _annual_message(self, r, step: int, text: str, *, call: dict | None = None, cards: list[str] | None = None) -> str:
-        """直接回复沿用整条消息的 start / 挂卡 / done，工具调用和结果按正常会话顺序入库。"""
+    def _direct_action_message(self, r, step: int, text: str, *, call: dict | None = None, cards: list[str] | None = None,
+                               owner: str, runtime: str | None = None, attach_failed_text: str = "") -> str:
+        """直接动作的成品回复：整条消息 start / 挂卡 / done，工具调用和结果按正常会话顺序入库；交付事实按 owner 合并持久化。"""
         sid, ctx, state = r.sid, r.ctx, r.state
+        runtime = runtime or owner
         # 先建宿主，文件确实挂到本条回复才写入成功文案。
         mid = self.app.session_store.add_message(sid, "assistant", "" if cards else text, tool_calls=[call] if call else None, reply_to=r.uid,
-                                                 meta={"origin": ctx.origin, "step": step, "runtime": "annual_report"})
+                                                 meta={"origin": ctx.origin, "step": step, "runtime": runtime})
         state["message_ids"].append(mid)
         state["all_ids"].append(mid)
         self.bus.emit(DELTA_MESSAGE_START, {"session_id": sid, "message_id": mid, "role": "assistant", "origin": ctx.origin,
@@ -1302,7 +1511,7 @@ class Agent:
                     # 后续 message_done / _close_out / 队列收尾任何一步抛错都不能把它抹成未交付。
                     fact = {"delivered": True, "status": "delivered", "artifact_id": expected_artifact_id,
                             "presentation_id": cards[0], "message_id": mid}
-                    state.setdefault("delivery_facts", {})["annual_report"] = dict(fact)
+                    state.setdefault("delivery_facts", {})[owner] = dict(fact)
                     try:
                         row = self.db.one("SELECT meta FROM messages WHERE message_id=?", (r.uid,))
                         try:
@@ -1310,13 +1519,13 @@ class Agent:
                         except (TypeError, ValueError):
                             old_meta = {}
                         delivery = dict(old_meta.get("delivery") or {}) if isinstance(old_meta.get("delivery"), dict) else {}
-                        delivery["annual_report"] = fact
+                        delivery[owner] = fact
                         self.app.session_store.message_meta_merge(r.uid, {"delivery": delivery}, role="user")
                     except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
-                        log.exception("annual delivery fact persist failed mid=%s", mid)
+                        log.exception("direct delivery fact persist failed mid=%s owner=%s", mid, owner)
                 if not delivered:
                     cards = []
-                    text = "报告文件没能附到这条消息上。" if i18n.effective(self.app) != "en" else "I couldn't attach the report file."
+                    text = attach_failed_text or ("文件没能附到这条消息上。" if i18n.effective(self.app) != "en" else "I couldn't attach the file.")
                 self.app.session_store.message_patch(mid, content=text)
             state.update(text=text, segments=[(mid, text)], status="done" if cards else "error")
             if not cards:
@@ -1363,21 +1572,75 @@ class Agent:
         for extra in self.app.subagents.take_inbox(sid):  # subagent.send 补的指示：作为隐藏 user 消息，这一步就读到
             state["all_ids"].append(self.app.session_store.add_message(sid, "user", f"[补充指示]\n{extra}", meta={"hidden": True, "subagent_send": True}))
 
+    @staticmethod
+    def _append_step_note(msgs: list, note: str) -> None:
+        """fold_turn_context 生效时把步数预算说明并进最后一条 user 消息，避免再多出一条 role=user。"""
+        for i in range(len(msgs) - 1, -1, -1):
+            if msgs[i].get("role") != "user":
+                continue
+            row = msgs[i]
+            content = row.get("content")
+            if isinstance(content, list):
+                parts = [dict(p) if isinstance(p, dict) else p for p in content]
+                for j in range(len(parts) - 1, -1, -1):
+                    if isinstance(parts[j], dict) and parts[j].get("type") == "text":
+                        old = str(parts[j].get("text") or "")
+                        parts[j] = {**parts[j], "text": old + ("\n\n" if old else "") + note}
+                        break
+                else:
+                    parts.append({"type": "text", "text": note})
+                msgs[i] = {**row, "content": parts}
+            else:
+                old = content if isinstance(content, str) else ("" if content is None else str(content))
+                msgs[i] = {**row, "content": old + ("\n\n" if old else "") + note}
+            return
+        msgs.append({"role": "user", "content": note})
+
     def _step_messages(self, r: SimpleNamespace, step: int) -> tuple[list, set, list, bool]:
         """这一步发给模型的东西：下发的工具、给模型看过的 [u……] 标签、消息列表、是不是最后一步。"""
         sid, ctx, state, opts, uid, system, turn_ctx, budget = r.sid, r.ctx, r.state, r.opts, r.uid, r.system, r.turn_ctx, r.budget
         max_steps = r.max_steps
-        tools = self.executor.tools_for(ctx)  # 每步重算：tool_search 加载的组下一步就有
+        # Participant 只参与对话，即使会话属于 Owner 也不下发其工具 schema。
+        tools = [] if ctx.origin == "participant" else self._fit_tools_budget(
+            self.executor.tools_for(ctx), model=getattr(r, "selected_model", None))
+        r.context_tools = tools
+        if system:
+            self._note_fixed(sid, system, tools)
+            ctx.turn["_loop_system"] = system
+            ctx.turn["_loop_tools"] = tools
         labels: set[str] = set()  # 这一步给模型看过的 [u……]：流式和落库只剥这些，正文里长得像的别的内容不动（RC-QUOTE-8）
         waiting = self.queue.waiting_ids(sid) - {uid}  # 排着的话等轮到再回，这一轮看不到（T-019 / T-020）
         hist = [r for r in self.prompt.step_rows(sid, uid) if r["message_id"] not in waiting]
+        if ctx.origin == "participant":
+            hist = self.prompt.participant_rows(hist)
         rows = self.prompt.decorate(self.app.comm.model_rows(stop_report.stale_stopped(hist, uid)), opts["layout"], labels)
-        rows = mark_echo(with_turn_context(rows, uid, turn_ctx), uid)
+        fold = bool(getattr(r, "fold_turn_context", False))
+        rows = mark_echo(with_turn_context(rows, uid, turn_ctx, fold=fold), uid)
+        if getattr(r, "context_manifest", None):
+            tsha = hashlib.sha256(json.dumps(tools, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+            sysha = hashlib.sha256((system or "").encode("utf-8")).hexdigest()
+            old_manifest = r.context_manifest
+            if old_manifest.get("tools_sha256") != tsha or old_manifest.get("system_prefix_sha256") != sysha \
+                    or r.context_manifest_sha is None or r.context_manifest_sha != canonical_manifest_sha256(old_manifest):
+                manifest = {**old_manifest, "tools_sha256": tsha, "system_prefix_sha256": sysha}
+                r.context_manifest = manifest
+                asm_mid, asm = self.prompt.get_last_assembly(sid)
+                if asm is not None:
+                    new_asm = replace(asm, manifest=manifest)
+                    self.prompt.set_last_assembly(sid, asm_mid, new_asm)
+                r.context_manifest_sha = self._emit_context_assembled(
+                    sid, uid, getattr(r, "context_turn_id", None), step,
+                    getattr(r, "context_layout", opts["layout"]), ctx.origin,
+                    getattr(r, "context_lang", i18n.effective(self.app)), manifest,
+                )
         msgs = [{"role": "system", "content": system}] + self.prompt.to_openai(rows, self.app.uploads, i18n.effective(self.app), self.app.tasks.tz)
         state["labels"] = labels
         note = budget.note(step)  # 每步摘要 + 剩余步数；快到上限时要求收尾（不入库）
         if note:
-            msgs.append({"role": "user", "content": note})
+            if fold:
+                self._append_step_note(msgs, note)
+            else:
+                msgs.append({"role": "user", "content": note})
         last = step == max_steps - 1 or bool(ctx.turn.get("force_last"))  # force_last：循环保护叫停（loopguard），这一步只能写回复
         ctx.turn["final_step"] = last  # authorize 见到它就拒：最后一步不给工具，上游模型自己解析出的调用也不执行
         return tools, labels, msgs, last
@@ -1388,6 +1651,8 @@ class Agent:
         think, on_text, cur = st.think, st.on_text, st.cur
         # 最后一步不再给工具：必须用已有材料写出最终回答，而不是停在半路
         kw = {"role": role, "tools": None if last else tools, **({"model": opts["model"]} if opts.get("model") else bot_model)}  # 工作流步骤指定的模型优先，其次 Bot 自己的模型
+        if ctx.turn.get("auto_expanded") or ctx.origin in ("subagent", "workflow", "workflow_done") or ctx.audience == "subagent":
+            kw["auto_expanded"] = True  # 自主多 Agent / 子任务 / 工作流调用：付费防火墙硬拦非可信本地免费来源
         kcfg = kind_cfg(self.app, opts["llm_kind"])  # 每一步现取：改 llm_kinds.toml 下一步就生效；没带类别的回合按来源落类别（llm_kinds.ORIGIN_KIND），永远有
         if not opts.get("kind_derived"):  # 按来源落到的类别不改调用点传的 role（现状）；调用点显式给的类别，role 以登记为准
             kw["role"] = kcfg.role or role
@@ -1425,8 +1690,19 @@ class Agent:
             # 模型下一步改用别的办法或写正文；只剥掉不转会让整轮空着结束（投递记成“没有写出正文”）。
             # 上游已经解析出一部分调用（res.tool_calls）时，剩在正文里的调用和孤立的 </tool_call> 一样要处理
             # 最后一步只剥正文、不转调用：这一步没给工具，转出来也只会被 authorize 拒掉
-            convert_pseudo_calls(res, set() if ctx.turn.get("final_step") else
-                                 {t["function"]["name"] for t in tools or []} | set(self.app.tools.names()) | set(self.app.tools.aliases()), inline)
+            allowed_calls = set()
+            if ctx.origin != "participant":
+                allowed_calls = set() if ctx.turn.get("final_step") else (
+                    {t["function"]["name"] for t in tools or []}
+                    | set(self.app.tools.names())
+                    | set(self.app.tools.aliases())
+                )
+            convert_pseudo_calls(res, allowed_calls, inline)
+        if ctx.origin == "participant" and res.tool_calls:
+            # 模型无视空工具集直接回传调用时，不进入 SessionLoop.execute。
+            res.tool_calls = []
+            if not (res.text or "").strip():
+                res.text = "我可以在这个会话里回答问题，但不会替你执行操作。"
         res.text, mood = extract_tag(res.text or "")  # 所有 layout 都剥标签；落库、记忆、summary、预览只拿干净正文
         res.text = self.app.redactor.redact(res.text, i18n.effective(self.app))  # DEC-130：模型正文里的密钥（流式已由 SecretCoalescer 遮过）
         if mood:
@@ -1439,11 +1715,10 @@ class Agent:
         # 同批里模型可能另写 generate（甚至排在确认之前）。先只落确认，认领成功后由程序执行一次。
         for tc in res.tool_calls:
             args = tc.args()
-            if self.app.tools.display(tc.name, args) == "proactivity.card_accept" and self.db.one(
-                    "SELECT 1 FROM proactive_exits WHERE item_id=? AND kind='annual_report' AND exit='suggest' AND button_action='go'",
-                    (str(args.get("item_id") or ""),)):
+            if self.app.tools.display(tc.name, args) == "proactivity.card_accept" and self.app.proactive_exits.is_direct_action(
+                    str(args.get("item_id") or "")):
                 res.tool_calls = [tc]
-                r.annual_accept = True
+                r.card_accept_direct = True
                 break
         calls = [{"id": tc.id, "type": "function", "function": {"name": tc.name, "arguments": tc.arguments}} for tc in res.tool_calls]
         segs = reply.align_segments(cur, res.text, bmode)  # [(message_id, 正文)]，一般只有一段
@@ -1950,7 +2225,7 @@ class Agent:
     def _option_later(self, sid: str, segs: list[tuple[str, str]], ctx: ToolContext) -> None:
         """回复发完后在后台补选项：任务在这一轮的上下文里创建，模型档位（他当面 → 用户档）、账本归属都照这一轮；卡补上时发 delta.presentation，
         库里同步挂好（刷新 / 换端 chat.history 都带得出）。不需要补的（不是当面回合、没正文）不起任务。"""
-        if ctx.turn.get(NO_OPTIONS) or ctx.audience not in ("chat", "side") or origins.tier(ctx.origin) > origins.DELEGATED or not segs or not (segs[-1][1] or "").strip():
+        if ctx.turn.get(DELIVERABLE_DELIVERED) or ctx.audience not in ("chat", "side") or origins.tier(ctx.origin) > origins.DELEGATED or not segs or not (segs[-1][1] or "").strip():
             return
         if approval_reply.pending(self.app, session_id=sid, turn_id=ctx.turn_id):
             return  # 这一轮出的是确认卡（Tier 2）：照仲裁只走确认卡，不再叠一张选项卡
@@ -1968,7 +2243,7 @@ class Agent:
     async def _option_fallback(self, sid: str, segs: list[tuple[str, str]], ctx: ToolContext) -> list[dict]:
         """他当面的回复没带选项卡（模型没调 widget.options，或抄了旧消息的 token）：单独问一次选项模型，由它判断要不要补、补什么（option_agent，docs/design/options.md；不按词预筛）。
         紧跟这条回复调，档位就是这一轮的（他当面 → 用户档）。只管主聊天、旁聊里有人在场的回合；后台回合（定时任务、目标推进、子 agent）和主动投递（proactive.deliver 自己补）不在这里。"""
-        if ctx.turn.get(NO_OPTIONS) or ctx.audience not in ("chat", "side") or origins.tier(ctx.origin) > origins.DELEGATED or not segs or not (segs[-1][1] or "").strip():
+        if ctx.turn.get(DELIVERABLE_DELIVERED) or ctx.audience not in ("chat", "side") or origins.tier(ctx.origin) > origins.DELEGATED or not segs or not (segs[-1][1] or "").strip():
             return []
         if approval_reply.pending(self.app, session_id=sid, turn_id=ctx.turn_id):
             return []  # 同 _option_later：这一轮有确认卡在等，就不补选项卡

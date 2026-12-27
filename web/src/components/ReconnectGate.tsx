@@ -7,7 +7,7 @@
 // P1-10：地址栏带来的 #join=（main.tsx 的 hashJoin）失败时，JoinError 原样透传到这里——过期 / 已用 / 设备标识冲突（给换标识重试）/
 //   线路全部不可达（逐条列出每条入口探到了哪一步），而不是甩一个没有上下文的重连页。
 import { useState } from 'react'
-import type { StoredSession } from '../lib/bridge'
+import { SessionSaveError, type StoredSession } from '../lib/bridge'
 import { useJoinController } from '../lib/joinController'
 import { JoinError, PROBE_FAILED, NOT_TRIED, findJoinLink, joinTried, parseJoinLink, relayRoute, type JoinTried } from '../lib/join'
 import { parseEntryInput } from '../lib/engineSetup'
@@ -23,6 +23,7 @@ const canRotateDeviceId = () => !deviceIdOwnedByShell()
 
 /** 加入失败的一句话：终态码各说各的，只有真·连不上才让人再试网络 */
 export function reconnectFailText(e: unknown): string {
+  if (e instanceof SessionSaveError) return e.message
   const code = e instanceof JoinError ? e.code : null
   if (code === 'node_taken') return canRotateDeviceId() ? t('这台设备已有登录记录。') : t('这台设备已登录。请在已登录的 Familiar 中打开「设置 › 设备」核对。')
   if (code === 'device_removed') return t('这台设备已经被那台 Familiar 移除了。请在那台 Familiar 上重新生成一条加入链接（设置 › 设备 › 添加手机或电脑），再粘贴进来。')

@@ -118,6 +118,10 @@ def _unit_fields(fields: dict) -> dict:
 
 class FeedUnavailable(Exception):
     """这一期没生成出来的原因（给用户看的话，不带内部 id 和命令）。"""
+
+    def __init__(self, message: str = "", *, cancelled: bool = False):
+        super().__init__(message)
+        self.cancelled = cancelled
 STAKES = ["none", "money", "time", "health", "work", "relationship"]
 DROP_REASONS = ["ungrounded", "off_brief", "copied"]
 COPY_OVERLAP = 0.5  # judge 判 copied 时，正文 8 字片段在所引材料里出现的比例低于这个值就不认，改回 keep
@@ -237,6 +241,7 @@ class Feed:
         self.db, self.cfg, self.ws, self.bus = db, cfg, ws, bus
         self._inflight: asyncio.Task | None = None  # 同一时间只跑一期：定时、自动、手动共用
         self._halt_why: str | None = None  # halt() 取消写作时记下原因，写作任务收尾时写进 job.progress(failed)
+        self._pending_cancel: FeedUnavailable | None = None
         self._auto_tried_at = 0.0
         with self.db.write() as c:  # 以前程序替他写的默认指令点了「科技与 AI」：开头那句还是原样的换成不点名领域的，他自己加的话留着
             c.execute("UPDATE feed_prompts SET prompt = ? || substr(prompt, ?) WHERE substr(prompt, 1, ?) = ?",
@@ -295,7 +300,7 @@ class Feed:
         out = [{"type": "memory", "title": "你的记忆", "url": "", "text": h["text"][:500]} for h in self.app.memory.search(query, top_k=5)]
         out += [{"type": "goal", "title": f"你的目标：{g['title']}", "url": "", "text": (g.get("momentum") or g.get("summary") or g["title"])[:500]} for g in self.app.goals.own("active")[:5]]
         msgs = self.db.all("SELECT content FROM messages WHERE session_id='main' AND role='user' AND content!='' AND created_at>=?"
-                           f" AND (meta NOT LIKE '%\"hidden\": true%' AND meta NOT LIKE '%\"hidden\":true%') ORDER BY created_at DESC LIMIT 8", (now() - 7 * 86400,))
+                           " AND (meta NOT LIKE '%\"hidden\": true%' AND meta NOT LIKE '%\"hidden\":true%') ORDER BY created_at DESC LIMIT 8", (now() - 7 * 86400,))
         out += [{"type": "chat", "title": "你最近聊到", "url": "", "text": m["content"][:400]} for m in msgs]
         return out
 
@@ -330,13 +335,17 @@ class Feed:
         if now() - self._auto_tried_at < self.AUTO_RETRY_S:
             return False
         self._auto_tried_at = now()
-        self._inflight = asyncio.ensure_future(self._generate("adhoc", None, "auto"))  # 立即登记，下一个请求就能看到「在写」
+        # shield 只隔离调用者的取消。实际生成任务由本实例登记，关库前才能一起收尾。
+        self._inflight = self.app.job_manager.spawn(self._generate_task("adhoc", None, "auto"), name="feed.generate")
 
         async def run():
             try:
-                await asyncio.shield(self._inflight)
+                outcome = await asyncio.shield(self._inflight)
             except FeedUnavailable as e:
                 log.info("feed auto: %s", e)
+            else:
+                if isinstance(outcome, FeedUnavailable):
+                    log.info("feed auto: %s", outcome)
         background(run())
         return True
 
@@ -363,12 +372,7 @@ class Feed:
             raise ValueError("kind 只能是 adhoc / update")
         if self.generating():
             return False
-        self._inflight = asyncio.ensure_future(self._generate(kind, None, trigger))
-
-        def done(t: asyncio.Task) -> None:
-            if not t.cancelled() and t.exception():
-                log.info("feed start: %r", t.exception())
-        self._inflight.add_done_callback(done)
+        self._inflight = self.app.job_manager.spawn(self._generate_task(kind, None, trigger), name="feed.generate")
         return True
 
     def new_signals(self, since: float) -> str:
@@ -430,9 +434,36 @@ class Feed:
     async def generate(self, kind: str = "adhoc", name: str | None = None, trigger: str = "manual", since: float | None = None) -> dict:
         """已有一期在写时不再并发开新的，等它写完返回同一结果。since：后台自己来看时传上一期的时间，选题那一步可以判断这次不写。"""
         if self.generating():
-            return await asyncio.shield(self._inflight)
-        self._inflight = asyncio.ensure_future(self._generate(kind, name, trigger, since))
-        return await asyncio.shield(self._inflight)
+            outcome = await asyncio.shield(self._inflight)
+        else:
+            self._inflight = self.app.job_manager.spawn(self._generate_task(kind, name, trigger, since), name="feed.generate")
+            outcome = await asyncio.shield(self._inflight)
+        if isinstance(outcome, FeedUnavailable):
+            raise outcome
+        return outcome
+
+    def _cancel_outcome(self) -> FeedUnavailable:
+        """Close a cancelled generation cleanly: record the failure status, log at INFO (no traceback), return the
+        user-facing FeedUnavailable outcome."""
+        why, self._halt_why = self._halt_why, None
+        message = why or "这一期没写完，稍后再试"
+        fail_running(message, self.app)
+        log.info("feed generate cancelled%s", f": {why}" if why else "")
+        return FeedUnavailable(message, cancelled=True)
+
+    async def _generate_task(self, kind: str, name: str | None, trigger: str, since: float | None = None):
+        """Task boundary for job_manager.spawn: expected outcomes (FeedUnavailable / cancellation) are returned
+        as a FeedUnavailable value so the background task bookkeeping does not log them as failed jobs with a
+        traceback. Callers re-raise or log at INFO. Genuine unexpected exceptions still propagate unchanged."""
+        try:
+            if since is None:
+                return await self._generate(kind, name, trigger)
+            return await self._generate(kind, name, trigger, since)
+        except FeedUnavailable as e:
+            return e
+        except asyncio.CancelledError:
+            pending, self._pending_cancel = self._pending_cancel, None
+            return pending if pending is not None else self._cancel_outcome()
 
     async def _generate(self, kind: str, name: str | None, trigger: str, since: float | None = None) -> dict:
         if kind not in KINDS:
@@ -442,15 +473,22 @@ class Feed:
         if not rows and not name:
             rows = [self.ensure_default_prompt()]  # 从没写过指令：用默认指令 + USER.md/目标里的关注点，不挡住生成
         if not rows:
-            raise FeedUnavailable(f"找不到名为「{name}」的动态指令")
+            err = FeedUnavailable(f"找不到名为「{name}」的动态指令")
+            fail_running(str(err), self.app)
+            log.info("feed generate unavailable: %s", err)
+            raise err
         out = []
         for p in rows:
             try:
                 out.append(await self._generate_one(p, kind, trigger, since))
+            except asyncio.CancelledError:
+                self._pending_cancel = self._cancel_outcome()
+                raise
             except FeedUnavailable as e:
                 fail_running(str(e), self.app)  # job.progress(failed)：端上显示这句话
+                log.info("feed generate unavailable: %s", e)
                 raise
-            except BaseException as e:
+            except Exception as e:
                 why, self._halt_why = self._halt_why, None
                 if why is None:
                     log.exception("feed generate failed")
@@ -554,7 +592,7 @@ class Feed:
                 continue
             rl.append(f"- {r['reaction']}：{r['title']}" + (f"（{rd['meaning']}；{'多看' if rd['signal'] == 'more' else '少看'}，落在{rd['target']}，强度 {rd['strength']:.1f}）" if rd else ""))
         disc = self.db.all("SELECT m.content FROM messages m JOIN sessions s ON s.session_id=m.session_id WHERE s.kind='feed' AND m.role='user'"
-                           f" AND m.created_at>? ORDER BY m.created_at DESC LIMIT 15", (since,))
+                           " AND m.created_at>? ORDER BY m.created_at DESC LIMIT 15", (since,))
         chat = ""
         try:
             await self.read_mentions()
@@ -630,7 +668,7 @@ class Feed:
         if units:
             jv = await wf.model("judge", role="feed_judge", llm_kind="feed.judge", kind="judge", schema=obj({"reviews": {"type": "array", "items": obj({
                 "index": {"type": "integer"}, "grounded": {"type": "boolean"}, "fresh": {"type": "boolean"}, "score": {"type": "integer", "minimum": 1, "maximum": 5},
-                "verdict": {"type": "string", "enum": ["keep", "fix", "drop"]}, "drop_reason": {"type": "string", "enum": DROP_REASONS}, "fix": S},
+                "verdict": {"type": "string", "enum": ["keep", "fix", "drop"]}, "drop_reason": {"type": "string", "enum": [*DROP_REASONS, ""]}, "fix": S},
                 ["index", "verdict"])}}),
                 task=prompts.render("steps/feed_judge", candidates=ctext, units="\n\n".join(f"{i}. {json.dumps(u, ensure_ascii=False)}" for i, u in enumerate(units))))
             rv = {r["index"]: r for r in jv.get("reviews", []) if isinstance(r.get("index"), int)}
@@ -857,7 +895,7 @@ class Feed:
         大部分闲聊不调模型。原话只存在本机库里给「你在聊天里说过」显示，不进写作 prompt（照 Muse：writer 不读聊天）。"""
         mark = float(self.db.kv_get("feed.mentions_at") or 0)
         rows = self.db.all("SELECT message_id, content, created_at FROM messages WHERE session_id='main' AND role='user' AND content!='' AND created_at>? AND created_at>=?"
-                           f" AND (meta NOT LIKE '%\"hidden\": true%' AND meta NOT LIKE '%\"hidden\":true%') ORDER BY created_at LIMIT ?", (mark, now() - 7 * 86400, limit))
+                           " AND (meta NOT LIKE '%\"hidden\": true%' AND meta NOT LIKE '%\"hidden\":true%') ORDER BY created_at LIMIT ?", (mark, now() - 7 * 86400, limit))
         if not rows:
             return []
         mark_to = str(rows[-1]["created_at"])

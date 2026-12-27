@@ -1,9 +1,6 @@
 // 入口选择的规则（不在家时 11-06 实测：tailscale 走 DERP 时 health 回得了、长连接却反复心跳超时，局域网地址根本不通）：
 // 1. 选路按每条入口最近的成功率和延迟（RouteStats + RoutePick，docs/design/conn-route.md）：心跳超时、握手不通都记成那条入口的失败，代价跟着涨。
-// 2. 前端页面候选：当前核心之外只再试 https 公网入口；中继不托管页面（GET 404），局域网 / tailnet 原生没选它就是不通或更慢，每个白等 10 s。
-//    纯中继 Core（名册只剩中继、没有公网 https 域名）没有可托管的页面：已有会话且包内前端在时回落到 `app://familiar/index.html`（firstOpen=false，带中继 base 的 session）。
-// 3. 页面加载好之后原生换了入口：同一台云端 Core 且页面所在入口还通就不重载；必须换时等 15 s 稳定再换，并带上 hash 路由。
-// 4. 长连接存活判定（PingLiveness，CoreClient 每 250 ms 走一拍）：空闲 25 s 发 ping、等回音 10 s；急探（网络变了、唤醒、刚被挂起过）等 5 s。
+// 2. 长连接存活判定（PingLiveness，CoreClient 每 250 ms 走一拍）：空闲 25 s 发 ping、等回音 10 s；急探（网络变了、唤醒、刚被挂起过）等 5 s。
 //    一拍来晚了 1.5 s 以上 = 刚才被挂起过（合盖睡眠，或主线程被一条大命令占住——11-11 线上 find 20 万个文件、ffmpeg 截帧时连着 5 次「心跳超时」）：
 //    挂起的那段收不了帧，不算「没回音」，马上探一次、重新等；这之后 30 s 内判死的不算入口不好（reason 是 .wake 不是 .heartbeatTimeout，不记失败）。
 // 测试：macos/scripts/test_entry_health.sh

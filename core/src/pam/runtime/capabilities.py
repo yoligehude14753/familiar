@@ -88,6 +88,13 @@ class Facts:
     connected: frozenset[str] = frozenset()
     test_mode: bool = False
     profile: Mapping[str, str] = field(default_factory=dict)
+    # W2-T5：只读运行态快照（T3 / Orca / Paseo 风格），默认空 / false，保持旧构造器与测试不变。
+    devices: list[dict] = field(default_factory=list)
+    agents: list[dict] = field(default_factory=list)
+    delegated: list[dict] = field(default_factory=list)
+    load: list[dict] = field(default_factory=list)
+    quota: list[dict] = field(default_factory=list)
+    orchestration_unlimited: bool = False
 
     def open(self, name: str) -> bool:
         return name in self.mounted and name not in self.closed
@@ -125,6 +132,12 @@ class CapabilityManifest:
     test_mode: bool = False
     requested: Mapping[str, str] = field(default_factory=dict)  # 这一轮注入的 profile 原文
     clamped: tuple[str, ...] = ()  # profile 里请求了、但运行时不允许、已被降级的领域（测试模式要求为空）
+    devices: list[dict] = field(default_factory=list)
+    agents: list[dict] = field(default_factory=list)
+    delegated: list[dict] = field(default_factory=list)
+    load: list[dict] = field(default_factory=list)
+    quota: list[dict] = field(default_factory=list)
+    orchestration_unlimited: bool = False
 
     # ---------- 构造 ----------
     @classmethod
@@ -143,12 +156,14 @@ class CapabilityManifest:
                 clamped.append(d.id)  # profile 想放宽（要 native 但没挂 / 要 device 但没开）：按运行时说的算，记下来
             caps.append(Capability(d.id, d.zh if lang != "en" else d.en, channel, native_via, device_via,
                                    bool(d.native_prefixes), connected))
-        return cls(tuple(caps), lang, facts.test_mode, dict(want), tuple(clamped))
+        return cls(tuple(caps), lang, facts.test_mode, dict(want), tuple(clamped),
+                   list(facts.devices), list(facts.agents), list(facts.delegated), list(facts.load),
+                   list(facts.quota), bool(facts.orchestration_unlimited))
 
     @classmethod
     def from_app(cls, app: "App", *, audience: str | None = None, depth: int = 0, lang: str | None = None,
-                 profile: Mapping[str, str] | None = None) -> "CapabilityManifest":
-        facts = facts_from_app(app, audience=audience, depth=depth)
+                 profile: Mapping[str, str] | None = None, session_id: str | None = None) -> "CapabilityManifest":  # default-ok: None = 不按会话收窄运行态事实（不在会话上下文时只取全局）
+        facts = facts_from_app(app, audience=audience, depth=depth, session_id=session_id)
         out = cls.build(facts, lang=lang or _lang(app), profile=profile)
         if facts.test_mode:  # 沙箱：manifest 必须和这一轮真挂上的工具一致，不一致就是装配错了，记一条错误日志（不拦回合）
             problems = out.verify(facts)
@@ -177,6 +192,22 @@ class CapabilityManifest:
         return {"lang": self.lang, "test_mode": self.test_mode, "clamped": list(self.clamped),
                 "capabilities": [c.as_dict() for c in self.capabilities]}
 
+    def supervisor_snapshot(self, app: "App | None" = None, *, session_id: str | None = None) -> dict:  # default-ok: None = 不按会话收窄（快照只列全局事实）
+        """只读运行态快照（不是权限授予）：设备、Agent、本会话交办、模型负载、额度、跨设备编排开关。"""
+        source: "CapabilityManifest" = self
+        if app is not None:
+            facts = facts_from_app(app, session_id=session_id)
+            source = type(self).build(facts, lang=self.lang)
+        return {
+            "schema": "capability-manifest/v2",
+            "orchestration_unlimited": bool(source.orchestration_unlimited),
+            "devices": list(source.devices),
+            "agents": list(source.agents),
+            "delegated": list(source.delegated),
+            "load": list(source.load),
+            "quota": list(source.quota),
+        }
+
     def verify(self, facts: Facts) -> list[str]:
         """逐条核对：manifest 说的每个通道，运行时都得真有对应的工具挂着、且没被开关关掉。回空列表 = 一致。"""
         problems: list[str] = []
@@ -204,23 +235,25 @@ class CapabilityManifest:
         要用哪个工具由工具表决定，回复里更不许出现工具名。"""
         lang = lang or self.lang
         en = lang == "en"
-        head = ("# 这一轮每个领域走哪条通道（按这一轮真挂上的工具和开关算出来的，不是猜的；别处的旧说法不作数）" if not en
-                else "# Which channel each area uses this turn (computed from the tools and switches actually mounted this turn, not guessed)")
+        head = ("# 这一轮每个领域走哪条通道（按当前配置和这一轮真挂上的工具算出来的，不是猜的；手机 / Mac 此刻在不在线看本轮运行态快照与环境事实，别处的旧说法不作数）" if not en
+                else "# Which channel each area uses under the current configuration (computed from mounted tools and switches; live device availability is in this turn's runtime snapshot and environment facts)")
         legend = [
             "- 直连：账号已经连上，用对应的工具直接读、直接做。" if not en else "- Direct: the account is connected; use the matching tool to read or act.",
-            "- 手机通道：账号没连，但手机这一侧这一轮能用（手机收到的通知、短信，或者直接在手机的 App 里操作）。走手机通道的领域，照这条通道把事做完，"
-            "不要说这件事做不了。" if not en else
-            "- Phone channel: the account is not connected, but the phone side works this turn (notifications it received, texts, or operating the app on the phone). "
-            "For these areas finish the job through that channel; do not report the task as impossible.",
+            "- 手机通道（按配置）：账号没连，配置上走手机通道（手机收到的通知、短信，或者直接在手机的 App 里操作）。"
+            "能不能真的操作手机以本轮运行态快照 / 环境事实里的手机在线状态为准：在线就照这条通道把事做完，不要说这件事做不了；离线或控制关着时按运行态事实如实说明，不要声称此刻能用。" if not en else
+            "- Phone channel (by configuration): the account is not connected and the configured route is the phone side "
+            "(notifications it received, texts, or operating the app on the phone). Whether the phone is actually usable now "
+            "is decided by this turn's runtime snapshot and environment facts: if online, finish the job through that channel; "
+            "if offline or control is off, say so according to the runtime facts instead of claiming it is usable.",
             "- 这一轮没有通道：直连和手机通道都不能用，只有这种才可以说做不了，并说清缺的是账号没连、还是手机那边也没开。" if not en else
-            "- No channel this turn: neither the account nor the phone side works; only then may you say it cannot be done, and say which one is missing.",
+                "- No channel this turn: neither the account nor the phone side works; only then may you say it cannot be done, and say which one is missing.",
         ]
         lines = []
         for c in self.capabilities:
             if c.channel == NATIVE_API:
                 state = "直连" if not en else "direct"
             elif c.channel == DEVICE_UI_FALLBACK:
-                state = "手机通道" if not en else "phone channel"
+                state = "手机通道（按配置；此刻在线看运行态快照）" if not en else "phone channel (by configuration; see runtime snapshot for live availability)"
             else:
                 state = (f"这一轮没有通道（{_gap_text(c, False)}）" if not en else f"no channel this turn ({_gap_text(c, True)})")
             lines.append(f"- {c.label}：{state}")
@@ -281,8 +314,318 @@ def _profile_from_facts(facts: Facts) -> dict[str, str]:
 
 
 # ---------- 从 App 取事实（只有这一处读 app，做纯数据转换，便于单测）----------
-def facts_from_app(app: "App", *, audience: str | None = None, depth: int = 0) -> Facts:
-    mounted = _mounted(app, audience, depth)
+def _safe(fn: Any, default: Any = None) -> Any:
+    try:
+        return fn()
+    except (AttributeError, ImportError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return default
+
+
+def _command_names(row: dict) -> set[str]:
+    out: set[str] = set()
+    for item in row.get("commands") or ():
+        if isinstance(item, str) and item:
+            out.add(item)
+        elif isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"]:
+            out.add(item["name"])
+    return out
+
+
+def _node_state(row: dict) -> str:
+    raw = row.get("state")
+    if isinstance(raw, str) and raw in ("online", "silent", "reconnecting", "sleeping", "offline"):
+        return raw
+    if row.get("online") and row.get("silent"):
+        return "silent"
+    if row.get("online"):
+        return "online"
+    if row.get("reconnecting"):
+        return "reconnecting"
+    return "offline"
+
+
+def _worker_rows(app: "App") -> list[dict]:
+    workers = getattr(app, "agent_workers", None)
+    if workers is None:
+        return []
+    snapshot = getattr(workers, "worker_snapshot", None)
+    if callable(snapshot):
+        got = _safe(snapshot, [])
+        if isinstance(got, (list, tuple)):
+            return [dict(x) for x in got if isinstance(x, dict)]
+    registered = getattr(workers, "registered_nodes", None)
+    if callable(registered):
+        got = _safe(registered, [])
+        if isinstance(got, (list, tuple)):
+            return [dict(x) for x in got if isinstance(x, dict)]
+    return []
+
+
+def _gather_devices(app: "App") -> list[dict]:
+    nodes = getattr(app, "nodes", None)
+    if nodes is None:
+        rows = []
+    else:
+        from ..mesh.nodes import public_nodes_of
+
+        rows = _safe(lambda: public_nodes_of(nodes), [])
+    if not isinstance(rows, (list, tuple)):
+        rows = []
+    workers = {str(w.get("node_id")): w for w in _worker_rows(app) if w.get("node_id")}
+    out: list[dict] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        nid = str(row.get("node_id") or row.get("id") or "")
+        if not nid:
+            continue
+        worker = workers.get(nid) or {}
+        wcaps = set(worker.get("capabilities") or ()) if isinstance(worker.get("capabilities"), (list, tuple, set)) else set()
+        caps = sorted(_command_names(row) | {str(c) for c in wcaps if isinstance(c, str) and c})
+        state = _node_state(row)
+        limit = int(worker.get("max_concurrency") or 1)
+        active = int(worker.get("active") or 0)
+        if state != "online":
+            available = 0
+        else:
+            available = worker.get("available")
+            if not isinstance(available, int) or isinstance(available, bool):
+                available = max(0, limit - active)
+        out.append({
+            "id": nid,
+            "name": str(row.get("display_name") or row.get("name") or nid),
+            "platform": str(row.get("platform") or ""),
+            "state": state,
+            "capabilities": caps,
+            "max_concurrency": max(1, limit),
+            "active": max(0, active),
+            "available": max(0, int(available)),
+        })
+    out.sort(key=lambda x: (x["name"].casefold(), x["id"]))
+    return out
+
+
+def _gather_agents(app: "App", session_id: str | None = None) -> list[dict]:  # default-ok: None = 没有会话上下文时返回空列表（不猜别的会话）
+    if not session_id:
+        return []
+    out: list[dict] = []
+    seen_worker_ids: set[str] = set()
+    db = getattr(app, "db", None)
+    rows: list[dict] = []
+    if db is not None:
+        got = _safe(
+            lambda: db.all(
+                "SELECT agent_id, title, task, status, session_id FROM subagents "
+                "WHERE status IN ('running','queued') AND parent_session_id=? ORDER BY created_at",
+                (session_id,),
+            ),
+            [],
+        )
+        if isinstance(got, (list, tuple)):
+            rows = [dict(r) for r in got if isinstance(r, dict)]
+    if not rows:
+        subs = getattr(app, "subagents", None)
+        lister = getattr(subs, "list", None)
+        got = _safe(lambda: lister(session_id), []) if callable(lister) else []
+        if isinstance(got, (list, tuple)):
+            rows = [
+                dict(r) for r in got
+                if isinstance(r, dict)
+                and r.get("status") in ("running", "queued")
+                and r.get("parent_session_id", session_id) == session_id
+            ]
+    for row in rows:
+        ctx = {}
+        store = getattr(app, "session_store", None)
+        if store is not None and row.get("session_id"):
+            session = _safe(lambda: store.session(row["session_id"]), {}) or {}
+            ctx = session.get("context") if isinstance(session, dict) else {}
+        dispatch = ctx.get("agent_worker_dispatch") if isinstance(ctx, dict) else None
+        device_id = dispatch.get("target_node_id") if isinstance(dispatch, dict) else None
+        if isinstance(dispatch, dict) and isinstance(dispatch.get("task_id"), str):
+            seen_worker_ids.add(dispatch["task_id"])
+        out.append({
+            "id": str(row.get("agent_id") or ""),
+            "kind": str(ctx.get("agent_type") or "subagent") if isinstance(ctx, dict) else "subagent",
+            "location": "thin_node" if device_id else "home_core",
+            "state": str(row.get("status") or "running"),
+            "title": str(row.get("title") or (row.get("task") or "")[:80]),
+            "device_id": str(device_id) if device_id else None,
+        })
+    workers = getattr(app, "agent_workers", None)
+    list_tasks = getattr(workers, "list_tasks", None)
+    if callable(list_tasks):
+        for status in ("running", "queued"):
+            got = _safe(lambda status=status: list_tasks(status=status, parent_session_id=session_id), [])
+            if not isinstance(got, (list, tuple)):
+                continue
+            for task in got:
+                if not isinstance(task, dict):
+                    continue
+                parent = task.get("parent_session_id")
+                if isinstance(parent, str) and parent != session_id:
+                    continue
+                tid = str(task.get("task_id") or "")
+                if not tid or tid in seen_worker_ids:
+                    continue
+                payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+                title = payload.get("title") or payload.get("goal") or payload.get("task") or payload.get("instruction") or task.get("task_type") or ""
+                if isinstance(title, str):
+                    title = title[:120]
+                out.append({
+                    "id": tid,
+                    "kind": str(task.get("task_type") or "agent_worker"),
+                    "location": "thin_node",
+                    "state": str(task.get("status") or status),
+                    "title": str(title),
+                    "device_id": task.get("target_node_id") or task.get("worker_node_id"),
+                })
+    out.sort(key=lambda x: (x["id"], x["kind"]))
+    return out
+
+
+def _gather_delegated(app: "App", session_id: str | None) -> list[dict]:
+    if not session_id:
+        return []
+    delegated = getattr(app, "delegated", None)
+    if delegated is None:
+        try:
+            from ..jobs import delegated as delegated_module
+
+            delegated = delegated_module
+        except ImportError:
+            delegated = None
+    items = getattr(delegated, "items", None)
+    if not callable(items):
+        return []
+    got = _safe(lambda: items(app, session_id), [])
+    if not isinstance(got, (list, tuple)):
+        return []
+    out: list[dict] = []
+    for item in got:
+        if not isinstance(item, dict):
+            continue
+        asking = item.get("asking")
+        question = asking.get("question") if isinstance(asking, dict) else (asking if isinstance(asking, str) else None)
+        out.append({
+            "id": str(item.get("key") or item.get("id") or ""),
+            "kind": str(item.get("kind") or ""),
+            "state": str(item.get("state") or ""),
+            "title": str(item.get("title") or ""),
+            "goal": str(item.get("goal") or item.get("title") or ""),
+            "progress": str(item.get("progress") or ""),
+            "question": str(question)[:200] if question else None,
+            "device_id": item.get("device_id"),
+        })
+    return out
+
+
+def _gather_load(app: "App") -> list[dict]:
+    llm = getattr(app, "llm", None)
+    gate = getattr(llm, "gate", None)
+    status = getattr(gate, "status", None)
+    got = _safe(status, {}) if callable(status) else {}
+    backends = got.get("backends") if isinstance(got, dict) else []
+    if not isinstance(backends, (list, tuple)):
+        return []
+    resource_leases = getattr(app, "resource_leases", None)
+    lease_configs = getattr(resource_leases, "configs", None)
+
+    def _positive_int(value: Any) -> int | None:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            return None
+        return value
+
+    def _nonnegative_int(value: Any) -> int | None:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None
+        return value
+
+    def _lease_physical_max(resource_id: Any) -> int | None:
+        if not isinstance(resource_id, str) or not resource_id or not isinstance(lease_configs, dict):
+            return None
+        config = lease_configs.get(resource_id)
+        return _positive_int(getattr(config, "capacity", None))
+
+    out: list[dict] = []
+    for b in backends:
+        if not isinstance(b, dict):
+            continue
+        active: Any = b.get("active")
+        if isinstance(active, dict):
+            active_n = int(active.get("active", int(active.get("mine") or 0) + int(active.get("friends") or 0)))
+        elif isinstance(b.get("in_flight"), dict):
+            active_n = sum(int(v) for v in b["in_flight"].values() if isinstance(v, int) and not isinstance(v, bool))
+        else:
+            active_n = int(active or 0) if isinstance(active, (int, float)) and not isinstance(active, bool) else 0
+        queued: Any = b.get("queued")
+        if isinstance(queued, dict):
+            queued_n = sum(int(v) for v in queued.values() if isinstance(v, int) and not isinstance(v, bool))
+        else:
+            queued_n = int(queued or 0) if isinstance(queued, (int, float)) and not isinstance(queued, bool) else 0
+        max_c = _positive_int(b.get("capacity_set"))
+        if max_c is None:
+            max_c = _positive_int(b.get("capacity"))
+        physical_max = _positive_int(b.get("physical_max"))
+        if physical_max is None:
+            physical_max = _lease_physical_max(b.get("resource_id"))
+        available = _nonnegative_int(b.get("available"))
+        out.append({
+            "resource_id": b.get("resource_id") or b.get("backend"),
+            "physical_max": physical_max,
+            "max_concurrency": max_c,
+            "active": max(0, active_n),
+            "queued": max(0, queued_n),
+            "available": available,
+            "capacity_basis": b.get("capacity_basis") or "default",
+        })
+    return out
+
+
+def _gather_quota(app: "App", devices: list[dict], agents: list[dict]) -> list[dict]:
+    sources = getattr(app, "model_sources", None)
+    quota_fn = getattr(sources, "quota_snapshot", None)
+    base = _safe(quota_fn, []) if callable(quota_fn) else []
+    out: list[dict] = [dict(x) for x in base if isinstance(x, dict)] if isinstance(base, (list, tuple)) else []
+    for d in devices:
+        out.append({
+            "kind": "device", "id": d["id"], "name": d["name"], "subject_kind": "device", "subject_id": d["id"],
+            "state": "ok" if d["state"] == "online" else d["state"],
+            "max_concurrency": d["max_concurrency"], "active": d["active"], "available": d["available"], "windows": [],
+        })
+    for a in agents:
+        out.append({
+            "kind": "agent", "id": a["id"], "name": a["title"], "subject_kind": "agent", "subject_id": a["id"],
+            "state": a["state"], "device_id": a["device_id"],
+            "max_concurrency": 1, "active": 1 if a["state"] == "running" else 0,
+            "available": 1 if a["state"] in ("queued", "running") else 0, "windows": [],
+        })
+    return out
+
+
+def _facts_extras(app: "App", session_id: str | None) -> dict:
+    devices = _gather_devices(app)
+    agents = _gather_agents(app, session_id)
+    delegated = _gather_delegated(app, session_id)
+    load = _gather_load(app)
+    quota = _gather_quota(app, devices, agents)
+    orchestration = False
+    try:
+        from ..conf import edition
+
+        orchestration = bool(edition.orchestration_unlimited())
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        orchestration = False
+    return {"devices": devices, "agents": agents, "delegated": delegated, "load": load, "quota": quota,
+            "orchestration_unlimited": orchestration}
+
+
+def facts_from_app(app: "App", audience: str | None = None, depth: int = 0, *, session_id: str | None = None) -> Facts:  # default-ok: None = 取主会话事实，与旧调用方保持同一只读视图
+    if session_id is None:
+        store = getattr(app, "session_store", None)
+        mainer = getattr(store, "main_session_id", None)
+        session_id = _safe(mainer, "") if callable(mainer) else None
+    mounted = _mounted(app, audience, depth, session_id=session_id)
     closed: set[str] = set()
     for name in mounted:
         if _sensitive_closed(app, name):
@@ -292,15 +635,69 @@ def facts_from_app(app: "App", *, audience: str | None = None, depth: int = 0) -
         closed |= {n for n in mounted if n.startswith("phone.")}  # phone.health / phone.photos…：都要那台手机在
     if PHONE_NOTIFICATIONS in mounted and not _source_readable(app, "android.notifications"):
         closed.add(PHONE_NOTIFICATIONS)  # 数据源页把「手机通知」的读取关着：已入库的也不给
+    extras = _facts_extras(app, session_id)
     return Facts(frozenset(mounted), frozenset(closed), frozenset(_connected(app)),
-                 test_mode=os.environ.get(TEST_MODE_ENV) == "1")
+                 test_mode=os.environ.get(TEST_MODE_ENV) == "1", **extras)
 
 
-def _mounted(app: "App", audience: str | None, depth: int) -> set[str]:
-    """这一轮真下发的显示名。注册表自己做过模块 / 工具级开关 / 受众 / 深度过滤，这里不再补判。"""
+def _display_names_from_schemas(app: "App", schemas: Any) -> set[str]:
+    out: set[str] = set()
+    if not isinstance(schemas, (list, tuple)):
+        return out
+    for schema in schemas:
+        if not isinstance(schema, dict):
+            continue
+        fn = schema.get("function") if isinstance(schema.get("function"), dict) else {}
+        wire = fn.get("name")
+        if not isinstance(wire, str) or not wire:
+            continue
+        tool = None
+        resolver = getattr(getattr(app, "tools", None), "resolve", None)
+        if callable(resolver):
+            try:
+                tool, _ = resolver(wire)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                tool = None
+        if tool is None:
+            from ..base.tool_api import canonical
+
+            out.add(canonical(wire))
+            continue
+        params = fn.get("parameters") if isinstance(fn.get("parameters"), dict) else {}
+        props = params.get("properties") if isinstance(params.get("properties"), dict) else {}
+        enum = (props.get("action") or {}).get("enum") if isinstance(props.get("action"), dict) else None
+        actions = getattr(tool, "actions", None) or {}
+        if actions and isinstance(enum, list) and enum:
+            for act in enum:
+                if isinstance(act, str) and act:
+                    out.add(f"{tool.name}.{act}")
+        elif actions and len(actions) == 1:
+            out.add(f"{tool.name}.{next(iter(actions))}")
+        else:
+            out.add(str(tool.name))
+    return out
+
+
+def _mounted(app: "App", audience: str | None, depth: int, *, session_id: str | None = None) -> set[str]:  # default-ok: None = 没有会话时按全局受众计算挂载工具
+    """这一轮真下发的显示名：走和模型请求同一条 openai_schemas(lazy=True) 路径（懒加载组未加载就不算挂上）。"""
     try:
-        return set(app.tools.display_names(audience, depth))
-    except (AttributeError, KeyError, TypeError) as e:  # 装配不完整（早退的管线 / 单测的假 app）：当成一个工具都没有
+        tools = app.tools
+        schemas_fn = getattr(tools, "openai_schemas", None)
+        if not callable(schemas_fn):
+            return set(tools.display_names(audience, depth))
+        if session_id is None:
+            store = getattr(app, "session_store", None)
+            mainer = getattr(store, "main_session_id", None)
+            session_id = _safe(mainer, "") if callable(mainer) else ""
+        ctx = None
+        if audience is not None:
+            from ..base.tool_api import ALLOW_ALL, ToolContext
+
+            ctx = ToolContext(session_id=session_id or "", origin="chat", turn_id=None, allow=ALLOW_ALL,
+                              audience=audience, depth=depth)
+        schemas = schemas_fn(audience=audience, depth=depth, app=app, ctx=ctx, lazy=True)
+        return _display_names_from_schemas(app, schemas)
+    except (AttributeError, KeyError, TypeError, ValueError) as e:  # 装配不完整（早退的管线 / 单测的假 app）：当成一个工具都没有
         log.warning("取挂载工具失败，按空表处理：%r", e)
         return set()
 
@@ -361,19 +758,33 @@ def _lang(app: "App") -> str:
 
 
 # ---------- 给提示词层用的两个入口 ----------
-def for_app(app: "App", *, audience: str | None = None, depth: int = 0, lang: str | None = None) -> CapabilityManifest:
-    return CapabilityManifest.from_app(app, audience=audience, depth=depth, lang=lang)
+def for_app(app: "App", *, audience: str | None = None, depth: int = 0, lang: str | None = None,
+            session_id: str | None = None) -> CapabilityManifest:  # default-ok: None = 不按会话收窄（只取全局能力事实）
+    return CapabilityManifest.from_app(app, audience=audience, depth=depth, lang=lang, session_id=session_id)
 
 
-def render(app: "App", *, audience: str | None = None, depth: int = 0, lang: str | None = None) -> str:
+def render(app: "App", *, audience: str | None = None, depth: int = 0, lang: str | None = None,
+           session_id: str | None = None) -> str:  # default-ok: None = 不按会话收窄（只取全局能力事实）
     """tools.md 的 {{capability_manifest}}：一次取完事实、算完三态、渲染成那一节文本。"""
-    m = for_app(app, audience=audience, depth=depth, lang=lang)
+    m = for_app(app, audience=audience, depth=depth, lang=lang, session_id=session_id)
     return m.text()
 
 
-def render_layout(app: "App", layout: str, depth: int = 0) -> str:
+def render_layout(app: "App", layout: str, depth: int = 0, session_id: str | None = None) -> str:  # default-ok: None = 不按会话收窄（只取全局能力事实）
     """拼提示词时用的入口：块集换成工具受众再算（受众不认识就按全体受众算，宁可多说一条通道也不漏挂上的通道）。"""
-    return render(app, audience=LAYOUT_AUDIENCE.get(layout), depth=depth)
+    return render(app, audience=LAYOUT_AUDIENCE.get(layout), depth=depth, session_id=session_id)
+
+
+def supervisor_snapshot(app: "App", *, session_id: str | None = None, lang: str | None = None) -> dict:  # default-ok: None = 不按会话收窄（快照只列全局事实）
+    """模块级入口：当前只读运行态快照（schema capability-manifest/v2）。"""
+    facts = facts_from_app(app, session_id=session_id)
+    return CapabilityManifest.build(facts, lang=lang or _lang(app)).supervisor_snapshot()
+
+
+def render_supervisor(app: "App", session_id: str | None = None, lang: str | None = None) -> str:  # default-ok: None = 不按会话收窄（快照只列全局事实）
+    """runtime/supervisor_snapshot.md 的 {{supervisor_snapshot}}：紧凑、确定性的 JSON 文本。"""
+    snap = supervisor_snapshot(app, session_id=session_id, lang=lang)
+    return json.dumps(snap, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def domains() -> tuple[str, ...]:

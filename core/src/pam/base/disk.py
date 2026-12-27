@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -113,10 +114,11 @@ def _size(p: Path) -> int:
 
 
 def usage(app: "App") -> list[dict]:
-    """Familiar 自己占的各块（同步，调用方放线程里）：聊天和记忆库、文件和附件、收进来的图、自动备份、导出。"""
+    """Familiar 自己占的各块（同步，调用方放线程里）：聊天和记忆库（含 agent_sessions.db）、文件和附件、收进来的图、自动备份、导出。"""
     d = Path(app.cfg.data_dir)
     db = Path(app.cfg.db_path)
-    dbs = sum(_size(Path(str(db) + s)) for s in ("", "-wal", "-shm") if Path(str(db) + s).exists())
+    adb = Path(getattr(getattr(app, "cfg", None), "agent_db_path", d / "agent_sessions.db"))
+    dbs = sum(_size(Path(str(p) + s)) for p in (db, adb) for s in ("", "-wal", "-shm") if Path(str(p) + s).exists())
     diary = d / "diary.db"
     parts = [("db", "聊天和记忆", dbs + (_size(diary) if diary.exists() else 0)),
              ("workspace", "文件和附件", _size(app.ws.root) if getattr(app, "ws", None) is not None else 0),
@@ -127,9 +129,35 @@ def usage(app: "App") -> list[dict]:
 
 
 def storage(app: "App") -> dict:
-    """设置页「存储」一行：Familiar 占用多少、这台机器还剩多少、到了 diskspace 的哪一档（ok / low / critical / readonly）。"""
+    """设置页「存储」一行：Familiar 占用多少、这台机器还剩多少、到了 diskspace 的哪一档（ok / low / critical / readonly）；
+    versions 给客户端核对两库的 schema 版本（pam / agent_sessions，外库不存在为 null）。"""
+    from ..store.db import SCHEMA_VERSION
+    from ..store.agent_sessions import AGENT_SCHEMA_VERSION
+
     parts = usage(app)
     st = diskspace.state(app, fresh=True)
     used, left = sum(p["bytes"] for p in parts), int(st["free"] or 0)
+    agent_v = None
+    adb = getattr(app, "agent_db", None)
+    if adb is not None:
+        try:
+            r = adb.one("PRAGMA user_version")
+            agent_v = int(r["user_version"]) if r else None
+        except (sqlite3.DatabaseError, OSError, ValueError, TypeError, AttributeError):
+            agent_v = None
+    else:
+        try:
+            adb_path = Path(getattr(app.cfg, "agent_db_path", Path(app.cfg.data_dir) / "agent_sessions.db"))
+            if adb_path.exists():
+                c = sqlite3.connect(f"file:{adb_path}?mode=ro", uri=True)
+                try:
+                    agent_v = int(c.execute("PRAGMA user_version").fetchone()[0])
+                finally:
+                    c.close()
+        except (sqlite3.DatabaseError, OSError, ValueError, TypeError, AttributeError):
+            agent_v = None
+    if agent_v is not None and agent_v > AGENT_SCHEMA_VERSION:
+        agent_v = agent_v
     return {"used": used, "free": left, "level": st["level"], "parts": parts,
+            "versions": {"pam": SCHEMA_VERSION, "agent_sessions": agent_v},
             "text": f"Familiar 占用 {human(used)}，这台机器还剩 {human(left)}"}

@@ -8,6 +8,7 @@ import pytest
 
 from pam import ingest
 from pam.agent_ingest.remote import TOTALS_KEY
+from pam.store.agent_sessions import AgentSessionsDB
 from pam.store.db import DB
 from test_loop_stall_scans import Conn, rpc
 
@@ -15,20 +16,26 @@ from test_loop_stall_scans import Conn, rpc
 async def test_progress_queries_per_scope(app, monkeypatch):
     for source in ("agent.claude_code", "agent.codex"):
         app.ingest.register_source(source, platform="core", origin_kind="agent_runtime")
-    with app.db.write() as conn:
+    with app.agent_db.write() as conn:
         for node in ("mac", "win"):
             conn.execute("INSERT INTO agent_ingest_files(path,source_id,agent,state,observations,seen_at,updated_at) "
                          "VALUES(?,'claude','claude',?,1,1,1)", (f"node:{node}:a", '{"sid":"shared","first_ts":100000}'))
     app.db.kv_set(TOTALS_KEY, json.dumps({node: {"claude": {"files": total}} for node, total in [("mac", 4), ("win", 6)]}))
     queries = []
-    fetch = DB._fetch
+    fetch, afetch = DB._fetch, AgentSessionsDB._fetch
 
     def record(conn, sql, args, one):
-        if "FROM agent_ingest_files" in sql or "FROM observations" in sql:
+        if "FROM agent_ingest_files" in sql or "FROM agent_observations" in sql or "FROM observations" in sql:
             queries.append(sql)
         return fetch(conn, sql, args, one)
 
+    def arecord(self, sql, args, one):
+        if "FROM agent_ingest_files" in sql or "FROM agent_observations" in sql:
+            queries.append(sql)
+        return afetch(self, sql, args, one)
+
     monkeypatch.setattr(DB, "_fetch", staticmethod(record))
+    monkeypatch.setattr(AgentSessionsDB, "_fetch", arecord)
     monkeypatch.setattr(ingest, "TALLY_TTL_S", 0)
     client = rpc(app)
     status = await client.call("agents.ingest.status", {}, Conn())
@@ -40,7 +47,7 @@ async def test_progress_queries_per_scope(app, monkeypatch):
     row = next(row for row in page["sources"] if row["source"] == "agent.claude_code")
     assert row["progress_text"] == claude["progress_text"]
     assert sum("json_extract" in sql for sql in queries) == 3  # 合计 + 两台，不乘工具数
-    assert sum("FROM observations" in sql for sql in queries) == 2
+    assert sum("FROM agent_observations" in sql for sql in queries) == 2  # 两个登记的 agent 来源各查一次 tally
     assert sum("source_id NOT IN" in sql for sql in queries) == 2
     assert {device["device_id"]: device["progress_text"] for device in row["devices"]} == {
         node: app.agent_ingest.remote.text("claude", node) for node in ("mac", "win")}
@@ -57,16 +64,27 @@ def test_concurrent_stats_share_queries(app, monkeypatch, method):
 
     monkeypatch.setattr(ingest, "Future", WaitingFuture)
     queries = []
-    fetch = DB._fetch
+    fetch, afetch = DB._fetch, AgentSessionsDB._fetch
 
-    def record(conn, sql, args, one):
-        if "FROM observations" in sql or "FROM agent_ingest_files" in sql:
-            queries.append(sql)
-            if len(queries) == 1:
-                joined.wait()
-        return fetch(conn, sql, args, one)
+    def make_record(orig, bound):
+        def record(conn, sql, args, one):
+            if "FROM observations" in sql or "FROM agent_observations" in sql or "FROM agent_ingest_files" in sql:
+                queries.append(sql)
+                if len(queries) == 1:
+                    joined.wait()
+            return orig(conn, sql, args, one)
 
-    monkeypatch.setattr(DB, "_fetch", staticmethod(record))
+        def arecord(self, sql, args, one):
+            if "FROM observations" in sql or "FROM agent_observations" in sql or "FROM agent_ingest_files" in sql:
+                queries.append(sql)
+                if len(queries) == 1:
+                    joined.wait()
+            return orig(self, sql, args, one)
+
+        return arecord if bound else record
+
+    monkeypatch.setattr(DB, "_fetch", staticmethod(make_record(fetch, False)))
+    monkeypatch.setattr(AgentSessionsDB, "_fetch", make_record(afetch, True))
     calls = {"status": app.agent_ingest.status, "list": lambda: app.agent_ingest.list_progress({("claude", None)}),
              "tally": lambda: app.ingest.tally("android.sms")}
     with ThreadPoolExecutor(6) as pool:
@@ -89,11 +107,19 @@ async def test_poll_across_silent_commit(app, method):
         return next(row for row in page["agents"] if row["agent"] == "codex")["progress"]
 
     def writer():
-        with app.db.write() as conn:
+        # 用独立连接模拟另一进程的写事务：agent_sessions.db 的读连接是单连接，
+        # 同连接写的未提交状态对轮询不可见，轮询应继续读到旧快照而不被阻塞。
+        conn = sqlite3.connect(app.agent_db.path, isolation_level=None)
+        try:
+            conn.execute("BEGIN IMMEDIATE")
             conn.execute("INSERT INTO agent_ingest_files(path,source_id,agent,closed,seen_at,updated_at) "
                          "VALUES('a','codex','codex',1,1,1)")
             ready.set()
-            return release.wait(3)
+            ok = release.wait(3)
+            conn.execute("COMMIT" if ok else "ROLLBACK")
+            return ok
+        finally:
+            conn.close()
 
     before = await progress()
     with ThreadPoolExecutor(1) as pool:
@@ -113,21 +139,35 @@ def test_write_during_flight(app, monkeypatch, method):
     source = "android.sms"
     app.ingest.register_source(source, platform="android", origin_kind="message")
     ready, release = threading.Event(), threading.Event()
-    fetch = DB._fetch
 
-    def pause(conn, sql, args, one):
-        rows = fetch(conn, sql, args, one)
-        if ("FROM observations" in sql or "json_extract" in sql) and not ready.is_set():
-            ready.set()
-            assert release.wait(5)
-        return rows
+    if method == "tally":
+        orig_count = app.ingest._count_source
+
+        def paused(*a, **k):
+            ans = orig_count(*a, **k)
+            if not ready.is_set():
+                ready.set()
+                assert release.wait(5)
+            return ans
+
+        monkeypatch.setattr(app.ingest, "_count_source", paused)
+    else:
+        orig_progress = app.agent_ingest.remote.progress_many
+
+        def paused(keys):
+            ans = orig_progress(keys)
+            if not ready.is_set():
+                ready.set()
+                assert release.wait(5)
+            return ans
+
+        monkeypatch.setattr(app.agent_ingest.remote, "progress_many", paused)
 
     def read():
         if method == "tally":
             return app.ingest.tally(source)["observations"]
         return app.agent_ingest.list_progress({("claude", None)})["claude", None]["sessions"]
 
-    monkeypatch.setattr(DB, "_fetch", staticmethod(pause))
     with ThreadPoolExecutor(1) as pool:
         old = pool.submit(read)
         try:
@@ -135,12 +175,12 @@ def test_write_during_flight(app, monkeypatch, method):
             if method == "tally":
                 app.ingest.put_observations(source, [{"kind": "message", "text": "hello"}])
             elif method == "external":
-                with sqlite3.connect(app.db.path) as conn:
+                with sqlite3.connect(app.agent_db.path) as conn:
                     conn.execute("INSERT INTO agent_ingest_files(path,source_id,agent,closed,seen_at,updated_at) "
                                  "VALUES('a','claude','claude',1,1,1)")
                 conn.close()
             else:
-                with app.db.write() as conn:
+                with app.agent_db.write() as conn:
                     conn.execute("INSERT INTO agent_ingest_files(path,source_id,agent,closed,seen_at,updated_at) "
                                  "VALUES('a','claude','claude',1,1,1)")
             assert read() == 1
@@ -188,21 +228,28 @@ def test_committed_changes_only_refresh_affected_source(app, monkeypatch):
 
 def test_agent_alias_totals_and_source_queries_use_covering_indexes(app, monkeypatch):
     plans = []
-    original = DB._fetch
+    original, aoriginal = DB._fetch, AgentSessionsDB._fetch
 
     def record(conn, sql, args, one):
-        if 'FROM observations' in sql and 'GROUP BY' in sql:
+        if 'FROM agent_observations' in sql and 'GROUP BY' in sql:
             plans.append([row[3] for row in conn.execute('EXPLAIN QUERY PLAN ' + sql, args)])
         return original(conn, sql, args, one)
 
-    with app.db.write() as conn:
+    def arecord(self, sql, args, one):
+        if 'FROM agent_observations' in sql and 'GROUP BY' in sql:
+            plans.append([row[3] for row in self.conn.execute('EXPLAIN QUERY PLAN ' + sql, args)])
+        return aoriginal(self, sql, args, one)
+
+    with app.agent_db.write() as conn:
         for i, source in enumerate(('agent.claude', 'agent.claude_code', 'agent.claude', 'android.sms')):
-            conn.execute('INSERT INTO observations(id, source, kind, observed_at, device_id, content_hash, created_at) '
-                         'VALUES(?,?,?,1,?,?,2)', (str(i), source, 'agent.intent', 'mac' if i else None, str(i)))
-    monkeypatch.setattr(DB, '_fetch', staticmethod(record))
+            if source.startswith('agent.'):
+                conn.execute('INSERT INTO agent_observations(id, source, kind, observed_at, device_id, content_hash, created_at) '
+                             'VALUES(?,?,?,1,?,?,2)', (str(i), source, 'agent.intent', 'mac' if i else None, str(i)))
+    monkeypatch.setattr(DB, "_fetch", staticmethod(record))
+    monkeypatch.setattr(AgentSessionsDB, "_fetch", arecord)
     assert app.agent_ingest.observation_counts() == {'claude': {'agent.intent': 3}}
     assert app.ingest.tally('agent.claude') == {'observations': 2, 'pending': 2, 'devices': {'mac': {'n': 1, 'last': 1}}}
     assert len(plans) == 2
     for plan in plans:
-        assert any('SEARCH observations USING COVERING INDEX' in step for step in plan), plan
+        assert any('SEARCH agent_observations USING COVERING INDEX' in step for step in plan), plan
         assert not any('TEMP B-TREE' in step for step in plan), plan

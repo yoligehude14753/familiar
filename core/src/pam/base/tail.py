@@ -29,20 +29,27 @@ def turn_steered(meta: dict) -> bool:
     return bool(s) and not (isinstance(s, dict) and (s.get("target") or {}).get("kind") in ("phone", "browser"))
 
 
-def _calls(row: dict) -> list[dict]:
+def _calls(row: dict) -> list:
     tc = row.get("tool_calls")
     if isinstance(tc, str):
         try:
             tc = json.loads(tc or "[]")
         except ValueError:
             tc = []
-    return tc or []
+    if not tc:
+        return []
+    return tc if isinstance(tc, list) else [tc]
+
+
+def _valid_call(call) -> bool:
+    """调用项结构是否完整（对象且 function 是对象）；null / function 非对象按未决调用处理。"""
+    return isinstance(call, dict) and isinstance(call.get("function"), dict)
 
 
 # 出处：nanoMuse android/src/android/app/src/main/java/com/openminis/app/agent/InterruptedTailDetector.kt（GPL-3.0-or-later，commit f86708a）
 def classify(rows: list[dict]) -> str:
     """rows：库里的消息行（未压缩的，按时间正序）。看最后一条：
-    tool → 最近一条带 tool_calls 的助手消息还有没结果的调用算 ASSISTANT_TOOL_USE，否则 TOOL_RESULT_TAIL；
+    tool → 最近一条带 tool_calls 的助手消息还有没结果的调用（含畸形项）算 ASSISTANT_TOOL_USE，否则 TOOL_RESULT_TAIL；
     助手带 tool_calls → ASSISTANT_TOOL_USE；助手正文 → NONE（写到一半被停的也算，端上已看到）；
     user：压缩摘要、空消息 → NONE，其余（用户的话、交回、本轮的运行时提醒）→ UNANSWERED_USER。
     并进正在跑的那一轮的话、转给在途任务的话（meta.steer）和随它补的运行时说明已经有人接走，不算没回答的输入，跳过（M39、M46）。"""
@@ -57,8 +64,8 @@ def classify(rows: list[dict]) -> str:
         for r in reversed(rows):
             if r.get("role") == "tool":
                 answered.add(r.get("tool_call_id") or "")
-            elif _calls(r):
-                return ASSISTANT_TOOL_USE if any(c.get("id") not in answered for c in _calls(r)) else TOOL_RESULT_TAIL
+            elif calls := _calls(r):
+                return ASSISTANT_TOOL_USE if any(not _valid_call(c) or c.get("id") not in answered for c in calls) else TOOL_RESULT_TAIL
         return TOOL_RESULT_TAIL
     if role == "assistant":
         return ASSISTANT_TOOL_USE if _calls(last) else NONE
@@ -106,9 +113,9 @@ def pair_tool_calls(msgs: list[dict], lang: str = "zh") -> list[dict]:
             fixed += 1
             continue
         out.append(m)
-        if m.get("role") != "assistant" or not m.get("tool_calls"):
+        if m.get("role") != "assistant" or not _calls(m):
             continue
-        ids = [tc.get("id") for tc in m["tool_calls"]]
+        ids = [tc.get("id") if isinstance(tc, dict) else None for tc in _calls(m)]
         got: dict[str, dict] = {}
         rest: list[dict] = []
         while i < n and msgs[i].get("role") != "assistant":

@@ -4,21 +4,25 @@ from __future__ import annotations
 
 import json
 import re
+import sqlite3
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
 from ..chat import archive_return
 from ..model import reasoning as thinkflow
-from ..base import design, locale as i18n, tail as tailshape
+from ..base import design, locale as i18n, steplabel, tail as tailshape
 from .. import prompts
 from ..guard import safety
+from ..mesh.nodes import public_nodes_of
 from ..chat import output_prefs
 from ..phone import phone_use
 from ..runtime import capabilities
 from ..initiative import proactive_settings
 from . import reply, reply_tools
+from .context_assembler import ContextAssembler, TurnContext, window_budget_plan
 from ..chat import sidechat
 from ..jobs import task_steer
 from . import reactions as rx
@@ -42,6 +46,12 @@ LAYOUT_BY_KIND = {"main": "user_chat", "side": "side_chat", "feed": "side_chat",
                   "subagent": "subagent", "task": "scheduler_worker", "workflow": "subagent"}  # workflow：工作流里的 agent()
 WORKER_LAYOUTS = ("scheduler_worker", "goal_loop")  # 没人在场的 worker：定时任务的一次运行、目标 loop 的一圈（pam.loops，run_turn(layout="goal_loop")）
 STANDING = ("SOUL.md", "IDENTITY.md", "USER.md", "MEMORY.md", "HEARTBEAT.md", "AGENTS.md", "TOOLS.md")
+_SYSTEM_EXAMPLE_TZ = ZoneInfo("Asia/Shanghai")  # 系统提示里的时间示例固定用这个时区，不随用户的时区变（前缀缓存）
+_CONNECTOR_STATE_NOTES = {
+    "connected": "",
+    "not_configured": "（还没设置好）",
+    "disconnected": "（用户已在设置里断开，不要使用）",
+}
 @dataclass(frozen=True)
 class OriginSpec:
     """一种回合来源在生命周期里的三件事，必须逐条声明（块1，C1-10 / A:chat-status S02）：
@@ -64,6 +74,9 @@ class UnknownOrigin(ValueError):
 ORIGIN_SPECS: dict[str, OriginSpec] = {
     # 他当面开口的：主聊天 / 旁聊 —— 亮工作状态，重启后接着做（R3-17：只有这一路的回合由 turn_recovery 接）
     "chat": OriginSpec(visible=True, buffered=False, recoverable=True),
+    # 单会话真人参与者：允许触发文字回复，但回合不在进程重启后自动续跑。
+    # 工具 schema 与执行入口另有拒绝规则，避免通过 Owner 会话执行动作。
+    "participant": OriginSpec(visible=True, buffered=False, recoverable=False),
     # 他从别的入口当面发起的那一轮：上传完接着问（upload）、在产物上追问（artifact）、点了卡片上的「好，去办」（card_confirm）、
     # 通用 user 来源（用户本人发起的输入，jobs/origins.TIER 当面档）。都是他看得见、在等的一轮（旧 QUIET_ORIGINS 里没有它们 = 亮工作状态），
     # 接回各有各的账（上传 / 产物的状态机），不归 turn_recovery 自动续跑 —— 与 block 前行为一致，只是把「为什么」写进声明。
@@ -125,15 +138,69 @@ def mark_echo(rows: list[dict], uid: str) -> list[dict]:
     return out
 
 
-def with_turn_context(rows: list[dict], uid: str, text: str) -> list[dict]:
-    """本轮上下文作为一条隐藏 user 行放在这一轮输入（uid）前面，只进发给模型的消息、不入库。
-    更早的轮次不带它：历史部分每轮原样不动，前缀缓存才接得上。"""
+TURN_CONTEXT_OPEN = "<turn-context>"
+TURN_CONTEXT_CLOSE = "</turn-context>"
+
+
+def tag_turn_context(text: str, *, leading: bool = False) -> str:
+    """给本轮上下文加上确定的边界标签。默认保留 `# 本轮上下文` 作为第一行（旧读取口径），
+    fold 场景把整段包在 `<turn-context>…</turn-context>` 里并放在当前用户消息最前面。
+    已经带标签的文本不重复包。"""
+    if not text or (TURN_CONTEXT_OPEN in text and TURN_CONTEXT_CLOSE in text):
+        return text
+    first, sep, rest = text.partition("\n")
+    if leading or first.strip() != "# 本轮上下文":
+        return f"{TURN_CONTEXT_OPEN}\n{text}\n{TURN_CONTEXT_CLOSE}"
+    if not sep:
+        return f"{first}\n{TURN_CONTEXT_OPEN}{TURN_CONTEXT_CLOSE}"
+    return f"{first}\n{TURN_CONTEXT_OPEN}\n{rest}\n{TURN_CONTEXT_CLOSE}"
+
+
+def _leading_turn_context(text: str) -> str:
+    if not text:
+        return text
+    if TURN_CONTEXT_OPEN in text and TURN_CONTEXT_CLOSE in text:
+        if text.startswith(TURN_CONTEXT_OPEN):
+            return text
+        first, _, rest = text.partition("\n")
+        inner = rest.strip()
+        if inner.startswith(TURN_CONTEXT_OPEN):
+            inner = inner[len(TURN_CONTEXT_OPEN):].rstrip()
+        if inner.endswith(TURN_CONTEXT_CLOSE):
+            inner = inner[: -len(TURN_CONTEXT_CLOSE)].strip()
+        return f"{TURN_CONTEXT_OPEN}\n{first}\n{inner}\n{TURN_CONTEXT_CLOSE}"
+    return f"{TURN_CONTEXT_OPEN}\n{text}\n{TURN_CONTEXT_CLOSE}"
+
+
+def with_turn_context(rows: list[dict], uid: str, text: str, *, fold: bool = False) -> list[dict]:
+    """本轮上下文放在这一轮输入前面，只进发给模型的消息、不入库。
+    fold=False：作为一条隐藏 user 行插在 uid 前（默认；兼容所有 OpenAI 兼容服务商）。
+    fold=True：把带 `<turn-context>` 标签的本轮上下文并进当前用户消息正文最前面，不产生连续 user 角色；
+    标签之后的用户原文逐字不变。更早的轮次不带它，历史部分每轮原样不动，前缀缓存才接得上。"""
     if not text:
         return rows
-    row = {"message_id": "", "role": "user", "content": text, "meta": dumps({"hidden": True, "turn_context": True}),
+    i = next((k for k, r in enumerate(rows) if r["message_id"] == uid), None)
+    if fold and i is not None:
+        row = rows[i]
+        wrapped = _leading_turn_context(text)
+        content = row.get("content")
+        if isinstance(content, list):
+            parts = [dict(p) if isinstance(p, dict) else p for p in content]
+            k = next((j for j, p in enumerate(parts) if isinstance(p, dict) and p.get("type") == "text"), None)
+            if k is None:
+                parts.insert(0, {"type": "text", "text": wrapped + "\n\n"})
+            else:
+                parts[k] = {**parts[k], "text": wrapped + "\n\n" + str(parts[k].get("text") or "")}
+            merged = {**row, "content": parts, "_turn_folded": True}
+        else:
+            body = content or ""
+            merged = {**row, "content": wrapped + ("\n\n" + body if body else ""), "_turn_folded": True}
+        return [*rows[:i], merged, *rows[i + 1:]]
+    at = len(rows) if i is None else i
+    row = {"message_id": "", "role": "user", "content": tag_turn_context(text),
+           "meta": dumps({"hidden": True, "turn_context": True}),
            "tool_calls": None, "tool_call_id": None, "name": None, "created_at": None}
-    i = next((k for k, r in enumerate(rows) if r["message_id"] == uid), len(rows))
-    return rows[:i] + [row] + rows[i:]
+    return rows[:at] + [row] + rows[at:]
 
 
 def _example_ts(tz: Any) -> float:
@@ -183,6 +250,67 @@ class PromptBuilder:
         self.db = agent.db
         self.agent = agent
         self._names: tuple | None = None  # recall_names 的 60 秒缓存：(取的时刻, 专名表)
+        self.assembler = ContextAssembler()
+        self.last_assembly = None  # 最近一次拼出来的命名块 + manifest（只读观测用）
+        self.last_assembly_sid: str | None = None  # last_assembly 属于哪个会话（context.inspect 回退用）
+        self.last_assembly_mid: str | None = None  # last_assembly 属于哪条输入消息（context.inspect 校验用）
+        self._last_assemblies: dict[str, tuple[str | None, Any]] = {}  # 按会话保存的最近一次正式装配（并行会话互不覆盖）
+
+    def set_last_assembly(self, sid: str, mid: str | None, assembly: Any) -> None:
+        """记录指定会话的最近一次正式装配，并同步单槽镜像属性供只读调用方读取。"""
+        self._last_assemblies.pop(sid, None)
+        self._last_assemblies[sid] = (mid, assembly)
+        while len(self._last_assemblies) > 64:
+            self._last_assemblies.pop(next(iter(self._last_assemblies)))
+        self.last_assembly = assembly
+        self.last_assembly_sid = sid
+        self.last_assembly_mid = mid
+
+    def clear_last_assembly(self, sid: str) -> None:
+        """只清这一个会话的装配；旧单槽属于它时才一起清，免得别的会话的观测被连带抹掉。"""
+        self._last_assemblies.pop(sid, None)
+        if self.last_assembly_sid == sid:
+            self.last_assembly = None
+            self.last_assembly_sid = None
+            self.last_assembly_mid = None
+
+    def get_last_assembly(self, sid: str) -> tuple[str | None, Any]:
+        """取指定会话的装配；缓存未命中时仅当单槽镜像明确属于该会话才返回。"""
+        found = self._last_assemblies.get(sid)
+        if found is not None:
+            return found
+        if self.last_assembly_sid == sid:
+            return self.last_assembly_mid, self.last_assembly
+        return None, None
+
+    def _input_source(self, sid: str, turn_ref: str | None = None) -> dict:  # default-ok: None = 没有本轮输入消息时回退读会话最后一条用户消息（预览/测试）
+        """这一轮输入的来源元数据（只读）：点卡 / 浏览器插话等才需要 shared/input_actions 说明。"""
+        row = None
+        try:
+            if turn_ref:
+                row = self.db.one("SELECT meta FROM messages WHERE message_id=?", (turn_ref,))
+            if row is None and sid:
+                row = self.db.one("SELECT meta FROM messages WHERE session_id=? AND role='user' ORDER BY created_at DESC, rowid DESC LIMIT 1", (sid,))
+        except (sqlite3.DatabaseError, OSError, ValueError, TypeError, AttributeError):
+            row = None
+        meta = meta_of(row) if row else {}
+        src = meta.get("input") if isinstance(meta, dict) else None
+        return src if isinstance(src, dict) else {}
+
+    def fixed_window_plan(self, model: str | None = None) -> dict | None:  # default-ok: None = 使用当前配置的默认 chat 模型（不影响大窗口返回 None）
+        """指定（或当前对话默认）模型窗口很小时（<= 48K）返回固定开销预算计划，供系统提示 / 工具 schema 裁剪；大窗口返回 None。"""
+        try:
+            from ..model import model_profile
+
+            model = model or self.cfg.model_for("chat")
+            learned_lookup = getattr(getattr(self.app, "llm", None), "learned_ctx", None)
+            learned = learned_lookup(model) if callable(learned_lookup) else None
+            window = model_profile.context_window(self.cfg, model, learned)
+            if window <= 49152:
+                return window_budget_plan(window)
+        except (ImportError, AttributeError, TypeError, ValueError, KeyError):
+            return None
+        return None
 
     def runtime_files(self, layout: str = "user_chat", sid: str | None = None) -> str:
         """常驻文件全文注入（逆向 B2-3）：不设总字数上限、不整篇省略任何文件（放不下由整轮上下文预算处理）。
@@ -266,7 +394,7 @@ class PromptBuilder:
                    else "(This is a summary, not everything remembered. Use memory.search for specifics, quotes and dates.)")
         return "\n\n".join(out)
 
-    def memory_hits(self, sid: str = "", query: str = "", turn_ref: str | None = None) -> str:
+    def memory_hits(self, sid: str = "", query: str = "", turn_ref: str | None = None, preview: bool = False) -> str:
         """每轮直接带上的记忆要点（companion §3.4）。
         四类固定槽位，每轮都给：还没整理进 MEMORY.md 的边界、还没整理进 USER.md 的（称呼、时区等）、
         记忆窗口（memory.toml [auto_hits] recent_explicit_window_secs）内他明说「记住」的、7 天内的安排和答应的事。
@@ -309,7 +437,8 @@ class PromptBuilder:
         rel = self._query_section(mp, mem, q, pick, zh)  # 四类之外的相关命中：排在最前，和四类去重
         if rel:
             parts.insert(0, rel["text"])
-        self._log_recall(mem, (rel["rows"] if rel else []) + pick, sid, q or query, turn_ref)
+        if not preview:
+            self._log_recall(mem, (rel["rows"] if rel else []) + pick, sid, q or query, turn_ref)
         text = "\n\n".join(parts)
         if not text:
             return "（无）" if zh else "(none)"
@@ -410,10 +539,99 @@ class PromptBuilder:
     def layout_for(self, sid: str, override: str | None = None) -> str:
         return override or LAYOUT_BY_KIND.get(self.app.session_store.session(sid)["kind"], "side_chat")
 
+    def participant_rows(self, rows: list[dict]) -> list[dict]:
+        """参与者只看到共享会话的文字与安全折叠工具摘要，不回放原始工具往返。"""
+        hidden_inputs = {row.get("message_id") for row in rows
+                         if row.get("role") == "user" and meta_of(row).get("hidden") and row.get("message_id")}
+        visible_replies = {row.get("reply_to") for row in rows
+                           if row.get("role") == "assistant" and isinstance(row.get("content"), str)
+                           and row["content"].strip() and not meta_of(row).get("hidden") and row.get("reply_to")}
+        results: dict[str, dict] = {}
+        for row in rows:
+            if row.get("role") != "tool" or not isinstance(row.get("tool_call_id"), str):
+                continue
+            results[row["tool_call_id"]] = meta_of(row)
+        visible = []
+        for row in rows:
+            if row.get("role") not in ("user", "assistant"):
+                continue
+            content = row.get("content")
+            meta = meta_of(row)
+            if meta.get("hidden") or meta.get("compaction") or meta.get("turn_context"):
+                continue
+            text = content if isinstance(content, str) else ""
+            if row.get("role") == "assistant" and row.get("tool_calls"):
+                if row.get("reply_to") in hidden_inputs and row.get("reply_to") not in visible_replies:
+                    continue
+                try:
+                    calls = json.loads(row["tool_calls"]) if isinstance(row["tool_calls"], str) else row["tool_calls"]
+                except (TypeError, ValueError):
+                    calls = []
+                summaries = []
+                if isinstance(calls, list):
+                    lang = i18n.effective(self.app)
+                    for call in calls:
+                        if not isinstance(call, dict):
+                            continue
+                        function = call.get("function")
+                        call_id = call.get("id")
+                        if not isinstance(function, dict) or not isinstance(call_id, str):
+                            continue
+                        name = function.get("name")
+                        if not isinstance(name, str) or not name:
+                            continue
+                        try:
+                            args = json.loads(function.get("arguments") or "{}")
+                        except (TypeError, ValueError):
+                            args = {}
+                        if not isinstance(args, dict):
+                            continue
+                        shown_name, silent = self.app.tools.call_info(name, args)
+                        if silent:
+                            continue
+                        shown_args = self.app.redactor.redact_obj(args, lang)
+                        result = results.get(call_id, {})
+                        status = str(result.get("status") or "cancelled")
+                        web = result.get("web") if isinstance(result.get("web"), dict) else None
+                        if not web:
+                            from ..tools.web import steps as websteps
+
+                            web = websteps.step(shown_name, args)
+                            if web:
+                                web = self.app.redactor.redact_obj(web, lang)
+                        summaries.append(steplabel.label(
+                            shown_name,
+                            shown_args if isinstance(shown_args, dict) else {},
+                            status=status,
+                            web=web if isinstance(web, dict) else None,
+                            lang=lang,
+                        ))
+                if summaries:
+                    trace = "执行过程：\n" + "\n".join(f"- {label}" for label in summaries if label)
+                    if trace != "执行过程：":
+                        text = (text.rstrip() + "\n\n" + trace).strip()
+            if not text.strip():
+                continue
+            # HTTP Participant history renders only the message text. Drop attachment/source
+            # metadata and reply targets so model formatting cannot reveal hidden material. Tool
+            # rows contribute only the same bounded step label shown in the collapsed Owner trace.
+            visible.append({
+                "message_id": row.get("message_id"),
+                "role": row["role"],
+                "content": text,
+                "meta": "{}",
+                "created_at": row.get("created_at"),
+                "tool_calls": None,
+                "tool_call_id": None,
+                "name": None,
+                "reply_target": None,
+            })
+        return visible
+
     def build_system(self, sid: str, query: str, goal_id: str | None, extra: str = "", layout: str | None = None,
-                     origin: str = "chat", venue_facts: "Facts | None" = None) -> str:
+                     origin: str = "chat", venue_facts: "Facts | None" = None, preview: bool = False) -> str:
         """系统提示和本轮上下文连成一段：看这一轮模型拿到的全部指令时用。发给模型的是 build_prompt 分开的两份。"""
-        system, turn = self.build_prompt(sid, query, goal_id, extra, layout, origin, venue_facts)
+        system, turn = self.build_prompt(sid, query, goal_id, extra, layout, origin, venue_facts, preview=preview)
         return system + ("\n\n" + turn if turn else "")
 
     def _note_done(self, get, clear, pending: list | None) -> None:
@@ -425,9 +643,51 @@ class PromptBuilder:
         else:
             pending.append(lambda: clear() if get() == val else None)
 
+    def _connectors_catalog(self, app: "App", *, static: bool = True) -> str:
+        """静态目录去掉实时连接状态；实时 connected / not_configured / disconnected 进本轮 runtime-context。"""
+        text = app.connectors.prompt_list()
+        if not static:
+            return text
+        for note in _CONNECTOR_STATE_NOTES.values():
+            if note:
+                text = text.replace(note, "")
+        return text
+
+    def _runtime_live_text(self, app: "App") -> str:
+        """本轮实时事实（连接器连接状态、手机 / Mac 在线状态）：只进本轮上下文，不进系统提示。"""
+        lines: list[str] = []
+        if app.modules.enabled("connectors"):
+            try:
+                rows = [c for c in app.connectors.visible() if c.get("include_in_prompt")]
+            except (AttributeError, KeyError, TypeError, ValueError):
+                rows = []
+            if rows:
+                def _state_text(row: dict) -> str:
+                    state = str(row.get("state") or "")
+                    note = _CONNECTOR_STATE_NOTES.get(state, "")
+                    return f"{row.get('name') or row.get('id')}（{row.get('id')}）={state}{note}"
+
+                lines.append("连接器此刻的连接状态：" + "；".join(
+                    _state_text(c) for c in rows))
+        try:
+            nodes = public_nodes_of(app.nodes)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            nodes = []
+        if any(n.get("platform") == "macos" for n in nodes):
+            online = any(n.get("platform") == "macos" and (n.get("online") or n.get("silent")) for n in nodes)
+            lines.append("他的 Mac 此刻：" + ("在线" if online else "不在线") + "（以设备清单为准）")
+        if any(n.get("platform") in ("windows", "linux") for n in nodes):
+            online = any(n.get("platform") in ("windows", "linux") and (n.get("online") or n.get("silent")) for n in nodes)
+            lines.append("他的电脑此刻：" + ("在线" if online else "不在线") + "（以设备清单为准）")
+        if phone_use.phone_paired(app):
+            state, node = phone_use.phone_state(app)
+            lines.append("手机通道此刻：" + state + (f"（{node.get('node_id')}）" if node else ""))
+        return "\n".join(f"- {x}" for x in lines)
+
     def build_prompt(self, sid: str, query: str, goal_id: str | None, extra: str = "", layout: str | None = None,
                      origin: str = "chat", venue_facts: "Facts | None" = None, pending: list | None = None,
-                     turn_ref: str | None = None) -> tuple[str, str]:
+                     turn_ref: str | None = None, preview: bool = False, fold_turn_context: bool | None = None,  # default-ok: turn_ref=None 回退读会话最后一条用户消息（预览/测试）；fold_turn_context=None 表示不折叠本轮上下文（正式回合由 agent 显式传）
+                     model: str | None = None) -> tuple[str, str]:  # default-ok: None = 使用当前配置的默认 chat 模型（正式回合传选中模型）
         """返回 (系统提示, 本轮上下文)。系统提示只含长期不变的块，轮与轮逐字节相同才能命中推理服务的前缀缓存；
         记忆检索、相关目标、清单、现在几点、本轮指令这些每轮都变的进本轮上下文，由 _loop 放在这一轮输入前面（docs/design/prompt-prefix.md）。
         extra：只管这一轮的附加说明（子代理和工作流的系统说明），进本轮上下文；会话自带的 context.extra 留在系统提示。
@@ -435,6 +695,19 @@ class PromptBuilder:
         这一轮在模型回话前就失败时下一轮还会再提醒；不给（预览等不真发的场合）就当场清。
         venue_facts：这一轮设备 / 环境的实时事实（pam.venue.decide，run_turn 开头算好放在 ctx.turn["venue"]），有就写成本轮指令；去哪做由模型定。
         turn_ref：这一轮的输入消息 id（ctx.turn["input_id"]），注入留痕按它挂在轮上；不给就按会话最后一条用户消息算。"""
+        if origin == "participant":
+            # 不读 Owner workspace、memory、goals 或 session-bound prompt variables。
+            system = prompts.assemble("participant_chat", {"identity_name": "Familiar"})
+            assembly = self.assembler.assemble(TurnContext(
+                layout="participant_chat", origin=origin, lang=i18n.effective(self.app),
+                vars={"identity_name": "Familiar"}, system_text=system,
+                extra={"session_id": sid, "fold_turn_context": fold_turn_context},
+            ))
+            if not preview:
+                self.set_last_assembly(sid, turn_ref, assembly)
+            return assembly.system_text, assembly.turn_text
+        if preview and pending is None:
+            pending = []  # 预览只登记待清动作、不落地（_note_done 会放进这个列表等回合确认）
         app, cfg = self.app, self.cfg
         gl = app.goals
         s = self.app.session_store.session(sid)
@@ -447,19 +720,25 @@ class PromptBuilder:
         depth = s.get("depth") or 0
         lang = i18n.effective(self.app)  # 一个实例只服务一种语言版本
         prefs = proactive_settings.prefs_for_model(app)  # 受管块按当前 policy 现算（proactive-ui），文件里过时或被删也不影响
+        now_text = safety.now_text(tz, lang)
+        tz_text = str(getattr(tz, "key", None) or tz)
+        time_tag_example = safety.time_tag(_example_ts(tz), tz, lang)
+        device_tag_example = safety.device_tag_example(_example_ts(tz), tz, lang)
+        tz_label = safety.tz_prompt_label(lang)
+        tz_fixed_note = safety.fixed_offset_note(tz, lang)
         kw = {
             "chat_model": model_display(cfg.upstream_of(cfg.model_for("chat"))),  # 给用户说的模型名，不露内部 id（P-WHO-5）
             "identity_name": bot["name"] if (bot := app.bots.bot_of_session(sid)) else app.persona.identity()["name"],  # 多 Bot：非主 Bot 用自己的名字
             "user_call_name": user_call_name(app.ws.read("USER.md"), lang),  # 陪伴层 P1
             "runtime_files": self.runtime_files(layout, sid),
             # B:safety-diligence：现在（星期按语言，S-TM-10）、时间标签示例、密钥清单与遮盖词、危机热线、USER.md 时区行标签
-            "now": safety.now_text(tz, lang), "tz": str(getattr(tz, "key", None) or tz),
+            "now": now_text, "tz": tz_text,
             # 示例用固定时刻：系统提示里不能有随分钟变的字
-            "time_tag_example": safety.time_tag(_example_ts(tz), tz, lang), "device_tag_example": safety.device_tag_example(_example_ts(tz), tz, lang),  # S-TM-11
-            "tz_label": safety.tz_prompt_label(lang),  # 和 tz_from_user_md 认的行首同一个 policy 值
-            "tz_fixed_note": safety.fixed_offset_note(tz, lang),  # G-C8-19：USER.md 写成「UTC-5」时提醒改成城市
+            "time_tag_example": time_tag_example, "device_tag_example": device_tag_example,  # S-TM-11：动态示例进本轮上下文
+            "tz_label": tz_label,  # 和 tz_from_user_md 认的行首同一个 policy 值
+            "tz_fixed_note": tz_fixed_note,  # G-C8-19：USER.md 写成「UTC-5」时提醒改成城市
             "secret_patterns": safety.secret_patterns(lang), "secret_mask": safety.mask(lang), "crisis_line": safety.crisis_line(lang),
-            "memory_hits": self.memory_hits(sid, query, turn_ref),
+            "memory_hits": self.memory_hits(sid, query, turn_ref, preview=preview),
             "no_record": app.forget.no_record(),  # blocks/user_chat/memory：记忆页「不再记的话题」，只在他遗忘时变，不破前缀缓存
             "goal_thread": thread,
             # 进行中的目标都给：钉住的、话里对得上词的带全文，其余各一行（G-08：和哪个有关由模型自己看，不靠关键词替它挑）
@@ -485,7 +764,8 @@ class PromptBuilder:
             "tasks_in_flight": task_steer.context_text(app, sid) if layout in ("user_chat", "side_chat") else "",  # 在途的手机 / 浏览器任务：话是不是给任务的由模型看着它判断（M46）
             # S-IJ-9：skill 和连接器的描述可能来自学到的或第三方装的文件，条目包"用户资料"标记并清洗；列表后面的系统说明行留在标记外
             "skills_list": safety.wrap_list("skills/", app.skills.prompt_list() + app.skills.catalog_line() if app.modules.enabled("skills") else "（无）", lang),  # 模块关着：列表为空
-            "connectors_list": safety.wrap_list("connectors/", app.connectors.prompt_list() if app.modules.enabled("connectors") else "（无）", lang),
+            # 连接器的静态目录（去掉实时连接状态）进系统提示；实时状态进本轮 runtime-context。
+            "connectors_list": safety.wrap_list("connectors/", self._connectors_catalog(app, static=True) if app.modules.enabled("connectors") else "（无）", lang),
             "skills_connectors_off": "" if app.modules.enabled("skills") or app.modules.enabled("connectors") else "1",
             **safety.marker_vars(),  # injection 块里的标记词跟 policy 走（S-IJ-8/9，F31）
             # B:self-improvement：相处总结指针块（有总结才拼）、目标线索块（有验证过的线索才拼，SI-STU-9）、教训条数上限（SI-QM-4）
@@ -493,11 +773,15 @@ class PromptBuilder:
             "goal_leads": app.studying.leads_text() if layout == "user_chat" else "",
             "lessons_max": design.policy("self_improvement").get("lessons.max_items", 30),
             # 没答心跳但连接还在的也算连着（用到时会先试一次）：这块不跟着心跳抖，系统提示的前缀才稳
-            "mac_online": "1" if app.modules.enabled("computer_use") and any(n.get("platform") == "macos" and (n.get("online") or n.get("silent")) for n in app.nodes.list()) else "",
+            "mac_online": "1" if app.modules.enabled("computer_use") and any(n.get("platform") in ("macos", "windows", "linux") and (n.get("online") or n.get("silent")) for n in public_nodes_of(app.nodes)) else "",
+            "mac_paired": "1" if app.modules.enabled("computer_use") and any(n.get("platform") in ("macos", "windows", "linux") for n in public_nodes_of(app.nodes)) else "",
             "phone_paired": "1" if phone_use.phone_paired(app) else "",  # 在不在线都算：上下线不改系统提示
             # 这一轮每个领域走哪条通道（CORE-ARCH-1，pam.runtime.capabilities）：按这一轮真挂上的工具 + 模块开关现算，
             # 替掉以前写死在 shared/tools.md 里的「某能力没开放」静态文案。只依赖配置与挂载（不跟在线状态抖），系统提示照样逐轮字节相同。
-            "capability_manifest": capabilities.render_layout(app, layout, depth) if "shared/tools" in prompts.LAYOUTS[layout] else "",
+            "capability_manifest": capabilities.render_layout(app, layout, depth, session_id=sid) if "shared/tools" in prompts.LAYOUTS[layout] else "",
+            # W2-T5：本轮只读运行态快照只进主聊天 / 旁聊的本轮上下文（不破系统提示前缀）
+            "supervisor_snapshot": capabilities.render_supervisor(app, sid, lang) if layout in ("user_chat", "side_chat") else "",
+            "runtime_context": self._runtime_live_text(app),
         }
         from ..workflows import prompt_vars as workflow_vars
 
@@ -519,15 +803,33 @@ class PromptBuilder:
         skip = set() if on else {"shared/reactions"}
         mod_skip = self.app.modules.skip_blocks()  # 关着的功能模块拥有的提示块（pam.modules：browser_routing、soul、goals…）
         skip |= mod_skip
-        system = prompts.assemble(layout, kw, skip=skip or None)
-        if layout in ("user_chat", "side_chat"):
-            system += "\n\n" + prompts.render("blocks/shared/input_actions")
+        # 系统提示只放静态 / 配置块：时间示例、时区、固定偏移提醒等动态值只进本轮上下文的 time-context。
+        sys_time = {
+            "tz": "以本轮上下文里的「时间与时区」为准",
+            "time_tag_example": safety.time_tag(_example_ts(_SYSTEM_EXAMPLE_TZ), _SYSTEM_EXAMPLE_TZ, lang),
+            "device_tag_example": safety.device_tag_example(_example_ts(_SYSTEM_EXAMPLE_TZ), _SYSTEM_EXAMPLE_TZ, lang),
+            "tz_label": tz_label,
+            "tz_fixed_note": "",
+        }
+        system_kw = {**kw, **sys_time}
+        system = prompts.assemble(layout, system_kw, skip=skip or None)
+        extra_system: list[str] = []
+        inp_src = self._input_source(sid, turn_ref)
+        # shared/input_actions 只在用户点了卡 / 从浏览器窗口插话时才需要（普通打字输入省掉 ~1.2k 字符）。
+        # 它放本轮上下文（turn-directives）而不是 static system：打字与点卡轮次的 system_prefix_sha256 保持一致，前缀缓存不断。
+        inp_actions = ""
+        if layout in ("user_chat", "side_chat") and (inp_src.get("via") in ("click", "browser_steer") or inp_src.get("ref")):
+            inp_actions = prompts.render("blocks/shared/input_actions").strip()
         if origin == "idea":
-            system += "\n\n" + prompts.render("idea_execute")
+            extra_system.append(prompts.render("idea_execute").strip())
         if s["context"].get("agent_type"):
             from ..tools.subagent.subagents import type_note
 
-            system += "\n\n" + type_note(s["context"]["agent_type"], lang, s["context"].get("extra_allow"), s["context"].get("allow"))
+            extra_system.append(type_note(s["context"]["agent_type"], lang, s["context"].get("extra_allow"), s["context"].get("allow")))
+        extra_system = [x for x in extra_system if x]
+        if extra_system:
+            system += "\n\n" + "\n\n".join(extra_system)
+        plan = self.fixed_window_plan(model)
         chat_like = layout in ("user_chat", "side_chat", *WORKER_LAYOUTS, "proactive_delivery")
         # 只有用户自己写的这一句才跟他的语言：user_chat / side_chat 且不是 Core 起的回合。todo 续跑、点子执行（idea_execute.md）的
         # 隐藏输入是中文模板，定时任务、主动投递、子 agent、管线步骤的输入也不是他的话，一律固定用实例语言（B:reply-style RS-15）
@@ -586,7 +888,25 @@ class PromptBuilder:
         td = prompts.turn_directives(names, {"locale": i18n.locale_name(lang), "soul_moods": kw["soul_moods"]}, extra_td)
         if lang == "en" and not direct:
             td += "\n- " + i18n.lang_instruction("en")  # 和 output_language_system 同向（固定英文），直接对话不加，免得和“跟着他”打架
-        return system, prompts.context(layout, kw, skip=skip or None, directives=td)
+        if inp_actions:
+            td = f"{td}\n\n{inp_actions}" if td else inp_actions
+        turn = tag_turn_context(prompts.context(layout, kw, skip=skip or None, directives=td))
+        live_text = kw.get("runtime_context") or ""
+        sections = {
+            "capability-manifest": kw.get("capability_manifest") or "",
+            "runtime-context": live_text,
+            "supervisor-snapshot": kw.get("supervisor_snapshot") or "",
+            "system-extras": "\n\n".join(extra_system),
+        }
+        assembly = self.assembler.assemble(TurnContext(
+            layout=layout, origin=origin, lang=lang, vars=kw, system_vars=system_kw,
+            skip=frozenset(skip), directives=td, sections=sections,
+            system_text=system, turn_text=turn, plan=plan,
+            extra={"session_id": sid, "fold_turn_context": fold_turn_context, "turn_ref": turn_ref, "model": model},
+        ))
+        if not preview:
+            self.set_last_assembly(sid, turn_ref, assembly)
+        return assembly.system_text, assembly.turn_text
 
     def decorate(self, rows: list[dict], layout: str, labels: set[str] | None = None) -> list[dict]:
         """只在发给模型时改写（库里正文不变）：每条可见用户消息前加 [u……]（RC-QUOTE-5；不按「最近 N 条」滑动，否则每轮都改写一条旧消息、历史接不上前缀缓存），
@@ -657,6 +977,14 @@ class PromptBuilder:
         tag = tz is not None and design.policy("safety").get("time_tag.enabled", True)
         out: list[dict] = []
         for i, r in enumerate(rows):
+            folded_prefix = ""
+            if r["role"] == "user" and r.get("_turn_folded") and isinstance(r.get("content"), str) and TURN_CONTEXT_CLOSE in r["content"]:
+                body = r["content"]
+                end = body.rfind(TURN_CONTEXT_CLOSE) + len(TURN_CONTEXT_CLOSE)
+                folded_prefix, rest = body[:end], body[end:]
+                if rest.startswith("\n\n"):
+                    rest = rest[2:]
+                r = {**r, "content": rest}
             pre = ""
             if r["role"] == "user" and tag and r.get("created_at") and _time_tagged(r):
                 m = metas[i] if uploads is not None else meta_of(r)
@@ -681,7 +1009,13 @@ class PromptBuilder:
                             line += IMAGE_FAILED.get(lang, IMAGE_FAILED["zh"])
                     lines.append(line)
                 text = pre + "\n".join([x for x in [r["content"] or ""] if x] + lines)
+                if folded_prefix:
+                    text = folded_prefix + "\n\n" + text
                 out.append({"role": "user", "content": [{"type": "text", "text": text}, *blocks] if blocks else text})
+                continue
+            if folded_prefix:
+                tail = pre + (r["content"] or "")
+                out.append({"role": "user", "content": folded_prefix + ("\n\n" + tail if tail else "")})
                 continue
             if pre:
                 out.append({"role": "user", "content": pre + (r["content"] or "")})

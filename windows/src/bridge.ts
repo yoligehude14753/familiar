@@ -5,7 +5,7 @@ import {
   clearSession,
   handledShareStore, loadHandledShares,
   loadPendingShare, savePendingShare, clearPendingShare, loadPendingJoin,
-  loadCustomEntry,
+  loadBinding,
   loadNodeId,
   loadSession,
   morningOptInDone,
@@ -17,25 +17,64 @@ import { clipboardReply, clearPending, setPending } from './share-pending'
 import { checkShare, resolveShareRelay } from './share-check'
 import { readFamiliarEnv } from './familiar-env'
 import { join as joinPath } from 'node:path'
-import { isStoredSession, type StoredSession } from './session-store'
+import { isReadableSession, isStoredSession, type StoredSession } from './session-store'
 import { EXTERNAL_URL, sameOrigin } from './navigation'
-import { hostUrl } from './host'
-import { FIRST_OPEN_URL, entryUrl, isFirstOpen, pageEntryUrl, probeEntry } from './entry'
+import { isShellDocument } from './entry-route'
+import { APP_ORIGIN, choosingHost, pendingCoreBase, setChoosingHost } from './host'
+import { FIRST_OPEN_URL, entryUrl, pageEntryUrl, probeEntry } from './entry'
 import { LocalCore, type LocalProgress } from './local-core'
 import { BuildInfo } from './build-info'
 import { Updater } from './update'
 import { shellCapabilities, shellPlatform } from './capabilities'
+import { nativeTransportDescriptor } from './capabilities'
 import { execModeConfirmation } from './exec-mode-confirmation'
 import { GROUP_ENABLED } from './features'
+import { decodeBase64, errorEnvelope, isRecord, isRelativeRequestPath, transportErrorReply } from './transport/contract'
+import { BOOT_CACHE_KEY, PARTICIPANT_STORAGE_KEY } from './transport/contract'
+
+export type TransportPushKind = 'event' | 'state' | 'hello' | 'http' | 'ws' | 'session' | 'ownMachine'
+type WebContentsLike = { send?(channel: string, ...args: unknown[]): void; executeJavaScript?(code: string): Promise<unknown> }
+
+export interface TransportBridgeLike {
+  start?(session: any, opts?: { lastSeq?: number; role?: 'control' | 'reader' }): Promise<any>
+  stop?(reason?: 'logout' | 'rebind' | 'user'): Promise<any> | any
+  status?(): any
+  rpc?(id: string, method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>
+  cancel?(id: string): void
+  httpOpen?(req: any): Promise<any>
+  httpChunk?(id: string, seq: number, data: Buffer): Promise<any>
+  httpEnd?(id: string): Promise<any>
+  httpAck?(id: string, bytes: number): void
+  httpCancel?(id: string): void
+  sendBinary?(data: Buffer): boolean
+  wsOpen?(id: string, path: string, protocols?: string[]): Promise<any>
+  wsSend?(id: string, data: Buffer | string, text: boolean): Promise<any>
+  wsClose?(id: string, code?: number, reason?: string): void
+  authLogin?(p: any): Promise<any>
+  authDevice?(p: any): Promise<any>
+  authRefresh?(): Promise<any>
+  authJoin?(p: any): Promise<any>
+  authCancel?(id?: string): void
+  clearSession?(): Promise<any>
+  saveSession?(session: any, opts?: { refresh_token?: string; device_secret?: string }): any
+}
+
+export interface NodeServiceLike {
+  projects?(): Promise<Array<{ project_id: string; name: string; path: string }>>
+  addProject?(path?: string): Promise<{ project_id: string; name: string; path: string } | null>
+  removeProject?(projectId: string): Promise<boolean>
+  stop?(): Promise<void> | void
+  start?(): Promise<void> | void
+}
 
 export interface BridgeContext {
-  /** 换入口：存下并让窗口加载它 */
+  /** 选择登录地址或回到包内首启页。登录前的地址只保存在内存中。 */
   navigate(url: string): void
   /** 会话存下来之后让入口跟着走（entry-switch.ts：先切入口成功后退休本机核；失败整体回滚并给可重试提示）。
-   *  第一次加入 / 换了一台 Familiar / 配对完成都走这一条，自己会去重（同一时刻只有一次切换在跑） */
-  entryFollowSession(session: StoredSession, before?: StoredSession | null): void
-  switching(): boolean
-  clearLocalStorage(): Promise<void>
+   *  首启登录后重载包内页；兼容 Wave5 的 reload 标记与事务式切换的 before 快照。 */
+  entryFollowSession(session: StoredSession, beforeOrReload?: StoredSession | null | boolean): void
+  switching?(): boolean
+  clearLocalStorage?(): Promise<void>
   localCore: LocalCore
   info: BuildInfo
   updater: Updater
@@ -49,6 +88,12 @@ export interface BridgeContext {
   keepAwake: { get(): { hosting: boolean; on: boolean }; set(on: boolean): { ok: boolean; hosting: boolean; on: boolean } }
   /** 设置 › 设备「开机自启」：hosting＝这台在跑本机核（安装版）才显示，on＝壳和看护的开机登记都在；set 关掉就移除登记、开回去重新登记（login-item.ts） */
   loginItem: { get(): { hosting: boolean; on: boolean }; set(on: boolean): { ok: boolean; hosting: boolean; on: boolean } }
+  /** Native Contract v1 transport (Electron main); omitted in legacy tests / old shells. */
+  transport?: TransportBridgeLike
+  /** Windows / Linux node command service. */
+  node?: NodeServiceLike
+  getWebContents?: () => WebContentsLike | null
+  transportPush?: (kind: TransportPushKind, payload: unknown) => void
 }
 
 const appInfo = (info: BuildInfo) => ({ version: info.version, build: String(info.build || ''), notes: info.notes })
@@ -56,23 +101,114 @@ const appInfo = (info: BuildInfo) => ({ version: info.version, build: String(inf
 // shellPlatform 移到纯模块 capabilities.ts（单测不用加载 Electron 也能测）；这里保留 re-export 兼容旧引用
 export { shellPlatform } from './capabilities'
 
-/** 桥只听当前入口的主页面；导航守卫之外再挡一道 */
-export function fromHost(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
-  return sameOrigin(event.senderFrame?.url ?? '', hostUrl())
+const PUSH_METHODS: Record<TransportPushKind, string> = {
+  event: 'onTransportEvent',
+  state: 'onTransportState',
+  hello: 'onTransportHello',
+  http: 'onTransportHttp',
+  ws: 'onTransportWs',
+  session: 'onTransportSession',
+  ownMachine: 'onOwnMachine',
 }
 
-/** preload 同步取，在页面脚本跑之前挂成 window.__PAM_NATIVE__（web lib/bridge.ts 模块加载时就读） */
+function safeJsJson(value: unknown): string {
+  return JSON.stringify(value ?? null).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+}
+
+/** Push a contract v1 native → page message: IPC channel for preload listeners + main-world window.pamNative callback. */
+export function pushTransportToContents(contents: WebContentsLike | null | undefined, kind: TransportPushKind, payload: unknown): void {
+  if (!contents) return
+  try { contents.send?.(`pam:transport-${kind}`, payload) } catch { /* page gone */ }
+  if (typeof contents.executeJavaScript === 'function') {
+    const method = PUSH_METHODS[kind]
+    const js = `window.pamNative?.${method}?.(${safeJsJson(payload)})`
+    void contents.executeJavaScript(js).catch(() => { /* page navigating / gone */ })
+  }
+}
+
+/** Clear Web storage owned by the signed-out account; preserve participant key and never nuke unrelated storage. */
+export const CLEAR_PAGE_STORAGE_SCRIPT = `(() => {
+  const bootKey = ${JSON.stringify(BOOT_CACHE_KEY)};
+  const participant = ${JSON.stringify(PARTICIPANT_STORAGE_KEY)};
+  const fixed = ['pam.boot.v1', 'pam.session', 'pam.device_secret', 'pam.main_session',
+    'pam.first_send', 'pam.memory.from', 'pam.memory.search_q', 'pam.search_back', 'pam.settings.page',
+    'pam.open_agent_panel', 'pam.newside.prefill', 'pam.newgroup', 'pam.router.session'];
+  const prefixes = ['pam.draft.', 'pam.memory.draft.'];
+  const removeKey = (storage, key) => { if (!key || key === participant) return; try { storage.removeItem(key); } catch {} };
+  try { for (const key of fixed) removeKey(localStorage, key); } catch {}
+  try {
+    const drop = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && prefixes.some((p) => key.startsWith(p))) drop.push(key);
+    }
+    for (const key of drop) removeKey(localStorage, key);
+  } catch {}
+  try {
+    const drop = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const key = sessionStorage.key(i);
+      if (key && (fixed.includes(key) || prefixes.some((p) => key.startsWith(p)))) drop.push(key);
+    }
+    for (const key of drop) removeKey(sessionStorage, key);
+  } catch {}
+  try { return localStorage.getItem(bootKey) === null; } catch { return false; }
+})()`
+
+function stripSessionSecrets<T extends Record<string, unknown>>(session: T): T {
+  const out: Record<string, unknown> = { ...session }
+  delete out.refresh_token
+  delete out.device_secret
+  return out as T
+}
+
+function pushFromContext(ctx: BridgeContext, kind: TransportPushKind, payload: unknown): void {
+  if (ctx.transportPush) {
+    try { ctx.transportPush(kind, payload) } catch { /* ignore */ }
+    return
+  }
+  let contents: WebContentsLike | null | undefined = null
+  try { contents = ctx.getWebContents?.() ?? null } catch { contents = null }
+  pushTransportToContents(contents, kind, payload)
+}
+
+/** Normalize a transport auth reply into a public NativeSession (never forward refresh_token / device_secret). */
+function publicAuthReply(reply: unknown): any {
+  if (isRecord(reply) && isRecord(reply.session)) {
+    return { ok: true, session: stripSessionSecrets(reply.session) }
+  }
+  if (isRecord(reply)) {
+    const raw = isRecord(reply.session) ? reply.session : reply
+    return { ok: true, session: stripSessionSecrets(raw) }
+  }
+  return errorEnvelope('invalid_session', 'auth reply missing session')
+}
+
+/** 桥只听当前入口的主页面；导航守卫之外再挡一道 */
+export function fromHost(event: IpcMainEvent | IpcMainInvokeEvent): boolean {
+  const frame = event.senderFrame
+  if (!frame) return false
+  // Electron 总是带 sender.mainFrame；测试替身没有 sender 时只按帧文档判定（仍是包内文档才放行）。
+  const main = (event as unknown as { sender?: { mainFrame?: unknown } }).sender?.mainFrame
+  if (main && frame !== main) return false
+  return isShellDocument(frame.url)
+}
+
 /** 这台设备的 node_id：会话里的优先（页面登录时用的就是它） */
-export function deviceId(): string {
-  const session = loadSession()
+export function deviceId(session: StoredSession | null): string {
   return (typeof session?.node_id === 'string' && session.node_id) || loadNodeId()
 }
 
+/** preload 在页面脚本执行前注入一次完整快照。 */
 export function nativeInit(ctx: BridgeContext) {
-  const session = loadSession()
+  const binding = loadBinding(ctx.localCore)
+  const boundSession = choosingHost ? null : binding?.session ?? null
+  // With the native transport bridge refresh_token and device_secret live only in Electron main; never inject them into the page.
+  const session = boundSession && ctx.transport ? stripSessionSecrets(boundSession) : boundSession
+  const pending = session ? null : pendingCoreBase()
   return {
     session,
-    node_id: deviceId(),
+    node_id: deviceId(binding?.session ?? null),
     pending_share_code: loadPendingShare(),
     pending_join_link: loadPendingJoin(),
     // windows / linux：同一份 Electron 壳（windows/ 这个包）出的两种包，web 按它分壳（lib/bridge.ts 的 isWindowsShell）
@@ -85,12 +221,13 @@ export function nativeInit(ctx: BridgeContext) {
     app: appInfo(ctx.info),
     update_status: ctx.updater.status,
     update: ctx.updater.ready ? { version: ctx.updater.ready.version, build: ctx.updater.ready.build } : null,
-    // 包内分流页（没有任何入口）：web main.tsx 据此显示 FirstOpen；
-    // 已有 session（例如经中继加入的远端 Core）时 firstOpen:false + session，页面直接进主界面经 Noise WS 连中继
-    firstOpen: isFirstOpen(hostUrl()) && !session,
+    firstOpen: !session && !pending,
+    core_base: session?.base ?? pending,
+    session_pending: false,
     // 能力列表见 capabilities.ts（含 mic：网页录音）
     capabilities: shellCapabilities(ctx.localCore.bundled),
-    custom_entry: loadCustomEntry(),
+    custom_entry: choosingHost ? null : binding?.custom ?? null,
+    ...(ctx.transport ? { transport: nativeTransportDescriptor() } : {}),
   }
 }
 
@@ -99,22 +236,61 @@ let installing: Promise<unknown> | null = null
 let localProgress: LocalProgress | null = null
 
 export function setupBridge(ctx: BridgeContext): void {
-  const clearLocalForReconfigure = async () => {
-    if (ctx.switching()) return { ok: false, error: 'switch_in_progress' }
-    try { await ctx.clearLocalStorage() }
-    catch (err) { return { ok: false, error: String(err) } }
-    return clearLocalFiles(ctx.localCore.layout.home)
+  const clearLocalForReconfigure = async (clearPage = true) => {
+    if (ctx.switching?.()) return { ok: false, error: 'switch_in_progress' }
+    if (clearPage && ctx.clearLocalStorage) {
+      try { await ctx.clearLocalStorage() }
+      catch (err) { return { ok: false, error: String(err) } }
+    }
+    return clearLocalFiles(ctx.localCore.layout?.home)
   }
   // 换入口在回复送出之后再做，免得页面那头的 invoke 因为页面被换掉而报错
-  const go = (url: string) => setImmediate(() => ctx.navigate(url))
+  let selection = 0
+  let sessionGeneration = 0
+  let resetting = false
+  let retiring = false
+  const go = (url: string) => {
+    const request = ++selection
+    setImmediate(() => { if (request === selection) ctx.navigate(url) })
+  }
+  // 只清本应用的页面数据。设备凭据在 localStorage 和 IndexedDB 各有一份。
+  const reset = async (event: IpcMainInvokeEvent) => {
+    ++selection
+    resetting = true
+    if (ctx.switching?.()) { resetting = false; return { ok: false, error: 'switch_in_progress' } }
+    try {
+      // Electron 的 clearStorageData 不清当前标签页的 sessionStorage，里面可能还有未完成的配对。
+      const frame = event.senderFrame as unknown as { executeJavaScript?: (code: string) => Promise<unknown> } | undefined
+      const pageSession = (event as unknown as { sender?: { session?: { clearStorageData?: (opts: unknown) => Promise<unknown> } } }).sender?.session
+      if (typeof frame?.executeJavaScript === 'function') await frame.executeJavaScript('sessionStorage.clear()')
+      if (typeof pageSession?.clearStorageData === 'function') {
+        await pageSession.clearStorageData({ origin: APP_ORIGIN, storages: ['localstorage', 'indexdb', 'cachestorage'] })
+      } else if (ctx.clearLocalStorage) {
+        await ctx.clearLocalStorage()
+      }
+    } catch (err) {
+      resetting = false
+      console.error('Failed to clear shell storage:', err)
+      return { ok: false, error: 'clear_failed' }
+    }
+    const result = await clearLocalForReconfigure(false)
+    if (!result.ok) { resetting = false; return result }
+    setChoosingHost(false)
+    localProgress = null
+    go(FIRST_OPEN_URL)
+    return result
+  }
 
   ipcMain.on('pam:native-init', (event) => {
-    event.returnValue = fromHost(event) ? nativeInit(ctx) : null
+    if (!fromHost(event)) { event.returnValue = null; return }
+    resetting = false
+    event.returnValue = nativeInit(ctx)
   })
 
   ipcMain.handle('pam:bridge', async (event, message: any) => {
     if (!fromHost(event)) return { ok: false, error: 'forbidden' }
     const { type } = message ?? {}
+    if (resetting) return { ok: false, error: 'resetting' }
 
     switch (type) {
       case 'ready':
@@ -122,30 +298,295 @@ export function setupBridge(ctx: BridgeContext): void {
 
       case 'session.save': {
         // web 发 {type, session}；旧写法字段平铺在消息上
-        const { type: _type, ...session } = (message.session ?? message) as Record<string, unknown>
-        if (!isStoredSession(session)) return { ok: false, error: 'invalid session' }
-        const before = loadSession()
-        const changed = before?.host_id !== session.host_id || entryUrl(before?.base) !== entryUrl(session.base)
-        if (changed && ctx.switching()) return { ok: false, error: 'switch_in_progress' }
-        const saved = saveSession(session)
-        if (saved && changed) ctx.entryFollowSession(session, before)
-        return { ok: saved }
+        const { type: _type, ...rawSession } = (message.session ?? message) as Record<string, unknown>
+        const session = { ...rawSession }
+        if (session.transport_protocol === 1 && session.refresh_token === '') delete session.refresh_token
+        const modern = !!ctx.transport || typeof (ctx.localCore as unknown as { url?: unknown })?.url === 'string'
+        if (!modern) {
+          // 旧壳测试 / 兼容路径：会话原样落盘，变更时交给入口切换事务。
+          if (!isReadableSession(session)) return { ok: false, error: 'invalid session' }
+          const before = loadSession()
+          const changed = before?.host_id !== session.host_id || entryUrl(before?.base) !== entryUrl(session.base)
+          if (changed && ctx.switching?.()) return { ok: false, error: 'switch_in_progress' }
+          const saved = saveSession(session)
+          if (saved && changed) ctx.entryFollowSession(session, before)
+          return { ok: saved }
+        }
+        if (ctx.transport) delete session.device_secret
+        if (!isStoredSession(session)) return errorEnvelope('invalid_session', 'invalid session')
+        const before = loadBinding(ctx.localCore)
+        const saved = saveSession(session, before, ctx.localCore)
+        if (!saved) return errorEnvelope('session_save_failed', 'failed to save session')
+        if (saved && ctx.transport?.saveSession) {
+          try {
+            const nativeResult = ctx.transport.saveSession(session, {
+              ...(typeof session.refresh_token === 'string' && session.refresh_token ? { refresh_token: session.refresh_token } : {}),
+              ...(typeof rawSession.device_secret === 'string' && rawSession.device_secret ? { device_secret: rawSession.device_secret } : {}),
+            })
+            if (isRecord(nativeResult) && nativeResult.ok === false) {
+              return errorEnvelope('session_save_failed', typeof nativeResult.error === 'string' ? nativeResult.error : 'native session persistence failed')
+            }
+          } catch (e) { return transportErrorReply(e, 'session_save_failed') }
+        }
+        const changed = !before || before.session.host_id !== session.host_id || entryUrl(before.session.base) !== entryUrl(session.base)
+        if (saved && changed) {
+          ++selection
+          const reload = !before || choosingHost || !!pendingCoreBase()
+          setChoosingHost(false)
+          ctx.entryFollowSession(session, reload)
+        }
+        return { ok: true, ...(ctx.transport ? { generation: ++sessionGeneration } : {}) }
       }
 
       case 'exec_mode.confirmation.get':
       case 'exec_mode.confirmation.save':
         return execModeConfirmation(joinPath(app.getPath('userData'), 'exec-mode-confirmations.json'),
-          loadSession(), message.key, type === 'exec_mode.confirmation.save')
+          loadSession(ctx.localCore), message.key, type === 'exec_mode.confirmation.save')
 
-      case 'session.clear':
-        clearSession()
+      case 'session.clear': {
+        // Contract v1 logout parity: stop transport/tunnel, cancel in-flight work, delete refresh token + device secret +
+        // session store, clear page localStorage pam.boot.v1 (preserving pam.participant.v1), then reply with the exact ack.
+        const scope = message.scope ?? 'local'
+        if (scope !== 'local') return errorEnvelope('bad_request', 'session.clear only supports scope=local')
+        ++selection
+        let transportOk = true
+        let transportGeneration: number | undefined
+        try {
+          if (ctx.transport?.clearSession) {
+            const r = await ctx.transport.clearSession()
+            if (r && typeof r === 'object') {
+              if ((r as { ok?: unknown }).ok === false) transportOk = false
+              if (typeof (r as { generation?: unknown }).generation === 'number') transportGeneration = (r as { generation: number }).generation
+            }
+          } else if (ctx.transport?.stop) {
+            await ctx.transport.stop('logout')
+          }
+        } catch {
+          transportOk = false
+        }
+        // Worker shutdown must not block the logout ack; signal it and let the child exit/kill asynchronously.
+        try {
+          const stopping = ctx.node?.stop?.()
+          if (stopping && typeof (stopping as Promise<void>).catch === 'function') {
+            void (stopping as Promise<void>).catch(() => { /* best effort */ })
+          }
+        } catch { /* best effort */ }
+        const sessionCleared = clearSession()
+        let bootCacheCleared = false
+        let pageCleared = true
+        try {
+          const frame = event.senderFrame as unknown as { executeJavaScript?: (code: string) => Promise<unknown> } | undefined
+          if (typeof frame?.executeJavaScript === 'function') {
+            const cleared = await frame.executeJavaScript(CLEAR_PAGE_STORAGE_SCRIPT)
+            bootCacheCleared = cleared !== false
+            pageCleared = true
+          } else {
+            bootCacheCleared = false
+          }
+        } catch {
+          pageCleared = false
+        }
+        if (!transportOk || !sessionCleared || !pageCleared) {
+          return { ok: false, error: 'clear_failed', retryable: true }
+        }
+        return {
+          ok: true,
+          cleared: { transport: true, session: true, device_secret: true, tunnel: true, boot_cache: bootCacheCleared },
+          generation: transportGeneration ?? ++sessionGeneration,
+        }
+      }
+
+      // ---- Unified Native Transport Bridge contract v1 ----
+      case 'transport.start': {
+        if (!ctx.transport?.start) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          const r = await ctx.transport.start(message.session, {
+            ...(message.last_seq !== undefined ? { lastSeq: Number(message.last_seq) } : {}),
+            ...(message.role === 'control' || message.role === 'reader' ? { role: message.role } : {}),
+          })
+          if (isRecord(r) && isRecord(r.session)) {
+            return { ok: true, ...r, session: stripSessionSecrets(r.session) }
+          }
+          return { ok: true, ...(isRecord(r) ? r : {}) }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.stop': {
+        if (!ctx.transport?.stop) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          const reason = message.reason === 'logout' || message.reason === 'rebind' || message.reason === 'user' ? message.reason : 'user'
+          const r = await ctx.transport.stop(reason)
+          return { ok: true, ...(isRecord(r) ? r : {}) }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.status': {
+        if (!ctx.transport?.status) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          const st = ctx.transport.status()
+          return { ok: true, ...(isRecord(st) ? st : {}) }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.rpc': {
+        if (!ctx.transport?.rpc) return errorEnvelope('unsupported', 'native transport unavailable')
+        if (typeof message.id !== 'string' || !message.id || typeof message.method !== 'string' || !message.method) {
+          return errorEnvelope('bad_request', 'transport.rpc requires id and method')
+        }
+        const params = isRecord(message.params) ? message.params : {}
+        try {
+          const result = await ctx.transport.rpc(message.id, message.method, params,
+            typeof message.timeout_ms === 'number' ? message.timeout_ms : undefined)
+          return { ok: true, result: result ?? null }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.cancel': {
+        if (typeof message.id === 'string') ctx.transport?.cancel?.(message.id)
         return { ok: true }
+      }
+      case 'transport.http.open': {
+        if (!ctx.transport?.httpOpen) return errorEnvelope('unsupported', 'native transport unavailable')
+        if (typeof message.id !== 'string' || !message.id || typeof message.path !== 'string') {
+          return errorEnvelope('bad_request', 'transport.http.open requires id and path')
+        }
+        if (!isRelativeRequestPath(message.path)) return errorEnvelope('bad_request', 'http path must be relative and start with /')
+        const method = String(message.method || 'GET').toUpperCase()
+        if (!['GET', 'POST', 'PUT', 'DELETE', 'HEAD'].includes(method)) return errorEnvelope('bad_request', 'unsupported HTTP method')
+        try {
+          const r = await ctx.transport.httpOpen({
+            id: message.id,
+            method: method as any,
+            path: message.path,
+            ...(isRecord(message.headers) ? { headers: message.headers as Record<string, string> } : {}),
+            ...(message.auth === 'none' || message.auth === 'session' ? { auth: message.auth } : {}),
+            ...(message.body_mode === 'chunks' || message.body_mode === 'none' ? { body_mode: message.body_mode } : {}),
+            ...(typeof message.total_bytes === 'number' ? { total_bytes: message.total_bytes } : {}),
+            ...(typeof message.timeout_ms === 'number' ? { timeout_ms: message.timeout_ms } : {}),
+          })
+          return { ok: true, ...(isRecord(r) ? r : {}) }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.http.chunk': {
+        if (!ctx.transport?.httpChunk) return errorEnvelope('unsupported', 'native transport unavailable')
+        if (typeof message.id !== 'string' || !message.id) return errorEnvelope('bad_request', 'missing http id')
+        try {
+          await ctx.transport.httpChunk(message.id, Number(message.seq) || 0, decodeBase64(message.data_base64))
+          return { ok: true }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.http.end': {
+        if (!ctx.transport?.httpEnd) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          await ctx.transport.httpEnd(String(message.id ?? ''))
+          return { ok: true }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.http.ack': {
+        ctx.transport?.httpAck?.(String(message.id ?? ''), Number(message.bytes) || 0)
+        return { ok: true }
+      }
+      case 'transport.http.cancel': {
+        ctx.transport?.httpCancel?.(String(message.id ?? ''))
+        return { ok: true }
+      }
+      case 'transport.binary': {
+        if (!ctx.transport?.sendBinary) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          const sent = ctx.transport.sendBinary(decodeBase64(message.data_base64))
+          return sent ? { ok: true } : errorEnvelope('disconnected', 'binary transport not connected')
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.ws.open': {
+        if (!ctx.transport?.wsOpen) return errorEnvelope('unsupported', 'native transport unavailable')
+        if (typeof message.id !== 'string' || !message.id || typeof message.path !== 'string') {
+          return errorEnvelope('bad_request', 'transport.ws.open requires id and path')
+        }
+        if (!isRelativeRequestPath(message.path)) return errorEnvelope('bad_request', 'ws path must be relative and start with /')
+        try {
+          const protocols = Array.isArray(message.protocols) ? message.protocols.filter((x: unknown): x is string => typeof x === 'string') : []
+          const r = await ctx.transport.wsOpen(message.id, message.path, protocols)
+          return { ok: true, ...(isRecord(r) ? r : {}) }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.ws.send': {
+        if (!ctx.transport?.wsSend) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          const data = decodeBase64(message.data_base64)
+          await ctx.transport.wsSend(String(message.id ?? ''), message.text === true ? data.toString('utf8') : data, message.text === true)
+          return { ok: true }
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.ws.close': {
+        ctx.transport?.wsClose?.(String(message.id ?? ''), typeof message.code === 'number' ? message.code : 1000,
+          typeof message.reason === 'string' ? message.reason : '')
+        return { ok: true }
+      }
+      case 'transport.auth.login': {
+        if (!ctx.transport?.authLogin) return errorEnvelope('unsupported', 'native transport unavailable')
+        if (typeof message.base !== 'string' || !message.base) return errorEnvelope('bad_request', 'auth.login requires base')
+        try {
+          return publicAuthReply(await ctx.transport.authLogin(message))
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.auth.device': {
+        if (!ctx.transport?.authDevice) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          return publicAuthReply(await ctx.transport.authDevice(message))
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.auth.refresh': {
+        if (!ctx.transport?.authRefresh) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          return publicAuthReply(await ctx.transport.authRefresh())
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.auth.join': {
+        if (!ctx.transport?.authJoin) return errorEnvelope('unsupported', 'native transport unavailable')
+        try {
+          return publicAuthReply(await ctx.transport.authJoin(message))
+        } catch (e) { return transportErrorReply(e) }
+      }
+      case 'transport.auth.cancel': {
+        ctx.transport?.authCancel?.(typeof message.id === 'string' ? message.id : undefined)
+        return { ok: true }
+      }
+
+      // ---- Node project mappings (Worker) ----
+      case 'node.projects.get': {
+        if (!ctx.node?.projects) return errorEnvelope('unsupported', 'node projects unavailable')
+        try {
+          const projects = await ctx.node.projects()
+          return { ok: true, projects }
+        } catch (e) {
+          const code = e instanceof Error && e.message === 'invalid_project' ? 'invalid_project' : 'failed'
+          return errorEnvelope(code, e instanceof Error ? e.message : String(e))
+        }
+      }
 
       case 'clearSession': {
         // web clearSessionForReconfigure()：清完会话 + 入口回到分流页（没有 session 后 nativeInit.firstOpen 恢复 true）
         const r = await clearLocalForReconfigure()
         if (r.ok) go(FIRST_OPEN_URL)
         return r
+      }
+      case 'node.projects.add': {
+        if (!ctx.node?.addProject) return errorEnvelope('unsupported', 'node projects unavailable')
+        try {
+          const project = await ctx.node.addProject(typeof message.path === 'string' && message.path ? message.path : undefined)
+          if (!project) return errorEnvelope('cancelled', 'project selection cancelled')
+          return { ok: true, project }
+        } catch (e) {
+          const code = e instanceof Error && e.message === 'invalid_project' ? 'invalid_project' : 'failed'
+          return errorEnvelope(code, e instanceof Error ? e.message : String(e))
+        }
+      }
+      case 'node.projects.remove': {
+        if (!ctx.node?.removeProject) return errorEnvelope('unsupported', 'node projects unavailable')
+        if (typeof message.project_id !== 'string' || !message.project_id) return errorEnvelope('bad_request', 'node.projects.remove requires project_id')
+        try {
+          const removed = await ctx.node.removeProject(message.project_id)
+          if (!removed) return errorEnvelope('not_found', 'project mapping not found')
+          return { ok: true, removed: true }
+        } catch (e) {
+          return errorEnvelope('failed', e instanceof Error ? e.message : String(e))
+        }
       }
 
       // ---- 首次打开分流页（FirstOpen.tsx） ----
@@ -159,8 +600,7 @@ export function setupBridge(ctx: BridgeContext): void {
         return { ok: !!setPending(handledShareStore, message.code, savePendingShare) }
       }
       case 'share.pending.clear': {
-        // web 的 markAsked 发 {handled: code}：把它记进 Windows 侧的已处理清单，再清掉待接收那份（以前全清不看参数，
-        // 于是「不用这条算力」在 Windows 上等于没生效——装完核换了 origin，web 那份清单读不到，剪贴板里那条码还在）
+        // web 的 markAsked 发 {handled: code}：把它记进 Windows 侧的已处理清单，再清掉待接收那份（剪贴板里的同一条码不再触发弹窗）
         clearPending(handledShareStore, message.handled, clearPendingShare)
         return { ok: true }
       }
@@ -181,41 +621,40 @@ export function setupBridge(ctx: BridgeContext): void {
         return clipboardReply(clipboard.readText(), loadHandledShares())
       }
       case 'firstopen.entry': {
-        // 「我已经有入口」：页面在 app://familiar 跨域登录不了（Core 登录接口不带 CORS），交给壳换到那个入口，由那边的页面走正常登录。
-        // 中继地址不是可加载的网页入口（只转 Noise WS，GET 404）：pageEntryUrl 直接拒绝，绝不 go(relay)
+        // 手填地址只用于直连登录。中继需通过加入链接兑换，不能直接用 HTTP 登录。
         const url = pageEntryUrl(message.base)
         if (!url) return { ok: false, error: 'bad_url' }
         // 先探一下：填错的地址当场告诉用户，不换过去再干等一轮连接超时、还回不来（probeEntry 也拒绝中继）
+        const request = ++selection
         if (!(await probeEntry(url, (u, init) => net.fetch(u, init)))) return { ok: false, error: 'unreachable' }
+        if (request !== selection) return { ok: false, error: 'cancelled' }
         go(url)
         return { ok: true }
       }
 
       case 'firstopen.show':
-        // 还没登录的确认页 / 连不上页「换一个入口」：回包内分流页（已有会话的不给退，免得误点丢了入口）；
-        // 已移除整屏、续期要确认的确认卡带 drop:true（用户点的「没有其他设备？」）：旧会话已用不了，丢掉再回分流页
-        // （清掉会话后 nativeInit.firstOpen 恢复 true，分流页才能真正显示）
-        if (loadSession()) {
-          if (message.drop !== true) return { ok: false, error: 'has_session' }
-          clearSession()
-        }
+        // 换地址期间仍保留磁盘绑定。只有明确重置才清除会话和页面数据。
+        if (message.drop === true && message.reset === true) return reset(event)
+        if (message.drop === true) setChoosingHost(true)
+        else if (!choosingHost && loadSession(ctx.localCore)) return { ok: false, error: 'has_session' }
         go(FIRST_OPEN_URL)
         return { ok: true }
 
       case 'own_familiar': {
-        // 已移除页「用我自己的 Familiar」：丢掉原来的入口（含中继）和会话（包里的入口随之不再生效，见 entry.ts trustedBootstrap），
-        // 回包内分流页直接到「在这台电脑上运行」（清掉会话后 firstOpen 恢复 true）
+        // 本机配置也要等握手和保存成功后才能替换原绑定；旧壳没有会话时才直接清掉入口回分流页。
         if (!ctx.localCore.bundled) return { ok: false, error: 'no_local_core' }
-        const r = await clearLocalForReconfigure()
-        if (r.ok) go(FIRST_OPEN_URL + '#own')
-        return r
+        if (!choosingHost && !loadSession(ctx.localCore)) {
+          const r = await clearLocalForReconfigure()
+          if (r.ok) go(FIRST_OPEN_URL + '#own')
+          return r
+        }
+        setChoosingHost(true)
+        go(FIRST_OPEN_URL + '#own')
+        return { ok: true }
       }
-
       case 'firstopen.done': {
-        // 「接上我的服务器」配对 / 加入链接兑换完成，会话已经 session.save 过：入口按会话切（和 session.save 同一套逻辑，
-        // 两个调用并到同一次切换上，不会各自写一遍 entry.json；失败时这里也正好是「重试」的入口）。
-        // 中继会话也走这里：entry-switch 会把 entry.json 写成 FIRST_OPEN_URL、custom-entry 留中继，并重新加载包内前端（firstOpen:false + session）
-        const session = loadSession()
+        // 与 session.save 合并为同一次包内页重载。写盘失败时不允许拿空会话继续。
+        const session = choosingHost ? null : loadSession(ctx.localCore)
         if (!entryUrl(session?.base)) return { ok: false, error: 'no_session' }
         ctx.entryFollowSession(session!)
         return { ok: true }
@@ -230,6 +669,7 @@ export function setupBridge(ctx: BridgeContext): void {
 
       case 'localcore.install': {
         // 「在这台电脑上运行」：首次要下载 uv / Python / 依赖，几分钟；重复点击共用同一次安装
+        const request = ++selection
         installing ??= ctx.localCore.installAndWait(120_000, (p) => {
           localProgress = p
           // 装的时候可能已经离开了这一页：失败发一条系统通知，回到分流页还能看到原因
@@ -237,7 +677,10 @@ export function setupBridge(ctx: BridgeContext): void {
         }).finally(() => { installing = null })
         try {
           const url = (await installing) as string
-          go(entryUrl(url)!)
+          if (request !== selection) return { ok: false, error: 'cancelled' }
+          const base = entryUrl(url)
+          if (!base) return { ok: false, error: 'bad_url' }
+          go(base)
           return { ok: true, url }
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -246,7 +689,7 @@ export function setupBridge(ctx: BridgeContext): void {
 
       case 'entry.custom.set':
         // 设置 › 用我自己的机器：{entry: {url, host_id?, core_pub?, saved_at?} | null}；下次启动经 custom_entry 注入
-        return { ok: saveCustomEntry(message.entry ?? null) }
+        return { ok: !choosingHost && saveCustomEntry(message.entry ?? null, ctx.localCore) }
 
       case 'keep_awake.get':
         return ctx.keepAwake.get()
@@ -322,10 +765,25 @@ export function setupBridge(ctx: BridgeContext): void {
       case 'update.install':
         return { ok: ctx.installUpdate() }
 
-      case 'update.connected':
-        // 页面连上 Core（含发版重启后的重连）：后台查一次，1 分钟内只查一次（update.ts autoThrottled）
+      case 'update.connected': {
+        // 只有 Web 收到新主机的 hello_ok 才能退休旧核。包内页面加载成功不能证明已连接。
+        const hostId = message.host_id
+        const request = selection
+        const stillBound = () => {
+          if (choosingHost || resetting || request !== selection) return false
+          const session = loadSession(ctx.localCore)
+          return !!session && session.host_id === hostId && !sameOrigin(session.base, ctx.localCore.url)
+            && ctx.localCore.hostId.toLowerCase() !== String(hostId).toLowerCase()
+        }
+        if (typeof hostId === 'string' && hostId && !retiring && ctx.localCore.installed && stillBound()) {
+          retiring = true
+          void ctx.localCore.retireIfOther(hostId, stillBound)
+            .catch((err) => console.error('Failed to retire previous local Core:', err))
+            .finally(() => { retiring = false })
+        }
         void ctx.updater.check(ctx.updateSources(), false, true)
         return { ok: true }
+      }
 
       default:
         console.warn('Unknown bridge message type:', type)
@@ -345,8 +803,6 @@ export function setupBridge(ctx: BridgeContext): void {
 
   ipcMain.handle('pam:reconfigure-clear', async (event) => {
     if (!fromHost(event)) return { ok: false, error: 'forbidden' }
-    const r = await clearLocalForReconfigure()
-    if (r.ok) go(FIRST_OPEN_URL)
-    return r
+    return reset(event)
   })
 }

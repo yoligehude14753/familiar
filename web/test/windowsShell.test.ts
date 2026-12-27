@@ -12,7 +12,8 @@ import { browserDownload, nativeFiles } from '../src/lib/fileFetch'
 import { readClipboardCode } from '../src/lib/shareCode'
 import { visibleGroups } from '../src/lib/settingsRows'
 import { seedRows } from './rowsFixture'
-import { deviceFamily, platform } from '../src/lib/client'
+import { defaultBase, deviceFamily, platform } from '../src/lib/client'
+import { goOtherEntry, resetThisDevice } from '../src/components/OtherEntry'
 import { authStateSync, handleNotifyEvent } from '../src/lib/notifyPrefs'
 
 const g = globalThis as any
@@ -54,7 +55,7 @@ test('Windows 壳：不声明原生文件能力，不发 file.*', async () => {
   assert.equal(posted.length, before)
 })
 
-test('Windows 壳：下载是带令牌地址的 <a download>，用产物的下载名，不发 file.*', () => {
+test('Windows 壳：下载是不带令牌地址的 <a download>，用产物的下载名，不发 file.*', () => {
   const made: any[] = []
   const doc = g.document
   const saved = { createElement: doc.createElement, body: doc.body }
@@ -66,7 +67,8 @@ test('Windows 壳：下载是带令牌地址的 <a download>，用产物的下�
     browserDownload((p) => `http://core.local${p}`, 'https://cdn.example.com/x.zip', 'x.zip')
   } finally { Object.assign(doc, saved) }
   assert.equal(made.length, 2)
-  assert.deepEqual([made[0].href, made[0].download, made[0].rel], ['http://core.local/v1/artifacts/art_1/versions/2/file?access_token=tk', '周报 第 2 版.docx', 'noopener'])
+  assert.deepEqual([made[0].href, made[0].download, made[0].rel], ['http://core.local/v1/artifacts/art_1/versions/2/file', '周报 第 2 版.docx', 'noopener'])
+  assert.ok(made.every((a) => !/access_token=/.test(String(a.href))), 'URL 不泄漏 bearer token')
   assert.ok(made.every((a) => a.attached && a.clicked === 1 && a.removed === 1))
   assert.equal(made[1].href, 'https://cdn.example.com/x.zip')
   assert.equal(posted.length, before)
@@ -92,6 +94,39 @@ test('Windows 壳：发往原生的每条消息，要么 Windows 壳认识，要
   assert.ok(winKnown.has('session.save') && winKnown.has('entry.custom.set'))
   const unknown = (Object.keys(NATIVE_MESSAGES) as NativeType[]).filter((t) => shellAccepts(t) && !winKnown.has(t))
   assert.deepEqual(unknown, [])
+})
+
+test('包内地址只取显式入口，缺件、异常地址或回首启都不再访问默认端口', () => {
+  const { location, __PAM_NATIVE__ } = g
+  try {
+    g.location = { protocol: 'app:', origin: 'app://familiar' }
+    g.__PAM_NATIVE__ = { ...__PAM_NATIVE__, firstOpen: false, session_pending: false }
+    for (const bad of [null, '', 'not-a-url', 'file:///bad', 'https://u:p@core.test', 'http://core.test/#join=secret']) {
+      g.__PAM_NATIVE__.core_base = bad
+      assert.equal(defaultBase(), '')
+    }
+    g.__PAM_NATIVE__.core_base = 'http://127.0.0.1:18820/'
+    assert.equal(defaultBase(), 'http://127.0.0.1:18820')
+    g.__PAM_NATIVE__.firstOpen = true
+    assert.equal(defaultBase(), '')
+    g.location = { protocol: 'https:', origin: 'https://browser.example' }
+    assert.equal(defaultBase(), 'https://browser.example')
+  } finally { Object.assign(g, { location, __PAM_NATIVE__ }) }
+})
+
+test('换地址不发重置信号，明确确认后才清除此设备设置', () => {
+  const { confirm } = g
+  try {
+    goOtherEntry()
+    assert.deepEqual(posted.at(-1), { type: 'firstopen.show', drop: true })
+    const before = posted.length
+    g.confirm = () => false
+    resetThisDevice()
+    assert.equal(posted.length, before)
+    g.confirm = () => true
+    resetThisDevice()
+    assert.deepEqual(posted.at(-1), { type: 'firstopen.show', drop: true, reset: true })
+  } finally { g.confirm = confirm }
 })
 
 test('Windows 壳：清会话用 session.clear + firstopen.show(drop) 清原生会话并回包内分流页', async () => {

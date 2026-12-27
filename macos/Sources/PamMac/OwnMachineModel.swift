@@ -1,7 +1,6 @@
-// 「用自己的机器当 Core」原生 SwiftUI 流程的模型层：四个界面（表单 / 安装进度 / 引擎 / 就绪）只读这里的状态、调这里的方法。
+// 「用自己的机器当 Core」的非 UI 协调层：React（OwnMachine.tsx / OwnMachineSsh.tsx）经 OwnMachineSSHBridge 读这里的状态、调这里的方法。
 // 模型来源由 Core 自己接（探引擎、登记、自检；docs/design/onboarding.md 3.1）：这里只促一下（models.autosetup）、等 models.list.usable，
 // 客户端不再对检测到的引擎跑 models.test → models.set；手动填地址那条路还在（testModel）。
-// 类型和协议是界面会话共用的接口，改动先通知 view-form / view-progress / view-engines / view-ready。
 // 安装编排在 OwnMachineInstaller.swift；OwnMachineModel 是实现（同文件下方）。
 import Foundation
 
@@ -150,53 +149,6 @@ enum OwnMachinePhase: Equatable {
     case form, installing, engines, ready
 }
 
-/// `install_engine.sh --plan` 的输出（proto/CONTRACT.md「装推理引擎」）
-struct EnginePlan: Equatable {
-    let ok: Bool
-    let model: String
-    let label: String
-    let downloadGB: Double
-    let minutes: Int
-    let gpu: String
-    let vramGB: Int
-    let reason: String
-    /// 脚本拼好的一句说明（下载多少、按什么速度估、要多久、磁盘留多少）；老脚本没有时为空
-    var text: String = ""
-    /// ok=false 时：原因分类（network / disk / permission / gpu_unsupported / os_version / memory / memory_untested / manual_model …）和「接下来怎么办」；老脚本没有时为空
-    var failClass: String = ""
-    var next: String = ""
-    /// linux-x86_64 / linux-arm64 / macos-arm64 / windows-x86_64；老脚本没有时为空
-    var platform: String = ""
-
-    /// 装不了时给人看的整句：原因 + 下一步
-    var unavailableText: String { [reason, next].filter { !$0.isEmpty }.joined(separator: " ") }
-
-    /// 脚本 stdout 里以 { 开头的最后一行是 JSON；解不开返回 nil
-    static func parse(_ lines: [String]) -> EnginePlan? {
-        guard let line = lines.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).last(where: { $0.hasPrefix("{") }),
-              let o = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] else { return nil }
-        return EnginePlan(ok: o["ok"] as? Bool ?? false, model: o["model"] as? String ?? "", label: o["label"] as? String ?? "",
-                          downloadGB: (o["download_gb"] as? NSNumber)?.doubleValue ?? 0, minutes: (o["minutes"] as? NSNumber)?.intValue ?? 0,
-                          gpu: o["gpu"] as? String ?? "", vramGB: (o["vram_gb"] as? NSNumber)?.intValue ?? 0, reason: o["reason"] as? String ?? "",
-                          text: o["text"] as? String ?? "", failClass: o["class"] as? String ?? "", next: o["next"] as? String ?? "",
-                          platform: o["platform"] as? String ?? "")
-    }
-
-    /// 安装进度行 `PROGRESS:{…,"text":"已下 X / Y GB，当前 Z MB/s，还要约 N 分钟"}` → text；不是进度行返回 nil
-    static func progressText(_ line: String) -> String? {
-        guard line.hasPrefix("PROGRESS:"),
-              let o = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst("PROGRESS:".count).utf8))) as? [String: Any],
-              let t = o["text"] as? String, !t.isEmpty else { return nil }
-        return t
-    }
-
-    /// 按钮文案：「安装推理引擎（约 7 分钟、占 12 GB）」
-    var buttonTitle: String {
-        let gb = downloadGB == downloadGB.rounded() ? String(Int(downloadGB)) : String(format: "%.1f", downloadGB)
-        return L("安装推理引擎（约 %d 分钟、占 %@ GB）", minutes, gb)
-    }
-}
-
 enum EngineInstallState: Equatable {
     case idle
     case running(last: String)   // 脚本最近一行输出
@@ -226,60 +178,106 @@ enum ModelSetupEntry {
     }
 }
 
-// MARK: - 界面用的接口
+// MARK: - 引擎显示与云电脑自检（从已退役的原生界面抽出的纯逻辑，React / 桥共用）
 
-@MainActor
-protocol OwnMachineModeling: ObservableObject {
-    var phase: OwnMachinePhase { get }
-    var step: Int { get }                                // 0...5
-    var stepState: StepState { get }                     // 来自 InstallProgressParser
-    var error: OwnMachineError? { get }
-    var detect: DetectResult? { get }
-    var engineStates: [String: EngineRunState] { get }   // 键用 DetectEngine.key
-    var browser: BrowserCheck? { get }
-    /// port / user 是 nil = 表单里没写（交给 ssh）；password 为空 = 只用密钥
-    func start(host: String, port: Int?, user: String?, password: String)
-    func retry()
-    /// ssh 主机指纹变了（hostFingerprintMismatch）：「这是我重装的，继续」忘掉旧指纹、用上次的表单接着装；「不是，回去改」回表单（T-328）
-    func trustNewHostKey()
-    func backToForm()
-    /// 上次装到一半 App 被关掉（T-324）：表单预填、提示接着装；forgetPending =「不用了」
-    var pending: OwnMachinePending? { get }
-    func forgetPending()
-    func startEngine(key: String)
-    func skipEngine(key: String)
-    /// 手动填的引擎地址（http/https）：models.test 通过再 models.set
-    func testModel(key: String, model: String) async -> ModelTestResult
-    func finish()
-
-    // 模型由 Core 自己接上（docs/design/onboarding.md 3.1 / 3.3）
-    var modelLink: ModelLinkState { get }
-    var canAutoSetup: Bool { get }                       // 这台 Core 有 models.autosetup（models.list 带 autosetup 一项）
-    func linkModel()                                     // 引擎页：有在跑的引擎时等 Core 接上（装完自动调；失败后「再试一次」）
-    func autoSetupModel()                                // 就绪页「让 Familiar 帮我配」：models.autosetup {lan: true}
-    func adoptEngine(_ c: EngineCandidate)               // 就绪页候选的「接上」：models.adopt
-
-    // 没检测到引擎也能先跳过进就绪页；就绪页按 models.list.usable 给「填 API key / 输入共享算力链接」入口（user journey 4.1）
-    var modelReady: Bool? { get }                        // nil = 正在读；false = 这台 Core 一个可用来源都没有
-    var shareAvailable: Bool { get }                     // share_receive 开着且配了中继：入口文案带上口令
-    func continueWithoutModel()
-    func setupModel()                                    // 结束首次运行，在 web 里打开 ModelSetupEntry.hash
-    // 有 NVIDIA 显卡没引擎：「安装推理引擎（约 N 分钟、占 X GB）」，用户点了才装（3.27）
-    var enginePlan: EnginePlan? { get }
-    var engineInstall: EngineInstallState { get }
-    func installEngine()
-    func cancelEngineInstall()
-    /// 和服务器的连接断了、正在重连（安装还在服务器上跑）
-    var reconnecting: Bool { get }
+/// 检测结果的引导：no_weights 时给「检测到 X，但没找到模型权重」和要沿用的引擎地址
+enum EnginesGuide: Equatable {
+    case none
+    case noEngine
+    case noWeights(name: String, baseURL: String)
 }
 
-extension OwnMachineModeling {
-    func cancelEngineInstall() {}
-    var reconnecting: Bool { false }
-    func trustNewHostKey() {}
-    func backToForm() {}
-    var pending: OwnMachinePending? { nil }
-    func forgetPending() {}
+func enginesGuide(_ d: DetectResult?) -> EnginesGuide {
+    switch d?.guide?.kind {
+    case "no_engine": return .noEngine
+    case "no_weights":
+        let e = d?.engines.first(where: { !$0.base_url.isEmpty }) ?? d?.engines.first
+        return .noWeights(name: engineDisplayName(e?.kind ?? "unknown"), baseURL: e?.base_url ?? "")
+    default: return (d?.engines.isEmpty ?? true) ? .noEngine : .none
+    }
+}
+
+/// 引擎显示名映射
+func engineDisplayName(_ kind: String) -> String {
+    switch kind.lowercased() {
+    case "strata": return "Strata"
+    case "vllm": return "vLLM"
+    case "sglang": return "SGLang"
+    case "ollama": return "Ollama"
+    case "lmstudio": return "LM Studio"
+    case "llamacpp": return "llama.cpp"
+    case "tgi": return "TGI"
+    case "unknown": return "推理引擎"
+    default: return kind
+    }
+}
+
+/// 引擎页「正在接上模型」一行的文案（纯函数）：name 是「引擎 · 模型」
+func enginesLinkingText(_ name: String) -> String {
+    name.isEmpty ? L("正在接上模型…") : L("正在接上模型（%@）…", name)
+}
+
+/// 云电脑自检客户端。session 默认 .shared：App 启动时注册了 TunnelURLProtocol（PamMacApp.swift），
+/// 发往当前 Core（含名册 / 出厂入口里的地址）的 /v1/ 请求在 Noise 连上时自动走加密通道；中继地址先经 url(base:tunnelHost:) 改写。
+enum BrowserSelfCheck {
+    static let path = "v1/browser/selfcheck"
+
+    static func run(base: URL, accessToken: String, session: URLSession = .shared, timeout: TimeInterval = 10) async -> BrowserCheck {
+        guard let url = url(base: base, tunnelHost: Tunnel.current?.host) else {
+            return BrowserCheck(status: .unverified, reason: "经 Familiar 通道时要先建好加密连接")
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = timeout
+        req.setValue("Bearer " + accessToken, forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        // 总超时：请求和计时器赛跑，先到的为准，另一个取消
+        return await withTaskGroup(of: BrowserCheck?.self) { g in
+            g.addTask {
+                do {
+                    let (data, resp) = try await session.data(for: req)
+                    return parse(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+                } catch {
+                    if Task.isCancelled { return nil }
+                    return BrowserCheck(status: .unverified, reason: "请求失败：\(error.localizedDescription)")
+                }
+            }
+            g.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
+                return Task.isCancelled ? nil : BrowserCheck(status: .unverified, reason: "检查超时（\(Int(timeout.rounded())) 秒）")
+            }
+            var out = BrowserCheck(status: .unverified, reason: "检查超时（\(Int(timeout.rounded())) 秒）")
+            for await r in g { if let r { out = r; break } }
+            g.cancelAll()
+            return out
+        }
+    }
+
+    /// 请求地址。中继地址 <relay>/h/<host_id> 不转 HTTP，只能走 Noise 里的 HTTP：TunnelURLProtocol 只认路径以 /v1/ 开头、
+    /// 主机是当前隧道的请求，所以去掉 /h/<host_id> 前缀拼到中继根上，隧道收到的路径就是 /v1/browser/selfcheck。
+    /// 当前没有连到这个中继的隧道时返回 nil（直连中继必然拿不到结果，直接判未验证）。
+    static func url(base: URL, tunnelHost: String?) -> URL? {
+        let s = base.absoluteString
+        guard let r = s.range(of: #"/h/[a-z2-7]{16}/?$"#, options: .regularExpression) else { return base.appendingPathComponent(path) }
+        guard let root = URL(string: String(s[..<r.lowerBound])), let h = root.host,
+              h + (root.port.map { ":\($0)" } ?? "") == tunnelHost else { return nil }
+        return root.appendingPathComponent(path)
+    }
+
+    /// 解析 {status, reason, checked_ms}；只有 HTTP 200 且 status 是 ok / failed / unverified 才照搬，其余都算未验证
+    static func parse(status code: Int, body: Data) -> BrowserCheck {
+        guard code == 200 else { return BrowserCheck(status: .unverified, reason: "HTTP \(code)") }
+        guard let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let s = o["status"] as? String else {
+            return BrowserCheck(status: .unverified, reason: "返回内容无法解析")
+        }
+        let reason = (o["reason"] as? String) ?? ""
+        switch BrowserStatus(rawValue: s) {
+        case .ok?: return BrowserCheck(status: .ok, reason: reason)
+        case .failed?: return BrowserCheck(status: .failed, reason: reason.isEmpty ? "检查未通过" : reason)
+        case .unverified?: return BrowserCheck(status: .unverified, reason: reason.isEmpty ? "未给出原因" : reason)
+        case nil: return BrowserCheck(status: .unverified, reason: "未知状态 \(s)")
+        }
+    }
 }
 
 /// 装到一半的那台（T-324）：只记服务器、端口、用户名和装到第几步，密码不存。App 中途被关掉、下次打开时表单预填并提示接着装
@@ -303,7 +301,7 @@ struct OwnMachinePending: Equatable {
     static func clear(_ d: UserDefaults = .standard) { d.removeObject(forKey: key) }
 }
 
-// MARK: - 外部依赖（OwnMachineDeps.live 接 ClaimLogin.swift / OwnMachineEntry.swift / ReadyView.swift 的 BrowserSelfCheck）
+// MARK: - 外部依赖（OwnMachineDeps.live 接 ClaimLogin.swift / OwnMachineEntry.swift 的 BrowserSelfCheck）
 
 /// claim 首次登录的结果：access_token 等（ClaimLogin.login 返回）
 typealias LoginResult = AuthResult
@@ -337,7 +335,7 @@ struct OwnMachineDeps {
                     throw Pending.claim(e)
                 }
             },
-            saveEntry: { p, l in await MainActor.run { OwnMachineCore.adopt(p, l) } },
+            saveEntry: { p, l in try await MainActor.run { try OwnMachineCore.adopt(p, l) } },
             markReachable: { OwnMachineEntry.markReachable(url: $0) },
             rpc: { p, l, m, params in try await OwnMachineCore.rpc(p, l, m, params) },
             browserSelfcheck: { p, l in await OwnMachineCore.selfcheck(p, l) },
@@ -396,35 +394,40 @@ enum OwnMachineCore {
     }
 
     /// 存下这台机器（OwnMachineEntry），令牌交给 AppState（同 web session.save 的路径），之后由它的正常连接流程接手
-    static func adopt(_ p: OwnMachinePairing, _ l: LoginResult) {
-        OwnMachineEntry.save(AdoptedMachine(hostId: p.hostId, corePub: p.corePub, relayURL: p.relayURL, coreId: nil,
-                                            adoptedAt: Date().timeIntervalSince1970 * 1000, lastOkURL: nil))
-        AppState.shared.adoptWebSession([
+    static func adopt(_ p: OwnMachinePairing, _ l: LoginResult) throws {
+        let machine = AdoptedMachine(hostId: p.hostId, corePub: p.corePub, relayURL: p.relayURL, coreId: nil,
+                                     adoptedAt: Date().timeIntervalSince1970 * 1000, lastOkURL: p.entryURL)
+        guard AppState.shared.adoptWebSession([
             "access_token": l.access, "refresh_token": l.refresh, "expires_in": l.expiresIn, "owner_id": l.ownerID,
-            "core_pub": l.corePub.isEmpty ? p.corePub : l.corePub,
+            "core_pub": l.corePub.isEmpty ? p.corePub : l.corePub, "host_id": p.hostId, "base": p.entryURL,
             "roster": [["core_id": p.hostId, "url": p.entryURL, "priority": -1, "kind": "relay"]],
-        ])
+        ], adopting: machine) else { throw CoreError.bad(L("无法保存登录信息")) }
     }
 }
 
 // MARK: - 实现
 
 @MainActor
-final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
-    @Published private(set) var phase: OwnMachinePhase = .form
-    @Published private(set) var step: Int = 0
-    @Published private(set) var stepState: StepState = .running
-    @Published private(set) var error: OwnMachineError?
-    @Published private(set) var detect: DetectResult?
-    @Published private(set) var engineStates: [String: EngineRunState] = [:]
-    @Published private(set) var browser: BrowserCheck?
-    @Published private(set) var modelReady: Bool? = true
-    @Published private(set) var shareAvailable = false
-    @Published private(set) var enginePlan: EnginePlan?
-    @Published private(set) var engineInstall: EngineInstallState = .idle
-    @Published private(set) var reconnecting = false
-    @Published private(set) var modelLink: ModelLinkState = .idle
-    @Published private(set) var canAutoSetup = false
+final class OwnMachineModel: OwnMachineHost {
+    // 纯状态协调者（不依赖任何 UI 框架）；状态变化通过 onEvent 交给 OwnMachineSSHBridge 推给 React。
+    private(set) var phase: OwnMachinePhase = .form { didSet { notify() } }
+    private(set) var step: Int = 0 { didSet { notify() } }
+    private(set) var stepState: StepState = .running { didSet { notify() } }
+    private(set) var error: OwnMachineError? { didSet { notify() } }
+    private(set) var detect: DetectResult? { didSet { notify() } }
+    private(set) var engineStates: [String: EngineRunState] = [:] { didSet { notify() } }
+    private(set) var browser: BrowserCheck? { didSet { notify() } }
+    private(set) var modelReady: Bool? = true { didSet { notify() } }
+    private(set) var shareAvailable = false { didSet { notify() } }
+    private(set) var enginePlan: EnginePlan? { didSet { notify() } }
+    private(set) var engineInstall: EngineInstallState = .idle { didSet { notify() } }
+    private(set) var reconnecting = false { didSet { notify() } }
+    private(set) var modelLink: ModelLinkState = .idle { didSet { notify() } }
+    private(set) var canAutoSetup = false { didSet { notify() } }
+    /// 中继配对好之后的在线信息（进度事件里带给 React）
+    private(set) var online: OwnMachinePairing? { didSet { notify() } }
+    /// 状态变化回调（OwnMachineSSHBridge 设置；测试可不设）
+    var onEvent: ((OwnMachineModel) -> Void)?
 
     private let deps: OwnMachineDeps
     private let selfcheckTimeoutNs: UInt64
@@ -434,6 +437,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
     private var lastForm: (host: String, port: Int?, user: String?, password: String)?
     var pendingDefaults: UserDefaults = .standard
     private var task: Task<Void, Never>?
+    private var installGen = 0
     private var pairing: OwnMachinePairing?
     private var login: LoginResult?
     private var linkGen = 0                 // 每开始 / 放弃一轮「接上模型」加一，过期的回调对不上就不动状态
@@ -451,19 +455,29 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
         installer = makeInstaller?(self) ?? OwnMachineInstaller(host: self)
     }
 
+    private func notify() { onEvent?(self) }
+
+    /// 出错后能不能重试（用上次的表单）
+    var canRetry: Bool { error != nil && lastForm != nil }
+    /// 安装任务是否还在跑（bridge 的 busy 判定只看任务，不把“出错停留 installing”当永久占线）
+    var installInProgress: Bool { task != nil }
+
     // MARK: 安装
 
     func start(host: String, port: Int?, user: String?, password: String) {
         guard phase == .form || error != nil, task == nil else { return }
         lastForm = (host, port, user, password)
         error = nil; detect = nil; engineStates = [:]; browser = nil; pairing = nil; login = nil
+        online = nil
         modelReady = true; shareAvailable = false; enginePlan = nil; engineInstall = .idle
         linkGen += 1; modelLink = .idle; canAutoSetup = false
         step = 0; stepState = .running; phase = .installing
         OwnMachinePending(host: host, port: port, user: user, step: 0).save(pendingDefaults)
+        installGen += 1
+        let gen = installGen
         task = Task { [weak self] in
             await self?.install(host: host, port: port, user: user, password: password)
-            self?.task = nil
+            if self?.installGen == gen { self?.task = nil }
         }
     }
 
@@ -485,23 +499,44 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
     }
 
     var pending: OwnMachinePending? { task == nil ? OwnMachinePending.load(pendingDefaults) : nil }
-    func forgetPending() { OwnMachinePending.clear(pendingDefaults); objectWillChange.send() }
+    func forgetPending() { OwnMachinePending.clear(pendingDefaults); notify() }
+
+    /// React 的 ownmachine.ssh.cancel(scope: install)：取消还没结束的安装任务（保留待续装信息）
+    func cancelInstall() {
+        guard phase == .installing else { return }
+        installGen += 1
+        task?.cancel(); task = nil
+        error = OwnMachineError(code: "cancelled", message: "已取消")
+        stepState = .error("已取消")
+        phase = .form
+    }
+
+    /// React 的 ownmachine.ssh.engine_plan：现场问脚本一份安装计划并更新状态
+    @discardableResult
+    func requestEnginePlan() async -> EnginePlan? {
+        await loadEnginePlan()
+        return enginePlan
+    }
 
     private func install(host: String, port: Int?, user: String?, password: String) async {
         let p: OwnMachinePairing
         do { p = try await installer.start(host: host, port: port, user: user, password: password) }
         catch { return }  // 进度回调里已经设了 error
+        guard !Task.isCancelled else { return }
         pairing = p
         // claim 首次登录、存入口：失败算 claimFailed，停在最后一步
         do {
             let l = try await deps.claimLogin(p.hostId, p.corePub, p.relayURL, p.claim)
             try await deps.saveEntry(p, l)
             deps.markReachable(p.entryURL)  // claim 登录就是经这个入口连上的
+            guard !Task.isCancelled else { return }
             login = l
         } catch {
+            if Task.isCancelled { return }
             fail(OwnMachineError(code: "claimFailed", message: L("首次登录这台机器失败：%@", error.localizedDescription)))
             return
         }
+        guard !Task.isCancelled else { return }
         step = 5; stepState = .done
         OwnMachinePending.clear(pendingDefaults)
         phase = .engines
@@ -521,6 +556,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
     }
 
     private func apply(_ p: OwnMachineProgress) {
+        if let o = p.online { online = o }
         reconnecting = p.reconnecting && p.error == nil
         if let m = p.error {
             // 安装阶段之后（引擎页）启动引擎失败，由 launch 自己处理，这里不覆盖整页错误
@@ -756,7 +792,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
 
     // MARK: 装引擎（3.27）
 
-    private func loadEnginePlan() async {
+    func loadEnginePlan() async {
         enginePlan = try? await installer.enginePlan()
     }
 
@@ -819,6 +855,7 @@ final class OwnMachineModel: OwnMachineModeling, OwnMachineHost {
     // MARK: 结束
 
     func finish() {
+        installGen += 1
         task?.cancel(); task = nil
         linkGen += 1
         Task { [installer] in await installer!.finish() }

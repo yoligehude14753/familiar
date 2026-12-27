@@ -62,3 +62,33 @@ async def test_old_user_messages_keep_their_labels(app, fake_llm):
     msgs = fake_llm.calls[-1]["messages"]
     users = [m for m in msgs if m["role"] == "user" and isinstance(m["content"], str) and "随便聊聊" in m["content"]]
     assert len(users) == 25 and all(m["content"].startswith("[u") for m in users)
+
+
+async def test_timezone_change_keeps_system_prefix_and_updates_turn_time_context(app, fake_llm, monkeypatch):
+    """时区只影响本轮上下文里的时间 / 时区块（time-context），系统提示逐字节不变。"""
+    from zoneinfo import ZoneInfo
+
+    zone = [ZoneInfo("Asia/Shanghai")]
+    monkeypatch.setattr(safety, "datetime", _Later)
+    monkeypatch.setattr(type(app.tasks), "tz", property(lambda self: zone[0]))
+    monkeypatch.setattr(type(app.memory), "tz", property(lambda self: zone[0]))
+
+    _Later.shift = dt.timedelta(0)
+    n = len(fake_llm.calls)
+    await app.agent.run_turn("帮我记一下今天要做什么", session_id=MAIN)
+    first = fake_llm.calls[n]
+    ctx1 = first["messages"][_ctx_index(first["messages"])]["content"]
+    assert "Asia/Shanghai" in ctx1 and "本轮指令" in ctx1
+
+    zone[0] = ZoneInfo("America/Los_Angeles")
+    _Later.shift = dt.timedelta(minutes=3)
+    n = len(fake_llm.calls)
+    await app.agent.run_turn("那明天呢，也提醒我一下", session_id=MAIN)
+    second = fake_llm.calls[n]
+    ctx2 = second["messages"][_ctx_index(second["messages"])]["content"]
+    assert _bytes(second["messages"][0]) == _bytes(first["messages"][0])  # 系统提示不随时区 / 时间变
+    assert _bytes(second["tools"]) == _bytes(first["tools"])
+    now_line = next(ln for ln in ctx2.splitlines() if ln.startswith("现在："))
+    assert "America/Los_Angeles" in now_line and "Asia/Shanghai" not in now_line
+    i = _ctx_index(first["messages"])
+    assert _bytes(second["messages"][:i]) == _bytes(first["messages"][:i])
