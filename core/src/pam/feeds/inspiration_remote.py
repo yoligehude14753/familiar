@@ -22,6 +22,7 @@ from urllib.parse import urljoin, urlsplit
 
 from ..base import respath
 from ..jobs import bg
+from ..model.runtime_health import is_local_url
 from .inspiration_catalog import _SAFE_ID, MARKET_CATEGORIES, PUBLISH_STATES, Catalog, _relative
 from ..base import oscompat
 
@@ -50,6 +51,13 @@ class _SameOriginAuth(urllib.request.HTTPRedirectHandler):
 
 
 _OPENER = urllib.request.build_opener(_SameOriginAuth)
+
+
+def _opener_for(url: str):
+    """本机 / 局域网请求不走系统代理；公网照旧走默认代理和同源鉴权重定向。"""
+    if is_local_url(url):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}), _SameOriginAuth)
+    return _OPENER
 
 
 def _ok_row(row: Any) -> bool:
@@ -159,7 +167,7 @@ class RemoteCatalog(Catalog):
             token = self.token_file.read_text(encoding="utf-8").strip()
             if token:
                 req.add_header("Authorization", f"Bearer {token}")
-        with _OPENER.open(req, timeout=self.timeout_s) as resp:
+        with _opener_for(url).open(req, timeout=self.timeout_s) as resp:
             data = resp.read(limit + 1)
         if len(data) > limit:
             raise ValueError("package_invalid: 文件超过上限")

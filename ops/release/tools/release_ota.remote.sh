@@ -119,7 +119,26 @@ for app in "Familiar.app" "Familiar Global.app"; do
   echo "# ${app} DR: ${dr}"
 done
 
+# Linux 包（独立构建后摆进 build/ota 或 build/）在清目录时保留：manifest 按它们在不在写出 linux-zh / linux-en / linux-deb-zh / linux-deb-en
+LINUX_SAVE="${OTA}.linux-save"
+PRIOR_MANIFEST="${OTA}.prior-manifest.json"
+rm -f "${PRIOR_MANIFEST}"
+if [[ -f "${OTA}/ota-manifest.json" ]]; then cp -p "${OTA}/ota-manifest.json" "${PRIOR_MANIFEST}"
+elif [[ -f "${OTA}/ota-manifest.prev.json" ]]; then cp -p "${OTA}/ota-manifest.prev.json" "${PRIOR_MANIFEST}"
+elif [[ -f "${REPO}/dist/ota-manifest.json" ]]; then cp -p "${REPO}/dist/ota-manifest.json" "${PRIOR_MANIFEST}"
+fi
+rm -rf "${LINUX_SAVE}" && mkdir -p "${LINUX_SAVE}"
+for f in linux-zh.AppImage linux-en.AppImage linux-zh.deb linux-en.deb; do
+  if [[ -f "${OTA}/${f}" ]]; then cp -p "${OTA}/${f}" "${LINUX_SAVE}/${f}"
+  elif [[ -f "${REPO}/build/${f}" ]]; then cp -p "${REPO}/build/${f}" "${LINUX_SAVE}/${f}"
+  elif [[ -f "${REPO}/build/linux/${f}" ]]; then cp -p "${REPO}/build/linux/${f}" "${LINUX_SAVE}/${f}"
+  fi
+done
 rm -rf "${OTA}" && mkdir -p "${OTA}"
+for f in linux-zh.AppImage linux-en.AppImage linux-zh.deb linux-en.deb; do
+  if [[ -f "${LINUX_SAVE}/${f}" ]]; then cp -p "${LINUX_SAVE}/${f}" "${OTA}/${f}"; fi
+done
+rm -rf "${LINUX_SAVE}"
 if [[ -z "${APK_REMOTE}" ]]; then
 cp "${REPO}/android/app/build/outputs/apk/cn/debug/app-cn-debug.apk" "${OTA}/android-cn.apk"
 cp "${REPO}/android/app/build/outputs/apk/global/debug/app-global-debug.apk" "${OTA}/android-global.apk"
@@ -142,7 +161,7 @@ done
 python3 -c 'import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); sys.exit(0 if {"core/pyproject.toml", "core/uv.lock", "core/scripts/install_core.sh", "diary/pyproject.toml"} <= set(n) else 1)' "${OTA}/core-src.zip" \
   || { echo "core-src.zip 缺 core/pyproject.toml、uv.lock、install_core.sh 或 diary，不发版" >&2; exit 2; }
 
-python3 - "${OTA}" "${VERSION}+${PAM_BUILD}" "${PAM_BUILD}" "${NOTES}" "${WIN_REMOTE}" "${APK_REMOTE}" <<'EOF'
+python3 - "${OTA}" "${VERSION}+${PAM_BUILD}" "${PAM_BUILD}" "${NOTES}" "${WIN_REMOTE}" "${APK_REMOTE}" "${PRIOR_MANIFEST}" <<'EOF'
 import hashlib, json, sys
 from pathlib import Path
 d, ver, build, notes = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
@@ -150,6 +169,13 @@ remote = {}
 for p in sys.argv[5:7]:
     if p:
         remote.update(json.load(open(p))["files"])
+prior = {}
+try:
+    doc = json.loads(Path(sys.argv[7]).read_text())
+    if isinstance(doc, dict):
+        prior = doc
+except (OSError, ValueError):
+    prior = {}
 m = {}
 for key in ("android-cn", "android-global", "macos-zh", "macos-en", "windows-zh", "windows-en", "core-src"):
     if key in remote:
@@ -159,8 +185,24 @@ for key in ("android-cn", "android-global", "macos-zh", "macos-en", "windows-zh"
     f = next(d.glob(key + ".*"))
     m[key] = {"version": ver, "build": build, "file": f.name, "sha256": hashlib.sha256(f.read_bytes()).hexdigest(),
               "size": f.stat().st_size, "notes": notes}
+for key, fname in (("linux-zh", "linux-zh.AppImage"), ("linux-en", "linux-en.AppImage"),
+                   ("linux-deb-zh", "linux-zh.deb"), ("linux-deb-en", "linux-en.deb")):
+    if key in remote:
+        e = remote[key]
+        name, sha, size = e["file"], e["sha256"], e["size"]
+    elif (d / fname).is_file():
+        f = d / fname
+        name, sha, size = f.name, hashlib.sha256(f.read_bytes()).hexdigest(), f.stat().st_size
+    else:
+        continue
+    old = prior.get(key)
+    if isinstance(old, dict) and old.get("sha256") == sha:
+        m[key] = old  # 本轮没有重建的 Linux 包沿用旧条目，不盖本轮 version/build
+    else:
+        m[key] = {"version": ver, "build": build, "file": name, "sha256": sha, "size": size, "notes": notes}
 (d / "ota-manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=1))
 EOF
+rm -f "${PRIOR_MANIFEST}"
 echo "# 产物：${OTA}"
 PAM_OTA_DIR="${OTA}" HOST="${HOST}" "${REPO}/ops/deploy_group.sh" "$@"
 # 部署成功后把下载页 / 口令页（Cloudflare Worker familiar-site）也发出去：dl.json 指向本轮 ota-manifest.json 里的包。

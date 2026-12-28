@@ -123,6 +123,29 @@ async def test_grok_http_job_poll_result(net):
     assert net.calls[1].headers["authorization"] == "Bearer sk-test"  # 轮询也带鉴权
 
 
+async def test_http_clients_only_disable_env_proxy_for_local_or_private_targets(monkeypatch):
+    seen: list[dict] = []
+
+    async def handler(req):
+        return httpx.Response(200, json={"ok": True})
+
+    class Client(httpx.AsyncClient):
+        def __init__(self, **kw):
+            seen.append(dict(kw))
+            kw.pop("proxy", None)
+            super().__init__(**{**kw, "transport": httpx.MockTransport(handler)})
+
+    monkeypatch.setattr(httpx, "AsyncClient", Client)
+    await SearxngProvider("https://searx.example", timeout_s=5).search(Q, 1)
+    assert "trust_env" not in seen[-1]  # 公网保留 HTTPS_PROXY / ALL_PROXY
+    await SearxngProvider("http://192.168.1.9:8080", timeout_s=5).search(Q, 1)
+    assert seen[-1]["trust_env"] is False  # 内网搜索实例不走系统代理
+    p = GrokProvider(jobs_url=JOBS, api_key="sk-test")
+    c = p._client()
+    await c.aclose()
+    assert "trust_env" not in seen[-1]
+
+
 async def test_grok_http_idempotency_key_is_per_job(net):
     """每次交任务换一个 Idempotency-Key（同一秒内的两次搜索不会撞键）。"""
     net.handler = route({

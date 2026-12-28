@@ -77,6 +77,26 @@ def _current_op(app: "App") -> dict | None:
     return op if isinstance(op, dict) else None
 
 
+def op_error_detail(op: dict) -> str:
+    """失败恢复操作的原始错误详情（≤240 字）：优先 op 自身，其次 test 汇总 / 第一个失败检查项，保住原始分类与详情。"""
+    if not isinstance(op, dict):
+        return ""
+    raw = op.get("error_detail")
+    test = op.get("test")
+    if not raw and isinstance(test, dict):
+        raw = test.get("error_detail")
+        if not raw and isinstance(test.get("checks"), list):
+            for c in test["checks"]:
+                if isinstance(c, dict) and not c.get("ok") and c.get("error_detail"):
+                    raw = c["error_detail"]
+                    break
+    if not raw:
+        raw = op.get("error")
+    if not isinstance(raw, str):
+        raw = str(raw or "")
+    return raw.strip()[:240]
+
+
 def _public_op(app: "App", op: dict) -> dict:
     state = op.get("state") or "idle"
     recommended = {"running": "wait", "failed": "retry", "cancelled": "retry",
@@ -87,6 +107,10 @@ def _public_op(app: "App", op: dict) -> dict:
         if op.get(k) is not None:
             out[k] = op[k]
     if op.get("error"): out["error"] = str(op["error"])
+    if state == "failed":
+        detail = op_error_detail(op)
+        if detail:
+            out["error_detail"] = detail
     if op.get("choices"): out["choices"] = [dict(c) for c in op["choices"] if isinstance(c, dict)]
     return out
 
@@ -601,6 +625,10 @@ def _result_from_current_op(app: "App", op_id: str, *, ok: bool) -> dict:
         extra["reason_code"] = op["reason_code"]
     if op.get("error"):
         extra["error"] = op["error"]
+    if op.get("state") == "failed":
+        detail = op_error_detail(op)
+        if detail:
+            extra["error_detail"] = detail
     if op.get("choices"):
         extra["choices"] = op["choices"]
     if isinstance(op.get("test"), dict):

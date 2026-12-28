@@ -9,7 +9,9 @@ import { deviceId, fromHost, pushTransportToContents, setupBridge, type Transpor
 import { setupAgentIngest } from './agent-ingest-host'
 import { IngestHub } from './ingest-host'
 import { choosingHost, hostUrl, setPendingCoreBase } from './host'
-import { PLATFORM_SHARE_UA_TOKEN, handleWindowOpen, installNavigationGuard, navigationGuard, sameOrigin } from './navigation'
+import { PLATFORM_SHARE_UA_TOKEN, handleWindowOpen, installNavigationGuard, navigationGuard } from './navigation'
+// 本机核身份用回环同源（localhost / [::1] / 127.0.0.1 同协议同端口等价）；navigation.sameOrigin 仍严格
+import { sameLoopbackOrigin as sameOrigin } from './transport/route'
 import { installWindowPermissions } from './window-permissions'
 import { FIRST_OPEN_URL, appFile, appReloadUrl, joinLoadUrl, joinedAlreadyText, pageEntryUrl, teamInviteLoadUrl } from './entry'
 import { bundledPage, resolveStart, resolveTarget, trustedBootstrap, type Route } from './entry-route'
@@ -211,8 +213,8 @@ const updater = new Updater({
   dir: path.join(app.getPath('userData'), 'updates'),
   build: buildInfo.build,
   locale: VARIANT.otaChannel,
-  // 这一包跑在哪个平台的更新通道上：Linux 包只认 .AppImage / .deb，Windows 包只认 .exe（update.ts PACKAGE_SUFFIXES）
-  platform: updatePlatform(process.platform),
+  // 这一包跑在哪个平台的更新通道上：AppImage / .deb 各问各的 platform=linux / linux-deb，Windows 只认 .exe
+  platform: updatePlatform(process.platform, process.env.APPIMAGE),
   fetch: (url, init) => net.fetch(url, init),
   // B1 / 跨路契约第 1 条：W01 之后本机核对回环也校验口令（core/src/pam/cli_local.py），问本机核的 /v1/app/manifest
   // 与它自己的安装包都要带 X-Pam-Local，否则一律 401、桌面端永远问不到自己的更新。**只给本机核那一份**：

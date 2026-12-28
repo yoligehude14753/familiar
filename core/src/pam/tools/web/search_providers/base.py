@@ -5,8 +5,11 @@ import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
+
+from ....runtime import netpolicy
 
 
 @dataclass
@@ -91,12 +94,23 @@ def plain_text(v: Any, n: int = 600) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:n]
 
 
+def is_local_target(url: str) -> bool:
+    """请求目标是本机 / 内网（不是公网）时为 True：本机搜索实例不能被系统代理劫持，公网目标保留环境代理。"""
+    try:
+        host = (urlsplit(str(url or "")).hostname or "").strip("[]").lower()
+    except ValueError:
+        return False
+    return bool(host) and not netpolicy.is_public(host)
+
+
 async def request_json(method: str, url: str, *, name: str = "", timeout_s: float = 12, proxy: str | None = None,
                        headers: dict[str, str] | None = None, params: dict[str, Any] | None = None,  # default-ok: 查询参数只用来拼 URL，缺省=不带参数；鉴权走 headers
                        body: dict[str, Any] | None = None) -> dict:  # default-ok: 请求体缺省=GET 无体；key 一律走 headers / 显式 body
     """只读 HTTP 后端（searxng / tavily / brave）共用的一次性 JSON 请求：一次建连、一个总超时、支持出口代理。
     429（限流）抛 RateLimited（web_search 按 rate_limit_cooldown_s 冷却，不按普通失败的递增冷却）；其余非 200 / 非 JSON 抛 RuntimeError。"""
     kw: dict[str, Any] = {"timeout": httpx.Timeout(timeout_s, connect=min(8.0, timeout_s)), "follow_redirects": True}
+    if is_local_target(url):
+        kw["trust_env"] = False
     if proxy:
         kw["proxy"] = proxy
     who = name or url

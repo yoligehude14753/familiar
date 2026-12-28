@@ -1,14 +1,14 @@
 // 统一的模型恢复面板：设置 › 模型、进聊模型闸门、就绪页都消费同一份 Core 状态和 models.recover。
 // 帮配始终走 Core 原生 inspect；不读聊天 store、不发 chat.stream、不写主聊草稿，也不依赖当前有可用模型。
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { go, useCore } from '../lib/core'
+import { go, refreshModelsList, useCore } from '../lib/core'
 import { t } from '../lib/i18n'
 import { userMessage } from '../lib/errors'
 import { clearErrorToasts, toast } from './ui'
 import { Icon } from './Icon'
 import { usePoll } from '../lib/poll'
 import {
-  adoptAndUse, availabilityOf, choiceDescription, choiceLabel, hasPreciseRecovery, inspectRequest, installRequest,
+  adoptAndUse, appendErrorDetail, availabilityOf, choiceDescription, choiceLabel, hasPreciseRecovery, inspectRequest, installRequest,
   isLocalSource, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, recoveryErrorText,
   recoveryRecommended, recoveryRevision, recoveryRunning, recoveryStageText, recoverySummary, recoverModels,
   sourceRowActions, startRequest, targetVerifyRequest, verifyAndUse, verifyRequest,
@@ -260,7 +260,7 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
   // 长任务由 Core 判完成；同一操作已由同页其它组件持有时交给它轮询，避免重复刷新。
   const runningId = typeof view?.recovery?.operation_id === 'string' ? view.recovery.operation_id : ''
   const ownedElsewhere = !pending.pending && !!runningId && localPendingOps.has(runningId)
-  usePoll(() => (onPoll || onChanged)?.(), 2500, !!pending.pending || (serverRunning && !ownedElsewhere))
+  usePoll(onPoll || refreshModelsList, 2500, !!pending.pending || (serverRunning && !ownedElsewhere))
 
   const applyOutcome = (res: RecoveryOutcome, action: string, revAtRequest?: number, fallback?: { engineId?: string | null; sourceId?: string | null }) => {
     setOutcome(res)
@@ -450,7 +450,7 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
     setErr(o.message)
     if (o.refresh) onChangedRef.current?.()
   })
-  usePoll(() => onChangedRef.current?.(), 2500, !!pending.pending)
+  usePoll(refreshModelsList, 2500, !!pending.pending)
   if (!acts.length) return null
 
   const act = async (kind: 'verify_and_use' | 'test' | 'refresh_share' | 'edit' | 'enable') => {
@@ -476,10 +476,12 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
           setErr(res.message); onChangedRef.current?.()
         }
       } else if (kind === 'test') {
-        const r = await c.request<{ ok?: boolean; error?: string | null }>('models.test', { id: source.id }, 300_000)
+        const r = await c.request<{ ok?: boolean; error?: string | null; error_detail?: string | null }>('models.test', { id: source.id }, 300_000)
         if (r?.ok === true) toast(t('来源测试通过，可以正常回复。'), { tone: 'ok' })
         else {
-          const msg = (typeof r?.error === 'string' && r.error) || t('测试没有通过，原配置已保留。')
+          const err = typeof r?.error === 'string' && r.error ? r.error : ''
+          const msg = appendErrorDetail(err, typeof r?.error_detail === 'string' ? r.error_detail : '')
+            || t('测试没有通过，原配置已保留。')
           setErr(msg)
         }
         onChangedRef.current?.()

@@ -67,7 +67,7 @@ async def test_plan_without_script_says_what_to_do(monkeypatch):
 async def test_plan_runs_the_windows_module_with_hooks(monkeypatch, tmp_path):
     """真跑一次 python -m pam.model.engine_win --plan（钩子模式，不碰真机器）：Core 在 Windows 上走的就是这条命令。"""
     monkeypatch.setattr(engines, "_nt", lambda: True)
-    monkeypatch.setenv("PYTHONPATH", str(engines.Path(engines.__file__).resolve().parents[1]))  # 子进程里 import pam
+    monkeypatch.setenv("PYTHONPATH", str(engines.Path(engines.__file__).resolve().parents[2]))  # 子进程里 import pam
     for k, v in {"ENGINE_NVIDIA_SMI_OUT": "NVIDIA GeForce RTX 4090, 24564", "ENGINE_MEM_GB": "64", "ENGINE_DF_KB": str(900 * 1048576), "LOCALAPPDATA": str(tmp_path)}.items():
         monkeypatch.setenv(k, v)
     p = await engines.install_plan(None)

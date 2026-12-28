@@ -106,8 +106,26 @@ def _is_sglang_info(sinfo: Any) -> bool:
     return isinstance(sinfo, dict) and any(k in sinfo for k in ("model_path", "tokenizer_path", "max_running_requests"))
 
 
+def _model_rows(payload: Any) -> list[dict]:
+    """从 /v1/models 回包取模型行：标准 data 列表优先，缺失时回退 models 列表。"""
+    if not isinstance(payload, dict):
+        return []
+    raw = payload.get("data")
+    if not isinstance(raw, list):
+        raw = payload.get("models")
+    if not isinstance(raw, list):
+        return []
+    rows: list[dict] = []
+    for item in raw:
+        if isinstance(item, str) and item:
+            rows.append({"id": item})
+        elif isinstance(item, dict):
+            rows.append(item)
+    return rows
+
+
 def _models_ctx(models_payload: Any, wire_model: str | None = None) -> int | None:  # default-ok: None = 未指定目标模型，只在只返回一个模型时采用其上下文
-    rows = [d for d in (models_payload.get("data") or []) if isinstance(d, dict)] if isinstance(models_payload, dict) else []
+    rows = _model_rows(models_payload)
     if not rows:
         return None
     if wire_model:
@@ -176,7 +194,7 @@ async def engine_info(p: Probe) -> dict:
     """引擎类型、自报的上下文 / 输出上限、加载状态、能不能看到在跑的请求。云端只读 /models（OpenRouter 等会给 context_length）。"""
     models = await _get(p, p.base.rstrip("/") + "/models")
     info: dict = {"kind": "unknown", "n_ctx": None, "n_predict": None, "loaded": None, "sleeping": None, "busy_api": None, "ollama": None}
-    rows = [d for d in (models.get("data") or []) if isinstance(d, dict)] if isinstance(models, dict) else []
+    rows = _model_rows(models)
     hit = [d for d in rows if d.get("id") == p.wire_model] or (rows if len(rows) == 1 else [])
     if hit:
         d = hit[0]
@@ -186,9 +204,11 @@ async def engine_info(p: Probe) -> dict:
         if st:
             info["loaded"] = st == "loaded"
         owner = str(d.get("owned_by") or "").lower()
+        # owned_by 只是自报字段：不用它把 library / organization_owner 认成 ollama / lmstudio
+        # （engine_kind 会作为可信本地推理证据）；Ollama 只由下面的 /api/ps 真接口确认。
         if owner == "sglang":
             info["kind"] = "sglang"
-        elif owner == "vllm" or "max_model_len" in d:
+        elif owner == "vllm" or (not owner and "max_model_len" in d):
             info["kind"] = "vllm"
     if not p.local:
         return info

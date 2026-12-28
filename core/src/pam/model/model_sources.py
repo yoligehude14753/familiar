@@ -37,6 +37,7 @@ from . import llm_json, model_config, model_gate, thinking
 from ..jobs import bg
 from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, ModelResource, Provider
 from ..base.model_ports import probe_messages, probe_schema_messages
+from .compute_kind import is_local_url
 from .share_receive import DEAD, INTERACTIVE_S, ShareError, ShareRelay, cool_seconds, norm_code, parse_error, refine, state_code, until_tomorrow
 from ..base.rpc_base import Field, Route, Schema
 
@@ -72,10 +73,6 @@ def _visible_reply_text(r: Any) -> str:
 
 def _reply_reasoning_only(r: Any) -> bool:
     return bool(getattr(r, "from_reasoning", False)) or not _visible_reply_text(r)
-
-
-def _has_think_block(r: Any) -> bool:
-    return "<think>" in str(getattr(r, "text", "") or "").lower()
 
 
 TEST_TOOL = {"type": "function", "function": {"name": "get_weather", "description": "查询某个城市今天的天气",
@@ -126,6 +123,20 @@ def scrub(text: str, key: str) -> str:
     return text
 
 
+def test_timeout_s(cfg: Any, *, full: bool, base_url: str) -> float:
+    """source.test 的整体超时预算：full 180s；本机回环（冷启动慢）至少按 read_timeout_s 且不少于 120s；其余 90s，都不超过 total_timeout_s。"""
+    if full:
+        cap = 180.0
+    elif is_local_url(base_url):
+        cap = max(float(cfg.read_timeout_s), 120.0)
+    else:
+        cap = 90.0
+    return min(float(cfg.total_timeout_s), cap)
+
+
+test_timeout_s.__test__ = False  # 测试模块直接 import 时别被 pytest 当成用例收集
+
+
 def _norm_endpoint(base_url: str) -> str:
     """规范化地址（地址 /v1 及前缀保留）：仅用于来源内部身份比较，不对外下发。"""
     from urllib.parse import urlsplit
@@ -148,6 +159,8 @@ def _norm_endpoint(base_url: str) -> str:
     path = re.sub(r"/{2,}", "/", (sp.path or "").rstrip("/"))
     if path.endswith("/v1"):
         path = path[:-3].rstrip("/")
+    if ":" in host:
+        host = f"[{host}]"
     return f"{scheme}://{host}:{port}{path}"
 
 
@@ -1311,7 +1324,7 @@ class ModelSources:
             raise SourceError(f"level 只能是 {' / '.join(LEVELS)}")
         kt = kind_cfg(self.app, "source.test")
         tok = kt.params.max_tokens
-        total = kt.params.timeout_s if kt.params.timeout_s is not None else min(self.cfg.total_timeout_s, 180 if level == "full" else 90)
+        total = kt.params.timeout_s if kt.params.timeout_s is not None else test_timeout_s(self.cfg, full=level == "full", base_url=base_url)
         tmp: Path | None = None
         if fixed:
             mo = copy.deepcopy(self.cfg.model_options or {})
@@ -1374,21 +1387,22 @@ class ModelSources:
             optional_bad = any(not c["ok"] and c.get("state") not in ("na",) for c in checks if not c.get("required", True))
             overall = "fail" if not ok else ("warning" if optional_bad else "ok")
             stale = bool(fixed and not target_current())
+            extra = {"thinking_off_required": True} if pref["thinking_off"] else {}
             # 直接返回字面量字段，让静态契约导出器能看见实际返回键（与运行时形状保持完全一致）。
             if source_id and stale:
                 return {"ok": ok, "checks": checks, "model_options": opts, "structured": structured, "level": level,
                         "scope": "model", "overall": overall, "summary": render_check_summary(checks, lang), **fail(checks),
-                        "source_id": source_id, "source_kind": source_kind or "user", "stale": True}
+                        "source_id": source_id, "source_kind": source_kind or "user", "stale": True, **extra}
             if source_id:
                 return {"ok": ok, "checks": checks, "model_options": opts, "structured": structured, "level": level,
                         "scope": "model", "overall": overall, "summary": render_check_summary(checks, lang), **fail(checks),
-                        "source_id": source_id, "source_kind": source_kind or "user"}
+                        "source_id": source_id, "source_kind": source_kind or "user", **extra}
             if stale:
                 return {"ok": ok, "checks": checks, "model_options": opts, "structured": structured, "level": level,
                         "scope": "model", "overall": overall, "summary": render_check_summary(checks, lang), **fail(checks),
-                        "stale": True}
+                        "stale": True, **extra}
             return {"ok": ok, "checks": checks, "model_options": opts, "structured": structured, "level": level,
-                    "scope": "model", "overall": overall, "summary": render_check_summary(checks, lang), **fail(checks)}
+                    "scope": "model", "overall": overall, "summary": render_check_summary(checks, lang), **fail(checks), **extra}
 
         def valid_tool_call(r: Any) -> bool:
             if r is None:
@@ -1428,13 +1442,15 @@ class ModelSources:
         want = tuple(c for c in ("reply", "tools", "json_schema", "vision") if only_checks is None or c in only_checks)
         first_ms = 0
         structured = "tool"
+        pref = {"thinking_off": False}
         try:
             if "reply" in want:
                 # 1 普通回复：content 为空、只有 reasoning / <think> → 按 Provider 规则优先，再试已知关法
                 msgs = probe_messages()
                 r, err, dt = await run("reply", messages=msgs)
                 first_ms = int(dt * 1000)
-                if r is not None and _reply_reasoning_only(r) and not _has_think_block(r):
+                had_think = r is not None and "<think>" in str(getattr(r, "text", "") or "").lower()
+                if r is not None and _reply_reasoning_only(r):
                     base_opts = copy.deepcopy(cfg.model_options.get(alias) or {})
                     spec = thinking.resolve(cfg, alias, provider=prov)
                     trials: list[dict] = []
@@ -1448,6 +1464,7 @@ class ModelSources:
                         r2, err2, dt2 = await run("reply", messages=msgs)
                         if r2 is not None and _visible_reply_text(r2) and not _reply_reasoning_only(r2):
                             r, err, dt, opts = r2, None, dt2, off
+                            pref["thinking_off"] = had_think
                             break
                     else:
                         cfg.model_options[alias] = base_opts
@@ -1888,6 +1905,12 @@ class ModelSources:
                     out[k] = op[k]
             if op.get("error"):
                 out["error"] = str(op["error"])
+            if state == "failed":
+                from . import recovery
+
+                detail = recovery.op_error_detail(op)
+                if detail:
+                    out["error_detail"] = detail
             return out
         if chat_state == "ready":
             state, act = "ready", "none"
@@ -2992,6 +3015,7 @@ class ModelSources:
         facts = await self._facts(base_url, key, model)
         res = await self.test(base_url, key, model, level="basic", plain_ok=bool(p.get("plain_ok")) or reused,
                               fixed_provider=None, fixed_model=None, source_id=None, source_kind=None, only_checks=only_checks)
+        need_think_off = bool(res.pop("thinking_off_required", False))
         if not res["ok"]:
             return {"saved": False, **res}
         slots, gpus, engine_ctx, engine_kind = facts.get("slots"), facts.get("gpus"), facts.get("ctx"), facts.get("kind")
@@ -3046,7 +3070,8 @@ class ModelSources:
                 mif, auto = _auto_resource_mif(cur, concurrency=latest_conc, slots=slots), True
             item["resource_id"], item["max_inflight"], item["resource_auto"] = rid, mif, auto
         return {"saved": True, "id": sid, "item": item, "res": res, "existing": bool(cur),
-                "old_name": (cur or {}).get("name"), "base_url": base_url, "model": model}
+                "old_name": (cur or {}).get("name"), "base_url": base_url, "model": model,
+                "thinking_off_required": need_think_off}
 
     def commit_source(self, prepared: dict, who: str = "models.set") -> dict:
         """采用最新读取配置，按原有保存语义写入已经准备好的来源 item（普通 models.set 与恢复操作共用）。"""
@@ -3099,6 +3124,13 @@ class ModelSources:
             else:
                 d["items"].append(item)
                 d["order"] = place_new(d["order"], d["items"], item)
+            if prepared.get("thinking_off_required"):
+                prefs = dict(d.get("prefs") or {})
+                cur_pref = dict(prefs.get(sid) or {})
+                if "thinking" not in cur_pref:  # 用户没显式设过才给默认值，显式偏好永远优先
+                    cur_pref["thinking"] = False
+                    prefs[sid] = cur_pref
+                    d["prefs"] = prefs
             self._normalize_config(d, old, who)
             new_json = json.dumps(d, ensure_ascii=False, sort_keys=True)
             self.db.kv_set_tx(conn, KV, new_json)
@@ -3301,6 +3333,7 @@ class ModelSources:
                                   max_tokens=(self.cfg.model_options.get(alias) or {}).get("max_tokens"), plain_ok=True,
                                   fixed_provider=prov, fixed_model=alias, source_id=PLATFORM, source_kind="platform",
                                   only_checks=only_checks)
+            res.pop("thinking_off_required", None)
             if persist:
                 self._apply_test_health(PLATFORM, res, prov=prov, alias=alias, target=target)
             return res
@@ -3346,6 +3379,7 @@ class ModelSources:
                                   max_tokens=(it.get("model_options") or {}).get("max_tokens"), plain_ok=True,
                                   fixed_provider=None, fixed_model=None, source_id=sid, source_kind="user",
                                   only_checks=only_checks)
+        need_think_off = bool(res.pop("thinking_off_required", False))
         d2 = self._load()
         cur = next((x for x in d2["items"] if x["id"] == sid), None)
         if cur is None or int(cur.get("rev") or 0) != rev or (cur.get("base_url"), cur.get("model")) != ident:
@@ -3358,6 +3392,13 @@ class ModelSources:
             cur["last_checks"] = new_checks
             cur["capability_checks"] = _merge_capability_checks(capability_checks_of(cur), new_checks)
             cur["tested_at"] = int(time.time() * 1000)
+            if need_think_off:
+                prefs = dict(d2.get("prefs") or {})
+                cur_pref = dict(prefs.get(sid) or {})
+                if "thinking" not in cur_pref:
+                    cur_pref["thinking"] = False
+                    prefs[sid] = cur_pref
+                    d2["prefs"] = prefs
             self.db.kv_set(KV, json.dumps(d2, ensure_ascii=False, sort_keys=True))
             self._raw = self.db.kv_get(KV) or ""
             self.sync(force=True)
@@ -3903,10 +3944,12 @@ def routes(app) -> "list[Route]":
         else:
             key, reused = str(p.get("key") or "").strip(), False
         mt = p.get("max_tokens")
-        return await ms.test(str(p.get("base_url") or ""), key, str(p.get("model") or ""), level=str(p.get("level") or "quick"),
-                             max_tokens=mt if isinstance(mt, int) and not isinstance(mt, bool) and mt > 0 else None,
-                             plain_ok=bool(p.get("plain_ok")) or reused,
-                             fixed_provider=None, fixed_model=None, source_id=None, source_kind=None)
+        out = await ms.test(str(p.get("base_url") or ""), key, str(p.get("model") or ""), level=str(p.get("level") or "quick"),
+                            max_tokens=mt if isinstance(mt, int) and not isinstance(mt, bool) and mt > 0 else None,
+                            plain_ok=bool(p.get("plain_ok")) or reused,
+                            fixed_provider=None, fixed_model=None, source_id=None, source_kind=None)
+        out.pop("thinking_off_required", None)
+        return out
 
     async def upstream_models(p, conn):
         _own(conn)  # 同 models.test：会让 Core 向任意地址发请求（含内网），只给 owner 设备

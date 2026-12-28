@@ -10,7 +10,7 @@ import {
 } from './session-store'
 import { CustomEntry, customEntryFor, readCustomEntry, writeCustomEntry } from './custom-entry'
 import { isRelayUrl } from './entry'
-import { sameOrigin } from './navigation'
+import { sameLoopbackOrigin } from './transport/route'
 import { hostIdOfPublicKey, hostIdOk } from './local-core'
 
 export type { StoredSession } from './session-store'
@@ -83,7 +83,7 @@ export function loadSession(local?: LocalInstallation): StoredSession | null {
 }
 
 export function hasLocalBinding(local: LocalInstallation): boolean {
-  return sameOrigin(loadSession(local)?.base ?? '', local.url)
+  return sameLoopbackOrigin(loadSession(local)?.base ?? '', local.url)
 }
 
 /** 只有已握手的候选会话会同时带上入口。迁移旧记录时允许的身份补全不适用于换机。 */
@@ -119,7 +119,7 @@ export function saveSession(incoming: StoredSession, previous?: Binding | null, 
     custom = verifiedEntry(session, custom_entry)
     if (!custom) return false
     // 本机同样要验证提交的身份，验证完只存本机绑定，不把它注入成外部入口。
-    if (sameOrigin(session.base, local.url)) custom = null
+    if (sameLoopbackOrigin(session.base, local.url)) custom = null
   } else if (old) {
     if (old.host_id ? old.host_id !== session.host_id : old.base !== session.base) return false
     if (old.core_pub && old.core_pub !== session.core_pub) return false

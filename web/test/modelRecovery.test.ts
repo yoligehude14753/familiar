@@ -11,10 +11,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { RecoveryPanel } from '../src/components/ModelRecovery'
 import { CoreCtx } from '../src/lib/core'
 import {
-  adoptAndUse, availabilityOf, availabilityText, chatStateMark, chatStateOf, hasPreciseRecovery, hasRecoveryContract,
+  RECOVER_MS, adoptAndUse, appendErrorDetail, availabilityOf, availabilityText, chatStateMark, chatStateOf, hasPreciseRecovery, hasRecoveryContract,
   healthRetryDelay, inspectRecovery, inspectRequest, installAndUse, installRequest,
-  isLocalSource, localSourceIds, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, reasonText,
-  recoverModels, recoveryRecommended, recoveryRunning, recoveryStageText, recoverySummary, recoveryVersion,
+  isLocalSource, isLoopbackUrl, isToolsCapabilityFailure, localSourceIds, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, reasonText,
+  recoverModels, recoveryErrorText, recoveryRecommended, recoveryRunning, recoveryStageText, recoverySummary, recoveryVersion,
   sourceIsActive, sourceRowActions, startAndUse, startRequest, targetVerifyRequest, verifyAndUse, verifyRequest,
 } from '../src/lib/modelRecovery'
 import { engineCanStartAndUse, engineCanVerifyAndUse, engineStartButtonLabel, engineStatus, engineSub, engineWaiting } from '../src/lib/engineSetup'
@@ -125,25 +125,28 @@ test('models.recover 请求形状：四种动作、rev 可带、等待与成功�
   const awaiting = await inspectRecovery(c)
   assert.equal(awaiting.kind, 'awaiting')
   assert.equal(awaiting.ok, false, 'inspect 只是待确认，不是恢复成功')
-  assert.deepEqual(calls.at(-1), ['models.recover', { action: 'inspect' }, 300_000])
+  assert.deepEqual(calls.at(-1), ['models.recover', { action: 'inspect' }, RECOVER_MS])
 
   next = { ok: true, state: 'running', stage: 'starting', operation_id: 'op1', engine_id: 'e1', revision: 8 }
   const accepted = await startAndUse(c, 'e1', 7)
   assert.equal(accepted.kind, 'running')
   assert.equal(accepted.ok, false, '仅受理启动，不得报成功')
   assert.deepEqual(calls.at(-1)?.[1], { action: 'start_and_use', engine_id: 'e1', rev: 7 })
+  assert.equal(calls.at(-1)?.[2], RECOVER_MS)
 
   next = { ok: true, state: 'running', stage: 'installing', operation_id: 'op2' }
   const installing = await installAndUse(c, 'qwen3', 7)
   assert.equal(installing.kind, 'running')
   assert.equal(installing.ok, false)
   assert.deepEqual(calls.at(-1)?.[1], { action: 'install_and_use', model: 'qwen3', rev: 7 })
+  assert.equal(calls.at(-1)?.[2], RECOVER_MS)
 
   next = { ok: true, state: 'ready', stage: 'done', source_id: 's1', order_rev: 13 }
   const verified = await verifyAndUse(c, 's1', 7)
   assert.equal(verified.kind, 'success')
   assert.equal(verified.ok, true)
   assert.deepEqual(calls.at(-1)?.[1], { action: 'verify_and_use', source_id: 's1', rev: 7 })
+  assert.equal(calls.at(-1)?.[2], RECOVER_MS)
 })
 
 test('models.recover 响应失败 / 缺失 ok / 旧 Core 不支持 / 超时 / 取消 / 异常形状都不虚报成功', async () => {
@@ -180,7 +183,7 @@ test('inspect 的 adopt 选项：先 models.adopt 真实登记，再用 verify_a
   const ok = await adoptAndUse(c, 'http://127.0.0.1:18099/v1', 'qwen3', 7)
   assert.equal(ok.kind, 'success'); assert.equal(ok.ok, true)
   assert.deepEqual(calls[0], ['models.adopt', { base_url: 'http://127.0.0.1:18099/v1', model: 'qwen3' }, 120_000])
-  assert.deepEqual(calls[1], ['models.recover', { action: 'verify_and_use', source_id: 's9', rev: 8 }, 300_000])
+  assert.deepEqual(calls[1], ['models.recover', { action: 'verify_and_use', source_id: 's9', rev: 8 }, RECOVER_MS])
 
   const c2 = { request: () => Promise.resolve({ saved: false, error: '有多个来源都匹配这个引擎：s1, s2' }) } as any
   const bad = await adoptAndUse(c2, 'http://127.0.0.1:18099/v1', 'qwen3', 7)
@@ -456,4 +459,98 @@ test('LAN 来源带 local:true + where:lan 不误判本机（显示设为首选�
   const backActs = sourceRowActions(fallbackActive, view.sources[0], localIds)
   assert.equal(backActs[0]?.label, '切回本机')
   assert.equal(backActs[0]?.primary, true)
+})
+
+test('error_detail 端到端：无 detail 保持原输出；有 detail 时 models.list.recovery 与 models.recover 都显示真实原因', async () => {
+  assert.equal(appendErrorDetail('验证没有通过', ''), '验证没有通过', '没有 detail 时原样返回 base')
+  assert.equal(appendErrorDetail('验证没有通过', undefined as unknown as string), '验证没有通过')
+  assert.equal(appendErrorDetail('', 'HTTP 400 bad'), 'HTTP 400 bad')
+  assert.equal(appendErrorDetail('验证没有通过', 'HTTP 400 bad'), '验证没有通过（HTTP 400 bad）')
+  assert.equal(appendErrorDetail('验证没有通过：HTTP 400 bad', 'HTTP 400 bad'), '验证没有通过：HTTP 400 bad', '已包含的 detail 不重复追加')
+
+  // models.list.recovery：没有 error_detail 时保持原有精确输出
+  assert.equal(recoveryErrorText({ state: 'failed', error: '验证没有通过' }), '验证没有通过')
+  assert.equal(recoveryErrorText({ state: 'failed', reason_code: 'verify_failed' }), '验证没有通过，原配置已保留')
+  // models.list.recovery：带 error_detail 时附在主原因后面
+  const detail = 'HTTP 400 {"error":"tool_choice is not supported"}'
+  assert.equal(recoveryErrorText({ state: 'failed', error: '验证没有通过', error_detail: detail }), `验证没有通过（${detail}）`)
+  assert.equal(recoveryErrorText({ state: 'failed', reason_code: 'verify_failed', error_detail: 'HTTP 400 bad' }), '验证没有通过，原配置已保留（HTTP 400 bad）')
+  const listOutcome = pendingRecoveryOutcome(
+    { chat_state: 'blocked', recovery: { version: 2, state: 'failed', operation_id: 'op1', reason_code: 'verify_failed', error: '验证没有通过', error_detail: 'HTTP 400 upstream reason' } },
+    { operationId: 'op1', action: 'verify_and_use' },
+  )!
+  assert.equal(listOutcome.message, '验证没有通过（HTTP 400 upstream reason）')
+  const summary = recoverySummary({ chat_state: 'blocked', recovery: { version: 2, state: 'failed', error: '验证没有通过', error_detail: 'HTTP 502 bad gateway' } } as any)!
+  assert.match(summary.detail, /HTTP 502 bad gateway/)
+
+  // models.recover：没有 error_detail 时保持原有精确输出
+  const reply = (r: unknown) => ({ request: async () => r }) as any
+  const plain = await recoverModels(reply({ ok: false, state: 'failed', test: { ok: false, error: '工具调用未通过' } }), verifyRequest('s1'))
+  assert.equal(plain.message, '工具调用未通过')
+  const plainRc = await recoverModels(reply({ ok: false, state: 'failed', reason_code: 'verify_failed' }), verifyRequest('s1'))
+  assert.equal(plainRc.message, '验证没有通过，原配置已保留')
+  // models.recover：顶层 / recovery / test / 首个失败检查项的 error_detail 都能浮现
+  const top = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过', error_detail: 'HTTP 400 {"error":"bad model"}' }), verifyRequest('s1'))
+  assert.equal(top.message, '验证没有通过（HTTP 400 {"error":"bad model"}）')
+  const rec = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过', recovery: { state: 'failed', error_detail: 'HTTP 401 unauthorized' } }), verifyRequest('s1'))
+  assert.equal(rec.message, '验证没有通过（HTTP 401 unauthorized）')
+  const testDetail = await recoverModels(reply({ ok: false, state: 'failed', test: { ok: false, error: '验证没有通过', error_detail: 'HTTP 403 forbidden' } }), verifyRequest('s1'))
+  assert.equal(testDetail.message, '验证没有通过（HTTP 403 forbidden）')
+  const checkDetail = await recoverModels(reply({
+    ok: false, state: 'failed',
+    test: { ok: false, error: '验证没有通过', checks: [{ id: 'reply', ok: true }, { id: 'json_schema', ok: false, error_detail: 'HTTP 400 upstream check' }] },
+  }), verifyRequest('s1'))
+  assert.equal(checkDetail.message, '验证没有通过（HTTP 400 upstream check）')
+  const dup = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过 HTTP 400 bad', error_detail: 'HTTP 400 bad' }), verifyRequest('s1'))
+  assert.equal(dup.message, '验证没有通过 HTTP 400 bad', '主文案已包含 detail 时不重复追加')
+})
+
+test('isToolsCapabilityFailure 识别 error_detail 中的工具调用失败，并沿用换模型提示', async () => {
+  assert.equal(isToolsCapabilityFailure({ error_detail: '模型不支持工具调用' }), true)
+  assert.equal(isToolsCapabilityFailure({ error_detail: 'HTTP 400 {"error":"tool_choice is not supported"}' }), true)
+  assert.equal(isToolsCapabilityFailure({ recovery: { error_detail: 'does not support tool calling' } }), true)
+  assert.equal(isToolsCapabilityFailure({ error_detail: 'HTTP 400 bad request' }), false)
+  const reply = (r: unknown) => ({ request: async () => r }) as any
+  const out = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过', error_detail: '模型不支持工具调用' }), verifyRequest('s1'))
+  assert.equal(out.kind, 'failed')
+  assert.match(out.message, /验证没有通过（模型不支持工具调用）/)
+  assert.match(out.message, /换一个支持工具调用的模型或引擎/)
+  const rec = await recoverModels(reply({
+    ok: false, state: 'failed', error: '验证没有通过',
+    recovery: { state: 'failed', error_detail: 'HTTP 400 {"error":"tool_choice is not supported"}' },
+  }), verifyRequest('s1'))
+  assert.match(rec.message, /换一个支持工具调用的模型或引擎/)
+})
+
+test('isLoopbackUrl 接受完整 127.0.0.0/8、localhost、::1，拒绝局域网与公网', () => {
+  for (const u of ['http://127.0.0.1:11434/v1', 'http://127.0.0.2:8000/v1', 'http://127.255.255.254/v1', 'http://localhost:8000/v1', 'http://[::1]:8000/v1', 'https://LOCALHOST/v1']) {
+    assert.equal(isLoopbackUrl(u), true, u)
+  }
+  for (const u of ['http://192.168.1.5:8000/v1', 'http://10.0.0.1:8000/v1', 'http://172.16.0.1:8000/v1', 'https://api.example.com/v1', 'http://127.evil/v1', 'http://localhost.example.com/v1', 'not a url']) {
+    assert.equal(isLoopbackUrl(u), false, u)
+  }
+  assert.equal(isLoopbackUrl('http://127.evil/v1'), false)
+  assert.equal(isLocalSource({ id: 's1', kind: 'user', base_url: 'http://127.0.0.2:8000/v1' }), true)
+  assert.equal(isLocalSource({ id: 's2', kind: 'user', base_url: 'http://192.168.1.5:8000/v1' }), false)
+})
+
+test('RECOVER_MS 与 Core 预算对齐：大于 300s 且小于 models.recover 路由 360s', () => {
+  assert.ok(RECOVER_MS > 300_000, `RECOVER_MS=${RECOVER_MS} 必须大于 Core RECOVER_BUDGET_S=300s`)
+  assert.ok(RECOVER_MS < 360_000, `RECOVER_MS=${RECOVER_MS} 必须小于 Core models.recover 路由 360s`)
+  assert.equal(RECOVER_MS, 330_000)
+})
+
+test('EngineList 等待操作有 2.5s 兜底轮询；恢复请求用 RECOVER_MS；ErrRow 显示 error_detail', () => {
+  const noModel = readFileSync('src/components/NoModelEntry.tsx', 'utf8')
+  const list = noModel.slice(noModel.indexOf('export function EngineList('), noModel.indexOf('export function EngineInstall('))
+  assert.match(list, /usePoll\(refreshModelsList, 2500, !!pendingState\.pending\)/)
+  assert.doesNotMatch(list, /usePoll\(\(\) => onChangedRef\.current\?\.\(\), 2500/)
+  assert.match(list, /recoverModels\(c, req, RECOVER_MS\)/)
+  assert.match(list, /installAndUse\(c, e\.model \|\| undefined, recoveryRevision\(view\), RECOVER_MS\)/)
+  assert.match(list, /startAndUse\(c, e\.engine_id, recoveryRevision\(view\), RECOVER_MS\)/)
+  assert.doesNotMatch(list, /recoverModels\(c, req, ENGINE_MS\)|installAndUse\(c, e\.model \|\| undefined, recoveryRevision\(view\), ENGINE_MS\)|startAndUse\(c, e\.engine_id, recoveryRevision\(view\), ENGINE_MS\)/)
+  const models = readFileSync('src/pages/Models.tsx', 'utf8')
+  const errRow = models.slice(models.indexOf('function ErrRow('), models.indexOf('function CheckMark('))
+  assert.match(errRow, /error_detail/)
+  assert.match(errRow, /mdl-err-body/)
 })

@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { en } from '../src/i18n/en'
 import { runEngineSetup, startEngine } from '../src/components/NoModelEntry'
+import { RECOVER_MS } from '../src/lib/modelRecovery'
 import { INSTALL_POLL_MS, adoptError, autosetupLine, bareCode, canAdopt, canStart, engineCanPlainStart, engineCanStartAndUse, engineLabel, engineSub, gatePhase, hasEngineSetup, installPollMs, machineLine, noEngineSetup, normalizeProgress, parseEntryInput, progressPercent, reasonLine, searchingLine, sortEngines, stageLabel, startBlocked, startError, startLine, type Engine } from '../src/lib/engineSetup'
 import { findCode } from '../src/lib/shareCode'
 const JOIN_PREFIX = 'familiar://join#'
@@ -165,13 +166,13 @@ test('手动帮配：始终调用 models.recover inspect，不依赖聊天模型
   } } as any
   const first = runEngineSetup(c, false)
   await runEngineSetup(c, true)
-  assert.deepEqual(calls, [['models.recover', { action: 'inspect' }, 300_000]], '正在检查时不叠请求')
+  assert.deepEqual(calls, [['models.recover', { action: 'inspect' }, RECOVER_MS]], '正在检查时不叠请求')
   reject({ code: 'timeout' })
   const out = await first
   assert.equal(out.kind, 'uncertain')
   assert.equal(out.ok, false)
   const retry = runEngineSetup(c, true)
-  assert.deepEqual(calls.at(-1), ['models.recover', { action: 'inspect' }, 300_000])
+  assert.deepEqual(calls.at(-1), ['models.recover', { action: 'inspect' }, RECOVER_MS])
   assert.equal(calls.length, 2)
   reject({ code: 'unknown_method' })
   const legacy = await retry // 旧 Core 不支持时明确返回 unsupported，不抛错、不伪造成功

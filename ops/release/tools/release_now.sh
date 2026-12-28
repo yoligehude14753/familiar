@@ -234,6 +234,10 @@ else
   ls build/ota/windows-*.exe >/dev/null 2>&1 && SEND_WINDOWS=1
   [[ $SEND_WINDOWS == 1 ]] && cp build/ota/windows-*.exe "$OTA_SEND/"
 fi
+# Linux 包（独立构建产出的固定文件名）：在就跟着 manifest 一起发；不在时线上原 Linux 键在下面合并时保留
+for _lf in build/ota/linux-*.AppImage build/ota/linux-*.deb; do
+  if [[ -f "$_lf" ]]; then cp "$_lf" "$OTA_SEND/"; fi
+done
 [[ -f build/ota/core-src.zip ]] && cp build/ota/core-src.zip "$OTA_SEND/"   # 11-11：core-src.zip 之前没进上传清单，manifest 换了文件却没传（0.3.9.3/0.3.9.4 手动补传，0.3.9.5 被新核对拦下）
 # manifest：发了的端用新条目，没发的端用线上原条目（拿不到线上 manifest 就只写发了的端）
 REMOTE_MANIFEST="$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$HEYI_HOST" 'cat ~/.pam/dist/ota-manifest.json' 2>/dev/null || echo '{}')"
@@ -250,8 +254,12 @@ for k, v in new.items():
     send = sa if k.startswith("android") else sm if k.startswith("macos") else sw if k.startswith("windows") else True
     if send: out[k] = v
     elif k in old: out[k] = old[k]
+# 这轮没重建 Linux 包：线上已有的 Linux 键原样保留，别被整份重写冲掉
+for k, v in old.items():
+    if k.startswith("linux") and k not in out:
+        out[k] = v
 json.dump(out, open(out_p, "w"), ensure_ascii=False, indent=1)
-print("manifest:", {k: ("新" if (sa if k.startswith("android") else sm if k.startswith("macos") else sw if k.startswith("windows") else True) else "沿用线上") + f" {v['build']}" for k, v in out.items()})
+print("manifest:", {k: ("沿用线上" if (k.startswith("linux") and k not in new) else ("新" if (sa if k.startswith("android") else sm if k.startswith("macos") else sw if k.startswith("windows") else True) else "沿用线上")) + f" {v['build']}" for k, v in out.items()})
 PY
 else
   echo "manifest 跳过（无大包，保留线上原 manifest；F117）"

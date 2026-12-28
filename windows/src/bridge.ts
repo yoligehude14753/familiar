@@ -18,7 +18,8 @@ import { checkShare, resolveShareRelay } from './share-check'
 import { readFamiliarEnv } from './familiar-env'
 import { join as joinPath } from 'node:path'
 import { isReadableSession, isStoredSession, type StoredSession } from './session-store'
-import { EXTERNAL_URL, sameOrigin } from './navigation'
+import { EXTERNAL_URL } from './navigation'
+import { sameLoopbackOrigin } from './transport/route'
 import { isShellDocument } from './entry-route'
 import { APP_ORIGIN, choosingHost, pendingCoreBase, setChoosingHost } from './host'
 import { FIRST_OPEN_URL, entryUrl, pageEntryUrl, probeEntry } from './entry'
@@ -772,7 +773,7 @@ export function setupBridge(ctx: BridgeContext): void {
         const stillBound = () => {
           if (choosingHost || resetting || request !== selection) return false
           const session = loadSession(ctx.localCore)
-          return !!session && session.host_id === hostId && !sameOrigin(session.base, ctx.localCore.url)
+          return !!session && session.host_id === hostId && !sameLoopbackOrigin(session.base, ctx.localCore.url)
             && ctx.localCore.hostId.toLowerCase() !== String(hostId).toLowerCase()
         }
         if (typeof hostId === 'string' && hostId && !retiring && ctx.localCore.installed && stillBound()) {

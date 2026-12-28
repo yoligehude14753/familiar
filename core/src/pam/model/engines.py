@@ -36,6 +36,7 @@ from ..base import respath, oscompat
 from ..guard import subproc
 from ..jobs import bg
 from ..base.rpc_base import Field, Route, Schema
+from . import engine_win
 
 if TYPE_CHECKING:
     from ..app import App
@@ -59,6 +60,8 @@ KICK_MAX_EVERY = KICK_BACKOFF_S[-1]
 LAN_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "192.168.0.0/16"))  # 白名单：只扫这两段里本机所在的 /24，其余一律不扫
 LAN_PORT_TIMEOUT = 0.4
 LAN_PARALLEL = 64  # 并发连接封顶 64：避免 /24 × 8 端口同时开 200 条连接把本机 socket / 对端状态表打满
+WIN_PLAN_TIMEOUT_S = engine_win.PLAN_BUDGET_S
+ENGINE_START_ROUTE_TIMEOUT_S = max(120, engine_win.PLAN_BUDGET_S * 2 + 10)
 
 
 def kick_interval(streak: int) -> float:
@@ -115,7 +118,10 @@ def _endpoint_parts(base: str) -> tuple[str, str, int | None, str]:
 
 def normalize_endpoint(base: str) -> str:
     scheme, host, port, path = _endpoint_parts(base)
-    return f"{scheme}://{host}:{port}{path}" if host else ""
+    if not host:
+        return ""
+    fmt_host = f"[{host}]" if ":" in host else host
+    return f"{scheme}://{fmt_host}:{port}{path}"
 
 
 def _host_port(base: str) -> tuple[str, int | None]:
@@ -185,9 +191,19 @@ async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | No
     """base 上是不是 OpenAI 兼容的模型服务。是 → {kind, name, base_url, host, port, models, loaded, model, n_ctx, …}；不是 → None。"""
     root = _root(base)
     data = await _get(http, root + "/v1/models")
-    if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+    if not isinstance(data, dict):
         return None
-    rows = [d for d in data["data"] if isinstance(d, dict) and isinstance(d.get("id"), str) and d["id"]]
+    raw_rows = data.get("data")
+    if not isinstance(raw_rows, list):
+        raw_rows = data.get("models")
+    if not isinstance(raw_rows, list):
+        return None
+    rows = []
+    for d in raw_rows:
+        if isinstance(d, str) and d:
+            rows.append({"id": d})
+        elif isinstance(d, dict) and isinstance(d.get("id"), str) and d["id"]:
+            rows.append(d)
     kind = next((OWNERS[o] for o in (str(d.get("owned_by") or "").lower() for d in rows) if o in OWNERS), "")
     models, loaded, ctx = [d["id"] for d in rows], [], {}
     for d in rows:
@@ -292,6 +308,39 @@ async def _port_probe(host: str, port: int) -> bool:
 async def _port_open(host: str, port: int, sem: asyncio.Semaphore) -> bool:
     async with sem:
         return await _port_probe(host, port)
+
+
+def _loopback_urls(port: int) -> tuple[str, str]:
+    """本机回环基地址候选：先 IPv4 127.0.0.1，再 IPv6 [::1]。"""
+    return (f"http://127.0.0.1:{port}", f"http://[::1]:{port}")
+
+
+async def _loopback_try(port: int, attempt):
+    """在回环候选地址上依次执行 attempt(base_url)，返回第一个为真的结果；两处都没有返回 None。"""
+    for base in _loopback_urls(port):
+        got = await attempt(base)
+        if got:
+            return got
+    return None
+
+
+async def _probe_local(http: httpx.AsyncClient, port: int, hint: str = "") -> dict | None:
+    """本机端口探测：先试 IPv4 127.0.0.1，再回退 IPv6 [::1]；返回第一个认出的引擎。"""
+    return await _loopback_try(port, lambda base: probe(http, base, hint))
+
+
+async def _loopback_get_raw(http: httpx.AsyncClient, port: int, path: str) -> tuple[str, object]:
+    """在回环候选地址上读只读接口，返回第一个非 none 的 (kind, data)。"""
+    async def attempt(base: str):
+        kind, data = await _get_raw(http, base + path)
+        return (kind, data) if kind != "none" else None
+
+    got = await _loopback_try(port, attempt)
+    return got if got else ("none", None)
+
+
+async def _loopback_port_open(port: int) -> bool:
+    return bool(await _loopback_try(port, lambda base: _port_probe(urlsplit(base).hostname or "", port)))
 
 
 async def _scan_lan(http: httpx.AsyncClient) -> list[dict]:
@@ -493,7 +542,7 @@ async def discover(app: "App", lan: bool = False) -> dict:
     t0 = time.monotonic()
     last_start = _last_start(app)
     async with httpx.AsyncClient(trust_env=False) as http:
-        local, sc = await asyncio.gather(asyncio.gather(*(probe(http, f"http://127.0.0.1:{port}", kind) for kind, port in PORTS)), _script())
+        local, sc = await asyncio.gather(asyncio.gather(*(_probe_local(http, port, kind) for kind, port in PORTS)), _script())
         engines = [{**e, "where": "local"} for e in local if e]
         seen = {_key(e["base_url"]) for e in engines}
         # Familiar 受管安装记录（Windows runkey / Mac launchd / 无 systemd Linux runtime）：先校验，再把
@@ -526,12 +575,12 @@ async def discover(app: "App", lan: bool = False) -> dict:
             hit = next((e for e in engines if _key(e["base_url"]) == key), None)
             if hit is None:
                 try:
-                    got = await probe(http, url, "strata")
+                    got = await _probe_local(http, port, "strata")
                 except (ValueError, TypeError, RuntimeError, AttributeError, OSError):
                     got = None
                 if got is not None and got.get("kind") != "strata":
                     # 只能是其它明确服务；普通 OpenAI 兼容服务不是 Familiar 管理的 Strata
-                    engines.append(_managed_port_conflict(m, rec["path"], port, url))
+                    engines.append(_managed_port_conflict(m, rec["path"], port, str(got.get("base_url") or url)))
                     seen.add(key)
                     continue
                 if got is not None:
@@ -540,14 +589,13 @@ async def discover(app: "App", lan: bool = False) -> dict:
                     seen.add(key)
                 else:
                     # 端口开着但服务身份尚不能确认：先区分「HTML = 别的 Web 服务占用端口」与「无响应 = 还没就绪」。
-                    root_url = f"http://127.0.0.1:{port}"
-                    models_kind, _ = await _get_raw(http, root_url + "/v1/models")
-                    health_kind, health = await _get_raw(http, root_url + "/health")
+                    models_kind, _ = await _loopback_get_raw(http, port, "/v1/models")
+                    health_kind, health = await _loopback_get_raw(http, port, "/health")
                     if "html" in (models_kind, health_kind):
                         engines.append(_managed_port_conflict(m, rec["path"], port, url))
                         seen.add(key)
                         continue
-                    port_open = await _port_probe("127.0.0.1", port)
+                    port_open = await _loopback_port_open(port)
                     if port_open:
                         svc = health.get("service") if health_kind == "json" and isinstance(health, dict) else None
                         note = ("目标端口已开放，但服务身份尚未确认（未看到 /health service=strata）" if svc != "strata"
@@ -1252,11 +1300,12 @@ async def _install_plan(model: str | None) -> dict:
     argv = _install_argv("--plan", *(["--model", want] if want else []))
     if argv is None:
         return {"ok": False, "reason": "这台 Familiar 不带引擎安装脚本", "class": "unknown", "next": "重新安装或升级 Familiar 后再试"}
+    timeout_s = WIN_PLAN_TIMEOUT_S if _nt() else 30
     try:
         # 和 install_start 带同一份变量：--plan 走的这条路也要和后端进程看到同一个镜像 / 代理（否则「计划」与「真装」用的源不一致）
-        rc, out, _, _ = await subproc.run(argv, 30, allow_vars=INSTALL_ENV_VARS)  # 超时 / 被取消整组结束（M-06）
+        rc, out, _, _ = await subproc.run(argv, timeout_s, allow_vars=INSTALL_ENV_VARS)  # 超时 / 被取消整组结束（M-06）
     except asyncio.TimeoutError:
-        return {"ok": False, "reason": "检测这台机器超时（30 秒）", "class": "unknown", "next": "稍后重试；一直这样就到这台机器上手动运行 strata launch"}
+        return {"ok": False, "reason": f"检测这台机器超时（{timeout_s} 秒）", "class": "unknown", "next": "稍后重试；一直这样就到这台机器上手动运行 strata launch"}
     except OSError as e:
         return {"ok": False, "reason": f"起不来安装脚本：{type(e).__name__}", "class": "unknown", "next": "重新安装或升级 Familiar 后再试"}
     text = out.decode("utf-8", "replace").strip()
@@ -1794,14 +1843,14 @@ async def _port_ready(kind: str, extra: "list[int] | None" = None, *, port: int 
     ports = [port] if port is not None else list(dict.fromkeys([*(extra or []), *(p for k, p in PORTS if k == kind)]))
     async with httpx.AsyncClient(trust_env=False) as http:
         for pnum in ports:
-            url = f"http://127.0.0.1:{pnum}"
+            got = await _probe_local(http, pnum, "strata" if kind == "strata" else kind)
+            if got is None:
+                continue
             if kind == "strata":
-                got = await probe(http, url, "strata")
-                if got is not None and got.get("kind") == "strata" and candidates(got):
+                if got.get("kind") == "strata" and candidates(got):
                     return True
                 continue
-            got = await probe(http, url, kind)
-            if got is not None and (got.get("kind") in (kind, "openai", "") or kind == "") and candidates(got):
+            if (got.get("kind") in (kind, "openai", "") or kind == "") and candidates(got):
                 return True
     return False
 
@@ -2263,16 +2312,19 @@ def routes(app) -> "list[Route]":
         rev = p.get("rev")
         payload = {"action": action, "engine_id": engine_id, "source_id": source_id, "model": model, "rev": rev}
         res = await recovery.recover(app, payload)
-        return {"ok": res.get("ok"), "state": res.get("state"), "stage": res.get("stage"),
-                "operation_id": res.get("operation_id"), "engine_id": res.get("engine_id"),
-                "source_id": res.get("source_id"), "revision": res.get("revision"), "order_rev": res.get("order_rev"),
-                "recovery": res.get("recovery"), "engines": res.get("engines"), "choices": res.get("choices"),
-                "plan": res.get("plan"), "test": res.get("test"), "error": res.get("error"),
-                "reason": res.get("reason"), "reason_code": res.get("reason_code"),
-                "auto_start_reason": res.get("auto_start_reason"), "saved": res.get("saved"),
-                "source_ids": res.get("source_ids"),
-                "started": res.get("started"), "starting": res.get("starting"), "running": res.get("running"),
-                "chat_state": res.get("chat_state"), "chat_reason": res.get("chat_reason")}
+        out = {"ok": res.get("ok"), "state": res.get("state"), "stage": res.get("stage"),
+               "operation_id": res.get("operation_id"), "engine_id": res.get("engine_id"),
+               "source_id": res.get("source_id"), "revision": res.get("revision"), "order_rev": res.get("order_rev"),
+               "recovery": res.get("recovery"), "engines": res.get("engines"), "choices": res.get("choices"),
+               "plan": res.get("plan"), "test": res.get("test"), "error": res.get("error"),
+               "reason": res.get("reason"), "reason_code": res.get("reason_code"),
+               "auto_start_reason": res.get("auto_start_reason"), "saved": res.get("saved"),
+               "source_ids": res.get("source_ids"),
+               "started": res.get("started"), "starting": res.get("starting"), "running": res.get("running"),
+               "chat_state": res.get("chat_state"), "chat_reason": res.get("chat_reason")}
+        if "error_detail" in res:
+            out["error_detail"] = res.get("error_detail")
+        return out
 
     return [
         Route("models.discover", discover_, owner="U05-llm", kind="read"),
@@ -2286,7 +2338,7 @@ def routes(app) -> "list[Route]":
             Route("models.engine_install", engine_install_, owner="U05-llm", kind="write", timeout_s=30),
             Route("models.engine_progress", engine_progress_, owner="U05-llm", kind="write"),
             Route("models.engine_cancel", engine_cancel_, owner="U05-llm", kind="write"),
-            Route("models.engine_start", engine_start_, owner="U05-llm", kind="write", timeout_s=30,
+            Route("models.engine_start", engine_start_, owner="U05-llm", kind="write", timeout_s=ENGINE_START_ROUTE_TIMEOUT_S,
                   params_schema=Schema(fields={"kind": Field("str"), "engine_id": Field("str")}))]
 
 

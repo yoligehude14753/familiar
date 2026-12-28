@@ -8,7 +8,7 @@
 // 「自动查找」分组（docs/design/onboarding.md §3.1，lib/engineSetup.ts）：查找模型引擎（models.discover）列出本机和局域网里的，点「接上」登记；「让 mili 帮我配」。旧 Core 不显示。
 import './personal-settings.css'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
-import { go, replaceRoute, useCore, useQuery, useRoute } from '../lib/core'
+import { go, refreshModelsList, replaceRoute, useCore, useQuery, useRoute } from '../lib/core'
 import { cacheKey, queryCache } from '../lib/jobs'
 import { flight } from '../lib/queryFlight'
 import { LIST_PARAMS } from '../lib/sources'
@@ -161,9 +161,18 @@ function Head({ title, to }: { title: string; to: () => void }) {
   )
 }
 
-/** 旧 Core 只有原始错误；新版按 error_kind 分类，error 才是给用户的说明。 */
+/** 旧 Core 只有原始错误；新版按 error_kind 分类，error 才是给用户的说明。
+ *  error_detail（真实 HTTP 状态 / 上游原文）放在主错误下面，已经包含在主文案里时不重复。 */
 function ErrRow({ result }: { result: TestResult | Check }) {
-  return <div role="alert" className="set-row t-body mdl-err-title">{result.error_kind && result.error ? result.error : t('模型测试失败')}</div>
+  const msg = result.error_kind && result.error ? result.error : t('模型测试失败')
+  const detail = typeof result.error_detail === 'string' ? result.error_detail.trim() : ''
+  if (!detail || msg.includes(detail)) return <div role="alert" className="set-row t-body mdl-err-title">{msg}</div>
+  return (
+    <div role="alert" className="set-row mdl-err-explain mdl-err-title">
+      <span className="t-body mdl-err-body">{msg}</span>
+      <span className="t-caption mdl-err-body">{detail}</span>
+    </div>
+  )
 }
 
 function CheckMark({ state }: { state: 'ok' | 'bad' | 'warn' | 'skip' | 'run' }) {
@@ -1084,7 +1093,7 @@ function LocalEngine({ onDone, view, onChanged }: { onDone: () => void; view?: V
   return (
     <>
       <p className="t-caption dev-muted mdl-hint">{t('本地算力：用这台机器（或局域网里那台）的显卡跑模型，不花 API 的钱，也不联网。')}</p>
-      <RecoveryPanel view={view} onChanged={reload} onDone={onDone} onPoll={() => onChanged?.()} localIds={localIds}
+      <RecoveryPanel view={view} onChanged={reload} onDone={onDone} onPoll={refreshModelsList} localIds={localIds}
         onDiscoverResult={(list) => setFound((prev) => ({ engines: list as DiscoverResult['engines'], machine: prev?.machine ?? {}, scanned_lan: prev?.scanned_lan ?? false, ms: prev?.ms ?? 0 }))} />
       <div className="list-rows sq set-group">
         {planErr

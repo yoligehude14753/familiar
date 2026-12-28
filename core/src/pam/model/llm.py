@@ -19,7 +19,7 @@ import os
 import re
 import secrets
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Awaitable, Callable, Iterator
 
@@ -33,7 +33,7 @@ from ..store import ledger
 from ..store.db import write_off_loop
 from .. import prompts
 from . import context_fit, context_budget
-from .compute_kind import OWN, RANK, SHARE, PAID, background_chain, provider_kind, share_blocked_for_bg
+from .compute_kind import OWN, RANK, SHARE, PAID, background_chain, is_local_url, provider_kind, share_blocked_for_bg
 from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, Config
 from .model_errors import classify, share_ahead, share_code
 from .runtime_health import RuntimeHealth, classify_failure, NETWORK_COOL_S, FailureEffect
@@ -325,6 +325,7 @@ class StreamAccumulator:
         self._id_to_index: dict[str, int] = {}
         self._alias: dict[int, int] = {}
         self._dup: set[int] = set()
+        self._last_tool_idx: int | None = None
 
     def feed(self, chunk: dict) -> str:
         """返回本 chunk 新增的文本。"""
@@ -352,8 +353,30 @@ class StreamAccumulator:
         return added
 
     def _feed_tool(self, tc: dict) -> None:
-        idx = raw = tc.get("index", len(self._calls))
+        raw_index = tc.get("index")
+        has_index = isinstance(raw_index, int) and not isinstance(raw_index, bool)
+        fn = tc.get("function") or {}
         tid = tc.get("id")
+        if has_index:
+            idx = raw = raw_index
+        else:
+            # 有的上游完全不发 index（或发 null）：按 id / 已有调用状态推断归属，绝不把 None 塞进 _calls 让 sorted() 崩掉
+            if tid and tid in self._id_to_index:
+                idx = self._id_to_index[tid]
+            elif tid:
+                idx = len(self._calls)
+            elif fn.get("name"):
+                last = self._last_tool_idx
+                prev = self._calls.get(last, {}) if last is not None else {}
+                if last is not None and prev.get("name") and _complete_json(prev.get("arguments", "")):
+                    idx = len(self._calls)
+                elif last is not None:
+                    idx = last
+                else:
+                    idx = len(self._calls)
+            else:
+                idx = self._last_tool_idx if self._last_tool_idx is not None else 0
+            raw = idx
         if idx in self._alias:
             idx = self._alias[idx]
         elif tid and tid in self._id_to_index and self._id_to_index[tid] != idx:
@@ -373,7 +396,6 @@ class StreamAccumulator:
         if tid:
             slot["id"] = tid
             self._id_to_index[tid] = idx
-        fn = tc.get("function") or {}
         if fn.get("name"):
             # 有的上游一次给全名，有的分段；全名重复出现时不重复拼
             if not slot["name"] or not slot["name"].endswith(fn["name"]):
@@ -383,8 +405,10 @@ class StreamAccumulator:
             slot["arguments"] = json.dumps(args, ensure_ascii=False)
         elif isinstance(args, str):
             if args and slot["arguments"] and _complete_json(slot["arguments"]) and args == slot["arguments"]:
+                self._last_tool_idx = idx
                 return  # 整段参数被重复发了一次
             slot["arguments"] += args
+        self._last_tool_idx = idx
 
     def reasoning_fallback(self) -> str:
         """content 为 null/空、没有工具调用、但有 reasoning_content：把 reasoning 当正文（Qwen 未关 thinking 时会这样）。"""
@@ -801,7 +825,9 @@ class LLMClient:
 
     def clone_for_test(self, cfg: Config, *, usage: UsageSink | None = None, sources: SourcePolicy | None = None) -> "LLMClient":
         """来源「测试」用的客户端：自己的配置（只含被测目标），共享同一个模型门与传输层；记账出口由调用方显式传入。"""
-        return LLMClient(cfg, transport=self._transport, gate=self.gate, usage=usage, sources=sources)
+        clone_cfg = replace(cfg, read_timeout_s=min(cfg.read_timeout_s, cfg.total_timeout_s),
+                            first_token_timeout_s=min(cfg.first_token_timeout_s, cfg.total_timeout_s))
+        return LLMClient(clone_cfg, transport=self._transport, gate=self.gate, usage=usage, sources=sources)
 
     async def aclose(self) -> None:
         pools, self._pools = self._pools, {}
@@ -2039,7 +2065,8 @@ class LLMClient:
                 if not has_alt and solo_s > 0 and solo_until is None:
                     # 朋友的共享：请求体要经中继交给分享方、等它回第一块才有响应头，跨境链路上正常也要二三十秒；
                     # 中继自己到点会明确回 owner_timeout，这边按普通首字时限等，不提前放弃
-                    solo_until = time.monotonic() + (max(solo_s, self.cfg.first_token_timeout_s) if prov.sign else solo_s)
+                    solo_until = time.monotonic() + (max(solo_s, self.cfg.first_token_timeout_s)
+                                                     if prov.sign or is_local_url(prov.base_url) else solo_s)
                 tried_any = True
                 attempted_models.add(mdl)
                 share_retry = 0  # 共享来源在同一条路上已经快速重试了几次
@@ -2084,7 +2111,7 @@ class LLMClient:
 
                         sent = messages if join is None else [*messages, {"role": "assistant", "content": sofar["text"]},
                                                               {"role": "user", "content": prompts.render("blocks/turn_directives/cut_continue").strip()}]
-                        solo_left = max(1.0, solo_until - time.monotonic()) if solo_until is not None and not has_alt else None
+                        solo_left = max(0.01, solo_until - time.monotonic()) if solo_until is not None and not has_alt else None
 
                         queue = self._share_queue(prov, has_alt)  # 这次请求排队用同一张票：并发满时在门外等、再排门重发（_gated）
 

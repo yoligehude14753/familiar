@@ -217,6 +217,31 @@ async def test_app_manifest_relays_public_site(client, app, own):  # noqa: F811
     assert (await client.get("/v1/app/manifest?platform=macos&channel=zh")).status == 404  # 发布方的服务器不转
 
 
+@pytest.mark.parametrize('channel,build,deb_file', [
+    ('zh', 171, 'linux-zh-b171.deb'),
+    ('en', 172, 'linux-en-b172.deb'),
+])
+async def test_app_manifest_relay_linux_deb_preserves_exact_query_without_cross_variant_fallback(client, app, own, channel, build, deb_file):
+    """platform=linux-deb&channel=<ch> 原样转发到公开站点；只发 AppImage 时不能退回 platform=linux，只认 .deb 那一条键。"""
+    site, asked = own
+    exact = f'platform=linux-deb&channel={channel}'
+    appimage_key = f'platform=linux&channel={channel}'
+    site[appimage_key] = entry(170, file=f'linux-{channel}-b{{}}.AppImage')
+    r = await client.get(f'/v1/app/manifest?{exact}')
+    assert r.status == 404  # 没有 linux-deb 这一版：不跨 variant 回落到 AppImage
+    assert asked and all(url.split('?', 1)[1] == exact for url in asked)
+    assert not any(f'platform=linux&' in url for url in asked)
+    selfupdate._cache.clear()
+    site[exact] = entry(build, file=deb_file.replace(str(build), '{}'))
+    asked.clear()
+    r = await client.get(f'/v1/app/manifest?{exact}')
+    body = await r.json()
+    assert r.status == 200 and body['build'] == build
+    assert body['url'] == 'https://pub.example:8443/v1/app/' + deb_file
+    assert asked and all(url.split('?', 1)[1] == exact for url in asked)
+    assert not any(f'platform=linux&' in url for url in asked)
+
+
 async def test_rpc(client, app, own):  # noqa: F811
     from test_gateway import connect, login
 

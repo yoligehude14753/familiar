@@ -25,7 +25,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 [ -f "$DIR/endpoint.env" ] || exit 0
 . "$DIR/endpoint.env"
 payload="$(cat)"
-printf '%s' "$payload" | curl -s -m 2 -o /dev/null -X POST -H "Content-Type: application/json" \\
+printf '%s' "$payload" | curl -s --noproxy '*' -m 2 -o /dev/null -X POST -H "Content-Type: application/json" \\
   -H "X-Familiar-Hook-Token: $FAMILIAR_HOOK_TOKEN" --data-binary @- "$FAMILIAR_HOOK_URL?agent=$1&event=$2" >/dev/null 2>&1 &
 [ "$1" = cursor ] && printf '{}'
 exit 0

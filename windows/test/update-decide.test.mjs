@@ -53,23 +53,30 @@ test('manifest url: an absolute https direct link (R2 / object storage) is a pac
   assert.equal(newerManifest({ ...base, url: '/v1/app/i/0123456789abcdef/windows-zh.exe' }, 599).url, '/v1/app/i/0123456789abcdef/windows-zh.exe', '入口下的相对路径照旧')
 })
 
-// ---- D4：Linux 通道只认 Linux 包，Windows 通道只认 .exe ----
-test('packages are per platform: Windows .exe, Linux .AppImage / .deb; the manifest is asked for that platform', () => {
+// ---- D4：Linux AppImage 与 .deb 是两条独立通道（linux / linux-deb），Windows 只认 .exe ----
+test('packages are per platform: Windows .exe, AppImage .AppImage, deb .deb; each asks its own platform', () => {
   assert.deepEqual(PACKAGE_SUFFIXES.win32, ['.exe'])
-  assert.deepEqual([...PACKAGE_SUFFIXES.linux], ['.AppImage', '.deb'])
-  assert.equal(updatePlatform('linux'), 'linux')
+  assert.deepEqual([...PACKAGE_SUFFIXES.linux], ['.AppImage'])
+  assert.deepEqual([...PACKAGE_SUFFIXES['linux-deb']], ['.deb'])
+  assert.equal(updatePlatform('linux', '/home/u/Applications/Familiar.AppImage'), 'linux')
+  assert.equal(updatePlatform('linux'), 'linux-deb', 'deb 安装（没有 APPIMAGE）问 linux-deb 通道')
+  assert.equal(updatePlatform('linux', ''), 'linux-deb')
   assert.equal(updatePlatform('darwin'), 'win32')
   assert.equal(manifestUrl('https://e.example/', 'zh', 'linux'), 'https://e.example/v1/app/manifest?platform=linux&channel=zh')
+  assert.equal(manifestUrl('https://e.example/', 'zh', 'linux-deb'), 'https://e.example/v1/app/manifest?platform=linux-deb&channel=zh')
   assert.equal(manifestUrl('https://e.example/', 'zh', 'win32'), 'https://e.example/v1/app/manifest?platform=windows&channel=zh', 'Windows 通道的名字仍是 windows（契约与 ota-manifest.json 的键）')
   const sha = 'b'.repeat(64)
   const appimage = { version: '0.5.0+600', build: 600, url: 'https://ota.example/Familiar-600.AppImage', sha256: sha, size: 7 }
+  const deb = { ...appimage, url: 'https://ota.example/Familiar-600.deb' }
   assert.equal(newerManifest(appimage, 599, 'linux').url, appimage.url)
+  assert.equal(newerManifest(appimage, 599, 'linux-deb'), null, '.deb 通道不收 AppImage')
   assert.equal(newerManifest(appimage, 599, 'win32'), null, 'Windows 包不装 Linux 的 AppImage')
-  assert.equal(newerManifest({ ...appimage, url: 'https://ota.example/familiar_0.5.0_amd64.deb' }, 599, 'linux').url.endsWith('.deb'), true)
-  assert.equal(newerManifest({ ...appimage, url: 'https://ota.example/familiar_0.5.0_amd64.deb' }, 599, 'win32'), null)
+  assert.equal(newerManifest({ ...deb, url: 'https://ota.example/familiar_0.5.0_amd64.deb' }, 599, 'linux-deb').url.endsWith('.deb'), true)
+  assert.equal(newerManifest(deb, 599, 'linux'), null, 'AppImage 通道不收 .deb')
+  assert.equal(newerManifest(deb, 599, 'win32'), null)
   // 下到更新目录里的名字按平台分：Windows 的前缀不能再变（main.ts 靠 Familiar-Setup-<build>.exe 认自己的安装程序）
   assert.equal(packageFile(appimage, 'linux'), 'Familiar-600.AppImage')
-  assert.equal(packageFile({ ...appimage, url: 'https://ota.example/familiar_0.5.0_amd64.deb' }, 'linux'), 'Familiar-600.deb')
+  assert.equal(packageFile(deb, 'linux-deb'), 'Familiar-600.deb')
   assert.equal(packageFile({ ...appimage, url: 'https://ota.example/Familiar-Setup-600.exe' }, 'win32'), 'Familiar-Setup-600.exe')
 })
 
@@ -94,6 +101,32 @@ test('linux updater downloads the AppImage, verifies it and reports ready; nothi
   assert.equal(u.installed('0.5.0').state, 'latest')
   assert.equal(u.ready, null)
   assert.deepEqual(readdirSync(dir), [])
+})
+
+test('linux-deb updater asks platform=linux-deb, downloads the .deb and rejects an AppImage manifest', async () => {
+  const body = Buffer.from('fake deb bytes')
+  const sha = createHash('sha256').update(body).digest('hex')
+  const asked = []
+  const fetch = async (url) => {
+    asked.push(url)
+    return url.includes('/manifest')
+      ? new Response(JSON.stringify({ version: '0.5.0+600', build: 600, url: 'https://ota.example/Familiar-600.deb', sha256: sha, size: body.length }))
+      : new Response(body)
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), 'familiar-upd-deb-'))
+  const u = new Updater({ dir, build: 599, locale: 'zh', platform: 'linux-deb', fetch })
+  assert.deepEqual(await u.check('https://e.example/'), { state: 'ready', version: '0.5.0' })
+  assert.equal(asked[0], 'https://e.example/v1/app/manifest?platform=linux-deb&channel=zh')
+  assert.deepEqual(readdirSync(dir), ['Familiar-600.deb'])
+  assert.deepEqual(readFileSync(u.ready.file), body)
+  // AppImage 的清单不能喂给 .deb 通道
+  const wrong = new Updater({
+    dir: mkdtempSync(path.join(tmpdir(), 'familiar-upd-deb-wrong-')), build: 599, locale: 'zh', platform: 'linux-deb',
+    fetch: async (url) => url.includes('/manifest')
+      ? new Response(JSON.stringify({ version: '0.5.0+600', build: 600, url: 'https://ota.example/Familiar-600.AppImage', sha256: sha, size: body.length }))
+      : new Response(body),
+  })
+  assert.deepEqual(await wrong.check('https://e.example/'), { state: 'latest' })
 })
 
 test('installLinuxPackage: an AppImage replaces itself atomically, a .deb goes to the system installer', () => {

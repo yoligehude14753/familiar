@@ -152,6 +152,8 @@ def echo_messages(messages: list[dict], echo: bool) -> list[dict]:
 
 
 _THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL)
+_OPEN_RE = re.compile(r"<think>", re.I)
+_CLOSE_RE = re.compile(r"</think>", re.I)
 
 
 def split_think(content: str | None) -> tuple[str | None, str | None]:
@@ -169,7 +171,7 @@ def split_think(content: str | None) -> tuple[str | None, str | None]:
 
 
 class ThinkStreamFilter:
-    """流式正文里的 <think>…</think> 分出去当思考，其余照常放行；标签被切在两块之间也认得出。"""
+    """流式正文里的 <think>…</think> 分出去当思考，其余照常放行（标签不分大小写，被切在两块之间也认得出）。"""
 
     OPEN = "<think>"
     CLOSE = "</think>"
@@ -182,7 +184,7 @@ class ThinkStreamFilter:
     @staticmethod
     def _partial_suffix(text: str, tag: str) -> int:
         for k in range(len(tag) - 1, 0, -1):
-            if text.endswith(tag[:k]):
+            if text[-k:].isascii() and text[-k:].lower() == tag[:k]:
                 return k
         return 0
 
@@ -193,13 +195,14 @@ class ThinkStreamFilter:
         think: list[str] = []
         while self._buf:
             tag = self.CLOSE if self.in_think else self.OPEN
-            idx = self._buf.find(tag)
-            if idx == -1:
-                keep = self._partial_suffix(self._buf, tag)
+            m = (_CLOSE_RE if self.in_think else _OPEN_RE).search(self._buf)
+            if m is None:
+                keep = self._partial_suffix(self._buf, tag.lower())
                 chunk, self._buf = self._buf[: len(self._buf) - keep], self._buf[len(self._buf) - keep:]
                 (think if self.in_think else out).append(chunk)
                 break
-            chunk, self._buf = self._buf[:idx], self._buf[idx + len(tag):]
+            idx = m.start()
+            chunk, self._buf = self._buf[:idx], self._buf[m.end():]
             (think if self.in_think else out).append(chunk)
             self.in_think = not self.in_think
         t = "".join(think)

@@ -65,6 +65,36 @@ def _is_local_host(host: str) -> bool:
         return "." not in host
 
 
+def is_local_url(url: str) -> bool:
+    """严格回环主机判断：只认 localhost、127.0.0.0/8、::1（不把 0.0.0.0 或局域网当成本机）。"""
+    from urllib.parse import urlsplit
+
+    raw = str(url or "").strip()
+    if not raw:
+        return False
+    try:
+        host = (urlsplit(raw).hostname or "").strip("[]").lower()
+    except ValueError:
+        return False
+    if not host:  # 也接受裸主机写法：localhost / 127.0.0.1 / [::1] / [::1]:8080
+        candidate = raw.split("/", 1)[0]
+        if candidate.startswith("["):
+            end = candidate.find("]")
+            host = candidate[1:end].lower() if end > 0 else ""
+        elif candidate.count(":") == 1:
+            host = candidate.split(":", 1)[0].lower()
+        else:
+            host = candidate.lower()
+    if not host:
+        return False
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
 def _managed_local_marker(base_url: str) -> bool:
     """Familiar 受管引擎安装标记（familiar-install.json）是否与这个本机端点对得上。"""
     from urllib.parse import urlsplit

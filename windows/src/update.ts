@@ -1,8 +1,8 @@
-// 应用内更新：先问当前入口的 Core /v1/app/manifest?platform=<windows|linux>&channel=<zh|en>（发版流程每次写的 windows-zh / windows-en、linux-zh / linux-en），
+// 应用内更新：先问当前入口的 Core /v1/app/manifest?platform=<windows|linux|linux-deb>&channel=<zh|en>（发版流程每次写的 windows-zh / windows-en、linux-zh / linux-en、linux-deb-zh / linux-deb-en），
 // 没有入口（分流页）、入口是本机核、入口不发安装包（404）或连不上时，问公开下载站（DOWNLOAD_SITES，下载页读的同一份 manifest）；
 // 下载站只取 manifest 和安装包，不登录、不当入口（安装包不写服务器入口，入口由发版流程决定，不在安装包里）。
 // 包的地址可以是入口下的相对路径、也可以是绝对 https:// 直链（R2 / 对象存储的 OTA 包，BUG-28）；http:// 明文不收。
-// 这一包跑在哪个平台就只认那个平台的包：Windows 认 .exe，Linux 认 .AppImage / .deb（AppImage 就地原子替换，.deb 交给系统安装器）。
+// 这一包跑在哪个平台就只认那个平台的包：Windows 认 .exe，AppImage 认 .AppImage（就地原子替换），.deb 认 .deb（交给系统安装器）。
 // PAM_UPDATE_SITES=off（familiar.env，治理版 / 自建者自己关）：一个地方都不问，状态是 off。
 // build 比自己大就把安装包下到 userData/updates、核对大小和 sha256（清单没写 sha256 当作没有更新）、再核签名（verify），就绪后推给页面（web lib/bridge.ts 的 update.get / pamNative.setUpdate / update.check）；
 // 什么时候查：启动后 1 分钟、之后每 30 分钟，以及页面连上 Core 时（update.connected，含发版重启 Core 后的重连；auto，1 分钟内只查一次）。
@@ -47,13 +47,17 @@ export const updateOff = (v: unknown): boolean => typeof v === 'string' && v.tri
  *  没发布本渠道（换个地方问），和这条路上压根没有更新服务（结论就定在 off，不是 unreachable） */
 export const NO_UPDATE_SERVICE = 'no_update_service'
 
-/** 壳跑在哪个平台的更新通道上：manifest 的 platform 取值和能装的包后缀都按它分开（Windows 的 NSIS 包装不到 Linux 上，反之亦然） */
-export type UpdatePlatform = 'win32' | 'linux'
-export const updatePlatform = (platform: unknown): UpdatePlatform => (platform === 'linux' ? 'linux' : 'win32')
-/** 各平台能装的包：Windows 是 NSIS 安装包；Linux 是 AppImage（就地原子替换）或 .deb（交给系统安装器） */
-export const PACKAGE_SUFFIXES: Record<UpdatePlatform, readonly string[]> = { win32: ['.exe'], linux: ['.AppImage', '.deb'] }
-/** 契约里 platform= 的取值（Core 的 dist/ota-manifest.json 键也是 windows-zh / linux-zh） */
-const channelOf = (p: UpdatePlatform): string => (p === 'linux' ? 'linux' : 'windows')
+/** 壳跑在哪个平台的更新通道上：manifest 的 platform 取值和能装的包后缀都按它分开（Windows / AppImage / deb 各认各的） */
+export type UpdatePlatform = 'win32' | 'linux' | 'linux-deb'
+/** Linux 从 AppImage 跑（process.env.APPIMAGE 有值）问 linux 通道；否则是按 .deb 装的，问 linux-deb 通道 */
+export const updatePlatform = (platform: unknown, appImage?: string): UpdatePlatform =>
+  (platform !== 'linux' ? 'win32' : appImage ? 'linux' : 'linux-deb')
+/** 各平台能装的包：Windows 是 NSIS 安装包；AppImage 只认 .AppImage，deb 安装只认 .deb */
+export const PACKAGE_SUFFIXES: Record<UpdatePlatform, readonly string[]> = {
+  win32: ['.exe'], linux: ['.AppImage'], 'linux-deb': ['.deb'],
+}
+/** 契约里 platform= 的取值（Core 的 dist/ota-manifest.json 键也是 windows-zh / linux-zh / linux-deb-zh） */
+const channelOf = (p: UpdatePlatform): string => (p === 'win32' ? 'windows' : p)
 
 const pathOf = (url: string): string => {
   try { return url.startsWith('/') ? url.split(/[?#]/)[0] : new URL(url).pathname } catch { return '' }
@@ -131,7 +135,7 @@ export function newerManifest(raw: unknown, currentBuild: number, platform: Upda
 export function packageFile(m: Pick<Manifest, 'url' | 'build'>, platform: UpdatePlatform = 'win32'): string {
   const name = pathOf(m.url).split('/').pop() ?? ''
   const ext = PACKAGE_SUFFIXES[platform].find((s) => name.toLowerCase().endsWith(s.toLowerCase())) ?? PACKAGE_SUFFIXES[platform][0]
-  return platform === 'linux' ? `Familiar-${m.build}${ext}` : `Familiar-Setup-${m.build}${ext}`
+  return platform === 'win32' ? `Familiar-Setup-${m.build}${ext}` : `Familiar-${m.build}${ext}`
 }
 
 export type UpdateNext = 'no_version' | 'unreachable' | 'latest' | 'ready' | 'download'

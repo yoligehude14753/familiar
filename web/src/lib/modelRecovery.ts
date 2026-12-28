@@ -32,6 +32,7 @@ export type ModelRecoveryState = {
   revision?: number | null
   message?: string | null
   error?: string | null
+  error_detail?: string | null
 }
 
 export type RecoverySource = {
@@ -60,7 +61,7 @@ export type RecoverySource = {
   state_msg?: string
   providers?: string[]
   reachable?: boolean
-  checks?: { id?: string; ok?: boolean; required?: boolean; error?: string | null }[]
+  checks?: { id?: string; ok?: boolean; required?: boolean; error?: string | null; error_detail?: string | null }[]
   paid?: boolean
   where?: string
   local?: boolean
@@ -111,8 +112,9 @@ export type RecoverResponse = {
   recovery?: ModelRecoveryState | null
   engines?: unknown[]
   choices?: RecoveryChoice[]
-  test?: { ok?: boolean; error?: string | null; checks?: unknown[] } | null
+  test?: { ok?: boolean; error?: string | null; error_detail?: string | null; checks?: unknown[] } | null
   error?: string | null
+  error_detail?: string | null
   reason?: string | null
   message?: string | null
   reason_code?: string | null
@@ -145,6 +147,9 @@ const CONFLICT_CODES = new Set(['conflict', 'config_changed'])
 const TOOLS_FAILURE_CODES = new Set(['unsupported', 'tools', 'tool_call', 'tool_failed', 'tools_failed', 'tool', 'tools_unsupported'])
 const TOOLS_FAILURE_RE = /没有按要求调用工具|不支持工具调用|不支持工具|tool.?call(?:ing)?.*(?:not|fail|unsupported)|does not support tool|tools?.*not supported/i
 
+/** models.recover 客户端超时：必须大于 Core RECOVER_BUDGET_S=300s，且小于 Core 路由 360s。 */
+export const RECOVER_MS = 330_000
+
 /** 接入时模型缺少 tool calling 能力：说明原因并给出下一步（换一个支持工具调用的模型或引擎）。 */
 export const toolsCapabilityNextStep = () => t('请换一个支持工具调用的模型或引擎，再接入。')
 export const toolsCapabilityMessage = () => t('这个模型不支持工具调用，不能作为主力模型，Familiar 的很多功能用不了。请换一个支持工具调用的模型或引擎，再接入。')
@@ -166,14 +171,14 @@ export function isToolsCapabilityFailure(input: unknown): boolean {
   }
   if (!input || typeof input !== 'object') return false
   const x = input as {
-    code?: unknown; reason_code?: unknown; message?: unknown; error?: unknown; text?: unknown
-    checks?: unknown; test?: { checks?: unknown; error?: unknown; message?: unknown } | null
-    recovery?: { reason_code?: unknown } | null; sources?: unknown[]
+    code?: unknown; reason_code?: unknown; message?: unknown; error?: unknown; text?: unknown; error_detail?: unknown
+    checks?: unknown; test?: { checks?: unknown; error?: unknown; message?: unknown; error_detail?: unknown } | null
+    recovery?: { reason_code?: unknown; error_detail?: unknown } | null; sources?: unknown[]
   }
   const code = String(x.reason_code ?? x.code ?? x.recovery?.reason_code ?? '').trim().toLowerCase()
   if (TOOLS_FAILURE_CODES.has(code)) return true
   if (toolsChecksFailed(x.checks) || toolsChecksFailed(x.test?.checks)) return true
-  const texts = [x.message, x.error, x.text, x.test?.error, x.test?.message]
+  const texts = [x.message, x.error, x.error_detail, x.text, x.test?.error, x.test?.error_detail, x.test?.message, x.recovery?.error_detail]
   return texts.some((v) => typeof v === 'string' && TOOLS_FAILURE_RE.test(v))
 }
 
@@ -422,10 +427,10 @@ export function localSourceIds(discover: { engines?: { where?: string; source_id
   return out
 }
 
-function isLoopbackUrl(raw: string): boolean {
+export function isLoopbackUrl(raw: string): boolean {
   try {
     const h = new URL(raw.trim()).hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    return h === '127.0.0.1' || h === 'localhost' || h === '::1' || h === '0.0.0.0'
+    return h === 'localhost' || h === '::1' || /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(h)
   } catch {
     return false
   }
@@ -606,13 +611,21 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v.trim() : ''
 }
 
+/** 在主错误文案后补上 error_detail（真实 HTTP 状态 / 上游原文）；没有 detail 时原样返回 base。 */
+export function appendErrorDetail(base: string, detail: string): string {
+  const b = typeof base === 'string' ? base : ''
+  const d = typeof detail === 'string' ? detail.trim() : ''
+  if (!d || b.includes(d)) return b
+  return b ? `${b}（${d}）` : d
+}
+
 /** Core 的 recovery.error 是可直接展示的可执行原因；没有时按稳定 reason_code 映射，
  *  绝不把 tools_unsupported 之类的明确失败退回到通用「恢复没有成功」。 */
 export function recoveryErrorText(r: ModelRecoveryState | null | undefined): string {
   if (!r) return ''
   const err = str(r.error)
-  if (err) return err
-  return reasonText(r.reason_code)
+  const base = err || reasonText(r.reason_code)
+  return appendErrorDetail(base, str(r.error_detail))
 }
 
 /** 从 running 响应建立等待身份；没有 operation_id 时不伪造等待对象。 */
@@ -763,6 +776,19 @@ export async function adoptAndUse(c: CoreClient, baseUrl: string, model?: string
   return recoverModels(c, { action: 'verify_and_use', source_id: String(r.id), ...(typeof nextRev === 'number' ? { rev: nextRev } : {}) })
 }
 
+function firstFailedCheckDetail(checks: unknown): string {
+  if (!Array.isArray(checks)) return ''
+  for (const c of checks) {
+    if (!c || typeof c !== 'object') continue
+    const x = c as { ok?: unknown; error_detail?: unknown }
+    if (x.ok === false) {
+      const detail = str(x.error_detail)
+      if (detail) return detail
+    }
+  }
+  return ''
+}
+
 function errorFromResponse(r: RecoverResponse, fallback: string): string {
   const testErr = typeof r.test?.error === 'string' ? r.test.error.trim() : ''
   let base = testErr
@@ -779,6 +805,9 @@ function errorFromResponse(r: RecoverResponse, fallback: string): string {
     const rc = r.reason_code || r.recovery?.reason_code
     base = reasonText(rc) || fallback
   }
+  const detail = str(r.error_detail) || str(r.recovery?.error_detail) || str(r.test?.error_detail)
+    || firstFailedCheckDetail(r.test?.checks) || firstFailedCheckDetail((r as { checks?: unknown }).checks)
+  base = appendErrorDetail(base, detail)
   if (isToolsCapabilityFailure(r)) {
     const next = toolsCapabilityNextStep()
     if (!base) return toolsCapabilityMessage()
@@ -789,7 +818,7 @@ function errorFromResponse(r: RecoverResponse, fallback: string): string {
 }
 
 /** 发一次 models.recover 并把响应规整为“明确成功 / 等待 / 待确认 / 失败 / 旧版不支持 / 结果未知”。 */
-export async function recoverModels(c: CoreClient, payload: Record<string, unknown>, timeoutMs = 300_000): Promise<RecoveryOutcome> {
+export async function recoverModels(c: CoreClient, payload: Record<string, unknown>, timeoutMs = RECOVER_MS): Promise<RecoveryOutcome> {
   let raw: RecoverResponse
   try {
     raw = await c.request<RecoverResponse>('models.recover', payload, timeoutMs)
@@ -846,9 +875,9 @@ export async function recoverModels(c: CoreClient, payload: Record<string, unkno
 }
 
 export const inspectRecovery = (c: CoreClient) => recoverModels(c, inspectRequest())
-export const verifyAndUse = (c: CoreClient, sourceId: string, rev?: number, timeoutMs = 300_000) => recoverModels(c, verifyRequest(sourceId, rev), timeoutMs)
-export const startAndUse = (c: CoreClient, engineId: string, rev?: number, timeoutMs = 300_000) => recoverModels(c, startRequest(engineId, rev), timeoutMs)
-export const installAndUse = (c: CoreClient, model?: string | null, rev?: number, timeoutMs = 300_000) => recoverModels(c, installRequest(model, rev), timeoutMs)
+export const verifyAndUse = (c: CoreClient, sourceId: string, rev?: number, timeoutMs = RECOVER_MS) => recoverModels(c, verifyRequest(sourceId, rev), timeoutMs)
+export const startAndUse = (c: CoreClient, engineId: string, rev?: number, timeoutMs = RECOVER_MS) => recoverModels(c, startRequest(engineId, rev), timeoutMs)
+export const installAndUse = (c: CoreClient, model?: string | null, rev?: number, timeoutMs = RECOVER_MS) => recoverModels(c, installRequest(model, rev), timeoutMs)
 
 export function choiceLabel(choice: RecoveryChoice): string {
   if (choice.action === 'start_and_use') return t('启动并使用')

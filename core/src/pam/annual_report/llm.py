@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..base.textnorm import has_text
+from ..model.runtime_health import is_local_url
 
 log = logging.getLogger("pam.annual_report.llm")
 
@@ -422,6 +423,8 @@ def _post(url: str, body: bytes, key: str, timeout: float):
     if key:
         headers["Authorization"] = f"Bearer {key}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    if is_local_url(url):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=timeout)
     return urllib.request.urlopen(req, timeout=timeout)  # 端点来自配置或公开默认，只有 OpenAI 对齐的 http(s)
 
 

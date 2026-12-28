@@ -159,6 +159,27 @@ def test_official_ota_manifest_is_merged_over_the_daily_one(tmp_path):
     assert ota_manifest_entry(tmp_path / 'nope', 'android-cn') is None
 
 
+@pytest.mark.parametrize('platform,channel,key,filename', [
+    ('linux', 'zh', 'linux-zh', 'linux-zh.AppImage'),
+    ('linux', 'en', 'linux-en', 'linux-en.AppImage'),
+    ('linux-deb', 'zh', 'linux-deb-zh', 'linux-zh.deb'),
+    ('linux-deb', 'en', 'linux-deb-en', 'linux-en.deb'),
+])
+def test_linux_ota_manifest_uses_exact_platform_channel_key(tmp_path, platform, channel, key, filename):
+    """AppImage 走 platform=linux，deb 走 platform=linux-deb：各自只认自己的键与文件，互不串台。"""
+    dist = tmp_path / 'dist'
+    dist.mkdir()
+    content = f'{platform}-{channel}'.encode()
+    (dist / filename).write_bytes(content)
+    sha = hashlib.sha256(content).hexdigest()
+    (dist / 'ota-manifest.json').write_text(json.dumps({
+        key: {'version': '0.6.4.1+641', 'build': 641, 'file': filename, 'sha256': sha, 'size': len(content)},
+    }))
+    body = manifest_body(tmp_path, platform, channel)
+    assert body['build'] == 641 and body['sha256'] == sha and body['size'] == len(content)
+    assert body['url'] == f'/v1/app/i/{sha[:16]}/{filename}'
+
+
 def test_old_official_installer_stops_before_download(tmp_path):
     repo = tmp_path / 'pam-own/core'
     repo.mkdir(parents=True)

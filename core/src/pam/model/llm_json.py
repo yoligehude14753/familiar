@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
 _NO = object()
 _OPEN = {"{": "}", "[": "]"}
-_THINK = re.compile(r"<think>.*?</think>", re.S)
+_THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
 _FENCE = re.compile(r"```[\w-]*\s*(.*?)```", re.S)
 MAX_STARTS = 500  # 最多试这么多个起始括号（防止一大段全是 { 的文字把这里拖成平方时间）
 _PY = {"True": "true", "False": "false", "None": "null"}
@@ -207,13 +207,16 @@ def _extract(t: str, want: str, repair: bool) -> Any:
 
 def extract(text: Any, *, want: str = "any", repair: bool = False) -> dict | list | None:
     """从模型输出里取 JSON：整段 → ``` 围栏 → 第一个配平的 {…}（want="any" 时也认 […]）→ 第一个括号到最后一个括号。取不到返回 None（不抛错）。
-    want="object" 只要对象（dict），遇到数组就接着往后找对象；repair=True 再试补全被截断的回复。<think>…</think> 先去掉，去掉后取不到再看原文。"""
+    want="object" 只要对象（dict），遇到数组就接着往后找对象；repair=True 再试补全被截断的回复。
+    有 <think>…</think>（不分大小写）时只从去掉思考块后的正文里取，绝不把思考块里的 JSON 当结果。"""
     if not isinstance(text, str):
         return None
     t = text.strip()
     if not t:
         return None
     cleaned = _THINK.sub("", t).strip()
+    if _THINK.search(t):
+        return _extract(cleaned, want, repair) if cleaned else None
     for cand in dict.fromkeys([cleaned, t]):
         if cand:
             v = _extract(cand, want, repair)

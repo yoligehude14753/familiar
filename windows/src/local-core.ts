@@ -17,6 +17,7 @@ import { homedir, tmpdir, userInfo } from 'node:os'
 import * as path from 'node:path'
 import { GROUP_ENABLED } from './features'
 import { VARIANT } from './variant'
+import { sameLoopbackOrigin } from './transport/route'
 import {
   FIREWALL_ALLOW_APP_HINT, FIREWALL_DROP_BLOCK_ENV, FIREWALL_RULE_NAME, firewallEnsureScript, firewallVerdict,
   parseFirewallAfterState, parseFirewallState, planFirewall, resolveCoreProgram,
@@ -77,12 +78,7 @@ export const SOLO_URL = soloUrl(soloPort())
 
 /** 仅用于本机核路由。IPC、权限和请求头仍按浏览器真实 origin 隔离。 */
 export function isLocalCoreUrl(url: string | null): boolean {
-  if (!url) return false
-  try {
-    const target = new URL(url)
-    if (target.hostname === 'localhost') target.hostname = '127.0.0.1'
-    return target.origin === SOLO_URL
-  } catch { return false }
+  return !!url && sameLoopbackOrigin(url, SOLO_URL)
 }
 const PROGRESS_EVERY_MS = 3000
 const UV_INSTALLER = 'https://astral.sh/uv/install.ps1'

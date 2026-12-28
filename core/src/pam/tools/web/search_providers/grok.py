@@ -26,7 +26,7 @@ from typing import Any
 import httpx
 
 from ....guard import subproc
-from .base import Provider, RateLimited, SearchOutput, SearchResult, Stalled
+from .base import Provider, RateLimited, SearchOutput, SearchResult, Stalled, is_local_target
 
 log = logging.getLogger("pam.web")
 
@@ -109,6 +109,8 @@ class GrokProvider(Provider):
     # ---------- 原生 HTTP 异步模式（WP5） ----------
     def _client(self) -> httpx.AsyncClient:
         kw: dict[str, Any] = {"timeout": httpx.Timeout(self.timeout_s, connect=min(8.0, self.timeout_s)), "follow_redirects": True}
+        if is_local_target(self.jobs_url):
+            kw["trust_env"] = False
         if self.proxy:
             kw["proxy"] = self.proxy
         return httpx.AsyncClient(**kw)

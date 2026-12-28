@@ -20,6 +20,14 @@ export function invalidateFirstScreenCache(): void {
   flight.forget(FIRST_SCREEN_KEY)
 }
 
+/** 只刷新 models.list 的订阅者：用于恢复操作等待期间的兜底轮询，不触发 models.discover / 局域网扫描。 */
+const MODELS_LIST_REFRESH_EVENT = 'pam:models-list'
+export function refreshModelsList(): void {
+  const key = cacheKey('models.list', '{}')
+  flight.forget(key)
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(MODELS_LIST_REFRESH_EVENT))
+}
+
 /** 只有仍是该 key 最新且未失效的请求才能提交结果 / 写缓存；旧代次的成功、失败回包一律丢弃。 */
 export function acceptQueryResult<T>(key: string, result: { data: T; token: number }): boolean {
   if (!flight.isCurrent(key, result.token)) return false
@@ -156,6 +164,12 @@ export function useQuery<T>(method: string, params: Record<string, unknown> = {}
     window.addEventListener(RESUME_EVENT, f)
     return () => window.removeEventListener(RESUME_EVENT, f)
   }, [enabled, online, run])
+  useEffect(() => {
+    if (!enabled || method !== 'models.list') return
+    const f = () => { if (online) void run(true) }
+    window.addEventListener(MODELS_LIST_REFRESH_EVENT, f)
+    return () => window.removeEventListener(MODELS_LIST_REFRESH_EVENT, f)
+  }, [enabled, method, online, run])
   // 没有 Core 上下文：明确的空态 —— 没有数据、没有错误、不转圈（没有请求会来），也不会自己变成就绪。
   // 消费方拿到的形状和其它状态完全一样（data / error / loading / status / refetch / setData），不用改一行。
   if (!c) return { data: null, error: null, loading: false, status: 'loading' as QueryStatus,

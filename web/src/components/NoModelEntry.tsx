@@ -9,7 +9,7 @@
 // 引擎启动/安装按 Core actions 走 start_and_use / install_and_use / verify_and_use；旧 Core 没有 recovery 契约时明确提示并保留原有单步入口。
 // 就绪页另有「安装推理引擎」（EngineInstall）：Core 所在机器（Linux / Mac / Windows，NVIDIA、AMD、Intel Arc、Apple 芯片）能装、没有引擎时由 models.engine_plan 给出；装不了的给分类好的原因和下一步；估算和进度的话由 Core 写好，这里只显示。
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { go, useConn, useCore, useEvents, useQuery } from '../lib/core'
+import { go, refreshModelsList, useConn, useCore, useEvents, useQuery } from '../lib/core'
 import type { CoreClient } from '../lib/client'
 import { Icon } from './Icon'
 import { FailDetails, clearErrorToasts, toast } from './ui'
@@ -25,7 +25,7 @@ import { ENGINE_MS, INSTALL_POLL_MS, adoptError, canAdopt, canForceInstall, canS
 import { usePoll } from '../lib/poll'
 import { RecoveryPanel, useHealthExpiry, useRecoveryPending } from './ModelRecovery'
 import {
-  availabilityOf, availabilityText, hasPreciseRecovery, hasRecoveryContract, inspectRecovery, installAndUse, localSourceIds,
+  RECOVER_MS, availabilityOf, availabilityText, hasPreciseRecovery, hasRecoveryContract, inspectRecovery, installAndUse, localSourceIds,
   isToolsCapabilityFailure, pendingFromResponse, pendingMatchesEngine, reasonText, recoverModels, recoveryErrorText, recoveryRevision,
   recoveryRunning, recoveryStageText, recoverySummary, startAndUse, targetVerifyRequest, toolsCapabilityNextStep,
   type ModelRecoveryView, type RecoveryOutcome,
@@ -193,6 +193,9 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
     // 失败原因已经写进这一行下面（RecoveryPanel 也会显示），不再弹重复的红色 toast。
     if (o.refresh) onChangedRef.current?.()
   })
+  // models.updated 推送丢失时的兜底：pending 未清就每 2.5 秒只刷新 models.list，不触发 models.discover / 局域网扫描；
+  // 终态清掉 pending 后自动停。
+  usePoll(refreshModelsList, 2500, !!pendingState.pending)
   const serverRec = view?.recovery
   const serverRunning = recoveryRunning(view)
   /** 这台引擎是否有 Core 正在跑的 recovery 操作（即使 models.recover 的回包还没回来，models.updated 已经带出 operation 阶段）。 */
@@ -279,7 +282,7 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
         return
       }
       let res: RecoveryOutcome
-      try { res = await recoverModels(c, req, ENGINE_MS) }
+      try { res = await recoverModels(c, req, RECOVER_MS) }
       catch (x) { res = { kind: 'error', ok: false, message: userMessage(x), error: x } }
       setBusy('')
       if (res.kind === 'success') { clearErrorToasts(); toast(res.message, { tone: 'ok' }); finishStarted(e) }
@@ -294,7 +297,7 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
     }
     if (action === 'install') {
       let res: RecoveryOutcome
-      try { res = await installAndUse(c, e.model || undefined, recoveryRevision(view), ENGINE_MS) }
+      try { res = await installAndUse(c, e.model || undefined, recoveryRevision(view), RECOVER_MS) }
       catch (x) { res = { kind: 'error', ok: false, message: userMessage(x), error: x } }
       setBusy('')
       if (res.kind === 'success') { clearErrorToasts(); toast(res.message, { tone: 'ok' }); finishStarted(e) }
@@ -314,7 +317,7 @@ export function EngineList({ engines, onAdopted, onStarted, onChanged, view }: {
         return
       }
       let res: RecoveryOutcome
-      try { res = await startAndUse(c, e.engine_id, recoveryRevision(view), ENGINE_MS) }
+      try { res = await startAndUse(c, e.engine_id, recoveryRevision(view), RECOVER_MS) }
       catch (x) { res = { kind: 'error', ok: false, message: userMessage(x), error: x } }
       setBusy('')
       if (res.kind === 'success') { setStarting(null); clearErrorToasts(); toast(res.message, { tone: 'ok' }); finishStarted(e) }
@@ -544,7 +547,8 @@ export function EngineInstall({ onDone, onChanged, known, view }: {
     }
   }, [c, miss, notifyDone, supported])
   usePoll(readProgress, INSTALL_POLL_MS, st === 'running' || waiting)
-  usePoll(() => onChangedRef.current?.(), 2500, !!pending.pending)
+  // 等待安装/验证期间只刷新 models.list，不触发 onChanged（设置页的 onChanged 会顺带全量 discover / 扫局域网）。
+  usePoll(refreshModelsList, 2500, !!pending.pending)
   useEvents(['models.updated'], (e) => {
     const rec = (e.payload as { recovery?: { operation_id?: unknown; state?: unknown } } | null)?.recovery
     const curOp = opRef.current || pending.pending?.operationId || ''

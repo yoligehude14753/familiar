@@ -22,7 +22,9 @@
 # 这台没有真 Windows 机器验证过：真机清单见 docs/design/engine-model-install.md「Windows 手动验证」。
 from __future__ import annotations
 
+import ipaddress
 import json
+import locale
 import math
 import os
 import re
@@ -32,6 +34,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 from ..base import oscompat
 
@@ -42,6 +45,10 @@ PRESET = "familiar-engine"
 DEFAULT_FEED = "https://github.com/Niko1221/Strata/releases/latest/download"
 EXTRA_DL_GB = 10      # MTP 草稿层、读图编码器、引擎、依赖（和 install_engine.sh 同值）
 DISK_MARGIN_GB = 15
+NVIDIA_SMI_TIMEOUT_S = 15
+POWERSHELL_ADAPTER_TIMEOUT_S = 30
+PROBE_TIMEOUT_S = 3
+PLAN_BUDGET_S = NVIDIA_SMI_TIMEOUT_S + POWERSHELL_ADAPTER_TIMEOUT_S + PROBE_TIMEOUT_S + 7  # 安装前 --plan 的总时间预算
 
 # 镜像 / 代理变量：Core 起安装器子进程时经 engines.INSTALL_ENV_VARS 显式带上（oscompat.child_env 的白名单默认不给），
 # 这里再兜一层 —— 独立跑 `python -m pam.model.engine_win`、或 Core 那份白名单又变了时，install.ps1 和 strata launch
@@ -72,8 +79,15 @@ PLAN_TABLE = (
     ("gyro-s", "gyro", "Gyro-S", "Qwen3.8-Flash-Next Gyro-S（最省内存）", 58.5, 27.6, 25.8, 1),
 )
 AMD_OK = re.compile(r"rx *[679][0-9]{3}|8060s|ryzen ai max|strix halo", re.I)  # Windows 上游：rdna2（RX 6000）、rdna3（RX 7000 和 Strix Halo）、rx9070（RX 9000）
+NV_OK = re.compile(r"rtx *(?:[345][0-9]{3}|a[0-9]{4}|pro|ada|blackwell)", re.I)
 STRIX = re.compile(r"8060s|ryzen ai max|strix halo", re.I)  # 统一内存：显存就是内存，不能把「显存」再加一遍
 VIRTUAL_GPU = re.compile(r"microsoft basic|basic display|remote display|virtual display|parsec|standard vga|idd |indirect display", re.I)  # 无头云机的假适配器：不算真显卡
+
+
+def _nvidia_supported(name: str) -> bool:
+    """Windows 上支持的 NVIDIA 卡（RTX 30 / 40 / 50）：Quadro / GTX / 旧 RTX 20 系不在上游清单里。"""
+    return bool(re.search(r"nvidia|geforce|rtx", name, re.I) and not re.search(r"quadro", name, re.I) and NV_OK.search(name))
+
 
 # 六步的 id 与序号（和 install_engine.sh 的 step_index / stage_of 逐字一致）
 STEP_IDS = ("detect", "plan", "terminal", "model", "unit", "wait")
@@ -151,11 +165,29 @@ def next_for(cls: str, data_dir: str = "", log_dir: str = "") -> str:
     }.get(cls, f"完整日志在 {log_dir}\\install.log；到这台机器上手动运行 strata launch 看具体报错")
 
 
+def _decode_output(raw: bytes) -> str:
+    """解码命令输出：UTF-8（PowerShell 现在显式设了）→ 本机区域编码（中文 Windows OEM 的 GBK）→ gb18030 兜底。"""
+    if isinstance(raw, str):
+        return raw
+    raw = raw or b""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    enc = locale.getpreferredencoding(False)
+    if enc and enc.lower().replace("_", "-") not in ("utf-8", "utf8"):
+        try:
+            return raw.decode(enc)
+        except (UnicodeDecodeError, LookupError):
+            pass
+    return raw.decode("gb18030", errors="replace")
+
+
 def _run(argv, timeout=60, env=None):
     """(退出码, 输出)。找不到命令 127，超时 124。"""
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
-        return r.returncode, (r.stdout or "") + (r.stderr or "")
+        r = subprocess.run(argv, capture_output=True, timeout=timeout, env=env, stdin=subprocess.DEVNULL)
+        return r.returncode, _decode_output((r.stdout or b"") + (r.stderr or b""))
     except FileNotFoundError:
         return 127, "not found"
     except subprocess.TimeoutExpired:
@@ -180,7 +212,8 @@ def _mem_gb_real() -> int:
     return int(ms.ullTotalPhys / 1073741824 + 0.5)
 
 
-ADAPTER_PS = ("Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | "
+ADAPTER_PS = ("[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+              "Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | "
               "Where-Object { $_.DriverDesc } | ForEach-Object { $m = $_.'HardwareInformation.qwMemorySize'; "
               "if ($m -is [byte[]]) { $m = [BitConverter]::ToUInt64($m, 0) }; \"$($_.DriverDesc), $([int64]($m / 1MB))\" }")
 
@@ -193,9 +226,24 @@ def _lines(text: str):
             yield name.strip(), (int(mb) if mb.isdigit() else 0)
 
 
+def _nvidia_smi(env) -> str:
+    """找 nvidia-smi：PATH 优先，再 Windows 两个标准安装位置，都没有时交回名字让调用方报 not found。"""
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    for path in (
+        os.path.join(env.get("SystemRoot", r"C:\Windows"), "System32", "nvidia-smi.exe"),
+        os.path.join(env.get("ProgramFiles", r"C:\Program Files"), "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"),
+    ):
+        if os.path.isfile(path):
+            return path
+    return "nvidia-smi"
+
+
 def detect(env, run=_run) -> dict:
     """平台、显卡、显存、内存、磁盘。钩子模式（设了 ENGINE_NVIDIA_SMI_OUT / ENGINE_UNAME_S）不碰真机器。"""
-    hooked = "ENGINE_NVIDIA_SMI_OUT" in env or "ENGINE_UNAME_S" in env
+    # ENGINE_UNAME_S 单独设置时只在真正执行命令的路径下视为钩子；测试注入假 run 时仍要能验证真实的 PowerShell 回退。
+    hooked = "ENGINE_NVIDIA_SMI_OUT" in env or "ENGINE_AMD_OUT" in env or ("ENGINE_UNAME_S" in env and run is _run)
     os_name = env.get("ENGINE_UNAME_S") or ("Windows" if hooked else __import__("platform").system())
     arch = (env.get("ENGINE_UNAME_M") or ("AMD64" if hooked else __import__("platform").machine())).upper()
     arch = {"X86_64": "AMD64", "ARM64": "ARM64", "AARCH64": "ARM64"}.get(arch, arch)
@@ -203,16 +251,20 @@ def detect(env, run=_run) -> dict:
     major = int(re.match(r"(\d+)", ver).group(1)) if re.match(r"(\d+)", ver or "") else 0
     gpus: list[tuple[str, int, str]] = []  # (名称, 显存 MB, 厂商)
     bad = ""  # 真实存在、但 Strata 在 Windows 上没有引擎的显示适配器（Intel 显卡、Radeon 核显、Windows on ARM 的集显）：plan 里要报出真名
-    smi = env["ENGINE_NVIDIA_SMI_OUT"] if "ENGINE_NVIDIA_SMI_OUT" in env else ("" if hooked else run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], 15)[1])
+    smi = env["ENGINE_NVIDIA_SMI_OUT"] if "ENGINE_NVIDIA_SMI_OUT" in env else (
+        "" if hooked else run([_nvidia_smi(env), "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"], NVIDIA_SMI_TIMEOUT_S)[1])
     for name, mb in _lines(smi):
         gpus.append((name, mb, "nvidia"))
     if not gpus:
-        adapters = env["ENGINE_AMD_OUT"] if "ENGINE_AMD_OUT" in env else ("" if hooked else run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ADAPTER_PS], 30)[1])
+        adapters = env["ENGINE_AMD_OUT"] if "ENGINE_AMD_OUT" in env else (
+            "" if hooked else run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ADAPTER_PS], POWERSHELL_ADAPTER_TIMEOUT_S)[1])
         for name, mb in _lines(adapters):
             if not name or VIRTUAL_GPU.search(name):
                 continue
             if re.search(r"amd|radeon", name, re.I) and AMD_OK.search(name):
                 gpus.append((name, mb, "amd"))
+            elif _nvidia_supported(name):
+                gpus.append((name, mb, "nvidia"))
             else:
                 bad = bad or name
     mem = int(env["ENGINE_MEM_GB"]) if env.get("ENGINE_MEM_GB", "").isdigit() else (0 if hooked else _mem_gb_real())
@@ -299,13 +351,33 @@ def make_plan(info: dict, env, want_model: str = "", port: int = 18099) -> dict:
     return out
 
 
-def _probe(port: int, timeout: float = 3.0) -> bool:
+def _probe(port: int, timeout: float = PROBE_TIMEOUT_S) -> bool:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    for host in ("127.0.0.1", "[::1]"):
+        try:
+            with opener.open(f"http://{host}:{port}/v1/models", timeout=timeout) as r:
+                if r.status == 200:
+                    return True
+        except Exception:  # noqa: BLE001 —— 没有服务、连不上都算没起来
+            continue
+    return False
+
+
+def _is_local_url(url: str) -> bool:
+    """请求目标是本机或局域网（回环 / 私网 / 链路本地 / localhost / .local / 单段主机名）时不走系统代理。"""
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(f"http://127.0.0.1:{port}/v1/models", timeout=timeout) as r:
-            return r.status == 200
-    except Exception:  # noqa: BLE001 —— 没有服务、连不上都算没起来
+        host = (urlsplit(str(url or "")).hostname or "").strip("[]").lower()
+    except ValueError:
         return False
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".local"):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return bool(ip.is_loopback or ip.is_private or ip.is_link_local)
+    except ValueError:
+        return "." not in host
 
 
 def _dir_kb(paths) -> int:
@@ -465,7 +537,8 @@ class Installer:
         原来 timeout=120：国内被 objects.githubusercontent.com 的 RST / 黑洞卡住时，前端就一直显示「安装中」。
         这里和 install_engine.sh 的 curl --connect-timeout 10 --max-time 30 --retry 2 对齐（总等待 ≤ 40 s），
         被重置时抛一句能照着做的话（classify 认 connection reset → network 类）。"""
-        opener = urllib.request.build_opener()
+        opener = (urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                  if _is_local_url(url) else urllib.request.build_opener())
         req = urllib.request.Request(url, headers={"User-Agent": "Familiar-EngineInstaller"})
         last: Exception | None = None
         for attempt in range(3):
