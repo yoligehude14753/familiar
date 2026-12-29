@@ -21,7 +21,7 @@ def test_progress_carries_failure_class_and_next_step(app):  # noqa: F811
     write_log(app, "STEP:start:model\nPROGRESS:" + json.dumps({"text": "已下 3 / 94 GB"}) + "\n"
               + "FAILURE:" + json.dumps({"step": "model", "class": "disk", "next": "清出磁盘空间后重试"}, ensure_ascii=False) + "\nSTEP:fail:model:No space left on device\n")
     p = engines.install_progress(app)
-    assert p["state"] == "failed" and p["step"] == "model" and p["fail_code"] == "disk" and p["fail_text"] == "清出磁盘空间后重试" and "class" not in p and "next" not in p and "No space" in p["error"]
+    assert p["state"] == "failed" and p["step"] == "model" and p["fail_code"] == "disk" and p["fail_text"] == "清出磁盘空间后重试" and "class" not in p and "next" not in p and p["error"] == "磁盘空间不够。"
 
 
 def test_old_scripts_without_failure_line_still_work(app):  # noqa: F811
@@ -221,3 +221,19 @@ async def test_setup_engine_start_refusal_keeps_busy_and_does_not_fall_back_to_m
     assert r.get("error") or r.get("auto_start_reason")
     assert ran == []
     assert not engines._state(app).get("starting")
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_model_installation_copy_keeps_diagnostics_out_of_user_fields(lang):
+    from pam.model import engine_win
+    from pam.model.model_errors import public_model_result
+
+    for cls in ("network", "disk", "permission", "startup", "unknown"):
+        text = engine_win.next_for(cls, "C:/private/path", "/tmp/internal", lang=lang)
+        assert text and not any(word in text for word in ("C:/", "/tmp", "STRATA_", "launch", ".log", "github.com"))
+        assert any("一" <= ch <= "鿿" for ch in text) == (lang == "zh")
+    plan = engines._present_install_plan({"ok": False, "reason": "读取安装计划失败：OSError"}, lang)
+    assert plan["reason"] == ("Could not read the installation plan." if lang == "en" else "无法读取安装计划。")
+    for error in ("database is locked", "[Errno 2] '/Users/test/keys/source.key'"):
+        result = public_model_result({"state": "failed", "reason_code": "verify_failed", "error": error, "error_detail": error}, lang)
+        assert result["error_detail"] is None and error not in result["error"]
+        assert ("verification failed" if lang == "en" else "验证失败") in result["error"]

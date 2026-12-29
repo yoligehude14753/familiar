@@ -54,7 +54,7 @@ export function userErrorByCode(code: string | undefined): string {
     case 'timeout': case 'too_large': case 'overloaded': return tr('等了太久没有回应，再试一次。') // Core 回的三个「稍后重试」码（M58）：同一个现有的通用状态，不新写文案
     case 'busy': return tr('还在回复上一条，稍等一下。')
     case 'not_found': return tr('找不到这项内容，可能已经删掉了。')
-    case 'disk_full': return tr('Familiar 那台机器空间不够了，在 设置 › 数据 里看看哪些占地方。')
+    case 'disk_full': return tr('Agent Computer 空间不足，请到设置 › 备份与重置 › 自动备份查看占用。')
     case 'forbidden': case 'denied': case 'refused': return tr('这件事现在不允许做。')
     case 'module_disabled': case 'module_off': return tr('这个功能现在是关着的，打开后再试。')
     case 'unavailable': case 'not_available': case 'not_configured': case 'not_supported': return tr('这个功能现在用不了。')

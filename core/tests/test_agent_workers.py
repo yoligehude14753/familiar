@@ -85,6 +85,7 @@ def test_ensure_schema_is_idempotent_and_routes_declare_node_surface(app):
     assert set(names) == {
         "agent_worker.enqueue", "agent_worker.register", "agent_worker.claim", "agent_worker.heartbeat", "agent_worker.progress",
         "agent_worker.complete", "agent_worker.fail", "agent_worker.unknown", "agent_worker.cancel",
+        "agent_worker.unregister",
     }
     for route in registered:
         assert route.owner and route.kind in ("read", "write", "stream")
@@ -207,6 +208,31 @@ async def test_node_principal_comes_only_from_authenticated_subject(app, workers
     assert res["node"]["max_concurrency"] == 2
 
 
+async def test_cli_register_renew_select_and_claim_without_a_default_limit(workers, rpc, clock):
+    caps = ["agent.computer.dsh", "agent.computer.codex"]
+    conn = node_conn("mac")
+    workers.register_node("mac", caps, 5)
+    for params in ({"capabilities": caps}, {"capabilities": caps, "max_concurrency": None}):
+        registered = await rpc.call("agent_worker.register", params, conn)
+        assert registered["node"]["max_concurrency"] is None
+    assert workers.renew_node("mac")["max_concurrency"] is None
+    for i in range(65):
+        tid = f"cli-{i}"
+        workers.enqueue(**task_params(tid, required_capability=caps[i % 2]))
+        assert workers.claim("mac")["task_id"] == tid
+    snapshot = workers.worker_snapshot()[0]
+    assert (snapshot["max_concurrency"], snapshot["active"], snapshot["available"]) == (None, 65, None)
+    assert workers.select_candidate_for_executors(None, None, {"mac"}) == ("mac", caps[0])
+    workers.enqueue(**task_params("next"))
+    assert workers.register_node("mac", caps, 65)["max_concurrency"] == 65
+    assert workers.select_candidate_for_executors(None, None, {"mac"}) is None
+    assert workers.claim("mac") is None
+    workers.register_node("mac", caps)
+    clock.t += workers.node_lease_s + 1
+    assert workers.claim("mac") is None
+    assert workers.worker_snapshot()[0]["available"] == 0
+
+
 async def test_claim_matches_capability_and_offline_target_stays_queued(app, workers, rpc, clock):
     clock.t = 3_000.0
     workers.register_node("node-a", ["agent.computer.dsh"], max_concurrency=2)
@@ -241,6 +267,8 @@ async def test_claim_matches_capability_and_offline_target_stays_queued(app, wor
     workers.enqueue("task-cmd", "main", "agent.computer.subtask", {"instruction": "做 C"}, "agent.computer.dsh", target_node_id=None)
     res = await rpc.call("agent_worker.claim", {}, node_conn("node-cmd"))
     assert res["task"]["task_id"] == "task-cmd" and res["task"]["attempt"] == 1
+    workers.enqueue(**task_params("task-cmd-2", target_node_id="node-cmd"))
+    assert workers.claim("node-cmd")["task_id"] == "task-cmd-2"
 
 
 async def test_claim_cas_prevents_double_claim_and_preserves_attempt(app, workers, rpc, clock):
@@ -294,8 +322,9 @@ async def test_lease_expiry_retry_safe_is_monotonic_and_rejects_late_attempt(app
             "task_id": "task-retry", "attempt": 1, "fence": 1, "result": {"ok": True},
         }, node_conn("node-a"))
     assert e.value.code == "conflict" and e.value.extra.get("reason") == "lease_expired"
-    row = workers.get("task-retry")
-    assert row["status"] == "running" and row["attempt"] == 1 and row["result"] is None
+    # get() 会主动清算到期租约。直接查库，单独验证被拒的回包没有改动旧代任务。
+    row = app.db.one("SELECT status, attempt, fence, result_json FROM agent_worker_tasks WHERE task_id=?", ("task-retry",))
+    assert row == {"status": "running", "attempt": 1, "fence": 1, "result_json": None}
 
     # claim 在同一个 CAS 事务里重排 + 再领取；attempt / fence 单调递增
     second = (await rpc.call("agent_worker.claim", {}, node_conn("node-a")))["task"]

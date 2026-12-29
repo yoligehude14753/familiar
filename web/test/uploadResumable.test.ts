@@ -4,6 +4,7 @@
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { attach } from '../src/lib/attach'
 import { uploadResumable } from '../src/lib/resumable'
 
 const CHUNK = 4
@@ -175,4 +176,33 @@ test('每块带 SHA-256；Core 回 422 时按它的 offset 重传这一块', asy
   assert.deepEqual(core.got.get('up1'), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
   assert.equal(core.sums[0], '054edec1d0211f624fed0cbca9d4f9400b0e491c43742af2c5b0abebf0c990d8') // [0,1,2,3] 的 SHA-256
   assert.equal(core.sums[0], core.sums[1])
+})
+
+test('D1：同名文件新旧两版上传完成后，发送只取第二版的文件和内容', async () => {
+  const core = fakeCore()
+  const saved = globalThis.fetch
+  globalThis.fetch = core.fetch as any
+  const store = attach({ ...client, info: { state: 'connected' } })
+  const add = (item: File) => new Promise<void>((resolve, reject) => {
+    const off = store.subscribe(() => {
+      const d = store.list('chat').find(d => d.file === item)
+      if (d?.status === 'done' || d?.status === 'error') {
+        off()
+        if (d.status === 'error') reject(new Error(d.err))
+        else resolve()
+      }
+    })
+    store.add('chat', [item])
+  })
+  try {
+    await add(file)
+    const revised = new Uint8Array(10).fill(7)
+    await add(new File([revised], file.name))
+    assert.deepEqual(store.take('chat').map(a => a.file_id), ['upl_up2'])
+    assert.deepEqual(core.got.get('up2'), [...revised])
+    assert.deepEqual(store.list('chat'), [])
+  } finally {
+    globalThis.fetch = saved
+    store.dispose()
+  }
 })

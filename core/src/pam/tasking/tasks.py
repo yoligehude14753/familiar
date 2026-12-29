@@ -28,6 +28,7 @@ from ..initiative import proactive_ledger
 from ..phone import phone_tasks, phone_use
 from ..runtime import shutdown
 from .background import OWNER_KEY, PAUSED, Halted
+from .temporal import evaluate_ephemeral_task_expiry, infer_ephemeral_task_until
 from ..conf.config_check import policy_schedule
 from ..store.db import dumps, new_id, now, write_off_loop
 from ..store.events import TASKS_UPDATED
@@ -163,6 +164,7 @@ class Tasks:
         self.user_stopped: set[str] = set()  # 被「停止这一次」停下的 run_id：记 cancelled / stopped，不重试
         self._gate_users: dict[str, set[str]] = {}  # 准入票 key（sched:<job_id>）→ 已经获准、还没退出这次运行的 run_id：票只在这个集合空了才还
 
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._migrate_continuations()
         self._migrate_automation_v1()
 
@@ -176,9 +178,38 @@ class Tasks:
         return quota
 
     def _on_quota_change(self, resource_id: str) -> None:
-        if resource_id in (SCHEDULED_RESOURCE, SCHEDULED_BG_RESOURCE):
-            with contextlib.suppress(RuntimeError):  # 这个调度器所在的事件循环已经关了（同进程先后多个 App）
-                self._changed.set()
+        if resource_id not in (SCHEDULED_RESOURCE, SCHEDULED_BG_RESOURCE):
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = self._loop
+            if loop is None or loop.is_closed():
+                return
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(self._wake_changed)  # 配额可能在工作线程里释放：Event.set 必须回事件循环线程
+            return
+        self._loop = loop
+        self._wake_changed()
+
+    def _bind_loop(self) -> None:
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+
+    def _wake_changed(self) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = self._loop
+            if loop is not None and not loop.is_closed():
+                with contextlib.suppress(RuntimeError):
+                    loop.call_soon_threadsafe(self._changed.set)
+            return
+        self._loop = loop
+        with contextlib.suppress(RuntimeError):  # 这个调度器所在的事件循环已经关了（同进程先后多个 App）
+            self._changed.set()
 
     def slot_for(self, task: dict, run_id: str) -> "run_center.Slot":
         """这次运行的执行位：Familiar 自己推进的活排 scheduled_bg，其余排 scheduled（哪类共用哪个资源只在这里定）。"""
@@ -307,6 +338,10 @@ class Tasks:
         min_m = float(pol.get("tasks.background_min_interval_m", 5))
         if kind == "interval" and sch.interval_seconds(spec) < min_m * 60:
             raise ValueError(f"后台建的任务最密 {min_m:g} 分钟一次")
+        inferred_until = None
+        if until_at is None:
+            inferred_until, _ = infer_ephemeral_task_until(title, prompt, done_when, key, schedule_key=schedule_key, created_at=now(), tz=self.tz)
+        effective_until = until_at if until_at is not None else inferred_until
         old = self.tracking_for(key, title)
         if old:
             out = {"job_id": old["job_id"], "title": old["title"], "object_key": key}
@@ -314,7 +349,8 @@ class Tasks:
                 return {**out, "existing": True, "finished": True, "finished_reason": old["finished_reason"]}
             if old["created_by"] != "assistant":
                 return {**out, "existing": True}
-            fields = {"title": title, "prompt": prompt, "done_when": done_when, "until_at": until_at}
+            upd_until = until_at if until_at is not None else (inferred_until if old.get("until_at") is None else None)
+            fields = {"title": title, "prompt": prompt, "done_when": done_when, "until_at": upd_until}
             if schedule_key != old["schedule_key"]:
                 fields["schedule_key"] = schedule_key
             self.update(old["job_id"], **fields)
@@ -322,7 +358,7 @@ class Tasks:
         cap = int(pol.get("tasks.background_active_max", 5))  # 用户决定（D-PRO-09）：自建的跟进任务 + 目标合计上限 5；到上限不再新建（已有的照常更新）
         if self.assistant_active() >= cap:
             raise ValueError(f"Familiar 自己替他跟着的事已到 {cap} 件上限，先收掉一件再建")
-        task = self.create(title, CHECK_ONLY.format(key=key) + prompt, schedule_key, goal_id=goal_id, done_when=done_when, until_at=until_at,
+        task = self.create(title, CHECK_ONLY.format(key=key) + prompt, schedule_key, goal_id=goal_id, done_when=done_when, until_at=effective_until,
                            created_by="assistant", object_key=key, source=source)
         from ..chat.session_store import MAIN
 
@@ -373,6 +409,34 @@ class Tasks:
             expired += 1
             payload = {"job_id": r["job_id"], "change": "finished", "finished_reason": "deadline"}
             if _defer is not None:  # 事务在工作线程里提交：事件回到原循环、提交后再发
+                _defer.append(lambda p=payload: self.bus.emit(TASKS_UPDATED, p))
+            else:
+                self.bus.emit(TASKS_UPDATED, payload)
+        # 历史遗留的无截止时间敏感跟进任务（仅助手自建，不动用户自建提醒和工程监控）：超期自动结束
+        pol = design.policy("goals")
+        past_days = int(pol.get("tasks.ephemeral_past_event_days", 7))
+        max_age_days = int(pol.get("tasks.ephemeral_max_age_days", 14))
+        unbounded = self.db.all(
+            "SELECT job_id, title, prompt, done_when, object_key, schedule_key, created_by, until_at, created_at"
+            " FROM tasks WHERE kind='agent' AND enabled>=0 AND until_at IS NULL AND created_by='assistant'"
+        )
+        for r in unbounded:
+            if not evaluate_ephemeral_task_expiry(r, now_ts=t, tz=self.tz, past_event_days=past_days, max_age_days=max_age_days):
+                continue
+            if self.running_run(r["job_id"]):
+                continue
+            with self.db.write() as c:
+                changed = c.execute(
+                    "UPDATE tasks SET enabled=?, next_run_at=NULL, finished_reason='expired', finished_at=?, finish_requested=NULL, updated_at=?"
+                    " WHERE job_id=? AND kind='agent' AND enabled>=0 AND until_at IS NULL AND created_by='assistant'"
+                    " AND NOT EXISTS (SELECT 1 FROM task_runs WHERE job_id=tasks.job_id AND status IN ('queued','running'))",
+                    (DONE, t, t, r["job_id"]),
+                ).rowcount
+            if not changed:
+                continue
+            expired += 1
+            payload = {"job_id": r["job_id"], "change": "finished", "finished_reason": "expired"}
+            if _defer is not None:
                 _defer.append(lambda p=payload: self.bus.emit(TASKS_UPDATED, p))
             else:
                 self.bus.emit(TASKS_UPDATED, payload)
@@ -494,7 +558,7 @@ class Tasks:
 
     def visible(self) -> list[dict]:
         """目标页「追踪」里显示的任务（tasks-tracking A2–A5）：agent 建的任务（不含跑完的一次性任务）+ 清单不为空时的 heartbeat-check。
-        排序：启用的按下次运行（运行中按这次的计划时间），暂停的在后，heartbeat 最后。每项带 state、last_run。"""
+        启用或运行中、暂停、已结束依次排列。各状态内普通任务按计划时间排，留意清单排在同状态的最后。"""
         keep = now() - float(design.policy("goals").get("tasks.finished_visible_days", 7)) * 86400  # 条件达成 / 到期结束的留几天，显示「已完成」
         rows = self.db.all("SELECT * FROM tasks WHERE (enabled>=0 AND (kind='agent' OR job_id=?))"
                            " OR (kind='agent' AND enabled=? AND finished_reason IS NOT NULL AND finished_at>=?)", (VISIBLE_HEARTBEAT, DONE, keep))
@@ -510,7 +574,8 @@ class Tasks:
                 r["checklist_count"] = len(hb_items)
             r["_sort_at"] = (r["last_run"]["scheduled_for"] or r["last_run"]["started_at"]) if running else r["next_run_at"]
             out.append(r)
-        out.sort(key=lambda r: (r["job_id"] == VISIBLE_HEARTBEAT, r["state"] == "done", r["state"] == "paused", r["_sort_at"] is None, r["_sort_at"] or 0, r["created_at"]))
+        out.sort(key=lambda r: (r["state"] == "done", r["state"] == "paused", r["job_id"] == VISIBLE_HEARTBEAT,
+                                r["_sort_at"] is None, r["_sort_at"] or 0, r["created_at"]))
         for r in out:
             r.pop("_sort_at", None)
         return out
@@ -836,7 +901,7 @@ class Tasks:
             cur = c.execute("SELECT status, finished_at FROM task_runs WHERE run_id=?", (run_id,)).fetchone()
             executing = cur is not None and cur["finished_at"] is None
         self.user_stopped.add(run_id)
-        self._changed.set()
+        self._wake_changed()
         self._book_run(job_id, False)  # 登记表只是投影：还没退出就仍是在做，退出了就按 Tasks 的表记结局
         return {"status": "cancelled", "run_id": run_id, "executing": bool(executing)}
 
@@ -876,7 +941,7 @@ class Tasks:
             # 写终态后照统一入口发布收尾：登记表那件跟着收工、推 run_finished。
             # 只改库不发布的话运行中心那一行仍是「在跑」，它给的停止目标还是这次运行的 run_id，再点一次就找不到它了。
             self._book_run(row["job_id"], False)
-            self._changed.set()
+            self._wake_changed()
             self._emit_run_finished(row["job_id"], rid, "cancelled", "stopped", row["trigger"])
         else:  # 已经不在跑：取消意图已经提交，其余留给它自己的结束入口 / 下次启动的 recover
             self._emit_run_finished(row["job_id"], rid, None, None, None)
@@ -973,7 +1038,7 @@ class Tasks:
         return rid
 
     def _queued(self, job_id: str) -> None:
-        self._changed.set()
+        self._wake_changed()
         self._book_run(job_id, True)
 
     def add_continuation(self, parent_run_id: str, reason: str, *, ready_at: float,
@@ -1023,12 +1088,14 @@ class Tasks:
             return
         started_at = now()
         skipped_tasks, skipped_approvals = [], []
+        cont = ("retry", "failed", "interrupted", "approved")
+        marks = ",".join("?" * len(cont))
         with self.db.write() as c:
-            c.execute("UPDATE task_runs SET root_run_id=run_id WHERE root_run_id IS NULL AND trigger!='retry'")
-            retry_rows = c.execute("SELECT run_id, job_id FROM task_runs WHERE trigger='retry' AND root_run_id IS NULL ORDER BY started_at,rowid").fetchall()
+            c.execute(f"UPDATE task_runs SET root_run_id=run_id WHERE root_run_id IS NULL AND trigger NOT IN ({marks})", cont)
+            retry_rows = c.execute(f"SELECT run_id, job_id FROM task_runs WHERE trigger IN ({marks}) AND root_run_id IS NULL ORDER BY started_at,rowid", cont).fetchall()
             for run_id, job_id in retry_rows:
-                prev = c.execute("SELECT run_id,root_run_id FROM task_runs WHERE job_id=? AND trigger IN ('scheduled','retry') AND rowid<(SELECT rowid FROM task_runs WHERE run_id=?) ORDER BY started_at DESC,rowid DESC LIMIT 1",
-                                 (job_id, run_id)).fetchone()
+                prev = c.execute(f"SELECT run_id,root_run_id FROM task_runs WHERE job_id=? AND trigger IN ('scheduled',{marks}) AND rowid<(SELECT rowid FROM task_runs WHERE run_id=?) ORDER BY started_at DESC,rowid DESC LIMIT 1",
+                                 (job_id, *cont, run_id)).fetchone()
                 if prev:
                     c.execute("UPDATE task_runs SET continues_run_id=?, root_run_id=? WHERE run_id=?", (prev[0], prev[1] or prev[0], run_id))
                 else:
@@ -1123,11 +1190,13 @@ class Tasks:
                     blank_sql = "char(9)||char(10)||char(11)||char(12)||char(13)||' '"
                     root_blank = f"TRIM(COALESCE(root_run_id,''), {blank_sql})=''"
                     cont_blank = f"TRIM(COALESCE(continues_run_id,''), {blank_sql})=''"
+                    cont_triggers = ("retry", "failed", "interrupted", "approved")
+                    cont_marks = ",".join("?" * len(cont_triggers))
                     for row in rows_of(c, select):
                         run_id, job_id, trigger = row["run_id"], row["job_id"], row["trigger"]
                         root_missing = row["root_run_id"] is None or str(row["root_run_id"]).strip() == ""
                         cont_missing = row["continues_run_id"] is None or str(row["continues_run_id"]).strip() == ""
-                        if trigger != "retry":
+                        if trigger not in cont_triggers:
                             if root_missing:
                                 cur = c.execute(f"UPDATE task_runs SET root_run_id=? WHERE run_id=? AND {root_blank}",
                                                 (run_id, run_id))
@@ -1136,9 +1205,9 @@ class Tasks:
                             continue
                         order = "started_at DESC, rowid DESC" if has_started else "rowid DESC"
                         prev = c.execute(
-                            "SELECT run_id, root_run_id FROM task_runs WHERE job_id=? AND trigger IN ('scheduled','retry') "
+                            f"SELECT run_id, root_run_id FROM task_runs WHERE job_id=? AND trigger IN ('scheduled',{cont_marks}) "
                             "AND rowid<? ORDER BY " + order + " LIMIT 1",
-                            (job_id, row["_rowid"]),
+                            (job_id, *cont_triggers, row["_rowid"]),
                         ).fetchone()
                         if prev is None:
                             if root_missing or cont_missing:
@@ -1200,6 +1269,7 @@ class Tasks:
         同一 run_id 在本进程内只有一个启动 owner（run_tasks 里登记的唯一协程，登记在第一个 await 之前）：后来的调用只
         await shield(owner) 并返回，不取准入票、不取执行资源、不做任何清理；同一个协程再进来明确拒绝，不递归开跑。
         持久执行资格由 _start 在同一次写事务里按运行行与链根取消意图判：只有把 queued 改成 running 且命中 1 行的 owner 才真正开跑。"""
+        self._bind_loop()
         row = self.db.one("SELECT * FROM task_runs WHERE run_id=?", (run_id,))
         if row is None:
             raise KeyError(run_id)
@@ -1227,14 +1297,8 @@ class Tasks:
             with self.app.background.own(f"job:{task['kind']}") if marks_pam_owned_work else contextlib.nullcontext():
                 if mine and row["trigger"] != "manual":
                     await self.app.background.wait_clear()
-                if gate is not None:
-                    async with offload_saves():
-                        await gate.admit("scheduled", gkey, str(task["title"])[:60], rank="delegated" if row["trigger"] == "manual" or task.get("remind") is not None or is_reminder(task) else None)
-                        # 已获准的这一层登记下自己这张：手动和计划同池排队时共用 sched:<job_id> 这张票，
-                        # 谁先退出都不能把另一层（已经获准、还没开跑）的票一起放掉
-                        self._gate_users.setdefault(gkey, set()).add(run_id)
                 self._ready[run_id] = slot.resource_id
-                self._changed.set()
+                self._wake_changed()
                 while True:
                     self._changed.clear()
                     if not self._still_queued(run_id):
@@ -1250,10 +1314,17 @@ class Tasks:
                         self._starting.add(gkey)
                         try:
                             await slot.acquire()
+                            # 先拿到执行位再向任务闸门要票：不能持有 task_gate 的票等 slot.acquire（会占着在办名额空等，甚至互锁）。
+                            if gate is not None:
+                                async with offload_saves():
+                                    await gate.admit("scheduled", gkey, str(task["title"])[:60], rank="delegated" if row["trigger"] == "manual" or task.get("remind") is not None or is_reminder(task) else None)
+                                    # 已获准的这一层登记下自己这张：手动和计划同池排队时共用 sched:<job_id> 这张票，
+                                    # 谁先退出都不能把另一层（已经获准、还没开跑）的票一起放掉
+                                    self._gate_users.setdefault(gkey, set()).add(run_id)
                             started, cancelled = await self._settled(write_off_loop(self._start, run_id, _defer=notifications))
                         finally:
                             self._starting.discard(gkey)
-                            self._changed.set()
+                            self._wake_changed()
                         if not started:
                             await self._notify_committed(notifications)
                             if cancelled is not None:
@@ -1262,7 +1333,7 @@ class Tasks:
                         break
                     await self._changed.wait()
                 self._ready.pop(run_id, None)
-                self._changed.set()
+                self._wake_changed()
                 token = run_center.SLOT.set(slot)
                 _, interrupted = await self._settled(self._started(task["job_id"], run_id, row["trigger"]))
                 began = True
@@ -1286,7 +1357,7 @@ class Tasks:
             finally:
                 if self.run_tasks.get(run_id) is asyncio.current_task():
                     self.run_tasks.pop(run_id, None)
-                self._changed.set()
+                self._wake_changed()
 
     async def _started(self, jid, rid, trigger):
         async with offload_saves():
@@ -1438,9 +1509,14 @@ class Tasks:
         due = self._once_at(task["schedule_key"])
         if due is None:
             return text
-        from ..base.location import reminder_note
+        from ..base import location
 
-        note = reminder_note(self.app, task, due)
+        note = location.reminder_note(self.app, task, due)
+        if note and i18n.effective(self.app) == "en":
+            original = due.astimezone(location._zone(task.get("timezone")) or due.tzinfo)
+            zone = getattr(original.tzinfo, "key", "")
+            place = zone.rsplit("/", 1)[-1].replace("_", " ") if zone else original.tzname()
+            note = f"(Originally set for {original:%H:%M} {place} time)"
         return f"{text}\n\n{note}" if note else text
 
     # ---------- 派了手机任务的运行：先结束这一轮，手机结果回来接着做（T-034） ----------
@@ -1969,7 +2045,7 @@ class Tasks:
 
     def _finished(self, task, rid, trigger, status, msg_id, gave_up, word, code, ended, *, off_loop=False):
         jid = task["job_id"]
-        self._changed.set()
+        self._wake_changed()
         self._book_run(jid, False)  # 这一次跑完：登记表那一件收工（native 自己写库，所以放在事务外）
         if trigger == "approved" and status not in ("succeeded", QUIET):
             approval = self.db.one("SELECT approval_id FROM approvals WHERE json_extract(later,'$.continuation_id')=?", (rid,))
@@ -2277,7 +2353,7 @@ class Scheduler:
     # ---------- 调度循环：登记在 jobs/bg.py 的「拍」上（名字 sched） ----------
     def boot(self, stop: asyncio.Event) -> None:
         """起来时做一次：补内置任务、恢复上次没做完的、预置的 loop、登记表对账。每一步各自兜住，某一步出错不挡调度循环。"""
-        for step in (self.app.tasks.ensure_builtin, self.app.tasks.recover, self.app.loops.ensure_presets, self.app.loops.recover):
+        for step in (self.app.tasks.ensure_builtin, self.app.tasks.recover, self.app.tasks.expire, self.app.goals.sweep_expired, self.app.loops.ensure_presets, self.app.loops.recover):
             try:
                 step()
             except Exception:

@@ -93,6 +93,15 @@ eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, ado
 eq(A.isFirstRun(hasSession: false, hasRefreshToken: false, hasRoster: false, adopted: solo, localCorePresent: true), false, "mac-solo 数据还在 → 非首次")
 eq(A.shouldCleanDanglingStartup(hasSession: false, hasRefreshToken: false, hasRoster: true, adopted: nil, localCorePresent: false), true, "悬挂旧 roster 无凭据 → 启动期清残骸")
 eq(A.hasExternalBinding(boundHost: "abcdefghijklmnop", boundLocal: false, rosterURLs: [], hasCustomEntry: false), true, "bound_host 非本机 → 外部绑定")
+let external = A.hasExternalBinding(boundHost: m0.hostId, boundLocal: false, rosterURLs: [], hasCustomEntry: false, adopted: solo)
+eq(external, true, "v0.6.3 的远端 bound_host 优先于遗留 mac-solo")
+eq(A.shouldCleanDanglingStartup(hasSession: true, hasRefreshToken: true, hasRoster: true, adopted: solo,
+    localCorePresent: false, hasDeviceSecret: true, hasExternalBinding: external, boundLocal: false), false,
+    "删除本机数据和启动项后保留远端凭据")
+A.save(m0, d); A.clearLegacySolo(d)
+eq(A.load(d), m0, "清理旧本机标记不影响远端接管")
+A.save(solo, d); A.clearLegacySolo(d)
+eq(A.load(d), nil, "清除旧偏好中的 mac-solo")
 eq(A.hasExternalBinding(boundHost: "", boundLocal: false, rosterURLs: ["https://familiar.example.com"], hasCustomEntry: false), true, "外部 roster → 外部绑定")
 eq(A.hasExternalBinding(boundHost: "", boundLocal: false, rosterURLs: ["http://127.0.0.1:18820"], hasCustomEntry: false), false, "loopback roster → 非外部绑定")
 d.removePersistentDomain(forName: suite)
@@ -125,10 +134,11 @@ need("OwnMachineEntry.shouldCleanDanglingStartup(hasSession: hasSession" in app
      and "OwnMachineEntry.clear()" in app and "Store.forgetCore()" in app
      and "Keychain.clearDanglingCredentialRemnants()" in app,
      "AppState.init 仅在无凭据 / 无外部绑定 / 本机核不在时清理残骸，且不写死 hasSession: false")
-need("static func hasExternalBinding() -> Bool" in app
-     and "OwnMachineEntry.hasExternalBinding(boundHost: Store.boundHost, boundLocal: Store.boundLocal" in app
-     and "hasCustomEntry: Store.customEntry != nil" in app,
-     "AppState.hasExternalBinding 读取 bound_host / bound_local / roster / custom_entry")
+need("static func hasExternalBinding() -> Bool" in app and "let hasExternalBinding = Self.hasExternalBinding(binding)" in app
+     and "OwnMachineEntry.hasExternalBinding(boundHost: binding.boundHost, boundLocal: binding.boundLocal" in app
+     and "rosterURLs: binding.roster.map(" in app and "hasCustomEntry: binding.customEntry != nil" in app
+     and "!Store.bootstrap(for: binding).isEmpty || hasExternalBinding(binding)" in app,
+     "首启与缺少会话时均读取原始 bound_host / bound_local / roster / custom_entry，并保护 bootstrap")
 need("if !creds.hasAny, hasExternalBinding, !cleanFirstRun" in app and "reverify = true" in app,
      "无凭据但有外部绑定 → 进入 reverify，保留 roster / bound_host / core_pub / last_seq / node_id")
 need("if FirstRun.credentialState().hasAny" in app and "if Self.hasExternalBinding()" in app,

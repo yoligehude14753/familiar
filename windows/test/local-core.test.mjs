@@ -8,7 +8,7 @@ import { Keeper } from '../dist/core-keeper.js'
 import {
   LocalCore, realRunner, SOLO_NODE, SOLO_PORT, SOLO_URL, checkHome, configHash, coreEnv, defaultHome, ensureEnvCommand, healthServing, paths, prepareCommand, pythonInstallCommand,
   pythonMirrors, serveCommand, uvInstallCommand, policyValue, rankPythonMirrors, measureSpeed, dirBytes, detachedStartCommand, rotateCoreLog,
-  InstallError, classifyFailure, hostIdOk, hostMismatch, retireDir, stopLeftoversScript, describeFailure, exitMeaning, clixmlText, decodeOutput, setInstallLang,
+  InstallError, classifyFailure, coreStageNote, hostIdOk, hostMismatch, retireDir, stopLeftoversScript, describeFailure, exitMeaning, clixmlText, decodeOutput, setInstallLang,
   FIREWALL_RULE_NAME, FIREWALL_ALLOW_APP_HINT, FIREWALL_DROP_BLOCK_ENV, allowFirewallRule,
   LINUX_SOLO_NODE, defaultRuntimeDir, runtimeRoot, soloNode, migrateRuntime, logTail, portOpen, parseCmdline, linuxLeftoverPids, stopLeftoversLinux, findOnPath,
   parseEnviron, classifyLeftovers, hostIdOfHome, soloPort, layoutPort, PORT_ENV
@@ -34,7 +34,7 @@ test('Windows layout: data under ~/.pam-solo, uv.exe bundled or installed into t
   assert.equal(p.bundledUv, 'C:\\Program Files\\Familiar\\resources\\Core\\bin\\uv.exe')
   assert.equal(p.installedUv, 'C:\\Users\\u\\AppData\\Local\\Familiar\\runtime\\bin\\uv.exe')
   assert.equal(p.config, 'C:\\Users\\u\\.pam-solo\\config.toml')
-  assert.throws(() => checkHome('C:\\Users\\U\\.PAM', 'C:\\Users\\u', 'win32'), /\.pam/)
+  assert.throws(() => checkHome('C:\\Users\\U\\.PAM', 'C:\\Users\\u', 'win32'), { message: 'Familiar 无法使用旧版数据文件夹。' })
   assert.doesNotThrow(() => checkHome(WIN.home, 'C:\\Users\\u', 'win32'))
 })
 
@@ -217,10 +217,24 @@ test('the build that started the core is recorded; a newer package sees the runn
 test('install failures come back as a reason the page can show', () => withRuntime(async (layout) => {
   layout = { ...layout, port: await freePort() }
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
-  await assert.rejects(new LocalCore(layout, fakeRunner({ runStatus: 1 }), {}).installAndWait(100), /准备这台电脑上的 Familiar 失败：boom/)
-  await assert.rejects(new LocalCore(layout, fakeRunner(), {}).installAndWait(50), /秒内没有就绪/)
-  await assert.rejects(new LocalCore({ ...layout, runtime: join(layout.runtime, 'missing') }, fakeRunner(), {}).installAndWait(50), /没有带这台电脑上的 Familiar/)
+  await assert.rejects(new LocalCore(layout, fakeRunner({ runStatus: 1 }), {}).installAndWait(100), { message: '无法保存 Familiar 设置。安装程序意外退出。' })
+  await assert.rejects(new LocalCore(layout, fakeRunner(), {}).installAndWait(50), { message: 'Familiar 未能在 1 秒内启动，请重试。' })
+  await assert.rejects(new LocalCore({ ...layout, runtime: join(layout.runtime, 'missing') }, fakeRunner(), {}).installAndWait(50), { message: '安装包不完整，请用完整安装包重新安装 Familiar。' })
 }))
+
+test('startup progress translates both current and older log formats without displaying logs', () => {
+  for (const [line, zh, en] of [
+    ['STEP:db-init', '正在准备数据…', 'Preparing data…'],
+    ['alembic: CREATE TABLE private', '正在准备数据…', 'Preparing data…'],
+    ['STEP:db-init\nSTEP:db-ready', '正在启动 Familiar…', 'Starting Familiar…'],
+    ['serving on 127.0.0.1:18820', '正在启动 Familiar…', 'Starting Familiar…'],
+    ['STEP:serving', 'Familiar 已就绪', 'Familiar is ready'],
+    ['Traceback: 文件错误', '正在检查启动问题…', 'Checking why Familiar could not start…'],
+  ]) {
+    assert.equal(coreStageNote(line, 'zh'), zh)
+    assert.equal(coreStageNote(line, 'en'), en)
+  }
+})
 
 test('首次等待超时与心跳停滞分别报告', () => withRuntime(async (layout) => {
   const core = new LocalCore(layout, fakeRunner(), {})
@@ -245,10 +259,10 @@ test('install reports each step and where it failed (T-324: the page shows steps
   assert.ok(asyncRuns.length >= 3, 'preparing does not block the main process when runAsync exists')
 
   const failed = []
-  await assert.rejects(new LocalCore(layout, fakeRunner({ runStatus: 1 }), {}).installAndWait(100, (p) => failed.push(p)), /准备这台电脑上的 Familiar 失败/)
-  assert.deepEqual(failed.at(-1), { step: 'prepare', state: 'failed', error: '准备这台电脑上的 Familiar 失败：boom', kind: 'other' }, 'the failure now also says why (kind), so the page does not blame the network for everything')
+  await assert.rejects(new LocalCore(layout, fakeRunner({ runStatus: 1 }), {}).installAndWait(100, (p) => failed.push(p)), { message: '无法保存 Familiar 设置。安装程序意外退出。' })
+  assert.deepEqual(failed.at(-1), { step: 'prepare', state: 'failed', error: '无法保存 Familiar 设置。安装程序意外退出。', kind: 'other' }, 'the failure now also says why (kind), so the page does not blame the network for everything')
   const late = []
-  await assert.rejects(new LocalCore(layout, fakeRunner(), {}).installAndWait(50, (p) => late.push(p)), /秒内没有就绪/)
+  await assert.rejects(new LocalCore(layout, fakeRunner(), {}).installAndWait(50, (p) => late.push(p)), { message: 'Familiar 未能在 1 秒内启动，请重试。' })
   assert.equal(late.at(-1).step, 'wait')
   assert.equal(late.at(-1).state, 'failed')
 }))
@@ -257,7 +271,7 @@ test('no uv in the package: installing it does not block the main process (the p
   const sync = [], async_ = []
   const r = fakeRunner()
   const runner = { ...r, run: (c) => { sync.push(c.cmd); return r.run(c) }, runAsync: async (c) => { async_.push(c.cmd); return { status: 1, stderr: 'offline' } } }
-  await assert.rejects(new LocalCore(layout, runner, {}).prepare(), /安装 uv 失败：offline/)
+  await assert.rejects(new LocalCore(layout, runner, {}).prepare(), { message: '无法准备安装工具。安装程序意外退出。' })
   assert.deepEqual(async_, ['powershell.exe'])
   assert.deepEqual(sync, [])
 }))
@@ -274,13 +288,13 @@ test('no Python yet: download it, falling back through the mirrors in policy dep
   assert.deepEqual(installs.map((x) => x[3]), [undefined, 'https://mirror.example/pbs'], 'default source first, then the mirror')
 
   const none = fakeRunner({ python: () => '', install: () => 1 })
-  await assert.rejects(new LocalCore(layout, none, {}).prepare(), /下载不了 Python 3\.12/)
+  await assert.rejects(new LocalCore(layout, none, {}).prepare(), { message: '下载失败，请检查网络后重试。' })
 }))
 
 test('dependencies that cannot be installed and no previous environment: the reason comes back to the page', () => withRuntime(async (layout) => {
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
   const r = fakeRunner({ ensure: () => ({ status: 3, stdout: '' }) })
-  await assert.rejects(new LocalCore(layout, r, {}).installAndWait(100), /依赖没装上：no index reachable/)
+  await assert.rejects(new LocalCore(layout, r, {}).installAndWait(100), { message: '未能安装所需组件。安装程序意外退出。' })
   assert.equal(r.calls.filter(([, , a]) => a.includes('deploy_config')).length, 0)
 }))
 
@@ -373,11 +387,12 @@ test('Python install failing with os error 3 is reported as files, not network, 
   assert.ok(err instanceof InstallError)
   assert.equal(err.kind, 'files')
   assert.doesNotMatch(err.message, /网络不通/)
-  assert.match(err.message, /os error 3/)
+  assert.equal(err.message, '无法访问安装文件，请检查文件是否被占用或缺失。')
+  assert.doesNotMatch(err.message, /os error 3/)
   assert.deepEqual(steps.at(-1), { step: 'prepare', state: 'failed', error: err.message, kind: 'files' })
   const net = await new LocalCore(layout, { ...r, run: (c) => (c.args.join(' ').startsWith('python install') ? { status: 1, stderr: 'error sending request for url (https://x)' } : r.run(c)) }, {}).installAndWait(100, (p) => steps.push(p)).catch((e) => e)
   assert.equal(net.kind, 'network')
-  assert.match(net.message, /网络不通/)
+  assert.equal(net.message, '下载失败，请检查网络后重试。')
   assert.equal(steps.at(-1).kind, 'network')
 }))
 
@@ -426,24 +441,19 @@ test('the Windows leftover script only stops what this data dir owns (pid file /
   assert.match(stopLeftoversScript(18820), /\$own = @\(\)/, 'no evidence at all: an empty ownership list, nothing gets stopped')
 })
 
-test('failure detail: last lines of output, what the exit code means, and where the full record is (was just "安装 uv 失败：1")', () => {
-  const log = 'C:\\Users\\u\\.pam-solo\\install-failures.log'
-  const empty = describeFailure({ status: 1, stderr: '', stdout: '' }, log, true)
-  assert.match(empty, /这一步没有任何输出/)
-  assert.match(empty, /退出码 1：程序报错后退出/)
-  assert.ok(empty.includes(log))
-  const lines = Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n')
-  const out = describeFailure({ status: 1, stderr: '', stdout: lines }, log)
-  assert.ok(out.includes('line 9') && out.includes('line 5') && !out.includes('line 4\n'), 'only the last five lines')
-  assert.equal(describeFailure({ status: 1, stderr: 'boom\n' }, log), 'boom', 'real stderr text keeps the old shape')
-  assert.match(describeFailure({ status: 1, stderr: 'boom\n' }, log, true), /boom\n退出码 1/)
+test('failure detail describes the cause without exposing raw output, status or log paths', () => {
+  const raw = 'C:\\Users\\u\\.pam-solo\\install-failures.log'
+  assert.equal(describeFailure({ status: 1, stderr: '', stdout: '' }), '安装程序意外退出。')
+  assert.equal(describeFailure({ status: 1, stderr: '', stdout: raw }), '安装程序意外退出。')
+  assert.equal(describeFailure({ status: 1, stderr: 'boom\n' }), '安装程序意外退出。')
+  assert.equal(describeFailure({ status: 1, stderr: 'no space left on device: ' + raw }), '磁盘空间不足，请腾出空间后重试。')
   assert.match(exitMeaning(-1), /没能启动/)
   assert.match(exitMeaning(null), /系统结束/)
   assert.match(exitMeaning(-1073741819), /崩溃/, 'NTSTATUS 0xC0000005 arrives as a negative number')
   assert.match(exitMeaning(3221225786), /打断/)
   const x = '#< CLIXML\r\n<Objs Version="1.1.0.1"><S S="Error">irm : The remote name could not be resolved: &apos;astral.sh&apos;_x000D__x000A_</S></Objs>'
   assert.equal(clixmlText(x), "irm : The remote name could not be resolved: 'astral.sh'")
-  assert.match(describeFailure({ status: 1, stderr: x }, log), /could not be resolved: 'astral\.sh'\n退出码 1/)
+  assert.equal(describeFailure({ status: 1, stderr: x }), '下载失败，请检查网络后重试。')
   assert.equal(classifyFailure(clixmlText(x)), 'network', 'the real reason decides the kind, not the added words')
 })
 
@@ -452,12 +462,12 @@ test('a step that fails with no stderr says why and writes the full record to th
   const r = fakeRunner()
   const runner = { ...r, run: (c) => (c.args.join(' ').includes('pam.conf.deploy_config') ? { status: 1, stderr: '', stdout: 'step A\nwriting config\nstep B' } : r.run(c)) }
   const seen = []
-  await assert.rejects(new LocalCore(layout, runner, {}).installAndWait(100, (p) => seen.push(p)), /准备这台电脑上的 Familiar 失败：step A\nwriting config\nstep B\n退出码 1：程序报错后退出。完整记录：/)
+  await assert.rejects(new LocalCore(layout, runner, {}).installAndWait(100, (p) => seen.push(p)), { message: '无法保存 Familiar 设置。安装程序意外退出。' })
   const failed = seen.at(-1)
   assert.equal(failed.state, 'failed')
-  assert.ok(failed.error.includes(paths(layout).installLog))
+  assert.equal(failed.error, '无法保存 Familiar 设置。安装程序意外退出。')
   const rec = readFileSync(paths(layout).installLog, 'utf8')
-  assert.ok(rec.includes('准备这台电脑上的 Familiar 失败') && rec.includes('step B') && rec.includes('退出码：1'))
+  assert.ok(rec.includes('无法保存 Familiar 设置') && rec.includes('step B') && rec.includes('退出码：1'))
 }))
 
 test('install killed halfway: the marker stays so the next open says "continuing"; finishing or failing clears it', () => withRuntime(async (layout) => {
@@ -526,14 +536,14 @@ test('English package: the failure detail the user can open has no Chinese in it
   const CJK = /[\u4e00-\u9fff]/
   try {
     setInstallLang('en')
-    const log = 'C:\\Users\\u\\.pam-solo\\install-failures.log'
-    for (const d of [describeFailure({ status: 1, stderr: '', stdout: '' }, log, true), describeFailure({ status: -1073741819, stderr: 'boom' }, log, true), describeFailure({ status: null, stderr: '' }, log, true)]) {
+    for (const d of [describeFailure({ status: 1, stderr: '', stdout: '' }), describeFailure({ status: -1073741819, stderr: '错误' }), describeFailure({ status: null, stderr: '' })]) {
       assert.ok(!CJK.test(d), d)
     }
-    assert.match(describeFailure({ status: 1, stderr: '' }, log, true), /Exit code 1: The program exited with an error\. Full log: /)
+    assert.equal(describeFailure({ status: 1, stderr: '' }), 'The installer stopped unexpectedly.')
+    assert.equal(describeFailure({ status: 1, stderr: '磁盘空间不足 (os error 112)' }), 'Free up disk space and try again.')
     for (const st of [null, -1, 0, 1, 2, 0xC0000005, 0xC0000135, 0xC000013A]) assert.ok(!CJK.test(exitMeaning(st)), String(st))
   } finally { setInstallLang('zh') }
-  assert.match(exitMeaning(1), /程序报错后退出/, 'zh stays the default')
+  assert.match(exitMeaning(1), /安装程序意外退出/, 'zh stays the default')
 })
 
 test('English package: local setup errors and download watchdog use English', () => withRuntime(async (layout) => {
@@ -548,13 +558,15 @@ test('English package: local setup errors and download watchdog use English', ()
   } finally { setInstallLang('zh') }
 }))
 
-test('English package: a failed Windows launch retains the system error', async () => {
+test('English package: a failed Windows launch keeps system details in the log', async t => {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')
   try {
     setInstallLang('en')
     Object.defineProperty(process, 'platform', { value: 'win32' })
     const runner = { ...realRunner, runAsync: async () => ({ status: 1, stderr: 'access denied', stdout: '' }) }
-    await assert.rejects(runner.start({ cmd: 'python.exe', args: [], env: {} }, 'core.log'), /Could not start Familiar: access denied/)
+    const warn = t.mock.method(console, 'warn', () => {})
+    await assert.rejects(runner.start({ cmd: 'python.exe', args: [], env: {} }, 'core.log'), { message: 'Familiar could not start. Open it again.' })
+    assert.deepEqual(warn.mock.calls.at(-1).arguments, ['Familiar launch failed:', 1, 'access denied'])
   } finally {
     Object.defineProperty(process, 'platform', platform)
     setInstallLang('zh')
@@ -566,7 +578,7 @@ test('English package: a failed step reports in English end to end (no Chinese p
   try {
     setInstallLang('en')
     const seen = []
-    await assert.rejects(new LocalCore(layout, fakeRunner({ ensure: () => ({ status: 1, stdout: '' }) }), {}).installAndWait(100, (p) => seen.push(p)), /Installing dependencies failed: /)
+    await assert.rejects(new LocalCore(layout, fakeRunner({ ensure: () => ({ status: 1, stdout: '' }) }), {}).installAndWait(100, (p) => seen.push(p)), { message: 'Could not install the required components. The installer stopped unexpectedly.' })
     assert.match(readFileSync(paths(layout).installLog, 'utf8'), /\nCommand: .*\nExit code: 1/)
     assert.ok(!/[\u4e00-\u9fff]/.test(seen.at(-1).error), seen.at(-1).error)
   } finally { setInstallLang('zh') }
@@ -831,7 +843,7 @@ test('a successful config command that leaves stale web_dir cannot mark the upgr
   writeFileSync(files.build, '504475')
   writeFileSync(files.config, `[other]\nweb_dir = ${JSON.stringify(files.web)}\n[gateway]\nweb_dir = "deleted"\n`)
   const runner = fakeRunner()
-  await assert.rejects(new LocalCore({ ...layout, build: 510684 }, runner, {}).start(), /网页目录|web directory/)
+  await assert.rejects(new LocalCore({ ...layout, build: 510684 }, runner, {}).start(), { message: '无法加载界面文件，请重新安装 Familiar。' })
   assert.equal(readFileSync(files.build, 'utf8'), '504475')
   assert.equal(existsSync(files.prepared), false)
   assert.equal(runner.calls.some(([op]) => op === 'start'), false)
@@ -1413,7 +1425,7 @@ test('the local core cannot bind its port: that is its own kind, not "network" (
   assert.equal(classifyFailure('error sending request for url (https://x)'), 'network', 'real network text is untouched')
 })
 
-test('the tail of pam-core.log is what the page shows when the core will not come up (2 KB, not the whole file)', () => {
+test('the tail of pam-core.log is available for diagnosis when the core will not come up (2 KB, not the whole file)', () => {
   const dir = mkdtempSync(join(tmpdir(), 'familiar-tail-'))
   try {
     const f = join(dir, 'pam-core.log')
@@ -1426,7 +1438,7 @@ test('the tail of pam-core.log is what the page shows when the core will not com
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('the core dies during startup: the shell gives up at once and says what the log says, instead of waiting out the whole timeout (BUG-27)', () => withRuntime(async (layout) => {
+test('the core dies during startup: reports the crash immediately and leaves raw details in the log (BUG-27)', () => withRuntime(async (layout) => {
   layout = { ...layout, port: await freePort() }
   if (layout.platform === 'win32') writeFileSync(join(layout.runtime, 'bin', 'uv.exe'), '')
   mkdirSync(layout.home, { recursive: true })
@@ -1440,12 +1452,14 @@ test('the core dies during startup: the shell gives up at once and says what the
   assert.ok(err instanceof InstallError)
   assert.equal(err.kind, 'other')
   assert.match(err.message, /启动后立刻退出/)
-  assert.match(err.message, /端口 18820 被占用/, 'the last lines of the log come with it')
+  assert.equal(err.message, 'Familiar 启动后立刻退出了，请重新打开。')
+  assert.equal(steps.at(-1).error, err.message)
+  assert.match(logTail(paths(layout).log), /端口 18820 被占用/)
   assert.equal(steps.at(-1).step, 'wait')
   assert.equal(steps.at(-1).state, 'failed')
 }))
 
-test('another program holds the port: the failure says so and is its own kind, with the log tail (BUG-27)', async () => {
+test('another program holds the port: the failure is its own kind and omits the port and log tail (BUG-27)', async () => {
   const http = await import('node:http')
   const srv = http.createServer((_req, res) => res.end('not familiar'))
   const taken = await new Promise((r) => { srv.once('error', () => r(false)); srv.listen(SOLO_PORT, '127.0.0.1', () => r(true)) })
@@ -1456,7 +1470,7 @@ test('another program holds the port: the failure says so and is its own kind, w
       const err = await new LocalCore(layout, fakeRunner(), {}).installAndWait(6_000).catch((e) => e)
       assert.ok(err instanceof InstallError)
       assert.equal(err.kind, 'port')
-      assert.match(err.message, new RegExp(`端口 ${SOLO_PORT} 被别的程序占着`))
+      assert.equal(err.message, '其他程序占用了 Familiar 的连接端口，请关闭该程序后重试。')
     })
   } finally {
     await new Promise((r) => srv.close(r))

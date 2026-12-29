@@ -147,6 +147,8 @@ def test_runner_fast_inline_delivers_once_without_duplicate_push(tmp_path, monke
     monkeypatch.setattr(jobs_bg, "_current", bg, raising=False)
     monkeypatch.setattr(runner, "_JOBS", {})
     calls: list[dict] = []
+    events = []
+    app.bus = SimpleNamespace(emit=lambda name, payload: events.append((name, payload)))
 
     def fast_generate(app_, **kw):
         calls.append(kw)
@@ -165,6 +167,8 @@ def test_runner_fast_inline_delivers_once_without_duplicate_push(tmp_path, monke
     assert res["ok"] is True and res["presentation_id"] == "wgt_1"
     assert ctx.turn.get("attach_ids") == ["wgt_1"]
     assert app.session_store.posted == [], "20s 内当场出卡的会话不应再收到重复后台推送"
+    assert not [payload for name, payload in events if name == runner.TASKS_UPDATED
+                and payload.get("kind") == "annual_report"], "未转后台的年报不应写入后台任务刷新事件"
     assert runner._JOBS == {}
 
 

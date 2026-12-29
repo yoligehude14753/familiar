@@ -56,6 +56,15 @@ async def turn_done(app, iid):
     raise AssertionError("回合没收尾")
 
 
+@pytest.mark.parametrize("lang, clause", [("zh", "产物在"), ("en", "output at")])
+def test_last_step_location_is_optional(app, lang, clause):
+    app.cfg.language = lang
+    goal = {"title": "Export"}
+    text = L._do(app, goal, {"step": "Send", "where": " "})
+    assert "Send" in text and "Export" in text and clause not in text and "—" not in text
+    assert clause + " out/" in L._do(app, goal, {"step": "Send", "where": "out/"})
+
+
 def test_parse_four_lines_and_fallback():
     p = L.parse("做了什么：导出改成 CSV\n加了测试\n产物在哪: exports/\n- 最后一步：合并到主分支\n点了（或照做了）会发生什么：下次打包带上")
     assert p == {"did": "导出改成 CSV 加了测试", "where": "exports/", "step": "合并到主分支", "effect": "下次打包带上"}

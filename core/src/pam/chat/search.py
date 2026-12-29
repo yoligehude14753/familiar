@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 TYPES = ("chat", "side", "feed", "idea", "goal", "artifact", "memory")  # 返回顺序（S07）
 DEFAULT_LIMIT, MAX_LIMIT = 5, 50
 MAX_TERMS, MAX_TERM_LEN, MAX_QUERY = 8, 32, 100
-SNIPPET_LEN, SNIPPET_BEFORE = 120, 24
+SNIPPET_LEN, SNIPPET_BEFORE = 120, 12
 ARTIFACT_READ = 64 * 1024
 SESSION_KINDS = ("main", "side", "feed", "goal")  # 同 sessions.LIST_KINDS；idea/task/subagent 等不列的会话不搜
 SEARCH_KIND = {"main": "main", "side": "side", "feed": "discuss", "goal": "side"}
@@ -36,11 +36,19 @@ FTS_TABLES = ("messages_fts", "units_fts", "ideas_fts", "goals_fts")
 
 _QUOTE = re.compile(r"\A(?:[ \t]*>[^\n]*\n)+\s*")  # 用户消息开头的引用块（同 sidechat._QUOTE），不参与匹配
 _BREAK = re.compile(r"<message_break\s*/?>", re.I)
+_INTERNAL_JOB_REF = re.compile(
+    r"(?:\(\s*job[\s_-]*id\s*(?:[:：=]\s*)?(?:arbg(?:_[A-Za-z0-9]+){2,}|arbg\d{4}[0-9a-f]{12,}|job_[0-9a-f]{8,}|job[0-9a-f]{12,})\s*\)"
+    r"|（\s*job[\s_-]*id\s*(?:[:：=]\s*)?(?:arbg(?:_[A-Za-z0-9]+){2,}|arbg\d{4}[0-9a-f]{12,}|job_[0-9a-f]{8,}|job[0-9a-f]{12,})\s*）)", re.I)
+
+
+def strip_internal_refs(text: str) -> str:
+    """只去掉括号内的定时/年报内部 job 引用；普通提到 job_id 的用户正文保留。"""
+    return _INTERNAL_JOB_REF.sub("", text or "")
 
 
 def body_of(role: str, content: str) -> str:
     """参与匹配和摘录的正文：去卡片/回复记号与分段记号；用户消息再去开头引用块。"""
-    t = _BREAK.sub("\n", strip_tokens(content))
+    t = strip_internal_refs(_BREAK.sub("\n", strip_tokens(content)))
     if role == "user" and t.lstrip().startswith(">"):
         t = _QUOTE.sub("", t.lstrip() + "\n", count=1)
     return t.strip()
@@ -65,18 +73,39 @@ CODE = {"zh": "[代码]", "en": "[code]"}  # 摘录里代码块的占位，按 [
 def clean(text: str, lang: str = "zh") -> str:
     """去 markdown 记号、压空白（同 web Chat.tsx quoteOf）。"""
     t = re.sub(r"```[\s\S]*?```", CODE.get(lang, CODE["zh"]), _BREAK.sub(" ", strip_tokens(text or "")))
+    t = strip_internal_refs(t)  # 必须在下面去 `_` 之前识别 job_id / arbg_2026_...
     t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)
     t = re.sub(r"^\s*(?:[-*+]|\d+\.|>|#+)\s+", "", t, flags=re.M)
     t = re.sub(r"[*_`~]", "", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
+def _match_position(text: str, terms: list[str]) -> int:
+    """NFKC 命中位置映回原文下标；兼容 ﬃ 这类一字扩成多字的字符。"""
+    needles = [norm(x) for x in terms if x]
+    normalized = norm(text)
+    pos = min((p for p in (normalized.find(x) for x in needles) if p >= 0), default=-1)
+    if pos < 0 or len(normalized) == len(text):
+        return pos
+    clusters: list[tuple[int, str]] = []
+    for i, char in enumerate(text):
+        if clusters and unicodedata.combining(char):
+            start, prior = clusters[-1]
+            clusters[-1] = (start, prior + char)
+        else:
+            clusters.append((i, char))
+    expanded: list[str] = []
+    raw_offsets: list[int] = []
+    for start, cluster in clusters:
+        part = norm(cluster)
+        expanded.append(part)
+        raw_offsets.extend([start] * len(part))
+    return raw_offsets[pos] if "".join(expanded) == normalized and pos < len(raw_offsets) else -1
+
+
 def snippet(text: str, terms: list[str], lang: str = "zh") -> str:
     t = clean(text, lang)
-    low = norm(t)
-    if len(low) != len(t):  # NFKC 改了长度（如连字）：下标对不上，退回逐字小写
-        low = t.lower()
-    pos = min((p for p in (low.find(x) for x in terms) if p >= 0), default=-1)
+    pos = _match_position(t, terms)
     if pos < 0:
         return t if len(t) <= SNIPPET_LEN else t[:SNIPPET_LEN] + "…"
     start = max(0, pos - SNIPPET_BEFORE)

@@ -9,9 +9,6 @@ import { t } from './i18n'
 import { handoffLine, loopLine, loopOn, waitingYou, type GoalLoop, type Handoff } from './goalLoop'
 import { groupSources, type Source } from './sources'
 
-/** 页内顶部统一轻标（en: Sample） */
-export const TOUR_SAMPLE = t('示例')
-
 // ---------- 第 1 步：#/settings?p=data-sources ----------
 
 /** 一行演示来源：字段与 DataSources 的 SourceRow 对齐（名称 / progress_text / 更新于 / 开关） */
@@ -86,6 +83,8 @@ export type TourGoalRow = {
   title: string
   loop: GoalLoop
   handoff: Handoff
+  /** 第 3 步沿用同一目标的标题和顺序，仅已备好的文件显示后缀。 */
+  card: { ext: string; status: string; ready?: boolean }
 }
 
 /** 接过来的时间只取「月日」参与展示，年份不参与（handoffLine 用 toLocaleDateString(month:'short', day:'numeric')） */
@@ -98,14 +97,17 @@ export const TOUR_GOALS: readonly TourGoalRow[] = [
   {
     goal_id: 'tour-goal-pixel-rogue', title: t('像素肉鸽数值与存档'), loop: loopRunning(),
     handoff: hand('Claude Code', 'pixel-rogue', md(11, 28)),
+    card: { ext: 'json', status: t('第 11 轮数值模拟和存档测试进行中') },
   },
   {
     goal_id: 'tour-goal-kansai-trip', title: t('春节关西 6 天行程'), loop: loopWaitingYou(),
     handoff: hand('Antigravity', 'kansai-trip', md(12, 2)),
+    card: { ext: 'html', status: t('行程表已备好，等你确认'), ready: true },
   },
   {
     goal_id: 'tour-goal-portfolio', title: t('美股定投仓位复盘'), loop: loopRunning(),
     handoff: hand('DSH', 'portfolio-2026', md(11, 19)),
+    card: { ext: 'xlsx', status: t('正在拉取近 3 年的回测数据') },
   },
 ]
 
@@ -116,19 +118,9 @@ export const tourGoalMeta = (h: Handoff): string => handoffLine(h)
 
 // ---------- 第 3 步：#/chat ----------
 
-/** 1 条用户气泡 + 1 条 Familiar 气泡（计划表格逐字照抄；5 段，含 3 条编号事项） */
 export const TOUR_CHAT_USER = t('帮我整理一下我最近没做完的想法')
-export const TOUR_CHAT_REPLY: readonly string[] = [
-  t('翻了你在 Claude Code、Antigravity、Codex 和 DSH 里的记录，有 3 件之前停下的事，我已经在后台接着做了：'),
-  t('1. 春节关西 6 天行程（Antigravity · 12月2日）：按地铁换乘和退改政策挑好了 3 家酒店，行程表也排完了，放着等你确认。'),
-  t('2. 像素肉鸽数值与存档（Claude Code · 11月28日）：后台正在跑第 11 轮数值模拟和存档测试，跑完把对比表发你。'),
-  t('3. 美股定投仓位复盘（DSH · 11月19日）：后台正在拉近 3 年回测数据，做完整理成年度调仓记录。'),
-  t('这台电脑的额度不设上限，这三件会一直推完；有哪件想先看或改方向，直接说就行。'),
-]
-/** 演示态下输入框仍然用真实组件的占位文字 */
+export const TOUR_CHAT_REPLY = t('有 3 件事还没做完，关西行程等你确认。')
 export const TOUR_CHAT_PLACEHOLDER = t('消息')
-/** 演示态顶栏左侧那一行 */
-export const TOUR_CHAT_HEAD = 'mili'
 /** 第 2 步演示页顶栏 */
 export const TOUR_GOALS_HEAD = t('从别的 AI 工具发现的')
 

@@ -17,10 +17,10 @@ import { FileBadge } from '../components/FileCard'
 import { PlanSection } from '../components/PlanSection'
 import { GoalDiscovery } from '../components/DiscoveryWindow'
 import { LastStepBar, LastStepResult, LoopSection, StartLoopDialog, useLastStep } from '../components/GoalLoop'
-import { Blurb, FullText, StateChip, StepCards } from '../components/GoalParts'
+import { Blurb, StateChip, StepCards } from '../components/GoalParts'
 import { blurb, descFold, goalTitle, headline, stepCards } from '../lib/goalView'
 import { loadParentCandidates, type ParentCandidate } from '../lib/parentCandidates'
-import { endedText, handoffLine, loopOn, type GoalEnded } from '../lib/goalLoop'
+import { endedText, goalText, handoffLine, loopOn, type GoalEnded } from '../lib/goalLoop'
 import { DeleteDoing } from '../components/SessionActions'
 
 type Sub = { goal_id: string; title: string; subtitle?: string; status?: string; sub_goal_count?: number }
@@ -111,7 +111,8 @@ export function GoalDetail({ id }: { id: string }) {
       <div className="content-col gd">
         <div className="gd-nav">
           <button className="icon-btn" onClick={back} aria-label={tr('返回')}><Icon name="back" /></button>
-          {st.kind === 'ok' ? <h1 ref={titleRef} className="t-page-title grow gd-title" title={title}>{headline(title)}</h1> : <span className="grow" />}
+          {st.kind === 'ok' ? <h1 ref={titleRef} className="t-page-title grow gd-title"
+            style={{ whiteSpace: 'normal', fontSize: 'clamp(18px, 5.25vw, var(--type-page-title-size))' }} title={title}>{headline(title)}</h1> : <span className="grow" />}
           {st.kind === 'ok' && st.g.source !== 'system' && <GoalMenu g={st.g} onChanged={(g) => setSt({ kind: 'ok', g })} onDeleting={(v) => { deleting.current = v }} onDeleted={back} onLoop={() => setLoopDlg(true)} />}
         </div>
         {st.kind === 'loading' ? <DetailSkeleton /> :
@@ -145,15 +146,15 @@ function Body({ g, clipped, onChanged, reload, onLoop }: { g: Detail; clipped: b
   const title = goalTitle(g)
   const fullTitle = clipped || headline(title) !== title ? title : undefined
   const summary = blurb(g)
-  const desc = descFold([summary.text, summary.more, g.title].includes(g.description?.trim() ?? '') ? '' : g.description)
+  const description = goalText(g.description ?? '').trim()
+  const desc = descFold([summary.text, summary.more, title].includes(description) ? '' : description)
   const meta = [handoffLine(g.loop?.handoff), g.updated_at ? tr('更新于 {0}', when(g.updated_at)) : ''].filter(Boolean).join(' · ')
   const subs = [...(g.sub_goals ?? [])].sort((a, b) => Number(a.status === 'completed') - Number(b.status === 'completed'))
   return (
     <>
       <div className="gd-state-row"><StateChip g={g} />{meta && <span className="t-caption gd-meta">{meta}</span>}</div>
-      {(summary.text !== g.title || summary.more) && <Blurb g={g} />}
+      <Blurb text={summary.text === title ? '' : summary.text} more={summary.more} title={fullTitle} description={desc.folded ? description : ''} />
       {desc.inline && <p className="t-body muted gd-text gd-wrap">{desc.inline}</p>}
-      {(desc.folded || fullTitle) && <FullText title={fullTitle} text={desc.folded ? (g.description ?? '').trim() : ''} />}
       {g.session_id && <div className="gd-actions"><button className="btn" onClick={() => go('chat', { s: g.session_id! })}><Icon name="discuss" size={16} />{tr('讨论')}</button></div>}
 
       {cards.length > 0 && <section className="gd-sec" aria-labelledby="gd-one"><h2 id="gd-one" className="t-section">{tr('差一步')}</h2><StepCards cards={cards} /><LastStepResult ctl={last} /></section>}
@@ -167,11 +168,11 @@ function Body({ g, clipped, onChanged, reload, onLoop }: { g: Detail; clipped: b
             const on = s.status === 'completed'
             return <li key={s.goal_id} className={`goal-row ${on ? 'gd-sub-done' : ''}`}>
               <span className="goal-lead"><button className={`goal-check ${on ? 'on' : ''}`} role="checkbox" aria-checked={on} onClick={() => askToggle(s)}
-                aria-label={on ? tr('标为未完成：{0}', s.title) : tr('完成 {0}', s.title)}>{on && <Icon name="check" size={14} />}</button></span>
+                aria-label={on ? tr('标为未完成：{0}', goalText(s.title)) : tr('完成 {0}', goalText(s.title))}>{on && <Icon name="check" size={14} />}</button></span>
               <button className="goal-main" onClick={() => transition(() => go('goals', { g: s.goal_id }))}>
                 <span className="goal-text">
-                  <span className="t-card-title goal-title">{s.title}</span>
-                  {s.subtitle && s.subtitle !== s.title && <span className="t-caption muted gd-one">{s.subtitle}</span>}
+                  <span className="t-card-title goal-title">{goalText(s.title)}</span>
+                  {s.subtitle && s.subtitle !== s.title && <span className="t-caption muted gd-one">{goalText(s.subtitle)}</span>}
                 </span>
                 <span className="goal-tail" aria-hidden="true"><Icon name="chev" size={18} /></span>
               </button>
@@ -179,7 +180,7 @@ function Body({ g, clipped, onChanged, reload, onLoop }: { g: Detail; clipped: b
           })}
         </ul>
         {confirmSub && <Dialog title={tr('完成这个子目标？')} onClose={() => setConfirmSub(null)}>
-          <p className="t-body">{tr('「{0}」的持续推进和定时任务会一起结束。', confirmSub.title)}</p>
+          <p className="t-body">{tr('「{0}」的持续推进和定时任务会一起结束。', goalText(confirmSub.title))}</p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn" onClick={() => setConfirmSub(null)}>{tr('取消')}</button>
             <button className="btn primary" onClick={() => { const x = confirmSub; setConfirmSub(null); void toggleSub(x) }}>{tr('完成')}</button>
@@ -284,8 +285,8 @@ function Activity({ updates }: { updates: Upd[] }) {
           <ul className="goals-rows">
             {us.map((u) => (
               <li key={u.update_id} className="gd-upd">
-                <span className="t-body">{u.title}{u.source === 'proactive' && <span className="gd-upd-by">{tr('mili 主动做的')}</span>}</span>
-                {u.summary && u.summary !== u.title && <span className="t-body muted">{u.summary}</span>}
+                <span className="t-body">{goalText(u.title)}{u.source === 'proactive' && <span className="gd-upd-by">{tr('mili 主动做的')}</span>}</span>
+                {u.summary && u.summary !== u.title && <span className="t-body muted">{goalText(u.summary)}</span>}
                 <span className="t-caption muted">{time(u.at)}</span>
               </li>
             ))}

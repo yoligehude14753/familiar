@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import threading
 import time
 
 import pytest
@@ -47,6 +48,99 @@ def files_events(app, s0):
     return [e["payload"]["file_ids"] for e in app.bus.since(s0) if e["event"] == FILES_DELETED]
 
 
+async def test_session_delete_purges_off_loop_and_notifies_on_loop(app, monkeypatch):
+    from pam.browser import manager
+    from pam.chat import sessions
+    from pam.mem import forget_run
+
+    sid = side(app)
+    loop_thread = threading.current_thread()
+    calls = []
+
+    def watch(obj, name):
+        original = getattr(obj, name)
+
+        def record(*args, **kwargs):
+            calls.append((name, threading.current_thread()))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(obj, name, record)
+
+    for obj, name in ((app.session_store, "delete_session"), (sessions, "purge_session"),
+                      (app.db, "scrub"), (forget_run, "audit_scope"), (app.agent, "cancel"),
+                      (manager, "close_session_windows"), (manager, "drop_session_windows")):
+        watch(obj, name)
+    app.session_store.on_delete(lambda s: calls.append(("callback", threading.current_thread())) if s == sid else None)
+    app.bus.observe(lambda e: calls.append(("deleted", threading.current_thread()))
+                    if e["event"] == "sessions.updated" and e["payload"] == {"session_id": sid, "change": "deleted"} else None)
+
+    assert await rpc(app).call("session.delete", {"session_id": sid}) == {}
+    assert not app.db.one("SELECT 1 FROM sessions WHERE session_id=?", (sid,))
+    workers = {"delete_session", "purge_session", "scrub", "audit_scope"}
+    assert {name for name, thread in calls if thread is not loop_thread} == workers
+    assert all(thread is not loop_thread for name, thread in calls if name in workers)
+    assert {"cancel", "close_session_windows", "drop_session_windows"} <= {name for name, _ in calls}
+    assert calls[-2:] == [("callback", loop_thread), ("deleted", loop_thread)]
+
+
+@pytest.mark.parametrize("phase", ["session.delete.snapshot", "session.delete.purge"])
+async def test_session_delete_rechecks_after_worker_queue(app, monkeypatch, phase):
+    from pam.jobs import bg
+
+    sid = side(app)
+    dispatch = bg.current().thread
+    delivered = []
+
+    async def deliver_before_start(fn, *args, **kwargs):
+        if kwargs.get("name") == phase:
+            delivered.append(app.session_store.add_message(sid, "assistant", "排队时的新消息"))
+        return await dispatch(fn, *args, **kwargs)
+
+    monkeypatch.setattr(bg.current(), "thread", deliver_before_start)
+    with pytest.raises(RpcError) as err:
+        await rpc(app).call("session.delete", {"session_id": sid})
+    assert err.value.code == "busy"
+    assert len(delivered) == 1
+    assert app.session_store.session(sid)
+    assert app.db.one("SELECT content FROM messages WHERE message_id=?", delivered)["content"] == "排队时的新消息"
+
+
+async def test_session_delete_settles_before_cancellation(app, monkeypatch):
+    from pam.mem import forget_run
+
+    store = app.session_store
+    sid = side(app)
+    child = store.new_session("subagent", parent_id=sid)
+    loop = asyncio.get_running_loop()
+    entered, release = asyncio.Event(), threading.Event()
+    run = forget_run.run
+    notifications = []
+    store.on_delete(notifications.append)
+
+    def paused(*args, **kwargs):
+        loop.call_soon_threadsafe(entered.set)
+        assert release.wait(10)
+        return run(*args, **kwargs)
+
+    monkeypatch.setattr(forget_run, "run", paused)
+    task = asyncio.create_task(rpc(app).call("session.delete", {"session_id": sid}))
+    try:
+        await asyncio.wait_for(entered.wait(), 10)
+        task.cancel()
+        with pytest.raises(KeyError):
+            store.add_message(child, "assistant", "不能写进正在删除的会话")
+        with pytest.raises(KeyError):
+            store.new_session("subagent", parent_id=sid)
+        assert not notifications
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert notifications == [sid]
+    assert not store.deleting
+    assert not app.db.one("SELECT 1 FROM sessions WHERE session_id IN (?,?)", (sid, child))
+
+
 # ---------- T-093 附件 ----------
 async def test_delete_session_drops_unshared_attachments_and_drafts(app):
     sid, other = side(app), side(app, "另一段")
@@ -62,6 +156,28 @@ async def test_delete_session_drops_unshared_attachments_and_drafts(app):
     assert shared.exists()  # 别的对话还在用
     assert {r["file_id"] for r in app.db.all("SELECT file_id FROM uploads")} == {"upl_shared0001"}
     assert files_events(app, s0) == [["upl_draft00001", "upl_only000001"]]
+
+
+async def test_uploads_delete_checks_indexed_messages_and_active_inputs(app, monkeypatch):
+    sid, other = side(app), side(app, "另一段")
+    shared, _ = upload(app, "upl_shared", sid)
+    queued, _ = upload(app, "upl_queued", sid)
+    gone, _ = upload(app, "upl_gone", sid)
+    app.session_store.add_message(other, "user", "共享", meta=att("UPL_SHARED"))
+    app.agent.queue.upsert_row({"message_id": "msg_q1", "session_id": other, "text": "排队",
+                                "meta": json.dumps(att("upl_queued")), "status": "queued", "created_at": time.time()})
+    real_all = app.db.all
+    plans = []
+
+    def track(sql, args=()):
+        if "FROM messages WHERE" in sql and "meta LIKE ?" in sql:
+            plans.extend(row["detail"] for row in real_all("EXPLAIN QUERY PLAN " + sql, args))
+        return real_all(sql, args)
+
+    monkeypatch.setattr(app.db, "all", track)
+    await rpc(app).call("session.delete", {"session_id": sid})
+    assert shared.exists() and queued.exists() and not gone.exists()
+    assert plans and all("SEARCH messages USING INDEX ix_messages_upload_ref" in p for p in plans)
 
 
 async def test_delete_message_drops_its_attachment(app):

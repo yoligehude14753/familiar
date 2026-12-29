@@ -60,7 +60,7 @@ def source_of(source_id: str | None, kind: str | None) -> str:
         return "share_in"
     if kind == "paid":
         return "paid"
-    return "platform" if (source_id or "platform") == "platform" else "own"
+    return "platform" if not source_id or source_id == "platform" or source_id.startswith("platform:") else "own"
 
 
 def _num(v: Any) -> int:
@@ -170,7 +170,9 @@ class Ledger:
             "SUM(CASE WHEN status='preempted' THEN 1 ELSE 0 END) AS pre FROM usage WHERE ts>=? AND ts<? AND source_id IS NOT NULL AND source IS NOT NULL "
             "AND source!='share_out' GROUP BY source_id, COALESCE(bg,0), source", (lo, hi))
         for r in rows:
-            k = f"{r['source_id']}|{'bg' if r['bg'] else 'fg'}"
+            # 模型设置仍按整个平台组展示，逐笔来源只保留在账本中。
+            sid = "platform" if r["source"] == "platform" else r["source_id"]
+            k = f"{sid}|{'bg' if r['bg'] else 'fg'}"
             cur = out.get(k) or {"kind": KIND_OF_SOURCE.get(r["source"], "own"), "model": r["model"] or "", "prompt": 0, "completion": 0, "calls": 0, "preempted": 0}
             cur["kind"], cur["model"] = KIND_OF_SOURCE.get(r["source"], cur.get("kind") or "own"), r["model"] or cur.get("model") or ""
             cur["prompt"] = int(cur.get("prompt") or 0) + int(r["p"] or 0)

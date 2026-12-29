@@ -84,7 +84,9 @@ class DeviceCommands : CommandModule {
     }
 
     private suspend fun clipboardGet(x: NodeCtx): JsonObject = withContext(Dispatchers.Main) {
-        if (!x.isForeground()) fail("foreground_required", "Android 只允许前台应用读剪贴板：请用户先打开 Familiar，再重试一次。")
+        if (!x.isForeground() || android.view.inspector.WindowInspector.getGlobalWindowViews().none { it.hasWindowFocus() }) {
+            fail("foreground_required", "Android 只允许前台应用读剪贴板：请用户先打开 Familiar，再重试一次。")
+        }
         val cm = x.ctx.getSystemService(ClipboardManager::class.java)
         val clip = cm?.primaryClip
         val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(x.ctx)?.toString() else null

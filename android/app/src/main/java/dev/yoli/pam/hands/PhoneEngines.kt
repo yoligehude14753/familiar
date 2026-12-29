@@ -4,6 +4,7 @@
 // 两者共用同一无障碍服务、同一 PhoneCoreLink 和停止信号；有 shell 通道时两者都在同一块副屏上做（hands/display/AgentScreen）。纯 Kotlin。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import dev.yoli.pam.node.hands.RiskClass
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -255,7 +256,7 @@ class StoppableLink(
     override val lastInline: String? get() = inner.lastInline
 
     companion object {
-        const val STOPPED = "任务已停下"
+        val STOPPED get() = phoneText(R.string.phone_step_stopped)
     }
 }
 
@@ -385,8 +386,9 @@ object PhoneEngines {
     }
 
     /** 这个版本没有 S1 时，点名或只剩 S1 可用的那一支怎么说。 */
-    fun noS1(sdk: Int): String = if (sdk < MIKA_MIN_SDK) "手机操作器要 Android 12 以上，这台手机的系统更旧，这个版本用不了"
-        else "这个版本只有节点树引擎（engine=mika / auto），没有截图引擎"
+    fun noS1(sdk: Int): String = phoneText(
+        if (sdk < MIKA_MIN_SDK) R.string.phone_step_android12 else R.string.phone_step_cannot_view
+    )
 
     suspend fun run(engine: String, sdk: Int, mika: PhoneEngine, s1: PhoneEngine?, req: PhoneTaskRequest, link: PhoneCoreLink, stop: StopSignal): PhoneTaskResult {
         val order = plan(engine, sdk, s1 != null)
@@ -403,13 +405,13 @@ object PhoneEngines {
             if (switch && i + 1 < order.size && stop.requested == null) { previous = r; continue }
             return finish(previous, if (r.outcome == FALLBACK) r.copy(outcome = "failed") else r)
         }
-        return finish(previous, PhoneTaskResult("failed", order.last(), message = "没有可用的引擎"))
+        return finish(previous, PhoneTaskResult("failed", order.last(), message = phoneText(R.string.phone_step_no_control)))
     }
 
     private fun finish(previous: PhoneTaskResult?, r: PhoneTaskResult): PhoneTaskResult {
         if (previous == null) return r
         return r.copy(
-            fallback = previous.engine to (previous.message ?: previous.outcome),
+            fallback = previous.engine to (previous.message ?: phoneText(R.string.phone_step_unknown_error)),
             steps = previous.steps + r.steps,
             notices = previous.notices + r.notices,
         )

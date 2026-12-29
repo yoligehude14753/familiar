@@ -219,10 +219,15 @@ async def _consolidate(app: "App", asked: bool) -> None:
 
     OWNER.set(None if asked else "job:memory")  # 这个函数在自己的 task 里跑，只影响这一次整理
     try:
-        if not app.db.one("SELECT 1 AS x FROM tasks WHERE job_id=?", (MEMORY_JOB,)):
+        has_job = await bg.current().thread(
+            app.db.one, "SELECT 1 AS x FROM tasks WHERE job_id=?", (MEMORY_JOB,),
+            kind="ingest_group", name="ingest.consolidate_check")
+        if not has_job:
             await app.memory.consolidate(trigger="import")
             return
-        rid = app.tasks.claim_run(MEMORY_JOB, "manual")
+        rid = await bg.current().thread(
+            app.tasks.claim_run, MEMORY_JOB, "manual",
+            kind="ingest_group", name="ingest.consolidate_claim", settle=True)
         if rid:  # 整点那次正在跑：留给它的下一轮
             await app.tasks.run(rid)
     except Exception:  # 整理失败不影响导入，条目留着等下一次

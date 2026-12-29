@@ -77,7 +77,7 @@ class ShellBridgeTest {
         }
         override fun fileReveal(path: String): Boolean { revealedPath = path; return reveal }
         override fun fileEvict(ids: List<String>): Boolean { evicted = ids; return true }
-        override fun clipboardShareCode(): JsonObject = clipboard
+        override suspend fun clipboardShareCode(): JsonObject = clipboard
         override fun sharePendingSet(code: String): JsonObject = ShellContract.ok()
         override fun sharePendingClear(code: String?): JsonObject = ShellContract.ok()
         override fun entryCustomSet(entry: JsonObject?): JsonObject { customEntry = entry; return ShellContract.ok() }

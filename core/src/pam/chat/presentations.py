@@ -40,6 +40,33 @@ def token(pid: str) -> str:
     return f"[[widget:{pid}]]"
 
 
+def lazy_widget_card(card: dict) -> dict:
+    """只裁剪当前连接的副本。历史和持久事件共用同一个卡片版本地址。"""
+    if card.get("kind") != "html_widget" or not (pid := card.get("presentation_id")):
+        return card
+    data = card.get("data")
+    html = data.get("html") if isinstance(data, dict) else None
+    if not isinstance(html, str) or len(html) <= 16_384:
+        return card
+    preview = data.copy()
+    del preview["html"]
+    preview["widget_html_url"] = f"/v1/presentations/{pid}/html"
+    return {**card, "data": preview}
+
+
+def widget_page_start(messages: list[dict]) -> int:
+    """旧阅读器只能显示完整的内联文档。保留最近一张，前面的按消息边界翻页。"""
+    used = 0
+    for index in range(len(messages) - 1, -1, -1):
+        size = sum(len(html.encode("utf-8")) for card in messages[index]["presentations"]
+                   if card["kind"] == "html_widget" and card["data"].get("annual_report") is True
+                   and isinstance(html := card["data"].get("html"), str))
+        if size and used and used + size > 128 * 1024:
+            return index + 1
+        used += size
+    return 0
+
+
 HOST_CHECK = "warn"  # 卡的宿主会话看不到时：warn = 记日志 + 计数（hidden_hosts），error = 直接拒绝。先 warn，计数清零后转 error（共性分析 R3-1）
 hidden_hosts: dict[str, int] = {}  # 宿主种类 → 次数；测试和排查读它（进程内累计）
 
@@ -495,7 +522,24 @@ def card_title(kind: str, data: dict) -> str:
         t = str(d.get("domain") or "")
     if not t and kind == "proactive_card":
         items = d.get("items") or []
-        t = str(items[0].get("seen") or "") if len(items) == 1 else (f"今天替你办了 {len(items)} 件事" if items else "")
+        if len(items) == 1:
+            return str(items[0].get("seen") or "")
+        if items:
+            from ..initiative.proactive_exits import EXECUTE_ACTIONS
+
+            waiting = 0
+            completed = True
+            for it in items:
+                execute = (it.get("button") or {}).get("action") in EXECUTE_ACTIONS
+                progress = it.get("progress")
+                if it.get("status") == "new" and not progress and execute:
+                    waiting += 1
+                done = progress.get("state") in ("done", "closed") if progress else it.get("exit") == "done" and not execute
+                completed &= it.get("status") in ("new", "acted") and done
+            if 0 < waiting < len(items):
+                return f"共 {len(items)} 条 · 待确认 {waiting}"
+            label = "待确认" if waiting else "已完成" if completed else "主动发现"
+            return f"{label} · {len(items)} 条"
     return t
 
 

@@ -1019,13 +1019,12 @@ export function deliverablesOf(p: Project | null): Deliverable[] | null {
   return Array.isArray(p.deliverables) ? p.deliverables : null
 }
 
-/** 成员显示名（后端没给名字就用 id 尾巴，绝不显示完整 id） */
+/** 成员显示名（无显示名时不展示内部编号） */
 export const memberName = (m: { display_name?: string; member_id: string } | null | undefined): string => {
   if (!m) return t('未知成员')
   const n = (m.display_name ?? '').trim()
   if (n) return n
-  const id = m.member_id ?? ''
-  return id ? t('成员 {0}', id.slice(-4)) : t('未知成员')
+  return t('项目成员')
 }
 
 /** 一条 `project.updated` 要不要让「项目成员」这张表重取：只认「这个项目的成员变了」。

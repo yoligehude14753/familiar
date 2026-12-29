@@ -89,8 +89,7 @@ def test_multislice_equals_sum_of_per_slice_cost(book: PriceBook) -> None:
     expected = 0.0
     for usage, model, tier, long_ctx in rows:
         session.push_slice(usage, model=model, service_tier=tier, long_context=long_ctx)
-        if not book.is_proxied(model):
-            expected += cost(usage, book.priced(model, long_context=long_ctx, service_tier=tier))
+        expected += cost(usage, book.priced(model, long_context=long_ctx, service_tier=tier))
     assert book.price_session(session).usd == pytest.approx(expected, abs=1e-9)
 
 
@@ -156,8 +155,23 @@ def test_long_context_slices_counts_only_models_with_long_doc(book: PriceBook) -
     session.push_slice(Usage(input=400_000), model=GEMINI, long_context=True)
     priced = book.price_session(session)
     assert priced.long_context_slices == 0
-    assert priced.usd == pytest.approx(400_000 * 0.3 / 1e6, abs=1e-9)
-    assert priced.by_slice[0].unpriced_tokens == 400_000
+    assert priced.usd == pytest.approx(400_000 * 0.14 / 1e6 + 400_000 * 0.3 / 1e6, abs=1e-9)
+    assert priced.by_slice[0].unpriced_tokens == 0
+
+
+@pytest.mark.parametrize(("model", "brand"), [("llama-3.1-70b", "meta"), ("nova-pro-v1", "amazon")])
+def test_recognized_brand_without_prices_uses_reference(book, model, brand):
+    canonical, price = book.resolve(model)
+    assert canonical == model and model_brand_id(canonical) == brand
+    assert book.price_basis(model) == "reference"
+    assert price.input > 0 and price.output > 0
+    session = _session(model)
+    session.push_slice(Usage(input=1_000_000, output=100_000), model=model)
+    result = book.price_session(session)
+    assert result.usd == pytest.approx(price.input + 0.1 * price.output)
+    assert not result.unknown_models and result.by_slice[0].unpriced_tokens == 0
+    assert not PriceBook({"models": {}}).is_priced(model)
+    assert not book.is_priced(model + "-mystery")
 
 
 def test_unknown_model_is_zero_priced_and_reported(book: PriceBook) -> None:
@@ -480,7 +494,7 @@ def test_deepseek_cache_saving_is_positive_after_calibration(book: PriceBook) ->
     usage = Usage(input=0, cached_input=1_000_000)
     price = book.resolve(DEEPSEEK)[1]
     assert cache_savings(usage, price) == pytest.approx(1_000_000 * (0.14 - 0.014) / 1e6, abs=1e-9)
-    assert book.price_session(_priced_session(DEEPSEEK, usage)).usd == 0
+    assert book.price_session(_priced_session(DEEPSEEK, usage)).usd == pytest.approx(0.014, abs=1e-9)
     assert book.price_session(_priced_session("deepseek-v4-flash", usage)).usd == pytest.approx(0.014, abs=1e-9)
 
 

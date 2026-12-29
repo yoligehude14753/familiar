@@ -55,15 +55,10 @@ function ExportForm({ pid }: { pid: string }) {
     </div>
     {result && receipt && <div role="status" className="t-caption" style={{ marginTop: 8 }}>
       <div>{t('已加入同步队列，大小 {0}，排除 {1} 项。尚未确认上传完成。', fmtBytes(result.bundle.bytes), result.bundle.excluded)}</div>
-      {receipt.redacted > 0 && <>
-        <div>{t('副本已隐藏 {0} 处内容，原文件未改动。', receipt.redacted)}</div>
-        {Object.entries(receipt.by_rule ?? {}).map(([rule, count]) => <div key={rule}>
-          {rule === 'home_dir_path' ? t('用户目录路径') : rule} · {count}
-        </div>)}
-      </>}
+      {receipt.redacted > 0 && <div>{t('副本已隐藏 {0} 处内容，原文件未改动。', receipt.redacted)}</div>}
     </div>}
     {open && <Dialog title={t('打包并同步')} onClose={close}>
-      <p className="t-body">{t('确认后会将项目文件、版本与共享会话打包并加入同步队列。可替换的敏感内容只在副本中隐藏，无法安全处理时会停止。')}</p>
+      <p className="t-body">{t('项目文件、版本和共享会话将打包同步。敏感内容只在副本中隐藏。')}</p>
       <label className="row" style={{ gap: 8 }}>
         <input type="checkbox" checked={strict} disabled={busy} onChange={(e) => setStrict(e.target.checked)} />
         {t('发现敏感内容就停止打包')}

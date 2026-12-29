@@ -10,6 +10,7 @@ import { MAIN } from '../lib/chat'
 import { router } from '../lib/router'
 import { displayTitle } from '../lib/labelText'
 import { schedule, when } from '../lib/format'
+import { toDate } from '../lib/clock'
 import type { Message, Task, TaskRun } from '../lib/types'
 import { Icon } from '../components/Icon'
 import { Dialog, Switch, toast } from '../components/ui'
@@ -21,6 +22,29 @@ import { isRunFinal, isStopping, markStopping, stopStillRunning, unmarkStopping,
 import { jobRunText, runTriggerText } from '../lib/goalLoop'
 
 export const taskName = (t: Pick<Task, 'name' | 'is_heartbeat'>) => t.is_heartbeat ? tr('留意清单') : (displayTitle(t.name) || tr('未命名任务'))
+
+/** 旧版工作区的清单可能同时含有默认提示和用户自己加的事项。 */
+export function watchText(item: string): string {
+  const zh = /[\u4e00-\u9fff]/.test(item)
+  if (/^(?:USER\.md、MEMORY\.md 和最近几天的日记|Dates and plans in the next two days mentioned in USER\.md)/.test(item)) {
+    item = item.replace('看他是不是', '看你是不是').replace('does he still', 'do you still')
+  }
+  return item
+    .replace(/\x60?\bUSER\.md\x60?\s*里写着他在意的事，有没有直接影响他的大变化(?:（只看对他有影响的，不是每天的新闻）)?/gi, '留意你最近在意的事，只有发生直接影响你的重大变化时才提醒你')
+    .replace(/(?:For things USER\.md says they care about|Things USER\.md says he cares about): [^(]+\(only what affects (?:them|him), not (?:the )?daily news\)/g, 'Watch the things you care about and only flag major changes that affect you directly')
+    .replace(/^For their active goals:/, 'For your active goals:')
+    .replace(/\x60?\bUSER\.md\b\x60?/gi, zh ? '你的资料' : 'your profile')
+    .replace(/\x60?\bHEARTBEAT\.md\b\x60?/gi, zh ? '留意清单' : 'your watch list')
+    .replace(/\x60?\bMEMORY\.md\b\x60?/gi, zh ? '记忆' : 'your memories')
+}
+
+/** 已结束的记录显示实际结束时间，执行中显示开始时间，尚未执行才用计划时间。 */
+export function runTime(run: Pick<TaskRun, 'started_at' | 'finished_at' | 'scheduled_for'>): string {
+  const at = run.finished_at ?? run.started_at
+  const date = toDate(at)
+  if (!date) return when(run.scheduled_for)
+  return when(at) + ':' + String(date.getSeconds()).padStart(2, '0')
+}
 
 /** 行副标题（B3/B4）：运行中 / 已结束 / 已暂停（自动暂停分“还会试运行”和“已停止试运行”）/ 留意清单 / 一次性 / {频率} · 下次 {时间} */
 export function taskSubtitle(t: Task) {
@@ -34,7 +58,10 @@ export function taskSubtitle(t: Task) {
     // 自动暂停（G2）：next_run_at = 下次试运行时间；为空 = 不再试运行，要用户自己打开开关
     return t.next_run_at ? tr('这件事我连着几次没做成，先停了，{0} 再试', when(t.next_run_at)) : tr('这件事我连着几次没做成，先停了，打开开关就接着做')
   }
-  if (t.is_heartbeat) return (t.checklist_count === 1 ? tr('{0} 项 · {1}@@task1', 1, schedule(t.schedule_key)) : tr('{0} 项 · {1}@@task', t.checklist_count ?? 0, schedule(t.schedule_key)))
+  if (t.is_heartbeat) {
+    const frequency = schedule(t.schedule_key).replace(/(\d)(秒钟?|分钟|小时|天)$/, '$1 $2')
+    return t.checklist_count === 1 ? tr('{0} 项 · {1}@@task1', 1, frequency) : tr('{0} 项 · {1}@@task', t.checklist_count ?? 0, frequency)
+  }
   if (t.schedule_key.startsWith('runonce@')) return schedule(t.schedule_key)
   return t.next_run_at ? tr('{0} · 下次 {1}', schedule(t.schedule_key), when(t.next_run_at)) : schedule(t.schedule_key)
 }
@@ -67,7 +94,7 @@ const switchLabel = (t: Task) => (t.enabled !== false ? tr('暂停 {0}', taskNam
 // ---------- 追踪里的一行（B1） ----------
 export function TaskRow({ t, hl, subs, onOpen, onToggle }: { t: Task; hl: boolean; subs: boolean; onOpen: () => void; onToggle: (v: boolean) => void }) {
   const off = t.enabled === false
-  const timing = subs ? taskSubtitle(t).split(' · ') : []
+  const subtitle = subs ? taskSubtitle(t) : ''
   return (
     <div className={`goal-row task-row ${hl ? 'hl' : ''} ${off ? 'off' : ''}`}>
       <button className="goal-main" onClick={onOpen}>
@@ -75,7 +102,7 @@ export function TaskRow({ t, hl, subs, onOpen, onToggle }: { t: Task; hl: boolea
         <span className="goal-text">
           <span className="t-card-title goal-title task-title">{taskName(t)}</span>
           {subs && <span className="t-caption goal-sub task-sub">
-            {timing.map((part, index) => <span key={index}>{part}</span>)}
+            {t.is_heartbeat ? subtitle : subtitle.split(' · ').map((part, index) => <span key={index}>{part}</span>)}
           </span>}
         </span>
       </button>
@@ -275,7 +302,7 @@ function TaskDialog({ jobId, fallback, hlRun, onClose, onToggle, onRun, onEdit, 
         {t.is_heartbeat && (
           <section aria-labelledby="task-watch">
             <h3 id="task-watch" className="t-section">{tr('留意的事项')}</h3>
-            <ul className="task-checklist">{(data?.task.checklist ?? []).map((x, i) => <li key={i} className="t-body">{x}</li>)}</ul>
+            <ul className="task-checklist">{(data?.task.checklist ?? []).map((x, i) => <li key={i} className="t-body">{watchText(x)}</li>)}</ul>
           </section>
         )}
         {!!data?.grants?.length && (
@@ -297,7 +324,6 @@ function TaskDialog({ jobId, fallback, hlRun, onClose, onToggle, onRun, onEdit, 
             <ul className="task-runs">
               {runs.map((r) => {
                 const [label, tone] = jobRunText(r.status, null, r.reason_code)
-                const at = r.scheduled_for ?? r.started_at
                 const trig = runTriggerText(r.trigger, r.attempt)
                 // 停止已提交、执行体还在退出：这一行先写「正在停止」；收到 run_finished 才变终态
                 const halting = isStopping(stopping, r.run_id, r.status)
@@ -305,8 +331,8 @@ function TaskDialog({ jobId, fallback, hlRun, onClose, onToggle, onRun, onEdit, 
                   <li key={r.run_id} id={'run-' + r.run_id} className={`task-run ${hlRun === r.run_id ? 'hl' : ''}`}>
                     <span className={`chip ${halting ? 'accent' : tone}`} aria-live="polite">
                       {(halting || r.status === 'running') && <span className="spin xs" aria-hidden="true" />}{halting ? tr('正在停止') : label}</span>
-                    <span className="t-body grow">{when(at)}{trig && <span className="muted"> · {trig}</span>}</span>
-                    {!isRunFinal(r.status) && <button className="link-btn t-caption" disabled={halting} onClick={() => void stopRun(r)}>{halting ? tr('正在停止') : tr('停止')}</button>}
+                    <span className="t-body grow">{runTime(r)}{trig && <span className="muted"> · {trig}</span>}</span>
+                    {!isRunFinal(r.status) && <button className="link-btn t-caption" disabled={halting} onClick={() => void stopRun(r)}>{tr('停止')}</button>}
                     {r.message_id && !t.is_heartbeat && <button className="link-btn t-caption" onClick={() => { onClose(); go('chat', { s: r.session_id || undefined, m: r.message_id! }) }}>{tr('查看消息')}<Icon name="chev" size={12} /></button>}
                   </li>
                 )

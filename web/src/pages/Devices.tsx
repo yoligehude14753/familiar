@@ -3,17 +3,18 @@
 // 这台设备自己被移除时由 components/ReconnectGate.tsx 整屏接住（拿一条新的加入链接），设备页不再画那一屏。
 // 路由：#/settings?p=devices、#/settings?p=devices&d=<node_id>
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { go, useConn, useCore, useEvents, useQuery } from '../lib/core'
+import { go, useConn, useCore, useEvents, useQuery, useRoute } from '../lib/core'
+import { usePoll } from '../lib/poll'
 import { router } from '../lib/router'
 import { deviceFamily, displayName, platform } from '../lib/client'
-import { behindOf, purgeExpect, purgeRows, splitStale, versionOf, viaOf, type PurgePreview, type RemovedDevice } from '../lib/devices'
+import { behindOf, groupRecentDevices, hardwareRows, purgeExpect, purgeRows, splitStale, staleNameGroups, taskStatusText, taskTimestamp, versionOf, viaOf, type PurgePreview, type RemovedDevice } from '../lib/devices'
 import { appVersion, customEntry, isNative, keepAwakeGet, keepAwakeSet, loginItemGet, loginItemSet, shellCan, type KeepAwakeState } from '../lib/bridge'
 import { useRunner, runnerSub, runnerTitle } from '../lib/ownMachine'
 import { stamp } from '../lib/format'
 import { approvedText } from '../lib/loginApproval'
 import { copyNow } from '../lib/clipboard'
 import { relayStatusLine } from '../lib/relayStatus'
-import type { Device } from '../lib/types'
+import type { Device, DeviceAgentInfo, DeviceAgentTask, DeviceHostInfo } from '../lib/types'
 import { Icon } from '../components/Icon'
 import { Qr } from '../components/Qr'
 import { PhoneTasks } from './PhoneTasks'
@@ -25,7 +26,7 @@ import { lang, t } from '../lib/i18n'
 import { downloadHref, downloadUrl } from '../lib/installHint'
 import { isRelayUrl } from '../lib/join'
 
-type List = { this_node_id?: string | null; devices: Device[] }
+type List = { this_node_id?: string | null; devices: Device[]; host?: DeviceHostInfo | null; unassigned_tasks?: DeviceAgentTask[]; orchestration_unlimited?: boolean }
 
 function deviceName(d: Device | RemovedDevice) {
   const name = d.name?.trim()
@@ -36,11 +37,6 @@ const nameOf = (d: Device | RemovedDevice) => deviceName(d) || t('未命名设�
 const isPhone = (d: Device) => (d.device_family ?? (d.platform === 'android' || d.platform === 'ios' ? 'phone' : 'computer')) === 'phone'
 const familyOf = (d: Device) => (isPhone(d) ? t('手机') : t('电脑'))
 const iconOf = (d: Device) => (isPhone(d) ? 'phone' : 'monitor')
-/** 本设备恒为在线，其他设备离线时显示上次在线时间。 */
-function statusOf(d: Device, mine: boolean) {
-  if (mine || d.online) return t('在线')
-  return d.last_seen_at ? t('上次在线 {0}', stamp(d.last_seen_at)) : t('离线')
-}
 /** settings-permissions SP-22：其他设备最近一次上报的系统授权（node.register permissions），只读；键名对应 Mac / Android 上报的项，不认识的键不显示 */
 const PERM_LABEL: [string, string][] = [
   ['screen_recording', t('屏幕录制')], ['full_disk_access', t('完全磁盘访问权限')], ['accessibility', t('辅助功能')], ['automation', t('自动化')],
@@ -55,14 +51,17 @@ function permsOf(d: Device): string | null {
   return miss.length ? t('缺少：{0}', miss.join(t('、'))) : t('都已开启')
 }
 /** 列表只显示连接方式，具体版本留在详情页。 */
-const ROUTE_LABEL: Record<string, string> = { lan: t('局域网'), tailscale: t('经 Tailscale'), public: t('经互联网'), relay: t('远程连接'), local: t('本机') }
+const ROUTE_LABEL: Record<string, string> = { lan: t('局域网'), tailscale: t('Tailscale'), public: t('远程连接'), relay: t('远程连接'), local: t('本机') }
 /** §4.6：在线在前，再按最近在线倒序，同时间按名称 */
 const order = (a: Device, b: Device) =>
   Number(!!b.online) - Number(!!a.online) || Number(b.last_seen_at ?? 0) - Number(a.last_seen_at ?? 0) || nameOf(a).localeCompare(nameOf(b))
 
 function useDevices() {
   const c = useCore()
-  const q = useQuery<List>('devices.list', {}, ['devices.updated'])
+  const { state } = useConn()
+  const q = useQuery<List>('devices.list', {}, ['devices.updated', 'subagents.updated', 'models.updated'])
+  // 配对电脑领取、完成任务时不发设备上下线事件。只在页面可见且已连接时刷新。
+  usePoll(q.refetch, 5000, !!q.data && (state === 'connected' || state === 'local'))
   const me = q.data?.this_node_id || c.session.node_id
   const all = q.data?.devices ?? []
   // §3.4：列表里找不到本机（老 Core、刚连上）时用本端自己的名称和平台合成一行
@@ -71,50 +70,78 @@ function useDevices() {
   return { q, me, mine, others }
 }
 
-export function Devices({ id }: { id: string | null }) {
+export function Devices({ id, standalone = false }: { id: string | null; standalone?: boolean }) {
   const { q, me, mine, others } = useDevices()
+  const { q: route } = useRoute()
   const { recent, stale } = useMemo(() => splitStale(others, Date.now()), [others])
-  const [showStale, setShowStale] = useState(false)
+  const { primary: recentPrimary, folded: recentFolded } = useMemo(() => groupRecentDevices(recent), [recent])
+  const staleGroups = useMemo(() => staleNameGroups(stale), [stale])
   const [addPhone, setAddPhone] = useState(false)
   const rq = useQuery<{ devices: RemovedDevice[] }>('devices.removed', {}, ['devices.updated'])
   const removed = rq.data?.devices ?? []
   const d = id ? (id === me ? mine : others.find((x) => x.node_id === id)) : undefined
   const r = id && !d ? removed.find((x) => x.node_id === id) : undefined
   const gone = !!id && !d && !r && !!q.data && !!(rq.data || rq.error)
-  useEffect(() => { if (gone) router.replace('settings', { p: 'devices' }) }, [gone])
+  useEffect(() => { if (gone) standalone ? router.replace('devices') : router.replace('settings', { p: 'devices' }) }, [gone, standalone])
+  // Agent Computer 单独返回，没有 node_id。访问者和主机可能同名，也可能是同一台电脑。
+  if (!id && route.get('view') === 'host' && q.data?.host) {
+    const host = q.data.host
+    return <div className="page-inner settings dev-detail">
+      <Head title={host.name || t('运行中的 Agent Computer')} to={() => standalone ? router.back({ page: 'devices' }) : backToDevices()} />
+      <DeviceFacts device={host} />
+      <div className="list-rows sq set-group">
+        <button className="set-row" onClick={() => go('settings', { p: 'own-machine' })}>
+          <Icon name="monitor" size={20} /><span className="grow">{t('切换设备')}</span><span className="set-chev"><Icon name="chev" /></span>
+        </button>
+      </div>
+    </div>
+  }
   if (id) {
-    if (!d && !q.data && q.error) return <DetailError retry={q.refetch} loading={q.loading} />
-    if (r) return <RemovedDetail r={r} />
+    if (!d && !q.data && q.error) return <DetailError retry={q.refetch} loading={q.loading} standalone={standalone} />
+    if (r) return <RemovedDetail r={r} standalone={standalone} />
     if (!d) return <DetailSkel />
-    return <Detail d={d} mine={id === me} />
+    return <Detail d={d} mine={id === me} standalone={standalone} />
   }
   return (
-    <div className="page-inner settings">
-      <Head title={t('设备')} to={() => router.back({ page: 'settings' })} />
+    <div className="page-inner settings dev-overview">
+      {standalone
+        ? <div className="cn-head"><h1 className="t-page-title">{t('设备')}</h1></div>
+        : <Head title={t('设备')} to={() => router.back({ page: 'settings' })} />}
       {!q.data && q.error ? (
         <DeviceLoadError retry={q.refetch} loading={q.loading} />
       ) : (
         <>
-          <MigrationConflict />
-          <RunnerCard />
+          {typeof q.data?.orchestration_unlimited === 'boolean' && <UnlimitedStrip enabled={q.data.orchestration_unlimited} />}
+          {q.data && (q.data.host ? <HostCard host={q.data.host} standalone={standalone} /> : <RunnerCard />)}
+          {q.data?.unassigned_tasks?.length ? <TaskBlock title={t('等待分配的任务')} tasks={q.data.unassigned_tasks} /> : null}
+          {!standalone && <MigrationConflict />}
           <h2 className="t-section">{t('本设备')}</h2>
-          <div className="list-rows sq set-group">{!q.data && q.loading ? <SkelRow /> : <Row d={mine} mine />}</div>
+          <div className="dev-grid">{!q.data && q.loading ? <div className="list-rows sq set-group"><SkelRow /></div> : <DeviceCard d={mine} mine standalone={standalone} />}</div>
           <LogoutRows othersCount={others.length} />
           {shellCan('keep_awake') && <KeepAwakeRow />}
           {shellCan('login_item') && <LoginItemRow />}
           <h2 className="t-section">{t('其他设备')}</h2>
-          <div className="list-rows sq set-group">
-            {!q.data && q.loading ? <SkelRow /> : recent.length ? recent.map((d) => <Row key={d.node_id} d={d} mine={false} />) : <div className="set-row dev-none t-body">{t(stale.length ? '最近 30 天没有其他设备在线' : '没有其他设备')}</div>}
+          <div className="dev-grid">
+            {!q.data && q.loading ? <div className="list-rows sq set-group"><SkelRow /></div> : recentPrimary.length ? recentPrimary.map((d) => <DeviceCard key={d.node_id} d={d} mine={false} standalone={standalone} />) : <div className="list-rows sq set-group"><div className="set-row dev-none t-body">{t(stale.length ? '最近 30 天没有其他设备在线' : '没有其他设备')}</div></div>}
           </div>
+          {recentFolded.length > 0 && <div className="dev-stale-list">{recentFolded.map((group) => (
+            <details key={`dup-${group.name}`} className="dev-stale-group">
+              <summary><span>{group.name}</span><span className="t-caption dev-muted">{t('另有 {0} 条同名离线记录', group.devices.length)}</span></summary>
+              <div className="dev-grid">{group.devices.map((d) => <DeviceCard key={d.node_id} d={d} mine={false} standalone={standalone} />)}</div>
+            </details>
+          ))}</div>}
           {stale.length > 0 && <>
-            <button className="set-row t-section dev-stale-toggle" aria-expanded={showStale} aria-controls="dev-stale" onClick={() => setShowStale(!showStale)}>
-              <span className="grow">{t('更早（{0}）', stale.length)}</span><span className={`chev ${showStale ? 'up' : 'down'}`}><Icon name="chev" size={14} /></span>
-            </button>
-            {showStale && <div id="dev-stale" className="list-rows sq set-group">{stale.map((d) => <Row key={d.node_id} d={d} mine={false} />)}</div>}
+            <h2 className="t-section">{t('30 天以上未在线')}</h2>
+            <div className="dev-stale-list">{staleGroups.map((group) => group.devices.length > 1 && group.name
+              ? <details key={group.name} className="dev-stale-group">
+                <summary><span>{group.name}</span><span className="t-caption dev-muted">{t('另有 {0} 条同名离线记录', group.devices.length)}</span></summary>
+                <div className="dev-grid">{group.devices.map((d) => <DeviceCard key={d.node_id} d={d} mine={false} standalone={standalone} />)}</div>
+              </details>
+              : group.devices.map((d) => <DeviceCard key={d.node_id} d={d} mine={false} standalone={standalone} />))}</div>
           </>}
           {removed.length > 0 && <>
             <h2 className="t-section">{t('已移除的设备')}</h2>
-            <div className="list-rows sq set-group">{removed.map((x) => <RemovedRow key={x.node_id} r={x} />)}</div>
+            <div className="list-rows sq set-group">{removed.map((x) => <RemovedRow key={x.node_id} r={x} standalone={standalone} />)}</div>
           </>}
           <div className="list-rows sq set-group">
             <button className="set-row dev-row" onClick={() => setAddPhone(true)}><Icon name="plus" size={20} /><span className="grow t-body">{t('添加手机或电脑')}</span><span className="set-chev"><Icon name="chev" /></span></button>
@@ -122,8 +149,8 @@ export function Devices({ id }: { id: string | null }) {
           <LoginEvents />
           {addPhone && <AddPhone known={[me, ...others.map((x) => x.node_id)]} onClose={() => setAddPhone(false)} />}
           <PhoneTasks />
-          <RemoteAccess />
-          <NetworkMode />
+          {!standalone && <RemoteAccess />}
+          {!standalone && <NetworkMode />}
         </>
       )}
     </div>
@@ -226,14 +253,15 @@ export function reachabilityText(r: Reachability): string {
   return t('准备中…')
 }
 
-/** 页顶「Agent Computer」状态卡（D4）：这套 Familiar 现在跑在哪台机器上——
- *  这台电脑（合盖或关机时手机暂停），还是连着一台外部 Agent Computer（域名 · 在线 / 离线）。
+/** 页顶 Agent Computer 状态卡：这套 Familiar 现在跑在哪台机器上。
  *  主按钮进 #/settings?p=own-machine 换主机（那边的区 3 顺手把记忆与聊天搬过去）。
  *  外部主机没握上时按连接状态分两档：那台电脑自己不在（合盖 / 关机）照实说，只有本机断网才说「网络错误」（D11）——
  *  一句笼统的网络错会让人去查自己的 Wi-Fi，而真正没上线的是那台笔记本。 */
 export function RunnerCard() {
   const conn = useConn()
   const r = useRunner(useCore(), conn, customEntry())
+  // 旧服务端没有机器名时显示连接入口，回环转发也不据此推断为本机。
+  const endpoint = r.k === 'external' && !r.name && URL.canParse(r.url) ? new URL(r.url).host : ''
   return (
     <>
       <h2 className="t-section">{t('Agent Computer')}</h2>
@@ -242,7 +270,7 @@ export function RunnerCard() {
           <Icon name="monitor" size={20} />
           <span className="grow dev-text">
             <span className="t-body">{runnerTitle(r)}</span>
-            <span className="t-caption dev-sub">{runnerSub(r)}</span>
+            <span className="t-caption dev-sub">{runnerSub(r.k === 'external' && endpoint ? { ...r, name: endpoint } : r)}</span>
           </span>
           <button className="btn sm" onClick={() => go('settings', { p: 'own-machine' })}>{t('切换设备 ›')}</button>
         </div>
@@ -396,8 +424,8 @@ export function AddPhone({ known, onClose }: { known: string[]; onClose: () => v
         {err ? <p className="t-body dev-muted" role="alert">{err}</p> : blocked || relayWait ? null : <Qr text={pairLink(p)} size={360} dim={expired} />}
         {/* relay_connecting：Core 还在握远程通道，这一句顶掉「正在生成…」（两句同时出现会让人以为卡住了，终审 P1） */}
         <span className="t-caption dev-muted">{!p
-          ? (noEntry ? t('这台电脑还没有能让别的设备连上的入口') : relayWait ? t('远程连接准备中…') : err ? '' : t('正在生成…'))
-          : blocked ? t('先让这台电脑有能连上的入口，这里会自动生成能用的二维码') : expired ? t('二维码已过期') : t('{0}内有效，只能用一次', fmtRemaining(left))}</span>
+          ? (noEntry ? t('Agent Computer 暂时无法接受其他设备连接') : relayWait ? t('远程连接准备中…') : err ? '' : t('正在生成…'))
+          : blocked ? t('Agent Computer 可连接后会自动生成二维码') : expired ? t('二维码已过期') : t('{0}内有效，只能用一次', fmtRemaining(left))}</span>
         {p && !expired && !blocked && <span className="t-caption dev-muted dev-reach" role="status">{reachabilityText(reach)}</span>}
         {/* disabled（这台电脑没开通道）不说「准备中」：只把那句「打开通道」交给下面的 RelayOptIn，不然两句话互相打架（终审 P1） */}
         {p && !expired && !blocked && (relayNotice === 'preparing' || relayNotice === 'error') && (
@@ -411,12 +439,12 @@ export function AddPhone({ known, onClose }: { known: string[]; onClose: () => v
       )}
       {/* 这台电脑自己就是 Agent Computer：先把合盖 / 关机的后果说在前面（solo 笔记本不然会以为「手机连不上」是坏了） */}
       {showJoinHelp && hosting && (
-        <p className="t-caption dev-muted">{t('这台电脑在运行 Familiar：合上笔记本盖子或关机以后，手机这边会暂时离线，打开盖子会自己接回来。')}</p>
+        <p className="t-caption dev-muted">{t('Agent Computer 合盖或关机时，手机会暂时离线。Agent Computer 恢复后会自动重连。')}</p>
       )}
       {blocked && <>
         <p className="t-caption dev-warn">{noEntry
-          ? t('这台电脑现在没有别的设备连得上的入口：先在下面把局域网或远程通道打开，这里会立刻重新生成二维码。')
-          : t('这台电脑还没有对外地址：手机不在同一个网络时连不上，二维码和设备加入链接现在发给别的设备也用不了。')}</p>
+          ? t('请为 Agent Computer 开启局域网或远程通道，二维码会自动更新。')
+          : t('Agent Computer 还没有对外地址，其他网络上的设备暂时无法加入。')}</p>
         {/* D9：不再只给一句「去打开通道」——局域网 / 远程通道两个开关就在这一页，开完自动刷二维码 */}
         <NoEntryFix onEnabled={() => void make()} />
       </>}
@@ -453,8 +481,8 @@ export const RELAY_ERRORS: Record<string, string> = {
   bad_request: t('地址要写成 https://域名'),
   relay_unreachable: t('连不上这个地址，检查地址和网络后再试。'),
   relay_refused: t('这个地址没有接受连接，检查地址和访问口令。'),
-  relay_claimed: t('这个地址上已有这台电脑的记录，请换一个地址。'),
-  configured: t('这台电脑的连接由配置文件管理，这里不能改。'),
+  relay_claimed: t('Agent Computer 已使用这个地址，请换一个。'),
+  configured: t('请在 Agent Computer 上修改连接设置。'),
 }
 export const relayErrorText = (e: unknown) => {
   const code = (e as { code?: string } | null)?.code
@@ -545,7 +573,7 @@ function RelayOptIn({ onEnabled }: { onEnabled: () => void }) {
   )
   return (
     <div className="dev-relay">
-      <p className="t-caption dev-warn">{t('「局域网和公网」关着，手机不在同一个网络时连不上这台电脑。打开后这里会重新生成能用的二维码。')}</p>
+      <p className="t-caption dev-warn">{t('「局域网和公网」已关闭，手机无法从其他网络连接 Agent Computer。开启后二维码会自动更新。')}</p>
       <div className="row dev-actions">
         <button className="btn primary" disabled={busy} onClick={() => void set(true).then((ok) => { if (ok) onEnabled() })}>{t('打开通道')}</button>
       </div>
@@ -578,7 +606,7 @@ function NoEntryFix({ onEnabled }: { onEnabled: () => void }) {
         <div className="set-row dev-row">
           <span className="grow dev-text"><span className="t-body">{t('局域网')}</span>
             <span className="t-caption dev-sub">{lanOnly
-              ? t('这台电脑现在只用局域网：别的设备只要不在同一个 Wi-Fi 就连不上，二维码也发不到别的网络里。')
+              ? t('Agent Computer 仅允许同一局域网内的设备连接。')
               : t('在同一个 Wi-Fi 里就能连上；换 Wi-Fi 或插拔网线后，上面的二维码会自动换一张新的。')}</span></span>
           {lanOnly
             ? <button className="btn sm" disabled={lanBusy} onClick={() => void toPublic()}>{t('改成局域网和公网')}</button>
@@ -640,7 +668,7 @@ function Head({ title, to }: { title: string; to: () => void }) {
   return (
     <div className="cn-head">
       <button className="set-back" aria-label={t('返回')} title={t('返回')} onClick={to}><Icon name="back" /></button>
-      <h1 className="t-card-title" title={title}>{title}</h1>
+      <h1 className="t-card-title dev-title" title={title}>{title}</h1>
       <span aria-hidden />
     </div>
   )
@@ -663,10 +691,10 @@ function DeviceLoadError({ retry, loading }: { retry: () => void; loading: boole
   </div>
 }
 
-function DetailError({ retry, loading }: { retry: () => void; loading: boolean }) {
+function DetailError({ retry, loading, standalone }: { retry: () => void; loading: boolean; standalone: boolean }) {
   return (
     <div className="page-inner settings">
-      <Head title={t('设备')} to={backToDevices} />
+      <Head title={t('设备')} to={() => standalone ? router.back({ page: 'chat' }) : backToDevices()} />
       <DeviceLoadError retry={retry} loading={loading} />
     </div>
   )
@@ -676,20 +704,21 @@ function SkelRow() {
   return <div className="set-row dev-row" aria-hidden><i className="skel" style={{ width: 24, height: 24 }} /><span className="grow"><i className="skel" style={{ width: '40%' }} /><i className="skel" style={{ width: '25%' }} /></span></div>
 }
 
-function Status({ d, mine }: { d: Device; mine: boolean }) {
+function Status({ d, mine }: { d: Device | DeviceHostInfo; mine: boolean }) {
   const on = mine || d.online
-  return <>{on && <i className="dev-dot" aria-hidden />}{statusOf(d, mine)}</>
+  const via = on && ROUTE_LABEL[d.route || ('seen_route' in d && d.seen_route) || '']
+  return <><i className={'dev-dot' + (on ? ' online' : ' offline')} aria-hidden />{on ? t('在线') : t('离线')}{via && ` · ${via}`}</>
 }
 
-function Row({ d, mine }: { d: Device; mine: boolean }) {
-  const via = ROUTE_LABEL[d.route || d.seen_route || '']
+function Row({ d, mine, standalone = false }: { d: Device; mine: boolean; standalone?: boolean }) {
   const behind = behindOf(d)
   return (
-    <button className="set-row dev-row" onClick={() => go('settings', { p: 'devices', d: d.node_id })}>
+    <button className="set-row dev-row" onClick={() => standalone ? go('devices', { d: d.node_id }) : go('settings', { p: 'devices', d: d.node_id })}>
       <Icon name={iconOf(d)} size={20} />
       <span className="grow dev-text">
         <span className="t-body">{nameOf(d)}</span>
-        <span className="t-caption dev-sub">{familyOf(d)} · <Status d={d} mine={mine} />{via && ` · ${via}`}</span>
+        <span className="t-caption dev-sub">{familyOf(d)}<Status d={d} mine={mine} /></span>
+        {!mine && !d.online && !!d.last_seen_at && <span className="t-caption dev-muted">{t('上次在线 {0}', stamp(d.last_seen_at))}</span>}
         {behind && <span className="t-caption dev-behind">{behind}</span>}
       </span>
       <span className="set-chev"><Icon name="chev" /></span>
@@ -697,24 +726,145 @@ function Row({ d, mine }: { d: Device; mine: boolean }) {
   )
 }
 
-/** 设备详情：名称放在标题，信息卡列出类型、状态、版本与最近上报的授权。 */
-function Detail({ d, mine }: { d: Device; mine: boolean }) {
+function hardwareItems(hardware: Device['hardware']) {
+  return hardwareRows(hardware).map(({ label, value }) => {
+    const gpu = label === t('显卡与显存')
+    if (gpu) value = value.replaceAll(' GB / ', ` GB ${t('已用')} / `)
+    if (label === t('芯片') && hardware?.cpu_cores != null) value = value.replace(/ (\S+)$/, '\u00a0$1')
+    return <div key={label} className={gpu ? 'dev-hw-wide' : undefined}>
+      <dt>{label}</dt>
+      {gpu ? value.split('；').map((line, i) => (
+        <dd key={i}>{line.split(' · ').map((part, j) => <span key={j}>{part}</span>)}</dd>
+      )) : <dd>{value}</dd>}
+    </div>
+  })
+}
+
+function DeviceCard({ d, mine, standalone }: { d: Device; mine: boolean; standalone: boolean }) {
+  const hardware = hardwareItems(d.hardware)
+  return <article className="dev-card">
+    <Row d={d} mine={mine} standalone={standalone} />
+    {hardware.length > 0 && <section className="dev-card-section" aria-label={t('硬件配置')}>
+      <h3>{t('硬件配置')}</h3><dl>{hardware}</dl>
+    </section>}
+    <DeviceActivity device={d} />
+  </article>
+}
+
+function UnlimitedStrip({ enabled }: { enabled: boolean }) {
+  return <section className="dev-unlimited">
+    <span className="dev-unlimited-mark" aria-hidden>∞</span>
+    <span className="grow"><strong>{enabled ? t('无限模式：开启') : t('无限模式：关闭')}</strong></span>
+    <button className="btn sm" onClick={() => go('settings', { p: 'permissions' })}>{t('管理无限模式')}</button>
+  </section>
+}
+
+function HostCard({ host, standalone }: { host: DeviceHostInfo; standalone: boolean }) {
+  const hardware = hardwareItems(host.hardware)
+  return <section className="dev-host">
+    <div className="dev-host-head">
+      <h2 className="dev-host-title">
+        <button onClick={() => standalone ? go('devices', { view: 'host' }) : go('settings', { p: 'devices', view: 'host' })}>
+          <span><small>{t('Agent Computer')}</small><span className="dev-status"><Status d={host} mine={false} /></span></span>
+          <span>{host.name || t('运行中的 Agent Computer')}<Icon name="chev" size={16} /></span>
+        </button>
+      </h2>
+      <span className="dev-host-actions">
+        <button className="btn sm" onClick={() => go('settings', { p: 'own-machine' })}>{t('切换设备 ›')}</button>
+      </span>
+    </div>
+    {hardware.length > 0 && <dl className="dev-host-specs">{hardware}</dl>}
+    <DeviceActivity device={host} />
+  </section>
+}
+
+function DeviceActivity({ device, detail = false }: { device: Device | DeviceHostInfo; detail?: boolean }) {
+  const agents = device.agents ?? []
+  // 设备总表还包含各助手卡片里已经列出的任务。
+  const listed = new Map(agents.flatMap(agent => agent.tasks ?? []).map(task => [task.task_id, task]))
+  const remaining = device.active_tasks?.filter(task => !listed.has(task.task_id)) ?? []
+  const tasks = [...listed.values(), ...remaining]
+  const running = device.running_tasks_count ?? tasks.filter(task => task.status === 'running').length
+  const queued = device.queued_tasks_count ?? tasks.filter(task => task.status === 'queued').length
+  const counts = running || queued ? <p className="dev-task-counts">{t('运行中 {0} 项 · 排队中 {1} 项', running, queued)}</p> : null
+  return <>
+    {agents.length > 0 ? <section className="dev-card-section dev-agents">
+      <div className="dev-activity-heading">
+        {detail ? <h2 className="t-section dev-detail-section">{t('协作助手')}</h2> : <h3>{t('协作助手')}</h3>}
+        {counts}
+      </div>
+      <AgentBlock agents={agents} />
+    </section> : counts}
+    {remaining.length > 0 && <TaskBlock title={t('设备任务')} tasks={remaining} />}
+  </>
+}
+
+function AgentBlock({ agents }: { agents: DeviceAgentInfo[] }) {
+  return <div className="dev-agent-list">{agents.map((agent) => {
+    const rawKind = (agent.kind || '').trim()
+    const kindLow = rawKind.toLowerCase()
+    const displayName = kindLow === 'subagent' && (!agent.name || agent.name.trim().toLowerCase() === 'subagent' || agent.name === '本机子任务')
+      ? t('本机子任务')
+      : (agent.name || rawKind)
+    const nameLow = (displayName || '').trim().toLowerCase()
+    const showKind = !!rawKind && kindLow !== 'subagent' && !nameLow.includes(kindLow)
+    const isOffline = agent.status === 'offline'
+    const active = agent.active ?? agent.tasks?.filter(task => task.status === 'running').length ?? 0
+    const queued = agent.tasks?.filter(task => task.status === 'queued').length ?? 0
+    const state = isOffline ? t('离线') : active > 0 ? t('运行中 {0}', active)
+      : agent.status === 'running' ? t('运行中') : queued ? '' : agent.status === 'busy' ? t('忙碌') : t('空闲')
+    const label = queued ? [state, t('排队中 {0}', queued)].filter(Boolean).join(' · ') : state
+    return <article key={agent.id} className="dev-agent">
+      <div className="dev-agent-head">
+        <span><strong>{displayName}</strong>{showKind ? <small>{rawKind}</small> : null}</span>
+        <span className="dev-agent-state">{label}</span>
+      </div>
+      {agent.tasks?.length ? <TaskBlock tasks={agent.tasks} /> : null}
+    </article>
+  })}</div>
+}
+
+function TaskBlock({ title, tasks }: { title?: string; tasks: DeviceAgentTask[] }) {
+  return <section className="dev-card-section">{title && <h3>{title}</h3>}<ul className="dev-task-list">{tasks.map((task) => <li key={task.task_id}>
+    <span><strong>{task.title || t('未命名任务')}</strong>{task.status === 'running' && taskTimestamp(task) && <small>{t('开始于 {0}', taskTimestamp(task))}</small>}</span>
+    <span className="chip">{taskStatusText(task.status)}</span>
+  </li>)}</ul></section>
+}
+
+function DeviceFacts({ device, mine = false }: { device: Device | DeviceHostInfo; mine?: boolean }) {
+  const hardware = hardwareItems(device.hardware)
+  const paired = 'node_id' in device
+  const version = paired && versionOf(device, mine ? appVersion() : null)
+  return <>
+    <h2 className="t-section dev-detail-section">{hardware.length ? t('设备状态与硬件配置') : t('设备状态')}</h2>
+    <div className="list-rows sq set-group">
+      <div className="set-row dev-kv"><span className="t-body dev-key">{t('类型')}</span><span className="t-body grow">{paired ? familyOf(device) : t('Agent Computer')}</span></div>
+      <div className="set-row dev-kv"><span className="t-body dev-key">{t('状态')}</span><span className="t-body grow">
+        <span className="dev-status"><Status d={device} mine={mine} /></span>
+        {!mine && !device.online && !!device.last_seen_at && <span className="t-caption dev-muted">{t('上次在线 {0}', stamp(device.last_seen_at))}</span>}
+      </span></div>
+      {version && <div className="set-row dev-kv"><span className="t-body dev-key">{t('版本')}</span><span className="t-body grow">{version}</span></div>}
+    </div>
+    {hardware.length > 0 && <section className="dev-detail-hardware"><dl>{hardware}</dl></section>}
+    <DeviceActivity device={device} detail />
+  </>
+}
+
+function Detail({ d, mine, standalone }: { d: Device; mine: boolean; standalone: boolean }) {
   const c = useCore()
   const [dlg, setDlg] = useState<'rename' | 'remove' | 'purge' | null>(null)
   const perms = permsOf(d)
+  const back = () => standalone ? router.back({ page: 'devices' }) : backToDevices()
   return (
-    <div className="page-inner settings">
-      <Head title={nameOf(d)} to={backToDevices} />
-      <div className="list-rows sq set-group">
-        <div className="set-row dev-kv"><span className="t-body dev-key">{t('类型')}</span><span className="t-body grow">{familyOf(d)}</span></div>
-        <div className="set-row dev-kv"><span className="t-body dev-key">{t('状态')}</span><span className="t-body grow"><Status d={d} mine={mine} /></span></div>
-        {versionOf(d, mine ? appVersion() : null) && <div className="set-row dev-kv"><span className="t-body dev-key">{t('版本')}</span><span className="t-body grow">{versionOf(d, mine ? appVersion() : null)}</span></div>}
-        {!mine && perms && <div className="set-row dev-kv"><span className="t-body dev-key">{t('授权')}</span><span className="t-body grow">{perms}</span></div>}
-        {!mine && d.permissions?.notifications && (
-          <div className="set-row dev-kv"><span className="t-body dev-key">{t('通知')}</span><span className="t-caption grow">{t('请在这台设备上查看通知设置。')}</span></div>
-        )}
-        {approvedText(d.approved, stamp) && <div className="set-row dev-kv"><span className="t-body dev-key">{t('确认')}</span><span className="t-body grow">{approvedText(d.approved, stamp)}</span></div>}
-      </div>
+    <div className="page-inner settings dev-detail">
+      <Head title={nameOf(d)} to={back} />
+      <DeviceFacts device={d} mine={mine} />
+      <h2 className="t-section dev-detail-section">{t('权限与设备管理')}</h2>
+      {!mine && perms && <div className="list-rows sq set-group"><div className="set-row dev-kv"><span className="t-body dev-key">{t('授权')}</span><span className="t-body grow">{perms}</span></div></div>}
+      {!mine && d.permissions?.notifications && (
+        <div className="list-rows sq set-group"><div className="set-row dev-kv"><span className="t-body dev-key">{t('通知')}</span><span className="t-caption grow">{t('请在这台设备上查看通知设置。')}</span></div></div>
+      )}
+      {approvedText(d.approved, stamp) && <div className="list-rows sq set-group"><div className="set-row dev-kv"><span className="t-body dev-key">{t('确认')}</span><span className="t-body grow">{approvedText(d.approved, stamp)}</span></div></div>}
       <div className="list-rows sq set-group">
         <button className="set-row" onClick={() => setDlg('rename')}><Icon name="edit" size={20} /><span className="grow t-body">{t('重命名')}</span><span className="set-chev"><Icon name="chev" /></span></button>
         {mine && (
@@ -732,7 +882,7 @@ function Detail({ d, mine }: { d: Device; mine: boolean }) {
         <Confirm name={nameOf(d)} onClose={() => setDlg(null)} onConfirm={async () => {
           try {
             await c.request('devices.remove', { node_id: d.node_id })
-            toast(t('已移除'), { tone: 'ok' }); backToDevices()
+            toast(t('已移除'), { tone: 'ok' }); back()
           } catch { toast(t('没能移除，请稍后再试'), { tone: 'bad' }) }
           setDlg(null)
         }} />
@@ -744,9 +894,9 @@ function Detail({ d, mine }: { d: Device; mine: boolean }) {
 const removedFamily = (r: RemovedDevice) => ((r.device_family ?? (r.platform === 'android' ? 'phone' : 'computer')) === 'phone' ? t('手机') : t('电脑'))
 
 /** 已移除但还留着它传来数据的设备（devices.removed）：点进去只能删数据，不能重命名或恢复 */
-function RemovedRow({ r }: { r: RemovedDevice }) {
+function RemovedRow({ r, standalone = false }: { r: RemovedDevice; standalone?: boolean }) {
   return (
-    <button className="set-row dev-row" onClick={() => go('settings', { p: 'devices', d: r.node_id })}>
+    <button className="set-row dev-row" onClick={() => standalone ? go('devices', { d: r.node_id }) : go('settings', { p: 'devices', d: r.node_id })}>
       <Icon name={r.device_family === 'phone' || r.platform === 'android' ? 'phone' : 'monitor'} size={20} />
       <span className="grow dev-text">
         <span className="t-body">{nameOf(r)}</span>
@@ -757,11 +907,11 @@ function RemovedRow({ r }: { r: RemovedDevice }) {
   )
 }
 
-function RemovedDetail({ r }: { r: RemovedDevice }) {
+function RemovedDetail({ r, standalone = false }: { r: RemovedDevice; standalone?: boolean }) {
   const [ask, setAsk] = useState(false)
   return (
     <div className="page-inner settings">
-      <Head title={nameOf(r)} to={backToDevices} />
+      <Head title={nameOf(r)} to={() => standalone ? router.back({ page: 'devices' }) : backToDevices()} />
       <div className="list-rows sq set-group">
         <div className="set-row dev-kv"><span className="t-body dev-key">{t('类型')}</span><span className="t-body grow">{removedFamily(r)}</span></div>
         <div className="set-row dev-kv"><span className="t-body dev-key">{t('状态')}</span><span className="t-body grow">{t('{0} 移除', stamp(r.removed_at))}</span></div>
@@ -770,7 +920,7 @@ function RemovedDetail({ r }: { r: RemovedDevice }) {
         <button className="set-row dev-remove" onClick={() => setAsk(true)}><Icon name="trash" size={20} /><span className="grow t-body">{t('删除这台设备传来的数据')}</span></button>
       </div>
       <p className="t-caption dev-muted">{t('这台设备已经移除，但它之前传来的记录还在这台 Familiar 里。')}</p>
-      {ask && <Purge nodeId={r.node_id} name={nameOf(r)} onClose={() => setAsk(false)} onDone={backToDevices} />}
+      {ask && <Purge nodeId={r.node_id} name={nameOf(r)} onClose={() => setAsk(false)} onDone={() => standalone ? router.back({ page: 'devices' }) : backToDevices()} />}
     </div>
   )
 }
@@ -900,8 +1050,8 @@ function MigrationConflict() {
   return (
     <div className="list-rows sq set-group dev-conflict" role="alert">
       <div className="set-row dev-row"><Icon name="info" size={24} /><span className="grow dev-text">
-        <span className="t-body shr-strong">{t('这台电脑上有两份 Familiar 的数据')}</span>
-        <span className="t-caption dev-sub">{t('一份是现在在用的，一份在这台电脑上的旧数据目录里（共 {0} 份分享记录）。要用哪一份？不管选哪份，另一份都会留一份备份，不会删。', two.reduce((n, x) => n + (x.share_rows ?? 0), 0))}</span></span></div>
+        <span className="t-body shr-strong">{t('Agent Computer 上有两份 Familiar 数据')}</span>
+        <span className="t-caption dev-sub">{t('一份正在使用，另一份保存在 Agent Computer 的旧目录中（共 {0} 份分享记录）。请选择要使用的数据，另一份会备份。', two.reduce((n, x) => n + (x.share_rows ?? 0), 0))}</span></span></div>
       <div className="row dev-actions">
         <button className="btn" disabled={!!busy} onClick={() => void run('keep_current')}>{t('就用现在的')}</button>
         <button className="btn primary" disabled={!!busy} onClick={() => void run('takeover_old')}>{t('用旧数据')}</button>

@@ -3,7 +3,7 @@
 // 旧的 HA 本地核（uk.yoliyoli.pam-core、~/.pam-core、18810）已经彻底废弃：不起、不回落、连端口都不再问——
 // 一台设备只连一台 Core，端口上答话的不是绑定的那台就不接（docs/design/one-core-per-user.md）。
 // 首次安装 / 换新代码（更新后不重启 launchd 服务就跑旧代码）/ 等就绪 / 启不来的原因诊断都在这里。
-// 纯逻辑（诊断判定与日志尾巴）测试：bash macos/scripts/test_local_core.sh
+// 纯逻辑（诊断判定）测试：bash macos/scripts/test_local_core.sh
 import Combine
 import Darwin
 import Foundation
@@ -113,7 +113,7 @@ enum SoloCore {
         try? FileManager.default.removeItem(at: dataURL.appendingPathComponent(RetireMarker.name))
         let installer = LocalCore.runtimeURL.appendingPathComponent("install-core")
         guard FileManager.default.fileExists(atPath: installer.path) else {
-            throw CoreError.bad(L("这个安装包缺了在这台 Mac 上运行 Familiar 要用的部分，请用完整安装包"))
+            throw CoreError.bad(L("安装文件不完整，请重新安装 Familiar。"))
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/bash")
@@ -134,7 +134,8 @@ enum SoloCore {
         let errorData = errors.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         guard p.terminationStatus == 0 else {
-            throw CoreError.bad(String(decoding: errorData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+            NSLog("Familiar setup failed (%d): %@", p.terminationStatus, String(decoding: errorData, as: UTF8.self))
+            throw CoreError.bad(L("未能安装 Familiar，请重试。"))
         }
     }
 
@@ -146,7 +147,7 @@ enum SoloCore {
     static func requireCoreRuntime() throws {
         guard coreReady else {
             _ = healAgent()  // coreReady == false：只会 bootout + 把坏 plist 挪走，不会去写新的
-            throw CoreError.bad(L("这个安装包缺了在这台 Mac 上运行 Familiar 要用的部分，请用完整安装包"))
+            throw CoreError.bad(L("安装文件不完整，请重新安装 Familiar。"))
         }
     }
 
@@ -368,7 +369,7 @@ enum SoloCore {
             } catch {
                 guard !Task.isCancelled, Store.boundLocal else { return false }
                 NSLog("本机核没有就绪：\(error.localizedDescription)")
-                SoloReadinessState.shared.set(.failed(error.localizedDescription))
+                SoloReadinessState.shared.set(.failed(InstallFailureText.message(for: error)))
                 // P6「假死 UI」：launchd 被 throttle 到 60 s 之后真把它拉起来时，失败态要自己消失、直接进主界面，
                 // 而不是等用户再点一次「重试」。后台每 2 s 看一眼，最多盯 3 分钟（一次就够，重试由用户 / 定时器触发）。
                 watchUntilReady()
@@ -474,7 +475,7 @@ enum SoloCore {
     }
 
     /// 等 /v1/health 说 serving（安装器已经交给 launchd 之后）。等不到就按 BUG-27 分开说原因：
-    /// 端口被别的程序占着 / 服务刚起就退出 / 起来了但一直没就绪 / 干脆没起来，四种都带上 pam-core.log 的尾巴（2 KB）
+    /// 端口被别的程序占着 / 服务刚起就退出 / 起来了但一直没就绪 / 干脆没起来，四种分别提示，日志留在原文件
     private static func waitReady(timeout: TimeInterval, installing: Bool = false) async throws -> String {
         let deadline = Date().addingTimeInterval(timeout)
         var silent = 0
@@ -485,7 +486,8 @@ enum SoloCore {
             if let h {
                 // 端口上答话的是另一个 Familiar（开发时留下的核 / 别家的）：不接、报清楚（docs/design/one-core-per-user.md）
                 if let why = SoloIdentity.occupied(h.coreID, port: port) { throw CoreError.bad(why) }
-                if h.serving { return url }
+                // health 可以匿名成功，接管本机核的登录还需要当前进程的回环口令。
+                if h.serving, LocalAuth.readToken(coreInfoURL) != nil { return url }
                 everAnswered = true
             }
             silent += 1
@@ -495,16 +497,14 @@ enum SoloCore {
                let f = CoreBootDiagnosis.failure(.init(healthServing: h?.serving, everAnswered: everAnswered,
                                                       portAccepts: portAccepts(), serviceRunning: serviceRunning(),
                                                       silentPolls: silent)) {
-                throw CoreError.bad(CoreBootDiagnosis.message(f, port: port, seconds: Int(timeout),
-                                                             logPath: logURL.path, log: CoreBootDiagnosis.tail(logURL)))
+                throw CoreError.bad(CoreBootDiagnosis.message(f, seconds: Int(timeout)))
             }
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         let failure = CoreBootDiagnosis.failure(.init(healthServing: nil, everAnswered: everAnswered,
                                                        portAccepts: portAccepts(), serviceRunning: serviceRunning(),
                                                        silentPolls: silent)) ?? .timeout
-        throw CoreError.bad(CoreBootDiagnosis.message(failure, port: port, seconds: Int(timeout),
-                                                     logPath: logURL.path, log: CoreBootDiagnosis.tail(logURL)))
+        throw CoreError.bad(CoreBootDiagnosis.message(failure, seconds: Int(timeout)))
     }
 
     /// 安装（后台线程）→ 等 /v1/health 就绪。返回地址；失败抛出给用户看的原因
@@ -525,7 +525,7 @@ enum SoloCore {
         } catch {
             // 取消或真正失败后，本次首装结束。后台保活不能替这次选择接管另一台 Core。
             if Task.isCancelled { await SoloReadinessState.shared.reset() }
-            else { await SoloReadinessState.shared.set(.failed(error.localizedDescription)) }
+            else { await SoloReadinessState.shared.set(.failed(InstallFailureText.message(for: error))) }
             throw error
         }
     }
@@ -533,10 +533,8 @@ enum SoloCore {
 
 /// BUG-27：启核等不到就绪时把真因分开（纯逻辑，没有本机核的机器上也能单测）。
 /// 以前只有一句「%d 秒内没有启动好，日志在 …」：端口被别的程序占着、服务装完就退、起来了却没就绪，用户都无法分辨。
-/// 现在按「端口上有没有人听 / 服务有没有进程 / 健康检查答没答过」判定，并把 pam-core.log 的尾巴（默认 2 KB）一起带出来。
+/// 现在按「端口上有没有人听 / 服务有没有进程 / 健康检查答没答过」判定，不把运行日志拼入界面文案。
 enum CoreBootDiagnosis {
-    /// 尾巴读多少字节（够看清一个 Python traceback 的最后几行）
-    static let logTailBytes = 2048
     /// 连续多少轮（每轮 0.5 s）没有就绪才下结论：刚起那一两秒端口 / 服务都还没定型
     static let gracePolls = 4
 
@@ -570,31 +568,12 @@ enum CoreBootDiagnosis {
         return nil
     }
 
-    /// 给用户看的一句话 + 日志尾巴（中文原文，英文包走 Localizable.strings）
-    static func message(_ f: Failure, port: Int, seconds: Int, logPath: String, log: String) -> String {
-        // 每条文案都是一行（key 里不带换行）：英文包按句译，日志尾巴另外拼在后面
-        let head: String
-        switch f {
-        case .portBusy:
-            head = L("这台电脑上的 Familiar 没能启动：端口 %d 被别的程序占着（它不回应 Familiar 的就绪检查）。先关掉占这个端口的程序，再点一次「再试一次」。", port)
-        case .serviceDown:
-            head = L("这台电脑上的 Familiar 起来了又马上退出（服务已经不在跑）。多半是数据目录或运行环境有问题。")
-        case .notReady:
-            head = L("这台电脑上的 Familiar 在跑，但 %d 秒内一直没有就绪。", seconds)
-        case .timeout:
-            head = L("这台电脑上的 Familiar %d 秒内没有启动好（日志在 %@）。", seconds, logPath)
+    static func message(_ failure: Failure, seconds: Int) -> String {
+        switch failure {
+        case .portBusy: return L("其他程序正在占用 Familiar 的连接端口，请关闭该程序后重试。")
+        case .serviceDown: return L("这台 Mac 上的 Familiar 已停止运行，请重新启动。")
+        case .notReady: return L("Familiar 已启动，等待 %d 秒后仍未就绪。", seconds)
+        case .timeout: return L("Familiar 在 %d 秒内未能启动，请重试。", seconds)
         }
-        return head + "\n" + L("日志最后几行：") + "\n" + (log.isEmpty ? L("（日志里还没有内容）") : log)
-    }
-
-    /// 日志尾巴：读最后 bytes 字节，按 UTF-8 尽力解码（截断处可能切在多字节字符中间）
-    static func tail(_ url: URL, bytes: Int = logTailBytes) -> String {
-        guard let h = try? FileHandle(forReadingFrom: url) else { return "" }
-        defer { try? h.close() }
-        let size = (try? h.seekToEnd()) ?? 0
-        let start = size > UInt64(bytes) ? size - UInt64(bytes) : 0
-        try? h.seek(toOffset: start)
-        let d = (try? h.readToEnd()) ?? Data()
-        return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

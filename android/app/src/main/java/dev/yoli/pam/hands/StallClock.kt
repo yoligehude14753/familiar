@@ -2,6 +2,8 @@
 // 等用户回话 / 亲手做、等审批、来电让开、用户在用手机时让开的时间不算。两个引擎的规划循环每步开头看一次。纯 Kotlin。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
+
 class StallClock(private val now: () -> Long, val limitMs: Long = LIMIT_MS) {
     private var from = now()
 
@@ -28,15 +30,14 @@ class StallClock(private val now: () -> Long, val limitMs: Long = LIMIT_MS) {
         const val RETRIES = 2
 
         /** 卡住收尾时给用户的那句（D05 结果说法表「卡住了」）；[where] 是「拼多多 · 订单列表」这类，读不到为 null */
-        fun stuckLine(where: String?, step: Int, last: String?): String =
-            "在${where?.let { "「$it」" } ?: "这一页"}卡了 ${LIMIT_MS / 60_000} 分钟没有进展，我先收了" +
-                "（停在第 $step 步" + (last?.takeIf { it.isNotBlank() }?.let { "，最后一下是「${it.take(60)}」" } ?: "") + "）"
+        fun stuckLine(where: String?, step: Int): String =
+            if (where.isNullOrBlank()) phoneText(R.string.phone_step_stuck, step, LIMIT_MS / 60_000)
+            else phoneText(R.string.phone_step_stuck_at, where, step, LIMIT_MS / 60_000)
 
-        /** 重试两次仍不行时说卡在哪一步 */
-        fun retryLine(where: String?, step: Int, why: String): String =
-            "卡在第 $step 步" + (where?.let { "（$it）" } ?: "") + "：重试了 $RETRIES 次仍不行，${why.trimEnd('。')}"
+        fun retryLine(step: Int, action: String): String =
+            phoneText(R.string.phone_step_retry_failed, step, RETRIES, action)
 
         /** 重试中推给聊天卡片的那句 */
-        fun retrying(n: Int): String = "这一下没成，正在重试（第 $n/$RETRIES 次）"
+        fun retrying(n: Int): String = phoneText(R.string.phone_step_retry, n, RETRIES)
     }
 }

@@ -8,7 +8,7 @@ trap 'rm -rf "$out"' EXIT
 mkdir -p "$out/home"
 export HOME="$out/home" CFFIXED_USER_HOME="$out/home" TMPDIR="$out/home/"
 src=Sources/PamMac
-# 只取首装流程。外部进程、网络、文件和界面均由替身提供。
+# 只取首装流程。真实 LocalAuth 读写临时目录，外部进程、网络和界面由替身提供。
 {
 cat <<'SWIFT'
 import Foundation
@@ -48,7 +48,6 @@ enum SecretSession {
     }
 }
 enum Keychain { static func flush() {} }
-enum LocalAuth { static func isLocalCore(_ url: String) -> Bool { url == SoloCore.url } }
 struct KeepAwake { static let shared = KeepAwake(); func start() {} }
 func L(_ key: String, _ args: CVarArg...) -> String { String(format: key, arguments: args) }
 enum CoreHTTP {
@@ -58,6 +57,7 @@ cat <<'SWIFT'
     static var failure = "", steps = [String](), candidate = ""
     static func login(_ url: String, nodeID: String, bound: String) async throws -> AuthResult {
         precondition(url == SoloCore.url && bound != oldHost && Store.nodeID == "old-node")
+        precondition(LocalAuth.headers(base: url)["X-Pam-Local"] == "ready-token")
         steps.append("login")
         candidate = nodeID
         if failure == "login" { throw CoreError.bad("login") }
@@ -73,8 +73,13 @@ cat <<'SWIFT'
     }
     static var replies = [Health?]()
     static var calls = 0
+    static var publishTokenOnCall: Int?
     static func health(_ url: String, timeout: TimeInterval) async -> Health? {
         calls += 1
+        _ = LocalAuth.headers(base: url)
+        if calls == publishTokenOnCall {
+            try! Data(#"{"token":"ready-token"}"#.utf8).write(to: SoloCore.coreInfoURL, options: .atomic)
+        }
         return replies.isEmpty ? nil : replies.removeFirst()
     }
 }
@@ -83,6 +88,8 @@ sed -n '/^@MainActor$/,/^}$/p' "$src/LocalCore.swift"
 cat <<'SWIFT'
 enum SoloCore {
     static let port = 18820, url = "http://127.0.0.1:18820"
+    static let dataURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"]!)
+    static var coreInfoURL: URL { LocalAuth.infoURL }
     static let logURL = URL(fileURLWithPath: "/dev/null")
     static var installs = 0, failInstall = false
     static func install() throws { installs += 1; if failInstall { throw CoreError.bad("install failed") } }
@@ -124,14 +131,30 @@ cat <<'SWIFT'
 }
 @main struct Tests {
     @MainActor static func main() async throws {
+        let file = SoloCore.coreInfoURL
+        precondition(LocalAuth.token() == nil)
+        try Data(#"{"token":"first"}"#.utf8).write(to: file, options: .atomic)
+        let created = LocalAuth.token()
+        try Data(#"{"token":"other"}"#.utf8).write(to: file, options: .atomic)
+        let rotated = LocalAuth.token()
+        guard created == "first", rotated == "other" else {
+            print("FAIL immediate token on creation: \(created == "first"), rotation: \(rotated == "other")")
+            exit(1)
+        }
+        precondition(LocalAuth.headers(base: remote).isEmpty)
+        try FileManager.default.removeItem(at: file)
+        precondition(LocalAuth.token() == nil)
+        print("PASS immediate token creation, same-length rotation and removal")
         let ready = Health(coreID: "mac-solo", serving: true)
         let pending = Health(coreID: "mac-solo", serving: false)
         let a = AppState()
-        CoreHTTP.replies = [nil, nil, nil, nil, pending, ready]
+        CoreHTTP.replies = [nil, nil, nil, nil, pending, ready, ready]
+        CoreHTTP.publishTokenOnCall = CoreHTTP.replies.count
         let first = Task { try await a.installLocalCore() }
         while a.localCoreProgress?["step"] as? String != "wait" { await Task.yield() }
         let second = Task { try await a.installLocalCore() }
         let u1 = try await first.value, u2 = try await second.value
+        precondition(CoreHTTP.replies.isEmpty, "serving without a token must not start login")
         precondition(u1 == SoloCore.url && u2 == u1 && SoloCore.installs == 1 && a.adoptions == 1)
         precondition(!a.localCoreInstalling && a.localCoreProgress?["state"] as? String == "done")
         print("PASS delayed launch, shared install, one adoption, completed progress")
@@ -139,7 +162,7 @@ cat <<'SWIFT'
             let b = AppState()
             CoreHTTP.replies = [Health(coreID: "other-core", serving: serving), ready]
             do { _ = try await b.installLocalCore(); fatalError("accepted wrong core") }
-            catch { precondition(error.localizedDescription.contains("other-core")) }
+            catch { precondition(error.localizedDescription == "请先退出这台 Mac 上另一个正在运行的 Familiar，再重试。") }
             precondition(b.adoptions == 0 && CoreHTTP.replies.count == 1 && b.localCoreProgress?["state"] as? String == "failed")
         }
         print("PASS foreign identity rejected immediately, both serving and pending")
@@ -157,7 +180,7 @@ cat <<'SWIFT'
             gate.firstRun = false; gate.removed = removed; gate.reverify = !removed
             CoreHTTP.replies = [Health(coreID: "other-core", serving: true)]
             do { _ = try await gate.installLocalCore(); fatalError("foreign identity") }
-            catch { precondition(error.localizedDescription.contains("other-core")) }
+            catch { precondition(error.localizedDescription == "请先退出这台 Mac 上另一个正在运行的 Familiar，再重试。") }
             precondition(gate.showsFirstOpen && CoreHTTP.steps.isEmpty)
             precondition(gate.corePub == "old" && gate.adoptions == 0)
             let original = ShellBinding.current, saved = SecretSession.saved
@@ -220,14 +243,21 @@ cat <<'SWIFT'
         let d = AppState()
         SoloCore.failInstall = true
         do { _ = try await d.installLocalCore(); fatalError("ignored install failure") }
-        catch { precondition(error.localizedDescription == "install failed") }
+        catch {
+            guard case CoreError.bad("install failed") = error else { throw error }
+            let message = error.localizedDescription
+            precondition(!message.contains("install failed"))
+            precondition(message == "请求未完成，请重试。")
+            precondition(d.localCoreProgress?["error"] as? String == message)
+            precondition(d.localCoreProgress?["line"] as? String == message)
+        }
         precondition(d.localCoreProgress?["step"] as? String == "prepare" && d.adoptions == 0)
         SoloCore.failInstall = false
         CoreHTTP.replies = []
         do { _ = try await SoloCore.installAndWait(timeout: 2); fatalError("ignored timeout") }
-        catch { precondition(error.localizedDescription.contains("服务已经不在跑")) }
+        catch { precondition(error.localizedDescription == "这台 Mac 上的 Familiar 已停止运行，请重新启动。") }
         precondition(!SoloReadinessState.shared.isReady)
-        print("PASS installer failure and deadline preserve error details")
+        print("PASS installer diagnostics stay out of user messages and the deadline shows the localized reason")
     }
 }
 SWIFT
@@ -239,5 +269,5 @@ if [[ -f "$stale" && -f "$(dirname "$stale")/bridging.modulemap" ]]; then
     printf '{"version":0,"roots":[{"type":"file","name":"%s","external-contents":"%s"}]}' "$stale" "$out/empty.modulemap" >"$out/vfs.yaml"
     args+=(-vfsoverlay "$out/vfs.yaml" -Xcc -ivfsoverlay -Xcc "$out/vfs.yaml")
 fi
-swiftc -swift-version 5 -parse-as-library ${args[@]+"${args[@]}"} "$src/SoloIdentity.swift" "$src/InstallFailureText.swift" "$out/test.swift" -o "$out/run"
+swiftc -swift-version 5 -parse-as-library ${args[@]+"${args[@]}"} "$src/LocalAuth.swift" "$src/SoloIdentity.swift" "$src/InstallFailureText.swift" "$out/test.swift" -o "$out/run"
 "$out/run"

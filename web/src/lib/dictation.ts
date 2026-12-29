@@ -278,7 +278,7 @@ if (pn) pn.dictation = (e: { session: number; kind: string; text?: string; reaso
   if (!e || e.session !== nativeSession || runEngine !== 'native' || (state.phase !== 'listening' && state.phase !== 'stopping')) return
   if ((e.kind === 'partial' || e.kind === 'final') && e.text != null) onText?.(e.kind, e.text)
   else if (e.kind === 'error') {
-    if (typeof e.os_code === 'number') console.warn('dictation: 系统识别出错 os_code=' + e.os_code) // 只进日志 / 诊断，不显示
+    if (typeof e.os_code === 'number') console.warn('dictation: speech recognition failed, os_code=' + e.os_code) // 只进日志 / 诊断，不显示
     set({ reason: wire(e.reason) })
   }
   else if (e.kind === 'end') finish()

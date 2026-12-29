@@ -40,7 +40,7 @@ export function isEnterprise(): boolean {
 }
 
 if (devBuild() && RAW !== undefined && RAW !== '' && !EDITIONS.includes(RAW as Edition)) {
-  console.warn(`[edition] VITE_EDITION=${String(RAW)} 不是 ${EDITIONS.join(' | ')}，已回落 standard（门控默认关）`)
+  console.warn(`[edition] VITE_EDITION=${String(RAW)} is not one of ${EDITIONS.join(' | ')}, using standard`)
 }
 
 declare global {

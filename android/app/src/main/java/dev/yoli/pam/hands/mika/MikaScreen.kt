@@ -8,6 +8,9 @@
 // 节点树里看不到的输入框照 Mika type_text 的 x/y 先点再打字，打字经内置助手（ASCII 逐键、其余剪贴板粘贴后还原，见 shell/ShellClip.kt）。
 package dev.yoli.pam.hands.mika
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneText
+import dev.yoli.pam.hands.phoneAppName
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.Intent
@@ -91,8 +94,8 @@ internal class MikaScreen(
         val sc = screen ?: return
         val pkg = lastPkg ?: return
         if (!sc.takenAway(pkg)) return
-        val label = appLabel(pkg) ?: pkg
-        share?.note("你把「$label」拿到屏幕上了，等你用完 Familiar 再接着做")
+        val label = phoneAppName(appLabel(pkg))
+        share?.note(phoneText(R.string.phone_step_app_busy, label))
         if (share?.awaitFree { sc.mainTopPackage() != pkg } == true && sc.openShared(pkg, label, share) == ShellService.START_OK) {
             sc.awaitSettled(svc(), pkg)
         }
@@ -177,13 +180,11 @@ internal class MikaScreen(
                 if (sent && awaitForeground(svc, pkg) == SYSTEM_CONFIRM) {
                     // 小米「关联启动」确认（Familiar 想要打开 X）：系统权限，Familiar 不替点；先等用户自己点一会儿，点了「始终允许」就接着做，
                     // 没点或点了拒绝才结束本次任务，请用户点一次「始终允许」（之后打开同一 App 不再问）
-                    val name = appLabel(pkg) ?: pkg
+                    val name = phoneAppName(appLabel(pkg))
                     return when (awaitConfirm(svc, pkg)) {
                         LaunchConfirm.Confirm.Allowed -> ActResult(true, true, "用户在系统确认框上点了允许，已在前台：$pkg")
-                        LaunchConfirm.Confirm.Refused -> ActResult(true, true, handoff = "手机上弹出系统确认「Familiar 想要打开 $name」，刚才点的是拒绝，所以没打开。" +
-                            "要继续的话请在手机上再试一次并点「始终允许」——这是系统权限，只需点一次，以后打开$name 不再问；点完告诉我，我接着做。")
-                        LaunchConfirm.Confirm.Waiting -> ActResult(true, true, handoff = "手机上弹出了系统确认「Familiar 想要打开 $name」。请在手机上点「始终允许」" +
-                            "——这是系统权限，Familiar 不会替你点，只需点一次，以后打开$name 不再问；点完告诉我，我接着做。")
+                        LaunchConfirm.Confirm.Refused -> ActResult(true, true, handoff = phoneText(R.string.phone_step_open_refused, name))
+                        LaunchConfirm.Confirm.Waiting -> ActResult(true, true, handoff = phoneText(R.string.phone_step_open_confirm, name))
                     }
                 }
                 val opened = sent && ScreenReader.topPackage(wins(svc)) == pkg
@@ -213,7 +214,7 @@ internal class MikaScreen(
                     val sent = runCatching { svc.startActivity(intent) }.isSuccess // 没有 App 认这个链接时抛 ActivityNotFoundException
                     if (!sent) return ActResult(false, false, "手机上没有 App 能打开这个链接（App 没装或版本不认）；改用 open_app 进 App 后按界面走")
                     if (link.pkg != null && awaitForeground(svc, link.pkg) == SYSTEM_CONFIRM)
-                        return ActResult(true, true, handoff = "手机上弹出了系统确认「Familiar 想要打开 ${appLabel(link.pkg) ?: link.pkg}」。请在手机上自己选——这是系统权限，Familiar 不会替你点；点完告诉我，我接着做。")
+                        return ActResult(true, true, handoff = phoneText(R.string.phone_step_open_confirm, phoneAppName(appLabel(link.pkg))))
                     message = "已请求打开链接；先看屏确认到了哪一页"
                     true
                 }

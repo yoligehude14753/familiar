@@ -34,9 +34,14 @@ _state: dict[str, dict] = {}  # 数据目录 → {level, free, profile, at}
 
 # 每档默认停下的事（policy [block] 可改）；高一档包含低一档的
 BLOCK = {"low": ["backup", "rewrite", "bulk_ingest"], "critical": ["ingest", "background"], "readonly": ["record"]}
-REASON = {"low": "这台机器只剩 {free}，先停下备份、重写和新的大批读取",
-          "critical": "这台机器只剩 {free}，先停下所有读取和后台整理",
-          "readonly": "这台机器只剩 {free}，Familiar 先只读：聊天照常，不记新东西"}
+REASON = {
+    "low": ("Agent Computer 只剩 {free}，已暂停备份、重写和新的批量读取。",
+            "Only {free} left on the Agent Computer. Backups, rewrites and new bulk imports are paused."),
+    "critical": ("Agent Computer 只剩 {free}，已暂停读取和后台整理。",
+                 "Only {free} left on the Agent Computer. Imports and background processing are paused."),
+    "readonly": ("Agent Computer 只剩 {free}，Familiar 已转为只读。仍可聊天，暂不记录新内容。",
+                 "Only {free} left on the Agent Computer. Familiar is in read-only mode. You can still chat, but new content isn’t saved."),
+}
 
 
 DISK_VARS = {"low": "PAM_DISK_LOW", "critical": "PAM_DISK_CRITICAL", "readonly": "PAM_DISK_READONLY"}  # 三条线在配置表里的变量名
@@ -60,7 +65,8 @@ class DiskLow(Exception):
 
     def __init__(self, need: int, free: int, path: str | Path = "", message: str | None = None):
         self.need, self.free, self.path = int(need), int(free), str(path)
-        super().__init__(message or f"空间不够：大约要 {human(need)}，这台机器只剩 {human(free)}")
+        super().__init__(message or (f"The Agent Computer needs about {human(need)} of free space. Only {human(free)} is available."
+                                     if design._state["lang"] == "en" else f"大约需要 {human(need)} 空间，Agent Computer 只剩 {human(free)}。"))
 
 
 def _existing(p: Path) -> Path:
@@ -211,7 +217,8 @@ def blocked(app: "App", what: str) -> str:
     st = state(app)
     if what not in blocks(st["level"]):
         return ""
-    return REASON[st["level"]].format(free=human(st["free"] or 0))
+    zh, en = REASON[st["level"]]
+    return (en if getattr(app.cfg, "language", "zh") == "en" else zh).format(free=human(st["free"] or 0))
 
 
 def guard(app: "App", what: str) -> None:

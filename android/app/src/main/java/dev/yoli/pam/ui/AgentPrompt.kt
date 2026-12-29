@@ -1,6 +1,6 @@
 // 「复制给 AI 助手，让它帮我装好」：给电脑上能执行命令的 AI 助手（Claude Code、Codex、Cursor……）的一段话：
 // 一句话 + 公开安装文档的链接（download/ai-server*.md：自己有服务器；ai-join*.md：用朋友的算力链接或别人给的接入链接）+ 一份能独立走完的精简步骤。只进剪贴板，不上传。
-// 用在「添加我的服务器」表单（OwnMachineSsh.kt SshForm，首次打开和设置共用）。文案在 site/agent-prompt/*.md，gen.py 生成 AgentPromptText.kt（web / site / Mac 同一份）。
+// 用在「添加我的服务器」表单（OwnMachineSsh.kt SshForm，首次打开和设置共用）。原生中英文步骤见 AgentPromptText.kt。
 package dev.yoli.pam.ui
 
 import android.content.ClipData

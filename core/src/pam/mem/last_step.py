@@ -160,7 +160,12 @@ def _send(app: "App", g: dict, ls: dict, at: float) -> None:
 
 def _do(app: "App", g: dict, ls: dict) -> str:
     """点了「去做」之后作为他的话进主聊天的那一句：最后一步 + 是哪个目标、产物在哪。"""
-    return i18n.t("last_step.do", i18n.effective(app), step=ls.get("step") or ls.get("did") or g["title"], title=g["title"], where=ls.get("where") or "—")
+    lang = i18n.effective(app)
+    step, title = ls.get("step") or ls.get("did") or g["title"], g["title"]
+    where = (ls.get("where") or "").strip()
+    if not where:
+        return f"{step} (goal “{title}” found in another AI tool)" if lang == "en" else f"{step}（从别的 AI 工具发现的目标「{title}」）"
+    return i18n.t("last_step.do", lang, step=step, title=title, where=where)
 
 
 def _post(app: "App", g: dict, ls: dict) -> dict | None:
@@ -406,9 +411,13 @@ def _start(app: "App", node_id: str) -> bool:
     if app in _busy or now() < _retry.get(app, {}).get(node_id, 0) or app.background.paused():
         return False
     try:
-        asyncio.get_running_loop()
+        loop = asyncio.get_running_loop()
     except RuntimeError:
-        return False
+        loop = getattr(bg.current(), "_loop", None)
+        if loop is None or loop.is_closed() or not loop.is_running():
+            loop = getattr(app.bus, "_loop", None)
+        if loop is None or loop.is_closed() or not loop.is_running():
+            return False
 
     async def run() -> None:
         try:
@@ -427,11 +436,19 @@ def _start(app: "App", node_id: str) -> bool:
     _busy.add(app)
     from ..tasking.background import OWNER
 
-    tok = OWNER.set(f"handoff:{node_id}")  # 这一轮和它派出去的事都算 Familiar 发起的（总暂停时停）；登记的任务建的时候复制当前上下文
+    def spawn_run() -> None:
+        tok = OWNER.set(f"handoff:{node_id}")  # 这一轮和它派出去的事都算 Familiar 发起的（总暂停时停）；登记的任务建的时候复制当前上下文
+        try:
+            bg.spawn(run(), name="loops.handoff_say", owner=f"handoff:{node_id}")
+        finally:
+            OWNER.reset(tok)
+
     try:
-        bg.spawn(run(), name="loops.handoff_say", owner=f"handoff:{node_id}")
-    finally:
-        OWNER.reset(tok)
+        asyncio.get_running_loop()
+    except RuntimeError:
+        loop.call_soon_threadsafe(spawn_run)  # release() 在工作线程里被 tick 调：把起任务交回事件循环
+    else:
+        spawn_run()
     return True
 
 

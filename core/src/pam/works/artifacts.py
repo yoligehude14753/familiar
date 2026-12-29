@@ -8,6 +8,7 @@ from __future__ import annotations
 import sqlite3
 import asyncio
 import base64
+import io
 import json
 import logging
 import mimetypes
@@ -18,6 +19,7 @@ from html import unescape
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
+from xml.parsers import expat
 
 from ..base import jsonx
 from ..chat import user_text
@@ -33,12 +35,55 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.works.artifacts")
 
-EXT = {"markdown": "md", "md": "md", "text": "txt", "csv": "csv", "json": "json", "html": "html", "code": "txt"}
+EXT = {"markdown": "md", "md": "md", "text": "txt", "csv": "csv", "json": "json", "html": "html", "code": "txt", "svg": "svg"}
 # artifact.create 的 ext（AP-22）：kind=code 按代码语言落后缀；不认识的语言才退回 .txt
 CODE_EXT = {"py", "js", "ts", "tsx", "jsx", "sh", "css", "json", "yaml", "yml", "xml", "sql", "go", "rs", "java", "kt", "swift",
-            "c", "h", "cpp", "hpp", "cs", "rb", "php", "lua", "r", "toml", "ini", "dart", "scala", "vue", "svelte", "txt"}
+            "c", "h", "cpp", "hpp", "cs", "rb", "php", "lua", "r", "toml", "ini", "dart", "scala", "vue", "svelte", "txt", "svg"}
 CODE_ALIAS = {"python": "py", "javascript": "js", "typescript": "ts", "bash": "sh", "shell": "sh", "zsh": "sh", "golang": "go",
               "rust": "rs", "kotlin": "kt", "c++": "cpp", "csharp": "cs", "c#": "cs", "ruby": "rb", "text": "txt", "plain": "txt"}
+
+
+MAX_AUTO_SVG_BYTES = 2 * 1024 * 1024
+MAX_AUTO_SVG_DEPTH = 128
+
+
+def is_svg_document(content: str) -> bool:
+    """仅自动识别预算内的完整 SVG，不限制显式指定的文件格式。"""
+    if not isinstance(content, str) or not content or len(content) > MAX_AUTO_SVG_BYTES:
+        return False
+    if len(content.encode("utf-8")) > MAX_AUTO_SVG_BYTES:
+        return False
+    depth = 0
+
+    def start(name, attrs):
+        nonlocal depth
+        if depth == 0 and name != "http://www.w3.org/2000/svg\x1fsvg" and name.lower() != "svg":
+            raise ValueError("not an SVG root")
+        depth += 1
+        if depth > MAX_AUTO_SVG_DEPTH:
+            raise ValueError("SVG nesting limit exceeded")
+
+    def end(name):
+        nonlocal depth
+        depth -= 1
+
+    def reject_declaration(*args):
+        raise ValueError("DTD and entity declarations are not allowed")
+
+    # 在进入内部子集前拒绝 DTD，注释和 CDATA 中的字面量不触发声明回调。
+    parser = expat.ParserCreate(namespace_separator="\x1f")
+    parser.StartElementHandler = start
+    parser.EndElementHandler = end
+    parser.StartDoctypeDeclHandler = reject_declaration
+    parser.EntityDeclHandler = reject_declaration
+    parser.UnparsedEntityDeclHandler = reject_declaration
+    parser.NotationDeclHandler = reject_declaration
+    parser.ExternalEntityRefHandler = reject_declaration
+    try:
+        parser.Parse(content, True)
+    except (expat.ExpatError, ValueError):
+        return False
+    return True
 
 
 def code_ext(ext: str | None) -> str | None:
@@ -87,7 +132,7 @@ MIME = {".pptx": "application/vnd.openxmlformats-officedocument.presentationml.p
         ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".mp4": "video/mp4", ".mov": "video/quicktime",
         ".ogg": "audio/ogg", ".oga": "audio/ogg", ".opus": "audio/ogg", ".flac": "audio/flac", ".aac": "audio/aac", ".webm": "video/webm",
         ".m4v": "video/mp4", ".rar": "application/vnd.rar", ".7z": "application/x-7z-compressed"}
-KIND_OF_EXT = {".md": "markdown", ".markdown": "markdown", ".html": "html", ".htm": "html", ".csv": "csv", ".json": "json", ".txt": "text"}
+KIND_OF_EXT = {".md": "markdown", ".markdown": "markdown", ".html": "html", ".htm": "html", ".csv": "csv", ".json": "json", ".txt": "text", ".svg": "svg"}
 PAGE_UNIT = {".pptx": "slides", ".pdf": "pages", ".docx": "pages", ".xlsx": "sheets", ".html": "slides", ".htm": "slides", ".csv": "rows"}
 
 
@@ -482,7 +527,9 @@ class Artifacts:
                 delivery_owner: str | None, defer_version: list | None = None) -> dict:
         kind = kind if kind in EXT else "markdown"
         ce = code_ext(ext)
-        if ce and kind == "markdown" and ext:
+        if kind in ("code", "text", "markdown") and ce in (None, "txt") and is_svg_document(content):
+            kind = "svg"
+        elif ce and kind == "markdown" and ext:
             kind = "code"
         suffix = (ce or EXT[kind]) if kind == "code" else EXT[kind]
         aid = new_id("art")
@@ -677,8 +724,11 @@ class Artifacts:
         extra 并进卡片数据（例如 source="browser"、source_url）。同一路径只登记一次（title 以第一次为准）。"""
         a = self.register(rel, session_id=session_id, title=title, kind=kind)
         card = {**self.card(a), **extra}
-        p = self.app.presentations.create("file", card, session_id)
+        p = self._file_card(card, session_id)
         return {"artifact_id": a["artifact_id"], "presentation_id": p["presentation_id"], "embed_token": p["embed_token"], "file": card}
+
+    def _file_card(self, card: dict, session_id: str | None) -> dict:
+        return self.app.presentations.create("file", card, session_id)
 
     def file_info(self, a: dict) -> dict:
         """不打开文件的那部分信息（列表用）：name、ext、mime、size、url、viewer（html / image 可在应用内预览）。"""
@@ -701,10 +751,13 @@ class Artifacts:
 
         tok = site_token(a["path"])
         meta = self._meta(a)
-        if not tok and (meta.get("renamed") or meta.get("title_source") == "auto"):  # 改过/自动同步标题：文件名、下载名跟着标题，盘上的文件不动
+        if ext == ".svg":
+            d["type"] = "image"
+        if not tok and (ext == ".svg" or meta.get("renamed") or meta.get("title_source") == "auto"):
             from .builders import file_name
 
-            d["name"] = d["download_name"] = file_name(a["title"], d["ext"]).removesuffix(".")
+            title = re.sub(r"(?i)\.svg$", "", a["title"]) if ext == ".svg" else a["title"]
+            d["name"] = d["download_name"] = file_name(title, d["ext"]).removesuffix(".")
         if tok:  # create_web_static 的网页：卡片打开 site_url；下载是整站 zip（只有一个文件时就是那个 html）
             root = self.ws.path(f"{SITES_DIR}/{tok}")
             files = site_files(root) if p.is_file() else []
@@ -768,6 +821,7 @@ class Artifacts:
                     stored_title = str(got[0])
                     if isinstance(got[1], int):
                         version = got[1]
+                        updates["report_version"] = version
                     if len(got) > 2 and isinstance(got[2], dict):
                         updates.update(got[2])
             meta.update(updates)
@@ -821,12 +875,17 @@ class Artifacts:
             "json_type(p.data, '$.artifact_ids')='array' THEN p.data END, '$.artifact_ids') "
             "WHERE json_each.value=?)"
         )
+        in_images = (
+            "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(p.data) AND "
+            "json_type(p.data, '$.images')='array' THEN p.data END, '$.images') "
+            "WHERE json_each.type='object' AND json_extract(json_each.value, '$.artifact_id')=?)"
+        )
         return bool(self.db.one(
             "SELECT 1 AS x FROM presentations p LEFT JOIN sessions s ON s.session_id=p.session_id WHERE p.created_at>=? "
-            f"AND ({jsonx.sql_meta('p.data', '$.artifact_id')}=? OR {in_bundle}) "
+            f"AND ({jsonx.sql_meta('p.data', '$.artifact_id')}=? OR {in_bundle} OR {in_images}) "
             "AND p.kind IN ('file','letter','image','html_widget') "
             "AND (p.session_id=? OR p.session_id IS NULL OR s.kind IN ('main','side','feed','idea','goal','task')) LIMIT 1",
-            (since, aid, aid, sid)))
+            (since, aid, aid, aid, sid)))
 
     def collect(self, session_id: str, since: float, written: set[str] | frozenset = frozenset()) -> list[dict]:
         """回复结束时：since 之后新写出的文件登记成产物，并在本会话建 file 卡（未绑定，随后由 presentations.bind 挂到这条回复）。
@@ -851,11 +910,11 @@ class Artifacts:
             if self._carded(a["artifact_id"], session_id, since):
                 continue
             if len(out) < MAX_PER_TURN:
-                out.append(self.app.presentations.create("file", self.card(a), session_id))
+                out.append(self._file_card(self.card(a), session_id))
             else:  # 第 12 张以后不建卡，登记照做（进产物页），回复末尾补一张清单卡（MF-05）
                 extra.append(a)
         if extra:
-            out.append(self.app.presentations.create("file", self.bundle_card(extra, session_id), session_id))
+            out.append(self._file_card(self.bundle_card(extra, session_id), session_id))
         return out
 
     def bundle_card(self, rows: list[dict], session_id: str | None) -> dict:
@@ -975,7 +1034,13 @@ class Artifacts:
         self.bus.emit(ARTIFACTS_UPDATED, {"artifact_id": artifact_id, "change": "pinned"})
         return {"artifact_id": artifact_id, "pinned": pinned}
 
-    NO_PUBLIC_BASE = "这台电脑还没有对外地址，先在 设置 › 连接 里打开通道"  # 名册里只有回环 / 中继 / 局域网（纯本机核 mac-solo、只有内网地址）时 access.open_base 回空串：链接拼出来只剩 /#/artifacts?a= 这种裸路径 —— 或 http://192.168.x.x，复制出去连本机 / 别人都打不开
+    @property
+    def NO_PUBLIC_BASE(self) -> str:
+        from ..base import locale
+
+        if locale.effective(self.app) == "en":
+            return "The Agent Computer has no public address yet. In Settings › Devices, turn on “Reach this computer when you're away”."
+        return "Agent Computer 还没有对外地址，请在 设置 › 设备 里打开「在外面也能连回电脑」。"
 
     def _content_sha(self, a: dict) -> str | None:
         try:
@@ -1275,23 +1340,23 @@ class Artifacts:
             return None
         return bytes(shared)
 
-    def export_bytes(self, row: dict, *, include_full_letter: bool = False) -> bytes:
-        """导出 / PDF 打印用正文：登记的交付 owner 产物默认经 guest_html 隐藏私密正文，普通产物原样读文件。"""
+    def export_bytes(self, row: dict, *, include_full_letter: bool | None = None) -> bytes:
+        """普通产物读原文，年报默认只导出摘录。PDF 打印器只把本次导出的行传回来。"""
         raw = self.ws.path(row["path"]).read_bytes()
-        if include_full_letter:
+        if include_full_letter is None:
+            include_full_letter = row.get("_include_full_letter")
+        if include_full_letter is True:
             return raw
         owner, hooks = self._guest_view_owner(str(row.get("artifact_id") or ""), row)
         if not owner:
             return raw
-        hidden = _hook(hooks, "guest_html", raw, default=None)
-        if not isinstance(hidden, (bytes, bytearray)) or not hidden:
-            raise ValueError("导出失败：这个产物需要隐藏完整长信，但重新渲染失败")
-        return bytes(hidden)
+        guest = _hook(hooks, "guest_html", raw, default=None)
+        if not isinstance(guest, (bytes, bytearray)) or not guest:
+            raise ValueError("导出失败：无法生成分享版本")
+        return bytes(guest)
 
     async def export(self, artifact_id: str, to: str = "original", *, include_full_letter: bool = False) -> dict:
-        """导出成要下载的文件：pdf（office / markdown / html 另存 outputs/<标题>.pdf；本身是 PDF 给原文件）、zip（网页整站或单个文件打包成 outputs/<标题>.zip）、
-        original（原文件）。返回 {path, format, new, kind}；new=False 是原文件本身。格式不支持抛 ValueError，渲染失败抛 builders.BuildError。
-        pdf / zip 默认经 owner guest hook 隐藏私密长信（显式 include_full_letter=True 才保留原文），避免导出件再被当普通产物分享时泄露。"""
+        """导出原格式、PDF 或 ZIP。年报仅在明确选择全文时保留整封信。"""
         from .builders import SITES_DIR, export_pdf, file_name, free_rel, site_token, site_zip
 
         a = self._live(artifact_id)
@@ -1300,6 +1365,13 @@ class Artifacts:
             raise ValueError("产物的文件不在了")
         ext, tok = src.suffix.lower(), site_token(a["path"])
         if to == "original":
+            if include_full_letter is not True and self._guest_view_owner(artifact_id, a)[0]:
+                payload = self.export_bytes(a, include_full_letter=False)
+                rel = free_rel(self.app, "outputs", file_name(a["title"], ext.lstrip(".")))
+                out = self.ws.path(rel)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(payload)
+                return {"path": rel, "format": ext.lstrip("."), "new": True, "kind": a["kind"]}
             return {"path": a["path"], "format": ext.lstrip(".") or "file", "new": False, "kind": None}
         if to == "pdf":
             if ext == ".pdf":
@@ -1309,7 +1381,8 @@ class Artifacts:
             rel = free_rel(self.app, "outputs", file_name(a["title"], "pdf"))
             out = self.ws.path(rel)
             try:
-                await export_pdf(self.app, a, out, include_full_letter=include_full_letter)
+                pdf_row = {**a, "_include_full_letter": include_full_letter is True}
+                await export_pdf(self.app, pdf_row, out, include_full_letter=include_full_letter is True)
             except BaseException:
                 out.unlink(missing_ok=True)
                 raise
@@ -1317,16 +1390,17 @@ class Artifacts:
         if to == "zip":
             if ext == ".zip":
                 return {"path": a["path"], "format": "zip", "new": False, "kind": None}
-            import io
+            def _pack_single_zip(name: str, payload: bytes) -> bytes:
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+                    z.writestr(name, payload)
+                return buf.getvalue()
 
             if tok:
-                data = site_zip(self.ws.path(f"{SITES_DIR}/{tok}"))
+                data = await asyncio.to_thread(site_zip, self.ws.path(f"{SITES_DIR}/{tok}"))
             else:
-                buf = io.BytesIO()
                 payload = self.export_bytes(a, include_full_letter=include_full_letter)
-                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-                    z.writestr(download_name(src.name), payload)
-                data = buf.getvalue()
+                data = await asyncio.to_thread(_pack_single_zip, download_name(src.name), payload)
             rel = free_rel(self.app, "outputs", file_name(a["title"], "zip"))
             out = self.ws.path(rel)
             out.parent.mkdir(parents=True, exist_ok=True)

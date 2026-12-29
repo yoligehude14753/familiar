@@ -18,10 +18,12 @@ import { stripToken, useTicketSrc, type CoreClient } from '../lib/client'
 import { CardDeleteCtx } from './MessageActions'
 import { InlineVideo } from './InlineVideo'
 import { isInlineVideo } from '../lib/inlineVideo'
+import './file-svg-preview.css'
 
 export interface FileInfo {
   artifact_id?: string; file_id?: string; title?: string; name?: string; path?: string; kind?: string; ext?: string; mime?: string; size?: number
   url?: string; mtime?: number; viewer?: string; pages?: number; page_unit?: string; summary?: string; chars?: number; type?: string
+  deleted?: boolean | number; missing?: boolean
   /** 网页产物（artifact.create_web_static）：Core 托管地址、文件数、下载名（整站 zip）；zip 时 files 是条目数 */
   site_url?: string; files?: number; download_name?: string; download_mime?: string
   /** docx / pptx / xlsx：应用内预览页（静态 HTML）与缩略图（pptx、docx、pdf） */
@@ -167,6 +169,23 @@ function Thumb({ d, alt, top }: { d: FileInfo; alt: string; top: boolean }) {
   return src ? <img className={`file-thumb${top ? ' top' : ''}`} src={src} alt={alt} /> : null
 }
 
+export function svgPreviewPath(d: FileInfo) {
+  if (fileExt(d) !== 'svg' || !d.artifact_id || !d.url || d.deleted || d.missing || (d.size === 0 && d.mtime === 0)) return ''
+  if (d.url.split('?', 1)[0] !== `/v1/artifacts/${encodeURIComponent(d.artifact_id)}/file`) return ''
+  return withQuery(stripToken(d.url), `inline=1${d.mtime ? `&v=${d.mtime}` : ''}`)
+}
+
+function SvgPreview({ path, title, open, label }: { path: string; title: string; open: () => void; label: string }) {
+  const src = useTicketSrc(useCore(), path)
+  const [failed, setFailed] = useState(false)
+  if (!src || failed) return null
+  return (
+    <button className="file-thumb-btn file-svg-preview" onClick={open} aria-label={label} tabIndex={-1}>
+      <img src={src} alt={title} onError={() => setFailed(true)} />
+    </button>
+  )
+}
+
 // 同一时间只播一条（MF-07）：开始播另一条时前一条暂停
 let playing: HTMLAudioElement | null = null
 const fmtTime = (s: number) => (Number.isFinite(s) && s > 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}` : '0:00')
@@ -281,12 +300,14 @@ function ArtifactFile({ d, box, presentationId }: { d: FileInfo; box: React.RefO
   const title = fileTitle(d)
   const g = fileGroup(ext, d.type)
   const thumb = THUMB.has(ext) && !!d.thumb_url
+  const svg = svgPreviewPath(d)
   const label = kind === 'none' ? t('打开 {0}', title) : t('预览 {0}', title)
   const [first, ...rest] = items.filter(Boolean) as { label: string; onSelect: () => void }[]
   const del = useContext(CardDeleteCtx) // 聊天里的产物卡：⋯ 最后一项「删除」只删这张卡，产物还在产物页
   return (
     <div ref={box} className={`pcard sq file-card${thumb ? ' has-thumb' : ''}`}>
       {thumb && <button className="file-thumb-btn" onClick={open} aria-label={label} tabIndex={-1}><Thumb d={d} alt={t('{0}的预览', title)} top={ext !== 'pptx'} /></button>}
+      {svg && <SvgPreview key={svg} path={svg} title={title} open={open} label={label} />}
       {g === 'video' && (isInlineVideo({ ...d, ext }) && !!d.artifact_id
         ? <InlineVideo url={fileUrl(d)} mtime={d.mtime} title={title} onDownload={() => download(core, d)} />
         : <button className="file-thumb-btn file-video" onClick={open} aria-label={label} tabIndex={-1}><FileBadge ext={ext} type={d.type} size={40} /><span className="file-video-play"><Icon name="play" fill size={20} /></span></button>)}

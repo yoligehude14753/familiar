@@ -53,6 +53,8 @@ private val WECHAT = "com.tencent.mm"
 private fun req() = PhoneTaskRequest(goal = "在微信文件传输助手发「测试」再读回最后一条", runId = "prun_1", appHint = "微信", constraints = listOf("不要发给别人"), sessionId = NO_SESSION)
 
 class MikaLoopTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     /** Core 的 phone_knowledge.py 从每步观察里读前台包名和上一步的效果（按当前 App 接上使用知识、记动作清单）：这几处写法是两边的约定，改这里要同步改 Core。 */
     @Test fun observationFormatCoreReliesOn() = runBlocking {
         val a = snap(WECHAT, 1, el("@e1", "通讯录", "Button", clickable = true))
@@ -195,7 +197,8 @@ class MikaLoopTest {
         }
         val r = MikaLoop(FakePort(mutableListOf(snap(WECHAT, 1))), link).run(req(), StopSignal())
         assertEquals("failed", r.outcome)
-        assertTrue(r.message!!.contains("quota_exceeded"))
+        assertEquals("模型暂时没有响应，请稍后重试。", r.message)
+        assertTrue(r.log.any { "quota_exceeded" in it })
         assertNull(r.answer)
     }
 

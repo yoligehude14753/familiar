@@ -33,6 +33,7 @@ from ..model.tokens import estimate_text_budget
 from . import file_origin, images, rollup
 
 if TYPE_CHECKING:
+    from . import WaitingSources
     from ..app import App
     from ..store.db import DB
 
@@ -168,6 +169,9 @@ class Summarizer:
         self._sem: anyio.CapacityLimiter | None = None
         self._img_sem: anyio.CapacityLimiter | None = None
         self._running: asyncio.Task | None = None
+        self._gate_wake: asyncio.Task | None = None
+        self._gate_check: WaitingSources = {}
+        self.gate_sources: WaitingSources = {}
         self._rerun = False
         self._wake_seq = 0  # 去抖窗口 / 手动 kick 的变化序号：异步检查待摘要期间来了新唤醒，不能被 retry 盖掉
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -196,6 +200,47 @@ class Summarizer:
             self.first_pending = now()
         self._wake_seq += 1
         self._arm(0)
+
+    def on_slot_free(self) -> None:
+        """合并空位通知。自己的模型/作业释放名额时，这轮还在收尾，不另排一轮。"""
+        if self.kicked or (self._running is not None and not self._running.done()):
+            return
+        ing = self.app.ingest
+        if ing.summary_run_id in self.app.tasks.run_tasks:  # 周期作业也会释放外层票
+            return
+        waiting = ing.waiting_sources()
+        if not waiting:
+            return
+        if self._gate_wake is not None and not self._gate_wake.done():
+            # 同批通知合并。查库期间另有来源排队或同键重新请求，才需要看新票。
+            if any(src not in self._gate_check or self._gate_check[src][0] is not t
+                   or self._gate_check[src][1:] != (enq, touched) for src, (t, enq, touched) in waiting.items()):
+                self._gate_check = waiting
+            return
+        self._gate_check = waiting
+        self._gate_wake = jobs_bg.spawn(self._resume_waiting(), name="ingest.slot_free", quiet=True)
+
+    async def _resume_waiting(self) -> None:
+        # 查库不占用 _running，期间导入仍可直接开跑。检查结束时不能接管已启动的那轮。
+        previous = self._running
+        while True:
+            waiting = self._gate_check
+            sources = await self.app.ingest.reconcile_waiting(waiting)
+            if self.kicked or self._running is not previous or (previous and not previous.done()):
+                return
+            if waiting is self._gate_check:
+                break
+        if not sources:
+            return
+        self._running = asyncio.current_task()
+        self.gate_sources = {src: waiting[src] for src in sources}
+        try:
+            await self.run_now()
+        finally:
+            self.gate_sources.clear()
+            if self.kicked and self._rerun:  # 取消打断了 run_now 的收尾，导入定时器已在 _fire 里消费
+                self._rerun = False
+                self._arm(0)
 
     def _has_pending(self) -> bool:
         """只判断有没有待摘要观察（SELECT 1 … LIMIT 1，只读）：真的计数留给 ingest.pending()。"""
@@ -259,12 +304,13 @@ class Summarizer:
         tasks = self.app.tasks
         kicked = self.kicked
         seq = self._wake_seq
+        debounce = self._timer if self.gate_sources else None
         ing.last_run_items = 0
-        if not kicked and busy_ahead(self.app):  # 有人在等的事：这一轮不开（不留运行记录、不读库），过 retry_s 再看
+        if not kicked and not self.gate_sources and busy_ahead(self.app):  # 空位唤醒已在线程里检查过
             pending = await self._pending_any()
             if self._rerun or self._wake_seq != seq or self.kicked != kicked:
                 again, self._rerun = self._rerun, False
-                if again or self.kicked:
+                if again or self.kicked or self._wake_seq != seq:
                     self._arm(self.wait_left())  # 等检查时来了手动 kick / 新事件已经排了更早的定时，不能用 retry 覆盖
             elif pending:
                 self._arm(max(self.wait_left(), float(pol("retry_s", 120))))
@@ -274,11 +320,13 @@ class Summarizer:
             if has_job:
                 rid = tasks.claim_run(JOB, "manual")
                 if rid is None:  # 周期那一轮正在跑：它跑完还有剩的就等下一次事件 / 周期
-                    self._arm(float(pol("debounce.quiet_s", 300)))
+                    if not self.gate_sources:
+                        self._arm(float(pol("debounce.quiet_s", 300)))
                     return {}
-                out = await tasks.run(rid) or {}
-            else:
-                out = await ing.observations_to_items()
+            if debounce is not None:  # 已领取，暂时接管旧定时器，避免它在本轮中途触发 _rerun
+                debounce.cancel()
+                self._timer = None
+            out = (await tasks.run(rid) or {}) if has_job else await ing.observations_to_items()
         if kicked and not getattr(ing, "last_run_items", 0):  # 导入：摘完接着整理，用户在记忆页等着看（摘出了条目的那次 ingest.run 已经接着整理了）
             from .imports import consolidate_soon
 
@@ -299,9 +347,13 @@ class Summarizer:
         elif self._wake_seq != seq or self.kicked != kicked:
             # 等检查时来了手动 kick / 新事件：同样不能覆盖它排好的定时
             return out
+        elif pending and debounce is not None:
+            self._arm(debounce.when() - asyncio.get_running_loop().time())  # 其它来源仍按原定时间开工
         elif pending:
             self._arm(max(self.wait_left(), float(pol("retry_s", 120))))
-        elif self.cache:
+        else:
+            if self.gate_sources:
+                self.first_pending = None
             self.cache.clear()
         return out
 
@@ -441,7 +493,7 @@ class Summarizer:
     # ---------- 摘要 ----------
     async def summarize(self, app: "App", obs: list[dict]) -> list[dict]:
         """C0-1 的 summarizer 钩子：一批观察 → ItemSpec 列表。没到时候抛 Deferred（整批不标，下次再来）。"""
-        if not self.ready() and not all(o["kind"] == images.KIND for o in obs):  # 图一张一次调用，不用等同一批到齐（画像预设目标的 loop 闲时接着读）
+        if not self.ready() and not all(o["source"] in self.gate_sources or o["kind"] == images.KIND for o in obs):
             raise Deferred("去抖中")
         if not self.asked(obs) and (why := busy_ahead(self.app)):  # 有人在等的事：整批先不动（不建运行记录），下次再来
             raise Deferred(f"有人在等的事在做（{why}）")

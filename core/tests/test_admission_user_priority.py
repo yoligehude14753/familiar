@@ -126,7 +126,7 @@ def test_background_gets_no_seat_while_the_user_is_waiting(gate, turn, app):
     t = gate.tickets["g1"]
     assert t.state == admission.WAITING and t.reason == "user"  # 排着，不丢
     assert gate.in_flight() == 0  # 在办里不含后台件：用户回合期间后台一件都没开
-    assert gate.status()["priority"] == {"user_waiting": True, "background_max": 2, "background_active": 0}
+    assert gate.status()["priority"] == {"user_waiting": True, "background_max": 4, "background_active": 0}
     row = next(r for r in ui_rows(app) if r["key"] == "g1")
     assert row["state"] == "queued" and "你正在等回复" in row["why"]
     app.cfg.language = "en"
@@ -160,16 +160,19 @@ def test_turn_end_wakes_the_waiting_owners_and_the_model_gate(gate, turn):
 def test_background_concurrency_follows_dynamic_capacity(gate):
     e = open_call(gate, "g1")
     assert gate.background_load() == 1  # 一件后台真在打模型
-    assert gate.background_max() == gate.capacity().max_concurrency == 2  # 默认由容量派生，不再固定 1
-    assert gate.request("loop", "g2", "目标一圈", rank="routine") is True
-    e2 = open_call(gate, "g2")
-    assert gate.background_load() == 2 and gate.status()["priority"]["background_max"] == 2
-    assert gate.request("loop", "g3", "目标一圈", rank="routine") is False
-    assert gate.tickets["g3"].reason == "bg"  # 后台已经顶到上限：第三件等着（不是不做）
-    close_call(gate, e)
-    assert gate.request("loop", "g3", "目标一圈", rank="routine") is True  # 前面那件做完就轮到它
-    gate.tickets.pop("g3", None)
-    close_call(gate, e2)
+    assert gate.background_max() == gate.capacity().max_concurrency == 4  # 默认由容量派生：best_own 2 × max_factor 2
+    es = [e]
+    for i in range(2, 5):
+        assert gate.request("loop", f"g{i}", "目标一圈", rank="routine") is True
+        es.append(open_call(gate, f"g{i}"))
+    assert gate.background_load() == 4 and gate.status()["priority"]["background_max"] == 4
+    assert gate.request("loop", "g5", "目标一圈", rank="routine") is False
+    assert gate.tickets["g5"].reason == "bg"  # 后台已经顶到上限：第 5 件等着（不是不做）
+    close_call(gate, es[0])
+    assert gate.request("loop", "g5", "目标一圈", rank="routine") is True  # 前面那件做完就轮到它
+    gate.tickets.pop("g5", None)
+    for x in es[1:]:
+        close_call(gate, x)
     # 用户交办的不受这条管：手机 / 浏览器那类本来就在等你
     e1, e2 = open_call(gate, "d1", prio=mg.DELEGATED), open_call(gate, "d2", prio=mg.DELEGATED)
     assert gate.background_load() == 0
@@ -194,7 +197,7 @@ def test_the_cap_is_configurable_and_zero_means_the_old_behaviour(gate, turn, mo
 
 def test_attach_installs_the_policy_on_the_model_gate(gate):
     assert gate.mgate.background_limits is not None  # 真机上 App 接线时由 Admission.attach 装上
-    assert gate.mgate.background_limits() == (2, True)
+    assert gate.mgate.background_limits() == (4, True)
 
 
 # ---------- 4. 排队不算进预算（两个方向都钉住） ----------
@@ -262,11 +265,12 @@ def test_estimate_from_backend_switch():
 
 # ---------- 6. 不会饿死后台：连续三个用户回合，积压的仍能一件一件往前推 ----------
 def test_three_user_turns_in_a_row_never_starve_the_backlog(gate, turn):
-    keys = [f"q{i}" for i in range(8)]
+    keys = [f"q{i}" for i in range(14)]
+    clock = gate.test_clock
     turn.start()
     for k in keys:
         assert gate.request("loop", k, k, rank="routine") is False
-    clock = gate.test_clock
+        clock.t += 1  # 真实到达时间各不相同：先来后到按入队顺序，而不是同刻入队再按 key 字典序
     admitted, es = [], {}
     for rnd in range(3):
         turn.end()  # 这一轮说完了
@@ -286,8 +290,8 @@ def test_three_user_turns_in_a_row_never_starve_the_backlog(gate, turn):
         for k in keys:
             if k not in admitted:
                 assert gate.request("loop", k, k, rank="routine") is False
-    assert admitted == ["q0", "q1", "q2", "q3", "q4", "q5"]  # 按先来后到推进，没有反复抢同一个
-    assert [t.key for t in gate.waiting()] == ["q6", "q7"]  # 剩下的还在队里，没被清掉
+    assert admitted == [f"q{i}" for i in range(12)]  # 每轮放 4 件、按先来后到推进，没有反复抢同一个
+    assert [t.key for t in gate.waiting()] == ["q12", "q13"]  # 剩下的还在队里，没被清掉
     assert all(t.reason == "user" for t in gate.waiting())
     ln = gate.mgate.lane(gate.prov)
     for e in list(ln.inflight):  # 还在调的那一件做完了
@@ -351,7 +355,7 @@ async def test_end_to_end_a_user_turn_keeps_the_model_to_itself(gate, turn):
     assert live["now"] == 1 and live["during_user"] == 1
     assert g.bg_inflight(g.lane(p)) == 0  # 后台一件都没在途
     st = g.status()["background"]
-    assert st["user_waiting"] is True and st["in_flight"] == 0 and st["max"] == 2
+    assert st["user_waiting"] is True and st["in_flight"] == 0 and st["max"] == 4
     assert not any(t.done() for t in bg)
 
     user_call_out.set()  # 用户这一轮说完
@@ -359,7 +363,7 @@ async def test_end_to_end_a_user_turn_keeps_the_model_to_itself(gate, turn):
     turn.end()
     gate.user_turn_done()
     assert await asyncio.wait_for(asyncio.gather(*bg), 5.0) == ["bg1", "bg2"]
-    assert live["peak"] <= gate.background_max() == 2  # 后台并发不超过动态上限；用户回合期间只有 1 路
+    assert live["peak"] <= gate.background_max() == 4  # 后台并发不超过动态上限；用户回合期间只有 1 路
     assert live["during_user"] == 1
     assert sorted(done) == ["bg1#0", "bg1#1", "bg2#0", "bg2#1", "user"]  # 后台该做的都做了，只是排队
     assert g.bg_inflight(g.lane(p)) == 0
@@ -403,7 +407,7 @@ def test_explicit_resource_a_busy_does_not_hold_a_task_for_independent_b(gate, t
     turn.start()
     e = open_call(gate, "bg-a")  # 资源 A 上已有一件后台在调模型，且用户当面在等
     assert gate.background_load() == 1
-    assert gate.status()["priority"] == {"user_waiting": True, "background_max": 2, "background_active": 1}
+    assert gate.status()["priority"] == {"user_waiting": True, "background_max": 4, "background_active": 1}
     assert gate.request("loop", "g1", "目标一圈", rank="routine") is True  # 显式多资源模式下准入不按全局加总拦，交给模型门逐资源管
     assert gate.tickets["g1"].state == admission.HELD
     close_call(gate, e)
@@ -472,6 +476,7 @@ def test_explicit_multi_resource_does_not_bypass_total_capacity(gate):
     total = gate.capacity().total_cap
     for i in range(total):
         assert gate.request("loop", f"t{i}", f"t{i}", rank="routine") is True
+        gate.called(f"t{i}")  # 都在等工具 / 不调模型：只验证总任务数硬上限
     assert gate.in_flight() == total
     assert gate.request("loop", f"t{total}", f"t{total}", rank="routine") is False
     assert gate.tickets[f"t{total}"].reason == "full"

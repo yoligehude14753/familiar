@@ -34,15 +34,15 @@ def test_install_progress_unknown_class_maps_to_unknown_and_success_has_none(app
 
 
 async def test_install_plan_failure_carries_fail_code(monkeypatch):
-    async def fake(model):
-        assert model is None
+    async def fake(model, *, allow_untested, lang):
+        assert model is None and allow_untested is False and lang == "zh"
         return {"ok": False, "reason": "磁盘不够", "class": "disk", "next": "清出空间"}
     monkeypatch.setattr(engines, "_install_plan", fake)
     out = await engines.install_plan(None)
     assert out["fail_code"] == "disk" and out["fail_text"] == "清出空间" and "class" not in out and "next" not in out and out["reason"] == "磁盘不够"
 
-    async def ok(model):
-        assert model is None
+    async def ok(model, *, allow_untested, lang):
+        assert model is None and allow_untested is False and lang == "zh"
         return {"ok": True, "model": "x"}
     monkeypatch.setattr(engines, "_install_plan", ok)
     assert "fail_code" not in await engines.install_plan(None)

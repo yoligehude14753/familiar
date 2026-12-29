@@ -7,7 +7,6 @@ import hashlib
 import json
 import math
 import platform
-import resource
 import sqlite3
 import subprocess
 import sys
@@ -29,7 +28,42 @@ def sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _windows_peak_rss_bytes() -> int:
+    """Windows 没有 resource 模块：用 psapi 的 PeakWorkingSetSize（字节）。"""
+    import ctypes
+    from ctypes import wintypes
+
+    class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("cb", wintypes.DWORD),
+            ("PageFaultCount", wintypes.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t),
+            ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t),
+            ("PeakPagefileUsage", ctypes.c_size_t),
+        ]
+
+    kernel32 = ctypes.windll.kernel32
+    psapi = ctypes.windll.psapi
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS), wintypes.DWORD]
+    psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+    counters = PROCESS_MEMORY_COUNTERS()
+    counters.cb = ctypes.sizeof(counters)
+    if not psapi.GetProcessMemoryInfo(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb):
+        raise RuntimeError("无法读取 Windows 峰值 RSS")
+    return int(counters.PeakWorkingSetSize)
+
+
 def peak_rss_bytes() -> int:
+    if sys.platform == "win32":
+        return _windows_peak_rss_bytes()
+    import resource  # Windows 没有这个模块：延迟导入，避免 import 阶段就 ModuleNotFoundError
+
     raw = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     if sys.platform == "darwin":
         return raw
@@ -214,7 +248,7 @@ def main() -> int:
                 "shm_bytes": sizes["shm_bytes"],
                 "db_total_bytes": sizes["total_bytes"],
                 "peak_rss_bytes": peak_rss,
-                "rss_unit": "bytes" if sys.platform == "darwin" else "bytes(kB*1024)",
+                "rss_unit": "bytes" if sys.platform in ("darwin", "win32") else "bytes(kB*1024)",
                 "samples_ms": [round(x, 6) for x in samples_ms],
                 "p50_ms": nearest_rank_ms(samples_ms, 50),
                 "p95_ms": nearest_rank_ms(samples_ms, 95),

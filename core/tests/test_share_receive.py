@@ -1048,7 +1048,7 @@ async def test_background_does_not_use_friend_share_by_default(mapp, relay, monk
     await mapp.call("models.prefs.set", {"id": sid, "bg_share": False})
     with pytest.raises(LLMError):
         await asyncio.create_task(turn("proactive"))
-    with pytest.raises(Exception, match="bg_share"):
+    with pytest.raises(Exception, match="请重新设置后台使用共享算力"):
         await mapp.call("models.prefs.set", {"id": sid, "bg_share": "yes"})
 
 
@@ -1256,7 +1256,7 @@ async def test_relay_down_is_not_owner_offline(mapp, relay):
     assert e.value.kind == "share_relay_down"
     from pam.model.model_errors import explain
 
-    assert "不是对方离线" in explain(e.value)["message"]
+    assert "共享通道暂时不可用" in explain(e.value)["message"] and "不是对方离线" not in explain(e.value)["message"]
     row = next(s for s in (await mapp.call("models.list", {}))["sources"] if s["id"] == sid)
     assert row["state"] == "relay_down" and row["state"] != "owner_offline"
     relay.mode = "ok"
@@ -1359,11 +1359,11 @@ def test_refine_never_hands_internal_words_to_the_user():
     """通道自己的原话偶尔写「中继」（worker 默认的「中继出错了」）：给用户的 message 统一说「通道」；已有的错误码和原话不变。"""
     import pam.model.share_receive as sr
 
-    assert sr.refine(500, "internal", "通道出错了") == ("internal", "通道出错了")
+    assert sr.refine(500, "internal", "LLMError: HTTP 500: {}") == ("internal", sr.share_error_text("internal", "zh"))
     assert sr.refine(200, "wrong_code", "口令不对") == ("wrong_code", "口令不对")
     assert sr.refine(410, "revoked", "分享方已停止这个共享") == ("revoked", "分享方已停止这个共享")
     assert sr.refine(429, "owner_limit", "今天的额度已用完", "daily_limit") == ("daily_limit", "今天的额度已用完")
-    assert sr.refine(429, "owner_limit", "今天的额度已用完") == ("owner_limit", "今天的额度已用完")  # 没有原因码就不按话归类
+    assert sr.refine(429, "owner_limit", "今天的额度已用完") == ("owner_limit", sr.share_error_text("owner_limit", "zh"))  # 没有原因码就不按话归类
     assert sr.refine(502, "http_502", "分享通道返回 HTTP 502") == ("relay_down", sr.RELAY_DOWN)
     # 一次性链接已经有设备兑过：码不变（redeemers_full），话换成说清「一条链接只给一台设备 + 要请对方再生成一条」
     assert sr.refine(429, "redeemers_full", "这个共享的人数满了") == ("redeemers_full", sr.ONE_SHOT_TAKEN)
@@ -1503,7 +1503,7 @@ async def test_owner_limit_text_without_reason_code_is_not_guessed(mapp, relay, 
     assert res.text == "来自 DeepSeek"
     row = next(s for s in (await mapp.call("models.list", {}))["sources"] if s["id"] == sid)
     assert row["state"] == "owner_limit" and row["state_code"] == "owner_limit"  # 原话带「剩余额度不够」也不升级成 owner_quota_short
-    assert "token" in row["state_msg"]  # 原话不改写（旧的 token→额度 垫片已按规矩去掉）
+    assert "正忙" in row["state_msg"] and "token" not in row["state_msg"]
 
 
 def test_owner_reason_codes_match_relay_contract():
@@ -1615,3 +1615,15 @@ async def test_late_share_success_cannot_overwrite_new_session_state(mapp, relay
     assert item.get("state") == "daily_limit"
     assert mapp.model_sources.key_file(sid).read_text() == TOKEN_NEW
     assert getattr(mapp.model_sources, "_served_id", None) != sid  # 旧会话成功没有把新会话标成当前来源
+
+async def test_share_errors_use_host_language_and_ignore_relay_debug_text(mapp, relay):
+    from pam.model.share_receive import refine, share_error_text
+
+    mapp.cfg.language = "en"
+    result = await mapp.call("models.share_redeem", {"code": "bad"})
+    assert result == {"ok": False, "code": "bad_code", "error": "Enter a valid compute link or code."}
+    assert "Agent Computer" in share_error_text("clock", "en") and "Agent Computer" in share_error_text("clock", "zh")
+    for code in ("wrong_code", "owner_offline", "pending", "redeemers_full", "invalid_token", "http_503"):
+        actual, msg = refine(503, code, "LLMError: HTTP 503: {}", lang="en")
+        assert actual == ("relay_down" if code == "http_503" else code)
+        assert msg and "HTTP" not in msg and "LLMError" not in msg and not any("一" <= ch <= "鿿" for ch in msg)

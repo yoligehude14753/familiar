@@ -62,18 +62,22 @@ async def test_install_plan_on_windows_uses_plan_budget(monkeypatch):
     assert out["ok"] is False and str(engine_win.PLAN_BUDGET_S) in out["reason"]
 
 
-async def test_models_recover_preserves_error_detail_when_present(monkeypatch):
+async def test_models_recover_never_forwards_raw_error_detail(monkeypatch):
     from pam.identity import trust
 
     monkeypatch.setattr(trust, "require", lambda *a, **k: None)
 
     async def with_detail(app, payload):
-        return {"ok": False, "state": "failed", "error_detail": "HTTP 503: engine down"}
+        return {"ok": False, "state": "failed", "error_detail": "HTTP 503: engine down",
+                "recovery": {"error": "RuntimeError: /tmp/engine.log", "error_detail": "HTTP 503: raw"}}
 
     monkeypatch.setattr(recovery, "recover", with_detail)
-    route = _route("models.recover")
+    from types import SimpleNamespace
+    app = SimpleNamespace(cfg=SimpleNamespace(language="zh"))
+    route = next(r for r in engines.routes(app) if r.name == "models.recover")
     out = await route.fn({"action": "inspect"}, None)
-    assert out["error_detail"] == "HTTP 503: engine down"
+    assert out["error_detail"] is None and "HTTP 503" not in str(out)
+    assert out["recovery"]["error_detail"] is None and "RuntimeError" not in str(out) and "/tmp/" not in str(out)
 
     async def without_detail(app, payload):
         return {"ok": True, "state": "ready"}
@@ -313,6 +317,8 @@ async def _engine_info_for(models_payload: dict, *, local: bool = True, extra_ro
         val = routes.get(req.url.path)
         if val is None:
             return httpx.Response(404, json={"error": "not found"})
+        if isinstance(val, str):
+            return httpx.Response(200, text=val, headers={"content-type": "text/plain"})
         return httpx.Response(200, json=val)
 
     http = httpx.AsyncClient(transport=httpx.MockTransport(handler), trust_env=False)
@@ -345,9 +351,15 @@ async def test_engine_info_untrusted_owned_by_does_not_spoof_kind_or_mislabel_vl
     )
     assert info["kind"] == "ollama" and info["loaded"] is True and info["n_ctx"] == 4096
 
-    assert (await _engine_info_for({"data": [{"id": "m1", "owned_by": "vllm"}]}))["kind"] == "vllm"
-    assert (await _engine_info_for({"data": [{"id": "m1", "owned_by": "sglang"}]}))["kind"] == "sglang"
-    assert (await _engine_info_for({"data": [{"id": "m1", "max_model_len": 8192}]}))["kind"] == "vllm"
+    # 远端 / 私网代理在 /v1/models 自报 owned_by=vllm/sglang 不再单独当作引擎身份；必须由特征接口确认
+    assert (await _engine_info_for({"data": [{"id": "m1", "owned_by": "vllm"}]}))["kind"] == "unknown"
+    assert (await _engine_info_for({"data": [{"id": "m1", "owned_by": "sglang"}]}))["kind"] == "unknown"
+    assert (await _engine_info_for({"data": [{"id": "m1", "max_model_len": 8192}]}))["kind"] == "unknown"
+    assert (await _engine_info_for({"data": [{"id": "m1", "owned_by": "vllm"}]},
+                                   extra_routes={"/metrics": "vllm:num_requests_running{model=\"m1\"} 0.0\n"}))["kind"] == "vllm"
+    assert (await _engine_info_for({"data": [{"id": "m1", "owned_by": "sglang"}]},
+                                   extra_routes={"/get_server_info": {"model_path": "m1", "context_length": 8192,
+                                                                      "max_running_requests": 4}}))["kind"] == "sglang"
 
 
 async def test_engine_facts_supports_models_list_fallback():

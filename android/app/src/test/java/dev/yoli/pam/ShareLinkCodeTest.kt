@@ -2,6 +2,7 @@
 // 位数不够（0.3.7 冒烟 A1 的 FAMILIAR-TEST-0000）要返回 null，MainActivity 据此给提示而不是静默。
 package dev.yoli.pam
 
+import dev.yoli.pam.proto.jsonOf
 import dev.yoli.pam.ui.ShareCode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -73,6 +74,24 @@ class ShareLinkCodeTest {
 
     @Test fun tokenCountsNeverUseWanOrYi() {
         assertEquals(listOf("10B", "100M", "10M", "41K", "5"), listOf(10_000_000_000L, 100_000_000L, 10_000_000L, 41_000L, 5L).map { ShareCode.tokens(it) })
+    }
+
+    @Test fun remainingCreditsUseBothDailyLimitsAndNeverInventUsage() {
+        val limits = jsonOf("daily_tokens" to 100L, "per_device_daily_tokens" to 60L)
+        fun quota(shared: Long?, device: Long?) = ShareCode.dailyQuota(
+            jsonOf("limits" to limits, "usage" to jsonOf("today" to shared), "device_usage" to jsonOf("today" to device))
+        )
+        assertEquals(ShareCode.DailyQuota(60L, 20L), quota(80L, 10L))
+        assertEquals(ShareCode.DailyQuota(60L, 5L), quota(10L, 55L))
+        assertEquals(ShareCode.DailyQuota(60L, null), quota(null, 55L))
+        assertEquals(ShareCode.DailyQuota(60L, 0L), quota(103L, null))
+        assertEquals(ShareCode.DailyQuota(90L, 60L),
+            ShareCode.dailyQuota(jsonOf("today_cap" to 90L, "today_tokens" to 30L)))
+        assertEquals(ShareCode.DailyQuota(90L, null), ShareCode.dailyQuota(jsonOf("today_cap" to 90L)))
+        assertEquals(ShareCode.DailyQuota(90L, 0L), ShareCode.dailyQuota(jsonOf("today_cap" to 90L, "today_left" to 0L)))
+        assertEquals(ShareCode.DailyQuota(100L, 40L),
+            ShareCode.dailyQuota(jsonOf("limits" to jsonOf("daily_tokens" to 100L), "usage" to jsonOf("today" to 60L))))
+        assertEquals(ShareCode.DailyQuota(null, null), ShareCode.dailyQuota(jsonOf()))
     }
 
     @Test fun inviteLinkCarriesAmount() {

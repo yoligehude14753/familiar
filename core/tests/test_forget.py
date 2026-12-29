@@ -6,6 +6,8 @@ from pam.base.tool_api import ALLOW_ALL, NO_TURN
 
 import json
 
+import pytest
+
 from conftest import finish, tool_call
 
 
@@ -72,7 +74,7 @@ async def test_forget_confirm_scrubs_superseded_claim_line_only(app):
     assert app.db.one("SELECT text, status FROM memory_claims WHERE claim_id='clm_b'") == {"text": "", "status": "forgotten"}
 
 
-async def test_forget_line_from_memory_page(app):
+async def test_forget_line_from_memory_page(app, monkeypatch):
     seed_forget(app)
     from pam.entry.rpc import Rpc
 
@@ -82,10 +84,23 @@ async def test_forget_line_from_memory_page(app):
     cur = snapshot(app, "MEMORY.md")
     line4 = cur["content"].split("\n")[3]
     seen = []
+    indexed = []
+    reindex_files = app.memory.reindex_files
+
+    def record_files(rels):
+        indexed.append(set(rels))
+        return reindex_files(rels)
+
+    monkeypatch.setattr(app.memory, "reindex_files", record_files)
+    monkeypatch.setattr(app.memory, "reindex", lambda: pytest.fail("删一行不应全量重建"))
     emit0 = app.bus.emit
     app.bus.emit = lambda t, d: (seen.append((t, d)), emit0(t, d))[1]
     r = await rpc.call("memory.forget", {"file": "MEMORY", "line": 4, "text": line4, "base_hash": cur["hash"]}, None)
     assert r["hash"] != cur["hash"]
+    assert indexed[0] == {"MEMORY.md"}
+    assert any(f"memory/{app.memory.today()}.md" in files for files in indexed)
+    assert not app.db.one("SELECT 1 FROM memory_fts WHERE text LIKE '%阿杰%'")
+    assert app.db.one("SELECT 1 FROM memory_fts WHERE ref LIKE 'MEMORY.md#%' AND text LIKE '%美式咖啡%'")
     assert ("memory.updated", {"forgotten": 4}) in seen  # 1 行 + 2 条 claim + 1 行日记
     assert app.db.one("SELECT COUNT(*) AS n FROM memory_claims WHERE status='forgotten'")["n"] == 2
     assert "阿杰" not in app.ws.read("MEMORY.md") and "阿杰" not in app.ws.read(f"memory/{app.memory.today()}.md")
@@ -205,6 +220,81 @@ def test_forget_too_broad_refused(app):
     app.session_store.add_message("main", "user", "好，清吧")
     assert "error" in app.forget.confirm(plan["plan_id"], "main")
     assert "咖啡" in app.ws.read("MEMORY.md") and "咖啡" in app.ws.read("AGENTS.md")
+
+
+def test_forget_plan_counts_all_copies_once_and_keeps_phrases(app):
+    from pam.mem import forget_block
+
+    target = "春季归档 短会记录 先写结论"
+    other = "客户回访先写结论，再写风险"
+    app.session_store.add_message("main", "user", target)
+    keep = app.session_store.add_message("main", "user", other)
+    app.ingest.register_source("android.sms", platform="android", origin_kind="message")
+    app.ingest.put_observations("android.sms", [{"kind": "sms", "text": t} for t in (target, other)])
+    obs = app.db.one("SELECT obs_id FROM observation_bodies WHERE text=?", (target,))["obs_id"]
+    with app.db.write() as c:
+        c.execute("INSERT INTO memory_items(item_id,text,source,source_ref,created_at) VALUES('derived','改写后的笔记','sms',?,1)", ("obs:" + obs,))
+        c.execute("INSERT INTO memory_claims(claim_id,kind,text,source,status,run_id,created_at,evidence)"
+                  " VALUES('linked','fact','由材料推断','x','kept','r',1,?)", (json.dumps([{"item": "derived"}]),))
+        c.execute("INSERT INTO workflow_runs(run_id,workflow,trigger,status,started_at,summary) VALUES('fg','w','t','succeeded',1,?)", (target,))
+    plan = app.forget.plan([target], None)
+    counts = {c["category"]: c["count"] for c in plan["categories"]}
+    assert counts[app.forget.label("observations")] == 1 and counts[app.forget.label("memory")] == 2
+    assert counts[app.forget.label("chats")] == 1 and counts[app.forget.label("background")] >= 1
+    out = app.forget.confirm(plan["plan_id"], None)
+    assert out["verified_clean"] and out["deleted"] == sum(counts.values())
+    assert counts == {c["category"]: c["count"] for c in out["cleared"]}
+    assert app.forget.blocked()["terms"] == [target]
+    assert forget_block.fence_hit(app.db, target) and not forget_block.fence_hit(app.db, other)
+    assert app.db.one("SELECT content FROM messages WHERE message_id=?", (keep,))["content"] == other
+    assert app.db.one("SELECT text FROM observation_bodies WHERE text=?", (other,))
+
+
+def test_forget_db_only_breadth_and_changed_plan_refuse_before_block(app):
+    from pam.mem.forget import pol
+
+    target = "周三短会"
+    app.session_store.add_message("main", "user", target)
+    before = app.forget.plan([target], None)
+    assert before["found"]
+    for i in range(pol("forget.max_lines", 12)):
+        app.session_store.add_message("main", "assistant", f"{target}第{i}场")
+    after = app.forget.plan([target], None)
+    assert after["too_broad"]
+    for plan in (before, after):
+        assert "error" in app.forget.confirm(plan["plan_id"], None)
+    assert not app.forget.blocked()["terms"]
+    assert not app.db.one("SELECT 1 AS n FROM forget_tombstones WHERE term=?", (target,))
+    for i in range(pol("forget.max_lines", 12) + 1):
+        app.bus.emit("delta.tool_started", {"name": "问卷处理", "tool_call_id": str(i)})
+    assert app.forget.plan(["问卷处理"], None)["too_broad"]
+
+
+def test_forget_changed_file_line_requires_a_new_preview(app):
+    app.ws.write("MEMORY.md", "# MEMORY\n- 远行清单 去年的行程\n")
+    plan = app.forget.plan(["远行清单"], None)
+    app.ws.write("MEMORY.md", "# MEMORY\n- 远行清单 今天的新行程\n")
+    assert "error" in app.forget.confirm(plan["plan_id"], None)
+    assert "今天的新行程" in app.ws.read("MEMORY.md")
+    assert not app.forget.blocked()["terms"]
+
+
+@pytest.mark.parametrize("source", ["messages", "observations"])
+def test_forget_broad_word_keeps_all_sources(app, source):
+    term = "会议"
+    texts = [f"第{i}次会议的安排" for i in range(13)]
+    if source == "messages":
+        for text in texts:
+            app.session_store.add_message("main", "user", text, meta={"quote": text})
+    else:
+        app.ingest.register_source("android.sms", platform="android", origin_kind="message")
+        app.ingest.put_observations("android.sms", [{"kind": "sms", "text": t} for t in texts])
+    plan = app.forget.plan([term], None)
+    assert plan["too_broad"] and not plan["categories"]
+    assert "error" in app.forget.confirm(plan["plan_id"], None)
+    assert not app.forget.blocked()["terms"]
+    rows = app.db.all("SELECT content AS text FROM messages" if source == "messages" else "SELECT text FROM observation_bodies")
+    assert {r["text"] for r in rows} >= set(texts)
 
 
 def test_correction_is_not_forget():

@@ -5,40 +5,68 @@
 用这条安装命令（带一次性加入码，30 分钟内有效，装好后我这边的 Familiar 页面会自己连上）：
 {x}
 ---
-最新版步骤在 {url} ，打得开就以它为准；打不开（不能联网或连不上）就照下面这份精简版做，它能独立走完。
+最新版步骤在 {url} ，需要查看安装细节时可以打开。下面的步骤也能单独使用。
 
-# Familiar 服务器安装（精简版）
+先确认 Familiar 要在哪台设备上运行。以后手机和其他电脑都会连到这台 Agent Computer，模型可以在这台电脑上，也可以来自我选的其他来源。如果我已经有一台在用的 Agent Computer，只想多连一台设备，直接做第 7 步。
 
-规则：只安装和设置 Familiar，不顺手做别的；不改防火墙、SSH 配置、显卡驱动、全局 Python / Node 和别的程序；不卸载、不删除任何东西；不向我要、也不替我输服务器密码、sudo 密码、API Key；要我亲手做的地方停下来说清楚；每一步先说要做什么，命令失败把错误原文给我看；装别的软件（模型引擎、系统软件包）先问我。
+- 我要用远程 Linux 服务器时，请问我平时怎么登录，例如 ssh user@host 或 ssh user@host -p 2222。下文用 SSH 代表这条命令。请用我给的地址、端口和用户名，先做第 1 步。
+- 就在这台 Linux 电脑上装时，从第 2 步开始。直接在本机终端运行安装和检查命令。
+- 如果我想让这台 Mac 或 Windows 电脑当 Agent Computer，直接看后面的「在这台电脑上运行」。已经有加入链接时，先确认我要连接哪台 Agent Computer，避免意外新建另一套 Familiar。
 
-下文 SSH 指登录服务器的那条（例如 ssh root@203.0.113.10，只要地址不要密码）。就在这台 Linux 电脑上装：去掉 SSH 那一层直接运行。这台是 Mac / Windows、不装 Linux 服务器：看最后「Mac / Windows」。
-familiar.yoliyoli.uk 只是下载地址，不是谁的 Familiar：不要把它填进首屏的「粘贴加入链接」框里。要加入别人的 Familiar，用对方给的加入链接或 Familiar 地址。
+只安装和配置 Familiar。不要修改防火墙、SSH 配置、显卡驱动、全局 Python 或其他软件。需要装额外的系统软件或模型时，先说明用途，等我同意。密码、API Key 和系统确认由我自己处理。需要我操作时，告诉我应该在哪台设备上做什么，等我完成再继续。
 
-1. 免密登录：SSH -o BatchMode=yes -o ConnectTimeout=10 'echo ok; uname -sm' ，要看到 ok 和 Linux。
-   - Permission denied：不要问密码。请我在自己的终端运行 ssh-copy-id user@host，好了再试。
-   - Host key verification failed：请我在自己的终端 ssh 一次、核对后输入 yes。
-2. 预检：SSH 'free -m | head -2; df -h ~ | tail -1; command -v curl python3 systemctl; sudo -n true 2>/dev/null && echo sudo-ok || echo no-sudo'
-   内存要 1 GB 以上、家目录的盘剩 5 GB 以上、要有 curl 和 python3，不满足就停下告诉我。没有 systemctl：第 3 步的安装命令末尾加 -- --no-systemd（服务器重启后 Familiar 不会自己起来）。no-sudo 也能装。
-3. 安装（1–5 分钟，放后台跑、输出写进日志）：
-   SSH 'bash -s' <<'EOF'
-   nohup bash -c "$(curl -fsSL https://familiar.yoliyoli.uk/install)" > ~/familiar-install.log 2>&1 < /dev/null &
-   EOF
-   我给了以 PAM_CLAIM= 开头的安装命令时用那一条：在它的 bash -c 前面加 nohup，末尾加 > ~/familiar-install.log 2>&1 < /dev/null &，其余一个字不改。
-   每 20–30 秒看一次进度：SSH 'grep -E "^(STEP:|==>|错误|警告)" ~/familiar-install.log | tail -8; tail -3 ~/familiar-install.log'
-   成功：出现「Core 已就绪」，下面有一个二维码和一行 familiar://join#… 加入链接（带加入码装的没有链接）。加入链接默认 24 小时内有效、只能用一次，只给我看。
-   失败：日志里有 STEP:fail:<步骤>:<原因>，把原因给我。网络、下载、超时类：过一会儿同一条命令再运行一次。
-4. 自检：SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own setup status'
-   第一行「Core 在运行」。第二行「有能用的来源」就跳到第 6 步；「还没有能用的来源」做第 5 步。
-5. 接模型：
-   - SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own setup autosetup' ，出现「已接上」就好了。
-   - 没接上：SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own setup discover --lan' 列出引擎，把列表给我、问我接哪个（局域网里的一定要我确认是我的），再 SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own setup adopt http://<地址>:<端口>'
-   - 一个都没有：告诉我可以在 Familiar App 的 设置 › 模型 里自己填 API Key，或粘贴朋友分享的算力链接；要在服务器上装 Ollama 等引擎先问我。
-6. 云电脑依赖（可选）：SSH 'cat ~/.pam-own/browser-install.status' 。done 就好；installing 等几分钟；failed:没有 sudo 权限 时请我在服务器上自己运行 cd ~/pam-own/core && sudo env "PATH=$PATH" bash scripts/install_browser_linux.sh 。
-7. 连手机和电脑：每台设备用一条加入链接，一条只能用一次。第一台用第 3 步日志里的那条，之后每台运行 SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own pair' 生成新的，把输出原样给我。
-   - Android：用手机浏览器打开 https://familiar.yoliyoli.uk/download 装 Familiar →「接上我的服务器」→「已经在服务器上装好了？扫终端里的二维码」→ 扫码或粘贴链接。
-   - Mac / Windows：从同一个下载页装 Familiar → 首屏点「连接我已有的 Agent Computer」→ 粘贴链接 →「用这条链接」。
-   - iPhone：还没有 Familiar。
+1. 测试我提供的登录方式
 
-Mac / Windows（不装 Linux 服务器）：从 https://familiar.yoliyoli.uk/download 装 Familiar 桌面版，请我打开后点「将这台电脑设为我的 Agent Computer」；这台电脑上在跑的 Ollama、LM Studio 会自动接上。手机：在电脑的 Familiar 里打开 设置 › 设备 › 添加手机，用手机上的 Familiar 扫码。
+   SSH -o BatchMode=yes -o ConnectTimeout=10 'echo ok; uname -sm'
 
-最后给我一份小结：装在哪、Familiar 版本、接上了哪个模型、云电脑装没装、哪些设备连上了；哪些是你亲眼看到的结果，哪些还要我确认。
+   看到 ok 和 Linux 后，再检查这台服务器。第一次连接时，如果系统要求确认服务器身份，请让我在自己的终端核对并完成首次登录。若提示 Permission denied，请我检查用户名和登录权限。无法连接时，说明是地址不可达、登录未通过，还是登录后发现系统不合适，先别在当前电脑上安装。
+
+2. 登录目标主机，检查安装条件
+
+   free -m | head -2; df -h ~ | tail -1; command -v curl python3 systemctl; sudo -n true 2>/dev/null && echo sudo-ok || echo no-sudo
+
+   确认有至少 1 GB 内存，当前用户所在的磁盘有至少 5 GB 可用空间，并且能找到 curl 和 Python 3。如果缺少其中一项，告诉我实际读到的结果和还差什么。没有免密码的管理员权限仍可安装 Familiar。请记下系统能否使用 systemd，第 3 步会用到。
+
+   如果这台主机上已经有 Familiar，先确认我想连接现有的 Agent Computer 还是更新它。能正常打开时，先从第 4 步查看当前状态，保留已有的模型和设备。
+
+3. 在选定的 Linux 主机上安装
+
+   如果我在开头附了安装命令，请使用那一整条，保留一次性加入码和全部参数。请只在目标主机执行一次。页面上的命令已过期时，请我回到生成命令的页面重新获取。没有附带命令时，登录目标主机，在终端中运行下面这条公开安装命令。
+
+   bash -c "$(curl -fsSL https://familiar.yoliyoli.uk/install)"
+
+   如果这台主机没有 systemd，公开命令末尾要加 -- --no-systemd。带加入码的命令已有参数分隔符，只在最后加 --no-systemd。请告诉我这种安装方式在服务器重启后需要手动启动 Familiar。
+
+   等安装程序完成下载、安装和启动。首次安装可能需要几分钟。请保持终端打开，让我知道现在进行到哪一步。如果安装中断，请说明最后完成的步骤、屏幕上显示的失败原因和下一步要检查的条件。先确认程序是否仍在安装，避免同时启动两次。
+
+4. 确认 Agent Computer 可用
+
+   用带加入码的命令安装时，请回到生成命令的那台设备，确认 Familiar 页面是否已经自动连上。仍在等待时，先核对安装是否完成、页面是否还开着，以及使用的命令是否来自这个页面。
+
+   用公开命令安装时，请找安装完成后显示的二维码和 familiar://join#… 加入链接。只把它交给我，用第 7 步的方法连接第一台设备。二维码和这条链接用于同一次加入，任选一种即可。若二维码显示不全，请改用完整链接。连接后请我在「设置 › 设备」中核对 Agent Computer 名称和刚加入的设备，再打开「设置 › 模型」查看可用来源。
+
+5. 选好用来回复的模型
+
+   - 已有可用来源时，告诉我正在使用哪个模型，保留当前选择。若列表里有多个模型，先确认我是否要切换。
+   - 我希望使用 Agent Computer 上的 Ollama 或 LM Studio 时，先确认它已启动且有可用模型。请我在模型页查找并测试连接。查到了其他电脑提供的模型时，先让我确认是哪台电脑、是否允许使用，再连接。
+   - 我有算力链接时，请我打开「设置 › 模型 › 添加模型来源 › 共享算力」，粘贴链接并确认添加。若我想用云端模型，请让我自己在 Familiar 里填写服务信息和 API Key。
+   - 如果还没有可用模型，请说明目前缺的是模型、连接还是授权。有安装新模型的需要时，先说明要下载什么和需要多少空间，等我选定。连接测试通过后，再用聊天验证实际回复。
+
+6. 按需检查云电脑
+
+   如果我要使用云电脑里的浏览器，请确认浏览器已装好。仍在安装时告诉我当前进度。需要管理员权限时，请让我在服务器上按安装指南完成授权。普通聊天不需要这一步，可以先连接设备并试发消息。
+
+7. 连接手机和其他电脑
+
+   在已登录的设备上打开「设置 › 设备 › 添加手机或电脑」，为下一台设备生成二维码或加入链接。加入链接默认 24 小时内有效，只能使用一次。请逐台操作，确认一台已连上再生成下一条。若提示链接无效或已过期，请重新生成。
+
+   - Android 手机用浏览器打开 https://familiar.yoliyoli.uk/download 安装 Familiar。打开后点「扫码加入」，扫描 Agent Computer 上的二维码。两边在同一块屏幕上时，点「粘贴链接」并粘贴完整的加入链接。
+   - Mac 或 Windows 电脑从同一下载页安装 Familiar。首次打开时选「连接我已有的 Agent Computer」，粘贴加入链接，点「用这条链接」。如果需要另一台设备确认，请我核对发起请求的设备名称，再在已登录的设备上点「允许」。
+
+在这台电脑上运行
+
+从 https://familiar.yoliyoli.uk/download 下载对应系统的桌面版。Mac 解压后把 Familiar 放入「应用程序」，Windows 打开安装向导，由我选择安装位置。首次打开时选「将这台电脑设为我的 Agent Computer」，等下载和设置完成。按第 5 步检查模型，再按第 7 步连接其他设备。下载页地址只用于获取安装包，连接 Agent Computer 要用它生成的加入链接。
+
+请我在每台刚连上的设备上打开聊天，发送「你好」，确认能看到回复。若能进聊天却收不到回复，请分别核对设备连接和模型测试结果，说明是哪一步还没通过。
+
+最后给我一份小结，列出 Agent Computer、Familiar 版本、当前模型、已连接的设备、聊天验证结果和还需要我操作的事项。需要云电脑时也说明浏览器的安装情况。

@@ -731,9 +731,56 @@ do {
     capped.enqueue(home + "/Inbox2/n0.md", id: 700, isDir: false)
     try! fm.removeItem(atPath: home + "/Desktop/shot2.png"); capped.enqueue(home + "/Desktop/shot2.png", id: 701, isDir: false)
     let g2 = try! capped.next(.forward, cursor: g1.cursor, limit: 500, now: now)
-    check("文件：上限按天，删除也计入", g2.items.isEmpty && g2.cursor["fw_n"] == "3")
+    check("文件：上限按天，删除也计入", g2.items.isEmpty && g2.cursor["fw_n"] == "3" && g2.cursor["event_id"] == "701" && !g2.more)
     let g3 = try! capped.next(.forward, cursor: g1.cursor, limit: 500, now: now.addingTimeInterval(Ingest.day))
     check("文件：第二天重新计", g3.items.count == 2 && g3.cursor["fw_n"] == "2")
+
+    // 当天已达 forwardCap：不列目录（0 次 list）、推进 event_id 到队列最大 id、返回 more=false，经 IngestRunner 一次性清掉积压且不空转
+    let wakeDir = home + "/Downloads/_pm_deliverable_assets/re/Wake"
+    for i in 0..<25 { mk("Downloads/_pm_deliverable_assets/re/Wake/sub-\(i)/a.md", "x") }
+    let cappedRunnerSrc = FilesSource(home: home)
+    cappedRunnerSrc.forwardCap = 3
+    var walkedAtCap: [String] = []
+    cappedRunnerSrc.onList = { walkedAtCap.append($0) }
+    for i in 0..<25 { cappedRunnerSrc.enqueue(wakeDir + "/sub-\(i)", id: UInt64(801 + i), isDir: true) }
+    let capStore = IngestCursorStore(url: tmp.appendingPathComponent("cap-cursors.json"))
+    let capDay = Int(now.timeIntervalSince1970 / Ingest.day)
+    capStore.set("files", [
+        "rules": FilesSource.rules, "backfill_done": "1",
+        "reconciled_at": Ingest.fmt(now.timeIntervalSince1970.rounded()),
+        "forward_at": Ingest.fmt((now.timeIntervalSince1970 - 120).rounded()),
+        "event_id": "800", "fw_d": String(capDay), "fw_n": "3",
+    ])
+    var capPublishes = 0
+    let capRunner = IngestRunner(sources: [cappedRunnerSrc], store: capStore) { _, _, _ in capPublishes += 1; return true }
+    capRunner.batchLimit = 5
+    capRunner.batchPause = 0
+    let capOut = run { await capRunner.runOnce(now: now) }
+    let capSaved = capStore.get("files")
+    check("文件：到日上限后 forward 0 次 list()、一次性清空积压并推进 event_id",
+          capOut["files"] == 0 && capPublishes == 0 && walkedAtCap.isEmpty && cappedRunnerSrc.pendingCount == 0
+          && capSaved["event_id"] == "825" && capSaved["forward_at"] == Ingest.fmt(now.timeIntervalSince1970.rounded())
+          && capRunner.due(cappedRunnerSrc, cursor: capSaved, now: now.addingTimeInterval(15), triggered: false) == nil)
+    // 中途触达上限：第一批发完剩余额度，下一批立即短路清掉剩余目录（不再走后面 20 个目录）
+    let midSrc = FilesSource(home: home)
+    midSrc.forwardCap = 3
+    var midWalked: [String] = []
+    midSrc.onList = { midWalked.append($0) }
+    for i in 0..<25 { midSrc.enqueue(wakeDir + "/sub-\(i)", id: UInt64(901 + i), isDir: true) }
+    let midStore = IngestCursorStore(url: tmp.appendingPathComponent("mid-cursors.json"))
+    midStore.set("files", [
+        "rules": FilesSource.rules, "backfill_done": "1",
+        "reconciled_at": Ingest.fmt(now.timeIntervalSince1970.rounded()),
+        "forward_at": Ingest.fmt((now.timeIntervalSince1970 - 120).rounded()),
+        "event_id": "900", "fw_d": String(capDay), "fw_n": "2",
+    ])
+    let midRunner = IngestRunner(sources: [midSrc], store: midStore) { _, _, _ in true }
+    midRunner.batchLimit = 5
+    midRunner.batchPause = 0
+    let midOut = run { await midRunner.runOnce(now: now) }
+    check("文件：中途到上限后剩余积压立即短路排空，不继续遍历目录",
+          midOut["files"] == 1 && midSrc.pendingCount == 0 && midWalked.count == 5
+          && midStore.get("files")["event_id"] == "925" && midStore.get("files")["fw_n"] == "3")
 }
 
 // MARK: 屏幕：AX 降噪文本

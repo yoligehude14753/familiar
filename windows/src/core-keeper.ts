@@ -97,8 +97,9 @@ export function keeperKillScript(exeName: string): string {
   return `$p=$PID; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $p -and $_.Name -eq '${exeName}' -and $_.CommandLine -like '*core-keeper.js*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`
 }
 
-export function keeperKillCommand(exeName: string): [string, string[]] {
-  return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', keeperKillScript(exeName)]]
+export function keeperKillCommand(exeName: string, platform: NodeJS.Platform = process.platform): [string, string[]] {
+  if (platform === 'win32') return ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', keeperKillScript(exeName)]]
+  return ['pkill', ['-f', 'core-keeper.js']]
 }
 
 export interface KeptCore {
@@ -307,13 +308,13 @@ if (require.main === module) {
   process.on('unhandledRejection', (reason) => logLine('unhandledRejection:', reason))
   // 打包后 Familiar.exe 旁边的 resources/Core（同 main.ts runtimeDir）
   const runtime = process.env.PAM_CORE_RUNTIME || path.join(path.dirname(process.execPath), 'resources', 'Core')
-  const { build } = loadBuildInfo(path.join(__dirname, '..', 'resources', 'build-info.json'))
+  const { build, locale } = loadBuildInfo(path.join(__dirname, '..', 'resources', 'build-info.json'))
   const core = new LocalCore({ runtime, home: defaultHome(os.homedir(), process.platform), platform: process.platform, build })
   // 不让系统空闲睡眠由看护持有（keep-awake.ts）：本机核装着、数据目录里没有 keep-awake-off 就起持有者，看护退出时它跟着退
   // Linux 上是 systemd-inhibit（holdCommand 返回 null = 这台机器没有，KeepAwake 记一行就降级，不影响看护本身）
   const offFile = keepAwakeOffFile(core.layout.home)
   const awake = new KeepAwake(() => {
-    const c = holdCommand(process.pid, process.platform)
+    const c = holdCommand(process.pid, process.platform, locale)
     if (!c) return null
     const child = spawn(c.cmd, c.args, { env: { ...process.env, ...c.env }, stdio: 'ignore', windowsHide: true })
     child.on('exit', () => awake.lost())

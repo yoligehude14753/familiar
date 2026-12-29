@@ -176,17 +176,19 @@ def bump(app: "App", kind: str, key: str, pool: str, delta: int) -> int:
 
 
 def put_delegated(app: "App", ui_kind: str, key: str, *, title: str = "", state: str = "running", session_id: str = "", started_at: float | None = None,
-                  resources: list | None = None, tier: int | None = None, agent_slot: bool = False) -> R.Job | None:
+                  resources: list | None = None, tier: int | None = None, agent_slot: bool | None = None) -> R.Job | None:
     """交办的那几类（手机 / 浏览器 / 命令 / 子任务 / 工作流）登记一件。state 用 owner 自己的词（queued / running / paused / needs_user …）。
     交办与否看派出时那一轮的档（delegation.dispatch_tier）：交办的子项记在同一对话里的交办根名下、不单独计在办总数；系统派出的不算交办。
-    agent_slot：这一件占一个子任务名额（浏览器任务的模型部分在 subagents 表里有一行 running）。"""
+    agent_slot：内置子任务默认占一个模型名额，浏览器按实际使用声明，外部 CLI 不占。"""
     kind = DELEGATED_KIND[ui_kind]
     try:
         t = delegation.dispatch_tier(app, ui_kind, str(key))
         is_mine = delegation.is_delegated_tier(t)
         parent = delegation.parent_of(app, session_id, started_at) if is_mine else ""
         counted = is_mine and not parent
-        claims = ([("jobs", 1)] if counted else []) + ([("subagent", 1)] if ui_kind == "subagent" or agent_slot else [])
+        if agent_slot is None:
+            agent_slot = ui_kind == "subagent"
+        claims = ([("jobs", 1)] if counted else []) + ([("subagent", 1)] if agent_slot else [])
         use_tier = (tier if tier is not None else model_gate.DELEGATED) if is_mine else origins.PROACTIVE
         return put(app, kind, str(key), state=state_of(state), label=(title or "")[:60], claims=claims, tier=use_tier, session_id=session_id or "",
                    owner="user" if is_mine else "familiar", delegated=is_mine, enq_at=started_at, parent=parent, delegation_id=parent, resources=resources)

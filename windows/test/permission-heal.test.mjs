@@ -16,22 +16,27 @@ import {
 } from '../dist/local-core.js'
 import { Keeper, RESTART_GAP_MS } from '../dist/core-keeper.js'
 
+const zhNotice = 'Familiar 读不到本机的数据文件夹，请检查文件夹权限后重试。'
+const enNotice = 'Familiar cannot read its data folder. Check folder permissions and try again.'
+
 test('① classifyCoreExitError: recognizes PermissionError / WinError 5 / 拒绝访问 / Access is denied / EACCES, not other failures', () => {
   setInstallLang('zh')
   const py = classifyCoreExitError('Traceback (most recent call last):\n  File "keys.py", line 12\nPermissionError: [WinError 5] 拒绝访问')
   assert.ok(py, 'Python PermissionError + WinError 5 is recognized')
   assert.equal(py.kind, 'permission')
   assert.equal(py.code, 'winerror5')
-  assert.match(py.reason, /本机数据目录权限异常/)
-  assert.match(py.reason, /无法读取密钥/)
-  assert.match(py.reason, /WinError 5/)
-  assert.match(py.hint, /普通用户/)
-  assert.match(py.hint, /\.pam-solo/)
-  assert.match(py.notice, /WinError 5.*请以普通用户修复 \.pam-solo 的权限或重新安装/)
+  assert.equal(py.reason, 'Familiar 读不到本机的数据文件夹')
+  assert.equal(py.hint, '请检查文件夹权限后重试')
+  assert.equal(py.notice, zhNotice)
+  assert.equal(py.message, zhNotice)
+  assert.match(py.detail, /WinError 5/)
 
   const access = classifyCoreExitError('Error: EACCES: permission denied, open C:\\Users\\u\\.pam-solo\\keys\\noise.key')
   assert.ok(access)
   assert.equal(access.code, 'eacces')
+  assert.equal(access.notice, zhNotice)
+  assert.match(access.detail, /EACCES/)
+  assert.match(access.detail, /noise.key/)
   const denied = classifyCoreExitError("icacls failed: Access is denied.")
   assert.ok(denied)
   assert.equal(denied.code, 'access_denied')
@@ -44,15 +49,16 @@ test('① classifyCoreExitError: recognizes PermissionError / WinError 5 / 拒�
   // 英文提示（en 包 / splash locale=en）
   const en = classifyCoreExitError('PermissionError: [WinError 5] Access is denied', '.pam-solo', 'en')
   assert.ok(en)
-  assert.match(en.notice, /permission problem.*cannot read its keys \(WinError 5\)/i)
-  assert.match(en.notice, /Fix the permissions of \.pam-solo as a normal user or reinstall Familiar/i)
+  assert.equal(en.notice, enNotice)
+  assert.equal(en.message, enNotice)
+  assert.match(en.detail, /WinError 5/)
   assert.equal(coreFailureNotice('PermissionError: [WinError 5] 拒绝访问', 'en'), en.notice)
   assert.equal(coreFailureNotice('nothing to see here'), null, 'non-permission text gives no notice')
 
   // 日志里没有原文、由探测 / icacls 确认的权限失败也能构造同一套可读文案
   const made = corePermissionError('winerror5', 'keys/noise.key')
-  assert.match(made.notice, /WinError 5/)
-  assert.match(made.hint, /普通用户/)
+  assert.equal(made.notice, zhNotice)
+  assert.equal(made.detail, 'keys/noise.key')
 })
 
 test('② heal command: icacls grants the current user (OI)(CI)F recursively, never deletes / overwrites data', async () => {
@@ -148,7 +154,7 @@ test('② LocalCore: a false-success heal (exit 0 but key still blocked) logs ho
     await assert.rejects(() => core.start(), (e) => {
       assert.ok(e instanceof InstallError)
       assert.equal(e.kind, 'permission')
-      assert.match(e.message, /本机数据目录权限异常/)
+      assert.equal(e.message, zhNotice)
       return true
     })
     assert.equal(starts, 0, '未真正修好就不拉起 Core（避免起来又因权限秒退）')
@@ -299,9 +305,9 @@ test('② LocalCore: a permission exit heals once and restarts once; a repeat fa
     await assert.rejects(() => core.start(), (e) => {
       assert.ok(e instanceof InstallError)
       assert.equal(e.kind, 'permission')
-      assert.match(e.message, /本机数据目录权限异常/)
-      assert.match(e.message, /WinError 5/)
-      assert.match(e.message, /\.pam-solo/)
+      assert.equal(e.message, zhNotice)
+      assert.equal(core.currentPermissionFailure().code, 'winerror5')
+      assert.match(core.currentPermissionFailure().detail, /WinError 5/)
       return true
     })
     assert.equal(healCalls.length, 1, 'never heals more than once')
@@ -311,12 +317,13 @@ test('② LocalCore: a permission exit heals once and restarts once; a repeat fa
 
   // 状态透出：本进程 / 落盘文件都能给桌面壳读（看护与壳是两个进程）
   const notice = core.failureNotice('zh')
-  assert.match(notice, /本机数据目录权限异常/)
-  assert.match(notice, /请以普通用户修复 \.pam-solo 的权限或重新安装/)
-  assert.match(core.failureNotice('en'), /Fix the permissions of \.pam-solo as a normal user/)
+  assert.equal(notice, zhNotice)
+  assert.equal(core.failureNotice('en'), enNotice)
   assert.equal(existsSync(paths(layout).failure), true, 'failure status is persisted in the data dir')
   const otherProcess = new LocalCore(layout, fakeRunner(layout), {}, async () => false)
-  assert.match(otherProcess.failureNotice('zh', { includeLog: false }), /WinError 5/, 'another LocalCore instance (the shell) sees it')
+  assert.equal(otherProcess.failureNotice('zh', { includeLog: false }), zhNotice, 'another LocalCore instance (the shell) sees it')
+  assert.equal(otherProcess.failureNotice('en', { includeLog: false }), enNotice)
+  assert.match(otherProcess.currentPermissionFailure().detail, /WinError 5/)
 }))
 
 test('② Keeper ticks: permission exit heals once and restarts once, then reports failed without spawning again', () => withLayout(async (layout) => {
@@ -350,7 +357,7 @@ test('② Keeper ticks: permission exit heals once and restarts once, then repor
     assert.equal(await keeper.tick(), 'failed')
     assert.equal(healCalls.length, 1, 'keeper never heals a second time')
     assert.equal(starts, 2, 'keeper never spawns a core that will just die again')
-    assert.ok(logs.some((m) => /没能启动/.test(m) && /本机数据目录权限异常/.test(m)), 'the real permission reason is logged')
+    assert.ok(logs.some((m) => /没能启动/.test(m) && m.includes(zhNotice)), 'the real permission reason is logged')
   } finally { console.warn = warn }
 }))
 
@@ -363,9 +370,9 @@ test('③ waitFailed: a permission error in Core logs becomes an InstallError ki
   const err = await core.installAndWait(2000, (p) => steps.push(p)).catch((e) => e)
   assert.ok(err instanceof InstallError)
   assert.equal(err.kind, 'permission')
-  assert.match(err.message, /本机数据目录权限异常，无法读取密钥（WinError 5）/)
-  assert.match(err.message, /请以普通用户修复 \.pam-solo 的权限或重新安装 Familiar/)
-  assert.match(err.message, /PermissionError: \[WinError 5\] 拒绝访问/, 'the log tail is still attached')
+  assert.equal(err.message, zhNotice)
+  assert.equal(steps.at(-1).error, zhNotice)
+  assert.match(core.currentPermissionFailure().detail, /PermissionError: \[WinError 5\] 拒绝访问/, 'diagnostics remain available in the failure record')
   assert.equal(steps.at(-1).state, 'failed')
   assert.equal(steps.at(-1).kind, 'permission')
 }))

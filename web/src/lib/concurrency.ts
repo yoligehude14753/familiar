@@ -1,17 +1,16 @@
-// 设置 › 模型「同时能处理几个请求」（pam-muse-ref CONCURRENCY.md，用户 11-12 定）：models.list 自己后端那几行的 concurrency
-// 和顶层 concurrency{main, background, friends, fixed, editable} → 这一组画成什么字。改动走 models.prefs.set{id, concurrency | background | friends: 1–16 | null}（后两项写进运行时覆盖 runs.toml，null = 改回跟着上面）。字段见 proto/CONTRACT.md
+// 设置 › 模型：来源上限、模型并发数和后台、朋友的分配规则。字段见 proto/CONTRACT.md。
+// models.prefs.set 里 background / friends 为 null 时，清除各自的手动上限，恢复自动计算。
 import { t } from './i18n'
 
 export type Conc = { value: number | null; auto: number | null; set: number; now: number; why: 'error' | 'slow' | null; min?: number; max?: number; measured?: { best: number | null; at_least: number | null; samples: number } | null; active?: { mine: number; friends: number } | null }
 export type ConcView = { main: string | null; background: number; friends: number | null; fixed?: { background?: boolean; friends?: boolean }; editable?: { background?: boolean; friends?: boolean }; min?: number; max?: number; total?: number }
 
-/** 模型来源绑定的物理资源视图（ModelResource，W2-T4 `models.list.sources[].resource`） */
+/** 模型来源绑定的并发资源视图（ModelResource，W2-T4 `models.list.sources[].resource`） */
 export type ResourceView = { resource_id: string; max_inflight: number; auto?: boolean }
 
-export const CONC_TITLE = t('同时能处理几个请求')
-export const CONC_INTRO = t('我会按这个数安排自己的活：你说话、你交给我的事永远先做；剩下的空位我才拿来整理记忆、推进长期目标、帮朋友跑分享。')
-export const CONC_HIGHER = t('设备好可以调高，我会更快地把后台的事做完。调高以后如果模型那边吃不消（报错、明显变慢），我会自己先降下来，过一会儿再试着加回去，不会把它压垮。')
-export const CONC_GOALS = t('能开几个目标不设上限，同时推进几个由这里的数和排队决定。')
+export const CONC_TITLE = t('当前模型并发数')
+export const SOURCE_CAP_TITLE = t('该来源并发上限')
+export const RESET_AUTO = t('恢复自动计算')
 
 export function concOptions(c: Conc): number[] {
   const lo = c.min ?? 1, hi = Math.max(c.max ?? 16, c.set)
@@ -28,8 +27,8 @@ export function concDefaultLine(c: Conc): string | null {
 export function concMeasuredLine(c: Conc): string | null {
   const m = c.measured
   if (!m) return null
-  if (m.best != null) return t('按最近的实际运行，同时处理 {0} 个时总速度最高，再多开也不会更快。这只是建议，你设的数照旧。', m.best)
-  if (m.at_least != null) return t('最近最多同时跑到 {0} 个，总速度还在涨，多开几个可能更快。这只是建议，你设的数照旧。', m.at_least)
+  if (m.best != null) return t('最近同时处理 {0} 个请求时速度最快。', m.best)
+  if (m.at_least != null) return t('最近最多同时处理了 {0} 个请求，速度仍在提高。', m.at_least)
   return null
 }
 
@@ -42,7 +41,7 @@ export function concDownLine(c: Conc): string | null {
 }
 
 export type DerivedKey = 'background' | 'friends'
-/** n：现在的数（不分 / 不限为 null，下拉里显示 value 那几个字）；editable：能在这里改（分给朋友写在配置文件里的不能）；fixed：单独定过，给「改回跟着上面」 */
+/** n：当前上限（不分 / 不限为 null）；editable：能在这里改；fixed：已单独设置。 */
 export type DerivedRow = { key: DerivedKey; label: string; value: string; sub: string; n: number | null; fixed: boolean; editable: boolean }
 
 export function derivedOptions(v: ConcView, n: number | null): number[] {
@@ -50,33 +49,33 @@ export function derivedOptions(v: ConcView, n: number | null): number[] {
   return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
 }
 
-/** 物理并发上限可选值 1–64（W2-T4 `models.prefs.set max_inflight`） */
+/** 并发上限可选值 1–4096（W2-T4 `models.prefs.set max_inflight`，与 Core 范围一致） */
 export function maxInflightOptions(cur?: number | null): number[] {
-  const n = typeof cur === 'number' && Number.isFinite(cur) && cur > 64 ? Math.round(cur) : 64
+  const n = typeof cur === 'number' && Number.isFinite(cur) && cur > 4096 ? Math.round(cur) : 4096
   return Array.from({ length: n }, (_, i) => i + 1)
 }
 
-/** 一行物理资源说明：「物理资源 engine:xxx · 同时最多 N 个」/ 自动上限；没有 resource 返回空串 */
+/** 一行并发上限说明（不向用户暴露内部资源标识）；没有 resource 返回空串 */
 export function resourceLine(s: { resource?: ResourceView | null } | null | undefined): string {
   const r = s?.resource
   if (!r || !r.resource_id) return ''
   return r.auto
-    ? t('物理资源 {0} · 上限自动（当前 {1} 个）', r.resource_id, r.max_inflight)
-    : t('物理资源 {0} · 同时最多 {1} 个', r.resource_id, r.max_inflight)
+    ? t('自动（当前 {0} 个）', r.max_inflight)
+    : t('共用该来源的模型合计最多同时处理 {0} 个请求', r.max_inflight)
 }
 
-/** 跟着这一项变的两件事 */
+/** 后台按主模型的有效容量调整，朋友按分享模型的容量分配。手动上限各自独立。 */
 export function derivedRows(v: ConcView): DerivedRow[] {
-  const fixed = t('这个数现在是单独定的，不跟着上面变')
+  const fixed = t('已单独设置，不随模型并发数变化')
   const friends = v.friends === 0 ? t('不分') : v.friends == null ? t('不限') : t('{0} 个', v.friends)
   // W2-T3：后台并发按实际模型容量派生；没单独定过时不超过总容量（避免旧 Core 的 max(3, N+1) 在容量 1 时显示 3）
   const total = typeof v.total === 'number' && Number.isFinite(v.total) && v.total > 0 ? Math.round(v.total) : null
   const bg = !v.fixed?.background && total != null ? Math.min(v.background, total) : v.background
   const bgSub = v.fixed?.background ? fixed : t('跟着实际模型容量自动调整，不会超过总容量')
   return [
-    { key: 'background', label: t('我在后台同时做几件事'), value: t('{0} 件', bg), sub: bgSub,
+    { key: 'background', label: t('后台任务上限（件）'), value: t('{0} 件', bg), sub: bgSub,
       n: bg, fixed: !!v.fixed?.background, editable: v.editable?.background ?? false },
-    { key: 'friends', label: t('最多分给朋友几个'), value: friends, sub: v.fixed?.friends ? fixed : t('上面的数的一半（只有 1 个时不分），永远给你自己留一半'),
+    { key: 'friends', label: t('朋友共享请求上限（个）'), value: friends, sub: v.fixed?.friends ? fixed : t('按分享模型并发数的一半自动分配，只有 1 个时不分'),
       n: v.friends || null, fixed: !!v.fixed?.friends, editable: v.editable?.friends ?? false },
   ]
 }

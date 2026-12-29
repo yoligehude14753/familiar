@@ -18,7 +18,7 @@
 // 入口的 Core 明确回 404 + error.code = no_update_service 时按它给的 reason 报 off。
 import { VARIANT } from './variant'
 import { createHash } from 'node:crypto'
-import { copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as path from 'node:path'
 import { entryUrl, isRelayUrl } from './entry'
 import { DEFAULT_SITE, MIRROR_SITE } from './familiar-env'
@@ -52,6 +52,42 @@ export type UpdatePlatform = 'win32' | 'linux' | 'linux-deb'
 /** Linux 从 AppImage 跑（process.env.APPIMAGE 有值）问 linux 通道；否则是按 .deb 装的，问 linux-deb 通道 */
 export const updatePlatform = (platform: unknown, appImage?: string): UpdatePlatform =>
   (platform !== 'linux' ? 'win32' : appImage ? 'linux' : 'linux-deb')
+
+/** OTA 传输策略（对齐 Mac UpdatePolicy.transportAllowed）：只认 https，以及回环 / 局域网 / tailscale 的 http。
+ *  公网明文 http 一律拒绝：中途谁都能把安装包换掉，而清单里的 sha256 也是同一份明文里拿的。 */
+export function isLocalOrLanHost(raw: string): boolean {
+  const host = String(raw || '').toLowerCase().replace(/^\[|\]$/g, '')
+  if (!host) return false
+  if (host === 'localhost' || host === '::1' || host.endsWith('.local') || host.endsWith('.lan')) return true
+  const p = host.split('.')
+  if (p.length === 4 && p.every((x) => /^\d+$/.test(x))) {
+    const a = Number(p[0]), b = Number(p[1]), c = Number(p[2]), d = Number(p[3])
+    if (a > 255 || b > 255 || c > 255 || d > 255) return false
+    if (a === 127 || a === 10) return true
+    if (a === 172 && b >= 16 && b < 32) return true
+    if (a === 192 && b === 168) return true
+    if (a === 169 && b === 254) return true
+    if (a === 100 && b >= 64 && b < 128) return true
+    return false
+  }
+  if (host.includes(':')) return host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')
+  return false
+}
+
+export function transportAllowed(raw: string): boolean {
+  try {
+    const u = new URL(String(raw || '').trim())
+    if (u.username || u.password) return false
+    const scheme = u.protocol.toLowerCase()
+    if (scheme === 'https:') return !!u.hostname
+    if (scheme !== 'http:') return false
+    return isLocalOrLanHost(u.hostname)
+  } catch {
+    return false
+  }
+}
+
+export const updateTransportAllowed = transportAllowed
 /** 各平台能装的包：Windows 是 NSIS 安装包；AppImage 只认 .AppImage，deb 安装只认 .deb */
 export const PACKAGE_SUFFIXES: Record<UpdatePlatform, readonly string[]> = {
   win32: ['.exe'], linux: ['.AppImage'], 'linux-deb': ['.deb'],
@@ -68,13 +104,12 @@ const fileOk = (url: string, platform: UpdatePlatform): boolean => {
   return !!p && PACKAGE_SUFFIXES[platform].some((s) => p.endsWith(s.toLowerCase()))
 }
 
-/** 这个地址能不能当安装包下：入口下的相对路径（/v1/app/<file>）或绝对 https:// 直链（R2 / 对象存储的 OTA 包，BUG-28）。
- *  绝对 http:// 不收：明文链接上连 sha256 都可能一起被换掉，而它是这道校验的全部依据。 */
-export function downloadable(url: unknown, platform: UpdatePlatform = 'win32'): boolean {
+/** 这个地址能不能当安装包下：入口下的相对路径（/v1/app/<file>）或受信任的绝对 http(s) 直链。
+ *  相对路径继承入口的传输策略（传了 base 时校验）；公网明文 http:// 不收。 */
+export function downloadable(url: unknown, platform: UpdatePlatform = 'win32', base?: string): boolean {
   if (typeof url !== 'string' || !url) return false
-  if (url.startsWith('/')) return fileOk(url, platform)
-  if (!/^https:\/\//i.test(url)) return false
-  return fileOk(url, platform)
+  if (url.startsWith('/')) return fileOk(url, platform) && (base === undefined || transportAllowed(base))
+  return /^https?:\/\//i.test(url) && transportAllowed(url) && fileOk(url, platform)
 }
 
 /** mirror 的合法形状：国内下载口的内容寻址地址（http(s)://<源站>/v1/app/i/<sha16>/<file>），
@@ -95,15 +130,15 @@ export function updateBases(entry: string | null | undefined, solo: string, site
   if (sites.length && sites.every(updateOff)) return [UPDATE_OFF]
   const e = entryUrl(entry)
   // 中继入口不是可问更新服务的入口（中继只转 Noise WS，不提供 /v1/app/manifest）：直接过滤，只问公开下载站
-  const out = e && e !== entryUrl(solo) && !isRelayUrl(e) ? [e] : []
-  for (const s of sites.map(entryUrl)) if (s && !isRelayUrl(s) && !out.includes(s)) out.push(s)
+  const out = e && e !== entryUrl(solo) && !isRelayUrl(e) && transportAllowed(e) ? [e] : []
+  for (const s of sites.map(entryUrl)) if (s && !isRelayUrl(s) && transportAllowed(s) && !out.includes(s)) out.push(s)
   return out
 }
 
 /** 入口地址 → 它的 manifest 地址；入口不是 http(s)（分流页）或者是中继入口（只转 Noise WS，不提供 /v1/app/manifest）返回 null */
 export function manifestUrl(base: string, locale: string, platform: UpdatePlatform = 'win32'): string | null {
   const b = entryUrl(base)
-  if (!b || isRelayUrl(b)) return null
+  if (!b || isRelayUrl(b) || !transportAllowed(b)) return null
   return `${b}v1/app/manifest?platform=${channelOf(platform)}&channel=${locale}`
 }
 
@@ -111,18 +146,19 @@ export function manifestUrl(base: string, locale: string, platform: UpdatePlatfo
 export function packageUrl(base: string, url: string): string | null {
   const b = entryUrl(base)
   if (!b || typeof url !== 'string' || !url) return null
-  if (/^https?:\/\//i.test(url)) return url
+  if (!transportAllowed(b)) return null
+  if (/^https?:\/\//i.test(url)) return transportAllowed(url) ? url : null
   return b + url.replace(/^\/+/, '')
 }
 
 /** 能用、且比当前 build 新的 manifest 才返回 */
-export function newerManifest(raw: unknown, currentBuild: number, platform: UpdatePlatform = 'win32'): Manifest | null {
+export function newerManifest(raw: unknown, currentBuild: number, platform: UpdatePlatform = 'win32', base?: string): Manifest | null {
   if (!raw || typeof raw !== 'object') return null
   const m = raw as Record<string, unknown>
   const build = Number(m.build), size = Number(m.size)
   if (!Number.isInteger(build) || build <= currentBuild || currentBuild <= 0) return null
   const url = m.url
-  if (typeof url !== 'string' || !downloadable(url, platform)) return null
+  if (typeof url !== 'string' || !downloadable(url, platform, base)) return null
   if (typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(m.sha256)) return null
   if (!Number.isInteger(size) || size <= 0) return null
   const out: Manifest = { version: String(m.version ?? '').split('+')[0], build, url, sha256: m.sha256.toLowerCase(), size, notes: typeof m.notes === 'string' ? m.notes : '' }
@@ -311,7 +347,7 @@ export class Updater {
           } catch (err) { console.warn('Update manifest 404 body unreadable:', url, err) }
           continue
         }
-        if (r.ok) return await this.found(base, newerManifest(await r.json(), this.o.build, this.platform))
+        if (r.ok) return await this.found(base, newerManifest(await r.json(), this.o.build, this.platform, base))
       } catch (err) { console.warn('Update manifest unreachable:', url, err) /* 连不上 / 正文不是 JSON：这一路没答上来，换下一个 */ }
       unreachable = true
     }
@@ -358,6 +394,9 @@ export class Updater {
 
   /** also：手上已下好、还能装的旧一版，新的下好之前不删 */
   private async download(src: string, m: Manifest, also?: string): Promise<string> {
+    if (!transportAllowed(src) && !mirrorLink(src, this.platform)) {
+      throw new Error(`拒绝从未受信任的更新源下载：${src}`)
+    }
     mkdirSync(this.o.dir, { recursive: true })
     const file = path.join(this.o.dir, packageFile(m, this.platform))
     this.clearDownloads(file, also)
@@ -431,19 +470,28 @@ export const INSTALL_ARGS = ['--updated', '/S', '--force-run']
 /** Linux 装新版的两条路：AppImage 就地原子替换（'replaced'，调用方随后重启自己），
  *  .deb（以及不是 AppImage 运行时的 AppImage 包）交给系统安装器（'opened'，用户点「安装」，Familiar 不退）。
  *  替换与打开都从参数进来（main.ts 给 copyFileSync+rename / shell.openPath），所以这里能直接测。 */
-export type LinuxInstall = 'replaced' | 'opened'
+export type LinuxInstall = 'replaced' | 'opened' | 'failed'
 export function installLinuxPackage(file: string, o: {
   /** 正在运行的那个 AppImage（Electron 给的 process.env.APPIMAGE）；不是 AppImage 运行时是空 */
   appImage?: string
   replace?: (from: string, to: string) => void
-  open?: (file: string) => unknown
-}): LinuxInstall {
+  open?: (file: string) => unknown | Promise<unknown>
+}): LinuxInstall | Promise<LinuxInstall> {
   if (/\.AppImage$/i.test(file) && o.appImage) {
     (o.replace ?? replaceFileAtomic)(file, o.appImage)
     return 'replaced'
   }
-  o.open?.(file)
-  return 'opened'
+  if (!o.open) return 'failed'
+  try {
+    const result = o.open(file)
+    const finish = (value: unknown): LinuxInstall => (typeof value === 'string' && value.trim() ? 'failed' : 'opened')
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      return (result as Promise<unknown>).then(finish, () => 'failed')
+    }
+    return finish(result)
+  } catch {
+    return 'failed'
+  }
 }
 
 /** 原子替换：同目录写完再 rename 覆盖目标（同一文件系统上 rename 是原子的）。
@@ -452,6 +500,7 @@ export function replaceFileAtomic(from: string, to: string): void {
   const tmp = `${to}.new`
   copyFileSync(from, tmp)
   renameSync(tmp, to)
+  chmodSync(to, 0o755)
 }
 
 /** 安装程序的互斥量名 = package.json build.nsis.guid（electron-builder 的 APP_GUID，也是卸载项的键名） */

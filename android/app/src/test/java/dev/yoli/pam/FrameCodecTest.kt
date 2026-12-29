@@ -122,13 +122,35 @@ class FrameCodecTest {
         assertEquals(null, plain.error!!.model)
     }
 
-    /** 服务器识别推的 voice.transcript / voice.error 按 id（dictation_id）认；没 id 的不认 */
+    /** 服务器识别推的 voice.transcript / voice.error 也是非控制顶层帧：统一走透明 Event 通道（payload 是原帧，seq 不进游标） */
     @Test fun decodesVoiceFrames() {
-        val t = FrameCodec.decode("""{"type":"voice.transcript","id":"d1","role":"user","status":"partial","text":"你好","endpoint":true}""") as Frame.Voice
-        assertEquals("voice.transcript", t.type); assertEquals("d1", t.id); assertEquals("你好", t.obj.str("text"))
-        val e = FrameCodec.decode("""{"type":"voice.error","id":"d1","error":{"code":"not_available"}}""") as Frame.Voice
-        assertEquals("voice.error", e.type)
-        assertTrue(FrameCodec.decode("""{"type":"voice.transcript","text":"x"}""") is Frame.Unknown)
+        val t = FrameCodec.decode("""{"type":"voice.transcript","id":"d1","role":"user","status":"partial","text":"你好","endpoint":true}""") as Frame.Event
+        assertEquals("voice.transcript", t.event); assertNull(t.seq)
+        assertEquals("d1", t.payload.str("id")); assertEquals("你好", t.payload.str("text"))
+        val e = FrameCodec.decode("""{"type":"voice.error","id":"d1","error":{"code":"not_available"}}""") as Frame.Event
+        assertEquals("voice.error", e.event); assertNull(e.seq)
+        assertEquals("not_available", e.payload.obj("error")!!.str("code"))
+        // 缺 id 也属于带非空 type 的非控制帧：照样透明转发，只是原生听写引擎不认领
+        val noId = FrameCodec.decode("""{"type":"voice.transcript","text":"x"}""") as Frame.Event
+        assertEquals("voice.transcript", noId.event)
+        assertNull(noId.payload.str("id"))
+    }
+
+    /** 任意非控制顶层帧（含未来新增 type）原样放进 payload，seq 固定 null（不推进 lastSeq） */
+    @Test fun arbitraryNonControlTopLevelFramesPassThrough() {
+        val f = FrameCodec.decode("""{"type":"future.push","payload":{"nested":{"k":"v"},"list":[1,2]},"seq":999999}""") as Frame.Event
+        assertEquals("future.push", f.event)
+        assertNull("顶层业务帧不得把自身 seq 当持久游标", f.seq)
+        assertEquals("future.push", f.payload.str("type"))
+        assertEquals(999999L, f.payload.long("seq"))
+        assertEquals("v", f.payload.obj("payload")!!.obj("nested")!!.str("k"))
+        // 显式控制帧与空 / 非字符串 type 不按业务推送处理
+        assertTrue(FrameCodec.decode("""{"type":""}""") is Frame.Unknown)
+        assertTrue(FrameCodec.decode("""{"type":"   "}""") is Frame.Unknown)
+        assertTrue(FrameCodec.decode("""{"type":5}""") is Frame.Unknown)
+        assertTrue(FrameCodec.decode("""{}""") is Frame.Unknown)
+        assertTrue(FrameCodec.decode("""{"type":"ping"}""") is Frame.Ping)
+        assertTrue(FrameCodec.decode("""{"type":"pong"}""") is Frame.Pong)
     }
 
     @Test fun decodesResOkAndError() {
@@ -169,7 +191,7 @@ class FrameCodecTest {
         assertTrue(FrameCodec.decode("not json") is Frame.Unknown)
         assertTrue(FrameCodec.decode("[1,2]") is Frame.Unknown)
         assertTrue(FrameCodec.decode("""{"type":"res"}""") is Frame.Unknown) // 缺 id
-        assertTrue(FrameCodec.decode("""{"type":"wat"}""") is Frame.Unknown)
+        assertEquals("wat", (FrameCodec.decode("""{"type":"wat"}""") as Frame.Event).event)
         assertEquals("ping", parse(FrameCodec.ping()).str("type"))
     }
 

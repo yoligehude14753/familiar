@@ -110,30 +110,25 @@ class DeliveryHooks:
     def share_view_field(self) -> str:
         return "annual_view_url"
 
-    def guest_html(self, body: bytes) -> bytes | None:
-        """分享 / 导出 HTML 默认隐藏完整长信：完整委托 render.guest_html，识别出的年报注入点解析失败即拒绝，绝不返回原始完整字节。"""
+    def guest_html(self, body: bytes, *, include_full_letter: bool = False) -> bytes | None:
+        """分享链接没有全文授权，默认只交付摘录。识别到损坏的年报时拒绝返回原文。"""
         try:
             from . import render as annual_render
         except ImportError as exc:
-            log.warning("年报分享：渲染模块不在，拒绝返回含完整长信的产物（%r）", exc)
+            log.warning("年报分享：渲染模块不在，无法重出年报（%r）", exc)
             return None
         guest_html = getattr(annual_render, "guest_html", None)
         if callable(guest_html):
             try:
-                html = guest_html(body, include_full_letter=False)
+                html = guest_html(body, include_full_letter=include_full_letter is True)
             except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
                     UnicodeError, LookupError, ArithmeticError, ImportError) as exc:
-                log.warning("年报分享：guest_html 失败（%r），不返回含完整长信的版本", exc)
+                log.warning("年报分享：guest_html 失败（%r）", exc)
                 return None
             if not isinstance(html, (bytes, bytearray)) or not html:
                 return None
-            # 已出现 pam-wrapped-data 注入点却原样返回原始字节：说明渲染器没能安全重出访客版，
-            # 宁可拒绝也不能把可能含完整长信的原文交给访客。
-            if bytes(html) == bytes(body) and b"pam-wrapped-data" in bytes(body):
-                return None
             return bytes(html)
-        # 老 render 没有 guest_html：保留等效重渲染兜底；识别出注入点但损坏 / 截断 / 缺 census
-        # 时返回 None，绝不回退到含完整长信的原始字节。
+        # 老 render 没有 guest_html：保留等效重渲染兜底；识别出注入点但损坏 / 截断 / 缺 census 时返回 None。
         if not isinstance(body, (bytes, bytearray)):
             return None
         raw = bytes(body)
@@ -154,23 +149,22 @@ class DeliveryHooks:
             return None
         render_html = getattr(annual_render, "render_html", None)
         if not callable(render_html):
-            log.warning("年报分享：render.render_html 不在，拒绝返回含完整长信的产物")
+            log.warning("年报分享：render.render_html 不在，无法重出年报")
             return None
-        kwargs = {
-            "census": payload.get("census"),
-            "narrative": payload.get("narrative") or {},
-            "semantic": payload.get("semantics") or {},
-            "themes": payload.get("themes") or {},
-            "angles": payload.get("angles") or {},
-            "lang": payload.get("lang") or "zh",
-            "theme": payload.get("theme") or "auto",
-            "include_full_letter": False,
-        }
         try:
-            html = render_html(**kwargs)
+            html = render_html(
+                payload.get("census"),
+                payload.get("narrative") or {},
+                semantic=payload.get("semantics") or {},
+                themes=payload.get("themes") or {},
+                angles=payload.get("angles") or {},
+                lang=payload.get("lang") or "zh",
+                theme=payload.get("theme") or "auto",
+                include_full_letter=include_full_letter is True,
+            )
         except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
                 UnicodeError, LookupError, ArithmeticError, ImportError) as exc:
-            log.warning("年报分享重渲染失败（%r），不返回含完整长信的版本", exc)
+            log.warning("年报分享重渲染失败（%r）", exc)
             return None
         if not isinstance(html, str) or not html:
             return None
@@ -376,7 +370,8 @@ class DirectActionProvider:
             if body.get("version_error"):
                 text += " This copy isn't in version history." if en else "这份文件已保存，但没有记入版本历史。"
         elif (out["status"] == "ok" and isinstance(body, dict) and body.get("ok") is True
-              and body.get("background") is True and not body.get("error") and body.get("year") == year):
+              and body.get("background") is True and not body.get("error") and body.get("year") == year
+              and body.get("transport_ok", True) is True and body.get("status") == "running" and body.get("job_id")):
             progress = body.get("progress")
             if en:
                 text = (f"Your {year} annual report is continuing in the background ({progress}). Check progress in the task bar above the composer; the card will appear here when ready."
@@ -384,10 +379,13 @@ class DirectActionProvider:
             else:
                 text = (f"{year} 年度总结已转入后台继续生成（{progress}），可在输入框上方「交办的事」查看进度，做好后会自动把报告卡片发到这个对话。"
                         if progress else f"{year} 年度总结已转入后台继续生成，可在输入框上方「交办的事」查看进度，做好后会自动把报告卡片发到这个对话。")
-        elif (isinstance(body, dict) and body.get("ok") is False and body.get("note")
-              and body.get("reason") in {"llm_unavailable", "model_not_configured", "provider_error",
-                                          "llm_output_invalid", "stage_rejected", "privacy_blocked"}):
-            text = str(body["note"])
+            # 通用成品回复把无卡视作交付失败。这里完成的是后台受理，尚无成品可挂。
+            self._message(session, r, step + 1, text)
+            r.state.update(status="done", error=None)
+            return
+        elif isinstance(body, dict) and body.get("ok") is False:
+            from .rpc import failure_message
+            text = failure_message(body, "en" if en else "zh")
         else:
             text = (f"I couldn't deliver the annual report. Send “Generate my {year} AI year in review” to try again."
                     if en else f"这次没能交付年度总结。请重新发送「帮我生成 {year} AI 年报」再试一次。")

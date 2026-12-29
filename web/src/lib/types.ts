@@ -258,14 +258,55 @@ export interface Approval {
   menu?: unknown
 }
 
-/** devices.list 的一项（settings-devices §8.3）：name 为空时界面显示「未命名设备」；node_id 只作操作参数，不显示 */
+export interface DeviceHardware {
+  ram_total_gb?: number | null
+  ram_avail_gb?: number | null
+  disk_total_gb?: number | null
+  disk_free_gb?: number | null
+  chip?: string | null
+  cpu_cores?: number | null
+  gpus?: Array<{ name: string; vram_total_gb?: number | null; vram_used_gb?: number | null }>
+  unified_memory?: boolean | null
+}
+export interface DeviceAgentTask {
+  task_id: string
+  title: string
+  status: string
+  started_at?: number | null
+}
+export interface DeviceAgentInfo {
+  id: string
+  name: string
+  kind: string
+  status: 'ready' | 'busy' | 'running' | 'offline'
+  max_concurrency?: number | null
+  active?: number
+  available?: number | null
+  tasks?: DeviceAgentTask[]
+}
+/** devices.list 的一项（settings-devices §8.3）：名称为空时界面显示「未命名设备」。 */
 export interface Device { node_id: string; name?: string; device_family?: 'phone' | 'computer'; platform?: string; online?: boolean; last_seen_at?: string | number | null; permissions?: Record<string, string>
+  hardware?: DeviceHardware | null; agents?: DeviceAgentInfo[]; active_tasks?: DeviceAgentTask[]
+  running_tasks_count?: number; queued_tasks_count?: number
   /** 最近一次 hello 上报的构建号 / 端判断的路线 / Core 看到的路线 / 连接时间（老客户端为 null） */
   build?: string | null; route?: string | null; seen_route?: string | null; connected_at?: number | null
   /** 比现在发布的最新版旧（true）、已是最新（false）、比不了（null：没报 build、Core 不知道这个平台的最新版）；latest_version 只在 behind 时有 */
   behind?: boolean | null; latest_version?: string | null
   /** 谁在什么时候允许它登录的（新设备确认）；口令 / 加入链接 / 局域网自动登录进来的、老 Core 为 null */
   approved?: { by_node_id: string; by_name?: string | null; at: number; route?: string | null } | null }
+/** devices.list 顶层的 Agent Computer 状态。D3 字段均可选，旧服务端仍可正常显示设备列表。 */
+export interface DeviceHostInfo {
+  name?: string
+  online?: boolean
+  status?: string
+  route?: string | null
+  last_seen_at?: string | number | null
+  hardware?: DeviceHardware | null
+  agents?: DeviceAgentInfo[]
+  active_tasks?: DeviceAgentTask[]
+  running_tasks_count?: number
+  queued_tasks_count?: number
+}
 /** proto/CONTRACT.md BrowserTaskRecord（卡片与浏览器页共用） */
 export interface BrowserTaskRecord {
   browser_task_id: string; session_id: string; title: string; activity_title?: string | null; status: string; display_status?: string

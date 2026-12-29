@@ -1,4 +1,4 @@
-// 「主动消息」设置页（specs/proactive-ui.md §4，PU-01–PU-13；T-205 G57–G63）：总开关、什么算值得说（三个档）、安静时段、主动找你的事（四个还有出口的类别）、从哪些地方主动、你说过不要的事、暂时静音的类、mili 记下的偏好、在聊天里调整。
+// 「主动消息」设置页（specs/proactive-ui.md §4，PU-01–PU-13；T-205 G57–G63）：总开关、什么算值得说（三个档）、安静时段、主动找你的事（四个还有出口的类别）、从哪些地方主动、你说过不要的事、暂时静音的类、在聊天里调整。
 // 读写 Core proactive.settings / proactive.settings.update，事件 proactive.settings.updated 刷新；一改就存，乐观更新，失败回滚。
 // 入口：设置根页「后台与主动」组的「主动消息」行，以及 管理 › 主动消息 详情页里的 ProactiveRow；路由 #/settings?p=proactive。
 import './personal-settings.css'
@@ -13,6 +13,7 @@ import { Skeleton, toast } from '../components/ui'
 import { Switch } from '../components/ui'
 import { locale, t } from '../lib/i18n'
 import { categoryLabel, categoryNote, categorySave, deliveredTodayNote, dontMeta, dontTitle, proactiveSummary, snoozeLabel, sourceLabel, SPEAK_UP, speakUpLabel, visibleCategories, visibleSources, withdrawnToast, type DontRow, type ProactiveSettingsData } from '../lib/proactiveText'
+import { useSettingsDirectory } from '../lib/hover'
 
 const PREFILL = t('我想调整你主动找我的方式：')
 
@@ -66,12 +67,31 @@ function tzNote(tz: string) {
   } catch { return null }
 }
 
+/** 旧 Core / 已经留在页面 state 里的拒绝项也按到期时间收掉；until 是 Core 返回的毫秒时间戳。 */
+export function visibleDont(rows: DontRow[] | undefined, at = Date.now()) {
+  return (rows ?? []).filter((r) => r.until === null || r.until > at)
+}
+
+/** 页面停留到规则到期时主动重画；snooze 是 ISO，dont.until 是毫秒。 */
+export function nextProactiveExpiry(s: Pick<ProactiveSettingsData, 'snooze_until' | 'dont'> | null | undefined, at = Date.now()) {
+  const times = [Date.parse(s?.snooze_until ?? ''), ...(s?.dont ?? []).map((r) => r.until ?? 0)].filter((x) => Number.isFinite(x) && x > at)
+  return times.length ? Math.min(...times) : null
+}
+
 export function ProactiveSettingsPage() {
   const c = useCore()
   const { data, setData, state, load, online } = useProactive()
-  const [showAll, setShowAll] = useState(false)
+  const wide = useSettingsDirectory()
+  const [expiryTick, setExpiryTick] = useState(0)
   const [qh, setQh] = useState<{ start: string; end: string } | null>(null) // 时间选择器的草稿（相同时不保存）
   const saving = useRef(0)
+
+  useEffect(() => {
+    const at = Date.now(), next = nextProactiveExpiry(data, at)
+    if (next === null) return
+    const id = setTimeout(() => setExpiryTick((n) => n + 1), Math.min(next - at + 1, 2_147_483_647))
+    return () => clearTimeout(id)
+  }, [data, expiryTick])
 
   const save = async (patch: Record<string, unknown>, next: ProactiveSettingsData): Promise<boolean> => {
     const before = data
@@ -91,7 +111,7 @@ export function ProactiveSettingsPage() {
   const back = () => router.back({ page: 'settings' })
   const head = (
     <div className="cn-head">
-      <button className="set-back" onClick={back} aria-label={t('返回')} title={t('返回')}><Icon name="back" /></button>
+      {wide ? <span aria-hidden /> : <button className="set-back" onClick={back} aria-label={t('返回')} title={t('返回')}><Icon name="back" /></button>}
       <h1 className="t-card-title">{t('主动消息')}</h1>
       <a className="icon-btn" aria-label={t('通知设置')} title={t('通知设置')} href="#/settings?p=notifications" onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
@@ -127,11 +147,11 @@ export function ProactiveSettingsPage() {
     save({ quiet_hours: { start: qh.start, end: qh.end } }, { ...s, quiet_hours: { ...s.quiet_hours, ...qh, learned: false } })
   }
   const sources = visibleSources(s.sources, isIosShell())
+  const dont = visibleDont(s.dont)
   const withdraw = async (r: DontRow) => {
-    if (!await save({ dont_withdraw: [r.id] }, { ...s, dont: s.dont!.filter((y) => y.id !== r.id) })) return
+    if (!await save({ dont_withdraw: [r.id] }, { ...s, dont: dont.filter((y) => y.id !== r.id) })) return
     toast(withdrawnToast(r), { action: { label: t('撤销'), run: () => { c.request<ProactiveSettingsData>('proactive.settings.update', { dont_undo: [r.id] }).then(setData, () => toast(t('没改成，稍后再试'), { tone: 'bad' })) } } })
   }
-  const prefs = showAll ? s.noted_preferences : s.noted_preferences.slice(0, 20)
   const note = tzNote(s.timezone)
 
   return (
@@ -214,10 +234,10 @@ export function ProactiveSettingsPage() {
         </div>
       </section>}
 
-      {s.dont && s.dont.length > 0 && <section className={dim ? 'pro-dim' : undefined} aria-disabled={dim}>
+      {dont.length > 0 && <section className={dim ? 'pro-dim' : undefined} aria-disabled={dim}>
         <h2 className="t-section">{t('你说过不要的事')}</h2>
         <div className="list-rows sq pro-rows">
-          {s.dont.map((r) => {
+          {dont.map((r) => {
             const [meta, said] = dontMeta(r)
             return (
               <div key={r.id}>
@@ -244,10 +264,7 @@ export function ProactiveSettingsPage() {
       </section>}
 
       <section>
-        <h2 className="t-section">{t('mili 记下的偏好')}</h2>
         <div className="list-rows sq pro-rows">
-          {prefs.map((p, i) => <div key={i}><span className="grow">{p}</span></div>)}
-          {!showAll && s.noted_preferences.length > 20 && <button type="button" className="pro-link" onClick={() => setShowAll(true)}>{t('展开全部')}</button>}
           <button type="button" className="pro-link" onClick={() => {
             sessionStorage.setItem('pam.draft.' + MAIN, PREFILL)
             sessionStorage.setItem('pam.open_agent_panel', '1')

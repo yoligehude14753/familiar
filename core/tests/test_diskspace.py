@@ -143,15 +143,19 @@ def test_agent_observations_kept_30_days_others_90(app, monkeypatch):
     for i in range(5):
         app.ingest.put_observations("agent.codex", [{"kind": "session", "text": f"会话 {i}"}])
         app.ingest.put_observations("android.sms", [{"kind": "sms", "text": f"短信 {i}"}])
-    with app.db.write() as c:  # 升级前摘要过的（ttl_until 按 90 天算的）也按新规则删：都挪到 31 天前摘要
-        c.execute("UPDATE observations SET created_at=?, summarized_at=?, ttl_until=?", (T0 - 31 * DAY, T0 - 31 * DAY, T0 + 59 * DAY))
+    # 两个库各有 5 条已摘要记录，都按升级前的 90 天保存时间设置。
+    times = (T0 - 31 * DAY, T0 - 31 * DAY, T0 + 59 * DAY)
+    with app.db.write() as c:
+        assert c.execute("UPDATE observations SET created_at=?, summarized_at=?, ttl_until=? WHERE source='android.sms'", times).rowcount == 5
+    with app.agent_db.write() as c:
+        assert c.execute("UPDATE agent_observations SET created_at=?, summarized_at=?, ttl_until=? WHERE source='agent.codex'", times).rowcount == 5
     app.ingest.put_observations("agent.codex", [{"kind": "session", "text": "还没摘要"}])  # 没摘要的不过期
     real = ing_mod.pol
     monkeypatch.setattr(ing_mod, "pol", lambda k, d: {"ttl.batch": 2, "ttl.pause_ms": 0}.get(k, real(k, d)))
     r = app.ingest.purge_expired(at=T0)
-    left = {x["source"] for x in app.db.all("SELECT source FROM observations")}
-    assert r["observations"] == 5 and left == {"android.sms", "agent.codex"}
-    assert app.db.one("SELECT COUNT(*) AS n FROM observations WHERE source='agent.codex'")["n"] == 1
+    assert r["observations"] == 5
+    assert app.db.all("SELECT source FROM observations") == [{"source": "android.sms"}] * 5
+    assert app.agent_db.all("SELECT source, summarized_at FROM agent_observations") == [{"source": "agent.codex", "summarized_at": None}]
     # 单源规则优先于前缀
     monkeypatch.setattr(ing_mod, "pol", lambda k, d: {"ttl.batch": 2, "ttl.pause_ms": 0, "ttl.by_source": {"agent.codex": 60}}.get(k, real(k, d)))
     assert ing_mod.ttl_days("agent.codex") == 60

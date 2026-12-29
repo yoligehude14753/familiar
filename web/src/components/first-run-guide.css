@@ -1,0 +1,14 @@
+/* 目标导览优先在状态与来源之间换行，行首不带分隔点。 */
+[data-tour="goals-handoff"] .goal-state {
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+[data-tour="goals-handoff"] .goal-state .goal-state-note {
+  flex: 0 1 auto;
+  text-wrap: wrap;
+  overflow-wrap: normal;
+  hyphens: none;
+}
+/* 英文月日之间有空格，极窄屏避免只把最后的日号推到下一行。 */
+[data-tour="goals-handoff"] .goal-state-note:lang(en) { text-wrap: pretty; }
+[data-tour="goals-handoff"] .goal-state-note::before { content: none; }

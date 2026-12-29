@@ -17,6 +17,18 @@ bootstrap = ""
 relay_join_token = ""
 report_upload_url = ""
 
+# ---- macOS（变体名沿用 zh，标识全部独立，与正式版同机共存、互不覆盖）----
+[mac.zh]
+app_name = "Familiar Parallel"
+bundle_id = "org.example.familiar.mac.par"
+locale = "zh"
+data_dir = ".pam-par"
+launchd_label = "org.example.familiar.pam-par"
+port = 18840
+url_scheme = "familiar-par"
+support_dir = "FamiliarPar"
+ota_channel = "par"
+
 # ---- Windows（变体名沿用 zh，标识全部独立）----
 [windows.zh]
 product_name = "Familiar Parallel"

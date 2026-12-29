@@ -11,7 +11,7 @@ import {
   ANNUAL_REPORT_SHARE_OWNER_LINE, ANNUAL_REPORT_SHARE_PLATFORM_HINT, ANNUAL_REPORT_SHARE_READY_HINT,
   ANNUAL_REPORT_SHARE_SYSTEM_HINT, ANNUAL_REPORT_SHARE_TARGETS, ANNUAL_REPORT_SHARE_TEXT,
   annualReportShareVisible, canSystemShare, shareLinkState, sharePanelView, shareUrlOf, annualReportShareContent,
-  annualReportShareCopy, copyValidatedUrl, copyValidatedShareContent, platformShareAvailable,
+  annualReportShareCopy, copyValidatedUrl, copyValidatedShareContent, platformShareAvailable, sharedLinkUnavailableNote, sharedLinkUrlOf,
 } from '../src/lib/annualReportShare'
 import { forwardNote } from '../src/lib/artifactShare'
 
@@ -19,7 +19,7 @@ const URL_FULL = 'https://familiar.example/annual-report-viewer.html'
   + '#relay=https%3A%2F%2Frelay.example&host_id=h-1&core_pub=pubKey&token=tok_annual'
 
 test('复制全文 = 固定文案 + 换行 + 完整 URL：链接不许截断、不许换短链', () => {
-  assert.equal(ANNUAL_REPORT_SHARE_TEXT, 'Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧')
+  assert.equal(ANNUAL_REPORT_SHARE_TEXT, '这是我和 AI 一起度过的一年。用 Familiar 也给自己做一份年报吧。')
   const full = annualReportShareContent(URL_FULL)
   assert.equal(full, `${ANNUAL_REPORT_SHARE_TEXT}\n${URL_FULL}`)
   assert.ok(full.startsWith(ANNUAL_REPORT_SHARE_TEXT))
@@ -27,11 +27,11 @@ test('复制全文 = 固定文案 + 换行 + 完整 URL：链接不许截断、�
   assert.deepEqual(full.split('\n'), [ANNUAL_REPORT_SHARE_TEXT, URL_FULL]) // 链接整条在一行里
 })
 
-test('英文构建的分享文案有独立英文资源，中文版固定文案仍原样保留', () => {
-  assert.equal(ANNUAL_REPORT_SHARE_TEXT, 'Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧')
+test('中英文分享文案使用自然表达，不绑定特定年份', () => {
+  assert.equal(ANNUAL_REPORT_SHARE_TEXT, '这是我和 AI 一起度过的一年。用 Familiar 也给自己做一份年报吧。')
   assert.equal(
-    en['Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧'],
-    'Hi, Familiar put together a recap of my year using AI agents. Download Familiar to get your AI 2026 recap.',
+    en['这是我和 AI 一起度过的一年。用 Familiar 也给自己做一份年报吧。'],
+    "Here's my year with AI. Create your own year in review with Familiar.",
   )
 })
 
@@ -47,7 +47,7 @@ test('只认 Core 给的真地址：应用内链接、相对路径、空对象�
   assert.equal(shareLinkState('share_url').kind, 'retry')
 })
 
-test('无 share_url：Core 说 no_public_base 就是「这台还没有可分享链接」，不出链接按钮也不假成功', () => {
+test('无 share_url：Core 说 no_public_base 就是「这台设备还没有可分享的链接」，不出链接按钮也不假成功', () => {
   const core = shareLinkState({ ok: false, error: 'no_public_base', message: '这台电脑还没有对外地址，先在 设置 › 连接 里打开通道', artifact_id: 'a1', shared: false })
   assert.deepEqual(core, { kind: 'no-link', note: '' })
   // shares() 里同一件事的写法：unavailable
@@ -60,8 +60,23 @@ test('无 share_url：Core 说 no_public_base 就是「这台还没有可分享�
   assert.equal(v.showPlatforms, false)
   assert.equal(v.showSystemShare, false)
   assert.equal(v.showText, true) // 固定文案还能单抄
-  assert.equal(ANNUAL_REPORT_SHARE_NO_LINK, '这台还没有可分享链接')
+  assert.equal(ANNUAL_REPORT_SHARE_NO_LINK, '这台设备还没有可分享的链接')
   assert.ok(!JSON.stringify(core).includes('http'))
+})
+
+test('分享列表区分没有外网地址、失效和未知原因，禁用时即使还带旧地址也不复制', () => {
+  assert.equal(sharedLinkUnavailableNote('no_public_base'), '暂时无法复制链接')
+  assert.equal(sharedLinkUnavailableNote('stale'), '内容已更新，请重新分享')
+  assert.equal(sharedLinkUnavailableNote('other'), '分享链接暂不可用')
+  assert.equal(sharedLinkUnavailableNote(), '分享链接暂不可用')
+  for (const state of [{ unavailable: 'no_public_base' }, { unavailable: 'stale' }, { copyable: false }, { available: false }]) {
+    assert.equal(sharedLinkUrlOf({ ...state, share_url: URL_FULL }), '')
+  }
+  assert.equal(sharedLinkUrlOf({ visitor_url: URL_FULL }), URL_FULL)
+  const enCopy = annualReportShareCopy('en')
+  assert.match(enCopy.noPublicBase, /Link unavailable for copying/)
+  assert.match(enCopy.staleLink, /share it again/)
+  assert.doesNotMatch(enCopy.sharedLinkUnavailable, /stop sharing/i)
 })
 
 test('其它 Core 拒绝和错误保留重试状态，不要误报成「没有公网地址」', () => {
@@ -81,7 +96,7 @@ test('有链接：链接 + 文案 + 复制全文 + 平台入口；系统分享�
   assert.match(ANNUAL_REPORT_SHARE_MANUAL_HINT, /复制分享文案/)
   assert.equal(
     en['这个浏览器不能调起系统分享：点「复制分享文案」，自己打开要发的 App 粘贴。'],
-    'This browser can’t open the system share sheet. Tap “Copy share message”, then open the app you want and paste it there.',
+    'This browser can\'t open the system share sheet. Tap “Copy share message”, then open the app you want and paste it there.',
   )
 
   assert.equal(sharePanelView(null, true).kind, 'loading') // 还没回应：只有「正在生成」

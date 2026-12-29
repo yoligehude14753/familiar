@@ -1,10 +1,10 @@
-// 干什么：设置 › 模型「同时能处理几个请求」那一组的字（lib/concurrency）——没改过时说按的是哪个数、降下来时那一句、跟着变的两件事、写死时不说「跟着变」。
+// 干什么：验证来源和模型的并发文案、降档说明、后台和朋友上限的手动与自动模式。
 // 怎么跑（web/ 下）：npx rolldown test/concurrency.test.ts --file /tmp/concurrency.test.mjs --platform node && node --test /tmp/concurrency.test.mjs
 // 需要：web/node_modules；不连 Core。
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { concDefaultLine, concDownLine, concOptions, derivedOptions, derivedRows, maxInflightOptions, resourceLine, type Conc } from '../src/lib/concurrency'
+import { CONC_TITLE, RESET_AUTO, SOURCE_CAP_TITLE, concDefaultLine, concDownLine, concOptions, derivedOptions, derivedRows, maxInflightOptions, resourceLine, type Conc } from '../src/lib/concurrency'
 
 const base: Conc = { value: null, auto: null, set: 2, now: 2, why: null, min: 1, max: 16 }
 
@@ -34,13 +34,19 @@ test('跟着变的两件事；只有 1 个时不分；写死的说明不跟着�
   assert.equal(derivedRows({ main: 'platform', background: 3, friends: null })[1].value, '不限')
   const fixed = derivedRows({ main: 'platform', background: 4, friends: 1, fixed: { background: true } })
   assert.equal(fixed[0].value, '4 件')
-  assert.equal(fixed[0].sub, '这个数现在是单独定的，不跟着上面变')
-  assert.equal(fixed[1].sub, '上面的数的一半（只有 1 个时不分），永远给你自己留一半')
+  assert.equal(fixed[0].sub, '已单独设置，不随模型并发数变化')
+  assert.equal(fixed[1].sub, '按分享模型并发数的一半自动分配，只有 1 个时不分')
 })
 
-test('两行都能在这里改：单独定过的给「改回跟着上面」；分给朋友写在配置文件里的只显示', () => {
-  const v = { main: 'platform', background: 4, friends: 3, fixed: { background: true, friends: true }, editable: { background: true, friends: true }, min: 1, max: 16 }
+test('模型并发为 2 时仍显示独立的 4 件后台任务和 3 个朋友请求上限，允许分别恢复自动计算', () => {
+  assert.equal(CONC_TITLE, '当前模型并发数')
+  assert.equal(SOURCE_CAP_TITLE, '该来源并发上限')
+  assert.equal(RESET_AUTO, '恢复自动计算')
+  const v = { main: 'platform', total: 2, background: 4, friends: 3, fixed: { background: true, friends: true }, editable: { background: true, friends: true }, min: 1, max: 16 }
   const [bg, fr] = derivedRows(v)
+  assert.deepEqual([bg.label, fr.label], ['后台任务上限（件）', '朋友共享请求上限（个）'])
+  assert.deepEqual([bg.value, fr.value], ['4 件', '3 个'])
+  assert.equal(fr.sub, '已单独设置，不随模型并发数变化')
   assert.deepEqual([bg.key, bg.n, bg.fixed, bg.editable], ['background', 4, true, true])
   assert.deepEqual([fr.key, fr.n, fr.fixed, fr.editable], ['friends', 3, true, true])
   assert.deepEqual(derivedOptions(v, 4), Array.from({ length: 16 }, (_, i) => i + 1))
@@ -59,16 +65,17 @@ test('动态后台并发按总容量收敛：没单独定过不显示比总容�
   assert.equal(normal.value, '4 件')
   const [fixed] = derivedRows({ main: 'platform', background: 6, friends: 2, total: 4, fixed: { background: true } })
   assert.equal(fixed.value, '6 件')
-  assert.equal(fixed.sub, '这个数现在是单独定的，不跟着上面变')
+  assert.equal(fixed.sub, '已单独设置，不随模型并发数变化')
 })
 
-test('物理资源行：显示稳定 resource_id 与上限 / 自动上限；没有资源不显示', () => {
-  assert.equal(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 4 } }), '物理资源 engine:local · 同时最多 4 个')
-  assert.equal(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 2, auto: true } }), '物理资源 engine:local · 上限自动（当前 2 个）')
+test('并发上限行：不暴露内部 resource_id，只说明上限 / 自动上限；没有资源不显示', () => {
+  assert.equal(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 4 } }), '共用该来源的模型合计最多同时处理 4 个请求')
+  assert.equal(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 2, auto: true } }), '自动（当前 2 个）')
+  assert.doesNotMatch(resourceLine({ resource: { resource_id: 'engine:local', max_inflight: 4 } }), /engine:local|物理资源/)
   assert.equal(resourceLine({ resource: null }), '')
   assert.equal(resourceLine(null), '')
-  assert.equal(maxInflightOptions(4).length, 64)
+  assert.equal(maxInflightOptions(4).length, 4096)
   assert.equal(maxInflightOptions(4)[0], 1)
-  assert.equal(maxInflightOptions(4).at(-1), 64)
-  assert.equal(maxInflightOptions(80).at(-1), 80)
+  assert.equal(maxInflightOptions(4).at(-1), 4096)
+  assert.equal(maxInflightOptions(5000).at(-1), 5000)
 })

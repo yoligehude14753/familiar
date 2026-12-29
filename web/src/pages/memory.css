@@ -40,6 +40,17 @@
 .mem-home .fcard .fcard-title { font: var(--type-card-title); }
 .mem-home .fcard .fcard-sum, .dy-page .fcard .fcard-sum { font: var(--type-body); color: var(--text-secondary); opacity: 1; }
 .mem.mem-home .fcard footer .link-btn, .mem .mem-card-head .link-btn, .mem .mem-sec-head .link-btn { font: var(--type-list); }
+/* 每条灰线占用对应文字的一行，底栏沿用操作按钮的响应式高度。 */
+.mem-portrait-skel { pointer-events: none; }
+.mem-portrait-skel :is(.t-section, .t-caption, .fcard-title, .fcard-sum) {
+  display: grid; grid-auto-rows: 1lh; align-items: center;
+}
+.mem-portrait-skel .skel { margin: 0; }
+.mem-portrait-skel .t-section .skel, .mem-portrait-skel .fcard-title .skel { width: 5em; height: 14px; }
+.mem-portrait-skel .t-caption .skel { width: 10em; }
+.mem-portrait-skel .fcard-sum .skel:last-child { width: 68%; }
+.mem-portrait-skel .link-btn .skel { width: 4em; }
+.mem-portrait-skel .link-btn:last-child .skel { width: 2em; }
 .mem .mem-ask { font: var(--type-list); }
 .mem .mem-claim:focus-visible { border-radius: var(--r-8); }
 .mem .mem-guess, .mem .pp-ask-btns, .mem .fcard footer { flex-wrap: wrap; }

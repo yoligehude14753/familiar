@@ -170,6 +170,73 @@ async def test_autoinstall_downloads_itself_then_lets_playwright_unpack_from_a_l
     assert inst.preparing() is None
 
 
+@pytest.mark.parametrize("already_present", [True, False])
+async def test_autoinstall_cleanup_yields_to_loop(monkeypatch, tmp_path, already_present):
+    monkeypatch.setattr(rtm, "MODE", "cast")
+    monkeypatch.setenv("PLAYWRIGHT_DOWNLOAD_HOST", "http://127.0.0.1")
+    monkeypatch.setattr(inst, "plan", lambda env: [] if already_present else [PATH])
+    package = tmp_path / inst.DL_DIR / PATH
+    package.parent.mkdir(parents=True)
+    package.write_bytes(BLOB)
+    loop, owner = asyncio.get_running_loop(), threading.get_ident()
+    removed = []
+    rmtree = inst.oscompat.rmtree
+
+    async def present():
+        return True  # Chromium 在，但还可能有待安装的包
+
+    def remove(path, ignore_errors=False):
+        assert threading.get_ident() != owner
+        beat = threading.Event()
+        loop.call_soon_threadsafe(beat.set)
+        assert beat.wait(2), "目录清理尚未结束时，事件循环应能处理回调"
+        rmtree(path, ignore_errors=ignore_errors)
+        removed.append(path)
+
+    monkeypatch.setattr(inst, "_present", present)
+    monkeypatch.setattr(inst.oscompat, "rmtree", remove)
+    result = await inst.autoinstall(tmp_path, argv=[sys.executable, "-c", "pass"])
+    assert result == ("present" if already_present else "done")
+    assert removed == [tmp_path / inst.DL_DIR] and not package.exists()
+
+
+async def test_cancel_as_installer_returns_still_stops_server(monkeypatch, tmp_path):
+    monkeypatch.setattr(rtm, "MODE", "cast")
+    monkeypatch.setenv("PLAYWRIGHT_DOWNLOAD_HOST", "http://127.0.0.1")
+    monkeypatch.setattr(inst, "plan", lambda env: [PATH])
+    package = tmp_path / inst.DL_DIR / PATH
+    package.parent.mkdir(parents=True)
+    package.write_bytes(BLOB)
+    owner = threading.get_ident()
+    stopped = []
+
+    class Server:
+        server_address = ("127.0.0.1", 12345)
+
+        def shutdown(self):
+            assert threading.get_ident() != owner
+            stopped.append("shutdown")
+
+        def server_close(self):
+            assert threading.get_ident() != owner
+            stopped.append("close")
+
+    async def absent():
+        return False
+
+    async def cancel_on_return(data_dir, argv, env, timeout, root):
+        asyncio.get_running_loop().call_soon(asyncio.current_task().cancel)
+        return "failed"
+
+    monkeypatch.setattr(inst, "_present", absent)
+    monkeypatch.setattr(inst, "serve", lambda root: Server())
+    monkeypatch.setattr(inst, "_run", cancel_on_return)
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.create_task(inst.autoinstall(tmp_path))
+    assert stopped == ["shutdown", "close"]
+    assert package.exists()
+
+
 async def test_interrupted_download_keeps_what_was_downloaded(mirrors, monkeypatch, tmp_path):
     monkeypatch.setattr(rtm, "MODE", "cast")
     mirrors.cfg = {"cdn": {"rate": 200_000}}

@@ -1,4 +1,4 @@
-// 干什么：运行中心「占着的环境」栏的人话（lib/runtimeEnv）：四种叫法固定、状态词（重启后只剩记录的窗口不写「在用」）、谁要的、占多少（采不到写「—」）、
+// 干什么：运行中心「占着的环境」栏的人话（lib/runtimeEnv）：四种叫法固定、状态词（重启后只剩记录的窗口不写「在用」）、谁要的、占多少（没有读数时隐藏）、
 //         限额没生效要直说、残留清理文案；文案里不出现「沙箱」「租约」「登记」。
 // 怎么跑（web/ 下）：npx rolldown test/runtimeEnv.test.ts --file /tmp/runtimeEnv.test.mjs --platform node && node --test /tmp/runtimeEnv.test.mjs
 // 需要：web/node_modules；纯函数，不连 Core。
@@ -26,8 +26,8 @@ test('谁要的 / 开了多久 / 占多少', () => {
   assert.deepEqual([envBy('you'), envBy('schedule'), envBy('familiar'), envBy(null)], ['你交办的', '定时任务', 'mili 自己', ''])
   assert.equal(envSince(null), '')
   assert.equal(envSince(1000, 1000 * 1000 + 5 * 60 * 1000), '开了 5 分钟')
-  assert.equal(envUsage(null), '占用 —')
-  assert.equal(envUsage({ rss_mb: null, procs: null }), '占用 —')
+  assert.equal(envUsage(null), '')
+  assert.equal(envUsage({ rss_mb: null, procs: null }), '')
   assert.equal(envUsage({ rss_mb: 812.4, procs: 7 }), '占内存 812 MB，7 个进程')
   assert.equal(envMeta(row({ usage: { rss_mb: 10, procs: 2 } }), 1000 * 1000 + 60 * 1000), '你交办的 · 开了 1 分钟 · 占内存 10 MB，2 个进程 · 在用')
 })

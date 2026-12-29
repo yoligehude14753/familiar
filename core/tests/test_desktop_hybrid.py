@@ -72,6 +72,7 @@ async def test_remote_tool_uses_shadow_and_private_outbox(pair):
     local, cloud = pair
     hits = []
     async def handler(app, ctx, args):
+        assert local.db.one("SELECT type FROM events WHERE json_extract(payload,'$.tool_call_id')='call_0' AND type='delta.tool_started'")
         hits.append(ctx.session_id)
         app.bus.emit("delta.tool_completed", {"session_id": ctx.session_id, "secret": "private payload"})
         return {"answer": args["value"]}
@@ -83,6 +84,79 @@ async def test_remote_tool_uses_shadow_and_private_outbox(pair):
     assert not cloud.db.one("SELECT 1 FROM events WHERE payload LIKE '%private payload%'")
     assert local.db.one("SELECT COUNT(*) n FROM messages WHERE role='tool'")["n"] == 1
     assert local.db.one("SELECT state FROM pending_remote_calls")["state"] == "done"
+    events = local.db.all("SELECT type, ts, payload FROM events WHERE json_extract(payload,'$.tool_call_id')='call_0'"
+                          " AND type IN ('delta.tool_started','delta.tool_completed') ORDER BY seq")
+    assert [e["type"] for e in events] == ["delta.tool_started", "delta.tool_completed"]
+    assert events[0]["ts"] <= events[1]["ts"]
+    assert json.loads(events[0]["payload"])["args"] == result["args"] == {"value": "hello"}
+
+
+async def test_turn_tools_waits_for_start_before_fast_local_call(app, fake_llm, monkeypatch):
+    """同步 emit 遇写锁会排队。即使工具立即返回，开始事件也必须已经可读。"""
+    from conftest import tool_call
+    from pam.entry.rpc import Rpc
+
+    pending = []
+    emit = app.bus.emit
+
+    def defer_start(kind, payload, **kw):
+        if kind == "delta.tool_started":
+            pending.append((kind, payload))
+            return {"pending": True}
+        return emit(kind, payload, **kw)
+
+    monkeypatch.setattr(app.bus, "emit", defer_start)
+    fake_llm.push(tool_call("memory__search", queries=["晨间安排"]), "查过了。")
+    turn = await app.agent.run_turn("查一下晨间安排", session_id="main")
+    for event in pending:
+        emit(*event)
+    call = turn["tool_calls"][0]
+    rows = app.db.all("SELECT type, payload FROM events WHERE json_extract(payload,'$.tool_call_id')=?"
+                      " AND type IN ('delta.tool_started','delta.tool_completed') ORDER BY seq", (call["id"],))
+    assert [r["type"] for r in rows] == ["delta.tool_started", "delta.tool_completed"]
+    assert json.loads(rows[0]["payload"])["args"]["queries"] == ["晨间安排"]
+    hist = await Rpc(app, background=lambda c: None).call("chat.history", {"session_id": "main"}, None)
+    item = next(t for m in hist["messages"] for t in m.get("tools", []) if t["tool_call_id"] == call["id"])
+    assert item["started_at"] <= item["ended_at"]
+
+
+async def test_hybrid_recovered_result_finishes_one_pending_start(pair):
+    local, _ = pair
+    await local.bus.emit_async("delta.tool_started", {"session_id": "main", "tool_call_id": "resume", "name": "test.cloud",
+                                                      "args": {"value": "resume"}})
+    with local.db.write() as c:
+        c.execute("INSERT INTO pending_remote_calls(rc_id,tool_call_id,session_id,owner_epoch,name,args,state,result_message_id,created_at)"
+                  " VALUES('rc_resume','resume','main',1,'test.cloud','{}','sent','msg_resume',1)")
+    for _ in range(2):
+        await local.hybrid.complete("rc_resume", {"status": "ok", "content": "done"})
+    rows = local.db.all("SELECT type, ts FROM events WHERE json_extract(payload,'$.tool_call_id')='resume' ORDER BY seq")
+    assert [r["type"] for r in rows] == ["delta.tool_started", "delta.tool_completed"]
+    assert rows[0]["ts"] <= rows[1]["ts"]
+
+
+async def test_turn_tools_cancellation_during_completion_commits_once(app, monkeypatch):
+    entered, release = asyncio.Event(), asyncio.Event()
+    emit = app.bus.emit_async
+
+    async def pause_completion(kind, payload, **kw):
+        if kind == "delta.tool_completed" and payload.get("status") == "ok":
+            entered.set()
+            await release.wait()
+        return await emit(kind, payload, **kw)
+
+    monkeypatch.setattr(app.bus, "emit_async", pause_completion)
+    ctx = ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
+    task = asyncio.create_task(app.tool_executor.exec_tool("finish", "memory.search", {"queries": ["午饭"]}, ctx, "msg"))
+    await asyncio.wait_for(entered.wait(), 5)
+    task.cancel()
+    await asyncio.sleep(0)
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    rows = app.db.all("SELECT type, payload FROM events WHERE json_extract(payload,'$.tool_call_id')='finish' ORDER BY seq")
+    assert [r["type"] for r in rows] == ["delta.tool_started", "delta.tool_completed"]
+    assert json.loads(rows[-1]["payload"])["status"] == "ok"
 
 
 async def test_model_call_id_is_not_remote_dedup_key(pair):
@@ -396,7 +470,11 @@ async def test_local_shell_runs_inside_workspace_sandbox(pair):
     assert result["exit_code"] == 0 and result["output"].strip() == "sandbox-ok"
 
 
-async def test_busy_local_session_queues_one_input(pair):
+async def test_busy_local_session_queues_one_input(pair, monkeypatch):
+    # 本用例占住一个回合后验证满额排队，单独固定该用例的容量。
+    from pam.model import concurrency
+
+    monkeypatch.setattr(concurrency, "model_capacity", lambda app=None: 1)
     local, cloud = pair
     await local.hybrid.claim("main")
     local.hybrid.gateway = Gateway(local)
@@ -495,6 +573,7 @@ async def test_sleep_keeps_cloud_tool_running_and_delivers_result(pair):
     report = await local.hybrid.sleep()
     assert report["sessions"][0]["released"] is True
     assert cancelled == []
+    assert not local.db.one("SELECT 1 FROM events WHERE type='delta.tool_completed' AND json_extract(payload,'$.status')='cancelled'")
     assert cloud.agent.busy("main")
     release.set()
     await wait_for(lambda: bool(cloud.db.one("SELECT 1 FROM messages WHERE session_id='main' AND role='tool' AND content LIKE '%cloud-finished-after-sleep%'")))

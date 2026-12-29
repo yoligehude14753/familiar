@@ -156,7 +156,7 @@ export function shellAccepts(type: NativeType): boolean {
 export function nativePost(m: NativeMessage) {
   const h = handler() as any
   // 壳里 postMessage 失败只可能是壳正在退出 / 换页：不影响页面，但要留痕（吞错棘轮：空 catch 只减不增）
-  if (h && shellAccepts(m.type)) Promise.resolve(h.postMessage(m)).catch((e) => console.warn('[pam] 发给原生失败:', e))
+  if (h && shellAccepts(m.type)) Promise.resolve(h.postMessage(m)).catch((e) => console.warn('[pam] Native postMessage failed:', e))
 }
 /** 发给原生并等回复；不在壳里、壳不收或旧版原生不认识 → null */
 export async function nativeCall<T>(m: NativeMessage): Promise<T | null> {
@@ -213,7 +213,7 @@ export function subscribeNativeTransportPush(h: NativeTransportPushHandlers): ()
 }
 const emitTransportPush = (kind: 'event' | 'state' | 'hello' | 'http' | 'ws' | 'session' | 'ownMachine', v: unknown) => {
   for (const h of [...transportPushes]) {
-    try { (h as any)[kind]?.(v) } catch (e) { console.warn('[pam] 原生传输推送处理失败:', e) }
+    try { (h as any)[kind]?.(v) } catch (e) { console.warn('[pam] Native transport push handler failed:', e) }
   }
 }
 
@@ -414,9 +414,14 @@ const OWNER_SESSION_STORAGE_KEYS = [
   'pam.newside.prefill',
   'pam.newgroup',
   'pam.router.session',
+  'pam.identity',
+  'pam.lastcore',
+  'pam.pending_share_code',
+  'pam.share.pending',
 ] as const
 const OWNER_SESSION_STORAGE_PREFIXES = ['pam.draft.', 'pam.memory.draft.'] as const
 const PARTICIPANT_STORAGE_KEY = 'pam.participant.v1'
+const OWNER_LOCAL_STORAGE_KEYS = ['pam.identity', 'pam.lastcore', 'pam.pending_share_code', 'pam.share.pending', 'pam.carry.run', 'pam.carry.staged'] as const
 
 /** 只清 owner 会话草稿 / 导航键，保留 participant 独立凭据。浏览器枚举 Storage；环境不支持枚举时仍清掉固定键。 */
 export function clearOwnerSessionStorage(storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> & { length?: number; key?: (i: number) => string | null }) {
@@ -442,17 +447,41 @@ export function clearOwnerSessionStorage(storage?: Pick<Storage, 'getItem' | 'se
     for (const k of keys) {
       if (k === PARTICIPANT_STORAGE_KEY) continue
       if (OWNER_SESSION_STORAGE_KEYS.includes(k as (typeof OWNER_SESSION_STORAGE_KEYS)[number])
-        || OWNER_SESSION_STORAGE_PREFIXES.some((p) => k.startsWith(p))) remove(k)
+        || OWNER_SESSION_STORAGE_PREFIXES.some((p) => k.startsWith(p)) || k.startsWith('pam.carry.')) remove(k)
     }
   } catch { /* 枚举不可用：固定键已经清掉，保留 participant */ }
+  for (const k of ['pam.carry.run', 'pam.carry.staged']) remove(k)
+}
+
+/** 清掉换主机搬数据的暂存包 IndexedDB（pam-carry）；不支持的浏览器安静跳过 */
+function clearCarryStageDb(): Promise<void> {
+  return new Promise((res) => {
+    try {
+      const idb = (globalThis as { indexedDB?: IDBFactory }).indexedDB
+      if (!idb?.deleteDatabase) { res(); return }
+      const req = idb.deleteDatabase('pam-carry')
+      req.onsuccess = () => res()
+      req.onerror = () => res()
+      req.onblocked = () => res()
+    } catch { res() }
+  })
 }
 
 /** Synchronously clear Web storage owned by the signed-out account (boot cache + owner drafts/nav keys).
  *  Participant key `pam.participant.v1` is never removed. */
 export function clearWebSessionStorageForLogout(): { bootCacheCleared: boolean } {
-  try { localStorage.removeItem('pam.main_session'); localStorage.removeItem(KEY) } catch { /* 无痕模式 */ }
+  try {
+    localStorage.removeItem('pam.main_session'); localStorage.removeItem(KEY)
+    for (const k of OWNER_LOCAL_STORAGE_KEYS) localStorage.removeItem(k)
+    try {
+      const keys: string[] = []
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k) keys.push(k) }
+      for (const k of keys) if (k.startsWith('pam.carry.')) localStorage.removeItem(k)
+    } catch { /* 枚举不可用：固定键已清 */ }
+  } catch { /* 无痕模式 */ }
   clearOwnerSessionStorage()
   void clearDeviceSecret()
+  void clearCarryStageDb()
   const bootCacheCleared = bootClear()
   return { bootCacheCleared }
 }
@@ -463,6 +492,7 @@ export async function clearOwnerSession(opts: { timeoutMs?: number } = {}): Prom
   clearWebSessionStorageForLogout()
   // Wait for the IndexedDB device_secret delete before resolving/reloading (otherwise reload can abort it and auto-login again).
   await clearDeviceSecret()
+  await clearCarryStageDb()
   if (!handler()) {
     try { localStorage.removeItem(KEY) } catch { return { ok: false, error: 'clear_failed', retryable: true } }
     // Browser mode has no native transport; return a synthetic ack so callers can still use one code path.

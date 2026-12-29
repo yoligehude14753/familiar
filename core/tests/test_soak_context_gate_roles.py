@@ -114,7 +114,7 @@ async def test_small_window_prunes_oversized_tool_call_arguments_and_keeps_norma
     big_row = {"role": "assistant", "content": "",
                "tool_calls": [{"id": "call_big", "type": "function",
                                "function": {"name": "memory.search", "arguments": big_args}}]}
-    assert context_fit.size([big_row]) > 60000
+    assert context_fit.size([big_row]) > 30000
     messages = [
         {"role": "system", "content": "系统提示"},
         {"role": "user", "content": "查一下记忆"},
@@ -167,7 +167,7 @@ async def test_strict_provider_wire_coalesces_users_and_plain_assistants_without
             {"role": "assistant", "content": "",
              "tool_calls": [{"id": "old", "type": "function",
                              "function": {"name": "memory.search", "arguments": "{}"}}]},
-            {"role": "tool", "tool_call_id": "old", "content": "旧结果" * 600},
+            {"role": "tool", "tool_call_id": "old", "content": "旧结果" * 1200},
             {"role": "assistant", "content": "",
              "tool_calls": [{"id": "c1", "type": "function",
                              "function": {"name": "date", "arguments": "{}"}}]},

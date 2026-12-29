@@ -25,7 +25,7 @@
 5. **需要用户亲手点的地方，停下来说清楚。** 打开 App 后的选择、系统的安全提示、Familiar 里的「添加」「连接」都由用户点。说清楚屏幕上会出现什么、点哪个，等用户说好了再继续。不要用脚本模拟点击。
 6. **每一步先用用户的语言简短说明要做什么、为什么。** 命令失败时，把错误原文给用户看，再说可能的原因。
 7. Mac 的命令按 zsh / bash 写；Windows 的命令按 PowerShell 写。
-8. **下载站不是谁的 Familiar。** `familiar.yoliyoli.uk` 只是下载地址，不是谁的 Familiar：不要把它填进「我已经有 Familiar 的地址」。要加入别人的 Familiar，用对方给的加入链接（`familiar://join#…`）或 Familiar 地址。
+8. 下载页用于获取安装包。连接已有 Agent Computer 时，请使用它生成的加入链接（`familiar://join#…`）。
 
 ## 第 1 步：用户手里是什么
 
@@ -102,16 +102,16 @@ $familiar = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\U
 1. 先把算力链接放进剪贴板，Familiar 打开时会自己认出来：
    - Mac：`printf '%s' 'FAMILIAR-XXXX-XXXX-XXXX-XXXX' | pbcopy; open -a Familiar`（英文版 `open -a "Familiar Global"`）
    - Windows：`Set-Clipboard 'FAMILIAR-XXXX-XXXX-XXXX-XXXX'; Start-Process $familiar`（`$familiar` 是第 3 步按卸载项找到的 Familiar.exe；换了 PowerShell 窗口就再取一次）
-2. 第一次打开会出现「欢迎使用 Familiar」。请用户选 **「我没有服务器」**，再点 **「在这台 Mac 上运行」**（Windows 上是「在这台电脑上运行」）。第一次要下载运行环境，要几分钟，装好会自动进到 Familiar。
-   - Windows 上那一页没有「在这台电脑上运行」：这台电脑上的 Familiar 太旧，按第 3 步重新下载安装一次（会装回原来的位置），再打开。
-   - 点了以后页面显示「……这一步没成：……」：把那一行原因原样告诉用户，再把日志最后几十行给用户看（`Get-Content "$env:USERPROFILE\.pam-solo\pam-core.log" -Tail 40`）。可以请用户点「再试一次」；还不行，请分享的人（或自己的服务器）给一条加入链接走路线 B，或者等 Familiar 更新（装好的 Familiar 会自己更新）。
+2. Familiar 识别出算力链接后，点「安装并自动接上算力」，等待设置完成。
+   - 没有识别到链接时，如果用户要在这台电脑上运行 Familiar，点「将这台电脑设为我的 Agent Computer」，完成后再添加算力链接。
+   - 如果设置失败，向用户说明页面显示的原因，请用户点「再试一次」。仍未成功时，可向分享者索取加入链接，或从自己的 Agent Computer 生成链接，按路线 B 连接。
 3. 进到 Familiar 后，它会问「要添加这个算力链接吗」之类的话，请用户点「添加」。没问的话：请用户打开 设置 › 模型 › 添加模型来源 › 共享算力，把算力链接粘进去。Mac 上也可以运行 `open 'familiar://share?code=FAMILIAR-XXXX-XXXX-XXXX-XXXX'` 让 Familiar 弹出添加确认。
 4. 成功：设置 › 模型 里有这条共享算力，标着「正在用」；回到聊天发一句「你好」有回复。分享的人不在线时会暂停，他上线后恢复。
 
 ### 路线 B：加入链接或 Familiar 地址
 
 1. 把链接放进剪贴板并打开 Familiar（同路线 A 第 1 步，把算力链接换成加入链接）。
-2. 第一次打开会出现「欢迎使用 Familiar」。请用户选 **「我已经有 Familiar 的地址」**，点「粘贴」或在框里粘贴，再点「连接」。
+2. 首次打开时选「连接我已有的 Agent Computer」，粘贴完整的加入链接，点「用这条链接」。
    - Mac 提示认不出 `familiar://join` 链接：这台 Mac 上的 Familiar 是旧版。请用户问给链接的人要一个 Familiar 地址，或等更新。
    - 「链接无效或已过期」：加入链接默认 24 小时内有效、只能用一次。请用户问对方要一条新的。
    - 填的是 Familiar 地址、出现「在你的其他设备上确认」：请用户让那台服务器上已登录的设备点「允许」。
@@ -131,7 +131,7 @@ $familiar = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\U
 
 手机怎么连：
 
-- 路线 A（Familiar 就跑在这台电脑上）：请用户在电脑的 Familiar 里打开 设置 › 设备 › 添加手机，屏幕上会出一个二维码。手机上打开 Familiar →「我没有服务器」→「扫码加入」，拍那个二维码。手机和电脑不在同一个网络时，设备页会提示先开启通道，请用户按页面提示开启。
+- 路线 A：在 Agent Computer 上打开「设置 › 设备 › 添加手机或电脑」。手机打开 Familiar，点「扫码加入」，扫描 Agent Computer 上的二维码。
 - 路线 B（连的是服务器）：一条加入链接只能给一台设备用。请用户问给链接的人再要一条（服务器上运行 `pam pair` 就会生成），手机上打开 Familiar →「接上我的服务器」→「已经在服务器上装好了？扫终端里的二维码」，扫码或粘贴链接。
 
 ## 最后：给用户一份小结
@@ -146,6 +146,6 @@ $familiar = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\U
 |---|---|
 | Mac 打开时提示「无法验证开发者」 | macOS 15：请用户去 系统设置 › 隐私与安全性，在底部点「仍要打开」；macOS 14：在 Familiar 上右键 › 打开。不要替用户改安全设置。 |
 | 打开 Familiar 直接停在「在你的其他设备上确认」，没有「欢迎使用 Familiar」 | 这个安装包带了默认地址。请用户在那一页找「换个地址」之类的出口；没有的话把屏幕上的原话告诉你，你转述给用户并停下。 |
-| 「在这台 Mac 上运行」装到一半失败 | 把 Familiar 显示的原因给用户；网络问题点「重试」。 |
+| 设置 Agent Computer 时安装中断 | 说明页面显示的失败原因，网络恢复后点「重试」。 |
 | 算力链接加上了但不回复 | 分享的人不在线，或者额度用完了。请用户问对方。 |
 | 手机扫码后连不上电脑 | 两边不在同一个网络：请用户在电脑的 设置 › 设备 里按提示开启通道。 |

@@ -17,7 +17,8 @@
 #   站点部署用 wrangler：CLOUDFLARE_API_TOKEN 没设就读 ops/secrets/cf_api_token（worktree 里没有时回退主工作区那份），launchd 下的发版也能跑。
 #   该 token 没有 zone「Workers 路由」权限：wrangler 上传完会在改路由那步报 "No access to the specified resource" 退出非零，路由本来就在、不用改，
 #   所以这里不看 wrangler 的退出码，改为核对线上 /_site/site.js 的 SHA256 和本地一致才算部署成功。
-# 幂等：R2 内容寻址路径（/v1/app/i/<sha16>/<file>）已就位就跳过，重跑同一版本不重复上传。回滚：站点 cd site && npx wrangler@4 delete --name familiar-site；R2 上删掉该 sha16 目录。
+# 幂等：R2 内容寻址路径（/v1/app/i/<sha16>/<file>）已就位就跳过，重跑同一版本不重复上传。
+# 回滚站点也用本脚本 --site-only，保留 /site 路由；PAM_OFFICIAL_SITE_DIR 可指定独立官网目录（含 index.html 和全部资源）。
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 MODE="print"
@@ -68,9 +69,9 @@ print(f"# dl.json ← {sys.argv[1]}：{ver}+{build}（离线首装包）" +
 EOF
 }
 
-deploy_site() {
+deploy_site() (
   local want got i
-  echo "# 部署站点 familiar-site（整个主机名：/download、/s、/hosting、/_site/*，Core 路径转源站，其余 404）"
+  echo "# 部署站点 familiar-site（整个主机名：/site/、/download、/s、/hosting、/_site/*，Core 路径转源站，其余 404）"
   if [[ -z "${CLOUDFLARE_API_TOKEN:-}" ]]; then
     local tok; for tok in "${REPO}/ops/secrets/cf_api_token" "${HOME}/Documents/personal-ai-muse/ops/secrets/cf_api_token"; do
       [[ -s "${tok}" ]] && { CLOUDFLARE_API_TOKEN="$(tr -d '[:space:]' < "${tok}")"; export CLOUDFLARE_API_TOKEN; break; }
@@ -83,14 +84,28 @@ deploy_site() {
     "${REPO}/ops/inspiration_site.sh" build || { echo "灵感站点目录生成失败：不部署站点（部署会把线上的灵感目录抹掉）。PAM_INSPIRATION_SITE=0 可跳过（线上的灵感目录会被抹掉）" >&2; return 1; }
   fi
   want="$(shasum -a 256 "${SITE}/public/_site/site.js" | awk '{print $1}')"
-  # 站点域名换成自己的（构建配置文件里的 PAM_SITE_URL，没写或就是官方 = 原样发 site/public）：先渲染一份到临时目录再用 --assets 发（site/render_site.py，同样读构建配置文件）
+  # 外部官网只放进本次发布副本，整目录替换，避免回滚时混入旧文件或改写工作树。
   local assets=() site_root="${SITE}/public"
-  if [[ "${SITE_URL_CFG%/}" != "https://familiar.yoliyoli.uk" ]]; then
-    local rendered; rendered="$(mktemp -d "${TMPDIR:-/tmp}/familiar-site.XXXXXX")"
-    python3 "${SITE}/render_site.py" --out "${rendered}/public" || return 1
-    assets=(--assets "${rendered}/public")
-    site_root="${rendered}/public"
+  if [[ -n "${PAM_OFFICIAL_SITE_DIR:-}" || "${SITE_BASE}" != "https://familiar.yoliyoli.uk" ]]; then
+    local rendered; rendered="$(mktemp -d "${TMPDIR:-/tmp}/familiar-site.XXXXXX")" || return 1
+    trap 'rm -rf "${rendered}"' EXIT
+    if [[ -n "${PAM_OFFICIAL_SITE_DIR:-}" ]]; then
+      cp -R "${site_root}" "${rendered}/src" || return 1
+      site_root="${rendered}/src"
+      if [[ -e "${site_root}/site" || -L "${site_root}/site" ]]; then
+        mv "${site_root}/site" "${rendered}/old-site" || return 1
+      fi
+      cp -R "${PAM_OFFICIAL_SITE_DIR}/." "${site_root}/site" || return 1
+    fi
+    if [[ "${SITE_BASE}" != "https://familiar.yoliyoli.uk" ]]; then
+      python3 "${SITE}/render_site.py" --src "${site_root}" --out "${rendered}/public" || return 1
+      site_root="${rendered}/public"
+    fi
+    assets=(--assets "${site_root}")
   fi
+  # Worker 整包替换静态资源。即使回滚版本里整个 site/ 目录都缺失，也必须检查最终上传目录。
+  [[ -f "${site_root}/site/index.html" && -s "${site_root}/site/index.html" ]] || {
+    echo "缺少非空的官网首页：不部署站点，以免抹掉 /site/。请补齐 site/public/site/ 或设置 PAM_OFFICIAL_SITE_DIR。" >&2; return 1; }
   # 口令页 /s 的闸门（ops/ci/check_site_codes_ref.py）：s.html 引的 /_site/codes.generated.js 必须在这次要发的这份目录里、
   # 而且真是生成物。缺了页面不会报错，只会把所有口令都说成「这个链接里没有口令」——用户以为口令失效，其实谁都没坏。
   python3 "${REPO}/ops/ci/check_site_codes_ref.py" --site "${site_root}" || {
@@ -109,7 +124,7 @@ deploy_site() {
     sleep 3
   done
   echo "站点部署后线上 /_site/site.js（${got:0:12}）仍不是本地的 ${want:0:12}，稍后再探或重跑 --site-only" >&2; return 1
-}
+)
 # 种子闸门：dl.json 里给出去的每个包都不许带服务器入口（ops/bootstrap_seed.sh --absent）。分享页、下载页、给 AI 的安装说明给出的包会被转给任何人。
 # 包按文件名 + sha256 先在本机找（本轮 OTA 目录、build/public、PAM_SEED_GATE_DIRS），找不到时 PAM_SITE_SEED_FETCH=1 或 --check-site 才从公网下载来查。
 # PAM_SITE_SEED_GATE：block（默认，发版包已不写入口）查出入口就不部署站点、非零退出；不在本机又没下载的包只告警（部署主机上打的包由 release_ota 的 remote_check 核过）。

@@ -242,7 +242,8 @@ def test_six_screens_have_content_without_sidecar(tmp_path: Path) -> None:
 
 def test_assets_are_embedded_without_external_urls() -> None:
     html = _html()
-    assert html.count("data:image/webp;base64,") >= 5
+    assert html.count("data:image/webp;base64,") == 4
+    assert '"extra3x1":""' in html
     assert "__PAM_ASSET" not in html
     assert "http://" not in html and "https://" not in html
 
@@ -282,8 +283,11 @@ def test_receipt_hides_zero_priced_models() -> None:
                                                 semantic=SEMANTIC, themes=THEMES, angles=ANGLES))
             text = page.locator("#bill-rows").inner_text()
             assert "Atlas" in text
-            assert ("$2.00" in text) == (usd > 0)
-            assert "$0" not in text
+            assert "—" not in text
+            if usd > 0:
+                assert "$2.00" in text
+            else:
+                assert "$0.00" not in text and "未计价" in text
         page.set_content(render.render_html({"year": 2026, "empty": True}, {}))
         assert page.locator("#empty-guide").is_visible()
         assert not page.locator("#deck").is_visible()

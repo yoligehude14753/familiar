@@ -29,10 +29,15 @@ eq(R.helloRejected(code: " UNAUTHORIZED ", message: "").isUnauthorizedHello, tru
 eq(R.helloRejected(code: "device_removed", message: "").isUnauthorizedHello, false, "device_removed 不是令牌被拒")
 eq(R.failure("unauthorized").isUnauthorizedHello, false, "普通 failure 不算 hello 被拒")
 
-// 文案只作显示，保持原来日志里的写法
-eq(R.helloRejected(code: "unauthorized", message: "令牌过期").text, "hello 被拒：unauthorized 令牌过期", "hello 被拒文案")
-eq(R.heartbeatTimeout.text, "心跳超时", "心跳超时文案")
-eq(R.failure("abc").text, "abc", "failure 原样")
+// 错误码参与分类，用户只看到本地化提示。
+let rejected = R.helloRejected(code: "unauthorized", message: "令牌过期").text
+eq(rejected, "请重新登录 Familiar。", "令牌被拒时提示重新登录")
+eq(rejected.localizedCaseInsensitiveContains("unauthorized"), false, "不显示内部错误码")
+eq(rejected.contains("令牌过期"), false, "不显示远端原话")
+eq(R.heartbeatTimeout.text, "Agent Computer 长时间没有回应。", "心跳超时文案")
+let failure = R.failure("abc").text
+eq(failure, "连接已断开", "未知错误显示断开提示")
+eq(failure.contains("abc"), false, "不显示原始错误")
 
 // 存活检测判死给的是枚举（PingLiveness 不再返回中文串）：这里只测枚举相等，判死时序在 test_entry_health.sh
 eq(PingLiveness.Action.dead(.wake) == .dead(.heartbeatTimeout), false, "dead(.wake) 不等于 dead(.heartbeatTimeout)")

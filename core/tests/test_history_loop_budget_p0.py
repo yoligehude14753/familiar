@@ -103,7 +103,7 @@ async def test_huge_later_session_is_trimmed_and_every_segment_fits_hard(hist, m
 async def test_learned_ctx_smaller_window_controls_sessions_budget_and_segmentation(hist, monkeypatch):
     app = hist
     model = app.cfg.model_for("tasks")
-    learned = 142161
+    learned = 100000
     llm = BudgetAwareLLM(app.cfg, responder=answer, learned=lambda m: learned if m == model else None)
     monkeypatch.setattr(app, "llm", llm)
     budget = llm.budget()

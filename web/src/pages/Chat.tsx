@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { Fragment, Suspense, lazy, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useChat } from '../App'
 import { isMacShell } from '../lib/bridge'
-import { DRAFT, MAIN, busyText, canResend, loadErrAfter, loadErrHere, loadFailReason, type ChatStore, type LoadErr, type QueueItem } from '../lib/chat'
+import { DRAFT, MAIN, busyText, canResend, loadErrAfter, loadErrHere, loadFailReason, type ChatStore, type LoadErr, type Message, type QueueItem } from '../lib/chat'
 import { QueueTray } from '../components/QueueTray'
 import { ParticipantSharePanel } from '../components/ParticipantSharePanel'
 import { busySendLabel, otherBusySend, steerNote, type BusySend } from '../lib/steer'
@@ -33,7 +33,7 @@ import { ReactionBadge } from '../components/ReactionBadge'
 import { BrowserBanner } from '../components/Browser'
 import { usePageHead, usePageMenu } from '../components/TopBar'
 import { QuotePreview, ReplyContext } from '../components/ReplyContext'
-import type { Message, Presentation, Session } from '../lib/types'
+import type { Presentation, Session } from '../lib/types'
 import { trailingTools } from '../lib/webSteps'
 import { statusText, traceByShown, type TraceItem } from '../lib/trace'
 import { Process, StatusLine, stepLabel } from '../components/Trace'
@@ -48,7 +48,7 @@ import type { Approval } from '../lib/types'
 import { Dialog, ModuleOff, reducedMotion, toast } from '../components/ui'
 import { cleanTurnFailure, userMessage } from '../lib/errors'
 import { fallbackNote, paidAskButtons, paidAskOf, sourceLine, visionTip, type PaidAsk, type PaidPolicy, type VisionState } from '../lib/modelSource'
-import { AttachmentFile, FileBadge, fmtSize } from '../components/FileCard'
+import { AttachmentFile, FileBadge, fmtSize, typeName } from '../components/FileCard'
 import { ProcessFold } from '../components/ProcessFold'
 import { foldCount, isVideoCard, splitProcess } from '../lib/inlineVideo'
 import { attach, useDrafts, type Attachment, type Draft } from '../lib/attach'
@@ -86,7 +86,7 @@ import { firstScreenExpired, runParams, showFirstScreen } from '../lib/firstScre
 // WP-3：3 步导览第 3 步（计划 §三 WP-3 / CONTRACT §3.3）：`#/chat` 的预制对话气泡（lib/tourPreview.ts 纯只读）
 // 与收尾后的扫码加手机轻卡（只复用本页 InstallPhoneHint 的样式，不写 Core）。
 import { demoAt, hidePhoneCard, phoneCardWanted, useTour } from '../lib/onboarding'
-import { TOUR_CHAT_HEAD, TOUR_CHAT_PLACEHOLDER, TOUR_CHAT_REPLY, TOUR_CHAT_USER, TOUR_PHONE_ACTION, TOUR_PHONE_BODY, TOUR_PHONE_DISMISS, TOUR_PHONE_TITLE, TOUR_SAMPLE } from '../lib/tourPreview'
+import { TOUR_CHAT_PLACEHOLDER, TOUR_CHAT_REPLY, TOUR_CHAT_USER, TOUR_PHONE_ACTION, TOUR_PHONE_BODY, TOUR_PHONE_DISMISS, TOUR_PHONE_TITLE, TOUR_GOALS } from '../lib/tourPreview'
 import { deviceFamily, useTicketSrc } from '../lib/client'
 
 // 照 Muse 桌面的 8 条（R7.2）；/stop 前端本地停，其余原样发给 Core（agent.SLASH）
@@ -373,9 +373,11 @@ export function Chat() {
   const commOn = useCommEnabled()
   const [commInfo, setCommInfo] = useState(false)
   const teamOn = useModule('team')
-  const member = useQuery<{ me: { member_id: string } }>('member.me', {}, ['modules.updated'], teamOn && online && !touring)
+  // 非群聊 / 个人核（teamOn === false）不调 member.me；群聊才查成员身份。
+  const member = useQuery<{ me: { member_id: string } }>('member.me', {}, ['modules.updated'], !!(teamOn && isGroup && online && !touring))
   const shareSid = isMain ? store.mainId || 'main' : sid
-  const canShare = online && !touring && !isDraft && st.loaded && (!teamOn || member.data?.me?.member_id === 'mem_owner')
+  const memberOk = !teamOn || member.data?.me?.member_id === 'mem_owner' || !isGroup
+  const canShare = online && !touring && !isDraft && st.loaded && memberOk
     && (isMain || (me?.session_id === sid && me.kind === 'side' && !me.archived))
   const [sharing, setSharing] = useState<string | null>(null)
   useEffect(() => { setSharing(null) }, [core, shareSid])
@@ -390,7 +392,7 @@ export function Chat() {
     canShare && isMain && !tools && { label: shareLabel, onSelect: openShare },
     isMain && online && st.loaded && store.canClear(sid) && { label: tr('清空对话'), onSelect: clear.open },
   ])
-  // 导览第 3 步：整页换成预制对话（顶栏 Familiar + 轻标「示例」+ 真输入框占位「消息」）；收尾立刻回真实空聊天
+  // 导览第 3 步：整页换成预制对话（一问一答与三张只读卡片）；收尾立刻回真实空聊天
   // （tour / touring 在上面 online 旁边就算好了：那条 takeFirst 的 effect 要用它挡住真实发送）
   // 扫码加手机轻卡：只有「开始使用」正常走完（tour.outcome === 'used'）+ 桌面端 + 还没绑手机时才问设备表
   const askPhone = tour.phase === 'done' && tour.outcome === 'used' && !tour.phoneDismissed && deviceFamily() !== 'phone'
@@ -496,12 +498,50 @@ function updateEdges(el: HTMLElement) {
   el.toggleAttribute('data-below', el.scrollHeight - el.clientHeight - el.scrollTop > 1)
 }
 
+// 下一条出队会清空 note。只在收到取消结果时记住原消息，并发时以回合的输入 ID 为准。
+function stoppedTurnId(store: ChatStore, sid: string, p: { session_id: string; status: string; how?: string; turn_id?: string; user_message_id?: string }) {
+  if (store.key(p.session_id) !== store.key(sid) || p.status !== 'cancelled' || p.how === 'follow_up' || p.how === 'interrupt') return
+  const { note, messages } = store.get(sid)
+  if (note?.kind !== 'stopped') return // 有正文时由中断的助手消息自己标注
+  const id = p.user_message_id || p.turn_id
+  return id && messages.some(m => m.role === 'user' && m.message_id === id) ? id : note.after
+}
+
+function hasStoppedFooter(m: Message) {
+  return m.role === 'assistant' && m.status === 'interrupted' && !m.streaming
+}
+
+// 同一轮分段输出的每一段都可能是 interrupted，只在最后一段显示页脚。对象 reply_to 只是引用。
+function stoppedFooters(visible: Message[], turnMids: ReadonlyMap<string, string>) {
+  const footers = new Map<string, string>()
+  for (const m of visible) {
+    const stopped = hasStoppedFooter(m)
+    if (!stopped) continue
+    const id = m.reply_to_message_id || (typeof m.reply_to === 'string' && m.reply_to) || m.turn_id || turnMids.get(m.message_id)
+    footers.set(id || m.message_id, m.message_id)
+  }
+  return footers
+}
+
+function standaloneStops(visible: Message[], turnMids: ReadonlyMap<string, string>, stopped: ReadonlySet<string>, pending?: string, footers = stoppedFooters(visible, turnMids)) {
+  const rows = new Set(stopped)
+  if (pending) rows.add(pending)
+  for (const m of visible) if (m.role === 'user' && m.stopped) rows.add(m.message_id)
+  for (const id of footers.keys()) rows.delete(id)
+  return rows
+}
+
 /** gated：主聊天正被模型闸门挡着（pages/Chat.tsx 的 gate）——首屏那几条「点一下就跑」的示例这时点了发不出去（没有模型），
  *  改成把人送到 设置 › 模型（同一句说明 + 一次跳转），别留一个点了没反应的按钮。 */
 function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name, loadFailed, onRetryLoad, forkedFrom, gated }: { sid: string; showInspiration: boolean; group?: Group; focusMsg: string | null; focusApr?: string | null; onQuote: (m: Message, text?: string, pid?: string) => void; name: string; loadFailed?: boolean; onRetryLoad?: () => void; forkedFrom?: Session['forked_from']; gated?: boolean }) {
   const store = useChat()
   const st = store.get(sid)
   const { messages, streaming } = st
+  const [stopped, setStopped] = useState(() => new Set<string>(st.note?.kind === 'stopped' && !st.stopping ? [st.note.after] : []))
+  useEvents(['delta.turn_done'], ({ payload }) => {
+    const id = stoppedTurnId(store, sid, payload)
+    if (id) setStopped(prev => new Set(prev).add(id))
+  })
   const hasMore = st.hasMore && st.loaded
   const ref = useRef<HTMLDivElement>(null)
   const [follow] = useState(() => new BottomFollow())
@@ -546,6 +586,8 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
   useEffect(() => {
     const mark = () => {
       if (!st.loaded || streaming || !atBottom || !realSid || !attending()) return
+      // 最后一帧和回复结束可能同批到达，此时 atBottom 仍是上一次渲染的值。
+      if (!follow.stick && (!ref.current || !follow.isAtBottom(ref.current))) return
       const k = `${realSid}:${lastAssistantId}`
       if (seenSent.current === k) return
       seenSent.current = k
@@ -553,7 +595,7 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
     }
     mark()
     return onAttentionChange(mark)
-  }, [core, realSid, st.loaded, streaming, atBottom, lastAssistantId])
+  }, [core, realSid, st.loaded, streaming, atBottom, lastAssistantId, follow])
 
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return
@@ -561,17 +603,29 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
     restore.current = null
     if (top != null) el.scrollTop = top
     follow.reflow(el)
+    if (!follow.stick) setAtBottom(follow.isAtBottom(el))
     updateEdges(el)
   })
   // 图片 / 卡片后到、重载或重连后补拉：内容变高时不会重渲染 Thread，贴底就跟到底（0.3.9.1 M1：重载后停在两小时前）
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => {
+    let width = 0, viewportHeight = 0
+    const ro = new ResizeObserver(entries => {
+      if (entries.some(entry => entry.target === el)) {
+        // 只在触屏键盘压缩视口时保留原尺寸，转屏、输入框增高仍按消息区重排。
+        const typing = document.activeElement?.matches('.composer textarea') && matchMedia('(pointer: coarse)').matches
+        if (!typing || el.clientWidth !== width || window.innerHeight >= viewportHeight) {
+          width = el.clientWidth
+          viewportHeight = window.innerHeight
+          el.style.setProperty('--thread-height', el.clientHeight + 'px')
+        }
+      }
       if (restore.current != null) return
       const top = follow.resized(el)
       if (top != null) el.scrollTop = top
       follow.reflow(el)
+      if (!follow.stick) setAtBottom(follow.isAtBottom(el))
       updateEdges(el)
     })
     observeGrowth(el, ro)
@@ -686,19 +740,32 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
     }
     return out
   }, [messages])
+  const footers = stoppedFooters(visible, turnMids)
+  const footerIds = new Set(footers.values())
+  const stopRows = standaloneStops(visible, turnMids, stopped, st.note?.kind === 'stopped' ? st.note.after : undefined, footers)
+  const stoppedAfter = (m: Message) => stopRows.has(m.message_id)
   const commOn = useCommEnabled()
+  const touchY = useRef(0)
   const onScroll = () => {
     const el = ref.current!
     follow.reflow(el)
     updateEdges(el)
     const near = follow.scrolled(el)
-    setAtBottom(near)
+    setAtBottom(near && follow.stick)
     if (el.scrollTop < 60 && !loadingMore) {
       if (shown < messages.length) { restore.current = el.scrollHeight - el.scrollTop; setShown(shown + WINDOW) }
       else if (hasMore && messages[0]) {
         setLoadingMore(true)
-        const h = el.scrollHeight - el.scrollTop
-        store.load(sid, store.oldest(sid)).then(() => { restore.current = h; setShown((s) => s + WINDOW) }).catch(() => {}).finally(() => setLoadingMore(false))
+        // load 通知订阅者时就可能先插入一部分历史。只提前记录高度，位置等返回时再读。
+        const height = el.scrollHeight
+        const before = store.oldest(sid)
+        store.load(sid, before).then((page) => {
+          if (!page || store.oldest(sid) === before) return
+          // 浏览器可能已为加载提示补过滚动量，按消息本身的位置判断是否还在顶部。
+          const top = Math.max(0, el.scrollTop - (el.querySelector('.older-spin')?.clientHeight ?? 0))
+          if (top < 60 && !follow.stick) restore.current = height - top
+          setShown((s) => s + WINDOW)
+        }).catch(() => {}).finally(() => setLoadingMore(false))
       }
     }
   }
@@ -707,7 +774,7 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
     follow.jump()
     el.focus({ preventScroll: true })
     // WKWebView 在按钮收起时可能中断平滑滚动，导致末条消息仍在视区外。
-    el.scrollTo({ top: el.scrollHeight, behavior: isMacShell() || reducedMotion() ? 'instant' : 'smooth' })
+    el.scrollTo({ top: follow.resized(el)!, behavior: isMacShell() || reducedMotion() ? 'instant' : 'smooth' })
   }
 
   // 分组（E06 E22）：同作者连续的条目成一组；时间分隔（第一条、间隔超过 10 分钟、跨天）、推送 / 定时任务消息断开
@@ -716,7 +783,7 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
     const solo = (m: Message) => !!m.bot || !!m.source || !!m.task_id || !!m.label || !!commOf(m) // 跨会话消息不和用户自己的消息合成一组
     // 同一次定时任务运行的几条成一组（tasks-tracking D6），不和前后普通消息合并
     const sameRun = (a: Message, b: Message) => !!a.task_id && a.task_id === b.task_id && (a.run_id ?? '') === (b.run_id ?? '')
-    const joins = (i: number) => i > 0 && !gapAt[i] && visible[i - 1].role === visible[i].role && (visible[i - 1].bot_id ?? '') === (visible[i].bot_id ?? '') // 群聊：不同 Bot 不并组
+    const joins = (i: number) => i > 0 && !gapAt[i] && !stoppedAfter(visible[i - 1]) && visible[i - 1].role === visible[i].role && (visible[i - 1].bot_id ?? '') === (visible[i].bot_id ?? '') // 群聊：不同 Bot 不并组
       && visible[i - 1].sender?.participant_id === visible[i].sender?.participant_id
       && ((!solo(visible[i]) && !solo(visible[i - 1])) || sameRun(visible[i - 1], visible[i]))
     return visible.map((m, i) => {
@@ -810,7 +877,18 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
   }, [messages])
   return (
     <CompactCtx.Provider value={compact}><TrayCtx.Provider value={tray}><FilesCtx.Provider value={files}>
-    <div className="thread" ref={ref} tabIndex={-1} onScroll={onScroll} onWheel={() => follow.userMoved()} onTouchStart={() => follow.userMoved()} onKeyDown={() => follow.userMoved()}>
+    <div className="thread" ref={ref} tabIndex={-1} onScroll={onScroll}
+      onWheel={(e) => follow.userWheel(e.deltaY, e.currentTarget)}
+      onTouchStart={(e) => { touchY.current = e.touches[0].clientY; follow.userMoved() }}
+      onTouchMove={(e) => {
+        const y = e.touches[0].clientY
+        follow.userWheel(touchY.current - y, e.currentTarget)
+        touchY.current = y
+      }}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && ['PageUp', 'ArrowUp', 'Home'].includes(e.key)) follow.userWheel(-1, e.currentTarget)
+        else follow.userMoved()
+      }}>
       <div className="sr-only" aria-live="polite">{said}</div>
       <div className="thread-inner" role="log" aria-live="off" aria-label={tr('聊天记录')} aria-busy={streaming}>
         {loadFailed && <LoadFailedNote onRetry={onRetryLoad} />}
@@ -846,8 +924,9 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
               {m.message_id === firstKept && <div className="ts-row" role="separator">{tr('清空前还没办完的事')}</div>}
               {group && m.role === 'assistant' && !joinP && <AuthorRow group={group} botId={m.bot_id} />}
               {commOn && isIdle(m) ? <CommIdleLine m={m} /> :
-                <MessageView m={m} sid={sid} turnMid={turnMids.get(m.message_id)} joinP={joinP} joinN={joinN} cls={`${joinP ? '' : 'first'} ${flash === m.message_id ? 'reply-hl' : ''}`} taskHead={taskHead} name={name} trace={traces.get(m.message_id)} traceLive={busy !== 'idle' && messages.indexOf(m) > turnFrom} status={m.message_id === statusHost ? liveText : null} phoneRuns={phoneRuns} phoneAct={phoneAct} onJump={jumpTo} onOption={onOption} onOptionText={onOptionText} onList={onList} replying={busy !== 'idle'} onQuote={onQuote} onRetry={retry} />}
+                <MessageView m={m} sid={sid} stopped={footerIds.has(m.message_id)} turnMid={turnMids.get(m.message_id)} joinP={joinP} joinN={joinN} cls={`${joinP ? '' : 'first'} ${flash === m.message_id ? 'reply-hl' : ''}`} taskHead={taskHead} name={name} trace={traces.get(m.message_id)} traceLive={busy !== 'idle' && messages.indexOf(m) > turnFrom} status={m.message_id === statusHost ? liveText : null} phoneRuns={phoneRuns} phoneAct={phoneAct} onJump={jumpTo} onOption={onOption} onOptionText={onOptionText} onList={onList} replying={busy !== 'idle'} onQuote={onQuote} onRetry={retry} />}
               {anchored.by.has(m.message_id) && renderCards(anchored.by.get(m.message_id)!)}
+              {stoppedAfter(m) && <div className="msg assistant first"><StoppedNote tools={m === visible.at(-1) ? tailTools : []} /></div>}
               {m.message_id === lastForked && <div className="ts-row" role="separator">{forkLabel}</div>}
               {m.message_id === lastCleared && <div className="ts-row" role="separator">{tr('以上是清空前的对话')}</div>}
             </Fragment>
@@ -862,7 +941,6 @@ function Thread({ sid, showInspiration, group, focusMsg, focusApr, onQuote, name
           )
         })}
         {renderCards(anchored.tail)}
-        {st.note?.kind === 'stopped' && st.note.after === visible[visible.length - 1]?.message_id && <div className="msg assistant first"><StoppedNote tools={tailTools} /></div>}
         {st.note?.kind === 'failed' && st.note.after === visible[visible.length - 1]?.message_id && !streaming && (
           <div className="msg assistant first"><FailNote reason={st.note.reason} detail={st.note.detail} ask={st.note.paid_ask} onRetry={() => retry(st.note!.after)} /></div>
         )}
@@ -1005,7 +1083,7 @@ function piecesOf(ps: Presentation[]): Piece[] {
 /** 角帽（E06）：组内贴邻一侧的角收小；cap-t / cap-b 表示上 / 下还有同组条目 */
 const cap = (top: boolean, bottom: boolean) => `${top ? 'cap-t' : ''} ${bottom ? 'cap-b' : ''}`
 
-function MessageView({ m, sid, turnMid, cls, joinP, joinN, taskHead, name, trace, traceLive, status, phoneRuns, phoneAct, onJump, onOption, onOptionText, onList, replying, onQuote, onRetry }: { m: Message; sid: string; turnMid?: string | null; cls: string; joinP: boolean; joinN: boolean; taskHead?: boolean; name: string; trace?: TraceItem[]; traceLive: boolean; status?: string | null; phoneRuns: Map<string, string>; phoneAct: PhoneCardActions; onJump: (id: string) => void; onOption: CardActions['onOption']; onOptionText: CardActions['onOptionText']; onList: CardActions['onList']; replying: boolean; onQuote: (m: Message, text?: string, pid?: string) => void; onRetry: (after: string) => void }) {
+function MessageView({ m, sid, stopped, turnMid, cls, joinP, joinN, taskHead, name, trace, traceLive, status, phoneRuns, phoneAct, onJump, onOption, onOptionText, onList, replying, onQuote, onRetry }: { m: Message; sid: string; stopped: boolean; turnMid?: string | null; cls: string; joinP: boolean; joinN: boolean; taskHead?: boolean; name: string; trace?: TraceItem[]; traceLive: boolean; status?: string | null; phoneRuns: Map<string, string>; phoneAct: PhoneCardActions; onJump: (id: string) => void; onOption: CardActions['onOption']; onOptionText: CardActions['onOptionText']; onList: CardActions['onList']; replying: boolean; onQuote: (m: Message, text?: string, pid?: string) => void; onRetry: (after: string) => void }) {
   const store = useChat()
   const c = useCore()
   const { on: reactOn, tones } = useContext(TrayCtx) // core.status.features.reactions=false：不出心情入口
@@ -1062,7 +1140,6 @@ function MessageView({ m, sid, turnMid, cls, joinP, joinN, taskHead, name, trace
   const lastPiece = pieces.length - 1
   const badgeOnBody = !!badge && !!shown && lastPiece < 0
   const badgeOnAtts = !!badge && !shown && lastPiece < 0
-  const stopped = isA && m.status === 'interrupted' && !m.streaming
   const failed = isA && m.status === 'failed' && !m.streaming
   const ctxMid = m.role === 'user' ? m.message_id : (turnMid || m.message_id)
   return (
@@ -1117,7 +1194,7 @@ function MessageView({ m, sid, turnMid, cls, joinP, joinN, taskHead, name, trace
       })}
       {/* 回复下面不标来源（用户 11-11：多余）；只有这条没用上本该用的来源时说一句（Core 的 instead_of）。用了哪个来源在「⋯」菜单里看 */}
       {isA && !joinN && !m.streaming && m.model_source && fallbackNote(m.model_source) && <div className="t-caption status-note msg-fallback" role="note">{fallbackNote(m.model_source)}</div>}
-      {!m.streaming && stableId(m.message_id) && (m.role === 'user' || !(trace?.length || status)) &&
+      {isDevMode() && !m.streaming && stableId(m.message_id) && (m.role === 'user' || !(trace?.length || status)) &&
         <div className="msg-context-inspector"><ContextInspector sessionId={sid} messageId={ctxMid} /></div>}
     </div>
   )
@@ -1221,7 +1298,8 @@ export function Composer({ draftKey, streaming, disabled, onSend, onStop, placeh
   const canSend = !disabled && !blockedReason && !uploading && !failedAtt && (!!text.trim() || ready)
   const cmd = isCommand(text)
   const busyTip = tr('发送：{0}（{1} + 发送：{2}）', busySendLabel(busySend), MOD_KEY, busySendLabel(otherBusySend(busySend)))
-  const stopMode = streaming // 回复进行中发送键旁边多一个停止键；发送 = 进排队列表（T-019）
+  const stopMode = streaming // 回复进行中：输入为空时右侧动作槽显示暂停键；有内容时仍显示可点击的发送键
+  const hasInput = !!text.trim() || ready
   const mic = micState({ moduleOn: voiceOn, hasEngine: dict.engine !== 'none', blocked: blocking(dict), phase: dict.phase, downloading: !!dict.progress })
   const micWait = dict.progress ? tr('正在准备 {0}%', dict.progress.size > 0 ? Math.min(99, Math.floor(dict.progress.have * 100 / dict.progress.size)) : 0) : tr('正在准备本机识别，再点一下取消')
   const onMic = () => {
@@ -1316,7 +1394,7 @@ export function Composer({ draftKey, streaming, disabled, onSend, onStop, placeh
       )}
       {micTip && <div className="composer-tip t-caption" role="status">{micTip}</div>}
       {onCancelEdit && <div className="composer-edit-bar"><span className="t-caption grow">{blockedReason}</span><button className="btn sm" onClick={onCancelEdit}>{tr('取消编辑')}</button></div>}
-      {!cmd && looksLikeCredential(text) && <div className="composer-tip t-caption" role="status">{masking === false ? tr('这像是密码或验证码：聊天里别发密码，已经发过的密码建议改掉。') : tr('这像是密码或验证码：聊天里别发。发出去也会被隐去；已经发过的密码建议改掉。')}</div>}
+      {!cmd && looksLikeCredential(text) && <div className="composer-tip t-caption" role="status">{masking === false ? tr('这像是密码或验证码，建议不要发送。') : tr('这像是密码或验证码，发送时会隐去。')}</div>}
       {drafts.some((d) => d.kind === 'image') && <VisionTip />}
       <div className={`composer sq ${quote ? 'has-quote' : ''} ${over ? 'drop-over' : ''}`}>
         {(quote || drafts.length > 0) && <div className="composer-context">
@@ -1336,33 +1414,48 @@ export function Composer({ draftKey, streaming, disabled, onSend, onStop, placeh
             aria-label={mic === 'listening' ? tr('停止语音输入') : mic === 'finishing' ? tr('正在识别') : mic === 'preparing' ? micWait : mic === 'off' ? tr('语音输入不可用：{0}', reasonText(dict.reason)) : tr('语音输入')}
             title={mic === 'listening' ? tr('停止语音输入') : mic === 'finishing' ? tr('正在识别') : mic === 'preparing' ? micWait : mic === 'off' ? reasonText(dict.reason) : tr('语音输入')}><Icon name="mic" /></button>}
           <span className="send-slot">
-            <button key="send" className="send" onMouseDown={(e) => e.preventDefault()} onClick={(e) => submit(e.altKey)} disabled={!canSend} aria-label={disabled ? tr('还没连上，暂时发不出去') : blockedReason || (failedAtt ? tr('有附件没传上去，重试或移除后再发') : onCancelEdit ? tr('保存') : stopMode && !cmd ? busyTip : tr('发送'))} title={disabled ? tr('还没连上，暂时发不出去') : blockedReason || (failedAtt ? tr('有附件没传上去，重试或移除后再发') : onCancelEdit ? tr('保存') : stopMode && !cmd ? busyTip : tr('发送'))}><Icon name={onCancelEdit ? 'check' : 'send'} /></button>
+            {(!onCancelEdit && !hasInput && stopMode) ? (
+              <button key="stop" className="send stop" onClick={onStop} aria-label={queued ? tr('停止这一轮，排着的下一条会接上') : tr('停止回复')} title={queued ? tr('停止这一轮，排着的下一条会接上') : tr('停止回复')}><Icon name="stop" fill /></button>
+            ) : (
+              <button key="send" className="send" onMouseDown={(e) => e.preventDefault()} onClick={(e) => submit(e.altKey)} disabled={!canSend} aria-label={disabled ? tr('还没连上，暂时发不出去') : blockedReason || (failedAtt ? tr('有附件没传上去，重试或移除后再发') : onCancelEdit ? tr('保存') : stopMode && !cmd ? busyTip : tr('发送'))} title={disabled ? tr('还没连上，暂时发不出去') : blockedReason || (failedAtt ? tr('有附件没传上去，重试或移除后再发') : onCancelEdit ? tr('保存') : stopMode && !cmd ? busyTip : tr('发送'))}><Icon name={onCancelEdit ? 'check' : 'send'} /></button>
+            )}
           </span>
-          {stopMode && <button key="stop" className="send stop" onClick={onStop} aria-label={queued ? tr('停止这一轮，排着的下一条会接上') : tr('停止回复')} title={queued ? tr('停止这一轮，排着的下一条会接上') : tr('停止回复')}><Icon name="stop" fill /></button>}
         </div>
       </div>
     </div>
   )
 }
 
-// ---------- WP-3：导览第 3 步的预制对话页（计划 §三 WP-3 表格逐字）----------
-// 顶栏「Familiar」+ 轻标「示例」；1 条用户气泡 + 1 条 Familiar 气泡（5 段，含 3 条编号事项）；底部沿用聊天输入布局。
-// 演示态的输入框只在视觉上一致（readOnly + disabled）：遮罩也吃点击，一个按键都到不了 Core。
+// 整轮对话共用一个高光。复用文件卡的图标和布局，不挂载打开、下载或菜单动作。
 function TourChat() {
   return (
     <div className="chat main-chat tour-chat">
-      <div className="tour-chat-head">
-        <span className="t-card-title grow">{TOUR_CHAT_HEAD}</span>
-        <span className="tour-chip">{TOUR_SAMPLE}</span>
-      </div>
       <div className="thread tour-thread">
         <div className="thread-inner" role="log" aria-live="off" aria-label={tr('聊天记录')}>
-          <div className="msg user first">
-            <div className="bubble-wrap"><div className="bubble tour-bubble-text">{TOUR_CHAT_USER}</div></div>
-          </div>
-          {/* 第 3 步的 Spotlight 锚点：助手那条气泡 */}
-          <div className="msg assistant first" data-tour="chat-aha">
-            <div className="bubble-wrap"><div className="bubble tour-bubble-text">{TOUR_CHAT_REPLY.join('\n')}</div></div>
+          <div data-tour="chat-aha">
+            <div className="msg user first">
+              <div className="bubble-wrap"><div className="bubble tour-bubble-text">{TOUR_CHAT_USER}</div></div>
+            </div>
+            <div className="msg assistant first">
+              <div className="bubble-wrap"><div className="bubble tour-bubble-text">{TOUR_CHAT_REPLY}</div></div>
+              {TOUR_GOALS.map(({ goal_id, title, card }) => (
+                <div key={goal_id} className="card-slot">
+                  <div className="bubble card-host">
+                    <div className="pcard sq file-card">
+                      <div className="file-row">
+                        <div className="file-main">
+                          <span className="file-open">
+                            <FileBadge ext={card.ext} />
+                            <span className="file-name">{card.ready ? title + '.' + card.ext : title}</span>
+                          </span>
+                          <span className="t-caption muted">{card.ready && typeName(card.ext) + ' · '}{card.status}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>
@@ -1433,14 +1526,17 @@ function AttachStrip({ k, drafts }: { k: string; drafts: Draft[] }) {
         const busy = d.status === 'uploading'
         const label = d.status === 'error' ? d.err || tr('没传上去，点一下重试') : d.status === 'waiting' ? tr('等待上传') : busy ? tr('正在上传') : ''
         const ext = (d.name.split('.').pop() || '').toLowerCase()
+        const content = <>
+          {d.kind === 'image' && d.preview
+            ? <DraftImage preview={d.preview} alt={d.name} />
+            : <><FileBadge ext={ext} size={36} /><span className="attach-meta"><span className="ell">{d.name}</span><span className="xs muted ell">{label || fmtSize(d.size)}</span></span></>}
+          {busy && <span className="attach-ring" style={{ ['--p' as string]: Math.round(d.progress * 100) }} aria-hidden="true" />}
+        </>
         return (
           <div key={d.id} role="listitem" className={`attach-item ${d.kind} ${d.status}`} title={label ? `${d.name} · ${label}` : d.name}>
-            <button className="attach-body" onClick={() => d.status === 'error' && s.retry(k, d.id)} disabled={d.status !== 'error'} aria-label={d.status === 'error' ? tr('重新上传 {0}', d.name) : d.name}>
-              {d.kind === 'image' && d.preview
-                ? <DraftImage preview={d.preview} alt="" />
-                : <><FileBadge ext={ext} size={36} /><span className="attach-meta"><span className="ell">{d.name}</span><span className="xs muted ell">{label || fmtSize(d.size)}</span></span></>}
-              {busy && <span className="attach-ring" style={{ ['--p' as string]: Math.round(d.progress * 100) }} aria-hidden="true" />}
-            </button>
+            {d.status === 'error'
+              ? <button type="button" className="attach-body" onClick={() => s.retry(k, d.id)} aria-label={tr('重新上传 {0}', d.name)}>{content}</button>
+              : <div className="attach-body">{content}</div>}
             <button className="attach-x" onClick={() => s.remove(k, d.id)} aria-label={tr('移除 {0}', d.name)}><Icon name="close" size={12} /></button>
           </div>
         )

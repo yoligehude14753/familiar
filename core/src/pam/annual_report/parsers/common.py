@@ -122,6 +122,8 @@ def iter_jsonl(path: Path, *, max_line: int = 8_000_000,
 def _json_safe_int(text: str):
     """JSON 大整数不触发 Python 4300 位限制，也不变成 float：超安全范围的数字保留原十进制文本。
     这样 token 维度会被当缺失，但大整数消息 ID 仍保留原值、不会因哨兵而把不同回合误合并。"""
+    if len(text) < 16:  # 常见的时间、用量和流式片段序号一定在安全范围内
+        return int(text)
     digits = text[1:] if text.startswith("-") else text
     if len(digits) > 16:
         return text
@@ -175,37 +177,39 @@ def _iter_lines(path: Path, max_line: int) -> Iterator[tuple[int, bytes]]:
 
 def _split_lines(read: Callable[[int], bytes], max_line: int) -> Iterator[tuple[int, bytes]]:
     """把 `read(n)` 的字节流切成行：超长行原地丢弃（不攒进内存），行尾 `\\r` 去掉（Windows 上写的会话）。"""
-    buf = b""
+    buf = bytearray()
     overflow = False  # 这一行的前半段已被判超长：读到换行为止都丢
     line_no = 0
     while True:
         chunk = read(_CHUNK)
         if not chunk:
             break
-        buf += chunk
         pos = 0
-        while True:
-            nl = buf.find(b"\n", pos)
-            if nl < 0:
-                break
-            line = buf[pos:nl]
-            pos = nl + 1
-            line_no += 1
-            if overflow:
-                overflow = False
-                continue
-            if len(line) > max_line:
-                log.debug("超长行跳过（%d 字节 > %d）", len(line), max_line)
+        while pos < len(chunk):
+            # 只在新读的块里找换行。跨块的大行不反复复制、搜索已读前缀。
+            nl = chunk.find(b"\n", pos)
+            end = len(chunk) if nl < 0 else nl
+            if not overflow and len(buf) + end - pos > max_line:
+                overflow = True
+                buf.clear()
                 record_parse_error()
-                continue
-            yield line_no, (line[:-1] if line.endswith(b"\r") else line)
-        buf = buf[pos:]
-        if len(buf) > max_line:
-            overflow = True
-            buf = b""
-            record_parse_error()
+            if nl < 0:
+                if not overflow:
+                    buf.extend(chunk[pos:])
+                break
+            line_no += 1
+            if not overflow:
+                if buf:
+                    buf.extend(chunk[pos:nl])
+                    line = bytes(buf)
+                    buf.clear()
+                else:
+                    line = chunk[pos:nl]
+                yield line_no, (line[:-1] if line.endswith(b"\r") else line)
+            overflow = False
+            pos = nl + 1
     if buf and not overflow and len(buf) <= max_line:
-        yield line_no + 1, (buf[:-1] if buf.endswith(b"\r") else buf)
+        yield line_no + 1, bytes(buf[:-1] if buf.endswith(b"\r") else buf)
 
 
 def read_json(path: Path) -> object | None:

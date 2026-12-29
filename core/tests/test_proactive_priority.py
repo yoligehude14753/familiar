@@ -111,12 +111,17 @@ async def test_proactive_never_cancels_user_and_user_does_not_wait_on_it():
     f.release("user")
     await settle()
     assert "start pro" in f.log
-    user2 = asyncio.create_task(g.run(p, f.call("user2"), prio=mg.USER))  # 主动链路在途时他又开口：直接进门，主动链路不被撤也不挡他
+    user2 = asyncio.create_task(g.run(p, f.call("user2"), prio=mg.USER))  # 唯一名额先让给用户，主动调用排回原位
     await settle()
-    assert "start user2" in f.log and "cancel pro" not in f.log
-    f.release("pro")
+    assert f.log == ["start user", "end user", "start pro", "cancel pro", "start user2"]
+    assert g.busy(g.lane(p)) == 1 and not pro.done()
     f.release("user2")
-    await asyncio.gather(user, pro, user2)
+    await settle()
+    assert f.log[-2:] == ["end user2", "start pro"] and g.preempted == 1
+    assert g.busy(g.lane(p)) == 1
+    f.release("pro")
+    assert await asyncio.gather(user, pro, user2) == ["user", "pro", "user2"]
+    assert g.busy(g.lane(p)) == 0
 
 
 # ---------- 主动链路排在事件、目标、闲时前面；它自己不撤后台 ----------

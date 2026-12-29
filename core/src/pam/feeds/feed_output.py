@@ -64,6 +64,13 @@ def summary(kind: str, data: dict, host_text: str) -> str:
     return _clip(text.strip() or str(data.get("title") or ""), n)
 
 
+def is_scan_receipt(body: str) -> bool:
+    """只排除整条都是扫描回执的产物。标题相同的报告、附有实际要点的摘要仍可同步。"""
+    return bool(re.fullmatch(
+        r"(?:已)?(?:按|根据|基于)\s*(?:\d{1,2}[:：]\d{2}\s*的?\s*)?扫描结果(?:挂出|发布|生成|更新)[。.!！]?",
+        body.strip()))
+
+
 def _where(app: "App", sid: str, lang: str) -> str:
     from ..chat.session_store import MAIN
 
@@ -107,7 +114,10 @@ def on_attach(app: "App", ev: dict) -> dict | None:
     title = str(data.get("title") or art["title"] or "").strip()
     links = {"artifact_id": aid, "source_session_id": sid, "source_message_id": mid, "source_presentation_id": ev.get("presentation_id"), "output_source": source,
              "card_kind": ev["kind"]}
-    body, reason = summary(ev["kind"], data, msg["content"]), why(app, source, sid, meta)
+    body = summary(ev["kind"], data, msg["content"])
+    if is_scan_receipt(body):
+        return None
+    reason = why(app, source, sid, meta)
     old = app.db.one("SELECT unit_id FROM units WHERE origin='output' AND artifact_id=? AND deleted=0 ORDER BY created_at DESC LIMIT 1", (aid,))
     if old:
         with app.db.write() as c:

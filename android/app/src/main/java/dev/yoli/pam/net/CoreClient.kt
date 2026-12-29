@@ -88,8 +88,7 @@ sealed interface Offline {
     data class Network(val base: String?) : Offline
 }
 
-/** 公网入口上这台手机还没有一次性加入链接：统一登录之后没有静态凭据、也没有 6 位确认可走，
- *  Core 回的 401 / 503 就是「先去电脑上拿加入链接」。连接循环停在 AuthFailed，界面给扫码 / 粘贴。 */
+/** 免登录被明确拒绝，等待用户扫码 / 粘贴链接或更新凭据。 */
 class JoinRequiredException : Exception("join_required")
 
 /**
@@ -122,7 +121,7 @@ class CoreClient(
     private val scope: CoroutineScope,
     /** 每次连接前取凭据（没有令牌就自动登录）；失败抛异常，按断线退避重试。 */
     private val credentials: suspend () -> Credentials,
-    /** hello 被拒时刷新令牌 / 重新自动登录；成功返回 true。 */
+    /** hello 被拒时刷新令牌 / 重新自动登录；成功返回 true，明确拒绝抛 [JoinRequiredException]。 */
     private val refreshAuth: suspend () -> Boolean,
     private val seqStore: SeqStore,
     private val pingIntervalMs: Long = 25_000,
@@ -167,6 +166,8 @@ class CoreClient(
     /** 已通过 Noise msg2 的候选在未获准兑换前的保留上限（服务端 msg1→msg3 10 s） */
     private val joinPreparedTtlMs: Long = JOIN_PREPARED_TTL_MS,
     private val joinTickMs: Long = 25L,
+    /** 只读本机凭据，检查唤醒时是否已换会话，无需探测线路或登录。 */
+    private val sessionTokens: () -> Pair<String, String>? = { null },
 ) {
     /** epoch：上次 hello_ok 的数据纪元，hello 带上（别的设备重置 / 导入后对不上，Core 回 reset）；不存的实现一直 null */
     interface SeqStore {
@@ -234,6 +235,8 @@ class CoreClient(
     /** 403（AuthZ）就地提示的出口：参数是 Core 的错误码（拿不到时为 null，界面给通用句）。
      *  与 [onAuth] / [refreshAuth] 那条「重新配对」的路完全分开——授权失败不是登录失效，绝不清凭据、绝不跳配对页。 */
     var onAuthZ: ((code: String?) -> Unit)? = null
+    /** 只有当前会话的免登录也被拒绝时，才提示重新加入。 */
+    var onJoinRequired: ((Rejection?) -> Unit)? = null
     /** 一次 403 风暴（同一批请求同时被拒）只提示一次 */
     private val authZAt = AtomicLong(0)
 
@@ -336,12 +339,12 @@ class CoreClient(
     data class Rejection(val message: String, val coreChanged: Boolean)
     @Volatile var lastRejection: Rejection? = null
         private set
+    private data class SessionKey(val host: String, val tokens: Pair<String, String>?)
+    private fun sessionKey() = SessionKey(bound(), sessionTokens())
+    @Volatile private var needsJoin: SessionKey? = null
     /** 一次用户加入操作（扫码 / 粘贴 / 手动重试）的身份与绝对截止时间（单调时钟 ms）；
      *  node_taken 自动换标识重放保留原 operationId 与截止时间，实际连接尝试由 connectGen 递增。同时用 [policyLock] 串行。 */
     @Volatile var joinOperationId: Long = 0L
-        private set
-    /** 当前正在处理 AuthRejected 的加入操作身份（-1 = 普通会话）；App.refresh 只清理这个身份的链接，旧认证失败不会清掉新扫码。 */
-    @Volatile var authFailureOperationId: Long = -1L
         private set
     @Volatile private var joinDeadline: Long = Long.MAX_VALUE
     private var joinOperationSeq = 0L
@@ -402,7 +405,9 @@ class CoreClient(
     /** 现在连着哪条入口（规整后的地址，hello_ok 之后才有）；没连着 null */
     @Volatile var connectedBase: String? = null
         private set
-    /** 最近一次提交的 hello_ok 原文（原生传输桥 transport.hello 透传给页面）；断线清空，避免重放旧 core 的配置。 */
+    /** 最近一次提交的 hello_ok 公开字段（原生传输桥 transport.hello 透传给页面）：保留全部公开字段，
+     *  只剔除协议信封 type 与原生独占的凭据控制面（auth / refresh_token / device_secret / access_token）；
+     *  断线清空，避免重放旧 core 的配置。 */
     @Volatile var lastHelloRaw: JsonObject? = null
         private set
     /** 主动换入口：断开当前连接、下一轮直连 base（不算一次失败、不退避） */
@@ -449,7 +454,10 @@ class CoreClient(
 
     @Synchronized
     fun start() {
-        if (loop?.isActive == true) return
+        if (loop?.isActive == true) {
+            if (needsJoin != null) wake.trySend(Unit)
+            return
+        }
         loop = scope.launch { runLoop() }
     }
 
@@ -552,6 +560,18 @@ class CoreClient(
     private suspend fun runLoop() {
         while (scope.isActive) {
             resumed = false
+            // 前台、切网、残留的 wake 只能触发本地复核。扫码可以越过旧会话，失败后仍不能重发旧票。
+            val blocked = needsJoin
+            if (blocked != null) {
+                if (blocked != sessionKey()) {
+                    needsJoin = null
+                    backoff.reset()
+                } else if (!joinWindowOpen()) {
+                    setState(ConnState.AuthFailed("join_required"))
+                    wake.receive()
+                    continue
+                }
+            }
             // 调用 credentials() 前固定本轮身份快照：凭据获取期间若用户重新扫码/粘贴（新操作）或截止时间已到，
             // 返回的旧凭据不得进入 connectOnce（也不得把旧链接带进新操作）。
             val round = synchronized(policyLock) { JoinRound(joinOperationId, joinDeadline) }
@@ -568,9 +588,8 @@ class CoreClient(
                 waitWrongCore(e.hostId, null); continue
             } catch (e: JoinRequiredException) {
                 if (roundReplaced()) continue
-                // 没有加入链接就没有登录通道：不空转，界面显示「这台手机还没有加入」+ 扫码 / 粘贴（ConnectCover）
                 setState(ConnState.AuthFailed(e.message ?: "join_required"))
-                withTimeoutOrNull(30_000) { wake.receive() }
+                wake.receive()
                 continue
             } catch (e: JoinRetryLater) {
                 if (roundReplaced()) continue
@@ -583,8 +602,18 @@ class CoreClient(
             } catch (e: Exception) {
                 if (roundReplaced()) continue
                 val d = backoff.nextDelayMs()
-                setState(ConnState.Waiting(backoff.attempt, d, e.message ?: e.javaClass.simpleName))
+                // 首次登录的 503 仍给扫码入口，同时按退避等待服务恢复，不锁住会话。
+                if (e is AuthException && ApiError.joinRequired(e.status)) setState(ConnState.AuthFailed("join_required"))
+                else setState(ConnState.Waiting(backoff.attempt, d, e.message ?: e.javaClass.simpleName))
                 withTimeoutOrNull(d) { wake.receive() }
+                continue
+            }
+            if (needsJoin != null && cred.pairingToken == null) {
+                // 加入窗口尚未结束但链接已被清走：不能退回原来那张已拒绝的票。
+                if (needsJoin == sessionKey()) {
+                    setState(ConnState.AuthFailed("join_required"))
+                    wake.receive()
+                }
                 continue
             }
             // 凭据返回后、进入 connectOnce 前重新核对同一操作；旧轮次结果直接作废。
@@ -630,20 +659,54 @@ class CoreClient(
                 is Outcome.Outdated -> waitUserRetry(outcome.side)
                 is Outcome.WrongCore -> { lastFailedUrl = cred.base; waitWrongCore(outcome.hostId, cred.base) }
                 is Outcome.AuthRejected -> {
-                    authFailureOperationId = if (cred.pairingToken != null) activeRound.operationId else -1L
+                    // 扫码握手只有 HTTP 401 / 关闭码而没有错误帧时，同样仅拒绝这次加入，不拿旧会话去刷新。
+                    if (cred.pairingToken != null) {
+                        waitJoinRejected("unauthorized", outcome.message, activeRound.operationId)
+                        continue
+                    }
+                    val session = sessionKey()
+                    if (session.tokens != null && session.tokens.first != cred.accessToken) {
+                        noiseTok = null
+                        continue
+                    }
                     lastRejection = Rejection(outcome.message, outcome.coreChanged)
                     // 契约 2：仅走中继时不必先试 HTTP（中继不转 HTTP，/v1/auth/refresh 一定不通）——下一轮直接用 Noise 首帧 hello
                     // 发 refresh_token 换新令牌；Core 走既有 hello_ok.auth 回新会话（onAuth 落盘），这条连接继续用，不用回家连 Wi-Fi。
                     val viaNoise = nextNoiseToken(cred)
                     if (viaNoise != null) { noiseTok = viaNoise; backoff.reset(); continue }
-                    if (try { refreshAuth() } catch (_: DeviceRemovedException) { waitRejoin(); continue } catch (e: WrongCoreException) { waitWrongCore(e.hostId, cred.base); continue }) continue
+                    val unavailable = try {
+                        if (refreshAuth()) {
+                            // 成功后必须改用新 access_token，不能沿用上一轮的 Noise 预置票。
+                            noiseTok = null
+                            continue
+                        }
+                        null
+                    } catch (_: DeviceRemovedException) {
+                        waitRejoin(); continue
+                    } catch (e: WrongCoreException) {
+                        waitWrongCore(e.hostId, cred.base); continue
+                    } catch (e: java.io.IOException) {
+                        e.javaClass.simpleName
+                    } catch (e: Exception) {
+                        when {
+                            e is JoinRequiredException || (e is AuthException && ApiError.isAuthN(e.status)) -> {
+                                noiseTok = null
+                                needsJoin = session
+                                if (!roundReplaced() && session == sessionKey()) onJoinRequired?.invoke(lastRejection)
+                                continue
+                            }
+                            e is AuthException -> "HTTP ${e.status}"
+                            else -> throw e
+                        }
+                    }
                     // HTTP /v1/auth/refresh 这条路也走不通（地址全不可达 / 中继不转 HTTP / 网关没有这个接口）：这就是出门 >12h 后
                     // 必须回家连 Wi-Fi 的根因，改走 Noise 那条路。票由 AuthApi.refresh 记下（那一刻它已经拿到存着的 refresh_token）。
                     val viaNoiseLater = nextNoiseToken(cred, afterHttp = true)
                     if (viaNoiseLater != null) { noiseTok = viaNoiseLater; backoff.reset(); continue }
-                    // 鉴权失败不停循环：按退避继续自动登录，界面按「连不上」显示（onboarding-empty §8.1）
+                    // 暂时不可达不应把用户送到重新加入页。
                     val d = backoff.nextDelayMs()
-                    setState(ConnState.AuthFailed(outcome.message))
+                    setState(if (unavailable != null) ConnState.Waiting(backoff.attempt, d, unavailable)
+                        else ConnState.AuthFailed(outcome.message))
                     withTimeoutOrNull(d) { wake.receive() }
                 }
                 is Outcome.Rejected -> waitJoinRejected(outcome.code, outcome.message, activeRound.operationId)
@@ -725,14 +788,22 @@ class CoreClient(
     }
     private val rejoinWake = Channel<Unit>(Channel.CONFLATED)
     /** 「重新连接」已带 rejoin 重新登录成功：恢复连接循环 */
-    fun rejoin() { joinRejectWake.trySend(Unit); rejoinWake.trySend(Unit) }
+    fun rejoin() {
+        if (needsJoin != null) wake.trySend(Unit)
+        joinRejectWake.trySend(Unit)
+        rejoinWake.trySend(Unit)
+    }
 
     /** 扫码加入被 Core 终态拒绝（node_taken 之类）：停在 [ConnState.JoinRejected]，**不重试**——
      *  同一个 node_id / 同一张一次性令牌再来多少次都是同一个结果（以前是 60 秒里白连 30 次，界面还说「链接已失效」）。
      *  用户重新扫码（[rejoin]）或点重试（[reconnectNow]）才继续。 */
     private suspend fun waitJoinRejected(code: String, message: String, operationId: Long) {
-        AppLog.w("Join", "Core 拒绝了这次加入：${code}（终态，不重试）")
-        setState(ConnState.JoinRejected(code, message, operationId))
+        synchronized(policyLock) {
+            if (joinOperationId != operationId) return
+            joinRejectWake.tryReceive() // 启动本次扫码的唤醒不能再放行已被拒绝的同一张链接。
+            AppLog.w("Join", "Core 拒绝了这次加入：${code}（终态，不重试）")
+            setState(ConnState.JoinRejected(code, message, operationId))
+        }
         joinRejectWake.receive()
         backoff.reset()
     }
@@ -1553,10 +1624,13 @@ class CoreClient(
                                             }
                                             backoff.reset()
                                             noiseTok = null
+                                            needsJoin = null
                                             lastFailedUrl = null; lastRejection = null; relayRetried = false; pendingReason.set(null)
                                             cred.base?.let { stats.handshakeOk(it) }
                                             connectedBase = cred.base?.let(AuthApi::normalize)
-                                            lastHelloRaw = f.raw
+                                            lastHelloRaw = f.raw?.let { raw ->
+                                                JsonObject(raw.filterKeys { it !in HELLO_PRIVATE_KEYS })
+                                            }
                                             f.roster?.let { r -> runCatching { onRoster?.invoke(r) } }
                                             helloSeq = f.seq
                                             // 发布顺序：先完整构造并绑定，再写 connectedAtMs，在 policyLock 内发布唯一可发送连接，最后发布 generation 与 Connected。
@@ -1610,6 +1684,13 @@ class CoreClient(
                                 if (f.event == "deps.status") _depsOk.value = depsOkOf(f.payload)
                                 if (f.event == "voice.model") _voiceServer.value = _voiceServer.value.after(dev.yoli.pam.voice.AsrRoute.CoreModel.of(f.payload))
                                 if (f.event == "agent.status") AgentStatus.of(f.payload)?.let { a -> _status.value = _status.value + (a.sessionId to a) }
+                                // 顶层语音帧现在也统一走协议无关的 Event 通道：合法带 id 的帧再喂给原生听写引擎。
+                                if (f.seq == null && f.payload.str("type") == f.event &&
+                                    (f.event == "voice.transcript" || f.event == "voice.error")) {
+                                    f.payload.str("id")?.takeIf { it.isNotBlank() }?.let { id ->
+                                        _voice.tryEmit(Frame.Voice(f.event, id, f.payload))
+                                    }
+                                }
                                 _events.emit(f)
                             }
                             is Frame.Invoke -> if (markInvoke(f.id)) {
@@ -2108,6 +2189,8 @@ class CoreClient(
         val RETRY_LATER_CODES = setOf("timeout", "too_large", "overloaded")
         const val RETRY_LATER_BACKOFF_MS = 800L
         private val READ_ONLY_METHODS = setOf("chat.history", "chat.unread_count", "core.status", "background.status")
+        /** hello_ok 交给页面时要剔除的协议信封与原生凭据控制面；其余公开字段全部透传，不维护字段白名单。 */
+        private val HELLO_PRIVATE_KEYS = setOf("type", "auth", "refresh_token", "device_secret", "access_token")
         /** 纯读请求：自动重试一次；写类绝不自动重试（第一次可能已经做了一半） */
         fun isReadMethod(method: String): Boolean = method.endsWith(".list") || method.endsWith(".get") || method in READ_ONLY_METHODS
 

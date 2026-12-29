@@ -91,7 +91,8 @@ def plan_for(tmp_path, **kw):
 def test_nvidia_windows_picks_by_memory_plus_vram(tmp_path):
     p = plan_for(tmp_path, smi="NVIDIA GeForce RTX 4090, 24564", mem=64)
     assert p["ok"] and p["model"] == "qwen-iq3s" and p["backend"] == "cuda" and p["gpu_vendor"] == "nvidia" and p["platform"] == "windows-x86_64" and p["service"] == "runkey"
-    assert p["download_gb"] == 94 and p["disk_need_gb"] >= 98 and p["minutes"] > p["download_minutes"] > 0 and "Strata" in p["text"]
+    assert p["download_gb"] == 94 and p["disk_need_gb"] >= 98 and p["minutes"] > p["download_minutes"] > 0 and "推理引擎" in p["text"]
+    assert "Strata" not in p["text"] and p["label"] in p["text"]
     small = plan_for(tmp_path, smi="NVIDIA GeForce RTX 3060, 12288", mem=32)
     assert small["ok"] and small["model"] == "swift-iq2xs"  # 32 + 12 - 5 = 39：IQ2_XS 档
 
@@ -213,6 +214,21 @@ def run_installer(tmp_path, argv, *, rc=0, log_text="", prior_terminal=False, sm
 
 def steps(lines):
     return [l for l in lines if l.startswith(("STEP:", "FAILURE:"))]
+
+
+def test_english_installer_uses_bundled_locale_for_plan_progress_and_failure(tmp_path, monkeypatch):
+    (tmp_path / "locale").write_text("en\n", encoding="utf-8")
+    monkeypatch.setattr(engine_win.respath, "repo_root", lambda: tmp_path)
+    plan = plan_for(tmp_path, smi="NVIDIA GeForce RTX 3060, 12288", mem=32)
+    assert plan["ok"] and plan["label"] == "Swift 1.5 IQ2_XS"
+    assert str(plan["disk_need_gb"]) in plan["text"] and str(plan["minutes"]) in plan["text"]
+    arm = plan_for(tmp_path, ENGINE_UNAME_M="ARM64")
+    assert not arm["ok"] and "Agent Computer" in arm["reason"] and "ARM64" in arm["reason"]
+    ok, progress, _, _ = run_installer(tmp_path / "ok", ["--yes"])
+    failed, failure, _, _ = run_installer(tmp_path / "fail", ["--yes"], rc=1, log_text="error: no space left")
+    assert ok == 0 and failed == 1 and "STEP:fail:model:Not enough disk space." in failure
+    copy = [plan["label"], plan["text"], arm["reason"], arm["next"], *progress, *failure]
+    assert not re.search(r"[一-鿿]|Strata|127\.0\.0\.1|install\.log|serve\.log", "\n".join(copy))
 
 
 def test_plan_only_prints_one_json_line_and_nothing_else(tmp_path):

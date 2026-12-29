@@ -82,7 +82,7 @@ export function BrowserFileCard({ bt }: { bt: BrowserTaskRecord }) {
         onChange={(ev) => { const l = Array.from(ev.currentTarget.files || []); ev.currentTarget.value = ''; if (l.length) sendDevice(newUp(l)) }} />
       <div className="bt-filecard-actions">
         {v.options.map((o) => <button key={o.source} className={`btn sm ${list?.source === o.source ? 'primary' : ''}`} disabled={busy && !up?.failed} onClick={() => choose(o.source)}>{o.label}</button>)}
-        {v.cancel && <button className="btn sm" disabled={busy && !up?.failed} onClick={() => { if (up) stopUp(up.ids); setUp(null); submit(null, []) }}>{v.cancel.label}</button>}
+        {v.cancel && <button className="btn sm" disabled={busy && !up} onClick={() => { if (up) stopUp(up.ids); setUp(null); submit(null, []) }}>{v.cancel.label}</button>}
       </div>
       {up && !up.failed && <progress className="bt-filecard-progress" value={up.progress} max={1} />}
       {list && (

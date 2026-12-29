@@ -67,7 +67,7 @@ async def test_block_restored_and_live_for_model(app):
     from pam.tools.file.local import after_write as _after_write
 
     app.ws.write(ps.PREFS, "# 主动消息偏好\n- 别聊天气\n")
-    _after_write(app, ps.PREFS)
+    await _after_write(app, ps.PREFS)
     text = app.ws.read(ps.PREFS)
     assert text.startswith("# 主动消息偏好\n- 别聊天气\n") and text.count(ps.BLOCK_BEGIN) == 1
     ps.update(app, {"snooze_until": "2099-01-01T00:00+08:00"})

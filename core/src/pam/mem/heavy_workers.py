@@ -12,6 +12,7 @@ import json
 import logging
 import sqlite3
 import hashlib
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Callable
 
@@ -76,43 +77,72 @@ def _sql(table: str, cols: tuple[str, ...], where: str, ranged: bool) -> str:
 
 def _scan(c: sqlite3.Connection, hit: Callable[[str], bool], table: str, cols: tuple[str, ...], where: str, seg: tuple[int, int] | None) -> list[int]:
     cur = c.execute(_sql(table, cols, where, seg is not None), seg or ())
+    if len(cols) == 1:  # 单列（观察正文冷表）别每行再造一次 " ".join 的临时串
+        return [r[0] for r in cur if hit(str(r[1] or ""))]
     return [r[0] for r in cur if hit(" ".join(str(x or "") for x in r[1:]))]
 
 
-def scan_hits(db_path: str, table: str, cols: tuple[str, ...], where: str, spec: tuple, workers: int = 1) -> list[int]:
-    """（子进程里）只读打开库，按 rowid 逐行比，返回命中的 rowid（升序）。比对输入是 forget_run.spec 给的 (说法, 遮掉的名字, 原文句子, 阈值)，
-    备份包是 ("fp", 说法, 指纹)。workers > 1 且表够大：按 rowid 切成段，由 workers 个工作进程并行比（各段读自己的只读连接）。"""
-    from .forget_run import make_hit
+_ScanItem = tuple[str, str, tuple[str, ...], str]
+_Segment = tuple[int, _ScanItem, tuple[int, int] | None]
 
-    c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
-    try:
-        lo, hi = (c.execute(f'SELECT MIN(rowid), MAX(rowid) FROM "{table}"').fetchone() or (None, None))
+
+def scan_plan(items: list[_ScanItem], workers: int, batch: bool) -> list[list[_Segment]]:
+    """只在叶进程里探查边界。各表分段交错分给至多 workers 个进程，不让一个进程独占一张大表。"""
+    tasks: list[_Segment] = []
+    for idx, item in enumerate(items):
+        db_path, table, _, _ = item
+        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)) as c:
+            try:
+                lo, hi = c.execute(f'SELECT (SELECT MIN(rowid) FROM "{table}"), (SELECT MAX(rowid) FROM "{table}")').fetchone()
+            except sqlite3.OperationalError as exc:
+                if batch and str(exc).startswith("no such table:"):  # 部分库没有这张表
+                    continue
+                raise
+        if lo is None and batch:
+            continue
         if workers <= 1 or lo is None or hi - lo < PAR_MIN_ROWS:
-            return _scan(c, make_hit(*spec), table, cols, where, None)
-    finally:
-        c.close()
-    import concurrent.futures as cf
-    import multiprocessing as mp
-
-    n = workers * SEG_PER_WORKER
-    step = -(-(hi - lo + 1) // n)
-    segs = [(a, min(a + step, hi + 1)) for a in range(lo, hi + 1, step)]
-    with cf.ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context("spawn"), initializer=_seg_init, initargs=(db_path, table, cols, where, spec)) as ex:
-        return [r for part in ex.map(_seg_scan, segs) for r in part]
+            tasks.append((idx, item, None))
+            continue
+        step = -(-(hi - lo + 1) // (workers * SEG_PER_WORKER))
+        for start in range(lo, hi + 1, step):
+            tasks.append((idx, item, (start, min(start + step, hi + 1))))
+    return [tasks[i::workers] for i in range(min(workers, len(tasks)))]
 
 
-_SEG: dict[str, Any] = {}
-
-
-def _seg_init(db_path: str, table: str, cols: tuple[str, ...], where: str, spec: tuple) -> None:
-    """工作进程起来时做一次：造命中判断（指纹表、三字组索引只建一回）、开只读连接。"""
+def scan_bundle(segments: list[_Segment], spec: tuple) -> list[tuple[int, list[int]]]:
+    """每包只构造一次命中判断。每段重新开只读短连接，核验时能看见 WAL 的最新提交。"""
     from .forget_run import make_hit
 
-    _SEG.update(c=sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=60), hit=make_hit(*spec), table=table, cols=cols, where=where)
+    hit = make_hit(*spec)
+    parts = []
+    for idx, (db_path, table, cols, where), seg in segments:
+        with closing(sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=60)) as c:
+            parts.append((idx, _scan(c, hit, table, cols, where, seg)))
+    return parts
 
 
-def _seg_scan(seg: tuple[int, int]) -> list[int]:
-    return _scan(_SEG["c"], _SEG["hit"], _SEG["table"], _SEG["cols"], _SEG["where"], seg)
+def merge_hits(items: list[_ScanItem], parts: list[tuple[int, list[int]]]) -> dict[tuple[str, tuple[str, ...], str], list[int]]:
+    keys = [(table, tuple(cols), where) for _, table, cols, where in items]
+    out: dict[tuple[str, tuple[str, ...], str], list[int]] = {k: [] for k in keys}
+    for idx, rows in parts:
+        out[keys[idx]].extend(rows)
+    for rows in out.values():
+        rows.sort()
+    return out
+
+
+def scan_hits(db_path: str, table: str, cols: tuple[str, ...], where: str, spec: tuple, workers: int = 1) -> list[int]:
+    """同步调用（包括已在子进程里的备份核验）原地扫描。并行调度只在 Core 的 Heavy 入口做。"""
+    item = (db_path, table, cols, where)
+    return scan_bundle([(0, item, None)], spec)[0][1]
+
+
+def scan_hits_batch(items: list[_ScanItem], spec: tuple, workers: int = 1) -> dict[tuple[str, tuple[str, ...], str], list[int]]:
+    """同步批量核验不创建进程，和并行路径共用分段、命中判断和结果合并。"""
+    parts = []
+    for bundle in scan_plan(items, max(1, workers), True):
+        parts.extend(scan_bundle(bundle, spec))
+    return merge_hits(items, parts)
 
 
 def scan_rids(app: Any, table: str, cols: tuple[str, ...], where: str, spec: tuple) -> list[int] | None:
@@ -128,7 +158,7 @@ def scan_rids(app: Any, table: str, cols: tuple[str, ...], where: str, spec: tup
 
 
 def scan_file(db_path: str, table: str, cols: tuple[str, ...], where: str, spec: tuple) -> list[int] | None:
-    """备份包副本（本进程已经在重活子进程里）：表不大返回 None（调用方原地比），大表直接在这里分段并行比。"""
+    """备份包副本（本进程已经在重活子进程里）：表不大返回 None（调用方原地比），大表直接在这里比，不再派生子进程。"""
     c = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=30)
     try:
         top = c.execute(f'SELECT MAX(rowid) FROM "{table}"').fetchone()
@@ -138,7 +168,7 @@ def scan_file(db_path: str, table: str, cols: tuple[str, ...], where: str, spec:
         c.close()
     if not top or (top[0] or 0) < SCAN_MIN_ROWS:
         return None
-    return scan_hits(db_path, table, cols, where, spec, scan_workers())
+    return scan_hits(db_path, table, cols, where, spec)
 
 
 # ---------- 2. 重建检索索引 ----------
@@ -180,5 +210,3 @@ class _SubIo:
                 raise
             self.c.execute("COMMIT")
         return cm()
-
-

@@ -82,7 +82,7 @@ export function useEvents(names: string[] | '*', fn: (e: EventFrame) => void) {
 /** useQuery 的状态：loading = 还没有数据在取；refreshing = 有数据、后台刷新中（别再把页面换成骨架屏）；error = 取失败；ready = 有数据且空闲 */
 export type QueryStatus = 'loading' | 'refreshing' | 'ready' | 'error'
 export const queryStatus = (data: unknown, fetching: boolean, error: string | null): QueryStatus =>
-  data == null ? (fetching || !error ? 'loading' : 'error') : fetching ? 'refreshing' : 'ready'
+  data == null ? (fetching ? 'loading' : 'error') : fetching ? 'refreshing' : 'ready'
 
 const invalidating = new WeakSet<CoreClient>()
 /** 每个连接挂一次：事件让登记过它的 key 过期，重新连上全部过期（断线期间可能错过事件） */
@@ -127,27 +127,38 @@ export function useQuery<T>(method: string, params: Record<string, unknown> = {}
   const [fetching, setFetching] = useState(true)
   const cur = useRef(key)
   cur.current = key
+  const runSeq = useRef(0)
+  const runRef = useRef<(force?: boolean) => Promise<void>>(() => Promise.resolve())
   const events = refetchOn.join(',')
   const run = useCallback((force = true) => {
     if (!c) return Promise.resolve()   // 没有 Core：没有东西可请求（空态由末尾的返回给出）
+    const mine = ++runSeq.current
     watchInvalidation(c)
     flight.watch(key, events ? events.split(',') : [])
     if (!force && flight.fresh(key) && queryCache.has(key)) { setData(queryCache.get(key) as T); setError(null); setFetching(false); return Promise.resolve() }
     setFetching(true)
     return flight.fetchResult<T>(key, () => c.request<T>(method, JSON.parse(pkey)), true)
       .then((r) => {
-        if (!acceptQueryResult(key, r)) return // 已被失效 / 新代次取代：不得写缓存或更新当前订阅
+        if (mine !== runSeq.current) return // 已有更新的请求：由它提交状态
+        if (!acceptQueryResult(key, r)) {
+          // 这次回包在途中被失效（事件 / 重连 / forget）取代，本组件也没有更新的请求在接：立刻拉一次新的，
+          // 绝不把「无数据 + 无错误 + 不在取」留成永久加载态。
+          if (cur.current === key) void runRef.current(true)
+          return
+        }
         const d = r.data
         if (boot) bootSet(c.session?.owner_id, 'sessions', (d as { sessions?: Session[] })?.sessions ?? [])
         if (cur.current !== key) return // 参数已经换了：当前 key 的旧响应只进自己的缓存，不覆盖现在的结果
         setData(d); setError(null)
       })
       .catch((e) => {
+        if (mine !== runSeq.current) return
         const token = e && typeof e === 'object' ? (e as { __queryToken?: number }).__queryToken : undefined
         if (cur.current === key && (token === undefined || flight.isCurrent(key, token))) setError(userError(e))
       }) // 只给用户文案（lib/errors.ts），原文在 CoreError.raw
-      .finally(() => { if (cur.current === key) setFetching(false) })
+      .finally(() => { if (mine === runSeq.current && cur.current === key) setFetching(false) })
   }, [c, method, pkey, key, boot, events])
+  runRef.current = run
   const online = conn.state === 'connected' || conn.state === 'local'
   // 刚从掉线恢复：断线期间可能错过事件，不看新鲜窗口，一定重拉；进页挂载（一直在线）才用新鲜窗口
   const wasOnline = useRef(online)

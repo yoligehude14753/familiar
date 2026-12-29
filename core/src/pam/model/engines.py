@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import hashlib
 import ipaddress
 import json
@@ -22,6 +23,7 @@ import math
 import os
 import platform
 import re
+import shutil
 import socket
 import sqlite3
 import sys
@@ -32,11 +34,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ..base import respath, oscompat
+from ..base import locale, respath, oscompat
 from ..guard import subproc
 from ..jobs import bg
 from ..base.rpc_base import Field, Route, Schema
-from . import engine_win
+from . import engine_probe, engine_win
+from .model_errors import public_model_result
 
 if TYPE_CHECKING:
     from ..app import App
@@ -51,13 +54,16 @@ PORTS: tuple[tuple[str, int], ...] = (("strata", 18099), ("strata", 8095), ("vll
 NAMES = {"strata": "Strata", "vllm": "vLLM", "sglang": "SGLang", "lmstudio": "LM Studio", "llamacpp": "llama.cpp", "ollama": "Ollama", "tgi": "TGI"}
 OWNERS = {"vllm": "vllm", "sglang": "sglang", "llamacpp": "llamacpp", "library": "ollama", "organization_owner": "lmstudio"}
 NOT_CHAT = re.compile(r"embed|rerank|bge-|whisper|tts|asr|clip|diffusion|sdxl|flux|nomic|minilm|(^|[-_/])e5-|gte-", re.I)  # 不能聊天的模型名
+DEFAULT_PORTS = {"strata": 18099, "vllm": 8000, "sglang": 30000, "lmstudio": 1234, "llamacpp": 8080, "ollama": 11434}
+CMD_PORT_RE = re.compile(r"(?:^|\s)--port(?:=|\s+)(\d{1,5})(?:\s|$)")
 SCRIPT: Path | None = respath.core_dir() / "scripts" / "detect_engines.sh"  # 仓库布局才有；没有就只用端口探测
 MAX_TRY = 3  # 一个引擎最多试几个模型
 FAIL_STREAK_MAX = 3
 KICK_BACKOFF_S = (30.0, 60.0, 120.0, 300.0)  # KICK_EVERY 指数退避阶梯（秒）；连续失败 / 加载中不每 30s 硬敲
 KICK_EVERY = KICK_BACKOFF_S[0]
 KICK_MAX_EVERY = KICK_BACKOFF_S[-1]
-LAN_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "192.168.0.0/16"))  # 白名单：只扫这两段里本机所在的 /24，其余一律不扫
+LAN_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))  # 白名单：只扫这三段里本机所在的 /24，其余一律不扫
+RESERVED_NET = ipaddress.ip_network("172.21.0.0/16")
 LAN_PORT_TIMEOUT = 0.4
 LAN_PARALLEL = 64  # 并发连接封顶 64：避免 /24 × 8 端口同时开 200 条连接把本机 socket / 对端状态表打满
 WIN_PLAN_TIMEOUT_S = engine_win.PLAN_BUDGET_S
@@ -129,6 +135,16 @@ def _host_port(base: str) -> tuple[str, int | None]:
     return host, port
 
 
+def _is_loopback_host(host: str) -> bool:
+    h = (host or "").strip("[]").lower()
+    if h in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+        return True
+    try:
+        return ipaddress.ip_address(h).is_loopback
+    except ValueError:
+        return False
+
+
 def _key(base: str) -> tuple[str, str, int | None, str]:
     """端点身份（含 scheme 与路径前缀）：localhost / ::1 / 0.0.0.0 当 127.0.0.1，末尾 /v1 与斜杠按同一 API 根处理。"""
     return _endpoint_parts(base)
@@ -169,6 +185,21 @@ async def _get(http: httpx.AsyncClient, url: str, timeout: float = 3.0):
     return data if kind == "json" else None
 
 
+async def _get_text(http: httpx.AsyncClient, url: str, timeout: float = 3.0) -> str | None:
+    """读纯文本只读接口（如 vLLM /metrics）：非 200、HTML、连不上都返回 None。"""
+    try:
+        r = await http.get(url, timeout=timeout)
+        if r.status_code != 200:
+            return None
+        ctype = (r.headers.get("content-type") or "").lower()
+        text = r.text or ""
+        if "text/html" in ctype or text.lstrip()[:1] == "<":
+            return None
+        return text
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+        return None
+
+
 def _is_sglang_info(sinfo: object) -> bool:
     """SGLang /get_server_info 的强身份字段；只有 context_length 不足以把服务认成 SGLang。"""
     return isinstance(sinfo, dict) and any(k in sinfo for k in ("model_path", "tokenizer_path", "max_running_requests"))
@@ -204,8 +235,13 @@ async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | No
             rows.append({"id": d})
         elif isinstance(d, dict) and isinstance(d.get("id"), str) and d["id"]:
             rows.append(d)
-    kind = next((OWNERS[o] for o in (str(d.get("owned_by") or "").lower() for d in rows) if o in OWNERS), "")
+    s = urlsplit(root)
+    host = s.hostname or ""
+    # owned_by 只是 /v1/models 自报字段：本机回环发现仍可作类型提示，远端 / 私网代理必须由引擎特征接口确认。
+    owned_kind = next((OWNERS[o] for o in (str(d.get("owned_by") or "").lower() for d in rows) if o in OWNERS), "")
+    kind = owned_kind if _is_loopback_host(host) else ""
     models, loaded, ctx = [d["id"] for d in rows], [], {}
+    total_slots = None
     for d in rows:
         n = (d.get("meta") or {}).get("n_ctx") if isinstance(d.get("meta"), dict) else None
         n = n or d.get("max_model_len") or d.get("context_length") or d.get("max_context_length")
@@ -217,15 +253,20 @@ async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | No
         ps = await _get(http, root + "/api/ps")
         if isinstance(ps, dict) and isinstance(ps.get("models"), list):
             kind = "ollama"
-            loaded = [m["name"] for m in ps["models"] if isinstance(m, dict) and isinstance(m.get("name"), str)]
-            for m in ps["models"]:
-                if isinstance(m, dict) and isinstance(m.get("context_length"), int) and m.get("name"):
-                    _set_ctx(ctx, [m["name"]], m["context_length"])
+            ps_rows = [m for m in ps["models"] if isinstance(m, dict) and isinstance(m.get("name") or m.get("model"), str)]
+            loaded = []
+            for m in ps_rows:
+                mname = m.get("name") or m.get("model")
+                matched = [mid for mid in models if engine_probe.ollama_same_model(mid, mname)]
+                if not models:
+                    matched = [mname]
+                loaded.extend(matched)
+                _set_ctx(ctx, matched, m.get("context_length"))
     if kind in ("", "lmstudio") and hint in ("", "lmstudio"):
         v0 = await _get(http, root + "/api/v0/models")
-        if isinstance(v0, dict) and isinstance(v0.get("data"), list):
+        rows0 = engine_probe._lmstudio_rows(v0)
+        if rows0:
             kind = "lmstudio"
-            rows0 = [d for d in v0["data"] if isinstance(d, dict) and isinstance(d.get("id"), str)]
             models = [d["id"] for d in rows0 if d.get("type") not in ("embeddings", "embedding")] or models
             loaded = [d["id"] for d in rows0 if d.get("state") == "loaded"]
             for d in rows0:
@@ -237,19 +278,37 @@ async def probe(http: httpx.AsyncClient, base: str, hint: str = "") -> dict | No
             kind = "strata"
             if isinstance(health.get("max_context"), int):
                 _set_ctx(ctx, models, health["max_context"])
+    if kind in ("", "llamacpp") and hint in ("", "llamacpp"):
+        props = await _get(http, root + "/props")
+        if engine_probe.is_llama_props(props):
+            kind = "llamacpp"
+            gs = props.get("default_generation_settings")
+            nctx = gs.get("n_ctx") if isinstance(gs, dict) and gs.get("n_ctx") else props.get("n_ctx")
+            if isinstance(nctx, (int, float)) and not isinstance(nctx, bool) and nctx > 0:
+                _set_ctx(ctx, models, nctx)
+            n = props.get("total_slots")
+            if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+                total_slots = n
     if not kind:
         sinfo = await _get(http, root + "/get_server_info")
         if _is_sglang_info(sinfo):
             kind = "sglang"
             if isinstance(sinfo.get("context_length"), int) and sinfo["context_length"] > 0:
                 _set_ctx(ctx, models, sinfo["context_length"])
+    if not kind:
+        # vLLM 的特征接口是 /metrics（vllm: 指标）；/v1/models 自报的 owned_by=vllm 不算确认。
+        metrics = await _get_text(http, root + "/metrics")
+        if metrics and re.search(r"(?m)^\s*vllm:", metrics):
+            kind = "vllm"
     kind = kind or "openai"  # hint 只决定额外探测哪个接口，不能凭端口/提示把普通 OpenAI 服务认成 Strata
-    s = urlsplit(root)
     e = {"kind": kind, "name": NAMES.get(kind, "OpenAI 兼容服务"), "base_url": root + "/v1", "host": s.hostname or "", "port": s.port,
-         "state": "running", "models": models, "loaded": loaded}
+         "state": "running", "models": models, "loaded": loaded, "total_slots": total_slots}
     cands = candidates(e)
     e["model"] = cands[0] if cands else None
     e["n_ctx"] = ctx.get(e["model"]) if e["model"] else None
+    if kind == "ollama" and e["model"]:
+        show = await engine_probe._ollama_show(http, {}, root, e["model"])
+        e["n_ctx"] = engine_probe._min_ctx(e["n_ctx"], engine_probe._ollama_num_ctx(show))
     e["note"] = "" if cands else "在运行，但里面还没有能聊天的模型"
     return e
 
@@ -280,8 +339,89 @@ def _win_machine() -> dict:
             "has_gpu": i["gpu_count"] > 0, "gpu_vendor": i["vendor"], "unified_memory": bool(engine_win.STRIX.search(i["gpu"] or ""))}
 
 
+def _desktop_binary(kind: str) -> str:
+    """桌面直接装的本机引擎可执行文件（不在 PATH 里也查常见安装位置）；没有就是没装。"""
+    home = Path(os.path.expanduser("~"))
+    candidates: list[Path] = []
+    if kind == "ollama":
+        names = ("ollama", "ollama.exe")
+        candidates += [Path("/Applications/Ollama.app/Contents/Resources/ollama"), home / ".local" / "bin" / "ollama"]
+        if os.environ.get("LOCALAPPDATA"):
+            candidates.append(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Ollama" / "ollama.exe")
+        if os.environ.get("PROGRAMFILES"):
+            candidates.append(Path(os.environ["PROGRAMFILES"]) / "Ollama" / "ollama.exe")
+    elif kind == "llamacpp":
+        names = ("llama-server", "llama-server.exe")
+        candidates += [Path("/opt/homebrew/bin/llama-server"), Path("/usr/local/bin/llama-server"),
+                       home / ".local" / "bin" / "llama-server"]
+    else:
+        return ""
+    for name in names:
+        try:
+            found = shutil.which(name)
+        except (AttributeError, OSError, TypeError):
+            found = None
+        if found:
+            return str(found)
+    for p in candidates:
+        try:
+            if p.is_file():
+                return str(p)
+        except OSError:
+            continue
+    return ""
+
+
+def _desktop_llama_model() -> str:
+    """先用显式指定的 GGUF，否则只在常见模型目录里找可启动的模型。"""
+    explicit = os.environ.get("LLAMA_MODEL", "").strip()
+    if explicit:
+        path = Path(explicit).expanduser()
+        return str(path) if path.is_file() else ""
+    home = Path.home()
+    hub = Path(os.environ.get("HF_HOME") or home / ".cache" / "huggingface") / "hub"
+    for root, patterns in ((home / "models", ("*.gguf", "*/*.gguf")),
+                           (home / ".lmstudio" / "models", ("*/*/*.gguf", "*/*.gguf")),
+                           (home / ".cache" / "lm-studio" / "models", ("*/*/*.gguf", "*/*.gguf")),
+                           (hub, ("models--*/snapshots/*/*.gguf",))):
+        for pattern in patterns:
+            for path in sorted(root.glob(pattern)):
+                if path.is_file() and "mmproj" not in path.name.lower() and is_chat_model(path.name):
+                    return str(path)
+    return ""
+
+
+def _desktop_engines(existing: list[dict]) -> list[dict]:
+    """非 systemd / docker 的桌面环境：探测已安装但停着的本机 Ollama / llama.cpp，给出可用的启停入口。"""
+    have = {str(e.get("kind") or "") for e in existing
+            if e.get("where") == "local" and e.get("kind") in ("ollama", "llamacpp")
+            and e.get("state") in ("running", "starting", "stopped")}
+    out: list[dict] = []
+    for kind in ("ollama", "llamacpp"):
+        if kind in have:
+            continue
+        exe = _desktop_binary(kind)
+        if not exe:
+            continue
+        q = f'"{exe}"' if any(ch.isspace() for ch in exe) else exe
+        label, port = NAMES[kind], DEFAULT_PORTS[kind]
+        if kind == "ollama":
+            cmd = f"{q} serve"
+        else:
+            model = _desktop_llama_model()
+            arg = f'"{model}"' if any(ch.isspace() for ch in model) else model
+            cmd = f"{q} -m {arg} --port {port}" if model else ""
+        out.append({"kind": kind, "name": label, "base_url": "", "host": "127.0.0.1", "port": port,
+                    "where": "local", "state": "stopped", "models": [], "loaded": [], "model": None,
+                    "n_ctx": None, "start_cmd": cmd, "auto_start": False,
+                    "auto_start_reason": "" if cmd else "未找到可用的 GGUF 模型文件",
+                    "note": "已安装，未启动",
+                    "_weights_gb": None, "_mem_fraction": None, "_desktop": True})
+    return out
+
+
 def lan_hosts() -> list[str]:
-    """Core 出口网卡所在 /24 的其它地址；出口地址不在白名单两段（192.168/16、10/8）里就不扫。"""
+    """Core 出口网卡所在 /24 的其它地址；出口地址不在白名单三段（10/8、172.16/12、192.168/16）里就不扫。"""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     try:
         s.connect(("10.255.255.255", 1))  # 不发包，只让系统选出口网卡
@@ -290,7 +430,7 @@ def lan_hosts() -> list[str]:
         return []
     finally:
         s.close()
-    if not any(ip in n for n in LAN_NETS):  # 只认白名单两段（ipaddress.is_private 还包含文档网段等，也不能用）
+    if ip in RESERVED_NET or not any(ip in n for n in LAN_NETS):
         return []
     return [str(h) for h in ipaddress.ip_network(f"{ip}/24", strict=False).hosts() if h != ip]
 
@@ -417,9 +557,36 @@ def _refs_for(refs: list[dict], base_url: str, model: str | None, wire_model: st
     return exact
 
 
+_MARKERS_CACHE: dict = {"sig": None, "items": []}
+
+
+def _markers_cache_sig() -> tuple:
+    """缓存键：标记文件的路径 + mtime_ns + 大小（外加 STRATA_BIN_DIR）：文件没动就不重复读盘和 realpath。"""
+    entries: list[tuple] = []
+    for d in _raw_marker_dirs():
+        path = d / "familiar-install.json"
+        try:
+            st = path.stat()
+        except OSError:
+            entries.append((str(path), None, None))
+        else:
+            entries.append((str(path), st.st_mtime_ns, st.st_size))
+    return (os.environ.get("STRATA_BIN_DIR") or "", tuple(entries))
+
+
 def _managed_markers() -> list[dict]:
     """严格校验 Familiar 安装标记；返回 [{valid, marker, error, path, data_dir}]，foreign 标记忽略。
-    Windows / macOS / Linux 分别按实际安装器写出的标记平台、服务类型和启动文件路径校验。"""
+    Windows / macOS / Linux 分别按实际安装器写出的标记平台、服务类型和启动文件路径校验。
+    按标记文件 mtime 缓存校验结果：模型请求热路径（compute_kind）不再反复同步 realpath / 读盘。"""
+    sig = _markers_cache_sig()
+    if _MARKERS_CACHE["sig"] == sig:
+        return copy.deepcopy(_MARKERS_CACHE["items"])
+    items = _read_managed_markers()
+    _MARKERS_CACHE.update(sig=sig, items=copy.deepcopy(items))
+    return items
+
+
+def _read_managed_markers() -> list[dict]:
     home = Path(os.path.expanduser("~"))
     out: list[dict] = []
     for d in _marker_dirs():
@@ -508,19 +675,40 @@ def _managed_port_conflict(m: dict, path: str, port: int, url: str) -> dict:
             "_start_block": "port_conflict", "_weights_gb": None, "_mem_fraction": None}
 
 
+def _default_port_for_kind(kind: str, start_cmd: str = "") -> int | None:
+    """停着的本机引擎的预期端口：优先启动命令里写的 --port，其次引擎默认端口。"""
+    m = CMD_PORT_RE.search(start_cmd or "")
+    if m and 1 <= int(m.group(1)) <= 65535:
+        return int(m.group(1))
+    k = str(kind or "").lower()
+    if k in ("llama.cpp", "llama_cpp"):
+        k = "llamacpp"
+    elif k == "lm-studio":
+        k = "lmstudio"
+    return DEFAULT_PORTS.get(k)
+
+
 def _engine_id(e: dict) -> str:
     if e.get("_engine_id"):
         return str(e["_engine_id"])
     kind = str(e.get("kind") or "engine")
     url = str(e.get("base_url") or "")
-    if e.get("where") == "running" or e.get("state") in ("running", "starting") and url:
+    if url:
         try:
             host, port = _host_port(url)
-            return f"e:{kind}:{host}:{port}"
         except ValueError:
-            pass
-    if url:
-        host, port = _host_port(url)
+            host, port = "", None
+        if host and port:
+            return f"e:{kind}:{host}:{port}"
+    # 停着的 systemd / 桌面引擎没有 base_url：用预期端口建立稳定身份，启动后运行态是同一个 e:<kind>:<host>:<port>，
+    # 不再用 sha1(start_cmd) 产生一个启动完成就永远对不上的实例 ID。
+    port = e.get("port") if isinstance(e.get("port"), int) and not isinstance(e.get("port"), bool) else None
+    if port is None:
+        port = _default_port_for_kind(kind, str(e.get("start_cmd") or ""))
+    host = str(e.get("host") or "127.0.0.1").lower()
+    if _is_loopback_host(host) or not host:
+        host = "127.0.0.1"
+    if port is not None:
         return f"e:{kind}:{host}:{port}"
     seed = str(e.get("start_cmd") or e.get("label") or e.get("kind") or "")
     return f"e:{kind}:local:" + hashlib.sha1(seed.encode()).hexdigest()[:10]
@@ -684,19 +872,25 @@ async def discover(app: "App", lan: bool = False) -> dict:
             elif not any(e["kind"] == kind and e.get("state") in ("running", "starting", "stopped") for e in engines):
                 cmd = str(se.get("start_cmd") or "")
                 weights = measured_weights_gb(se)
-                free_gb, free_from = _free_capacity(_machine(sc))
-                # 显存占用实在估不出来时把「未知」说出来（别让端上以为 0 GB）：权重没扫到、也没有 --mem-fraction-static
-                unknown = "" if (weights is not None or isinstance(se.get("mem_fraction"), (int, float))) else \
-                    (f"；暂未测到模型显存占用，当前空闲 {free_gb:g} GB {free_from}" if free_gb is not None else "；暂未测到模型显存占用")
-                eng = {"kind": kind, "name": NAMES.get(kind, kind or "引擎"), "base_url": url, "host": "127.0.0.1", "port": None, "where": "local",
+                try:
+                    st_host, st_port = _host_port(url) if url else ("127.0.0.1", None)
+                except ValueError:
+                    st_host, st_port = "127.0.0.1", None
+                if _is_loopback_host(str(st_host or "")) or not st_host:
+                    st_host = "127.0.0.1"
+                eng = {"kind": kind, "name": NAMES.get(kind, kind or "引擎"), "base_url": url, "host": st_host, "port": st_port, "where": "local",
                        "state": "stopped", "models": [], "loaded": [], "model": se.get("selected_model") or None, "n_ctx": None,
                        "start_cmd": cmd, "auto_start": bool(se.get("auto_start")), "auto_start_reason": str(se.get("auto_start_reason") or ""),
                        # 实测权重（脚本 hf_dir_bytes / manifest_bytes / stat 量的）：判「放不放得下」只用实测值，没扫到就是 None
                        "_weights_gb": weights, "_mem_fraction": se.get("mem_fraction"),
                        # 最近一次启动失败的真原因（Core 后台盯出来的，或容器自己 Exited 时的 docker logs 末条）
-                       "note": "装了但没在运行" + (f"（启动：{cmd}）" if cmd else "") + unknown}
+                       # start_cmd / 显存测量是 Core 的执行与判定元数据，用户行只给稳定状态。
+                       "note": "已安装，未启动"}
                 eng["_start_error"] = _start_error_for(last_start, kind, engine_id=_engine_id(eng), port=eng["port"]) or _script_start_error(se)
                 engines.append(eng)
+        for de in await asyncio.to_thread(_desktop_engines, engines):
+            de["_start_error"] = _start_error_for(last_start, de["kind"], engine_id=_engine_id(de), port=de["port"])
+            engines.append(de)
         if lan:
             engines += [e for e in await _scan_lan(http) if _key(e["base_url"]) not in seen]
     refs = _source_refs(app)
@@ -721,7 +915,11 @@ async def discover(app: "App", lan: bool = False) -> dict:
         e["availability"] = row.get("availability") if row is not None else None
         e["chat_capable"] = bool(candidates(e)) if e.get("state") in ("running", "starting") else (False if e.get("state") == "failed" else None)
     for e in engines:
-        e["start_error"] = e.pop("_start_error", None)  # 契约字段：最近一次启动失败（提炼原因 + 原始尾部日志）或 None
+        e["start_error"] = e.pop("_start_error", None)
+        if e["start_error"]:
+            failure = e["start_error"]
+            failure["text"] = failure["error"] = _start_summary(failure["code"], locale.effective(app))
+            failure["fail_text"] = None
     machine = _machine(sc)
     for e in engines:  # 停着的本机引擎：算一次「用户点启动放不放行」。和 auto_start（自动拉起，更严）是两条独立的判定，端上分开读
         if e["where"] == "local" and e["state"] == "stopped":
@@ -739,10 +937,9 @@ async def discover(app: "App", lan: bool = False) -> dict:
                 acts = ["verify_and_use"]
             elif not e.get("source_ids"):
                 acts = ["adopt"]
-        elif state == "stopped" and e.get("_start_ok") and e.get("_managed"):
+        elif state == "stopped" and e.get("where") == "local" and e.get("_start_ok") \
+                and (e.get("_managed") or start_argv(e)[0] is not None):
             acts = ["start_and_use"]
-        elif state == "stopped" and e.get("where") == "local" and start_argv(e)[0] is not None:
-            acts = ["start"]
         elif state == "failed" and e.get("_marker_error") and e.get("_marker_error") != "port_conflict":
             acts = ["install_and_use"]
         e["actions"] = acts
@@ -761,46 +958,56 @@ async def _resolve_adopt_instance(app: "App", base_url: str, engine_id: str | No
     raw = str(engine_id or "").strip() or None
     root = _root(base)
     if base and not re.match(r"^https?://[^\s/]+$", root):
-        return None, {"saved": False, "checks": [], "error": "地址要写成 http://主机:端口"}
+        return None, {"saved": False, "checks": [], "error": ("Enter the full engine address, including http:// or https:// and the port." if locale.effective(app) == "en" else "请输入完整的引擎地址，例如 http://主机:端口。")}
     if not base and not raw:
-        return None, {"saved": False, "checks": [], "error": "缺少参数：base_url"}
+        return None, {"saved": False, "checks": [], "error": ("Enter the engine address." if locale.effective(app) == "en" else "请填写引擎地址。")}
     found = await discover(app, lan=False)
     rows = found.get("engines") or []
     if raw:
         exact = next((x for x in rows if x.get("engine_id") == raw), None)
         if exact is not None:
             if base and (not exact.get("base_url") or _key(exact["base_url"]) != _key(root)):
-                return None, {"saved": False, "checks": [], "engine_id": raw, "error": "指定的引擎实例不在这个地址上",
+                return None, {"saved": False, "checks": [], "engine_id": raw, "error": ("The engine address changed. Search again." if locale.effective(app) == "en" else "引擎地址已变更，请重新查找。"),
                               "reason_code": "engine_mismatch"}
             if exact.get("state") != "running":
-                return None, {"saved": False, "checks": [], "engine_id": raw, "error": "这个引擎实例没在运行",
+                return None, {"saved": False, "checks": [], "engine_id": raw, "error": ("This engine is not running." if locale.effective(app) == "en" else "这个引擎没有运行。"),
                               "reason_code": "engine_not_found"}
             return {"engine_id": raw, "base_url": base or str(exact.get("base_url") or ""), "engine": exact}, None
         if not base:
-            return None, {"saved": False, "checks": [], "engine_id": raw, "error": "没有找到这个引擎实例，请重新发现",
+            return None, {"saved": False, "checks": [], "engine_id": raw, "error": ("Engine not found. Search again." if locale.effective(app) == "en" else "没有找到这个引擎，请重新查找。"),
                           "reason_code": "engine_not_found"}
         return {"engine_id": raw, "base_url": base}, None
     key = _key(root)
     same = [x for x in rows if x.get("base_url") and _key(x["base_url"]) == key]
     if len(same) > 1:
         return None, {"saved": False, "checks": [], "engine_id": None, "reason_code": "ambiguous_target",
-                      "error": "同一个地址上有多个引擎实例，无法唯一判定，请重新发现后指定具体实例"}
+                      "error": ("Several engines share this address. Choose one to connect." if locale.effective(app) == "en" else "同一地址有多个引擎，请选择要接入的引擎。")}
     if len(same) == 1:
         row = same[0]
         eid = str(row.get("engine_id") or "").strip()
         if not eid:
-            return None, {"saved": False, "checks": [], "error": "没有找到这个引擎实例，请重新发现", "reason_code": "engine_not_found"}
+            return None, {"saved": False, "checks": [], "error": ("Engine not found. Search again." if locale.effective(app) == "en" else "没有找到这个引擎，请重新查找。"), "reason_code": "engine_not_found"}
         if row.get("state") != "running":
-            return None, {"saved": False, "checks": [], "engine_id": eid, "error": "这个引擎实例没在运行",
+            return None, {"saved": False, "checks": [], "engine_id": eid, "error": ("This engine is not running." if locale.effective(app) == "en" else "这个引擎没有运行。"),
                           "reason_code": "engine_not_found"}
         return {"engine_id": eid, "base_url": base, "engine": row}, None
     async with httpx.AsyncClient(trust_env=False) as http:
         probed = await probe(http, root, "")
     if probed is None:
-        return None, {"saved": False, "checks": [], "error": "这个地址上没有找到在运行的模型引擎"}
+        return None, {"saved": False, "checks": [], "error": ("No model engine is running at this address." if locale.effective(app) == "en" else "这个地址上没有找到在运行的模型引擎")}
     local = _host_port(root)[0] == "127.0.0.1"
     eid = _engine_id({**probed, "where": "local" if local else "lan"})
     return {"engine_id": eid, "base_url": base, "engine": {**probed, "where": "local" if local else "lan", "engine_id": eid}}, None
+
+
+def _failure_text(res: dict) -> str:
+    from . import recovery
+
+    code = res.get("reason_code")
+    for msg in (res.get("error"), (res.get("test") or {}).get("error")):
+        if msg and msg != code:
+            return str(msg)
+    return recovery.reason_message(code) or "没有通过检查"
 
 
 async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id: str,
@@ -809,10 +1016,10 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
     ms = app.model_sources
     root = _root(base_url)
     if not re.match(r"^https?://[^\s/]+$", root):
-        return {"saved": False, "checks": [], "error": "地址要写成 http://主机:端口"}
+        return {"saved": False, "checks": [], "error": ("Enter the full engine address, including http:// or https:// and the port." if locale.effective(app) == "en" else "请输入完整的引擎地址，例如 http://主机:端口。")}
     mid = str(engine_id or "").strip()
     if not mid:
-        return {"saved": False, "checks": [], "engine_id": engine_id, "error": "缺少引擎实例，无法绑定",
+        return {"saved": False, "checks": [], "engine_id": engine_id, "error": ("Choose an engine to connect." if locale.effective(app) == "en" else "请选择要接入的引擎。"),
                 "reason_code": "engine_not_found"}
     local = _host_port(root)[0] == "127.0.0.1"
     async with httpx.AsyncClient(trust_env=False) as http:
@@ -829,27 +1036,27 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
                 if e is not None and _engine_id(e) != mid:
                     e = None
         if e is None:
-            return {"saved": False, "checks": [], "engine_id": mid, "error": "没有找到这个引擎实例，请重新发现",
+            return {"saved": False, "checks": [], "engine_id": mid, "error": ("Engine not found. Search again." if locale.effective(app) == "en" else "没有找到这个引擎，请重新查找。"),
                     "reason_code": "engine_not_found"}
         if not e.get("base_url") or _key(e.get("base_url")) != _key(root):
-            return {"saved": False, "checks": [], "engine_id": mid, "error": "指定的引擎实例不在这个地址上",
+            return {"saved": False, "checks": [], "engine_id": mid, "error": ("The engine address changed. Search again." if locale.effective(app) == "en" else "引擎地址已变更，请重新查找。"),
                     "reason_code": "engine_mismatch"}
         if e.get("state") != "running":
-            return {"saved": False, "checks": [], "engine_id": mid, "error": "这个引擎实例没在运行",
+            return {"saved": False, "checks": [], "engine_id": mid, "error": ("This engine is not running." if locale.effective(app) == "en" else "这个引擎没有运行。"),
                     "reason_code": "engine_not_found"}
         e = {**e, "engine_id": mid, "where": e.get("where") or ("local" if local else "lan")}
     all_chat = candidates(e)
     if model and model.strip():
         want = model.strip()
         if not all_chat or want not in all_chat:
-            return {"saved": False, "checks": [], "engine_id": e.get("engine_id"), "error": f"{want} 不是这个引擎的聊天模型候选",
+            return {"saved": False, "checks": [], "engine_id": e.get("engine_id"), "error": ("Choose an available chat model." if locale.effective(app) == "en" else "请选择引擎中可用的聊天模型。"),
                     "reason_code": "model_not_found"}
         tries = [want]
     else:
         tries = all_chat[:MAX_TRY]
     if not tries:
         return {"saved": False, "checks": [], "engine_id": e.get("engine_id"),
-                "error": f"{e['name']} 在运行，但里面还没有能聊天的模型", "reason_code": "no_chat_model"}
+                "error": ("The engine has no chat model." if locale.effective(app) == "en" else "引擎正在运行，但没有可聊天的模型。"), "reason_code": "no_chat_model"}
     base_v1 = _root(base_url) + "/v1"
     refs = _source_refs(app)
     d0 = ms._load()
@@ -865,9 +1072,9 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
         matches = uniq
         if len(matches) > 1:
             ids = list(dict.fromkeys(r["id"] for r in matches))
-            msg = f"有多个来源都匹配这个引擎：{', '.join(ids)}；请选择具体来源检查，系统不会自动改写"
+            msg = "Choose the source to test for this engine." if locale.effective(app) == "en" else "有多个来源匹配这个引擎，请选择要测试的来源。"
             if all(r.get("id") == "platform" for r in matches):
-                msg = "平台配置里有多个目标都匹配这个引擎，无法唯一判定；请重新选择具体目标"
+                msg = "Choose the platform model to test." if locale.effective(app) == "en" else "有多个平台模型匹配这个引擎，请选择要测试的模型。"
             return {"saved": False, "checks": [], "id": None, "source_ids": ids, "engine_id": e.get("engine_id"),
                     "reason_code": "ambiguous_target", "error": msg}
         if matches:
@@ -892,13 +1099,12 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
                     out = {**res, "saved": False, "id": "platform", "source_id": "platform", "existing": True,
                            "name": "平台模型", "model": m, "engine_id": e.get("engine_id"),
                            "_target": target, "target": pub_target, "tried": [m]}
-                    if not out.get("error"):
-                        out["error"] = (out.get("test") or {}).get("error") or out.get("reason_code") or "没有通过检查"
+                    out["error"] = _failure_text(out)
                     return out
                 disabled = "platform" in set(d0.get("disabled") or [])
                 if disabled and not allow_disabled:
                     return {"saved": False, "checks": [], "id": "platform", "disabled": True, "source_id": "platform",
-                            "engine_id": e.get("engine_id"), "error": "平台模型来源已停用，需用户明确启用后再验证"}
+                            "engine_id": e.get("engine_id"), "error": ("Enable the platform model before testing." if locale.effective(app) == "en" else "请先启用平台模型再验证。")}
                 res = await ms.retest("platform", level="basic", target=target, only_checks=("reply", "tools"))
                 if res.get("ok") and not res.get("stale"):
                     ms.schedule_capabilities("platform", target=target)
@@ -923,13 +1129,12 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
                             "name": pub_name, "model": m, "engine_id": e.get("engine_id"), "tried": [m]}
                 out = {**res, "saved": False, "id": sid, "source_id": sid, "existing": True,
                        "name": pub_name, "model": m, "engine_id": e.get("engine_id"), "tried": [m]}
-                if not out.get("error"):
-                    out["error"] = (out.get("test") or {}).get("error") or out.get("reason_code") or "没有通过检查"
+                out["error"] = _failure_text(out)
                 return out
             if sid in set(d0.get("disabled") or []) and not allow_disabled:
                 return {"saved": False, "checks": [], "id": sid, "disabled": True, "source_id": sid,
                         "engine_id": e.get("engine_id"),
-                        "error": f"来源「{it.get('name') or sid}」已停用，需用户明确启用后再验证"}
+                        "error": ("Enable the source before testing." if locale.effective(app) == "en" else "请先启用这个来源再验证。")}
             res = await ms.retest(sid, level="basic", only_checks=("reply", "tools"),
                                   target={"model": m, "wire_model": m, "endpoint": normalize_endpoint(base_v1),
                                           "base_url": base_v1, "alias": ref.get("alias")})
@@ -954,8 +1159,7 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
                 return out
             res = {**res, "saved": False, "name": label(e), "model": m, "engine_id": e.get("engine_id"),
                    "tried": tries[:tries.index(m) + 1]}
-            if not res.get("error"):
-                res["error"] = (res.get("test") or {}).get("error") or res.get("reason_code") or "没有通过检查"
+            res["error"] = _failure_text(res)
         else:
             res = await ms.set({"name": label(e), "base_url": root + "/v1", "model": m})
             if res.get("saved"):
@@ -968,7 +1172,8 @@ async def _adopt_impl(app: "App", base_url: str, model: str | None, *, engine_id
 async def adopt(app: "App", base_url: str, model: str | None, *, engine_id: str, engine: dict | None = None) -> dict:
     """把这个地址上的引擎登记成模型来源；已有 user / platform 复用并按目标重测，不重写名称/参数/顺序。
     engine_id 必须由边界解析成唯一实例；model 显式传 None 表示按引擎聊天候选依次试。"""
-    return await _adopt_impl(app, base_url, model, engine_id=engine_id, engine=engine)
+    res = await _adopt_impl(app, base_url, model, engine_id=engine_id, engine=engine)
+    return public_model_result(res, locale.effective(app))
 
 
 async def _selfcheck(app: "App", sid: str) -> None:
@@ -1054,7 +1259,7 @@ async def autosetup(app: "App", lan: bool = False, auto: bool = False) -> dict:
                        "adopted": {"id": res["id"], "name": res.get("name") or e.get("name"), "model": res["model"],
                                    "base_url": e["base_url"]}}
                 break
-            failed.append({**e, "note": str(res.get("error") or "没有通过检查")})
+            failed.append({**e, "note": _failure_text(public_model_result(res, locale.effective(app)))})
         if out["status"] != "ok":
             remote = [e for e in engines if e["where"] == "lan" and e["model"] and not e["registered"]]
             idle = [e for e in engines if e["where"] == "local" and (e["state"] != "running" or not e["model"])]
@@ -1068,10 +1273,10 @@ async def autosetup(app: "App", lan: bool = False, auto: bool = False) -> dict:
             elif idle:
                 i = idle[0]
                 out = {"status": "none", "candidates": [_public(e) for e in idle],
-                       "reason": (f"{i['name']} is installed on this machine but " + ("not running." if i["state"] != "running" else "has no chat model yet.")) if en
-                       else f"这台机器上有 {i['name']}，但" + ("没在运行。" if i["state"] != "running" else "里面还没有能聊天的模型。")}
+                       "reason": (f"{i['name']} is installed on the Agent Computer but " + ("not running." if i["state"] != "running" else "has no chat model yet.")) if en
+                       else f"Agent Computer 上有 {i['name']}，但" + ("没在运行。" if i["state"] != "running" else "里面还没有能聊天的模型。")}
             else:
-                where = ("this machine or your network" if en else "这台机器和局域网里") if lan else ("this machine" if en else "这台机器上")
+                where = ("the Agent Computer or your network" if en else "Agent Computer 和局域网里") if lan else ("the Agent Computer" if en else "Agent Computer 上")
                 out = {"status": "none", "candidates": [],
                        "reason": f"No running model engine found on {where}." if en else f"{where}没有找到在运行的模型引擎。"}
         if out["status"] in ("ok", "already"):
@@ -1286,33 +1491,86 @@ def _install_files(app: "App") -> tuple[Path, Path]:
     return d / INSTALL_LOG, d / "engine-install.pid"
 
 
-async def install_plan(model: str | None) -> dict:
+_ENGINE_DIAGNOSTIC = re.compile(
+    r"[\r\n{}]|Traceback|\b\w+(?:Error|Exception)\b|error:|\bHTTP\s+\d{3}\b|[A-Z]:[\\/]|(?:^|[\s（：])/(?:[^/\s]+/)+|"
+    r"https?://|\.log\b|\.toml\b|\.ps1\b|strata launch|install_engine|(?:STRATA|ENGINE|PAM)_[A-Z_]+|%\w+%", re.I)
+
+
+def _install_issue(code: str, lang: str, plan: dict | None = None) -> str:
+    p = plan or {}
+    if code == "disk" and p.get("disk_free_gb") is not None and p.get("disk_need_gb"):
+        free, need = p["disk_free_gb"], p["disk_need_gb"]
+        return f"Only {free} GB free. Installation requires {need} GB." if lang == "en" else f"磁盘只剩 {free} GB，安装需要 {need} GB。"
+    if code == "memory_untested" and p.get("mem_gb"):
+        return (f"This model has not been tested with {p['mem_gb']} GB of memory." if lang == "en"
+                else f"这个模型尚未在 {p['mem_gb']} GB 内存上测试。")
+    issues = {
+        "network": ("下载没完成。", "The download did not finish."),
+        "permission": ("没有权限写安装位置。", "Cannot write to the installation folder."),
+        "disk": ("磁盘空间不够。", "There is not enough disk space."),
+        "startup": ("引擎没能启动。", "The engine failed to start."),
+        "gpu_unsupported": ("Agent Computer 不支持这个引擎。", "The Agent Computer does not support this engine."),
+        "memory": ("内存不足。", "There is not enough memory."),
+        "manual_model": ("需要手动准备模型文件。", "This GPU requires local model files."),
+        "os_version": ("系统版本过低。", "The operating system is too old."),
+        "cancelled": ("已取消安装。", "Installation cancelled."),
+    }
+    zh, en = issues.get(code, ("引擎安装未完成。", "Engine installation did not finish."))
+    return en if lang == "en" else zh
+
+
+async def install_plan(model: str | None, *, allow_untested: bool = False, lang: str = "zh") -> dict:
     """install_engine.sh --plan：这台机器装哪个模型、下载多大、要多久（只读）。装不了时多 fail_code / fail_text（同 install_progress）。
-    model 显式传 None 表示让安装器自动选（当前版本没有从 RPC 收模型入参，边界显式传 None）。"""
-    out = await _install_plan(model)
+    download_gb 是下载总量，disk_need_gb 是安装所需磁盘，vram_gb 是卡容量，vram_need_gb 是预计显存需求。
+    model 显式传 None 表示让安装器自动选。"""
+    out = await _install_plan(model, allow_untested=allow_untested, lang=lang)
+    return _present_install_plan(out, lang)
+
+
+def _present_install_plan(raw: dict, lang: str) -> dict:
+    """恢复检查和独立安装计划共用同一套提示，保留安装器计算的资源数字。"""
+    out = dict(raw)
     if out.get("ok") is False:
-        out = {**{k: v for k, v in out.items() if k not in ("class", "next")}, "fail_code": fail_code(str(out.get("class") or "")), "fail_text": out.get("next") or None}
+        code = fail_code(str(out.get("class") or out.get("fail_code") or ""))
+        # 未实测的 Mac 由页面提供确认按钮。脚本的 next 是命令行用法，不能和按钮重复显示。
+        next_step = None if code == "memory_untested" else out.get("next") or out.get("fail_text") or None
+        reason = str(out.get("reason") or "")
+        if _ENGINE_DIAGNOSTIC.search(reason) or (lang == "en" and re.search(r"[一-鿿]", reason)):
+            out["reason"] = (_install_issue(code, lang, out) if code != "unknown" else
+                             "Could not read the installation plan." if lang == "en" else "无法读取安装计划。")
+        if next_step and (_ENGINE_DIAGNOSTIC.search(next_step) or (lang == "en" and re.search(r"[一-鿿]", next_step))):
+            next_step = engine_win.next_for(code, lang=lang)
+        out = {**{k: v for k, v in out.items() if k not in ("class", "next")}, "fail_code": code, "fail_text": next_step}
+    elif lang == "en" and out.get("download_gb") and out.get("disk_need_gb") and out.get("minutes"):
+        out["text"] = f"Download about {out['download_gb']} GB. Allow {out['disk_need_gb']} GB of disk space and about {out['minutes']} minutes."
+        if out.get("vram_warning"):
+            out["vram_warning"] = "Free up GPU memory before installing."
     return out
 
 
-async def _install_plan(model: str | None) -> dict:
+async def _install_plan(model: str | None, *, allow_untested: bool = False, lang: str = "zh") -> dict:
+    en = lang == "en"
+    update = "Update Familiar and try again." if en else "请更新 Familiar 后重试。"
     want = str(model or "").strip()
-    argv = _install_argv("--plan", *(["--model", want] if want else []))
+    argv = _install_argv("--plan", *(["--model", want] if want else []), *(["--allow-untested"] if allow_untested else []))
     if argv is None:
-        return {"ok": False, "reason": "这台 Familiar 不带引擎安装脚本", "class": "unknown", "next": "重新安装或升级 Familiar 后再试"}
+        return {"ok": False, "reason": "This version cannot install engines." if en else "当前版本无法安装模型引擎。", "class": "unknown", "next": update}
     timeout_s = WIN_PLAN_TIMEOUT_S if _nt() else 30
     try:
         # 和 install_start 带同一份变量：--plan 走的这条路也要和后端进程看到同一个镜像 / 代理（否则「计划」与「真装」用的源不一致）
         rc, out, _, _ = await subproc.run(argv, timeout_s, allow_vars=INSTALL_ENV_VARS)  # 超时 / 被取消整组结束（M-06）
     except asyncio.TimeoutError:
-        return {"ok": False, "reason": f"检测这台机器超时（{timeout_s} 秒）", "class": "unknown", "next": "稍后重试；一直这样就到这台机器上手动运行 strata launch"}
+        return {"ok": False, "reason": f"The Agent Computer check timed out after {timeout_s} seconds." if en else f"检查 Agent Computer 超时（{timeout_s} 秒）。",
+                "class": "unknown", "next": "Try again later." if en else "请稍后重试。"}
     except OSError as e:
-        return {"ok": False, "reason": f"起不来安装脚本：{type(e).__name__}", "class": "unknown", "next": "重新安装或升级 Familiar 后再试"}
+        logger.warning("engine plan failed to start: %s", e)
+        return {"ok": False, "reason": "Could not start the installer." if en else "无法启动安装程序。", "class": "unknown", "next": update}
     text = out.decode("utf-8", "replace").strip()
     try:
         return json.loads(text.splitlines()[-1])
     except (ValueError, IndexError):
-        return {"ok": False, "reason": text[-400:] or f"install_engine.sh --plan 退出码 {rc}"}
+        logger.warning("invalid engine plan (exit %s)", rc)
+        return {"ok": False, "reason": "Could not read the installation plan." if en else "无法读取安装计划。", "class": "unknown", "next": update}
 
 
 def _alive(pid_file: Path) -> bool:
@@ -1400,9 +1658,21 @@ def install_progress(app: "App") -> dict:
             pct = done_gb / total_gb * 100  # 脚本没给 percent 就从实测的已下 / 总量算
         if pct is not None:
             pct = round(min(100.0, max(0.0, pct)), 1)  # 脚本算出来的数可能因为估算偏差越界：夹紧再给端上
+    lang = locale.effective(app)
+    if lang == "en":
+        label = {"detect": "Checking hardware", "plan": "Choosing a model", "terminal": "Installing Strata",
+                 "model": "Downloading the engine and model", "unit": "Setting up automatic startup", "wait": "Loading the model"}.get(step, "")
+        text = label
+    if failed:
+        if lang == "en" or not re.search(r"[一-鿿]", err) or _ENGINE_DIAGNOSTIC.search(err):
+            err = _install_issue(code, lang)
+        if nxt and (lang == "en" or _ENGINE_DIAGNOSTIC.search(nxt)):
+            nxt = engine_win.next_for(code, lang=lang)
+    done_text = "Engine installed. Connecting…" if lang == "en" else "推理引擎装好了，正在接上"
+    preparing = "Preparing…" if lang == "en" else "正在准备…"
     return {"state": state, "step": step, "step_label": label, "error": err or None,
             "fail_code": code, "fail_text": (nxt or None) if failed else None,  # 端上只按 fail_code 取显示、fail_text 是脚本给的下一步，不再自己分类
-            "text": "推理引擎装好了，正在接上" if state == "done" else err if state == "failed" else text or (f"{label}…" if label else "正在准备…"),
+            "text": done_text if state == "done" else err if state == "failed" else text or (f"{label}…" if label else preparing),
             "percent": pct,
             "done_gb": vals.get("done_gb"), "total_gb": vals.get("total_gb"),
             "mbps": vals.get("mbps"), "eta_min": vals.get("eta_min"),
@@ -1461,8 +1731,9 @@ async def _watch_install(app: "App", pid_file: Path, recovery_op: dict | None = 
                     recovery.finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
                     raise
                 except (RuntimeError, OSError, ValueError, TypeError, LookupError, AttributeError, sqlite3.DatabaseError) as exc:
+                    logger.warning("engine verification after installation failed: %s", exc)
                     recovery.finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying",
-                                              error=f"{type(exc).__name__}: {exc}")
+                                              error="Model verification failed after installation." if locale.effective(app) == "en" else "安装后验证失败，请重新检查模型。")
                     return
                 if not ok:
                     cur_op = recovery._current_op(app)
@@ -1475,7 +1746,8 @@ async def _watch_install(app: "App", pid_file: Path, recovery_op: dict | None = 
                     recovery.finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="installing")
                 else:
                     recovery.finish_operation(app, op_id, "failed",
-                                              reason_code=str(p.get("fail_code") or "install_failed"), stage="installing")
+                                              reason_code=str(p.get("fail_code") or "install_failed"), stage="installing",
+                                              error=p.get("error"))
             else:
                 recovery.finish_operation(app, op_id, "failed", reason_code="install_failed", stage="installing")
         elif p["state"] in ("done", "running"):
@@ -1501,10 +1773,10 @@ async def _watch_install(app: "App", pid_file: Path, recovery_op: dict | None = 
 async def install_start(app: "App", model: str = "", allow_untested: bool = False, *, recovery_op: dict | None = None) -> dict:
     """后台跑 install_engine.sh --yes。已经在装就不再起第二个。用户点了按钮 / 在审批卡上点了允许才调。"""
     if model and not re.fullmatch(r"[\w.:/@+\-]+", model):
-        return {"started": False, "error": "model 写法不对"}
+        return {"started": False, "error": "Choose a valid model." if locale.effective(app) == "en" else "请重新选择要安装的模型。"}
     cmd = _install_argv("--yes", *(["--model", model] if model else []), *(["--allow-untested"] if allow_untested else []))
     if cmd is None:
-        return {"started": False, "error": "这台 Familiar 不带引擎安装脚本"}
+        return {"started": False, "error": "Update Familiar to install an engine." if locale.effective(app) == "en" else "请先更新 Familiar 再安装引擎。"}
     log, pid = _install_files(app)
     st = _state(app)
     if _alive(pid) or st.get("installing"):  # installing：已经有一个在 await 起进程、pid 文件还没写（两个端同时点「安装」）
@@ -1582,12 +1854,17 @@ def install_cancel(app: "App", grace: float = 5.0) -> dict:
 # ---------- 启停 Familiar 装的引擎（setup.engine start / stop / restart 用）----------
 # 装引擎时写的标记（familiar-install.json，by=familiar）记着启动项种类：systemd 的仍走 systemctl --user（setup_tools 原来的路径）；
 # launchd（Mac）、runkey（Windows）、runtime（没有 systemd 的 Linux）没有「单元」可 systemctl，这里按标记拼命令。
-def _marker_dirs() -> list[Path]:
+def _raw_marker_dirs() -> list[Path]:
     home = Path(os.path.expanduser("~"))
     raw = [Path(os.environ["STRATA_DATA_DIR"])] if os.environ.get("STRATA_DATA_DIR") else []
     if os.environ.get("LOCALAPPDATA"):
         raw.append(Path(os.environ["LOCALAPPDATA"]) / "Strata")
     raw += [Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share") / "strata", home / ".local" / "share" / "strata"]
+    return raw
+
+
+def _marker_dirs() -> list[Path]:
+    raw = _raw_marker_dirs()
     out: list[Path] = []
     seen: set[str] = set()
     for p in raw:
@@ -1691,7 +1968,7 @@ def _save_start(app: "App", rec: dict) -> None:
 
 
 START_ERROR_CODES: tuple[tuple[str, str], ...] = (
-    ("vram", r"out of memory|oom|Free memory|No available memory|not enough memory|CUDA error|memory_utilization"),
+    ("vram", r"out of memory|\boom\b|Free memory|No available memory|not enough memory|CUDA error|memory_utilization"),
     ("port", r"address already in use|port is already allocated|bind.*failed"),
     ("docker", r"Cannot connect to the Docker daemon|docker: |Error response from daemon"),
     ("missing", r"no such file|not found|No such file or directory|权重"),
@@ -1708,14 +1985,25 @@ def start_error_code(text: str) -> str:
     return "unknown"
 
 
+def _start_summary(code: str, lang: str) -> str:
+    causes = {
+        "vram": ("显存不足，请换用较小的模型。", "There is not enough GPU memory. Choose a smaller model."),
+        "port": ("引擎端口已被占用。", "Another program is using the engine’s port."),
+        "docker": ("请先在 Agent Computer 上启动 Docker。", "Start Docker on the Agent Computer first."),
+        "missing": ("找不到模型文件，请检查安装位置。", "Model files not found. Check the installation folder."),
+        "permission": ("没有权限启动这个引擎。", "You do not have permission to start this engine."),
+        "timeout": ("引擎启动超时，请重新检查状态。", "Startup timed out. Check the engine status again."),
+    }
+    zh, en = causes.get(code, ("引擎启动失败，请检查 Agent Computer 上的引擎。", "The engine failed to start. Check it on the Agent Computer."))
+    return en if lang == "en" else zh
+
+
 def start_error(text: str, log: str, fail_code: str = "startup", fail_text: str = START_FAIL_NEXT) -> dict:
-    """跨端契约（W03+W10）的 start_error 形状：{code, text, log}。
-    text = 提炼好的一句（原报错行也照实给），log = 原始尾部日志（前端整段塞进「查看详情」）。
-    老的 error / tail 别名同时保留：别的端已经在读这两个键，不为了改形状把它们打断。"""
-    t = str(text or "").strip() or "上次启动没成功"
-    lg = str(log or "")[:4000]
-    return {"code": start_error_code(f"{t}\n{lg}"), "text": t, "log": lg,
-            "fail_code": fail_code, "fail_text": fail_text, "error": t, "tail": lg}
+    """从启动记录提取类别。原始日志保留在 Agent Computer，旧端字段不再带日志原文。"""
+    code = start_error_code(f"{text}\n{log}")
+    summary = _start_summary(code, "zh")
+    return {"code": code, "text": summary, "log": "", "fail_code": fail_code,
+            "fail_text": None, "error": summary, "tail": ""}
 
 
 def _start_error_for(last: dict | None, kind: str, *, engine_id: str, port: int | None) -> dict | None:
@@ -1949,22 +2237,80 @@ def _audit(app: "App", msg: str) -> None:
 
 
 def start_argv(e: dict) -> tuple[list[str] | None, str]:
-    """停着的引擎 → (要跑的命令, 认不出时给端上的原因)。只认 systemctl start / docker start 这两种形态；
-    systemd 系统级单元用 sudo -n（不问密码，跑不了就照实说），其余一律不代跑。"""
+    """停着的引擎 → (要跑的命令, 认不出时给端上的原因)。认 systemctl start / docker start，
+    以及桌面常见的 `ollama serve` / `llama-server …`；argv 一律重拼、不经过 shell，其余不代跑。"""
     cmd = str(e.get("start_cmd") or "").strip()
     m = SYSTEMCTL_START.search(cmd)
     if m:
         unit = m.group(2).strip()
         if not UNIT_RE.fullmatch(unit):
-            return None, f"{e.get('name') or '这个引擎'} 的启动命令认不出来，到这台机器上手动启动"
+            return None, f"{e.get('name') or '这个引擎'} 的启动命令认不出来，请在 Agent Computer 上手动启动"
         return (["systemctl", "--user", "start", unit] if m.group(1) else ["sudo", "-n", "systemctl", "start", unit]), ""
     m = DOCKER_START.search(cmd)
     if m:
         name = m.group(1).strip()
         if not CONTAINER_RE.fullmatch(name):
-            return None, f"{e.get('name') or '这个引擎'} 的容器名认不出来，到这台机器上手动启动"
+            return None, f"{e.get('name') or '这个引擎'} 的容器名认不出来，请在 Agent Computer 上手动启动"
         return ["docker", "start", name], ""
-    return None, f"认不出 {e.get('name') or '这个引擎'} 是怎么启动的（不是 systemd 单元也不是 docker 容器），到这台机器上手动启动"
+    tokens = _split_start_cmd(cmd)
+    if tokens:
+        exe_name = re.split(r"[\\/]", tokens[0])[-1].lower()
+        if exe_name in ("ollama", "ollama.exe") and len(tokens) >= 2 and tokens[1] == "serve":
+            extra = tokens[2:]
+            ok = True
+            i = 0
+            while i < len(extra):
+                tok = extra[i]
+                if tok in ("--host", "--port"):
+                    if i + 1 >= len(extra) or not re.fullmatch(r"[A-Za-z0-9.:_-]{1,64}", extra[i + 1]):
+                        ok = False
+                        break
+                    i += 2
+                    continue
+                if re.fullmatch(r"--(?:host|port)=[A-Za-z0-9.:_-]{1,64}", tok):
+                    i += 1
+                    continue
+                ok = False
+                break
+            if not ok:
+                return None, f"{e.get('name') or '这个引擎'} 的启动命令认不出来，请在 Agent Computer 上手动启动"
+            return [tokens[0], "serve", *extra], ""
+        if exe_name in ("llama-server", "llama-server.exe"):
+            if any("\x00" in t or "\n" in t or "\r" in t or re.search(r"[;&|`$<>]", t) for t in tokens):
+                return None, f"{e.get('name') or '这个引擎'} 的启动命令认不出来，请在 Agent Computer 上手动启动"
+            model_args = ("-m", "--model", "-hf", "--hf-repo", "--model-url")
+            if not any((t in model_args and i + 1 < len(tokens) and not tokens[i + 1].startswith("-"))
+                       or (t.partition("=")[0] in model_args and t.partition("=")[2])
+                       for i, t in enumerate(tokens)):
+                return None, "启动 llama.cpp 前需要先指定模型"
+            return tokens, ""
+    return None, f"认不出启动方式，请在 Agent Computer 上手动启动 {e.get('name') or '这个引擎'}。"
+
+
+def _split_start_cmd(cmd: str) -> list[str]:
+    """把服务端探测到的启动命令拆成 argv 片段（只支持成对引号与空白，Windows 反斜杠路径原样保留）。"""
+    tokens: list[str] = []
+    buf: list[str] = []
+    quote = ""
+    for ch in cmd or "":
+        if quote:
+            if ch == quote:
+                quote = ""
+            else:
+                buf.append(ch)
+        elif ch in ("'", '"'):
+            quote = ch
+        elif ch.isspace():
+            if buf:
+                tokens.append("".join(buf))
+                buf = []
+        else:
+            buf.append(ch)
+    if quote:
+        return []
+    if buf:
+        tokens.append("".join(buf))
+    return tokens
 
 
 async def _watch_start(app: "App", kind: str, label: str, container: str | None, unit: str | None, user_unit: bool, *,
@@ -2044,7 +2390,13 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
                 break
         _save_start(app, rec)
         logger.info("engine_start 结果 kind=%s name=%s state=%s error=%s", kind, label, rec["state"], rec.get("error"))
-        app.bus.emit("models.updated", {"engine_start": rec})
+        if rec["state"] == "failed":
+            code = start_error_code(f"{rec['error']} {rec['tail']}")
+            public_start = {**rec, "error": _start_summary(code, locale.effective(app)), "tail": "",
+                            "fail_text": None}
+        else:
+            public_start = rec
+        app.bus.emit("models.updated", {"engine_start": public_start})
         cur_op = recovery._current_op(app)
         op_owned = bool(op_id and isinstance(cur_op, dict) and cur_op.get("operation_id") == op_id and cur_op.get("state") == "running")
         if rec["state"] == "running" and use_op and op_owned:
@@ -2056,8 +2408,9 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
                 recovery.finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
                 raise
             except (RuntimeError, OSError, ValueError, TypeError, LookupError, AttributeError, sqlite3.DatabaseError) as exc:
+                logger.warning("engine verification after startup failed: %s", exc)
                 recovery.finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying",
-                                          error=f"{type(exc).__name__}: {exc}")
+                                          error="Model verification failed after startup." if locale.effective(app) == "en" else "启动后验证失败，请重新检查模型。")
                 ok = False
             if not ok:
                 rec.update(state="failed", error="引擎已启动，但没有通过模型检查或没有可用聊天模型")
@@ -2066,7 +2419,8 @@ async def _watch_start(app: "App", kind: str, label: str, container: str | None,
                 if isinstance(cur_op, dict) and cur_op.get("operation_id") == op_id and cur_op.get("state") == "running":
                     recovery.finish_operation(app, op_id, "failed", reason_code=str(cur_op.get("reason_code") or "verify_failed"), stage="verifying")
         elif rec["state"] == "failed" and use_op and op_owned:
-            recovery.finish_operation(app, op_id, "failed", reason_code=str(rec.get("fail_code") or "start_failed"), stage="starting")
+            recovery.finish_operation(app, op_id, "failed", reason_code=str(rec.get("fail_code") or "start_failed"),
+                                      stage="starting", error=public_start.get("error"))
         _save_start(app, rec)
     except asyncio.CancelledError:
         if use_op:
@@ -2115,7 +2469,7 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
         e = next((x for x in found["engines"] if x.get("engine_id") == eid and x.get("where") == "local"), None)
         if e is None:
             return {"ok": False, "starting": False, "started": False, "kind": kind, "engine_id": eid,
-                    "reason": None, "auto_start": False, "auto_start_reason": "没有找到这个本机引擎实例，请重新发现"}
+                    "reason": None, "auto_start": False, "auto_start_reason": ("Engine not found. Search again." if locale.effective(app) == "en" else "没有找到这个引擎，请重新查找。")}
         kind = re.sub(r"[^a-z0-9]", "", str(e.get("kind") or kind).lower())
         loading = e if e.get("state") in ("starting", "installing") else next(
             (x for x in found["engines"] if x["where"] == "local" and x["state"] in ("starting", "installing") and x["kind"] == kind), None)
@@ -2129,7 +2483,7 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
                     "auto_start": False, "auto_start_reason": e.get("note") or "这个引擎安装异常，不能直接启动"}
         if e.get("state") != "stopped":
             return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
-                    "auto_start": False, "auto_start_reason": "这台机器上没有停着的这个引擎（点重新检测看看）"}
+                    "auto_start": False, "auto_start_reason": ("No matching stopped engine found on the Agent Computer. Search again." if locale.effective(app) == "en" else "Agent Computer 上找不到这个已停止的引擎，请重新查找。")}
         if recovery_op is not None and recovery_op.get("mode") == "use":
             from . import recovery
             cur_op = recovery._current_op(app)
@@ -2172,7 +2526,7 @@ async def start(app: "App", kind: str, *, engine_id: str, rev: int | None = None
             logger.info("engine_start 放行但认不出启动方式 kind=%s name=%s 依据=%s", kind, e.get("name"), json.dumps(detail, ensure_ascii=False))
             _audit(app, f"没启动 {e.get('name') or kind}（kind={kind}）：认不出启动方式（{why}）")
             return {"ok": False, "starting": False, "started": False, "kind": kind, "name": e["name"], "reason": None,
-                    "auto_start": True, "auto_start_reason": why}
+                    "auto_start": True, "auto_start_reason": "Start the engine manually on the Agent Computer." if locale.effective(app) == "en" else why}
         logger.info("engine_start 放行 kind=%s name=%s argv=%s 依据=%s", kind, e.get("name"), argv, json.dumps(detail, ensure_ascii=False))
         _audit(app, f"启动 {e.get('name') or kind}（kind={kind}）：放行 依据={json.dumps(detail, ensure_ascii=False)}")
         logf = app.cfg.data_dir / "logs" / ENGINE_START_LOG
@@ -2231,11 +2585,25 @@ def routes(app) -> "list[Route]":
 
     async def engine_plan_(p, conn):
         owner(conn)
-        return {**await install_plan(None), "progress": install_progress(app)}
+        return {**await install_plan(None, lang=locale.effective(app)), "progress": install_progress(app)}
 
     async def engine_install_(p, conn):
         owner(conn)
-        return await install_start(app, str(p.get("model") or ""), bool(p.get("allow_untested")))
+        model = str(p.get("model") or "")
+        if not p.get("allow_untested"):
+            return await install_start(app, model)
+        from . import recovery
+
+        # 「仍然安装」也由恢复操作持有，安装完成后才能继续验证并接入同一个目标。
+        res = await recovery.recover(app, {"action": "install_and_use", "model": model, "allow_untested": True})
+        progress = install_progress(app)
+        if res.get("state") == "awaiting_confirmation":
+            return {**progress, "started": False, "running": True}
+        if res.get("ok"):
+            return {**progress, "started": True, "running": res["state"] == "running", "operation_id": res["operation_id"]}
+        lang = locale.effective(app)
+        error = _present_install_plan(res.get("plan") or {}, lang).get("reason") or _failure_text(public_model_result(res, lang))
+        return {**progress, "started": False, "running": False, "error": error}
 
     async def engine_progress_(p, conn):
         owner(conn)
@@ -2256,19 +2624,19 @@ def routes(app) -> "list[Route]":
             rows = [e for e in local_rows if e.get("engine_id") == eid]
             if rows and kind and re.sub(r"[^a-z0-9]", "", str(rows[0].get("kind") or "").lower()) != kind:
                 return {"ok": False, "starting": False, "started": False, "kind": kind, "name": rows[0].get("name"),
-                        "reason": None, "auto_start": False, "auto_start_reason": "指定的引擎实例类型与 kind 不一致"}
+                        "reason": None, "auto_start": False, "auto_start_reason": ("The engine type changed. Search again." if locale.effective(app) == "en" else "引擎类型已变更，请重新查找。")}
         else:
             if not kind:
                 return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
-                        "auto_start": False, "auto_start_reason": "缺少参数：kind 或 engine_id"}
+                        "auto_start": False, "auto_start_reason": ("Choose an engine to start." if locale.effective(app) == "en" else "请选择要启动的引擎。")}
             rows = [e for e in local_rows
                     if re.sub(r"[^a-z0-9]", "", str(e.get("kind") or "").lower()) == kind]
         if not rows:
             return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
-                    "auto_start": False, "auto_start_reason": "这台机器上没有停着的这个引擎（点重新检测看看）"}
+                    "auto_start": False, "auto_start_reason": ("No matching stopped engine found on the Agent Computer. Search again." if locale.effective(app) == "en" else "Agent Computer 上找不到这个已停止的引擎，请重新查找。")}
         if len(rows) > 1:
             return {"ok": False, "starting": False, "started": False, "kind": kind, "reason": None,
-                    "auto_start": False, "auto_start_reason": "这台机器上有多个同类型的引擎，无法唯一判定，请选择具体实例"}
+                    "auto_start": False, "auto_start_reason": ("Choose one of the matching engines on the Agent Computer." if locale.effective(app) == "en" else "Agent Computer 上有多个同类引擎，请选择一个。")}
         return await start(app, kind or str(rows[0].get("kind") or ""), engine_id=str(rows[0].get("engine_id") or ""))
 
     async def discover_(p, conn):
@@ -2283,7 +2651,7 @@ def routes(app) -> "list[Route]":
         eid = str(p.get("engine_id") or "").strip() or None
         base = str(p.get("base_url") or "").strip()
         if not base and not eid:
-            raise SourceError("缺少参数：base_url")
+            raise SourceError(("Enter the engine address." if locale.effective(app) == "en" else "请填写引擎地址。"))
         target, err = await _resolve_adopt_instance(app, base, eid)
         if err is not None:
             return {"saved": bool(err.get("saved", False)), "checks": err.get("checks") or [],
@@ -2312,19 +2680,32 @@ def routes(app) -> "list[Route]":
         rev = p.get("rev")
         payload = {"action": action, "engine_id": engine_id, "source_id": source_id, "model": model, "rev": rev}
         res = await recovery.recover(app, payload)
-        out = {"ok": res.get("ok"), "state": res.get("state"), "stage": res.get("stage"),
-               "operation_id": res.get("operation_id"), "engine_id": res.get("engine_id"),
-               "source_id": res.get("source_id"), "revision": res.get("revision"), "order_rev": res.get("order_rev"),
-               "recovery": res.get("recovery"), "engines": res.get("engines"), "choices": res.get("choices"),
-               "plan": res.get("plan"), "test": res.get("test"), "error": res.get("error"),
-               "reason": res.get("reason"), "reason_code": res.get("reason_code"),
-               "auto_start_reason": res.get("auto_start_reason"), "saved": res.get("saved"),
-               "source_ids": res.get("source_ids"),
-               "started": res.get("started"), "starting": res.get("starting"), "running": res.get("running"),
-               "chat_state": res.get("chat_state"), "chat_reason": res.get("chat_reason")}
+        lang = locale.effective(app)
+        res = public_model_result(res, lang)
+        if isinstance(res.get("plan"), dict):
+            res["plan"] = _present_install_plan(res["plan"], lang)
         if "error_detail" in res:
-            out["error_detail"] = res.get("error_detail")
-        return out
+            return {"ok": res.get("ok"), "state": res.get("state"), "stage": res.get("stage"),
+                    "operation_id": res.get("operation_id"), "engine_id": res.get("engine_id"),
+                    "source_id": res.get("source_id"), "revision": res.get("revision"), "order_rev": res.get("order_rev"),
+                    "recovery": res.get("recovery"), "engines": res.get("engines"), "choices": res.get("choices"),
+                    "plan": res.get("plan"), "test": res.get("test"), "error": res.get("error"),
+                    "reason": res.get("reason"), "reason_code": res.get("reason_code"),
+                    "auto_start_reason": res.get("auto_start_reason"), "saved": res.get("saved"),
+                    "source_ids": res.get("source_ids"),
+                    "started": res.get("started"), "starting": res.get("starting"), "running": res.get("running"),
+                    "chat_state": res.get("chat_state"), "chat_reason": res.get("chat_reason"),
+                    "error_detail": None}
+        return {"ok": res.get("ok"), "state": res.get("state"), "stage": res.get("stage"),
+                "operation_id": res.get("operation_id"), "engine_id": res.get("engine_id"),
+                "source_id": res.get("source_id"), "revision": res.get("revision"), "order_rev": res.get("order_rev"),
+                "recovery": res.get("recovery"), "engines": res.get("engines"), "choices": res.get("choices"),
+                "plan": res.get("plan"), "test": res.get("test"), "error": res.get("error"),
+                "reason": res.get("reason"), "reason_code": res.get("reason_code"),
+                "auto_start_reason": res.get("auto_start_reason"), "saved": res.get("saved"),
+                "source_ids": res.get("source_ids"),
+                "started": res.get("started"), "starting": res.get("starting"), "running": res.get("running"),
+                "chat_state": res.get("chat_state"), "chat_reason": res.get("chat_reason")}
 
     return [
         Route("models.discover", discover_, owner="U05-llm", kind="read"),

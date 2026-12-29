@@ -105,11 +105,11 @@ def test_runtime_health_acquire_probes_reads_live_probe_timeout(monkeypatch):
     assert third and 40.0 < third[0].expires_at - time.monotonic() <= 46.0
 
 
-# ---------- kind_call: 5 次尝试封顶、10s 退避封顶、有界抖动、本地 timeout 不翻倍重试 ----------
+# ---------- kind_call: 最多 10 次重试（共 11 次尝试）、10s 退避封顶、有界抖动、本地 timeout 不翻倍重试 ----------
 
 def test_kind_call_backoff_cap_and_bounded_jitter():
-    assert kind_call.MAX_RETRIES == 5
-    assert kind_call.MAX_ATTEMPTS == 6
+    assert kind_call.MAX_RETRIES == 10
+    assert kind_call.MAX_ATTEMPTS == 11
     assert kind_call.BACKOFF_MAX_S == 10.0
     assert kind_call.BACKOFF_JITTER_RATIO == 0.1
     # <2s 的退避保持确定性（既有假时钟回归依赖精确序列）
@@ -127,7 +127,8 @@ def test_kind_call_backoff_cap_and_bounded_jitter():
     assert kind_call.backoff_delay(6.0, 4, rng=lambda: 1.0) == pytest.approx(10.0)
 
 
-async def test_kind_call_attempts_capped_at_five_and_total_delay_bounded(monkeypatch):
+@pytest.mark.parametrize(("configured", "attempts"), [(5, 6), (9, 10), (10, 11), (11, 11)])
+async def test_kind_call_honors_config_and_caps_retries_at_ten(monkeypatch, configured, attempts):
     slept: list[float] = []
     real_sleep = asyncio.sleep
 
@@ -137,7 +138,7 @@ async def test_kind_call_attempts_capped_at_five_and_total_delay_bounded(monkeyp
 
     monkeypatch.setattr(kind_call.asyncio, "sleep", fake_sleep)
     monkeypatch.setattr(kind_call.random, "random", lambda: 0.5)  # 零抖动，方便精确断言
-    cfg = KindCfg(kind="demo.cap", call_retry=CallRetry(9, ("upstream",), 4.0))
+    cfg = KindCfg(kind="demo.cap", call_retry=CallRetry(configured, ("upstream",), 4.0))
     n = 0
 
     async def call():
@@ -147,8 +148,8 @@ async def test_kind_call_attempts_capped_at_five_and_total_delay_bounded(monkeyp
 
     with pytest.raises(LLMError):
         await kind_call.attempts(cfg, call)
-    assert n == 6  # DSH maxRetries=5：1 次初始 + 最多 5 次重试
-    assert slept == [4.0, 8.0, 10.0, 10.0, 10.0]
+    assert n == attempts
+    assert slept == [4.0, 8.0] + [10.0] * (attempts - 3)
     assert all(s <= kind_call.BACKOFF_MAX_S for s in slept)
 
 
@@ -317,7 +318,7 @@ def test_context_fit_ratio_constants_and_32k_profile():
         "tools_budget": 8553,
         "tool_result_limit": 1638,
     }
-    assert context_fit.small_window_profile(1048576)["reserve"] == 65536  # DSH 1M headroom 上限
+    assert context_fit.small_window_profile(1048576)["reserve"] == 16384  # context.toml reserve_tokens 生效
 
 
 def test_context_fit_prune_tool_results_small_window():

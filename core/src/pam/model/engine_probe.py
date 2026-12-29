@@ -72,6 +72,10 @@ class Probe:
     timeout_s: float | None = None  # 直连流的超时（engine.probe 的 kind 配置 params.timeout_s）；None = 现状（等 tool call 的时间 + 15 s）
     pre_send: Callable[[], bool] | None = None  # 直连流/取消探针发送前核对目标身份仍属于本次测试（目标变了就不发）
     info: dict = field(default_factory=dict)
+    lang: str = "zh"
+
+    def probe_text(self, zh: str, en: str) -> str:
+        return en if self.lang == "en" else zh
 
     @property
     def root(self) -> str:
@@ -142,6 +146,104 @@ def _models_ctx(models_payload: Any, wire_model: str | None = None) -> int | Non
     return min(vals) if vals else None
 
 
+def ollama_same_model(a: Any, b: Any) -> bool:
+    """Ollama 模型名按完整 tag 比较（未写 tag 等同 :latest），不能让不同量化 / 尺寸 tag 互相碰撞。"""
+    def norm(v: Any) -> tuple[str, str]:
+        s = str(v or "").strip().lower()
+        if not s:
+            return "", ""
+        slash = s.rfind("/")
+        colon = s.rfind(":")
+        if colon > slash:
+            return s[:colon], s[colon + 1:]
+        return s, "latest"
+
+    na, nb = norm(a), norm(b)
+    return bool(na[0]) and na == nb
+
+
+def _ollama_num_ctx(payload: Any) -> int | None:
+    """Ollama /api/show / 运行态里真实的上下文大小：parameters 里运行配置的 num_ctx 优先，其次顶层 / model_info。"""
+    if not isinstance(payload, dict):
+        return None
+    vals: list[int] = []
+    n = payload.get("num_ctx")
+    if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+        vals.append(int(n))
+    params = payload.get("parameters")
+    if isinstance(params, str):
+        for m in re.finditer(r"(?m)^\s*num_ctx\s+(\d+)\s*$", params):
+            vals.append(int(m.group(1)))
+    elif isinstance(params, dict):
+        n = params.get("num_ctx")
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            vals.append(int(n))
+    info = payload.get("model_info")
+    if isinstance(info, dict):
+        for k, v in info.items():
+            if str(k).lower().endswith("context_length") or str(k).lower() == "context_length":
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:
+                    vals.append(int(v))
+    if isinstance(payload.get("context_length"), (int, float)) and not isinstance(payload.get("context_length"), bool) \
+            and payload["context_length"] > 0:
+        vals.append(int(payload["context_length"]))
+    return min(vals) if vals else None
+
+
+def _ollama_ps_row(ps: Any, wire_model: str | None) -> dict | None:
+    rows = [m for m in (ps.get("models") or []) if isinstance(m, dict)] if isinstance(ps, dict) else []
+    if not rows:
+        return None
+    if wire_model:
+        return next((m for m in rows if ollama_same_model(m.get("name") or m.get("model"), wire_model)), None)
+    return rows[0] if len(rows) == 1 else None
+
+
+async def _ollama_show(http: httpx.AsyncClient, headers: dict, root: str, model: str) -> Any:
+    """读 Ollama /api/show（POST）：真实 num_ctx 和模型信息只有这个接口给。只读、短超时，读不到返回 None。"""
+    if not model:
+        return None
+    url = root.rstrip("/") + "/api/show"
+    try:
+        r = await http.post(url, headers=headers, json={"model": model, "name": model}, timeout=INFO_TIMEOUT)
+        if r.status_code != 200:
+            return None
+        ct = r.headers.get("content-type", "")
+        return r.json() if "json" in ct or r.text.lstrip().startswith(("{", "[")) else None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+def _lmstudio_rows(v0: Any) -> list[dict]:
+    if not isinstance(v0, dict) or not isinstance(v0.get("data"), list):
+        return []
+    return [d for d in v0["data"] if isinstance(d, dict) and isinstance(d.get("id"), str) and d.get("id")]
+
+
+def _lmstudio_ctx(v0: Any, wire_model: str | None) -> int | None:
+    rows = _lmstudio_rows(v0)
+    if not rows:
+        return None
+    if wire_model:
+        hit = [d for d in rows if d.get("id") == wire_model]
+        rows = hit or (rows if len(rows) == 1 else [])
+    elif len(rows) != 1:
+        return None
+    vals: list[int] = []
+    for d in rows:
+        n = d.get("max_context_length") or ((d.get("meta") or {}).get("n_ctx") if isinstance(d.get("meta"), dict) else None)
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            vals.append(int(n))
+    return min(vals) if vals else None
+
+
+def is_llama_props(props: Any) -> bool:
+    """llama.cpp /props 的身份字段（标准 default_generation_settings，也认只给 n_ctx / total_slots 的版本）。"""
+    if not isinstance(props, dict):
+        return False
+    return "default_generation_settings" in props or ("total_slots" in props and "n_ctx" in props)
+
+
 async def engine_facts(http: httpx.AsyncClient, base: str, headers: dict, wire_model: str | None = None) -> dict:  # default-ok: None = 未指定 wire 模型名，读取时不挑模型
     """引擎自报的事实（同步来源时读一次，pam.model_sources）。只读、短超时，读不到的项为 None：
     slots：同时开了几路。Strata 取 /v1/status 的 concurrency.serving（= 启动参数 --parallel；显存不够时比 requested 少，所以取 serving），
@@ -149,9 +251,15 @@ async def engine_facts(http: httpx.AsyncClient, base: str, headers: dict, wire_m
     gpus：引擎跑在哪几张显卡上（Strata /v1/status machine.gpu.name，多卡用「 + 」连起来），给最佳并发按显存带宽估（model_gate.best_estimate）。"""
     root = re.sub(r"/v1/?$", "", base.rstrip("/"))
     out: dict = {"slots": None, "gpus": None, "ctx": None}
-    models_payload = await _fetch(http, headers, base.rstrip("/") + "/models")
+    models_payload, health, props, sinfo, ps, v0 = await asyncio.gather(
+        _fetch(http, headers, base.rstrip("/") + "/models"),
+        _fetch(http, headers, root + "/health"),
+        _fetch(http, headers, root + "/props"),
+        _fetch(http, headers, root + "/get_server_info"),
+        _fetch(http, headers, root + "/api/ps"),
+        _fetch(http, headers, root + "/api/v0/models"),
+    )
     model_ctx = _models_ctx(models_payload, wire_model)
-    health = await _fetch(http, headers, root + "/health")
     if isinstance(health, dict) and health.get("service") == "strata":
         st = await _fetch(http, headers, root + "/v1/status")
         if isinstance(st, dict):
@@ -164,17 +272,27 @@ async def engine_facts(http: httpx.AsyncClient, base: str, headers: dict, wire_m
             out["ctx"] = _pos_int(context.get("native")) if isinstance(context, dict) else None  # 单个请求的窗口（每路各自一份，见 docs/design/context-budget.md §4）
         out["ctx"] = _min_ctx(out["ctx"], model_ctx)
         return out
-    props = await _fetch(http, headers, root + "/props")
-    if isinstance(props, dict) and "default_generation_settings" in props:
+    if is_llama_props(props):
         out["slots"] = _pos_int(props.get("total_slots"))
         settings = props.get("default_generation_settings")
-        out["ctx"] = _pos_int(settings.get("n_ctx")) if isinstance(settings, dict) else None  # llama.cpp：这里的 n_ctx 已是每路的（总 -c 按 -np 均分后）
-    else:
+        nctx = _pos_int(settings.get("n_ctx")) if isinstance(settings, dict) and settings.get("n_ctx") else _pos_int(props.get("n_ctx"))
+        out["ctx"] = nctx  # llama.cpp：这里的 n_ctx 已是每路的（总 -c 按 -np 均分后）
+    elif _is_sglang_info(sinfo):
         # SGLang：/get_server_info 报 context_length / max_running_requests（不报就是 None，不猜）
-        sinfo = await _fetch(http, headers, root + "/get_server_info")
-        if _is_sglang_info(sinfo):
-            out["slots"] = _pos_int(sinfo.get("max_running_requests"))
-            out["ctx"] = _pos_int(sinfo.get("context_length"))
+        out["slots"] = _pos_int(sinfo.get("max_running_requests"))
+        out["ctx"] = _pos_int(sinfo.get("context_length"))
+    # Ollama：/api/ps 给运行中的模型（带 context_length），/api/show 给真实 num_ctx
+    row = _ollama_ps_row(ps, wire_model)
+    if isinstance(ps, dict) and isinstance(ps.get("models"), list):
+        ollama_ctx = _pos_int((row or {}).get("context_length"))
+        show_model = wire_model or str((row or {}).get("name") or (row or {}).get("model") or "")
+        if not show_model:
+            ps_rows = [m for m in ps.get("models") or [] if isinstance(m, dict) and (m.get("name") or m.get("model"))]
+            show_model = str(ps_rows[0].get("name") or ps_rows[0].get("model")) if len(ps_rows) == 1 else ""
+        if show_model:
+            ollama_ctx = _min_ctx(ollama_ctx, _ollama_num_ctx(await _ollama_show(http, headers, root, show_model)))
+        out["ctx"] = _min_ctx(out["ctx"], ollama_ctx)
+    out["ctx"] = _min_ctx(out["ctx"], _lmstudio_ctx(v0, wire_model))
     out["ctx"] = _min_ctx(out["ctx"], model_ctx)
     return out
 
@@ -193,7 +311,7 @@ async def _fetch(http: httpx.AsyncClient, headers: dict, url: str) -> Any:
 async def engine_info(p: Probe) -> dict:
     """引擎类型、自报的上下文 / 输出上限、加载状态、能不能看到在跑的请求。云端只读 /models（OpenRouter 等会给 context_length）。"""
     models = await _get(p, p.base.rstrip("/") + "/models")
-    info: dict = {"kind": "unknown", "n_ctx": None, "n_predict": None, "loaded": None, "sleeping": None, "busy_api": None, "ollama": None}
+    info: dict = {"kind": "unknown", "n_ctx": None, "n_predict": None, "loaded": None, "sleeping": None, "busy_api": None, "ollama": None, "slots": None}
     rows = _model_rows(models)
     hit = [d for d in rows if d.get("id") == p.wire_model] or (rows if len(rows) == 1 else [])
     if hit:
@@ -203,18 +321,14 @@ async def engine_info(p: Probe) -> dict:
         st = (d.get("status") or {}).get("value") if isinstance(d.get("status"), dict) else None
         if st:
             info["loaded"] = st == "loaded"
-        owner = str(d.get("owned_by") or "").lower()
-        # owned_by 只是自报字段：不用它把 library / organization_owner 认成 ollama / lmstudio
-        # （engine_kind 会作为可信本地推理证据）；Ollama 只由下面的 /api/ps 真接口确认。
-        if owner == "sglang":
-            info["kind"] = "sglang"
-        elif owner == "vllm" or (not owner and "max_model_len" in d):
-            info["kind"] = "vllm"
     if not p.local:
         return info
-    props, health, slots, ps, sinfo = await asyncio.gather(_get(p, p.root + "/props"), _get(p, p.root + "/health"),
-                                                           _get(p, p.root + "/slots"), _get(p, p.root + "/api/ps"),
-                                                           _get(p, p.root + "/get_server_info"))
+    props, health, slots, ps, sinfo, v0, metrics = await asyncio.gather(
+        _get(p, p.root + "/props"), _get(p, p.root + "/health"), _get(p, p.root + "/slots"),
+        _get(p, p.root + "/api/ps"), _get(p, p.root + "/get_server_info"),
+        _get(p, p.root + "/api/v0/models"), _get(p, p.root + "/metrics"))
+    # kind 只能由引擎自己的特征接口确认：/v1/models 的 owned_by 是自报字段，远端 / 私网代理可伪造，
+    # 不能单独当作本地推理引擎（进而当作可信本地免费）的证据。
     if isinstance(health, dict) and health.get("service") == "strata":
         info["kind"] = "strata"
         info["loaded"] = health.get("loaded", info["loaded"])
@@ -222,17 +336,42 @@ async def engine_info(p: Probe) -> dict:
         act = await _get(p, p.base.rstrip("/") + "/status")  # Strata 的 /slots 看不到在跑的请求，/v1/status 的 activity 才是准的
         if isinstance(act, dict) and isinstance((act.get("activity") or {}).get("in_flight"), int):
             info["busy_api"] = "strata"
-    elif isinstance(props, dict) and "default_generation_settings" in props:
+    if info["kind"] in ("unknown", "ollama") and isinstance(ps, dict) and isinstance(ps.get("models"), list):
+        info["kind"] = "ollama"
+        ps_rows = [m for m in ps["models"] if isinstance(m, dict)]
+        row = _ollama_ps_row(ps, p.wire_model or None)
+        info["ollama"] = {"loaded": row is not None, "expires_at": (row or {}).get("expires_at")}
+        info["loaded"] = row is not None
+        if row and row.get("context_length"):
+            info["n_ctx"] = _min_ctx(info.get("n_ctx"), row["context_length"])
+        show_model = p.wire_model or str((row or {}).get("name") or (row or {}).get("model") or "")
+        if not show_model and len(ps_rows) == 1:
+            show_model = str(ps_rows[0].get("name") or ps_rows[0].get("model") or "")
+        if show_model:
+            info["n_ctx"] = _min_ctx(info.get("n_ctx"), _ollama_num_ctx(await _ollama_show(p.http, p.headers, p.root, show_model)))
+    if info["kind"] == "unknown" and _lmstudio_rows(v0):
+        info["kind"] = "lmstudio"
+        lm_rows = _lmstudio_rows(v0)
+        lm_hit = [d for d in lm_rows if d.get("id") == p.wire_model] if p.wire_model else (lm_rows if len(lm_rows) == 1 else [])
+        if lm_hit:
+            st0 = str(lm_hit[0].get("state") or "").lower()
+            if st0 in ("loaded", "not-loaded", "not_loaded"):
+                info["loaded"] = st0 == "loaded"
+        info["n_ctx"] = _min_ctx(info.get("n_ctx"), _lmstudio_ctx(v0, p.wire_model or None))
+    if info["kind"] == "unknown" and is_llama_props(props):
         info["kind"] = "llama.cpp"
-    # 显式身份（owned_by / Strata health / llama.cpp props）优先级更高；SGLang 只能认强身份字段，
-    # 不能因为有 context_length 就把 vLLM / Strata / llama.cpp 改判成 SGLang。
+        info["slots"] = _pos_int(props.get("total_slots"))
+    if info["kind"] == "unknown" and isinstance(metrics, str) and re.search(r"(?m)^\s*vllm:", metrics):
+        info["kind"] = "vllm"
+    # SGLang 只能认强身份字段，不能因为有 context_length 就把 vLLM / Strata / llama.cpp 改判成 SGLang。
     if _is_sglang_info(sinfo) and info["kind"] in ("unknown", "sglang"):
         info["kind"] = "sglang"
         info["n_ctx"] = _min_ctx(info.get("n_ctx"), sinfo.get("context_length"))
-    if isinstance(props, dict):
+    if is_llama_props(props):
         gs = props.get("default_generation_settings") or {}
-        info["n_ctx"] = _min_ctx(info.get("n_ctx"), gs.get("n_ctx"))
-        npred = (gs.get("params") or {}).get("n_predict", gs.get("n_predict"))
+        if isinstance(gs, dict):
+            info["n_ctx"] = _min_ctx(info.get("n_ctx"), gs.get("n_ctx") or props.get("n_ctx"))
+        npred = (gs.get("params") or {}).get("n_predict", gs.get("n_predict")) if isinstance(gs, dict) else None
         info["n_predict"] = int(npred) if isinstance(npred, int) and npred > 0 else None
         if "is_sleeping" in props:
             info["sleeping"] = bool(props["is_sleeping"])
@@ -241,13 +380,6 @@ async def engine_info(p: Probe) -> dict:
             info["busy_api"] = "slots"
         elif info["kind"] == "vllm":
             info["busy_api"] = "vllm_metrics"
-    if isinstance(ps, dict) and isinstance(ps.get("models"), list):
-        info["kind"] = "ollama"
-        row = next((m for m in ps["models"] if isinstance(m, dict) and m.get("name", "").split(":")[0] == p.wire_model.split(":")[0]), None)
-        info["ollama"] = {"loaded": row is not None, "expires_at": (row or {}).get("expires_at")}
-        info["loaded"] = row is not None
-        if row and row.get("context_length"):
-            info["n_ctx"] = _min_ctx(info.get("n_ctx"), row["context_length"])
     return info
 
 
@@ -286,78 +418,89 @@ async def busy(p: Probe) -> Busy:
 async def output_limit(p: Probe) -> dict:
     full = p.level == "full"
     cap = (p.max_tokens or p.info.get("n_predict") or FULL_CAP) if full else QUICK_CAP
-    src = "配置的" if full and p.max_tokens else "引擎自报的" if full and p.info.get("n_predict") else "要求的"
-    r, err, dt = await p.run("output_limit", messages=[{"role": "user", "content": COUNT_PROMPT}], max_tokens=cap)
+    src = p.probe_text("配置的", "configured") if full and p.max_tokens else (
+        p.probe_text("引擎报告的", "reported") if full and p.info.get("n_predict") else p.probe_text("要求的", "requested"))
+    r, _, dt = await p.run("output_limit", messages=[{"role": "user", "content": COUNT_PROMPT}], max_tokens=cap)
     ms = int(dt * 1000)
     if r is None:
-        return check("output_limit", "fail", f"引擎不接受 max_tokens={cap}：{err}", ms, cap=cap)
+        return check("output_limit", "fail", p.probe_text(f"未能完成 {cap} token 的输出测试。", f"The {cap}-token output test failed."), ms, cap=cap)
     n = (r.usage or {}).get("completion_tokens")
     est = n is None
     if est:
         n = int(len(r.text) / CHARS_PER_TOKEN)
     fr = r.finish_reason
     extra = {"cap": cap, "tokens": n, "finish_reason": fr}
-    approx = "约 " if est else ""
+    approx = p.probe_text("约 ", "about ") if est else ""
+    generated = f"{approx}{n} token" + ("" if n == 1 else "s")
     if n > cap + 4 and not est:
-        return check("output_limit", "fail", f"{src}上限 {cap} 个 token，引擎却生成了 {n} 个：不守 max_tokens，回复可能比预期长、额度算不准", ms, **extra)
+        return check("output_limit", "fail", p.probe_text(
+            f"{src}上限是 {cap} token，实际生成了 {n} token。", f"The {src} limit was {cap} tokens, but the model generated {n}."), ms, **extra)
     if fr == "length":
         if full and n < cap * 0.9:
-            return check("output_limit", "fail", f"{src}上限是 {cap}，引擎只生成到 {approx}{n} 个 token 就截断了：实际输出上限约 {n}，"
-                                                 f"长回复会被提前截断（把上限改到 ≤ {n}，或调大引擎的输出上限）", ms, **extra)
-        return check("output_limit", "pass", f"按{src}上限 {cap} 生成到 {approx}{n} 个 token 停下，并如实报了截断（finish_reason=length），"
-                                             f"Familiar 分得出回复是写完了还是被截断", ms, **extra)
+            return check("output_limit", "fail", p.probe_text(
+                f"{src}上限是 {cap} token，回复在 {approx}{n} token 就被截断了。请调大引擎的输出上限。",
+                f"The reply was cut off at {generated}, below the {src} limit of {cap}. Increase the engine’s output limit."), ms, **extra)
+        return check("output_limit", "pass", p.probe_text(
+            f"{src}上限是 {cap} token，回复在 {approx}{n} token 因长度上限截断。",
+            f"The reply was cut off at {generated} with a {src} limit of {cap}."), ms, **extra)
     if n >= cap * 0.9:
-        return check("output_limit", "fail", f"生成到上限 {cap} 停下，却报 finish_reason={fr or '空'}：Familiar 分不出回复是写完了还是被截断", ms, **extra)
-    return check("output_limit", "unknown", f"模型自己在 {approx}{n} 个 token 停了（finish_reason={fr or '空'}），没写到上限 {cap}，这次没测出截断时的表现", ms, **extra)
+        return check("output_limit", "fail", p.probe_text(
+            f"回复接近 {cap} token 上限时停止，引擎没有说明是否截断，分不出回复是否完整。",
+            f"The reply ended near the {cap}-token limit. The engine did not indicate whether it was cut off."), ms, **extra)
+    return check("output_limit", "unknown", p.probe_text(
+        f"回复在 {approx}{n} token 时已结束，未达到 {cap} token 上限。",
+        f"The reply ended after {generated}, below the limit of {cap}."), ms, **extra)
 
 
 # ---------- 5 上下文真实大小 ----------
 async def context(p: Probe) -> dict:
     need = int(p.budget_tokens)
     n_ctx = p.info.get("n_ctx")
-    cfg_txt = f"Familiar 一次最多会发约 {need} token（上下文 token 预算）"
-    adjust = "在 familiar.env 调 PAM_CONTEXT_TIER 或调大引擎上下文"
+    tr = p.probe_text
+    adjust = tr("请调大引擎的上下文或缩短输入。", "Increase the engine’s context window or shorten the input.")
     extra = {"engine_ctx": n_ctx, "need_tokens": need}
-    if n_ctx:
-        quick = check("context", "pass" if n_ctx >= need else "fail",
-                      f"引擎自报上下文 {n_ctx} token，{cfg_txt}，够用" if n_ctx >= need else
-                      f"引擎上下文只有 {n_ctx} token，{cfg_txt}：长对话后半段会被引擎拒掉。把引擎上下文调到 ≥ {need}，或{adjust}", **extra)
-    else:
-        quick = check("context", "unknown", f"引擎没报上下文大小，{cfg_txt}；点「完整测试」用长输入实测", **extra)
-    if p.level != "full":
-        return quick
-    if p.paid:
-        quick["detail"] += "（付费来源不做长输入实测：会按 token 计费）"
-        return quick
+    reported = (tr(f"引擎报告的上下文为 {n_ctx} token。", f"The engine reports a context window of {n_ctx} tokens.")
+                if n_ctx else tr("没读到引擎上下文大小。", "The engine did not report its context size."))
+    if p.level != "full" or p.paid:
+        detail = reported + tr(f"预计最多需要 {need} token。", f" Up to {need} tokens may be needed.")
+        if n_ctx and n_ctx < need:
+            detail += " " + adjust
+        if p.paid:
+            detail += tr("付费来源不做长输入实测。", " Long inputs are not tested on paid sources.")
+        elif not n_ctx:
+            detail += tr("可用完整测试验证长输入。", " Run a full test to check long inputs.")
+        return check("context", ("pass" if n_ctx >= need else "fail") if n_ctx else "unknown", detail, **extra)
     t0 = time.monotonic()
-    full_text = filler_text(need)
-    got = await _ctx_probe(p, full_text)
+    got = await _ctx_probe(p, filler_text(need))
+    ms = int((time.monotonic() - t0) * 1000)
     if got[0] == "ok":
         pt = got[1]
-        claim = f"；引擎自报 {n_ctx}" if n_ctx else ""
-        return check("context", "pass", f"实测：{pt or '约 ' + str(need)} token（{len(full_text)} 字，Familiar 一次最多发的量）引擎照常接下{claim}",
-                     int((time.monotonic() - t0) * 1000), **extra, probed_tokens=pt, answered_by="engine")
+        amount = str(pt) if pt else tr(f"约 {need}", f"about {need}")
+        return check("context", "pass", tr(f"实测可接收 {amount} token 的输入。", f"The engine accepted {amount} input tokens."),
+                     ms, **extra, probed_tokens=pt, answered_by="engine")
     if got[0] == "local":
-        return _local_refusal(got[2], int((time.monotonic() - t0) * 1000), extra)
+        return _local_refusal(p, ms, extra)
     if got[0] == "error":
-        return check("context", "unknown", f"长输入实测没跑完（{got[2]}），可能是引擎读长输入太慢；引擎自报 {n_ctx or '未知'}",
-                     int((time.monotonic() - t0) * 1000), **extra, answered_by="engine")
-    half_text = filler_text(need // 2)
-    half = await _ctx_probe(p, half_text)
+        return check("context", "unknown", tr("长输入测试没有完成。", "The long-input test did not finish. ") + reported,
+                     ms, **extra, answered_by="engine")
+    half = await _ctx_probe(p, filler_text(need // 2))
     ms = int((time.monotonic() - t0) * 1000)
     if half[0] == "local":
-        return _local_refusal(half[2], ms, extra)
-    claim = f"（引擎自报 {n_ctx}，和实测不符）" if n_ctx and n_ctx >= need else ""
+        return _local_refusal(p, ms, extra)
+    claim = tr(f"引擎报告的 {n_ctx} token 和实测不符。", f"The reported limit of {n_ctx} tokens differs from the test result. ") if n_ctx and n_ctx >= need else ""
     if half[0] == "ok":
-        return check("context", "fail", f"实测：{half[1] or '约 ' + str(need // 2)} token（{len(half_text)} 字）能进，约 {need} token（{len(full_text)} 字）被引擎拒（{got[2][:120]}）{claim}；"
-                                        f"Familiar 长对话会发到这么长，会被拒。请{adjust}", ms, **extra, probed_tokens=half[1], answered_by="engine")
-    return check("context", "fail", f"实测：连约 {need // 2} token（{len(half_text)} 字）也被引擎拒（{(half[2] or got[2])[:120]}）{claim}；引擎上下文远小于 Familiar 会发的量，{adjust}",
+        amount = str(half[1]) if half[1] else tr(f"约 {need // 2}", f"about {need // 2}")
+        return check("context", "fail", tr(f"实测能接收 {amount} token，约 {need} token 的输入被引擎拒绝。",
+                     f"The engine accepted {amount} tokens but rejected about {need}. ") + claim + adjust,
+                     ms, **extra, probed_tokens=half[1], answered_by="engine")
+    rejected = need // 2 if half[0] == "rejected" else need
+    return check("context", "fail", tr(f"约 {rejected} token 的输入被引擎拒绝。", f"The engine rejected about {rejected} input tokens. ") + claim + adjust,
                  ms, **extra, answered_by="engine")
 
 
-def _local_refusal(detail: str, ms: int, extra: dict) -> dict:
-    """Familiar 发送前按自己的计量判定超预算、没发给引擎：这说明的是 Familiar 的预算，不是引擎的上下文，不判引擎不通过。"""
-    return check("context", "unknown", f"长输入没发给引擎：Familiar 发送前按自己的计量判定超出预算（{detail[:120]}），这一项没测到引擎", ms, **extra, answered_by="local")
+def _local_refusal(p: Probe, ms: int, extra: dict) -> dict:
+    return check("context", "unknown", p.probe_text("长输入超出 Familiar 的发送上限，没发给引擎。", "The test input exceeded Familiar’s limit and was not sent to the engine."),
+                 ms, **extra, answered_by="local")
 
 
 def filler_text(tokens: int) -> str:
@@ -391,54 +534,60 @@ async def _ctx_probe(p: Probe, text: str) -> tuple[str, int | None, str]:
 
 # ---------- 6 闲置卸载 ----------
 async def idle_unload(p: Probe) -> dict:
+    tr = p.probe_text
     if not p.local:
-        return check("idle_unload", "na", "云端服务的模型加载由模型来源负责，Familiar 测不到也管不到，不适用")
-    kind, limit = p.info.get("kind"), p.first_token_s
-    extra = {"engine": kind, "first_ms": p.first_ms, "warm_ms": p.warm_ms, "first_token_s": limit}
+        return check("idle_unload", "na", tr("不适用，模型由服务商管理。", "The provider manages model loading."))
+    kind = p.info.get("kind")
+    extra = {"engine": kind, "first_ms": p.first_ms, "warm_ms": p.warm_ms, "first_token_s": p.first_token_s}
     first, warm = secs(p.first_ms), secs(p.warm_ms)
     cold = p.first_ms > max(3 * p.warm_ms, p.warm_ms + 2000)
+    timing = tr(f"首次请求 {first}，后续 {warm}。", f"First request {first}, subsequent request {warm}.")
     if kind == "ollama":
-        ol = p.info.get("ollama") or {}
         if p.level == "full":
             return await _ollama_cold(p, extra)
-        until = str(ol.get("expires_at") or "")[11:16]
-        if cold:
-            return _judge_cold(p.first_ms, limit, f"Ollama 闲置后会卸载模型；本次第一次请求 {first}（之后 {warm}），像是刚重新加载", extra)
-        return check("idle_unload", "pass", f"Ollama 闲置后会卸载模型（这个模型{('到 ' + until + ' 卸载') if until else '现在已卸载'}）；本次第一次请求 {first}，"
-                                            f"点「完整测试」会先卸载再实测冷启动", **extra)
-    name = {"strata": "Strata", "vllm": "vLLM", "sglang": "SGLang", "llama.cpp": "llama.cpp"}.get(kind, "引擎")
-    if p.info.get("sleeping") is not None:
-        if cold:
-            return _judge_cold(p.first_ms, limit, f"{name} 开了闲置休眠；本次第一次请求 {first}（之后 {warm}），像是刚从休眠里加载", extra)
-        return check("idle_unload", "pass", f"{name} 开了闲置休眠（现在{'在休眠' if p.info['sleeping'] else '醒着'}）；本次第一次请求 {first}，在 Familiar 等首字的 {limit:.0f} s 之内", **extra)
-    if kind in ("strata", "vllm", "sglang", "llama.cpp"):
-        return check("idle_unload", "pass", f"{name} 常驻显存、不做闲置卸载，闲置后第一次请求不用重新加载；本次第一次请求 {first}（之后 {warm}）", **extra)
+        until = str((p.info.get("ollama") or {}).get("expires_at") or "")[11:16]
+        head = tr("Ollama 闲置后会卸载模型。", "Ollama unloads idle models. ")
+        if re.fullmatch(r"[0-9]{2}:[0-9]{2}", until):
+            head += tr(f"预计 {until} 卸载。", f"Scheduled to unload at {until}. ")
+    elif p.info.get("sleeping") is not None:
+        head = tr("引擎已开启闲置休眠。", "The engine sleeps when idle. ")
+    elif kind in ("strata", "vllm", "sglang", "llama.cpp"):
+        return check("idle_unload", "pass", tr("模型保持加载。", "The model stays loaded. ") + timing, **extra)
+    elif not cold:
+        return check("idle_unload", "unknown", tr("没测到闲置卸载。", "Could not determine whether idle models unload. ") + timing, **extra)
+    else:
+        head = tr("首次请求较慢，可能重新加载了模型。", "The slower first request may include model loading. ")
     if cold:
-        return _judge_cold(p.first_ms, limit, f"没读到引擎的加载状态；本次第一次请求 {first}（之后 {warm}），像是刚加载", extra)
-    return check("idle_unload", "unknown", f"没读到引擎的加载状态，也没碰上冷启动（第一次请求 {first}，之后 {warm}），这次测不出闲置卸载的表现", **extra)
+        return _judge_cold(p, p.first_ms, head + timing, extra)
+    return check("idle_unload", "pass", head + timing, **extra)
 
 
-def _judge_cold(ms: int, limit: float, head: str, extra: dict) -> dict:
+def _judge_cold(p: Probe, ms: int, head: str, extra: dict) -> dict:
+    limit = p.first_token_s
     if ms / 1000 <= limit:
-        return check("idle_unload", "pass", f"{head}；冷启动 {secs(ms)} 在 Familiar 等首字的 {limit:.0f} s 之内，不会被当成故障", **extra, cold_ms=ms)
-    return check("idle_unload", "fail", f"{head}；冷启动 {secs(ms)} 超过 Familiar 等首字的 {limit:.0f} s：闲置后第一次请求会被当成连不上、换到下一个来源。"
-                                        f"调长引擎的保留时间（Ollama keep_alive），或调大 config.toml [llm] first_token_timeout_s", **extra, cold_ms=ms)
+        return check("idle_unload", "pass", head, **extra, cold_ms=ms)
+    return check("idle_unload", "fail", head + p.probe_text(
+        f"首次响应超过 {limit:.0f} s，请延长模型在内存中的保留时间。",
+        f" The first response took longer than {limit:.0f} s. Keep the model loaded longer."), **extra, cold_ms=ms)
 
 
 async def _ollama_cold(p: Probe, extra: dict) -> dict:
     try:
         await p.http.post(p.root + "/api/generate", json={"model": p.wire_model, "keep_alive": 0}, headers=p.headers, timeout=15)
-    except httpx.HTTPError as e:
-        return check("idle_unload", "unknown", f"让 Ollama 卸载模型没成功（{type(e).__name__}），这次没实测冷启动", **extra)
+    except httpx.HTTPError:
+        return check("idle_unload", "unknown", p.probe_text("Ollama 未能卸载模型，无法测试重新加载。", "Ollama could not unload the model for the reload test."), **extra)
     for _ in range(40):
         ps = await _get(p, p.root + "/api/ps")
-        if isinstance(ps, dict) and not any(m.get("name", "").split(":")[0] == p.wire_model.split(":")[0] for m in ps.get("models") or []):
+        if isinstance(ps, dict) and not any(ollama_same_model(m.get("name") or m.get("model"), p.wire_model)
+                                            for m in ps.get("models") or [] if isinstance(m, dict)):
             break
         await asyncio.sleep(0.25)
-    r, err, dt = await p.run("idle_unload", messages=probe_messages(), max_tokens=200)
+    r, _, dt = await p.run("idle_unload", messages=probe_messages(), max_tokens=200)
     if r is None:
-        return check("idle_unload", "fail", f"Ollama 卸载后第一次请求失败：{err}", int(dt * 1000), **extra)
-    return _judge_cold(int(dt * 1000), p.first_token_s, f"实测：Ollama 卸载模型后第一次请求 {secs(dt * 1000)}（平时 {secs(p.warm_ms)}）", extra)
+        return check("idle_unload", "fail", p.probe_text("Ollama 卸载模型后的首次请求失败。", "The first request after Ollama unloaded the model failed."), int(dt * 1000), **extra)
+    return _judge_cold(p, int(dt * 1000), p.probe_text(
+        f"实测：Ollama 卸载模型后第一次请求 {secs(dt * 1000)}（平时 {secs(p.warm_ms)}）。",
+        f"First request after unloading in Ollama {secs(dt * 1000)}, normally {secs(p.warm_ms)}."), extra)
 
 
 # ---------- 7 tool call 后超时取消 ----------
@@ -536,9 +685,10 @@ def _gone(b1: Busy, now: Busy, ours: str | None) -> bool:
 
 
 async def cancel(p: Probe) -> dict:
+    tr = p.probe_text
     if not p.local:
         # 云 API / LAN 服务看不到后端请求是否真的被中止，也没有权限代它终止；发送前就判不适用，零请求。
-        return check("cancel", "na", "不适用：这个目标不由当前 Familiar 管理，Familiar 看不到后端是否真的中止了取消的请求", 0)
+        return check("cancel", "na", tr("不适用，无法检查远程引擎是否已停止生成。", "Cannot check whether a remote engine stopped generating."), 0)
     wait = CANCEL_WAIT.get(p.level, 30.0)
     base = {"model": p.wire_model, "messages": [{"role": "user", "content": CANCEL_PROMPT}], "tools": [NOTE_TOOL], "stream": True, "max_tokens": 4000}
     tries = [(FORCE_NOTE, {**NO_THINK, **p.opts}), (FORCE_NOTE, p.opts), ("auto", p.opts)] if p.local else [(FORCE_NOTE, p.opts), ("auto", p.opts)]
@@ -551,30 +701,26 @@ async def cancel(p: Probe) -> dict:
     ms = int((t_cut - t0) * 1000)
     b0, b1, got_tool = r["b0"], r["b1"], r["got_tool"]
     if r.get("target_gone"):
-        return check("cancel", "na", "不适用：目标来源在发送前已变化，本次没有发出取消探测", ms)
+        return check("cancel", "na", tr("来源已变更，未发送取消测试。", "The source changed before the cancellation test started."), ms)
     if r["err"]:
-        return check("cancel", "unknown", f"带工具的请求没发起来（{r['err']}），这次没测取消", ms)
+        return check("cancel", "unknown", tr("工具请求失败，未能测试取消。", "The tool request failed before cancellation could be tested."), ms)
     extra = {"got_tool": got_tool, "busy_before": b0.n, "busy_during": b1.n}
     if not got_tool:
-        why = "模型没调工具、直接把回复写完了" if r["done"] else f"模型 {wait:.0f} s 内没开始调工具（引擎正忙或模型先想了很久）"
-        return check("cancel", "unknown", f"{why}，这次没测出 tool call 后取消；引擎空闲时再测一次", ms, **extra)
-    why = _buffered(r, p.info.get("busy_api")) if p.local else ""
+        return check("cancel", "unknown", tr("模型没有调用工具，没测出取消效果。", "The model did not call a tool, so cancellation could not be tested."), ms, **extra)
+    why = _buffered(r, p.info.get("busy_api"))
     if why:
-        return check("cancel", "na", f"不适用：这个引擎生成完工具调用才返回，中途取消无从发生（{why}，收到工具调用用了 {r['t_tool']:.1f} s）",
-                     ms, **extra, buffered=True)
+        return check("cancel", "na", tr(f"不适用：这个引擎生成完工具调用才返回，中途取消无从发生（{why}）",
+                     "The engine returned the complete tool call at once, before it could be cancelled."), ms, **extra, buffered=True)
     if r["done"]:
-        return check("cancel", "unknown", f"收到工具调用后 {CANCEL_HOLD:.0f} s 内模型就写完了，来不及取消，这次没测出", ms, **extra)
-    head = f"收到工具调用 {r['t_tool']:.1f} s 后按超时取消"
-    if not p.local:
-        return check("cancel", "na", f"{head}；Familiar 这边立刻断开、不再等。云端服务看不到引擎里的请求有没有停，不适用", ms, **extra)
+        return check("cancel", "unknown", tr("回复在取消前已完成。", "The reply finished before cancellation."), ms, **extra)
     if b0.n is not None and b1.n is not None:
         new = b1.sigs - b0.sigs
         others = b1.total - b0.total - 1 if b1.total is not None and b0.total is not None else None
         if len(new) > 1 or (others or 0) > 0:
             n_new = len(new) if len(new) > 1 else others + 1
-            return check("cancel", "unknown", f"{head}；这期间引擎里一共新开了 {n_new} 个请求，分不清哪个是这次的，没测出它停没停；引擎空闲时再测一次", ms, **extra)
+            return check("cancel", "unknown", tr(f"同时新开了 {n_new} 个请求，分不清哪一个已停止。请在引擎空闲时再测。", f"{n_new} requests started together. Test again when the engine is idle."), ms, **extra)
         if (p.info.get("busy_api") == "slots" and not new) or b1.n < 1:
-            return check("cancel", "unknown", f"{head}；引擎报的在跑请求里没看到这次请求（取消前 {b0.n}、取消时 {b1.n}），没测出它停没停", ms, **extra)
+            return check("cancel", "unknown", tr("在运行中的请求里没找到本次测试，无法确认是否已停止。", "The test request could not be identified among running requests."), ms, **extra)
         ours = next(iter(new)) if new else None
         seen, now = [], b1
         for _ in range(int(STOP_WAIT / 0.25)):
@@ -583,25 +729,25 @@ async def cancel(p: Probe) -> dict:
                 seen.append(now)
                 if _gone(b1, now, ours):
                     dt = time.monotonic() - t_cut
-                    return check("cancel", "pass", f"{head}；引擎 {dt:.1f} s 内中止了这次请求，没留在后台占并发位（在跑的请求 {b1.n} → {now.n}）",
+                    return check("cancel", "pass", tr(f"取消后 {dt:.1f} s 内已停止，运行中的请求 {b1.n} → {now.n}。", f"Stopped within {dt:.1f} s. Active requests {b1.n} → {now.n}."),
                                  ms, **extra, stop_s=round(dt, 2))
             await asyncio.sleep(0.25)
         late = [s for s in seen if s.total is not None and b1.total is not None and s.total > b1.total]
         sure = ours is not None or (b1.total is not None and not late) or (b1.n == b0.n + 1 and all(s.n == b1.n for s in seen))
         if not sure:  # 只有个数、取消后又有别人进出：在跑的数没降下来不一定是这次的
-            return check("cancel", "unknown", f"{head}；取消后引擎里在跑的请求有别人的进出（取消前 {b0.n}、取消时 {b1.n}、现在 {now.n}），"
-                                              f"分不清这次的停没停；引擎空闲时再测一次", ms, **extra)
-        return check("cancel", "fail", f"{head}；取消 {STOP_WAIT:.0f} s 后引擎还在生成这次请求：连接断了但引擎没中止，会白占一个并发位直到写完"
-                                       f"（在跑的请求取消前 {b0.n}、取消时 {b1.n}、现在 {now.n}）", ms, **extra)
+            return check("cancel", "unknown", tr("其他请求也在变化，分不清本次请求是否已停止。", "Other requests changed during the test, so cancellation could not be confirmed."), ms, **extra)
+        return check("cancel", "fail", tr(f"取消 {STOP_WAIT:.0f} s 后，引擎仍没中止这次请求。",
+                                          f"The engine was still running the request {STOP_WAIT:.0f} s after cancellation."), ms, **extra)
     t1 = time.monotonic()
-    r, e2, _dt = await p.run("cancel", messages=probe_messages(), max_tokens=200)
+    r, _, _dt = await p.run("cancel", messages=probe_messages(), max_tokens=200)
     follow = int((time.monotonic() - t1) * 1000)
     if r is None:
-        return check("cancel", "fail", f"{head}；取消后马上发的下一个请求失败了（{e2}），像是引擎还卡在被取消的那次", ms, **extra)
+        return check("cancel", "fail", tr("取消后的下一次请求失败。", "The next request after cancellation failed."), ms, **extra)
     if follow <= max(3 * p.warm_ms, p.warm_ms + 3000):
-        return check("cancel", "pass", f"{head}；取消后马上发的请求 {secs(follow)} 就回了（平时 {secs(p.warm_ms)}），引擎没被残留请求占住"
-                                       f"（这个引擎不报在跑的请求，按这个判）", ms, **extra, follow_ms=follow)
-    return check("cancel", "fail", f"{head}；取消后下一个请求等了 {secs(follow)}（平时 {secs(p.warm_ms)}），像是引擎还在跑被取消的那次", ms, **extra, follow_ms=follow)
+        return check("cancel", "pass", tr(f"引擎不报在跑的请求，取消后的下一次请求在 {secs(follow)} 内正常返回。",
+                                          f"The engine does not report active requests. The next request returned in {secs(follow)}."), ms, **extra, follow_ms=follow)
+    return check("cancel", "fail", tr(f"取消后的下一次请求耗时 {secs(follow)}，平时为 {secs(p.warm_ms)}。",
+                                      f"The next request took {secs(follow)} after cancellation, normally {secs(p.warm_ms)}."), ms, **extra, follow_ms=follow)
 
 
 # ---------- 8 提前停止率 ----------
@@ -641,13 +787,15 @@ async def early_stop(p: Probe) -> dict:
     extra = {"runs": runs, "complete": done, "cut": cut, "other": other, "rate": round(cut / tried, 2) if tried else None, "ends": ends[:3],
              "opts": opts}
     if not tried:
-        why = f"{len(errs)} 次请求失败（{errs[0][:80]}）" if errs else f"{other} 次都写到上限或去调工具了"
-        return check("early_stop", "unknown", f"同一道长清单题发了 {runs} 次，{why}，这次没测出提前停止率", ms, **extra)
+        return check("early_stop", "unknown", p.probe_text(
+            f"{runs} 次测试中有 {len(errs)} 次请求失败，未能判断是否提前停止。",
+            f"Could not assess early stopping. {len(errs)} of {runs} requests failed."), ms, **extra)
     if not cut:
-        return check("early_stop", "pass", f"同一道长清单题发了 {tried} 次，每次都写完了才停，没有在半路自己停下", ms, **extra)
-    eg = "、".join(f"「…{e}」" for e in ends[:2])
-    return check("early_stop", "fail", f"同一道长清单题发了 {tried} 次，{cut} 次没写完就报完成（finish_reason=stop），停在 {eg}："
-                                      f"长回复会在半行处断掉。Familiar 会对明显停在半行的回复续写兜底，但根子在引擎或模型", ms, **extra)
+        return check("early_stop", "pass", p.probe_text(
+            f"{tried} 次测试都完整写完了清单。", f"The model completed the list in all {tried} tests."), ms, **extra)
+    return check("early_stop", "fail", p.probe_text(
+        f"{tried} 次测试中有 {cut} 次提前停止，长回复可能不完整。",
+        f"The model stopped early in {cut} of {tried} tests. Long replies may be incomplete."), ms, **extra)
 
 
 async def run_all(p: Probe) -> list[dict]:

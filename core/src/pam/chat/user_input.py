@@ -163,38 +163,75 @@ def _enqueue(app: "App", sid: str, text: str, meta: dict, quote: str | None, cmi
     spawn = spawn or app.hybrid.background
     base = {"session_id": sid, "reply_to_message_id": None, **({"title": title} if title is not None else {}), **(extra or {})}
     delivering = ag.delivering(sid)
-    busy_here = (ag.busy(sid) and not delivering) or ag.queue.draining()
-    delivery, steer_ack = ("queue" if busy_here else "start"), None
+    draining = ag.queue.draining()
+    limit = max(1, int(ag.turns.limit(sid)))
+    active = ag.turns.active_count(sid)
+    waiting = ag.queue.startable_count(sid) if not delivering else 0
+    # 额度没满却还有排着的（上一拍没来得及开 / 刚释放）：先按额度补满队列，再判这条是直接入槽还是排队。
+    if not draining and active < limit and waiting:
+        ag.queue.open(sid)
+        active = ag.turns.active_count(sid)
+        waiting = ag.queue.startable_count(sid)
+    full = draining or (active + waiting) >= limit
+    delivery, steer_ack = ("queue" if full else "start"), None
+    preempt_target = None
+    admission = "queue" if full else "start"
+    spoke = False
     # 普通排队（queue/start/interrupt）绝不带 steer 目标；只有这下面确认是可见用户回合的 steer 分支才写 steer/steer_turn。
-    run = {k: v for k, v in (run or {}).items() if k not in ("steer", "steer_turn")}
+    run = {k: v for k, v in (run or {}).items() if k not in ("steer", "steer_turn", "priority", "admit")}
     from . import first_screen
 
     direct_action = first_screen.direct_action_of(run, meta)
-    if direct_action and (busy_here or delivering):
+    # M65：等审批的回合要收到用户的答复，即使仍有空槽也不能另开一轮。
+    pending = (app.sentinel.pending_for(sid) if active and not draining and not delivering
+               and busy_mode != "interrupt" and not direct_action and not own_turn(meta) else [])
+    if direct_action and (full or delivering):
         delivery = "queue"  # 专用触发独立开轮，不能作为补充输入并入正在执行的任务。
-    elif busy_here:  # 忙时再发话：排队 / 并进这一轮 / 立即发送
+    elif delivering and not draining:
+        # 回复进行中发话：撤下主动投递回合再开用户这一轮（照旧；投递槽位先被撤下）。
+        delivery, admission = "start", "start"
+    elif full or pending:
         pick = busy_mode or ag.queue.busy_send_pref()
+        input_via = ((meta.get("input") or {}).get("via"))
         approval_click = bool((((meta.get("input") or {}).get("ref")) or {}).get("approval_id"))  # 点审批卡：审批决定已经落库
-        if pick != "interrupt" and app.sentinel.pending_for(sid):  # 这个会话有待批的卡（不论谁在等）：他的话（打字或点卡）要马上到主模型，并入当前这一轮，不排在后面（M65）
+        if pending:
             pick = "steer"
         if pick == "steer" and (direct_action or own_turn(meta)) and not approval_click:  # 主动卡、点子、直接动作需要单独记录结果：照排队
             pick = "queue"
             steer_ack = {"state": "rejected"} if busy_mode == "steer" else None
-        if pick == "steer":
-            turn_id = ag.queue.steer_target(sid)
-            if turn_id:
-                run = {**(run or {}), "steer": True, "steer_turn": turn_id}
-                delivery, steer_ack = "steer", {"target": {"kind": "turn", "id": turn_id}, "state": "queued"}
-            else:  # 正在跑的不是可见回合 / 准备重启 / 会话不归本机：按排队处理
-                steer_ack = {"state": "rejected"}
-        elif pick == "interrupt" and ag.busy(sid) and not ag.queue.draining():
-            delivery = "interrupt"
-    # queued 只有一个含义：这句话排在排队列表里、等下一轮才处理（delivery == "queue"）。
-    # 「忙」不等于「排着」：steer（并进当前这一轮）和 interrupt（立即发送）都是马上处理的，不算排队——
-    # 端上据回执里的 queued 决定要不要留一条排队气泡、队列里要不要多一项（BUG-47：并进这一轮的话还带着 queued，聊天里就多出一条一样的）。
+        # 点卡（选项卡 / 手机任务卡）和有待批卡时的来人消息仍并入当前可见回合（M65 / 手机卡回调依赖这一步）；普通打字 Steer 走下面的新并发语义。
+        steer_merge = pick == "steer" and not draining and (pending or (input_via == "click" and not own_turn(meta) and not direct_action))
+        if pick in ("steer", "interrupt") and not draining:
+            if steer_merge:
+                turn_id = ag.queue.steer_target(sid, pending=pending) if pending else ag.queue.steer_target(sid)
+                if turn_id:
+                    run = {**(run or {}), "steer": True, "steer_turn": turn_id}
+                    delivery, steer_ack = "steer", {"target": {"kind": "turn", "id": turn_id}, "state": "queued"}
+                    spoke = True
+                elif full:
+                    delivery = "queue"
+                    admission = "queue"
+                    steer_ack = {"state": "rejected"} if pick == "steer" else None
+            else:
+                # Steer / 立即发送新语义：并发已满时置为高优先级待入槽队列，并定向 cancel 最后一个可抢占的活动用户 turn handle。
+                # 这里不清槽、不开新轮；等被 cancel 的 handle 真正收尾释放槽位后，队列 open 优先启动这条插入请求。
+                run = {**(run or {}), "priority": "high", "admit": pick}
+                delivery = "queue"
+                preempt_target = ag.turns.last_preemptible_handle(sid)
+                admission = "preempt" if preempt_target is not None else "queued"
+                spoke = pick == "steer"
+                if pick == "steer":
+                    steer_ack = ({"target": {"kind": "turn", "id": preempt_target.turn_id}, "state": "queued"}
+                                 if preempt_target is not None else {"state": "rejected"})
+        else:
+            delivery = "queue"
+            admission = "queue"
+    # queued 只有一个含义：这句话排在排队列表里、等槽位才处理（delivery == "queue"）。
     queued = delivery == "queue"
     # 首次回执里会变的那几项（重发时原样回它，不重算瞬态）；标题不存：它由会话现查（旁聊标题是会话事实，不是这条消息的）
-    anchor = {"delivery": delivery, **({"queued": True} if queued else {}), **({"steer": steer_ack} if steer_ack else {})}
+    anchor = {"delivery": delivery, "admission": admission, **({"queued": True} if queued else {}),
+              **({"steer": steer_ack} if steer_ack else {}),
+              **({"preempted": preempt_target.turn_id} if preempt_target is not None else {})}
     mid, snapshot, duplicate = ag.queue.intake(sid, text, meta, quote, cmid, run=run, queued=queued, ack=anchor)
     if duplicate:  # 同一个编号已经收过：一行没改，回首次的落库形状（另带 duplicate:true），不开新会话、不再开轮
         return {**base, "message_id": mid, **{k: v for k, v in (snapshot or anchor).items() if k != "title"}, "duplicate": True}, "dup"
@@ -207,14 +244,13 @@ def _enqueue(app: "App", sid: str, text: str, meta: dict, quote: str | None, cmi
 
     def dispatch() -> None:
         on_user_message(app, sid)
-        if delivery == "steer":
+        if spoke or delivery == "steer":
             app.sentinel.user_spoke(sid)
-        elif delivery == "interrupt":
-            ag.queue.queue_front(mid)
-            ag.cancel(sid, how="follow_up")
+        if preempt_target is not None:
+            ag.queue.preempt_handle(preempt_target, how="follow_up")
         elif delivering and not queued:
             spawn(ag.queue.preempt_then_kick(sid))
-        elif not queued:
+        elif delivery == "start":
             ag.queue.open(sid)
 
     app.db.after_commit(dispatch)

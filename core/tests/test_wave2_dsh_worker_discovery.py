@@ -154,7 +154,7 @@ def test_dispatch_authority_is_durable_worker_registration_not_nodes_commands(ap
 
     # 设备清单没写 agent.computer.dsh 命令，但 durable worker 没登记：不能派
     assert app.subagents._worker_target(ctx, "mac-worker") == (
-        None, "指定设备尚未登记当前项目的本地目录映射，不能安全派发"
+        None, "指定设备还不能执行子任务。"
     )
     assert app.subagents._worker_target(ctx, None) == (None, None)
 
@@ -168,12 +168,12 @@ def test_dispatch_authority_is_durable_worker_registration_not_nodes_commands(ap
     app.nodes.attach("declared-only", lambda *_a, **_k: None)
     monkeypatch.setattr(project_rpc, "project_worker_node_ids", lambda _app, _pid: ["declared-only"])
     assert app.subagents._worker_target(ctx, "declared-only") == (
-        None, "指定设备尚未登记当前项目的本地目录映射，不能安全派发"
+        None, "指定设备还不能执行子任务。"
     )
     assert app.subagents._worker_target(ctx, None) == (None, None)
 
     # 普通会话（无项目映射）显式指定：durable 能力登记才认，设备清单命令不算
     plain = ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
     assert app.subagents._worker_target(plain, "declared-only") == (
-        None, "指定设备尚未登记 DSH worker capability"
+        None, "指定设备还不能执行子任务。"
     )

@@ -2,6 +2,8 @@
 # 不再停在「在办」；时间线、消息、状态由 Loops.await_confirm 一个入口写；他确认（标完成）才收尾。接来的目标、系统目标不受影响。
 import json
 
+import pytest
+
 from test_last_step import ORIGIN, finish, goal, handoff_goal
 
 from pam.base import locale as i18n
@@ -84,6 +86,33 @@ def test_other_goals_are_not_put_in_confirm(app):
 def test_user_visible_texts_are_bilingual_and_have_no_internal_words():
     for k in ("goal.update_deadline_confirm", "loop.msg.confirm_hint", "loop.msg.deadline"):
         for lang in ("zh", "en"):
-            t = i18n.t(k, lang, title="x", progress="y")
+            t = i18n.t(k, lang, title="x", details="y")
             assert t and not any(w in t for w in ("Core", "loop", "Loop"))
     assert i18n.t("goal.update_deadline_confirm", "zh") != i18n.t("goal.update_deadline_confirm", "en")
+
+
+@pytest.mark.parametrize("lang,deadline,progress,tried", [
+    ("zh", "到期了", "进展：", "试过："),
+    ("en", "deadline", "Progress:", "I tried:"),
+])
+def test_goal_stop_only_reports_recorded_details(app, lang, deadline, progress, tried):
+    app.cfg.language = lang
+    for saved in (False, True):
+        gid = mine(app, "Trip", until_at=now() + 60)
+        if saved:
+            app.loops.save_state(gid, {"progress": "Booked"})
+        assert app.loops._expired(goal(app, gid), now() + 120)
+        msg = last_msg(app)
+        assert deadline in msg and "—" not in msg and tried not in msg
+        assert (progress in msg) == ("Booked" in msg) == saved
+
+    for state in ({}, {"tried": ["Train", "Bus"]}, {"progress": "Booked", "blocked": "Sold out"}):
+        gid = mine(app, "Tickets")
+        app.loops.save_state(gid, state)
+        app.loops._set(gid, loop_stall=99)
+        rnd = Round(app.loops, gid, "test_stall", "manual", blocked="Waiting")
+        app.loops._decide(gid, rnd, "succeeded", "", None)
+        msg = last_msg(app)
+        assert "Tickets" in msg and "—" not in msg and goal(app, gid)["loop"] == "stalled"
+        assert (progress in msg) == ("Booked" in msg) == ("Sold out" in msg) == bool(state.get("progress"))
+        assert (tried in msg) == ("Train" in msg) == ("Bus" in msg) == bool(state.get("tried"))

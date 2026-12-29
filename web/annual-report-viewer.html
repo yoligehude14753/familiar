@@ -8,7 +8,7 @@
     <meta name="color-scheme" content="only light" />
     <meta name="theme-color" content="#fffaf2" />
     <link rel="icon" type="image/png" sizes="256x256" href="/mili/icon.png" />
-    <title>Familiar · 年报</title>
+    <title>Familiar</title>
     <style>
       :root { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; background: #fffaf2; color: #49250f; }
       * { box-sizing: border-box; }
@@ -49,20 +49,20 @@
     <header><a class="brand" href="/" aria-label="Familiar"><img src="/mili/logo.svg" width="111" height="24" alt="Familiar" /></a></header>
     <main>
       <section class="intro" aria-labelledby="page-title">
-        <p id="page-eyebrow" class="eyebrow">Familiar · 年度报告</p>
-        <h1 id="page-title">年度报告</h1>
+        <p id="page-eyebrow" class="eyebrow"></p>
+        <h1 id="page-title"></h1>
       </section>
       <section id="status-card" class="status-card" role="status" aria-live="polite">
         <span id="status-mark" class="status-mark" data-state="loading" aria-hidden="true"></span>
         <div class="status-copy">
-          <p id="status-title" class="status-title">正在安全连接…</p>
-          <p id="status-detail" class="status-detail">报告通过加密连接读取，链接片段已从地址栏移除。</p>
+          <p id="status-title" class="status-title"></p>
+          <p id="status-detail" class="status-detail"></p>
         </div>
-        <button id="retry" type="button" hidden>重试</button>
+        <button id="retry" type="button" hidden></button>
       </section>
-      <a id="download-app" href="/download" hidden>下载 Familiar</a>
-      <iframe id="report-frame" title="年度报告内容" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
-      <footer id="page-footer">此页面仅展示分享者选定的年度报告。撤销分享后，链接将无法再次读取报告。</footer>
+      <a id="download-app" href="/download" hidden></a>
+      <iframe id="report-frame" aria-labelledby="page-title" sandbox="allow-scripts" referrerpolicy="no-referrer" hidden></iframe>
+      <footer id="page-footer"></footer>
     </main>
     <script type="module" src="./src/annual-report-viewer.ts"></script>
   </body>

@@ -31,7 +31,7 @@ QUOTES_MAX = 10          # 每个项目最多送 10 条（再多只是同一件�
 SAMPLES_PER_PROJECT = QUOTES_MAX  # 送模型的单项目首句上限（Wave 2 的 projects.top[].quotes 按这个上限采）
 CONTROL_CMD_MAX = 12     # 控制命令判定：整条不超过 12 字（「撤回刚才的停止指令」那种），长的留给动作词闸
 PIN_CONFIDENCE = 3       # L1 名字命中素材的门槛：拉丁词 ≥3 个字母 / 中文 ≥2 个字
-DAY_SAMPLES = 3          # 最忙日 / 最晚凌晨各留 3 条
+DAY_SAMPLES = 3          # 最忙日最多 3 条，凌晨只取入选事件
 SAMPLE_CHARS = 80        # 送模型的单条首句截断
 QUOTE_CHARS = 60         # 展示用原话截断（CONTRACT v3.3 §5）
 NAME_CAP = 24            # 名字上限：8–16 字 + 英文产品名，留一档容错
@@ -166,9 +166,48 @@ def _as_int(value: Any) -> int:
         return 0
 
 
+# 只替换独立品牌词，保留路径、域名和内部标识；千位分隔符和英文逗号不动。
+_PRODUCT_ALIAS = re.compile(r"(?<![A-Za-z0-9_./@+\\-])puse(?=\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$)", re.I)
+_COPY_CJK = r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]"
+_CJK_COMMA = re.compile(rf"(?<={_COPY_CJK})[ \t]*,[ \t]*|[ \t]*,[ \t]*(?={_COPY_CJK})")
+BROKEN_PATH = re.compile(r"(?:[）)]|\.{3,}|…)\s*[/\\]")
+# 能统计的是对话数，不能由此推断被拆分的问题数。
+_FRACTION = r"(?:\d+(?:\.\d+)?[%％]|[一二三四五六七八九十]+分之[一二三四五六七八九十]+|一半|[一二三四五六七八九]成)"
+_QUESTION_SHARE = re.compile(
+    rf"{_FRACTION}\s*的?\s*(?:用户|你提出的|你问的)?(?:问题|提问|请求)"
+    rf"|(?:问题|提问|请求)(?:中|里|的|有|占|约|大概|大约|[，,\s])*{_FRACTION}"
+    r"|(?:\d+(?:\.\d+)?%|quarter|half|third)\s+of\s+(?:your\s+|the\s+|all\s+)?(?:questions|requests|prompts)\b", re.I)
+_RECENT_CLOCK = re.compile(
+    r"(?:最近一次|最后一次|最近那次|most recent|last time)[^。！？\n]{0,24}\d{1,2}[:：]\d{2}", re.I)
+_TIME_SHARE = re.compile(
+    rf"{_FRACTION}\s*的?\s*(?:全部|总共|总)?(?:活跃|使用|工作|在线|对话|聊天)?(?:总)?(?:时间|时长|天数|日子)"
+    rf"|(?:时间|时长|天数|活跃日)(?:[中里的有占比了约是为到达用在周末，,：:\s]|大概|大约)*{_FRACTION}"
+    r"|(?:\d+(?:\.\d+)?%|quarter|half|third)\s+of\s+(?:your\s+|the\s+|all\s+)?"
+    r"(?:(?:active|working|online|chat|conversation)\s+)?(?:time|hours|duration|days)\b"
+    r"|\b(?:time|hours|duration|active days)\b[^.,;!?%]{0,24}\d+(?:\.\d+)?%", re.I)
+
+
+def report_metric_error(text: str) -> str:
+    """数字即使在事实清单里，也不能更换分母或将年度最晚写成最近一次。"""
+    if _QUESTION_SHARE.search(text):
+        return "subagent_share"
+    if _RECENT_CLOCK.search(text):
+        return "night_clock"
+    for sentence in re.split(r"[。！？；!?\n;]|\.(?!\d)", text):
+        if re.search(r"周末|weekends?\b", sentence, re.I) and _TIME_SHARE.search(sentence):
+            return "weekend_share"
+    return ""
+
+
+def normalize_report_copy(text: str, *, language: str = "zh") -> str:
+    """英文中的汉字可能来自真实专名，不能把名称里的半角逗号换成全角。"""
+    text = _PRODUCT_ALIAS.sub("Familiar", text)
+    return text if language == "en" else _CJK_COMMA.sub("，", text)
+
+
 def _normalize(value: Any) -> str:
     """展示文案的归一化：压空白 → privacy.scrub_text（值级脱敏 + 用户名换「我」）→ 去首尾引号与标点。"""
-    t = privacy.scrub_text(" ".join(str(value or "").split()))
+    t = normalize_report_copy(privacy.scrub_text(" ".join(str(value or "").split())))
     return t.strip(" \t\"'`“”‘’·-—:：,，.。!！?？").strip()
 
 
@@ -301,6 +340,9 @@ def _accept_name(value: Any, cap: int | None = None, *, language: str = "zh",
     allowed = {_normalize(item).casefold() for item in (authoritative or ())
                if isinstance(item, str) and _normalize(item)}
     if _MATERIAL_ID_RE.search(t) and t.casefold() not in allowed:
+        return ""
+    if language == "en" and localization._CJK_RUN.search(t) and not localization.field_language_ok(
+            t, language, allowed_terms=authoritative):
         return ""
     return t if _name_ok(t, language, allow_latin=t.casefold() in allowed) else ""
 
@@ -807,8 +849,8 @@ def _prompt_dir(base: str, cwd: str, language: str = "zh") -> str:
     return privacy.scrub_text(base) or unnamed
 
 
-def _day_texts(block: dict, date: str, dataset: list[dict]) -> list[str]:
-    """某一天 / 某个凌晨的原话：块自带的最优先，再补全盘 samples 里同一天的。"""
+def _day_texts(block: dict, date: str, dataset: list[dict], *, night: bool) -> list[str]:
+    """凌晨只采信入选事件的原话。最忙日才可补同日样本。"""
     texts: list[str] = []
     seen: set[str] = set()
 
@@ -818,6 +860,9 @@ def _day_texts(block: dict, date: str, dataset: list[dict]) -> list[str]:
             seen.add(t)
             texts.append(t)
 
+    if night:
+        push(block.get("text"))
+        return texts
     for key in ("text", "quote", "quotes", "samples"):
         value = block.get(key)
         if isinstance(value, list):
@@ -845,7 +890,7 @@ def _day_block(census: dict, key: str, dataset: list[dict]) -> dict | None:
     date = str(block.get("date") or "").strip()
     if not date:
         return None
-    texts = _day_texts(block, date, dataset)
+    texts = _day_texts(block, date, dataset, night=key == "latest_night")
     project = "" if block.get("project_unnamed") else str(block.get("project") or "").strip()
     # 兜底原话留全文（不在这儿截）：它还要过「必须能在素材里逐字找到」那道闸，截断会自己把自己判掉
     row: dict[str, Any] = {"id": "d1" if key == "busiest_day" else "n1", "date": date,
@@ -953,7 +998,7 @@ def prompt(material: dict) -> str:
     """渲染语义命名 Prompt：素材 JSON + 年份 + Top 上限 + 每目录首句条数。"""
     from ..prompts import render  # 延迟 import：避免 import 本模块就把提示词加载器拉起来
 
-    text = render("steps/annual_report_semantic", material=to_json(_payload(material)),
+    text = render("steps/annual_report_semantic", material=normalize_report_copy(to_json(_payload(material))),
                   year=str(material["year"] or ""), max_projects=str(PROJECT_CAP),
                   samples=str(SAMPLES_PER_PROJECT),
                   localization_rules=localization.prompt_rules(
@@ -1002,7 +1047,7 @@ def _has_evidence(material: dict) -> bool:
 
 def _repair_prompt(material: dict) -> str:
     """一次短格式修复：只复用脱敏事实与必需结构，不带上一轮原文 / 错误文本。"""
-    facts = to_json(_payload(material))
+    facts = normalize_report_copy(to_json(_payload(material)))
     if material.get("language") == "en":
         return (
             "The previous reply did not contain a complete usable JSON object. "
@@ -1243,6 +1288,9 @@ def _day_out(block: dict | None, payload: dict | None, key: str, label_map: dict
     """最忙日 / 最晚凌晨的输出块：模型的名字与原话过闸，过不了就整条用兜底。"""
     if not block:
         return None
+    if language == "en" and block.get("project"):
+        # 真实项目可能只出现在当天的记录中。保留确定性的英文任务名（如“私人事务 work”）。
+        authoritative = (*authoritative, block["project"], f"{block['project']} work")
     name = (_accept_name(_pick_field(payload, key, "name"), language=language, authoritative=authoritative)
             or _accept_name(_day_fallback_name(block, label_map, default, language), language=language,
                             authoritative=authoritative)
@@ -1256,8 +1304,10 @@ def _day_out(block: dict | None, payload: dict | None, key: str, label_map: dict
     out: dict[str, Any] = {"date": block["date"]}
     if key == "latest_night":
         out["local_time"] = block.get("local_time") or ""
+        if not block["texts"]:
+            name = default
     out["name"] = name
-    out["quote"] = _clip(quote) if quote else ""
+    out["quote"] = normalize_report_copy(_clip(quote)) if quote else ""
     return out
 
 
@@ -1360,7 +1410,7 @@ def _assemble(material: dict, payload: dict | None, context: Any = None) -> dict
         projects: list[dict[str, Any]] = []
         names: list[str] = []
         for row in rows:
-            name = str(row.get("authoritative_name") or "").strip()
+            name = normalize_report_copy(str(row.get("authoritative_name") or "").strip())
             if context is not None:
                 name = _ctx_scrub(context, name) or last_resort
             projects.append({"project_id": row["project_id"], "cwd": "", "name": name,

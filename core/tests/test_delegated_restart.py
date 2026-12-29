@@ -17,7 +17,7 @@ from pam.runtime import shutdown
 from pam.app import App
 from pam.store.db import now
 from pam.base.tool_api import ToolContext
-from conftest import close_app
+from conftest import close_app, wait_background
 
 ON = pytest.mark.cfg(modules={"workflows": True})
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="进程组只在 POSIX 上")
@@ -87,10 +87,7 @@ async def test_shutdown_reaps_background_command_and_restart_hands_it_back(app, 
     a2 = restart()
     assert a2.procs.recover() == [sid]
     a2.agent.recovery.handoff_ready(sid)
-    for _ in range(100):
-        if a2.db.one("SELECT delivered FROM bg_procs WHERE proc_id=?", (proc_id,))["delivered"]:
-            break
-        await asyncio.sleep(0.05)
+    await wait_background(a2, timeout=5)  # delivered 在交回回合开始前就写入，要等实际调用完成。
     assert a2.db.one("SELECT delivered FROM bg_procs WHERE proc_id=?", (proc_id,))["delivered"] == 1
     body = str(fake_llm.calls[-1]["messages"])
     assert "Familiar 重启时被结束了" in body and "没有自动重跑" in body and "开始打包" in body

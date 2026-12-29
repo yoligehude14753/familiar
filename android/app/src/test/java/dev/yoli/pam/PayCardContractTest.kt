@@ -56,7 +56,11 @@ class PayCardContractTest {
             val exp = c["expect"]!!.jsonObject
             val m = PayCardView.of(approval(c["approval"]!!.jsonObject), "mili")
             assertEquals(name, exp["title"]!!.jsonPrimitive.content, "${text(m.cat)} · ${text(m.head)}")
-            assertEquals(name, exp["notice"]!!.jsonPrimitive.content, text(m.notice))
+            // 商户页已有核对入口，商品不全时只在商品行提示一次。
+            val card = c["approval"]!!.jsonObject["card"]!!.jsonObject
+            val notice = if (card["review_on"]?.jsonPrimitive?.content == "phone" &&
+                card["items_partial"]?.jsonPrimitive?.content != "true") exp["notice"]!!.jsonPrimitive.content else null
+            assertEquals(name, notice, m.notice?.let(::text))
             val want = exp["rows"]!!.jsonArray.map { r ->
                 val o = r.jsonObject
                 listOf(o["key"]!!.jsonPrimitive.content, o["label"]!!.jsonPrimitive.content, o["value"]!!.jsonPrimitive.content,

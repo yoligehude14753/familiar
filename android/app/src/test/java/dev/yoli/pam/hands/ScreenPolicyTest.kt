@@ -13,6 +13,8 @@ import java.io.File
  * 不变量：没有用户同意，永远不会静默落到用户亮着屏的主屏上。
  */
 class ScreenPolicyTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     private fun all(): List<ScreenInput> = HelperState.values().flatMap { h -> listOf(false, true).flatMap { m ->
         UserState.values().flatMap { u -> Consent.values().flatMap { c -> TaskKind.values().map { k -> ScreenInput(h, m, u, c, k) } } } } }
 
@@ -79,8 +81,8 @@ class ScreenPolicyTest {
     }
 
     @Test fun consentAnswers() {
-        assertEquals(Consent.GRANTED, ScreenPolicy.consentOf(MainShare.CONSENT_YES))
-        assertEquals(Consent.DECLINED, ScreenPolicy.consentOf(MainShare.CONSENT_LATER))
+        assertEquals(Consent.GRANTED, ScreenPolicy.consentOf(MainShare.consentOptions.first()))
+        assertEquals(Consent.DECLINED, ScreenPolicy.consentOf(MainShare.consentOptions.last()))
         assertEquals(Consent.NONE, ScreenPolicy.consentOf(null))
     }
 
@@ -101,7 +103,7 @@ class ScreenPolicyTest {
     // ── 主屏上每步前的闸：开始时凭灭屏上了主屏，用户回来用手机了先问，他不同意就停 ──
     @Test fun gateAsksWhenTheUserComesBackAndStopsOnNo() = runBlocking {
         var asked = 0
-        val g = ScreenGate(ScreenReason.NO_HELPER, TaskKind.NORMAL, Consent.NONE) { asked++; MainShare.CONSENT_LATER }
+        val g = ScreenGate(ScreenReason.NO_HELPER, TaskKind.NORMAL, Consent.NONE) { asked++; MainShare.consentOptions.last() }
         assertNull(g.check(UserState.AWAY))
         assertEquals(0, asked)
         val stop = g.check(UserState.ACTIVE)
@@ -115,7 +117,7 @@ class ScreenPolicyTest {
 
     @Test fun gateAsksOnceAndKeepsGoingAfterYes() = runBlocking {
         var asked = 0
-        val g = ScreenGate(ScreenReason.DISPLAY_FAILED, TaskKind.NORMAL, Consent.NONE) { asked++; MainShare.CONSENT_YES }
+        val g = ScreenGate(ScreenReason.DISPLAY_FAILED, TaskKind.NORMAL, Consent.NONE) { asked++; MainShare.consentOptions.first() }
         assertNull(g.check(UserState.ACTIVE))
         assertNull(g.check(UserState.ACTIVE))
         assertEquals(1, asked)
@@ -146,5 +148,38 @@ class ScreenPolicyTest {
     @Test fun agentScreenOpenHasOnlyTheKnownCallers() {
         val callers = File("src/main/java/dev/yoli/pam").walkTopDown().filter { it.extension == "kt" && "AgentScreen.open(" in it.readText() }.map { it.name }.toSet()
         assertEquals(setOf("PhoneTaskCommands.kt", "AppWatch.kt"), callers) // 后台巡视失败只报错、不回主屏
+    }
+}
+
+class GlobalPhoneTaskTest {
+    @get:org.junit.Rule val strings = PhoneTextRule("global")
+
+    @Test fun promptsAndOptionsUseTheSameLanguage() {
+        assertEquals(listOf("现在可以", "等我用完再做"), MainShare.consentOptions)
+        val labels = MainShare.optionLabels(MainShare.consentOptions).map { phoneText(it) }
+        assertEquals(listOf("Yes", "Later"), labels)
+        assertEquals(Consent.GRANTED, ScreenPolicy.consentOf(labels.first()))
+        assertEquals(Consent.DECLINED, ScreenPolicy.consentOf(labels.last()))
+        assertTrue(MainShare.optionLabels(listOf("A", "B")).isEmpty())
+        assertEquals(Consent.GRANTED, ScreenPolicy.consentOf(MainShare.consentOptions.first()))
+        assertEquals(Consent.DECLINED, ScreenPolicy.consentOf(MainShare.consentOptions.last()))
+        assertEquals(Consent.DECLINED, ScreenPolicy.consentOf(""))
+        for (reason in ScreenReason.values()) {
+            for (text in listOf(ScreenPolicy.askText(reason), ScreenPolicy.refuseText(reason))) {
+                assertTrue(text.isNotBlank())
+                assertFalse(Regex("[一-龥]").containsMatchIn(text))
+            }
+        }
+        val why = ForegroundApps.Why("微信", learned = false)
+        assertEquals("WeChat blocks screenshots and needs the main screen. May I use it now?", ScreenPolicy.askText(ScreenReason.MAIN_ONLY_APP, why))
+    }
+
+    @Test fun bothEnginesAskForTheSameSystemConfirmation() {
+        val dialog = "com.android.permissioncontroller"
+        val tap = dev.yoli.pam.hands.mika.MikaAction.Tap(null, 100, 100, "Allow")
+        val snap = dev.yoli.pam.hands.mika.ScreenSnapshot("s", dialog, emptyList(), 1080, 2400)
+        val expected = "Choose whether to allow the request on your phone, then tap Done."
+        assertEquals(PhoneGuard.Verdict.Handoff(expected), PhoneGuard.check(tap, snap))
+        assertEquals(expected, dev.yoli.pam.hands.vision.VisionSafety.systemConfirm(tap, dialog))
     }
 }

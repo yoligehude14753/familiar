@@ -102,6 +102,8 @@ private class FgVisionE(val phone: FgPhone, val brain: FgBrain, val guarded: Boo
 }
 
 class ForegroundGuardTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     // ---- 纯判定 ----
     @Test fun checkRules() {
         val g = fgGuard(FG_CTRIP)
@@ -211,7 +213,7 @@ class ForegroundGuardTest {
         val phone = FgPhone(FG_USER_APP, pullWorks = false)
         val port = GuardedMikaPort(FgMikaScreen(phone), fgGuard(FG_CTRIP))
         val r = port.act(MikaAction.Tap("@e1", null, null, "订阅"), phone.snap())
-        assertNotNull(r.handoff)
+        assertEquals("请切回任务所需的应用，再点「好了」。", r.handoff)
         assertTrue(phone.touched.isEmpty())
         assertEquals(1, phone.opened.size)
     }

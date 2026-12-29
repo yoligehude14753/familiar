@@ -95,10 +95,11 @@ export function linuxBuilderConfig(base, v, legacy = [], outDir = join(win, 'rel
 }
 
 if (isMain()) {
+  const dryRun = args.includes('--dry-run')
   const profileId = opt('--profile') ?? process.env.FAMILIAR_PROFILE ?? 'open'
   process.env.FAMILIAR_PROFILE = profileId // package_core.mjs / build_env.mjs 据此找 profiles/out/<档>.env
   let variants
-  try { variants = loadProfile(profileId) } catch (e) { console.error(e.message); process.exit(2) }
+  try { variants = loadProfile(profileId, repo, dryRun) } catch (e) { console.error(e.message); process.exit(2) }
   const table = variants.windows ?? {}
   const variantId = opt('--variant') ?? opt('--locale') ?? 'zh'
   if (!table[variantId]) { console.error(`档 ${profileId} 的 --variant / --locale 只能是 ${Object.keys(table).join(' / ') || '（没有 windows 段）'}`); process.exit(2) }
@@ -123,7 +124,7 @@ if (isMain()) {
   const seed = opt('--seed')
   if (seed !== undefined && !(existsSync(seed) && statSync(seed).isFile())) { console.error(`--seed ${seed} 不是一个存在的文件`); process.exit(2) }
   const legacy = legacySchemes(profileId, vt.url_scheme)
-  if (args.includes('--dry-run')) {
+  if (dryRun) {
     const cfg = linuxBuilderConfig(pkgBuild(), vt, legacy, outDir)
     console.log(`dry-run：档 ${profileId}，变体 ${variantId}（不 npm ci、不 tsc、不打包）`)
     console.log(`  version      ${version}+${build}`)

@@ -170,7 +170,7 @@ private fun ToolToggles(sel: List<String>, onChange: (List<String>) -> Unit) {
         Text(tr(R.string.bt_tools), style = MuseType.section, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
         MuseCard(padding = PaddingValues(0.dp)) {
             val all = listOf("" to tr(R.string.bt_tools_all)) + BotsLogic.TOOL_SPACES.map { it to tr(BotsLogic.toolLabel(it)) } +
-                sel.filter { it !in BotsLogic.TOOL_SPACES }.map { it to it }
+                sel.filter { it !in BotsLogic.TOOL_SPACES }.mapIndexed { index, key -> key to tr(R.string.bt_other_tool_fmt, index + 1) }
             all.forEachIndexed { i, (ns, label) ->
                 if (i > 0) HorizontalDivider(color = Muse.divider)
                 val on = if (ns.isEmpty()) sel.isEmpty() else ns in sel

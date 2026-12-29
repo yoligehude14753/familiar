@@ -15,7 +15,7 @@ from __future__ import annotations
 import copy
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +74,7 @@ _TEMPLATE_COPY: dict[str, dict[str, Any]] = _DATA["template_copy"]
 _FIELD_RULES: dict[str, dict[str, dict[str, str]]] = _DATA["field_rules"]
 _ZH_COMMON: str = _DATA["zh_common"]
 _ZH_STAGE_FIELDS: dict[str, str] = _DATA["zh_stage_fields"]
+EN_PROSE_RULE: str = _DATA["en_prose_rule"]
 _EN_STAGE_RULES: dict[str, str] = _DATA["en_stage_rules"]
 _LANGUAGE_PROTECTION: dict[str, Any] = _DATA["language_protection"]
 _PROTECTED_TERMS: tuple[str, ...] = tuple(
@@ -85,7 +86,7 @@ _BRAND_PREFIXES: tuple[str, ...] = tuple(
 )
 
 _CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
-_CJK_RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]+")
+_CJK_RUN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\U00020000-\U0002fa1f\U00030000-\U0003347f]+")
 _LATIN_WORD = re.compile(r"[A-Za-z]+(?:'[A-Za-z]+)?")
 _INLINE_CODE = re.compile(r"`[^`\n]*`")
 _URL = re.compile(r"(?i)\b(?:https?|ftp|file)://[^\s<>\"'）】]+")
@@ -114,21 +115,116 @@ _PREFIX_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 )
 
 
-def _mask_protected(text: str, allowed_terms: Iterable[Any]) -> tuple[str, bool]:
+_QUOTE_DELIMITERS = {
+    "「": "」",
+    "『": "』",
+    "“": "”",
+    '"': '"',
+    "‘": "’",
+    "'": "'",
+}
+
+
+def _quoted_segments(text: str) -> list[tuple[int, int]]:
+    """Return match ranges for segments wrapped in actual quotation delimiters."""
+    ranges: list[tuple[int, int]] = []
+    length = len(text)
+
+    def scan(start: int, end: int) -> None:
+        index = start
+        while index < end:
+            opener = text[index]
+            closer = _QUOTE_DELIMITERS.get(opener)
+            if closer is None:
+                index += 1
+                continue
+            if (opener == "'" and 0 < index < length - 1
+                    and text[index - 1].isascii() and text[index - 1].isalnum()
+                    and text[index + 1].isascii() and text[index + 1].isalnum()):
+                index += 1
+                continue
+            if opener == closer:
+                found = -1
+                probe = index + 1
+                while probe < end:
+                    if text[probe] == "\\" and probe + 1 < end:
+                        probe += 2
+                        continue
+                    if text[probe] == closer:
+                        if (opener == "'" and probe + 1 < length
+                                and text[probe - 1].isascii() and text[probe - 1].isalnum()
+                                and text[probe + 1].isascii() and text[probe + 1].isalnum()):
+                            probe += 1
+                            continue
+                        found = probe
+                        break
+                    probe += 1
+            else:
+                found = text.find(closer, index + 1, end)
+            if found < 0:
+                index += 1
+                continue
+            ranges.append((index, found + 1))
+            scan(index + 1, found)
+            index = found + 1
+
+    scan(0, length)
+    return ranges
+
+
+def format_prose(text: str, transform: Callable[[str], str]) -> str:
+    """仅排版引号外的正文，保留原话内的单位、标点和日期。"""
+    parts = []
+    pos = 0
+    for start, end in _quoted_segments(text):
+        if start >= pos:
+            parts.extend((transform(text[pos:start]), text[start:end]))
+            pos = end
+    return "".join(parts) + transform(text[pos:])
+
+
+def mask_verbatim_quotes(text: str, quote_pool: Iterable[str]) -> str:
+    """只遮有成对引号、能逐字回查到同一条用户消息的引文，保留正文原位置。"""
+    if not quote_pool or not text:
+        return text
+    spans = (quote_pool,) if isinstance(quote_pool, str) else tuple(quote_pool)
+    chars = list(text)
+    for start, end in _quoted_segments(text):
+        body = text[start + 1:end - 1].strip()
+        # 只允许末尾截断标记。不可反向包含、跨消息拼接，或把省略号当通配符。
+        excerpt = re.sub(r"(?:…|[.]{3})$", "", body).rstrip()
+        if not excerpt or "…" in excerpt or "..." in excerpt:
+            continue
+        if any(isinstance(span, str) and (excerpt == span or len(excerpt) >= 2 and excerpt in span)
+               for span in spans):
+            chars[start:end] = " " * (end - start)
+    return "".join(chars)
+
+
+def _mask_protected(text: str, allowed_terms: Iterable[Any], *, english: bool = False) -> tuple[str, bool]:
     """遮掉专名 / 技术词 / 代码 / 算式，只留下需要判语言的模型正文。
 
-    返回 (剩余正文, 是否遮过内容)。用户原话应由调用方放进 allowed_terms，不拿这里的
-    语言统计改写原文；这里只是不把引文、品牌和代码误算成模型新写的外语句子。
+    英文中不能借反引号或 URL 遮去来源不明的汉字。
     """
-    residual = _INLINE_CODE.sub(" ", text)
-    residual = _URL.sub(" ", residual)
-    residual = _IDENTIFIER.sub(" ", residual)
     dynamic = sorted(
         {str(item).strip() for item in (allowed_terms or ()) if str(item).strip()},
         key=len, reverse=True,
     )
+
+    def technical(match: re.Match[str]) -> str:
+        return match[0] if english and _CJK_RUN.search(match[0]) else " "
+
+    # 英文先匹配完整专名，避免先吞掉 my_app版本 中的标识符前缀。中文沿用原顺序。
+    def mask_technical(value: str) -> str:
+        value = _INLINE_CODE.sub(technical, value)
+        value = _URL.sub(technical, value)
+        return _IDENTIFIER.sub(" ", value)
+
+    residual = text if english else mask_technical(text)
     for term in dynamic:
         residual = _literal_pattern(term).sub(" ", residual)
+    if english:
+        residual = mask_technical(residual)
     for pattern in _PREFIX_PATTERNS:
         residual = pattern.sub(" ", residual)
     for pattern in _STATIC_PATTERNS:
@@ -196,14 +292,39 @@ def prompt_rules(stage: str, language: Any = DEFAULT_LANGUAGE) -> str:
     lang = normalize_language(language)
     key = str(stage)
     if lang == "en":
-        return _EN_STAGE_RULES.get(key, _EN_STAGE_RULES["narrative"])
+        rules = _EN_STAGE_RULES.get(key, _EN_STAGE_RULES["narrative"])
+        if key in ("angles", "narrative"):
+            rules += "\n" + EN_PROSE_RULE
+        return rules
     fields = _ZH_STAGE_FIELDS.get(key, _ZH_STAGE_FIELDS["narrative"])
     return "## 本地化契约（字段级）\n\n" + _ZH_COMMON + "\n" + fields
 
 
+def contains_han(text: str) -> bool:
+    """提示词过滤和英文正文校验使用同一汉字范围。"""
+    return bool(_CJK_RUN.search(text))
+
+
+def _han_issue(residual: str) -> str:
+    """只发送少量未获证实的片段，不回传整封信或已核实的原话。"""
+    hits: list[str] = []
+    for match in _CJK_RUN.finditer(residual):
+        word = match[0][:20]
+        if word not in hits:
+            hits.append(word)
+            if len(hits) == 5:
+                break
+    for start, end in _quoted_segments(residual):
+        body = residual[start + 1:end - 1].strip()
+        if contains_han(body) and re.search(r"\S\s*(?:\.{3}|…)\s*\S", body):
+            return "unverified quote with internal ellipsis (... or …): " + ", ".join(hits)
+    return ", ".join(hits)
+
+
 def field_language_ok(value: Any, language: Any = DEFAULT_LANGUAGE, *,
                       min_latin: int = 2,
-                      allowed_terms: Iterable[Any] = ()) -> bool:
+                      allowed_terms: Iterable[Any] = (),
+                      quote_pool: Iterable[str] = ()) -> bool:
     """字段级语言校验：模型新写正文必须用目标语言；专名 / 品牌 / 技术词原样保留。
 
     - 先遮掉品牌、模型/项目/用户提供词、代码、URL 与算式，再统计剩余正文；
@@ -212,42 +333,46 @@ def field_language_ok(value: Any, language: Any = DEFAULT_LANGUAGE, *,
     - 中文剩余正文必须有汉字且不被英文正文压过，允许夹 Agent / Token / Prompt / Session；
     - 只由受保护专名、品牌、技术词或明确列入 ``allowed_terms`` 的真实名称/引用构成的文本
       不算外语正文；未知汉字词不按字符类别或长度猜成专名；
-    - 用户原话字段不该调用本函数；若需要检查含原话的模型句，把逐字原话作为
-      ``allowed_terms`` 传入，原话本身不会被改写或翻译。
+    - 英文报告的专名用 allowed_terms，原话必须单独传 quote_pool，不能当作正文通用豁免。
     """
+    return not field_language_issue(value, language, min_latin=min_latin,
+                                    allowed_terms=allowed_terms, quote_pool=quote_pool)
+
+
+def field_language_issue(value: Any, language: Any = DEFAULT_LANGUAGE, *,
+                         min_latin: int = 2, allowed_terms: Iterable[Any] = (),
+                         quote_pool: Iterable[str] = ()) -> str:
+    """校验通过返回空串，失败细节仅供模型修订，不能放入报告或日志。"""
     body = str(value or "").strip()
     if not body:
-        return True
-    residual, _masked = _mask_protected(body, allowed_terms)
+        return ""
     target = normalize_language(language)
+    if target == "en" and quote_pool:
+        body = mask_verbatim_quotes(body, quote_pool)
+    residual, _masked = _mask_protected(body, allowed_terms, english=target == "en")
     if target == "en":
         # 中文正文在英文报告里没有任何“看长度像专名”的豁免。真实项目 / Agent / 模型名、
         # 品牌 / 技术词、用户原话和行内代码已在上面按明确来源遮掉；遮完仍剩汉字就说明
         # 这是模型新写的未知外语正文（整句或夹在英文里的短词都一样），fail-closed。
-        if _CJK_RUN.search(residual):
-            return False
+        if contains_han(residual):
+            return _han_issue(residual)
         words = _LATIN_WORD.findall(residual)
         if not words:
             neutral = re.sub(r"[\s\d\W_]+", "", residual, flags=re.UNICODE)
             if neutral:
-                return False
+                return "missing English prose"
             # 纯受保护引用（含真实中文专名 / 原话）或纯数字 / 标点，不含待判外语正文。
-            return True
+            return ""
         # 真实专名 + 英文句：还必须有目标语言的正文，不接受只挂品牌词的残句。
         if len(words) >= max(1, int(min_latin)):
-            return True
+            return ""
         # 短英文标题常由多个受保护英文术语组成：术语被遮掉后只剩 1 个普通词时，
         # 只要整串原本就有至少 2 个英文词且没有汉字，仍按真实英文正文采信。
-        if len(words) >= 1 and not _CJK_RUN.search(residual):
-            total_words = _LATIN_WORD.findall(body)
-            return len(total_words) >= 2
-        return False
+        return "" if len(_LATIN_WORD.findall(body)) >= 2 else "incomplete English phrase"
     cjk_count = len(_CJK.findall(residual))
     latin_words = _LATIN_WORD.findall(residual)
     latin_letters = sum(len(word) for word in latin_words)
-    if cjk_count <= 0:
-        return not latin_words
-    return latin_letters == 0 or cjk_count * 2 >= latin_letters
+    return "" if cjk_count * 2 >= latin_letters else "中文正文不足"
 
 
 __all__ = [
@@ -262,5 +387,9 @@ __all__ = [
     "template_copy",
     "field_rules",
     "prompt_rules",
+    "contains_han",
     "field_language_ok",
+    "field_language_issue",
+    "mask_verbatim_quotes",
+    "format_prose",
 ]

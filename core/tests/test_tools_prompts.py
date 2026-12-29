@@ -204,6 +204,7 @@ async def test_subagent_limits(app, fake_llm, override):
     finally:
         gate.set()
         fake_llm.chat = real
+        await wait_background(app)  # 父聊天交回和回合后检查也要在本轮事件循环关闭前结束。
     rows = {r["agent_id"]: r for r in app.db.all("SELECT agent_id, status, error FROM subagents")}
     assert all(rows[x["agent_id"]]["status"] == "failed" and rows[x["agent_id"]]["error"].startswith("做太久") for x in (first, second))
     deep = ToolContext(session_id="main", depth=2, origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
@@ -356,16 +357,35 @@ def test_spawn_depth_is_hard_capped_at_two(app, override):
     assert "subagent.spawn" in names(1) and "subagent.spawn" not in names(2) and "subagent.spawn" not in names(3)
 
 
-async def test_subagent_timeout_cancels_children(app, fake_llm, override):
+async def test_subagent_timeout_cancels_children(app, fake_llm, override, monkeypatch):
+    from types import SimpleNamespace
+    from pam.jobs import run_clock
+
     override("policies/subagent.toml", "max_depth = 2\nrun_timeout_s = 0.4\n")
     gate = asyncio.Event()
+    # 在第一个阻塞点开始计时，隔离临时库建会话的耗时。即使另一方没到，父任务仍会按原时限超时。
+    loop = asyncio.get_running_loop()
+    started = None
+    reached = set()
+
+    def elapsed():
+        return 0.0 if started is None else loop.time() - started
+
+    monkeypatch.setattr(run_clock, "time", SimpleNamespace(monotonic=elapsed))
+
+    async def hold(state):
+        nonlocal started
+        if started is None:
+            started = loop.time()
+        reached.add(state)
+        await gate.wait()
 
     async def hook(messages):
         if any("[子任务]\n孙" in (m.get("content") or "") for m in messages):
             with waiting_approval():  # 孙在等确认：不算执行，自己不会超时
-                await gate.wait()
+                await hold("child_waiting")
         elif any("[子任务]\n协调" in (m.get("content") or "") for m in messages) and tool_msgs(messages):
-            await gate.wait()  # 协调派完孙后自己这一步卡住、真在跑：超时，连带停掉孙
+            await hold("parent_running")
 
     fake_llm.hook = hook
     coord = {}
@@ -386,7 +406,10 @@ async def test_subagent_timeout_cancels_children(app, fake_llm, override):
     finally:
         gate.set()
         fake_llm.hook = None
-    rows = {r["task"]: r for r in app.db.all("SELECT task, status FROM subagents")}
+        await wait_background(app)
+    assert reached == {"parent_running", "child_waiting"}
+    rows = {r["task"]: r for r in app.db.all("SELECT task, status, error FROM subagents")}
+    assert "超过 0.4 秒" in rows["协调"]["error"]
     assert rows["协调"]["status"] == "failed" and rows["孙"]["status"] == "cancelled"
 
 
@@ -573,6 +596,7 @@ async def test_subagent_timeout_keeps_files(app, fake_llm, override):
     finally:
         gate.set()
         fake_llm.hook = None
+        await wait_background(app)
     row = app.db.one("SELECT status, result FROM subagents")
     assert row["status"] == "failed" and "[[widget:" in row["result"], row
     assert app.db.one("SELECT session_id FROM presentations WHERE kind='file'")["session_id"] == "main"

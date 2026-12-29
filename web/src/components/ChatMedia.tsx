@@ -62,6 +62,7 @@ export function ChatMarkdown({ text, streaming }: { text: string; streaming?: bo
   }
   // 正文图片节点按 src 复用（MC-04）：流式中整块换 innerHTML 时把已加载 / 失败的格子放回去，骨架不反复闪
   const cells = useRef(new Map<string, HTMLElement>())
+  const blobUrls = useRef(new Map<string, string>())
   useLayoutEffect(() => {
     const el = ref.current; if (!el) return
     highlightBlocks(el)
@@ -91,6 +92,23 @@ export function ChatMarkdown({ text, streaming }: { text: string; streaming?: bo
       // B8 收尾：src 是「不带令牌的 Core 地址」，先摘掉（别拿必然 401 的地址发请求），换到票再挂上；外站图原样留着
       const path = corePath(key)
       if (path) { img.removeAttribute('src'); img.setAttribute('data-pam-path', path) }
+      const load = (fresh: boolean) => {
+        if (c.usesRelayHttp()) {
+          // Relay 上普通 HTTP 一律 404：用带鉴权的 fetch 经壳 / 隧道取回 Blob，再挂 object URL
+          void c.httpFetchAuth(path).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('http ' + r.status))))
+            .then((b) => {
+              if (!img.isConnected) return
+              const prev = blobUrls.current.get(key)
+              if (prev) URL.revokeObjectURL(prev)
+              const u = URL.createObjectURL(b)
+              blobUrls.current.set(key, u)
+              img.src = u
+            })
+            .catch(() => { if (img.isConnected) bad() })
+        } else {
+          void c.ticketSrc(path, { fresh }).then((x) => { if (img.isConnected) img.src = x }).catch(() => { if (img.isConnected) bad() })
+        }
+      }
       const bad = () => {
         const b = document.createElement('button'); b.type = 'button'; b.className = 'img-cell md-img bad'
         const s = document.createElement('span'); s.className = 't-caption'; s.textContent = t('图片加载失败 · 重试'); b.append(s)
@@ -100,18 +118,23 @@ export function ChatMarkdown({ text, streaming }: { text: string; streaming?: bo
           const u = img.getAttribute('src') || ''
           img.removeAttribute('src')
           // 票是一次性的：重试重取一张新票（拿不到票的地址原样重试）
-          if (path) c.ticketSrc(path, { fresh: true }).then((x) => { if (img.isConnected) img.src = x })
+          if (path) load(true)
           else img.src = u
         }
         cell.replaceWith(b); if (key) cells.current.set(key, b)
       }
       const ok = () => { cell.className = 'img-cell md-img ok' }
       img.onload = ok; img.onerror = bad
-      if (path) c.ticketSrc(path).then((u) => { if (img.isConnected) img.src = u })
+      if (path) load(false)
       else if (img.complete) { if (img.naturalWidth) ok(); else if (img.getAttribute('src')) bad() }
     })
-    for (const k of [...cells.current.keys()]) if (!seen.has(k)) cells.current.delete(k)
+    for (const k of [...cells.current.keys()]) if (!seen.has(k)) {
+      cells.current.delete(k)
+      const u = blobUrls.current.get(k)
+      if (u) { URL.revokeObjectURL(u); blobUrls.current.delete(k) }
+    }
   }, [html])
+  useEffect(() => () => { for (const u of blobUrls.current.values()) URL.revokeObjectURL(u); blobUrls.current.clear() }, [])
   useLayoutEffect(() => {
     ref.current?.querySelectorAll('.md-copy').forEach((b, i) => { b.textContent = i === copied ? t('已复制') : t('复制代码') })
   }, [html, copied])

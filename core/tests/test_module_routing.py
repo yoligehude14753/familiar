@@ -194,7 +194,7 @@ def hist(app, monkeypatch):
     install(app)
     t = now() - 3 * 86400  # 已停下超过 history.idle_hours（默认 24 小时）的会话才读
     st = {"sid": "s1", "cwd": "/p/app", "title": "改登录页", "turns": 2, "last_ts": t, "files": []}
-    with app.db.write() as c:
+    with app.agent_db.write() as c:
         c.execute("INSERT INTO agent_ingest_files(path, source_id, agent, size, mtime, offset, state, closed, seen_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                   ("/h/.claude/projects/app/s1.jsonl", "claude", "claude", 10, t, 10, json.dumps(st), 1, t, t))
     return app

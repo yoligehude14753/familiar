@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -60,8 +61,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import dev.yoli.pam.L
 import dev.yoli.pam.R
+import dev.yoli.pam.awaitClipboardFocus
+import dev.yoli.pam.clipboardText
 import dev.yoli.pam.proto.arr
 import dev.yoli.pam.proto.bool
 import dev.yoli.pam.proto.jsonOf
@@ -194,7 +198,7 @@ object ShareCode {
 
     /** token 数：中英文都写 41K / 10M / 10B（用户 11-12：额度一律写 token 数，不写「万 / 亿」，同 web fmtTokens） */
     fun tokens(n: Long?): String {
-        if (n == null) return "—"
+        if (n == null) return tr(R.string.shr_usage_pending)
         fun f(x: Double) = if (x % 1.0 == 0.0) x.toLong().toString() else "%.1f".format(java.util.Locale.ROOT, x)
         return when { n >= 1_000_000_000L -> f(n / 1e9) + "B"; n >= 1_000_000 -> f(n / 1e6) + "M"; n >= 1_000 -> f(n / 1e3) + "K"; else -> n.toString() }
     }
@@ -209,7 +213,31 @@ object ShareCode {
         val n = m.groupValues[1].toDouble() * (if (m.groupValues[2].equals("b", true)) 1e9 else 1e6)
         return n.toLong().takeIf { it > 0 }
     }
-    fun date(sec: Long?): String = if (sec == null || sec <= 0) "" else SimpleDateFormat("MM-dd HH:mm", L.locale()).format(Date(sec * 1000))
+    fun date(sec: Long): String = SimpleDateFormat("MM-dd HH:mm", L.locale()).format(Date(sec * 1000))
+
+    // 列表和兑换预览共用。旧版没给余额时，分别扣除整份分享和本设备的用量，以更小的余额为准。
+    data class DailyQuota(val cap: Long?, val left: Long?)
+    fun dailyQuota(s: JsonObject): DailyQuota {
+        val limits = s.obj("limits")
+        val device = limits?.long("per_device_daily_tokens")?.takeIf { it > 0 }
+        val shared = (limits?.long("daily_tokens") ?: s.long("daily_tokens"))?.takeIf { it > 0 }
+        val cap = s.long("today_cap") ?: listOfNotNull(shared, device).minOrNull()
+        s.long("today_left")?.let { return DailyQuota(cap, it.coerceAtLeast(0)) }
+        if (s.str("state") in setOf("daily_limit", "device_daily_limit")) return DailyQuota(cap, 0)
+        val used = s.obj("usage")?.long("today") ?: s.long("today_tokens")
+        val deviceUsed = s.obj("device_usage")?.long("today")
+        val sharedCap = shared ?: cap?.takeIf { device == null }
+        val balances = listOfNotNull(
+            sharedCap?.let { limit -> used?.let { limit - it } },
+            device?.let { limit -> deviceUsed?.let { limit - it } },
+        )
+        val left = when {
+            balances.any { it <= 0 } -> 0L
+            sharedCap != null && used == null || device != null && deviceUsed == null -> null
+            else -> balances.minOrNull()
+        }
+        return DailyQuota(cap, left)
+    }
     /** 模型页入口和分享页共用的状态（share.list.status.state，bugs-0.3.9.1 M14：入口写「未开启」、分享页写「已连接」）；
      *  旧 Core 没给时按同一规则推：no_relay 没配中继 | offline 没连上 | idle 连上了、没有进行中的分享 | active。同 web shareStatus */
     fun state(given: String?, configured: Boolean?, connected: Boolean?, activeShares: Int): String = given?.takeIf { it.isNotBlank() } ?: when {
@@ -240,11 +268,32 @@ internal fun stoppedLabel(status: String?): String = tr(if (status == "expired")
 fun shareSub(s: JsonObject): String {
     val st = s.str("state")
     if (st == "daily_limit" || st == "device_daily_limit") return tr(R.string.shr_reset_tomorrow)
-    if (st != null) return s.str("state_msg")?.ifBlank { null } ?: stateLabel(st, s.str("state_code"))
-    val cap = s.long("today_cap")
-    return listOfNotNull(s.str("model")?.ifBlank { null },
-        cap?.let { tr(R.string.shr_left_fmt, ShareCode.tokens(s.long("today_left")), ShareCode.tokens(it)) },
-        s.long("expires_at")?.let { tr(R.string.shr_exp_fmt, ShareCode.date(it).take(5)) }).joinToString(" · ")
+    val (cap, left) = ShareCode.dailyQuota(s)
+    val quota = when {
+        left != null && cap != null -> tr(R.string.shr_left_fmt, ShareCode.tokens(left), ShareCode.tokens(cap))
+        left != null -> tr(R.string.shr_left_only_fmt, ShareCode.tokens(left))
+        cap != null -> tr(R.string.shr_daily_tokens_fmt, ShareCode.tokens(cap))
+        else -> null
+    }
+    return listOfNotNull(s.str("model")?.ifBlank { null }, quota,
+        s.long("expires_at")?.takeIf { it > 0 }?.let { tr(R.string.shr_exp_fmt, ShareCode.date(it).take(5)) }).joinToString(" · ")
+}
+
+@Composable
+private fun ReceivedQuota(s: JsonObject) {
+    val (cap, left) = ShareCode.dailyQuota(s)
+    when {
+        left != null -> Kv(tr(R.string.shr_today_left), if (cap == null) ShareCode.tokens(left)
+            else tr(R.string.shr_of_fmt, ShareCode.tokens(left), ShareCode.tokens(cap)))
+        cap != null -> Kv(tr(R.string.shr_per_day), ShareCode.tokens(cap))
+        else -> Kv(tr(R.string.shr_per_day), tr(R.string.shr_unlimited))
+    }
+    s.obj("limits")?.long("total_tokens")?.let { total ->
+        val used = s.obj("usage")?.long("total") ?: s.long("total_left")?.let { (total - it).coerceAtLeast(0) }
+        Div()
+        Kv(tr(R.string.shr_total), if (used == null) ShareCode.tokens(total)
+            else tr(R.string.shr_used_of_fmt, ShareCode.tokens(used), ShareCode.tokens(total)))
+    }
 }
 
 /** 行标题后的标签：「共享算力」+ 状态 */
@@ -299,12 +348,12 @@ private fun hint(code: String?) = when (code) {
     "redeemers_full" -> tr(R.string.shr_h_full); "wrong_code" -> tr(R.string.shr_h_wrong); "revoked", "expired" -> tr(R.string.shr_h_new)
     "kicked" -> tr(R.string.shr_h_kicked); "pending" -> tr(R.string.shr_h_pending); "owner_offline" -> tr(R.string.shr_h_offline); "rate_limited" -> tr(R.string.shr_h_rate); "bad_code" -> tr(R.string.shr_h_bad); "no_relay" -> tr(R.string.shr_h_no_relay)
     "timeout" -> tr(R.string.shr_h_timeout); "unreachable" -> tr(R.string.shr_h_unreachable); "relay_down" -> tr(R.string.shr_h_relay_down)
-    "owner_timeout" -> tr(R.string.shr_h_owner_timeout); "offline", "disconnected" -> tr(R.string.shr_h_link); else -> ""
+    "owner_timeout" -> tr(R.string.shr_h_owner_timeout); "offline", "disconnected" -> tr(R.string.shr_h_link)
+    "clock" -> tr(R.string.shr_h_clock)
+    "daily_limit", "device_daily_limit", "total_limit", "owner_limit", "invalid_token" -> stateLabel(code)
+    "not_allowed" -> tr(R.string.shr_h_not_allowed)
+    else -> tr(R.string.shr_redeem_failed)
 }
-
-private fun clipText(c: Context): CharSequence? = runCatching {
-    (c.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(c)
-}.getOrNull()
 
 /** 共享中继地址（share.relay.get / set，同 web components/ShareRelay.tsx）：没设置时分享方和兑换方都默认用默认通道（source=default），不用「采用」、没有确认框；
  *  可直接填自己的地址（写进 Core 的 familiar.env 同一行），「恢复默认」删掉这一行回默认通道。 */
@@ -365,10 +414,7 @@ fun ShareRedeemForm(prefill: String?, onDone: () -> Unit, ready: Boolean = true,
     // 框下那一行：认不出格式时说清长什么样；整段 16 位裸本体认出来时说一句会按完整口令兑换
     val support: String? = when {
         ShareCode.badFormat(code) -> tr(R.string.shr_h_bad)
-        norm != null && ShareCode.find(code) == null -> bilingual(
-            "认出来了：这是 16 位算力口令，会按 FAMILIAR-XXXX-XXXX-XXXX-XXXX 兑换",
-            "Got it: a 16-character compute code — redeemed as FAMILIAR-XXXX-XXXX-XXXX-XXXX",
-        )
+        norm != null && ShareCode.find(code) == null -> tr(R.string.shr_code_recognized)
         else -> null
     }
     fun redeem() = scope.launch {
@@ -377,7 +423,7 @@ fun ShareRedeemForm(prefill: String?, onDone: () -> Unit, ready: Boolean = true,
         // 请求本身没回来（等太久、断线）也写进下面的失败卡、按钮变「再试一次」：以前只弹一下提示，按钮转一圈恢复原样，看不出差哪一步
         runCatching { g.client.request("models.share_redeem", jsonOf(*p.toTypedArray())) }.onSuccess { res = it }.onFailure { e ->
             val c = (e as? dev.yoli.pam.net.RpcException)?.code ?: "internal"
-            res = jsonOf("ok" to false, "code" to c, "error" to if (c == "timeout") tr(R.string.shr_wait_30) else userMessage(e))
+            res = jsonOf("ok" to false, "code" to c)
         }
         busy = null
     }
@@ -389,7 +435,7 @@ fun ShareRedeemForm(prefill: String?, onDone: () -> Unit, ready: Boolean = true,
             label = { Text(tr(R.string.shr_code)) }, placeholder = { Text("FAMILIAR-XXXX-XXXX-XXXX-XXXX", color = Muse.textTertiary) },
             textStyle = MuseType.body.copy(fontWeight = FontWeight.Medium),
             trailingIcon = { TextButton({
-                val clip = clipText(ctx)
+                val clip = ctx.clipboardText()
                 (ShareCode.find(clip) ?: ShareCode.bare(clip))?.let { code = it; res = null } ?: snack.show(tr(R.string.shr_no_clip))
             }) { Text(tr(R.string.shr_paste), color = Muse.link) } },
             // 格式不对时兑换键在本地就灰了，走不到 Core 的 bad_code：直接在框下说算力链接长什么样（空着不提示）
@@ -409,9 +455,8 @@ fun ShareRedeemForm(prefill: String?, onDone: () -> Unit, ready: Boolean = true,
                     Text((model?.let { tr(R.string.shr_gives_fmt, it) } ?: tr(R.string.shr_gives_default)) + tr(R.string.shr_their_machine), style = MuseType.caption)
                 }
             }
-            Div(); Kv(tr(R.string.shr_today_left), lim.long("daily_tokens")?.let { tr(R.string.shr_of_fmt, ShareCode.tokens(r.long("today_left")), ShareCode.tokens(it)) } ?: tr(R.string.shr_unlimited))
-            lim.long("total_tokens")?.let { Div(); Kv(tr(R.string.shr_total), tr(R.string.shr_used_of_fmt, ShareCode.tokens(r.obj("usage")?.long("total") ?: 0), ShareCode.tokens(it))) }
-            Div(); Kv(tr(R.string.shr_expires), lim.long("expires_at")?.let {
+            Div(); ReceivedQuota(r)
+            Div(); Kv(tr(R.string.shr_expires), lim.long("expires_at")?.takeIf { it > 0 }?.let {
                 val days = maxOf(0L, (it - System.currentTimeMillis() / 1000 + 86399) / 86400).toInt()
                 tr(R.string.shr_until_left_fmt, ShareCode.date(it), days)
             } ?: tr(R.string.shr_forever))
@@ -434,9 +479,8 @@ fun ShareRedeemForm(prefill: String?, onDone: () -> Unit, ready: Boolean = true,
     if (r != null) {
         MuseCard(modifier = Modifier.padding(top = 12.dp)) {
             val pending = r.str("code") == "pending"  // 分享方开了「要我同意」：Core 在后台等，同意后自动加入
-            Text(if (pending) r.str("error").orEmpty() else tr(R.string.shr_fail_fmt, r.str("error").orEmpty()),
+            Text(hint(r.str("code")),
                 style = MuseType.body.copy(color = if (pending) Muse.text else Muse.destructive, fontWeight = FontWeight.Medium))
-            hint(r.str("code")).takeIf { it.isNotEmpty() }?.let { Text(it, style = MuseType.caption, modifier = Modifier.padding(top = 4.dp)) }
         }
     } else Caption(tr(R.string.shr_redeem_hint))
     // 「我的分享号」（同 Web）：对方要用「指定的人」分享给你时填这个；只代表这台设备
@@ -476,14 +520,14 @@ fun ShareDetail(s: JsonObject, onReenter: () -> Unit, onBack: () -> Unit) {
     val lim = s.obj("limits") ?: JsonObject(emptyMap())
     if (st != null) MuseCard(modifier = Modifier.padding(bottom = 8.dp)) {
         Text(stateLabel(st, s.str("state_code")), style = MuseType.body.copy(color = if (dead) Muse.destructive else Muse.warn, fontWeight = FontWeight.Medium))
-        Text(shareSub(s), style = MuseType.caption, modifier = Modifier.padding(top = 2.dp))
+        if (st == "daily_limit" || st == "device_daily_limit")
+            Text(tr(R.string.shr_reset_tomorrow), style = MuseType.caption, modifier = Modifier.padding(top = 2.dp))
     }
     Section(tr(R.string.shr_theirs), top = st != null)
     Rows {
         Kv(tr(R.string.shr_model), s.str("model")?.ifBlank { null } ?: tr(R.string.shr_default_model)); Div()
-        Kv(tr(R.string.shr_today_left), s.long("today_cap")?.let { tr(R.string.shr_of_fmt, ShareCode.tokens(s.long("today_left")), ShareCode.tokens(it)) } ?: tr(R.string.shr_unlimited)); Div()
-        lim.long("total_tokens")?.let { Kv(tr(R.string.shr_total), tr(R.string.shr_used_of_fmt, ShareCode.tokens(s.obj("usage")?.long("total") ?: 0), ShareCode.tokens(it))); Div() }
-        Kv(tr(R.string.shr_expires), s.long("expires_at")?.let { tr(R.string.shr_until_fmt, ShareCode.date(it)) } ?: tr(R.string.shr_forever))
+        ReceivedQuota(s); Div()
+        Kv(tr(R.string.shr_expires), s.long("expires_at")?.takeIf { it > 0 }?.let { tr(R.string.shr_until_fmt, ShareCode.date(it)) } ?: tr(R.string.shr_forever))
         lim.long("concurrency")?.let { Div(); Kv(tr(R.string.shr_conc), tr(R.string.shr_upto_fmt, it.toInt())) }
         s.bool("owner_online")?.let { Div(); Kv(tr(R.string.shr_owner), if (it) tr(R.string.shr_online) else tr(R.string.shr_offline)) }
     }
@@ -495,7 +539,7 @@ fun ShareDetail(s: JsonObject, onReenter: () -> Unit, onBack: () -> Unit) {
                 Text(tr(R.string.shr_reply), style = MuseType.body, modifier = Modifier.weight(1f))
                 Text("%.1f s".format((ck.long("ms") ?: 0) / 1000.0), style = MuseType.caption)
             }
-            ck.str("error")?.takeIf { !ok && it.isNotBlank() }?.let { FailExplain(it, ck.str("error_detail")) }
+            if (!ok) Text(tr(EngineChecks.errorRes(ck.str("error_kind"))), style = MuseType.caption.copy(color = Muse.destructive))
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -542,10 +586,12 @@ fun ShareEntry(onOpen: (String) -> Unit) {
     val sub = if (l.data == null) "" else if (act == null || st != "active") when (st) {
         "no_relay" -> tr(R.string.shr_svc_none); "offline" -> tr(R.string.shr_svc_down); else -> tr(R.string.shr_svc_idle)
     } else if (acts.size > 1) {
-        listOf(tr(R.string.shr_n_active_fmt, acts.size), tr(R.string.shr_today_used_fmt, ShareCode.tokens(acts.sumOf { it.long("today_tokens") ?: 0L }))).joinToString(" · ")
+        val counts = acts.mapNotNull { it.long("today_tokens") }
+        listOfNotNull(tr(R.string.shr_n_active_fmt, acts.size),
+            if (counts.size == acts.size) tr(R.string.shr_today_used_fmt, ShareCode.tokens(counts.sum())) else null).joinToString(" · ")
     } else {
         val lim = act.obj("limits"); val max = lim?.long("max_members") ?: lim?.long("max_redeemers"); val n = (act.long("members") ?: 0).toInt()
-        listOf(tr(R.string.shr_on), max?.let { tr(R.string.shr_people_fmt, n, it.toInt()) } ?: tr(R.string.shr_people_n_fmt, n), tr(R.string.shr_today_used_fmt, ShareCode.tokens(act.long("today_tokens") ?: 0))).joinToString(" · ")
+        listOf(tr(R.string.shr_on), max?.let { tr(R.string.shr_people_fmt, n, it.toInt()) } ?: tr(R.string.shr_people_n_fmt, n), tr(R.string.shr_today_used_fmt, ShareCode.tokens(act.long("today_tokens")))).joinToString(" · ")
     }
     Section(tr(R.string.shr_section))
     Rows {
@@ -616,8 +662,8 @@ private fun ShareList(shares: List<JsonObject>, relay: JsonObject?, host: JsonOb
     }
     // 现在几个 + 最近一段时间最多几个（Core 的滑动窗口，不是一个时刻的点）
     host?.obj("recent")?.let { r -> Caption(tr(R.string.shr_host_now_fmt, (host?.long("active_requests") ?: 0).toInt(), ((r.long("window_s") ?: 300L) / 60).toInt().coerceAtLeast(1), (r.long("active_peak") ?: 0).toInt())) }
-    if (relay != null && relay.bool("connected") == false && (act.isNotEmpty() || relay.bool("configured") == false))  // 没有进行中的分享时本来就不连中继
-        Caption(if (relay.bool("configured") == true) tr(R.string.shr_relay_down) else tr(R.string.shr_relay_none), Muse.destructive)
+    if (act.isNotEmpty() && relay?.bool("configured") == true && relay.bool("connected") == false)
+        Caption(tr(R.string.shr_relay_down), Muse.destructive)
     ShareRelayCard(need = relay?.bool("configured") == false)
     @Composable
     fun Item(s: JsonObject, on: Boolean) {
@@ -626,11 +672,11 @@ private fun ShareList(shares: List<JsonObject>, relay: JsonObject?, host: JsonOb
         val tail = s.str("code_hint")?.takeLast(4).orEmpty()
         val max = lim?.long("max_members") ?: lim?.long("max_redeemers")
         val n = (s.long("members") ?: 0).toInt()
-        val sub = listOfNotNull(tr(R.string.shr_tail_fmt, tail),
+        val sub = listOfNotNull(tail.takeIf { it.isNotBlank() }?.let { tr(R.string.shr_tail_fmt, it) },
             if (on) (max?.let { tr(R.string.shr_people_fmt, n, it.toInt()) } ?: tr(R.string.shr_people_n_fmt, n)) else stoppedLabel(s.str("status")),
             if (on && (s.long("active_requests") ?: 0L) > 0L) tr(R.string.shr_using_fmt, (s.long("active_requests") ?: 0L).toInt()) else null,
-            lim?.long("daily_tokens")?.let { tr(R.string.shr_today_of_fmt, ShareCode.tokens(s.long("today_tokens") ?: 0), ShareCode.tokens(it)) } ?: tr(R.string.shr_today_fmt, ShareCode.tokens(s.long("today_tokens") ?: 0)),
-            lim?.long("total_tokens")?.let { tr(R.string.shr_used_of_fmt, ShareCode.tokens(s.long("total_tokens") ?: 0), ShareCode.tokens(it)) }).joinToString(" · ")
+            lim?.long("daily_tokens")?.let { tr(R.string.shr_today_of_fmt, ShareCode.tokens(s.long("today_tokens")), ShareCode.tokens(it)) } ?: tr(R.string.shr_today_fmt, ShareCode.tokens(s.long("today_tokens"))),
+            lim?.long("total_tokens")?.let { tr(R.string.shr_used_of_fmt, ShareCode.tokens(s.long("total_tokens")), ShareCode.tokens(it)) }).joinToString(" · ")
         Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable { onOpen("share:" + s.str("share_id").orEmpty()) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(name, style = MuseType.body.copy(color = if (on) Muse.text else Muse.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -863,10 +909,11 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
             Text(s.str("label")?.ifBlank { null } ?: s.str("from_name")?.ifBlank { null } ?: stampName(s.long("created_at")) ?: tr(R.string.shr_title), style = MuseType.body.copy(fontWeight = FontWeight.Medium))
             Text(listOf(if (on) (max?.let { tr(R.string.shr_people_fmt, n, it.toInt()) } ?: tr(R.string.shr_people_n_fmt, n)) else stoppedLabel(s.str("status")),
-                tr(R.string.shr_today_used_fmt, ShareCode.tokens(now.long("today_tokens") ?: 0))).joinToString(" · "), style = MuseType.caption)
+                tr(R.string.shr_today_used_fmt, ShareCode.tokens(now.long("today_tokens") ?: s.long("today_tokens")))).joinToString(" · "), style = MuseType.caption)
         }
     }
-    if (on && relay != null && relay.bool("connected") == false) Caption(if (relay.bool("configured") == true) tr(R.string.shr_relay_down) else tr(R.string.shr_relay_none), Muse.destructive)
+    if (on && relay?.bool("configured") == true && relay.bool("connected") == false)
+        Caption(tr(R.string.shr_relay_down), Muse.destructive)
     if (on) ShareRelayCard(need = relay?.bool("configured") == false)
     if (on) Section(tr(R.string.shr_code))
     if (on) MuseCard {
@@ -875,7 +922,7 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
             val link = shareLink(code, s)
             // 算力链接打码（同 Web 详情页）：完整算力链接只在生成后的那一页显示，这里只露 FAMILIAR- 和末四位；复制仍是完整的
             Text(maskCode(code), style = MuseType.groupTitle.copy(fontWeight = FontWeight.Medium))
-            Text(listOf(lim.long("expires_at")?.let { tr(R.string.shr_expire_at_fmt, ShareCode.date(it)) } ?: tr(R.string.shr_no_expiry)).joinToString(" · "),
+            Text(listOf(lim.long("expires_at")?.takeIf { it > 0 }?.let { tr(R.string.shr_expire_at_fmt, ShareCode.date(it)) } ?: tr(R.string.shr_no_expiry)).joinToString(" · "),
                 style = MuseType.caption, modifier = Modifier.padding(top = 4.dp))
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // 只有一个按钮：复制整条算力链接（同 Web 新代 ShareCompute.tsx 的「复制链接」）
@@ -883,8 +930,8 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
                     Icon(FamiliarIcons.copy, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(tr(R.string.shr_copy_link), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Text(tr(R.string.shr_no_public), style = MuseType.caption, modifier = Modifier.padding(top = 8.dp))  // 加回（T-279，用户 11-12 00:58）
-        } else Text(tr(R.string.shr_code_elsewhere_fmt, s.str("code_hint").orEmpty()), style = MuseType.body.copy(color = Muse.textSecondary))
+            Text(tr(if (direct) R.string.shr_scope_direct_sub else R.string.shr_scope_public_sub), style = MuseType.caption, modifier = Modifier.padding(top = 8.dp))
+        } else Text(tr(R.string.shr_code_elsewhere), style = MuseType.body.copy(color = Muse.textSecondary))
     }
     if (on) {
         // 名字和名单创建后也能改（同 Web）：备注名只有自己看得到，署名给对方看，名单只在「指定的人」时有
@@ -930,7 +977,7 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
     Rows {
         val unl = tr(R.string.shr_unlimited)
         val tok = { n: Long -> if (n == 0L) unl else ShareCode.tokens(n) }
-        val used = ShareCode.tokens(now.long("total_tokens") ?: 0)
+        val used = ShareCode.tokens(now.long("total_tokens") ?: s.long("total_tokens"))
         val quota = s.str("mode") == null || s.str("mode") == "quota"  // 席位 / 不限量不计 token：不给额度行（旧席位分享也一样）
         if (!on) {
             if (s.str("status") == "expired") {  // 过期的能延期：选一个新的到期时间就重新生效，算力链接不变（同 Web）
@@ -942,7 +989,7 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
                 Kv(tr(R.string.shr_per_day), lim.long("daily_tokens")?.let { ShareCode.tokens(it) } ?: unl); Div()
                 Kv(tr(R.string.shr_total), lim.long("total_tokens")?.let { tr(R.string.shr_used_of_fmt, used, ShareCode.tokens(it)) } ?: tr(R.string.shr_used_fmt, used)); Div()
             }
-            Kv(tr(R.string.shr_expires), lim.long("expires_at")?.let { tr(R.string.shr_until_fmt, ShareCode.date(it)) } ?: tr(R.string.shr_forever)); Div()
+            Kv(tr(R.string.shr_expires), lim.long("expires_at")?.takeIf { it > 0 }?.let { tr(R.string.shr_until_fmt, ShareCode.date(it)) } ?: tr(R.string.shr_forever)); Div()
             Kv(tr(R.string.shr_max_people), max?.toString() ?: unl); Div()
             Kv(tr(R.string.shr_per_conc), lim.long("concurrency")?.toString() ?: unl)
         } else {
@@ -951,7 +998,7 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
         PickRow(tr(R.string.shr_total), lim.long("total_tokens") ?: 0L, withCur(TOTAL, lim.long("total_tokens") ?: 0L),
             { n -> if (n == 0L) tr(R.string.shr_used_fmt, used) else tr(R.string.shr_used_of_fmt, used, ShareCode.tokens(n)) }) { edit("total_tokens", it.takeIf { n -> n > 0 }) }; Div()
         }
-        val exp = lim.long("expires_at")
+        val exp = lim.long("expires_at")?.takeIf { it > 0 }
         PickRow(tr(R.string.shr_expires), if (exp != null) -1 else 0, (if (exp != null) listOf(-1) else emptyList()) + DAYS.map { it.first },
             { d -> if (d == -1 && exp != null) tr(R.string.shr_until_fmt, ShareCode.date(exp)) else tr(DAYS.first { it.first == d }.second) }) { d ->
             if (d >= 0) edit("expires_at", if (d > 0) System.currentTimeMillis() / 1000 + d * DAY else null)
@@ -970,7 +1017,7 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
         }
         // 累计用量分三类，都按 1:1 计：新算的输入 / 命中缓存的输入 / 输出（share.list 的 tokens_split）
         s.obj("tokens_split")?.takeIf { (now.long("total_tokens") ?: 0L) > 0 }?.let { sp ->
-            Div(); Kv(tr(R.string.shr_split), tr(R.string.shr_split_fmt, ShareCode.tokens(sp.long("prefill") ?: 0), ShareCode.tokens(sp.long("cached") ?: 0), ShareCode.tokens(sp.long("decode") ?: 0)))
+            Div(); Kv(tr(R.string.shr_split), tr(R.string.shr_split_fmt, ShareCode.tokens(sp.long("prefill")), ShareCode.tokens(sp.long("cached")), ShareCode.tokens(sp.long("decode"))))
         }
     }
     Section(tr(R.string.shr_users_fmt, members.size))
@@ -984,10 +1031,10 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Text(who(m), style = MuseType.body, maxLines = 1, overflow = TextOverflow.Ellipsis); if (active) Badge(tr(R.string.shr_active), Muse.successFill, Muse.success) }
                     // Figma A3：「Mac · 今天 18K / 200K · 累计 1.3M」，下一行「2 分钟前在用」；平台和名字一样时不重复
-                    val today = ShareCode.tokens(m.long("today_tokens") ?: 0)
+                    val today = ShareCode.tokens(m.long("today_tokens"))
                     Text(listOfNotNull(m.str("platform")?.takeIf { it.isNotBlank() && it != m.str("name") },
                         lim.long("daily_tokens")?.let { tr(R.string.shr_today_of_fmt, today, ShareCode.tokens(it)) } ?: tr(R.string.shr_today_fmt, today),
-                        tr(R.string.shr_total_fmt, ShareCode.tokens(m.long("total_tokens") ?: 0))).joinToString(" · "), style = MuseType.caption)
+                        tr(R.string.shr_total_fmt, ShareCode.tokens(m.long("total_tokens")))).joinToString(" · "), style = MuseType.caption)
                     if (!active) Text(ago(m.long("last_at")), style = MuseType.caption)
                 }
                 if (on) TextButton({ ask = m }) { Text(tr(R.string.shr_kick), color = Muse.destructive) }
@@ -997,7 +1044,7 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
             if (members.isNotEmpty()) Div()
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 Text(tr(R.string.shr_removed_fmt, (r.long("members") ?: 0).toInt()), style = MuseType.body.copy(color = Muse.textSecondary))
-                Text(listOf(tr(R.string.shr_today_fmt, ShareCode.tokens(r.long("today_tokens") ?: 0)), tr(R.string.shr_total_fmt, ShareCode.tokens(r.long("total_tokens") ?: 0))).joinToString(" · "), style = MuseType.caption)
+                Text(listOf(tr(R.string.shr_today_fmt, ShareCode.tokens(r.long("today_tokens"))), tr(R.string.shr_total_fmt, ShareCode.tokens(r.long("total_tokens")))).joinToString(" · "), style = MuseType.caption)
             }
         }
     }
@@ -1010,7 +1057,10 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
                     Avatar(who(m))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(who(m), style = MuseType.body.copy(color = Muse.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(tr(R.string.shr_kicked_at_fmt, ShareCode.date(m.long("kicked_at")).take(5)), tr(R.string.shr_total_fmt, ShareCode.tokens(m.long("total_tokens") ?: 0))).joinToString(" · "), style = MuseType.caption)
+                        Text(listOfNotNull(
+                            m.long("kicked_at")?.takeIf { it > 0 }?.let { tr(R.string.shr_kicked_at_fmt, ShareCode.date(it).take(5)) },
+                            tr(R.string.shr_total_fmt, ShareCode.tokens(m.long("total_tokens"))),
+                        ).joinToString(" · "), style = MuseType.caption)
                     }
                 }
             }
@@ -1025,7 +1075,10 @@ private fun ShareActive(s: JsonObject, relay: JsonObject?, host: JsonObject?, on
                     Avatar(who(m))
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(who(m), style = MuseType.body.copy(color = Muse.textSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(tr(R.string.shr_left_at_fmt, ShareCode.date(m.long("left_at")).take(5)), tr(R.string.shr_total_fmt, ShareCode.tokens(m.long("total_tokens") ?: 0))).joinToString(" · "), style = MuseType.caption)
+                        Text(listOfNotNull(
+                            m.long("left_at")?.takeIf { it > 0 }?.let { tr(R.string.shr_left_at_fmt, ShareCode.date(it).take(5)) },
+                            tr(R.string.shr_total_fmt, ShareCode.tokens(m.long("total_tokens"))),
+                        ).joinToString(" · "), style = MuseType.caption)
                     }
                 }
             }
@@ -1110,19 +1163,18 @@ fun ClipShareBanner() {
     val open = LocalOpenSettings.current
     val owner = LocalLifecycleOwner.current
     var code by remember { mutableStateOf<String?>(null) }
-    DisposableEffect(owner) {
-        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        fun check() {
-            val desc = cm.primaryClipDescription ?: return
+    val view = LocalView.current
+    LaunchedEffect(owner, view) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            view.awaitClipboardFocus()
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val desc = cm.primaryClipDescription ?: return@repeatOnLifecycle
             val stamp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) desc.timestamp else 0L
-            if (stamp != 0L && stamp == lastClip) return
-            if (!desc.hasMimeType("text/*")) return
+            if (stamp != 0L && stamp == lastClip) return@repeatOnLifecycle
+            if (!desc.hasMimeType("text/*")) return@repeatOnLifecycle
             lastClip = stamp
-            code = ShareCode.find(clipText(ctx))?.takeIf { !ShareCode.dismissed(ctx, it) }
+            code = ShareCode.find(ctx.clipboardText())?.takeIf { !ShareCode.dismissed(ctx, it) }
         }
-        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) check() }
-        owner.lifecycle.addObserver(obs)
-        onDispose { owner.lifecycle.removeObserver(obs) }
     }
     // 正等着 / 正弹着「接受算力分享」的就是这个算力链接：不和确认框一起出；确认框弹过（记为已处理）后也收起（S29，同网页 ClipShare）
     val pending by LocalGraph.current.pendingShareCode.collectAsState()
@@ -1187,7 +1239,7 @@ fun ShareAutoRedeemDialog(code: String, g: dev.yoli.pam.Graph) {
     var res by remember(code) { mutableStateOf<JsonObject?>(null) }
     LaunchedEffect(code) {
         res = runCatching { g.client.request("models.share_redeem", dev.yoli.pam.proto.jsonOf("code" to code, "name" to "Android"), timeoutMs = 30_000) }
-            .getOrElse { jsonOf("ok" to false, "code" to "error", "error" to userMessage(it)) }
+            .getOrElse { jsonOf("ok" to false, "code" to (it as? dev.yoli.pam.net.RpcException)?.code) }
     }
     val r = res
     val ok = r?.bool("ok") == true
@@ -1208,8 +1260,7 @@ fun ShareAutoRedeemDialog(code: String, g: dev.yoli.pam.Graph) {
                     }
                     else -> {
                         val pending = r.str("code") == "pending"
-                        Text(if (pending) r.str("error").orEmpty() else tr(R.string.shr_fail_fmt, r.str("error").orEmpty()), color = if (pending) Muse.text else Muse.destructive)
-                        hint(r.str("code")).takeIf { it.isNotEmpty() }?.let { Text(it, style = MuseType.caption) }
+                        Text(hint(r.str("code")), color = if (pending) Muse.text else Muse.destructive)
                     }
                 }
             }

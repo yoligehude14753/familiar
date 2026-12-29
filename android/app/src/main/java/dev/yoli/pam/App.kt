@@ -11,6 +11,7 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import dev.yoli.pam.data.SecureStore
 import dev.yoli.pam.data.Session
 import dev.yoli.pam.diag.AppLog
+import dev.yoli.pam.net.ApiError
 import dev.yoli.pam.net.AuthApi
 import dev.yoli.pam.net.AuthException
 import dev.yoli.pam.net.ConnIssue
@@ -18,11 +19,14 @@ import dev.yoli.pam.net.ConnState
 import dev.yoli.pam.net.CoreClient
 import dev.yoli.pam.net.Credentials
 import dev.yoli.pam.net.JoinCandidate
+import dev.yoli.pam.net.JoinRequiredException
 import dev.yoli.pam.net.RouteDiag
 import dev.yoli.pam.net.RoutePolicy
 import dev.yoli.pam.net.RouteTry
+import dev.yoli.pam.node.DeviceHardwareCollector
 import dev.yoli.pam.node.NodeExecutor
 import dev.yoli.pam.node.PermissionBroker
+import dev.yoli.pam.node.nodeRegisterParams
 import dev.yoli.pam.proto.jsonOf
 import dev.yoli.pam.proto.obj
 import dev.yoli.pam.proto.str
@@ -41,6 +45,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
@@ -197,6 +202,22 @@ class App : Application() {
     }
 }
 
+/** 只有刷新凭据被明确拒绝（或根本没有）才尝试免登录。503、断网等交给连接循环换路或退避。 */
+internal suspend fun refreshOrLogin(refresh: suspend () -> Session?, login: suspend () -> Session): Session {
+    val fresh = try {
+        refresh()
+    } catch (e: AuthException) {
+        if (!ApiError.isAuthN(e.status)) throw e
+        null
+    }
+    return fresh ?: try {
+        login()
+    } catch (e: AuthException) {
+        if (!ApiError.isAuthN(e.status)) throw e
+        throw JoinRequiredException()
+    }
+}
+
 class Graph(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val store = SecureStore(app)
@@ -254,6 +275,7 @@ class Graph(val app: Application) {
                 set(v) { store.dataEpoch = v }
         },
         bound = { store.boundHost },
+        sessionTokens = { store.session()?.let { it.accessToken to it.refreshToken } },
         probeJoin = { url -> auth.probe(url) },
     ).also { c ->
         c.invokeHandler = { dev.yoli.pam.service.WakeHold.during(app) { node.execute(it) } } // 执行期间持 CPU 唤醒锁，息屏不打盹
@@ -292,6 +314,7 @@ class Graph(val app: Application) {
         }
         c.onRoster = ::adoptRoster
         c.onDegraded = { routeWatch.poke("degraded") }
+        c.onJoinRequired = ::rejected
         // 握手被 403 拒（AuthZ）：只提示一句，绝不进 refreshAuth（那是重新登录）
         c.onAuthZ = { code -> notice(dev.yoli.pam.ui.authzText(code)) }
     }
@@ -402,7 +425,7 @@ class Graph(val app: Application) {
 
     /**
      * 界面看的「为什么没连上」（net/ConnIssue.kt）：线路全不通时列出试过的线路和原因；Core 明确拒绝时说明要重新登录。连上后清空。
-     * 连接循环照常退避重试（网络可能自己恢复），这里只负责让人看得见卡在哪、并给出「换一个入口 / 重新登录」。
+     * 网络故障退避重试，登录明确被拒时保留绑定，等重新登录或扫码加入。
      */
     val connIssue = MutableStateFlow<ConnIssue?>(null)
 
@@ -846,17 +869,13 @@ class Graph(val app: Application) {
         return AuthApi.override() ?: AuthApi.DEFAULT_CORE_URL ?: AuthApi.normalize(savedCoreUrl()!!)
     }
 
-    /** 免登录：换令牌（Core [auth] auto_login，本机 / 局域网生效）；地址挑能通的。
-     *  公网入口不免登录（401 / 503）：统一登录之后这台手机唯一的进场方式是电脑给的一次性加入链接（没有静态凭据、没有确认码），
-     *  所以这里如实抛 [dev.yoli.pam.net.JoinRequiredException]，界面落到「这台手机还没有加入」页（扫码 / 粘贴链接）。 */
-    private suspend fun autoLogin(): Session {
-        val base = loginBase()
+    /** 有会话先刷新；没有可用的刷新凭据才走本机 / 局域网免登录。 */
+    private suspend fun autoLogin(session: Session? = null): Session {
         return try {
-            auth.login(base, nodeId, displayName).also { store.saveSession(it) }
-        } catch (e: AuthException) {
-            // 401（或 token_* 码）与 503 才是「先去电脑拿加入链接」；403 与 5xx 不是登录问题，照原样抛给界面
-            if (!dev.yoli.pam.net.ApiError.joinRequired(e.status)) throw e
-            throw dev.yoli.pam.net.JoinRequiredException()
+            refreshOrLogin(
+                refresh = { session?.takeIf { it.refreshToken.isNotBlank() }?.let { auth.refresh(it.coreUrl, it.refreshToken, nodeId) } },
+                login = { auth.login(loginBase(), nodeId, displayName) },
+            ).also { store.saveSession(it) }
         } catch (e: dev.yoli.pam.net.AuthZException) {
             notice(e.message?.takeIf { it.isNotBlank() } ?: dev.yoli.pam.ui.authzText(e.code)) // 403：只提示一句，不清凭据、不跳配对页
             throw e
@@ -921,42 +940,20 @@ class Graph(val app: Application) {
 
     private fun rejected(r: CoreClient.Rejection?) {
         val cause = if (r?.coreChanged == true) ConnIssue.Rejected.Cause.CORE_CHANGED else ConnIssue.Rejected.Cause.TOKEN
-        if (connIssue.value !is ConnIssue.Rejected) AppLog.i("Conn", "Core 拒绝了本机存的登录（${cause.name.lowercase()}：${r?.message ?: "-"}），重新登录")
+        if (connIssue.value !is ConnIssue.Rejected) AppLog.i("Conn", "Core 拒绝了本机存的登录（${cause.name.lowercase()}：${r?.message ?: "-"}），等待重新加入")
         connIssue.value = ConnIssue.Rejected(cause)
     }
 
-    /** hello 被拒：先用刷新令牌换；刷新令牌也失效就重新自动登录，并记下原因（[connIssue]）。 */
+    /** 仅处理会话握手被拒。扫码凭据被拒由 CoreClient 交给当前加入操作。 */
     private suspend fun refresh(): Boolean {
-        // 扫码加入的 hello 被拒（配对码无效 / 过期 / 已用过）：只清这次失败操作绑定的链接，不碰期间新扫码的链接
-        if (store.session() == null && store.pendingJoin != null) { failJoin(expectedOperationId = client.authFailureOperationId); return true }
         val s = store.session()?.let { try { reach(it) } catch (_: java.io.IOException) { it } }
         return try {
-            val fresh = s?.takeIf { it.refreshToken.isNotBlank() }?.let {
-                try { auth.refresh(it.coreUrl, it.refreshToken, nodeId) } catch (_: AuthException) { null }
-            }
-            if (fresh != null) store.saveSession(fresh) else {
-                // Core 明确不认这台设备存着的登录（hello 被拒 + 刷新也被拒 / Core 公钥变了）：不是网络问题，界面按「需要重新登录」说明原因；
-                // 在局域网会静默免登录成功（连上即清），在公网入口则停在「这台手机还没有加入」页（要一次性加入链接）
-                if (s != null) rejected(client.lastRejection)
-                autoLogin()
-            }
+            autoLogin(s)
             true
-        } catch (_: AuthException) {
-            false
-        } catch (e: dev.yoli.pam.net.DeviceRemovedException) {
-            throw e // 设备已被移除：交给 CoreClient 停在 Removed
-        } catch (e: dev.yoli.pam.net.WrongCoreException) {
-            throw e // 连到的不是设备加入的那台：交给 CoreClient 停在 WrongCore（整屏问用户），不重试、不换绑定
-        } catch (e: dev.yoli.pam.net.AuthZException) {
+        } catch (_: dev.yoli.pam.net.AuthZException) {
             // 403（授权类）：刷新被拒不等于登录失效 —— 不清会话、不重新登录，只提示一句，过一会儿再试（这 5 秒是让界面那句话留得住，不是网络等待）
-            notice(e.message?.takeIf { it.isNotBlank() } ?: dev.yoli.pam.ui.authzText(e.code))
             delay(5_000)
             true
-        } catch (_: Exception) {
-            // 网络不可达：保留会话，直接返回 false 交回调用方按退避重连。
-            // 以前这里 delay(5_000) 再返回 true，等于假装刷新成功、白等 5 秒，看着像卡住了（CORE-309）
-            AppLog.i("Conn", "刷新登录时网络不可达，不等了：按退避下一轮再连")
-            false
         }
     }
 
@@ -1027,16 +1024,20 @@ class Graph(val app: Application) {
 
     /** 节点登记：最多 6 次，退避 5→60 s（照搬 HatchNodeClient）。 */
     private suspend fun registerNode() {
+        // 只读采集本机真实硬件：放在 IO 线程，不阻塞主线程；采不到就整个省略 hardware
+        val hardware = withContext(Dispatchers.IO) {
+            runCatching { DeviceHardwareCollector.collect(app) }.getOrNull()
+        }
         var d = 5_000L
         repeat(6) {
             val specs = node.specs(dev.yoli.pam.ui.DefaultAssistant.held(app))
             val ok = runCatching {
-                client.request("node.register", jsonOf(
-                    "node_id" to nodeId,
-                    "display_name" to displayName,
-                    "platform" to "android",
-                    "commands" to JsonArray(specs.map { it.toJson() }),
-                    "permissions" to dev.yoli.pam.ui.SysPerms.report(app).also { lastPerms = it }.let(dev.yoli.pam.ui.SysPerms::toJson),
+                client.request("node.register", nodeRegisterParams(
+                    nodeId = nodeId,
+                    displayName = displayName,
+                    commands = JsonArray(specs.map { it.toJson() }),
+                    permissions = dev.yoli.pam.ui.SysPerms.report(app).also { lastPerms = it }.let(dev.yoli.pam.ui.SysPerms::toJson),
+                    hardware = hardware,
                 ))
             }.isSuccess
             if (ok) {

@@ -61,6 +61,7 @@ class Table:
     text_cols: tuple[str, ...] = ()      # 存原文的列；空 = 不存原文
     on_hit: str = "none"                 # 「忘掉 X」命中时：none / delete / blank / hook / keep
     session_col: str | None = None       # 指向会话的列
+    related_cols: tuple[str, ...] = ()    # 同一行还引用会话的其它列（如 comm_deliveries.to_session）：删会话时一起查
     on_session: str = "none"             # 删会话时：none / delete / null / hook / keep
     message_col: str | None = None
     on_message: str = "none"             # 删消息时：none / delete / blank（按 message_col 找到的行只清 text_cols，行留着）/ hook
@@ -401,7 +402,8 @@ TABLES: dict[str, Table] = {
     "tasks": Table("U21", "tasking.tasks", "user", text_cols=("title", "prompt", "done_when"), on_hit="keep", why=_FOLLOWUP, session_col="session_id", on_session="null"),
     # ---- U22 会话协作（暂缓：登记、不治理，规则按现状填）
     "bots": Table("U22", "bots", "user", session_col="session_id", on_session="delete", why="暂缓单元：只登记规则；Bot 的名字、标签是设置不是读到的原文"),
-    "comm_deliveries": Table("U22", "comm", "user", text_cols=("text", "error", "meta"), on_hit="blank", session_col="from_session", on_session="delete"),
+    "comm_deliveries": Table("U22", "comm", "user", text_cols=("text", "error", "meta"), on_hit="blank", session_col="from_session",
+                             on_session="delete", related_cols=("to_session",)),
     "comm_idle_subs": Table("U22", "comm", "user"),
     "group_deliveries": Table("U22", "groups", "user"),
     "group_members": Table("U22", "groups", "user"),
@@ -614,7 +616,7 @@ KV: dict[str, KvPrefix] = {
     # ---- U04 安全
     "secrets.": _p("U04", "guard.safety"),
     # ---- U05 模型
-    "models.": _p("U05", "model.model_sources", "keep", readers=("model.vision_route",)),
+    "models.": _p("U05", "model.model_sources", "keep", readers=("model.vision_route", "annual_report.local_hardware")),
     "vision.skip:": _p("U05", "model.vision_route", per_session=True),
     # ---- U06 身份
     "owner.": _p("U06", "identity.auth", "keep"),

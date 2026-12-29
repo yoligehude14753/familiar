@@ -9,12 +9,19 @@ from pathlib import Path
 import pytest
 
 from pam.chat import user_input
+from pam.model import concurrency
 from pam.store.db import dumps, now
 from pam.tasking.tasks import Scheduler
 from pam.turn.turn_registry import Busy
 
 
-async def test_concurrent_run_serializes_and_returns_own_result(app, monkeypatch):
+@pytest.fixture
+def one_slot(monkeypatch):
+    """只给需要占满主聊天名额的用例固定单槽。"""
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)
+
+
+async def test_concurrent_run_serializes_and_returns_own_result(app, monkeypatch, one_slot):
     started, release = asyncio.Event(), asyncio.Event()
     active = peak = 0
     seen = []
@@ -41,7 +48,7 @@ async def test_concurrent_run_serializes_and_returns_own_result(app, monkeypatch
     assert peak == 1 and [r["text"] for r in results] == ["one", "two"]
 
 
-async def test_direct_turn_claims_before_first_await(app, monkeypatch):
+async def test_direct_turn_claims_before_first_await(app, monkeypatch, one_slot):
     entered, release = asyncio.Event(), asyncio.Event()
     original = app.agent._card_and_venue
 
@@ -60,7 +67,7 @@ async def test_direct_turn_claims_before_first_await(app, monkeypatch):
     assert not app.agent.busy("main")
 
 
-async def test_background_turn_waits_in_user_queue(app, monkeypatch):
+async def test_background_turn_waits_in_user_queue(app, one_slot):
     from conftest import hold_turn
 
     blocker = asyncio.get_running_loop().create_future()
@@ -75,7 +82,7 @@ async def test_background_turn_waits_in_user_queue(app, monkeypatch):
     assert (await asyncio.wait_for(task, 5))["status"] == "done"
 
 
-async def test_run_steered_input_receives_the_current_turn_result(app, fake_llm):
+async def test_run_steered_input_receives_the_current_turn_result(app, fake_llm, one_slot):
     from conftest import tool_call
 
     entered, release = asyncio.Event(), asyncio.Event()
@@ -89,13 +96,16 @@ async def test_run_steered_input_receives_the_current_turn_result(app, fake_llm)
     fake_llm.push(tool_call("file.read", path="USER.md"), "combined result")
     first = asyncio.create_task(user_input.run(app, "main", "first", via="cli"))
     await entered.wait()
-    second = asyncio.create_task(user_input.run(app, "main", "extra", via="cli", busy_mode="steer"))
+    # 满额时点选项仍并入当前回合，普通 CLI 插话会抢占后另开一轮。
+    second = asyncio.create_task(user_input.run(app, "main", "extra", via="click", ref={"option_id": "extra"}, busy_mode="steer"))
     await asyncio.sleep(0)
     assert not second.done()
     release.set()
     a, b = await asyncio.wait_for(asyncio.gather(first, second), 5)
     assert a["text"] == b["text"] == "combined result"
     assert len([c for c in fake_llm.calls if c["role"] == "chat"]) == 2
+    meta = json.loads(app.db.one("SELECT meta FROM messages WHERE message_id=?", (b["message_id"],))["meta"])
+    assert meta["steer"]["state"] == "delivered"
 
 
 async def test_manual_queues_ahead_of_claimed_automatic(app, monkeypatch):
@@ -261,7 +271,7 @@ async def test_approved_continuation_owns_task_slot(app, monkeypatch):
     assert (await running)["status"] == "succeeded"
 
 
-async def test_deleting_queued_message_finishes_result_waiter(app):
+async def test_deleting_queued_message_finishes_result_waiter(app, one_slot):
     from conftest import hold_turn
 
     blocker = asyncio.get_running_loop().create_future()
@@ -352,4 +362,11 @@ def test_start_keywords_have_one_owner():
                 functions = [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.lineno <= node.lineno <= n.end_lineno]
                 assert min(functions, key=lambda n: n.end_lineno - n.lineno).name == owner
     web = (root.parents[2] / "web/src/lib/chat.ts").read_text()
-    assert "const params:" not in web.split("private async enqueue(")[1].split("async queueRetry(")[0]
+    send = web.index("async send(")
+    resend = web.index("async resend(", send)
+    retry = web.index("async queueRetry(", resend)
+    end = web.index("async queueSendNow(", retry)
+    assert "private async enqueue(" not in web
+    assert web[send:resend].count("const params:") == 1
+    assert "const params:" not in web[resend:end]
+    assert "this.send(" in web[resend:retry] and "this.send(" in web[retry:end]

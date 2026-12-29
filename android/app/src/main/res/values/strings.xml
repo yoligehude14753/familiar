@@ -392,7 +392,7 @@
     <string name="tt_st_timeout">超时</string>
     <string name="tt_st_running">正在运行</string>
     <string name="tt_st_queued">排队中</string>
-    <string name="tt_st_unknown">未知</string>
+    <string name="tt_st_unknown">暂无状态</string>
     <string name="tt_retry_n_fmt">第 %1$d 次重试</string>
     <string name="tt_trig_probe">试运行</string>
     <string name="tt_err_gone">这个定时任务已经删除了</string>
@@ -551,7 +551,6 @@
     <string name="apr_shot_open">查看大图</string>
     <string name="apr_less">收起</string>
     <string name="apr_more_text">展开</string>
-    <string name="apr_pay_note">批准前，请在商户网站上仔细核对订单详情和条款。</string>
     <string name="apr_f_items">商品</string>
     <string name="apr_f_total">预计总价</string>
     <string name="apr_sep">，</string>
@@ -847,7 +846,7 @@
     <string name="vs_mode_local">只用这台手机</string>
     <string name="vs_mode_server">只用服务器</string>
     <string name="vs_mode_auto_desc">先在这台手机上识别；识别模型没下好、手机内存紧张或识别跟不上时，自动交给你的 Familiar 服务器。只对这台手机生效</string>
-    <string name="vs_mode_local_desc">只在这台手机上识别，录音不出手机。只对这台手机生效</string>
+    <string name="vs_mode_local_desc">使用这台手机识别语音</string>
     <string name="vs_mode_server_desc">录音交给你的 Familiar 服务器识别；这台手机可以不下识别模型。只对这台手机生效</string>
     <string name="vm_server_only">已下载 %1$s MB。现在只用服务器识别，用不到它，可以删掉腾出空间</string>
     <string name="cc_mic_server_tag">服务器</string>
@@ -883,8 +882,8 @@
     <string name="cc_file">文件</string>
     <string name="cc_paste_failed">没粘贴上，再试一次</string>
     <string name="cc_long_text_attached">文字太长，已作为文本文件附上</string>
-    <string name="cc_credential_hint">这像是密码或验证码：聊天里别发。发出去也会被隐去；已经发过的密码建议改掉。</string>
-    <string name="cc_credential_hint_off">这像是密码或验证码：聊天里别发密码，已经发过的密码建议改掉。</string>
+    <string name="cc_credential_hint">这像是密码或验证码，发送时会隐藏。</string>
+    <string name="cc_credential_hint_off">这条消息可能包含密码或验证码。</string>
     <string name="cc_vision_text_only">现在用的模型看不了图：这张图不会送给它，只送文字。要它看图，到 设置 › 模型 换一个能看图的来源。</string>
     <string name="cc_text_too_long">这条消息太长了，请把内容存成文件，用附件发送</string>
     <string name="cc_preparing">正在读取</string>
@@ -1168,7 +1167,7 @@
     <!-- 扫码加入的终态拒绝（Core hello 回 node_taken）：一次性令牌没被消费，占着名额的是这台设备的 node_id，不能说成「已失效 / 已用过」。
          首开不打扰用户：端上收到这个码会先自动换一次设备标识重放（App.shouldAutoRotateOnTaken），这行只在**自动换过还是被拒**时出现，
          所以文案里不出现 node_taken 这种内部码，也不再让用户自己去猜「换设备标识」这个动作 -->
-    <string name="join_node_taken">这台手机上次用的身份在对方 Familiar 上还占着名额。已经自动换过一次设备标识，这次还是没进去——让对方在电脑上重新生成一条加入链接再试。</string>
+    <string name="join_node_taken">已自动换过一次设备标识，重新加入仍未成功。请让对方重新生成加入链接。</string>
     <!-- 剪贴板里有链接、但不是本版本认的 scheme（旧包 / 另一个渠道生成的）：不能说成「剪贴板里没有加入链接」 -->
     <string name="join_clip_not_ours">剪贴板里的这条链接不是本版本 Familiar 认的加入链接（旧版或别的渠道生成的），请在电脑上用当前的 Familiar 重新生成一条。</string>
     <string name="login_allow">允许</string>
@@ -1253,7 +1252,7 @@
     <string name="bt_merge_desc">抽屉里把 Bot 和群聊并成一个「Bot 与群聊」区</string>
     <string name="bt_name">名字</string>
     <string name="bt_purpose">它做什么</string>
-    <string name="bt_purpose_hint">一句话，写进它的 IDENTITY.md</string>
+    <string name="bt_purpose_hint">用一句话说明它的职责</string>
     <string name="bt_avatar">头像</string>
     <string name="bt_label">标签</string>
     <string name="bt_label_hint">比如：研究、写作</string>
@@ -1263,7 +1262,7 @@
     <string name="bt_archive">归档 Bot</string>
     <string name="bt_unarchive">恢复 Bot</string>
     <string name="bt_name_taken">已经有叫这个名字的 Bot 了</string>
-    <string name="bt_main_rename">主 Bot 的名字在 记忆 › IDENTITY 里改</string>
+    <string name="bt_main_rename">在「记忆」的「身份」里修改主 Bot 的名字</string>
     <string name="bt_failed">没保存成功，稍后再试</string>
     <string name="bt_edit_title">编辑 Bot</string>
     <string name="bt_create">创建</string>
@@ -1274,12 +1273,13 @@
     <string name="av_upload_failed">头像没传上去，稍后再试</string>
     <string name="nav_new">新建</string>
     <string name="gr_member_count_fmt">%1$d 个 Bot</string>
-    <string name="bt_intro">每个 Bot 有自己的名字、性格和记忆，可以单聊，也可以拉进群聊。关于你的资料（USER.md）所有 Bot 共用。</string>
+    <string name="bt_intro">每个 Bot 都有自己的名字、性格和记忆，共用你的个人资料。你可以和它单聊，也可以邀请它加入群聊。</string>
     <string name="bt_main_sub">就是现在的助理，不能删除或归档</string>
     <string name="bt_tools_all">同主 Bot（全部工具）</string>
-    <string name="bt_tool_pam">文件与命令（pam）</string>
-    <string name="bt_tool_browser">浏览器（browser）</string>
-    <string name="bt_tool_cron">定时任务（cron）</string>
+    <string name="bt_tool_pam">文件与命令</string>
+    <string name="bt_tool_browser">浏览器</string>
+    <string name="bt_other_tool_fmt">其他工具 %1$d</string>
+    <string name="bt_tool_cron">定时任务</string>
 
     <!-- 动态反馈：卡片表情与回执、调整我的动态 → 你在聊天里说过 -->
     <string name="reaction_remove">移除心情 %1$s</string>
@@ -1437,39 +1437,37 @@
     <string name="svc_saved">已保存，已连上</string>
     <string name="svc_test_failed">测试没通过，先没有保存</string>
     <string name="svc_save_failed">没能保存，请检查后再试</string>
-    <string name="svc_form_hint">测通了才会保存到这台电脑上的 Familiar。</string>
-    <string name="svc_taken_over">这个服务已由这台电脑上的搜索脚本接管，Key 在这里不用填。</string>
+    <string name="svc_form_hint">连接成功后，设置会保存到 Agent Computer。</string>
+    <string name="svc_taken_over">Agent Computer 上的搜索功能已连接这项服务，无需再填 API Key。</string>
     <string name="svc_link_failed">没能打开浏览器，请稍后再试</string>
-    <string name="ri_upload_switch">同步上传脱敏日志给 Familiar 团队排查（不含聊天内容与密钥）</string>
-    <string name="ri_upload_desc">上传的是已脱敏的日志和应用版本、机型、系统信息；不含聊天内容与密钥，任何密码和令牌都已抹掉。</string>
-    <string name="ri_privacy_upload">报告含应用版本、机型和系统信息。勾了上面那项才会把脱敏日志同步给 Familiar 团队排查。</string>
-    <string name="ri_local_only">已脱敏保存到本机；这台 Familiar 没配置上传地址，不会外发。</string>
-    <string name="ri_uploaded">脱敏日志已上传给 Familiar 团队。</string>
-    <string name="ri_upload_failed">脱敏日志上传失败，报告已在本机留档。</string>
-    <string name="ri_not_uploaded">这次没有上传脱敏日志，报告只存在本机。</string>
+    <string name="ri_upload_switch">发送诊断日志给 Familiar 团队</string>
+    <string name="ri_local_only">未启用日志上传</string>
+    <string name="ri_uploaded">日志已上传给 Familiar 团队。</string>
+    <string name="ri_upload_failed">日志上传失败</string>
+    <string name="ri_not_uploaded">未上传日志</string>
     <string name="ri_retry_upload">重试上传</string>
     <string name="ri_retrying">正在上传…</string>
-    <string name="agent_ingest_title">读其他 AI 助手的会话（只读扫描）</string>
-    <string name="agent_ingest_desc">Claude Code、Codex、Cursor 里的会话只读一遍记下来，不改它们的文件。新装默认关。</string>
-    <string name="ac_title">运行主机（Agent Computer）</string>
+    <string name="agent_ingest_title">读取其他 AI 助手的会话</string>
+    <string name="agent_ingest_desc">读取 Claude Code、Codex 和 Cursor 的会话记录。</string>
+    <string name="ac_title">Agent Computer</string>
     <string name="ac_switch">切换主机 ›</string>
-    <string name="ac_running">在这台电脑上运行</string>
+    <string name="ac_running">在 Agent Computer 上运行</string>
     <string name="ac_on">已连接</string>
     <string name="ac_connecting">正在连接…</string>
     <string name="ac_off">当前离线</string>
-    <string name="ac_sleep">这台电脑当前离线（合盖或关机时 Familiar 会暂停）</string>
+    <string name="ac_sleep">Agent Computer 离线，Familiar 已暂停</string>
     <string name="om_carry_title">自动带走当前记忆与聊天</string>
-    <string name="om_carry_desc">换主机前先在现在这台静默导出，新主机还是空白时自动导进去</string>
-    <string name="om_carry_pending_fmt">上次导出的备份还在这台手机上（%1$s），新主机是空白库时会自动导入</string>
+    <string name="om_carry_desc">切换前自动备份。新的 Agent Computer 上还没有数据时，会自动导入这份备份。</string>
+    <string name="om_carry_pending_fmt">手机上有一份待导入的备份（%1$s）</string>
     <string name="om_carry_go">在新主机上导入</string>
     <string name="om_carry_importing">正在把记忆与聊天搬到新主机…</string>
     <string name="om_carry_done">已经搬到新主机</string>
-    <string name="om_carry_failed">没搬过去；备份还留着，新主机变成空白库后可以再来一次</string>
+    <string name="om_carry_failed">导入失败，备份已保留。请在尚无数据的 Agent Computer 上重试。</string>
     <string name="om_paste_title">已经装好了？粘贴加入链接</string>
-    <string name="om_paste_desc">服务器终端里打印的 familiar://join#… 或电脑「添加设备」给的一次性链接，不走官方中继</string>
+    <string name="om_paste_desc">从服务器安装结果或「添加手机或电脑」页面复制加入链接。</string>
     <string name="om_paste_hint">familiar://join#…</string>
     <string name="om_paste_go">连上这台主机</string>
-    <string name="om_paste_bad">这不像是加入链接（要 familiar://join#… 或带令牌的加入地址）</string>
+    <string name="om_paste_bad">请粘贴完整的加入链接</string>
     <string name="om_advanced">交给别的 AI，或自己在服务器上跑一行命令</string>
     <string name="om_advanced_hide">收起</string>
     <string name="set_section_main">主功能</string>

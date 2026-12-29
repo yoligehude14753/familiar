@@ -90,7 +90,7 @@ async def _todo_write(app, ctx, a):
 
 async def _brief_write(app, ctx, a):
     try:
-        b = app.briefs.write(ctx.session_id, a, input_id=ctx.turn.get("input_id"))
+        b = app.briefs.write(ctx.session_id, a, input_id=ctx.turn["input_id"])
     except ValueError as e:
         return {"error": str(e)}
     return {"ok": True, "revision": b["revision"], "status": b["status"],

@@ -41,6 +41,19 @@ def test_goal_brief_keeps_tracking_items_as_their_own_section(app):
 def test_new_workspace_has_default_checklist(app):
     assert len(ledger.checklist(app)) >= 2
     assert not any(w in "".join(ledger.checklist(app)) for w in ("节点", "降价", "包裹"))  # 默认清单只放巡检查得了的
+    assert ledger.checklist(app)[1] == "留意你最近在意的事，只有发生直接影响你的重大变化时才提醒你。"
+
+
+def test_heartbeat_legacy_checklist_keeps_custom_entries_and_original_file(app):
+    text = ("- USER.md 里写着他在意的事，有没有直接影响他的大变化（只看对他有影响的，不是每天的新闻）。\n"
+            "- [ ] 看一下我的快递\n- 看 HEARTBEAT.md 的变更\n")
+    app.ws.write("HEARTBEAT.md", text)
+    assert ledger.checklist(app) == ["留意你最近在意的事，只有发生直接影响你的重大变化时才提醒你。", "看一下我的快递", "看 留意清单 的变更"]
+    assert app.ws.read("HEARTBEAT.md") == text
+    custom = "跟进客户，看看他是不是还想续约，参照 SUPERUSER.md"
+    assert ledger.checklist(app, "- " + custom) == [custom]
+    old = "- For things USER.md says they care about: has anything changed in a way that directly affects them (only what affects them, not daily news)."
+    assert ledger.checklist(app, old) == ["Watch the things you care about and only flag major changes that affect you directly."]
 
 
 def test_seed_replaces_old_empty_template_once(app):

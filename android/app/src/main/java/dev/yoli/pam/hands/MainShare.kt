@@ -7,6 +7,7 @@
 // 判断是纯函数（[Presence]），测试：android/app/src/test/java/dev/yoli/pam/hands/MainShareTest.kt
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
@@ -46,8 +47,17 @@ object MainShare {
     const val POLL_MS = 1_000L
     /** 要用的 App 正开在用户眼前时最多等他多久 */
     const val USE_WAIT_MS = 30 * 60_000L
-    const val CONSENT_YES = "现在可以"
-    const val CONSENT_LATER = "等我用完再做"
+    // 主机按这两个选项原值识别占屏授权，点击仍按原索引回传。卡片单独翻译按钮。
+    val consentOptions = listOf("现在可以", "等我用完再做")
+
+    fun optionLabels(options: List<String>): List<Int> = when (options) {
+        consentOptions -> listOf(R.string.phone_step_yes, R.string.phone_step_later)
+        consentOptions + "停止" -> listOf(R.string.phone_step_yes, R.string.phone_step_later, R.string.phc_stop)
+        listOf("好了", "不做了") -> listOf(R.string.phone_handover_done, R.string.phc_queue_drop)
+        listOf("先做这件", "排队等", "不做了") -> listOf(R.string.phc_queue_jump, R.string.phc_queue_wait, R.string.phc_queue_drop)
+        listOf("排队等", "不做了") -> listOf(R.string.phc_queue_wait, R.string.phc_queue_drop)
+        else -> emptyList()
+    }
 
     /** AccessibilityEvent.eventTypeToString 的写法（RecordedEvent.type） */
     private val USER_EVENTS = setOf("TYPE_VIEW_CLICKED", "TYPE_VIEW_LONG_CLICKED", "TYPE_VIEW_TEXT_CHANGED", "TYPE_WINDOW_STATE_CHANGED",
@@ -79,7 +89,8 @@ object MainShare {
         /** 「要占用你的屏幕，现在可以吗」的回答算不算同意：点了「现在可以」，或在聊天里回了「可以」「好」这类（带「等」「不」「待会」的不算）。 */
         fun consented(text: String): Boolean {
             val t = text.trim().lowercase()
-            if (t == CONSENT_YES) return true
+            if (t.isEmpty()) return false
+            if (t == consentOptions.first()) return true
             // 反问 / 征询（「我在用手机，可以吗？」「行吗」）不是同意：里面的「可以」「行」是在问他，不是在答
             if (listOf("等", "不", "别", "待会", "稍后", "晚点", "later", "no", "wait", "吗", "?", "？").any { it in t }) return false
             return listOf("可以", "好", "行", "嗯", "现在", "ok", "yes", "sure").any { it in t }
@@ -145,10 +156,10 @@ object MainShare {
     suspend fun beforeAct(ctx: Context, stop: StopSignal, startedMs: Long = 0, onWait: suspend (String) -> Unit = {}): String? {
         val wasLocked = locked(ctx) || !interactive(ctx)
         if (!Presence.mustYield(interactive(ctx), wasLocked, lastUserMs, Presence.since(lastOwnMs, startedMs, lastYieldMs))) return null
-        val why = if (wasLocked) "手机锁屏了，解锁后接着做" else "你在用手机，Familiar 先让开，你停手后接着做"
+        val why = phoneText(if (wasLocked) R.string.phone_step_locked else R.string.phone_step_busy)
         onWait(why)
         while (stop.requested == null && !Presence.canResume(System.currentTimeMillis(), interactive(ctx), locked(ctx), lastUserMs)) delay(POLL_MS)
         lastYieldMs = System.currentTimeMillis()
-        return if (wasLocked) "刚才手机锁屏了，现在解锁了；页面可能变了，先看这一屏再接着做" else "刚才用户在用手机，Familiar 让开了；页面可能变了，先看这一屏再接着做"
+        return phoneText(if (wasLocked) R.string.phone_step_unlocked else R.string.phone_step_resumed)
     }
 }

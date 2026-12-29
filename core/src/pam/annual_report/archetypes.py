@@ -424,6 +424,54 @@ RADAR_AXES: tuple[tuple[str, str], ...] = (
 )
 
 
+# 与各型的副标签池同序。切换语言时只换产品文案，不重算胜者、分数或雷达值。
+_SUBTAGS_EN = {
+    "NIGHT_ALCHEMIST": ("Tweaking spacing at 4 a.m.", "More compute after dark",
+                        "Collecting mysterious errors", "One last round of questions before bed"),
+    "DAYLIGHT_CRAFTSMAN": ("Starting at 9:30 sharp", "Sticking with one model",
+                           "Taking it all in during the day", "A full calendar"),
+    "SOLO_COMPANION": ("One window for everything", "A favorite model",
+                       "Doing the work yourself", "Traveling light"),
+    "FLEET_COMMANDER": ("Seven helpers working at once", "Switching between tools",
+                        "A full task list", "A server room at your command"),
+    "TOKEN_FURNACE": ("A day of heavy computing", "Busy even with caching",
+                      "Several tasks running at once", "Busiest on deadline day"),
+    "CACHE_ARCHIVIST": ("Making the most of cache hits", "Rarely repeating a question",
+                        "Keeping long conversations going", "Revisiting earlier projects"),
+    "POLYGLOT_TINKERER": ("Five toolchains in parallel", "Starting more projects than you close",
+                          "Trying every model", "A team of helpers"),
+    "SPRINT_GHOST": ("Showing up near deadlines", "A few busy days", "A week of work in a day",
+                     "Quiet between bursts"),
+    "MARATHON_MONK": ("A hundred days in a row", "A little each day",
+                      "A steady schedule", "Keeping earlier projects going"),
+    "BUG_WHISPERER": ("Solving mysterious errors", "Half a screen of logs at a time",
+                      "One fix and three new bugs", "Debugging after dark"),
+    "SHIPPER": ("More doing than talking", "Shipping at any hour",
+                "Always something in progress", "Getting it right the first time"),
+    "MIDNIGHT_DIPLOMAT": ("Talking about life with AI at midnight", "Questions longer than the answers",
+                          "Talking to one model", "Chatting until dawn"),
+}
+_AXIS_EN = {"深度": "Depth", "广度": "Breadth", "节律": "Rhythm", "自主": "Autonomy"}
+
+
+def localized_labels(result: dict, language: str) -> dict:
+    key = result.get("id")
+    if key not in ARCHETYPE_NAMES:
+        return result
+    out = dict(result)
+    if "name" in out:
+        out["name"] = key.replace("_", " ").title() if language == "en" else ARCHETYPE_NAMES[key]
+    for (zh, _), en in zip(_SUBTAG_POOLS[key], _SUBTAGS_EN[key], strict=True):
+        if out.get("subtag") in (zh, "+ " + en):
+            out["subtag"] = "+ " + en if language == "en" else zh
+            break
+    if isinstance(out.get("radar"), list):
+        labels = _AXIS_EN if language == "en" else {en: zh for zh, en in _AXIS_EN.items()}
+        out["radar"] = [dict(row, axis=labels.get(row["axis"], row["axis"]))
+                        if isinstance(row, dict) and "axis" in row else row for row in out["radar"]]
+    return out
+
+
 def score_breakdown(feat: dict) -> list[dict]:
     """按契约 §7 的 12 条公式给特征向量打分，返回按「分数降序、同分按表序」排好的 [{id, score}]。
 

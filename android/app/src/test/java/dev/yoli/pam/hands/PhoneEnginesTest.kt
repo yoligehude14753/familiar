@@ -27,6 +27,8 @@ private object NoLink : PhoneCoreLink {
 }
 
 class PhoneEnginesTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     private val req = PhoneTaskRequest(goal = "写一条备忘录「买牛奶」再读回", runId = "r1", constraints = listOf("别删别的"), sessionId = NO_SESSION)
     private fun mika(vararg o: PhoneTaskResult) = Engine(PhoneEngines.MIKA, PhoneEngines.MIKA_MIN_SDK, *o)
     private fun s1(vararg o: PhoneTaskResult) = Engine(PhoneEngines.S1, 0, *o)
@@ -59,7 +61,7 @@ class PhoneEnginesTest {
     /** bugs-0.3.9.2 A4：发布包没装 S1，auto 只排 mika，不再宣称「换截图引擎」 */
     @Test fun planWithoutS1OnlyMika() {
         assertEquals(listOf("mika"), PhoneEngines.plan("auto", 34, hasS1 = false))
-        assertTrue(PhoneEngines.noS1(34).contains("没有截图引擎"))
+        assertEquals("当前版本无法读取手机画面。", PhoneEngines.noS1(34))
         assertTrue(PhoneEngines.noS1(30).contains("Android 12"))
     }
 
@@ -147,6 +149,8 @@ class PhoneEnginesTest {
 }
 
 class PhoneGuardTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     private fun e(ref: String, name: String, editable: Boolean = false, focused: Boolean = false, secret: Boolean = false, placeholder: String? = null) =
         UiElement(ref, if (editable) "EditText" else "Button", name, 500, 500, listOf(400, 400, 600, 600), null, !editable, editable, false,
             focused = focused, secret = secret, placeholder = placeholder)
@@ -205,7 +209,7 @@ class PhoneGuardTest {
         for (a in listOf(MikaAction.Tap("@e2", null, null, "始终允许"), MikaAction.Tap("@e1", null, null, "拒绝"), MikaAction.Tap(null, 500, 500, ""))) {
             val v = PhoneGuard.check(a, miui)
             assertTrue("$a", v is PhoneGuard.Verdict.Handoff)
-            assertTrue((v as PhoneGuard.Verdict.Handoff).reason.contains("不替你点"))
+            assertEquals("请在手机上选择是否授权，完成后点「好了」。", (v as PhoneGuard.Verdict.Handoff).reason)
         }
         assertTrue(PhoneGuard.check(MikaAction.Tap("@e1", null, null, ""), s("com.android.permissioncontroller", e("@e1", "仅在使用中允许"))) is PhoneGuard.Verdict.Handoff)
         assertTrue(PhoneGuard.check(MikaAction.Tap("@e1", null, null, "允许"), s("com.xunmeng.pinduoduo", e("@e1", "始终允许"))) is PhoneGuard.Verdict.Handoff)

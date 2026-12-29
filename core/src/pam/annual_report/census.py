@@ -27,10 +27,10 @@
 #     你的任务 / 请不要」这类成段规约（>40 字）—— 那是宿主写给执行者的，不是他说的。同一把尺子也挡
 #     凌晨原话 / 关键词语料 / 项目首句 / 平均字数四处入池口（否则他会听到别人的派单被当成自己的原话）；
 #   - human / spawned 按 Session.human 聚合；spawned = total - human；
-#   - streak 只数「有至少 1 条用户原话」的本地日（Session.turns > 0 且 human），跨年只在目标年内；
+#   - 活跃天数与连续段只数目标年热力图上有对话的本地日；本人发言日另记在 human_activity；
 #   - busiest_day = 目标年内 token 最多的本地日，并列取更早的；**带 sessions**（v3.3 §4 的 burst_sprinter 要用）；
 #   - latest_night 只取 human 会话（spawned / sdk-cli 一律排除）本地 00:00–05:00 的最晚一条，
-#     受 Session 形状限制，时间用会话开始时间、原话取该会话首条真人用户消息；
+#     按原话的本地时分比较，时分相同时取时间戳更晚的一条；
 #   - **夜间口径 = 本地 00:00–05:00**（v3.3 §2.1 的 night_share 定义；旧的 05:30 边界已改成 05:00），
 #     night_share / night_sessions 同一把尺子；
 #   - activity 新增指标：weekend_share / weekend_days / night_sessions / median_active_day_sessions /
@@ -81,6 +81,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 from dataclasses import replace
 import zlib
 from collections import Counter
@@ -100,6 +101,7 @@ from ..agent_ingest import sources as ingest_sources
 from ..base import clock, oscompat
 from . import archetypes, badges, billing, channels, persona_v3, privacy, scan_cache
 from .familiar_context import validate_context
+from .semantics import normalize_report_copy
 from .parsers import OWN_SOURCE, common as parser_common, familiar as familiar_parser, familiar_db_path, iter_files, parse_file
 from .pricing import PriceBook, agent_brand_id, is_long_context, model_brand_id, normalize_model, round_money
 from .types import (PROJECT_IDENTITY_KINDS, PROJECT_IDENTITY_SCHEMA, ProjectIdentity, Session, Usage, UsageEvidence,
@@ -139,11 +141,17 @@ SCHEMA = "pam.annual_report.census/1"
 #        远端数据版本号进入水位，未完整/未计价账单不再使用四项合计公式。
 #   19 —— 纳入远端 Agent 会话与设备开关，仅计上报的远端用量。
 #   20 —— 排除图片附件、外部发送者信封与 harness 注入时间戳，重扫旧原话池。
-CENSUS_VERSION = 20
+#   21 —— 连续活跃与热力图同源，年度最晚按本地时分取值，统一展示品牌与中文标点。
+#   22 —— 原话、主题和夜间样本排除机器标识，旧盘面不能重新交付含编号的引文。
+#   23 —— 排除后台回执和定时任务，剥离时间采样后保留同条真人原话。
+#   24 —— persona_signals["local_model_sessions_all"] 统计全天涉及本地模型的会话，旧缓存须重扫。
+CENSUS_VERSION = 24
 MAX_WORKERS = 4  # 契约 §4.4：默认 min(4, cpu_count)
 SERIAL_FILE_LIMIT = 8  # 小盘面（测试 / 空盘）不起进程池，直接串行跑同一套代码
-CHUNK_FACTOR = 4  # 每条源切几个块：给进程池留出负载均衡的余量
-BATCH_TIMEOUT_S = 180.0  # 单批无进展超时（秒）：超过就终止进程池，避免一个慢批拖死整次扫描
+CHUNK_FACTOR = 4
+CHUNK_MAX_FILES = 64  # 小归档也有独立解压和入库成本
+CHUNK_MAX_BYTES = 64 << 20  # 压缩文件按盘上字节，超过上限的文件独占一批
+BATCH_TIMEOUT_S = 180.0  # 整个池连续没有完成批次的秒数
 POOL_POLL_S = 1.0  # 等待进程池时每秒检查一次取消 / 超时
 SCAN_LOCK_FILE = ".scan.lock"  # 同一数据目录（annual_report）的跨进程 / 跨线程扫描锁
 SCAN_LOCK_POLL_S = 0.05  # 等锁时的取消检查间隔（避免忙等，也保证取消及时响应）
@@ -350,22 +358,29 @@ def _parse_chunk(job: tuple) -> tuple[list[Session], dict[str, int]]:
 
 def _chunks(files: Sequence[tuple[Any, Path]], workers: int, year: int, tz_name: str,
             cache: str | None = None, exclude: dict[str, Any] | None = None) -> list[tuple]:
-    """按源分组后再切块（同一源的文件在同一个盘区，切块能打散到多个进程）。"""
-    grouped: dict[str, tuple[Any, list[str]]] = {}
-    order: list[str] = []
+    """同源内顺序切批。双上限避免文件数增加时把数 GB 压进同一个 future。"""
+    grouped: dict[str, tuple[Any, list[Path]]] = {}
     for source, path in files:
         key = str(getattr(source, "id", "") or "")
-        if key not in grouped:
-            grouped[key] = (source, [])
-            order.append(key)
-        grouped[key][1].append(str(path))
-    size = max(1, math.ceil(sum(len(v[1]) for v in grouped.values()) / max(1, workers * CHUNK_FACTOR)))
+        grouped.setdefault(key, (source, []))[1].append(path)
+    size = min(CHUNK_MAX_FILES, max(1, math.ceil(len(files) / max(1, workers * CHUNK_FACTOR))))
     jobs: list[tuple] = []
-    for key in order:
-        source, paths = grouped[key]
-        for start in range(0, len(paths), size):
-            job = (source, paths[start:start + size], year, tz_name, cache)
-            jobs.append((*job, exclude) if exclude is not None else job)
+    for source, paths in grouped.values():
+        batch: list[str] = []
+        weight = 0
+        for path in paths:
+            try:
+                nbytes = path.stat().st_size if size > 1 else 0
+            except OSError:
+                # 发现后移动或不可访问的路径仍交给原解析器处理，不与其它文件合批。
+                nbytes = CHUNK_MAX_BYTES
+            if not batch or len(batch) >= size or weight >= CHUNK_MAX_BYTES or weight + nbytes > CHUNK_MAX_BYTES:
+                batch = []
+                weight = 0
+                job = (source, batch, year, tz_name, cache)
+                jobs.append((*job, exclude) if exclude is not None else job)
+            batch.append(str(path))
+            weight += nbytes
     return jobs
 
 
@@ -386,11 +401,12 @@ def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, work
     # 全关（ingest_all_off）时连远端快照都不读：关闭源不是失败源，不能因为坏库 / 缺库把年报整轮挡掉。
     db = next((path for src, path in files if getattr(src, "id", "") == OWN_SOURCE.id), None)
     all_off = bool(getattr(ctx, "ingest_all_off", False))
+    device_off = _device_off_pairs(ctx)
     snapshot = None if all_off else remote_snapshot
     if snapshot is None and db is not None and not all_off:
         snapshot = familiar_parser.read_remote_snapshot(
             db, year=year, tz=_zone(tz_name)[0], disabled=_disabled_parser_ids(ctx),
-            device_off=_device_off_pairs(ctx),
+            device_off=device_off,
             local={(s.agent, s.session_id) for s in sessions},
             skip_device_sources=skip_device_sources,
             agent_db=familiar_parser.familiar_agent_db_path(Path(db).parent))
@@ -399,7 +415,7 @@ def _collect(files: Sequence[tuple[Any, Path]], *, year: int, tz_name: str, work
     if snapshot is not None and not all_off:
         remote_rows = _snapshot_field(snapshot, "sessions", snapshot)
         if isinstance(remote_rows, (list, tuple)):
-            sessions.extend(remote_rows)
+            sessions.extend(row for row in remote_rows if (row.source, _remote_device(row)) not in device_off)
     transcripts = {s.session_id for s in sessions if s.source == "cursor" and s.session_id}
     seen_workbuddy: set[str] = set()
     result = []
@@ -611,7 +627,7 @@ def _parse_batches_owned(files: Sequence[tuple[Any, Path]], *, year: int, tz_nam
     """扫盘主循环：spawn 进程池并行，池起不来（受限沙箱 / 无 /dev/shm）就退回串行同一套代码。
 
     强制 `spawn`：Linux 多线程进程（SQLite 连接 / 后台线程）下 `fork()` 会继承 SQLite 内部锁造成死锁。
-    进程池等待期间每秒轮询取消与单批超时；取消 / 超时立刻回收子进程，绝不把取消吞成半份假结果。
+    进程池等待期间每秒轮询取消与全池无进展超时；取消 / 超时立刻回收子进程，绝不把取消吞成半份假结果。
     `cache_stats` 传进来就把这一轮各批次的缓存命中累加进去（`scan.cache_hit / cache_miss` 的取证口径）。
     """
     scoped = (_ScopedCache(cache, blocked, bypass_cache)
@@ -623,9 +639,7 @@ def _parse_batches_owned(files: Sequence[tuple[Any, Path]], *, year: int, tz_nam
     total = len(jobs)
     tally = cache_stats if cache_stats is not None else {}
 
-    def take(batch: tuple[list[Session], dict[str, int]], index: int) -> None:
-        rows, delta = batch
-        sessions.extend(rows)
+    def confirm(delta: dict[str, int], index: int) -> None:
         for key, value in delta.items():
             tally[key] = int(tally.get(key, 0)) + int(value)
         token = _REQUEST_TOKEN.get()
@@ -641,7 +655,9 @@ def _parse_batches_owned(files: Sequence[tuple[Any, Path]], *, year: int, tz_nam
         for index, job in enumerate(jobs, 1):
             if _scan_cancelled(cancel_check):
                 raise _FutureCancelledError("annual report scan cancelled")
-            take(_parse_chunk(job), index)
+            rows, delta = _parse_chunk(job)
+            sessions.extend(rows)
+            confirm(delta, index)
             if progress:
                 if reason:
                     progress(f"解析 {index}/{total} 批（{reason}，{len(sessions)} 条 Session）")
@@ -664,22 +680,17 @@ def _parse_batches_owned(files: Sequence[tuple[Any, Path]], *, year: int, tz_nam
     ok = False
     try:
         next_submit = 0
-        next_index = 0
         pending: dict[Any, int] = {}
-        completed: dict[int, Any] = {}
+        # 已解析的 Session 本就需要保留到聚合。按原下标存放，完成顺序只影响调度和进度。
+        batches: list[list[Session]] = [[] for _ in jobs]
+        done = row_count = 0
         last_batch_at = time.monotonic()
-        while next_index < total:
+        while done < total:
             if _scan_cancelled(cancel_check):
                 _abort_pool(pool)
                 pool = None
                 raise _FutureCancelledError("annual report scan cancelled")
-            if time.monotonic() - last_batch_at > BATCH_TIMEOUT_S:
-                log.warning("扫描单批超时：超过 %.1fs 没有批次完成，终止扫描进程池", BATCH_TIMEOUT_S)
-                _abort_pool(pool)
-                pool = None
-                raise TimeoutError(f"census batch timeout after {BATCH_TIMEOUT_S}s")
-            # 有界滑窗：只在未确认批次少于 worker 数时补位；提交前先查取消，取消后不再补发。
-            while next_submit < total and next_submit - next_index < workers:
+            while next_submit < total and len(pending) < workers:
                 if _scan_cancelled(cancel_check):
                     _abort_pool(pool)
                     pool = None
@@ -687,28 +698,26 @@ def _parse_batches_owned(files: Sequence[tuple[Any, Path]], *, year: int, tz_nam
                 fut = pool.submit(_parse_chunk, jobs[next_submit])
                 pending[fut] = next_submit
                 next_submit += 1
-            if not pending:
-                if next_index not in completed:
-                    raise RuntimeError("census pool has no pending batches")
-            else:
-                finished, _ = _wait_futures(pending.keys(), timeout=POOL_POLL_S, return_when=FIRST_COMPLETED)
-                for fut in finished:
-                    idx = pending.pop(fut)
-                    completed[idx] = fut.result()
-            advanced = False
-            # 汇总始终按原始 job 顺序；先完成的后续批次先暂存，等前面的批次到齐再入账。
-            while next_index in completed:
-                take(completed.pop(next_index), next_index + 1)
-                next_index += 1
-                advanced = True
-                if progress:
-                    progress(f"解析 {next_index}/{total} 批（{len(sessions)} 条 Session）")
-            if advanced:
+            finished, _ = _wait_futures(pending, timeout=POOL_POLL_S, return_when=FIRST_COMPLETED)
+            if not finished and time.monotonic() - last_batch_at > BATCH_TIMEOUT_S:
+                log.warning("扫描超时：%.1fs 无批次完成，已完成 %d/%d，未完成批次 %s",
+                            BATCH_TIMEOUT_S, done, total,
+                            [(i, getattr(jobs[i][0], "id", ""), len(jobs[i][1])) for i in pending.values()])
+                raise TimeoutError(f"census batch timeout after {BATCH_TIMEOUT_S}s")
+            for fut in finished:
+                idx = pending.pop(fut)
+                rows, delta = fut.result()
                 last_batch_at = time.monotonic()
+                batches[idx] = rows
+                done += 1
+                row_count += len(rows)
+                confirm(delta, done)
+                if progress:
+                    progress(f"解析 {done}/{total} 批（{row_count} 条 Session）")
         if _scan_cancelled(cancel_check):
             raise _FutureCancelledError("annual report scan cancelled")
         ok = True
-        return sessions
+        return [row for batch in batches for row in batch]
     except (_FutureCancelledError, TimeoutError):
         raise
     except (OSError, RuntimeError, ValueError) as exc:  # 进程池受限：同一条代码路径串行跑完，不降级到假数据
@@ -823,30 +832,9 @@ def _pretty(key: str) -> str:
     return (key or AGENT_UNKNOWN).replace("_", " ").replace("-", " ").title()
 
 
-def _book_entry(book: PriceBook, canonical: str) -> dict | None:
-    """canonical（展示用的规范化名）→ 价目条目：先精确查，再让定价层做前缀兜底（`…-x` → `…`）。"""
-    models = getattr(book, "models", None)
-    if not isinstance(models, dict):
-        return None
-    entry = models.get(canonical)
-    if isinstance(entry, dict):
-        return entry
-    resolved, _ = book.resolve(canonical)
-    entry = models.get(resolved)
-    return entry if isinstance(entry, dict) else None
-
-
 def _model_name(book: PriceBook, canonical: str) -> str:
-    """canonical 模型 id → 展示名：价目条目里的 name 优先，没有就把 id 美化。"""
-    entry = _book_entry(book, canonical)
-    if isinstance(entry, dict):
-        name = str(entry.get("name") or "").strip()
-        if name:
-            return name
-    pretty = _pretty(canonical)
-    if pretty.startswith("<") or "synthetic" in pretty.lower():
-        return "未标注模型"  # 源里写的是占位名（如 <Synthetic>），别原样端上账单
-    return pretty
+    """canonical 模型 id → 展示名：统一走产品 model_display 规范（经 PriceBook.display_name）。"""
+    return book.display_name(canonical)
 
 
 def _tidy_cwd(cwd: str) -> str:
@@ -1096,10 +1084,10 @@ def _push_quotes(bucket: list[str], texts: Iterable[str], ctx: Any, *, times: Se
         # v5 U2：模板句 / 系统提示 / 工具壳整条不进 —— 语义那一步会把它们抄成项目名再上屏。
         # 判据看**原始形态**（`_strip_noise` 会先把 `<system-reminder>` 这类信封标签剔掉，之后就认不出来了）。
         raw_text = _strip_harness_injected(raw)
-        if not raw_text or privacy.is_non_evidence_text(raw_text):
+        if not raw_text or privacy.MACHINE_TOKEN.search(raw_text) or privacy.is_non_evidence_text(raw_text):
             continue
         at = times[idx] if times and idx < len(times) else _SCRUB_CURRENT
-        text = _scrubbed(_collapse(privacy.clean(_strip_noise(raw_text))), ctx, at=at)
+        text = normalize_report_copy(_scrubbed(_collapse(privacy.clean(_strip_noise(raw_text))), ctx, at=at))
         if not text or len(text) < 4 or text in bucket:
             continue
         bucket.append(text[:PROJECT_QUOTE_CHARS])
@@ -1764,28 +1752,36 @@ def _prompt_ok(text: str) -> bool:
 # ---- prompt_pool 的垃圾判据（P4 只留人话；themes 侧还会再过一遍，这里先挡掉明显垃圾）
 # 跨 Agent 注入前缀 / 系统提示与工具回执的包装（小写比对；判据只认这几个显式标记，不做模糊猜测）
 _PROMPT_INJECT_MARKERS = (
-    "another claude session sent",  # 别的 Claude 会话发来的派单
     "message type:", "sender:", "background (from",  # 派单模板的字段行
     "<system-reminder>", "tool_result",  # 系统提示 / 工具回执
-    "time sampled while preparing turn",  # 客户端 / harness 注入的采样时间戳
-    "browser time zone for this request",  # harness 注入的浏览器时区声明
 )
-# harness / 客户端注入行（不是用户说的话）：整行丢掉；整条只剩注入行时即整条不进任何入池口。
-_HARNESS_INJECTED_LINES = (
-    "time sampled while preparing turn",
-    "browser time zone for this request",
+# common.clean_text 会压平换行。按 DSH 的三个字段剥前缀，不能连同后面的用户原话整行删掉。
+_HARNESS_PREFIX = re.compile(
+    r"^[ \t]*(?:(?:\[user\]\s+)?(?:"
+    r"time sampled while preparing turn(?: \d+(?:, step \d+)?(?:: *\d{4}-\d\d-\d\d[T ][\d:.+-]+Z?(?:\[[^\]\n]+\])?|$)|$)"
+    r"(?:\s+browser time zone for this request(?:: *[a-z0-9_/+:-]+\.?|$)"
+    r"(?: interpret otherwise-unqualified dates and times in this zone\."
+    r"| ask the user to clarify otherwise-unqualified dates and times\.)?)?"
+    r"|elapsed since the preceding (?:model-visible message|step context): "
+    r"(?:unavailable|\d+h(?: \d+m)?(?: \d+s)?|\d+m(?: \d+s)?|\d+s)(?:\.|(?=\s|$))"
+    r")\s*)+",
+    re.I | re.M,
 )
 
 
 def _strip_harness_injected(text: Any) -> str:
-    """去掉 harness / 客户端注入的时间戳、时区声明行（如 DSH 的 `Time sampled while preparing turn ...`）。"""
     raw = str(text or "")
-    low = raw.casefold()
-    if not any(marker in low for marker in _HARNESS_INJECTED_LINES):
-        return raw
-    kept = [line for line in raw.splitlines()
-            if not any(marker in line.casefold() for marker in _HARNESS_INJECTED_LINES)]
-    return "\n".join(kept).strip()
+    return _HARNESS_PREFIX.sub("", raw).strip()
+
+
+def _night_excerpt(text: str) -> str:
+    """落盘前若 120 字边界落在组合表情或附加符号中，退到整个字符之前。"""
+    end = LATEST_NIGHT_CHARS
+    if len(text) > end:
+        while end and ("\u200d" in text[end - 1:end + 1] or unicodedata.category(text[end]).startswith("M")
+                       or "\U0001f3fb" <= text[end] <= "\U0001f3ff"):
+            end -= 1
+    return text[:end].strip()
 
 
 # shell 命令：命令词后面直接跟参数（`curl -s https://…`、`git status`、`npm run build`）
@@ -1858,6 +1854,9 @@ class _PromptText(str):
         obj.event_ids = set(event_ids)
         return obj
 
+    def __reduce__(self):
+        return (_PromptText, (str(self), tuple(sorted(self.event_ids))))
+
 
 def _push_prompt(pool: list[str], seen: dict[str, _PromptText], text: str, *, event_id: str) -> None:
     """合格原话入展示池（文本去重/上限）并在同一对象上累计真实事件键。
@@ -1865,7 +1864,7 @@ def _push_prompt(pool: list[str], seen: dict[str, _PromptText], text: str, *, ev
     同一事件经多个视图引用仍只有一个键；两个不同消息事件同文则累计两个键，展示仍只占一行。
     """
     clean = _collapse(text)
-    if not clean or not _prompt_ok(clean) or _prompt_junk(clean):
+    if not clean or privacy.MACHINE_TOKEN.search(clean) or not _prompt_ok(clean) or _prompt_junk(clean):
         return
     existing = seen.get(clean)
     if existing is not None:
@@ -2021,7 +2020,7 @@ def _topic_workspace_label(workspace: str, home_dirs: set[str]) -> str:
         return ""
     if privacy.is_placeholder_project(base):
         return ""
-    label = privacy.scrub_text(base).strip()
+    label = normalize_report_copy(privacy.scrub_text(base).strip())
     if not label or label.casefold() in _TOPIC_CONTAINER_NAMES or privacy.is_placeholder_project(label):
         return ""
     return label
@@ -2161,17 +2160,20 @@ def _topic_evidence_block(workspaces: dict[str, dict[str, Any]],
 class _ChannelSession:
     """喂给 channels.summarize 的轻量会话：只带渠道判定与计费要用的字段（不把 Session 全量搬来搬去）。"""
 
-    __slots__ = ("usage", "model", "long_context", "service_tier", "usd", "source", "agent", "env")
+    __slots__ = ("usage", "model", "long_context", "service_tier", "usd", "source", "agent",
+                 "env", "is_remote", "base_url")
 
     def __init__(self, session: Session, usd: Any) -> None:
         self.usage = session.measured_usage()
-        self.model = session.model
+        self.model = session.slices[-1].model if session.slices else session.model
         self.long_context = session.long_context
         self.service_tier = session.service_tier
         self.usd = usd  # Decimal 精确金额；渠道汇总也全程 Decimal，出口统一 half-up
         self.source = session.source
         self.agent = session.agent
-        self.env = None  # channels.classify 用它读配置元数据；None = 走进程环境变量（它自己的口径）
+        self.env = getattr(session, "env", None)
+        self.is_remote = channels.is_remote_session(session)
+        self.base_url = getattr(session, "base_url", "")
 
 
 def _has_price(book: PriceBook, canonical: str) -> bool:
@@ -2556,6 +2558,7 @@ def _persona_signals(
         workflow_hits: int,
         workflow_projects: set[str],
         workflow_project_days: dict[str, set[str]],
+        local_sessions_all: int,
         local_night_sessions: int,
         local_nights: set[str],
         night_local_hours: list[int]) -> dict:
@@ -2622,6 +2625,7 @@ def _persona_signals(
         "max_daily_agents": int(max_daily_agents),
         "multi_agent_project_days": int(multi_agent_project_days),
         "same_project_tool_switches": int(same_project_tool_switches),
+        "local_model_sessions_all": int(local_sessions_all),
         "local_model_sessions": int(local_night_sessions),
         "local_model_nights": int(len(local_nights)),
         "night_local_hours": [int(x) for x in night_local_hours],
@@ -2702,9 +2706,9 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     weekend_days: set[str] = set()
     longest_minutes = 0
     speaking_sessions = human_messages = 0
-    streak_days: set[str] = set()
+    human_days: set[str] = set()
     latest_night: dict | None = None
-    latest_night_ts = 0.0
+    latest_night_rank = (-1, 0.0)
     redactions = 0
     user_chars = 0
     user_samples = 0
@@ -2725,6 +2729,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     persona_workflow_hits = 0
     persona_workflow_projects: set[str] = set()
     persona_workflow_project_days: dict[str, set[str]] = {}
+    persona_local_sessions_all = 0
     persona_local_night_sessions = 0
     persona_local_nights: set[str] = set()
     persona_night_local_hours = [0, 0, 0, 0, 0]
@@ -2819,7 +2824,8 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             model_row["usd"] += usd_exact
             model_row["sessions"] += 1
             model_row["tokens"] += float(usage.total)
-        channel_rows.append(_ChannelSession(session, usd_exact))
+        channel_row = _ChannelSession(session, usd_exact)
+        channel_rows.append(channel_row)
         agent_row = by_agent.setdefault(
             agent_key, {"sessions": 0.0, "human": 0.0, "tokens": 0.0, "usd": Decimal(0)})
         agent_row["sessions"] += 1
@@ -2836,7 +2842,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             project_row["tokens"] += float(usage.total)
             project_row["turns"] += float(max(0, session.turns))
             project_row["usd"] += usd_exact
-            project_labels[project_id] = identity.name
+            project_labels[project_id] = normalize_report_copy(identity.name)
             # 语义素材（契约 §6.4）：每个显式项目实采 6–10 条有效用户首句，作为真实活动证据。
             # 只在内存里传给语义那一段，落盘前由 rpc 剥掉，绝不进 HTML 产物。
             if session.human and len(project_quotes.get(project_id, ())) < PROJECT_QUOTE_MAX:
@@ -2885,7 +2891,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                 weekend_sessions += 1
                 weekend_days.add(key)
             if session.human_turns:
-                streak_days.add(key)
+                human_days.add(key)
                 # v5 U2：先按「这不是他说的话」整条挡掉（子任务派单 / 系统提示 / 工具调用壳 / 英文自述模板），
                 # 再走后面那三层清洗。判据必须在 `_strip_noise` **之前**跑：那个函数会先把 `<system-reminder>`
                 # 这类信封标签剔掉，洗过之后判据就认不出它是模板了。
@@ -2897,13 +2903,13 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                 for idx, raw in enumerate(raw_texts):
                     at = raw_times[idx] if idx < len(raw_times) else None
                     raw = _strip_harness_injected(raw)
-                    if not raw.strip() or privacy.is_non_evidence_text(raw):
+                    if not raw.strip() or privacy.MACHINE_TOKEN.search(raw) or privacy.is_non_evidence_text(raw):
                         continue
                     scrubbed_raw = _scrubbed(raw, ctx, at=at)
                     if not scrubbed_raw.strip() or privacy.is_non_evidence_text(scrubbed_raw):
                         continue
-                    corpus.append(scrubbed_raw)
-                    cleaned = _collapse(privacy.clean(_strip_noise(scrubbed_raw)))
+                    corpus.append(normalize_report_copy(scrubbed_raw))
+                    cleaned = normalize_report_copy(_collapse(privacy.clean(_strip_noise(scrubbed_raw))))
                     if not cleaned or privacy.is_non_evidence_text(cleaned):
                         continue
                     event_id = event_ids[idx] if idx < len(event_ids) else f"index:{idx}"
@@ -2917,21 +2923,22 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                         continue
                     _push_prompt(prompt_pool, prompt_seen, phrase_source, event_id=event_id)
                     # 凌晨原话只看这条原话的真实发生时间；没有事件时间就不猜，不借会话开始时刻。
-                    if isinstance(at, (int, float)) and not isinstance(at, bool) \
-                            and _is_night(float(at), zone) and float(at) >= latest_night_ts:
-                        text = phrase_source[:LATEST_NIGHT_CHARS].strip()
-                        if text:
-                            event_dt = local_dt(float(at), zone)
-                            latest_night_ts = float(at)
-                            latest_night = {
-                                "date": event_dt.strftime("%Y-%m-%d"),
-                                "local_time": event_dt.strftime("%H:%M"),
-                                "agent": names.get(agent_key, _pretty(agent_key)),
-                                "agent_id": agent_key,
-                                "project": "",  # 项目名在下面统一换成展示名
-                                "text": text,
-                                "_project_id": project_id,
-                            }
+                    if at is None:
+                        continue
+                    event_dt = local_dt(at, zone)
+                    minute = event_dt.hour * 60 + event_dt.minute
+                    if event_dt.year != year or minute > NIGHT_END_MINUTES or (minute, at) <= latest_night_rank:
+                        continue
+                    latest_night_rank = (minute, at)
+                    latest_night = {
+                        "date": event_dt.strftime("%Y-%m-%d"),
+                        "local_time": event_dt.strftime("%H:%M"),
+                        "agent": names.get(agent_key, _pretty(agent_key)),
+                        "agent_id": agent_key,
+                        "project": "",  # 项目名在下面统一换成展示名
+                        "text": _night_excerpt(phrase_source),
+                        "_project_id": project_id,
+                    }
         span_minutes = int((float(session.ended_at or 0.0) - started) / 60.0) if session.ended_at else 0
         longest_minutes = max(longest_minutes, min(MAX_SESSION_MINUTES, max(0, span_minutes)))
         # 全量频次账本：B 路覆盖所有计账会话（含容器目录 / 无 cwd），不受 started_at 是否为 0 影响。
@@ -2941,12 +2948,12 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
             for idx, raw in enumerate(session.user_texts or []):
                 at = raw_times[idx] if idx < len(raw_times) else None
                 raw = _strip_harness_injected(raw)
-                if not raw.strip() or privacy.is_non_evidence_text(raw):
+                if not raw.strip() or privacy.MACHINE_TOKEN.search(raw) or privacy.is_non_evidence_text(raw):
                     continue
                 scrubbed_raw = _scrubbed(raw, ctx, at=at)
                 if not scrubbed_raw.strip() or privacy.is_non_evidence_text(scrubbed_raw):
                     continue
-                cleaned = _collapse(privacy.clean(_strip_noise(scrubbed_raw)))
+                cleaned = normalize_report_copy(_collapse(privacy.clean(_strip_noise(scrubbed_raw))))
                 if not cleaned or privacy.is_non_evidence_text(cleaned):
                     continue
                 safe_events.append((cleaned, at, ""))
@@ -2974,12 +2981,25 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
                             persona_workflow_project_days.setdefault(project_id, set()).add(session_day)
                 if local_hit:
                     local_by_text = True
-        is_local = (channels.classify(session) == "local") or local_by_text
-        if is_local and started > 0 and math.isfinite(started) and _is_night(started, zone):
-            persona_local_night_sessions += 1
-            persona_local_nights.add(session_day)
-            hour = min(4, local_dt(started, zone).hour)
-            persona_night_local_hours[hour] += 1
+        if started > 0 and math.isfinite(started):
+            # turn_context 可能在最后一次计量之后甚至跨年。夜间沿用末轮口径，全天统计任一真实本地轮次。
+            if session.slices:
+                any_local = False
+                for piece in session.slices:
+                    turn = replace(session, model=piece.model)
+                    # 端点与环境是运行时元数据，不在 Session 的 dataclass 字段里。
+                    turn.base_url, turn.env, turn.is_remote = channel_row.base_url, channel_row.env, channel_row.is_remote
+                    is_local = channels.classify(turn) == "local"
+                    any_local |= is_local
+            else:
+                any_local = is_local = channels.classify(session) == "local" or local_by_text
+            if any_local:
+                persona_local_sessions_all += 1
+            if is_local and _is_night(started, zone):
+                persona_local_night_sessions += 1
+                persona_local_nights.add(session_day)
+                hour = min(4, local_dt(started, zone).hour)
+                persona_night_local_hours[hour] += 1
         if safe_events:
             _topic_update(safe_events, ctx, workspace_row=topic_workspace_row, signals=topic_signals)
 
@@ -2987,7 +3007,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
         persona_rows, persona_day_agents, persona_day_projects,
         persona_detail_hits, persona_detail_projects,
         persona_workflow_hits, persona_workflow_projects, persona_workflow_project_days,
-        persona_local_night_sessions, persona_local_nights, persona_night_local_hours)
+        persona_local_sessions_all, persona_local_night_sessions, persona_local_nights, persona_night_local_hours)
 
     # ---- 项目榜：只有显式身份确认的项目才参与排序，按权威名字展示（不做 basename 人话化 / 占位词过滤 / 次数门槛）。
     project_order = sorted(by_project.items(), key=lambda kv: (-kv[1]["tokens"], -kv[1]["sessions"], kv[0]))
@@ -3049,7 +3069,7 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
 
     # 项目榜 / count 只数有显式依据的项目：不再按次数 / token 占比 / 目录名占位词 / 哈希形状判真假。
     named_projects = project_order
-    named_top = [{"project_id": row["identity"].project_id, "name": row["identity"].name,
+    named_top = [{"project_id": row["identity"].project_id, "name": project_labels[key],
                   "sessions": int(row["sessions"]), "tokens": int(row["tokens"]),
                   "provenance": row["identity"].provenance.as_dict(),
                   "quotes": list(project_quotes.get(key, ()))[:PROJECT_QUOTE_MAX]}
@@ -3079,8 +3099,6 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
     }
 
     # ---- 节律
-    active_days = sorted(key for key, day in day_stats.items() if day["sessions"] > 0)
-    streak_run = _longest_run(sorted(streak_days))
     busiest = _busiest_day(day_stats, project_labels)
     if busiest:
         project_key = str(busiest.pop("_project_key", "") or "")
@@ -3107,12 +3125,14 @@ def _aggregate(sessions: list[Session], *, year: int, zone: tzinfo, tz_name: str
          "sessions": int(round(day_stats.get(key, {}).get("sessions", 0.0)))}
         for key in _year_days(year)
     ]
+    active_days = [row["date"] for row in heatmap if row["sessions"] > 0]
+    streak_run = _longest_run(active_days)
     # 热力图 4 档分位（v3.3 §1）：只取 tokens>0 的日期，空盘给 []；一年只猛干一天的盘面 P50 远小于峰值。
     heatmap_tokens = [row["tokens"] for row in heatmap if row["tokens"] > 0]
     heatmap_quantiles = [int(round(_quantile(heatmap_tokens, q))) for q in QUANTILES] if heatmap_tokens else []
     active_day_sessions = [float(day_stats[key]["sessions"]) for key in active_days]
     activity_block = {
-        "human_activity": {"sessions": speaking_sessions, "days": len(streak_days), "messages": human_messages},
+        "human_activity": {"sessions": speaking_sessions, "days": len(human_days), "messages": human_messages},
         "days_active": len(active_days),
         "first_day": active_days[0] if active_days else None,
         "last_day": active_days[-1] if active_days else None,
@@ -3587,13 +3607,12 @@ def _usage_duplicate_conflicts(sessions: Sequence[Session]) -> tuple[str, ...]:
 
 
 def _usage_sessions_from_records(records: Iterable[Any], *,
-                                 host_sessions: Sequence[Session] = ()) -> list[Session]:
+                                 host_sessions: Sequence[Session] = (),
+                                 device_off: frozenset[tuple[str, str]] = frozenset()) -> list[Session]:
     """远端单源聚合记录 → 去重后的 Session 列表（本机 parser records 优先）。
 
     设计边界（不改变公开 report contract）：
-      - 这里只重建 scan_usage 的 agent totals 所需的 Session；不把记录送进 `_aggregate`
-        （全量年报还要 ProjectRegistry / Session 文本 / 逐轮 pricing，聚合记录不具备这些，
-        不能猜着拼一份伪全量 census）；
+      - 只重建聚合记录能证实的计量与设备归属，不读取远端原始路径或补造项目、文本；
       - 跨设备重复记录按 `(source, session_key)` 去重（缺会话号才退到路径）；副本数值/证据
         有分歧时给保留的 Session 追加冲突证据，使 billing 标 partial 而不是挑一份当完整；
       - 记录缺少证据时由转换层 / billing 标 unverified 或 missing，不补成已上报；
@@ -3602,7 +3621,8 @@ def _usage_sessions_from_records(records: Iterable[Any], *,
     """
     host_keys = {
         key for session in host_sessions
-        if (key := _usage_session_identity(session)) is not None
+        if (session.source, _remote_device(session)) not in device_off
+        and (key := _usage_session_identity(session)) is not None
     }
     groups: dict[tuple[str, str, str], list[tuple[int, str, Session]]] = {}
     loose: list[tuple[str, Session]] = []
@@ -3610,10 +3630,16 @@ def _usage_sessions_from_records(records: Iterable[Any], *,
         session = _usage_session_from_record(record)
         if session is None:
             continue
-        device = ""
+        device = _remote_device(session)
         if isinstance(record, Mapping):
             device = str(record.get("device_id") or record.get("device") or "").strip()
+        # 禁用副本不能参与选优或冲突判定，否则会挤掉另一台设备上仍启用的同一会话。
+        if (session.source, device) in device_off:
+            continue
         key = _usage_session_identity(session)
+        # 本机由文件扫描直接读取，aggregate 携带的是节点 ID。先取去重键，空路径不能被节点前缀变成会话键。
+        if device and device != "local" and not session.path.startswith("node:"):
+            session.path = f"node:{device}:{session.path}"
         if key is None:
             loose.append((device, session))
             continue
@@ -3954,7 +3980,7 @@ def _usage_summary(sessions: Sequence[Session], book: PriceBook, *, coverage_com
 class _RequestToken:
     """一次 RPC 请求的取消标记：调用方超时 / 取消后，不再把旧在途工作交给后来请求复用。"""
 
-    __slots__ = ("_cancelled", "deadline", "confirmed", "on_advance", "on_publish")
+    __slots__ = ("_cancelled", "deadline", "confirmed", "on_advance", "on_publish", "loop")
 
     def __init__(self):
         self._cancelled = threading.Event()
@@ -3962,6 +3988,7 @@ class _RequestToken:
         self.confirmed = (-1, 0)
         self.on_advance: Callable[[], None] | None = None
         self.on_publish: Callable[[dict], None] | None = None
+        self.loop: Any = None  # 发起请求时的事件循环（把短 DB 写交给 write_off_loop 用）
 
     def advance(self, stage: int, step: int = 0) -> None:
         """只接受更靠后的确认位置，串行回退、重试和重复通知不会延长等待。"""
@@ -4186,7 +4213,7 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
     coverage_ok = bool(coverage_complete) and bool(aggregate_complete) and not remote_failed
     if remote_records:
         host_sessions = [s for group in by_agent.values() for s in group]
-        remote_sessions = _usage_sessions_from_records(remote_records, host_sessions=host_sessions)
+        remote_sessions = _usage_sessions_from_records(remote_records, host_sessions=host_sessions, device_off=device_off)
         for session in remote_sessions:
             if _source_off(str(session.source or ""), disabled, all_off):
                 continue
@@ -4217,9 +4244,7 @@ def _scan_usage_body(ctx: Any, base_home: Path, zone: tzinfo, tz_name: str, mome
                      "disabled": sorted({s.agent for s in sources} - available)},
         "source_policy": source_policy,
         "privacy_fingerprint": privacy_scope_fingerprint(ctx),
-        "note": ("只统计本机当前可读的对话记录，不能据此区分共用账号的人。没有读到记录不代表没有使用。"
-                 "Token 合计含缓存读取，不含正文估算或缺失的用量。美元金额按本地参考价逐轮折算，可能采用同族代理价，"
-                 "不含订阅扣款或采购合同价。长上下文数只统计实际命中长上下文价档的对话。"),
+        "note": "Token 总量含缓存读取，费用按每轮用量和参考单价估算。",
     }
 
 
@@ -4271,12 +4296,9 @@ def _scan_body(*, home: Path | None, base_home: Path, count: int, target_year: i
             Path(base_home), target_year, own_db_home=own_db_home)
         if agg_records:
             device_off = _device_off_pairs(ctx)
-            agg_sessions = _usage_sessions_from_records(agg_records, host_sessions=sessions)
+            agg_sessions = _usage_sessions_from_records(agg_records, host_sessions=sessions, device_off=device_off)
             for agg_session in agg_sessions:
                 if _source_off(str(agg_session.source or ""), disabled_pre, all_off_pre):
-                    continue
-                dev = _remote_device(agg_session)
-                if dev and (agg_session.source, dev) in device_off:
                     continue
                 if blocked and _session_blocked(agg_session, agg_session.cwd, agg_session.cwd, blocked):
                     agg_session.privacy_blocked = True

@@ -21,6 +21,7 @@ import logging
 import re
 from collections.abc import Callable, Iterator
 from functools import lru_cache
+from html import unescape
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -73,6 +74,12 @@ _CODE_CONTEXT = re.compile(r"验证码|校验码|动态码|安全码|\b(?:code|o
 _CODE_WINDOW = 24  # 说法与数字之间隔多远还算同一句（「验证码已发到手机，748219」）
 _EMAIL = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
 _PHONE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
+# 中文可以紧贴标识符，不能用 Unicode 的 \b。短英文复合词不属于机器标识。
+MACHINE_TOKEN = re.compile(
+    r"(?<![a-z0-9])(?=[a-z0-9_-]{23,}[a-z0-9])"
+    # 小数点后的版本尾段（如 qwen3.8-flash-…）不能单独算一个长标识。
+    r"(?:(?<!\d\.)(?:[a-z0-9]+(?:[-_]+[a-z0-9]+)+)|[a-f0-9]{24,}|(?=[a-z]*\d)[a-z0-9]{24,})"
+    r"(?![a-z0-9])", re.I | re.ASCII)
 _DIGITS_ANY = re.compile(r"\d+")
 
 # 保留文档域：真实文本里出现它们的地方基本就是内网 / 中转的样例地址（CONTRACT §6 的 secret-relay.internal.example）
@@ -185,7 +192,7 @@ def _user_pattern(name: str) -> re.Pattern[str]:
     """用户名的匹配：前后不许粘着字母数字下划线（`dev` 不许吃掉 `device`、`dev_tools`），大小写不敏感。"""
     # 服务账号 ai 与年报常用词同名。只在真正的家目录 / 登录名语境里认作用户名：
     # `/home/ai/...`、`/Users/ai/...`、`C:\Users\ai\...`、`user=ai`。
-    # 不把 HTML / JS 正则里的 `ai/i`、`AI\s` 之类任意斜杠相邻的 ai 当成账号（daheng 年报误报）。
+    # 不把 HTML / JS 正则里的 `ai/i`、`AI\s` 之类任意斜杠相邻的 ai 当成账号。
     if name.casefold() == "ai":
         return re.compile(
             r"(?:(?<=/home/)ai(?=[/\\]|$)"
@@ -221,7 +228,8 @@ _SHELL_TAG = re.compile(
     r"[\[【(（]\s*(?:子任务|子代理|子线程|子\s*[Aa]gent|系统|系统提示|任务|派单|指令|提示词|"
     r"[Ss]ub[-\s]?[Aa]gent|[Ss]ub[-\s]?[Tt]ask|[Ss]ystem|[Tt]ask|[Pp]rompt|[Ii]nstructions?)\s*[\]】)）]"
     r"|<\/?(?:system|system[-\s]?reminder|task|tasks|scheduled[-_\s]?(?:task|run)|instructions?|function_calls|tool_use|tool_result|"
-    r"antml:[\w:.\-]+)\b"
+    r"agent_notification|cross-session-message|available_subagent_models|dynamic_tool_catalog|"
+    r"commit_attribution_message|antml:[\w:.\-]+)\b"
     r"|(?:system|assistant|tool)\s*[:：]"
     r"|role\s*[:：]\s*(?:system|tool|assistant)\b"
     r")",
@@ -242,6 +250,36 @@ _TRIGGER_ENVELOPE = re.compile(
     # Claude Code 等外部工具的定时任务自动运行声明句：整句只认固定句式，不碰用户讨论「scheduled task / automated」的真人英文。
     r"|this\s+is\s+an?\s+automated\s+(?:run|execution)\s+of\s+(?:a\s+)?scheduled\s+(?:task|job)\b"
     r"|the\s+user\s+is\s+not\s+present\s+to\s+answer\s+questions\b",
+    re.I,
+)
+# 外部工具把回执也存成 user。只认开头的机器信封，正文提及后台任务、工具或值守不算。
+_AGENT_CALLBACK = re.compile(
+    r"^(?:"
+    r"background job (bash|workflow)-[\w.-]+\s+\(\1:"
+    r"|background subagent \S+ (?:"
+    r"finished and will do no further work unless you send it more\."
+    r"|(?:failed|was stopped) before it finished\.(?=$| it left | its closing message| summary:)"
+    r"|(?:finished|completed|failed|exited|returned|timed out)\b[.:]? (?:status|summary|result|error|exit code):"
+    r")"
+    r"|\[schedule (?:reminder\b[^\]]*|change)\]"
+    r"|(?:agent \S+|another (?:agent|[^:]{1,64} session)) sent a message:"
+    r"|message type: \S+ sender:"
+    r"|background \(from the session that started this one\)"
+    r"|\[request interrupted by user(?: for tool use)?\]"
+    r"|this session is being continued from a previous conversation\b"
+    r"|this is an automatically generated checkpoint condensing an earlier span of the conversation"
+    r"|please continue with the conversation based on the summarized context above\."
+    r"|your previous response was interrupted\. continue from where you left off\."
+    r"|repeated tool call detected: - tool: \S+ - consecutive_calls:"
+    r'|the working directory changed from ".*?" to ".*?"\.$'
+    r"|(?:<user_query>)?briefly inform the user about the task result and perform any follow-up actions \(if needed\)"
+    r"|perform any necessary follow-up actions in response to the subagent completion above"
+    r"|the (?:beginning of the )?above subagent result is already visible to the user"
+    r"|automation: .+? automation id: \S+ automation memory:"
+    r"|\.?\s*(?:you must follow these steps in order:|do not create a new automation for any trigger time, trigger date, or recurrence)"
+    r"|你是.{1,64}的第二重值守[，,](?:定时启动|替代「[^」]+」的缺口)。工作目录[^。]{0,120}。本轮目标[:：]"
+    r"|（原文已过期删除，只留出处：agent\."
+    r")",
     re.I,
 )
 # 结构化信号②：工具调用壳（键名本身就是证据，不需要看语义）
@@ -323,9 +361,11 @@ def is_instruction_like(text: str) -> bool:
     body = " ".join(str(text or "").split())
     if not body:
         return False
+    # [user] 只在识别内层信封时忽略，正文里的同名 CSS 选择器必须保留。
+    body = body.removeprefix("[user] ").lstrip()
     if _PROMPT_WRAPPER.search(body):
         return True
-    if _SHELL_TAG.match(body) or _TRIGGER_ENVELOPE.match(body) or _TOOL_SHELL.search(body):
+    if _SHELL_TAG.match(body) or _TRIGGER_ENVELOPE.match(body) or _AGENT_CALLBACK.match(body) or _TOOL_SHELL.search(body):
         return True
     if _MD_HEADING.match(body):
         return True
@@ -517,6 +557,10 @@ def _strings(obj: Any, prefix: str = "") -> Iterator[tuple[str, str]]:
             yield from _strings(val, f"{prefix}[{i}]" if prefix else f"[{i}]")
 
 
+_HTML_CODE = re.compile(r"<(script|style)\b([^>]*)>.*?</\1\s*>", re.I | re.S)
+_JSON_TYPE = re.compile(r"""\btype\s*=\s*["']?application/(?:[\w.-]+\+)?json\b""", re.I)
+
+
 def _audit_tracks(census: Any) -> list[tuple[str, Any]]:
     """要扫的几处：带 display / safe / html 就扫那几份；都没带就把传入的本身当展示态扫（直接喂 census 也能抓到泄漏）。"""
     if not isinstance(census, dict):
@@ -533,7 +577,11 @@ def _audit_tracks(census: Any) -> list[tuple[str, Any]]:
         tracks.append(("safe", safe))
     for key in ("html", "rendered_html", "html_preview"):
         if isinstance(census.get(key), str):
-            tracks.append(("html", census[key]))
+            # 模板键名和 CSS 不属于正文。内嵌 JSON 是阅读器实际使用的数据，必须一起审计。
+            content = _HTML_CODE.sub(
+                lambda m: m[0] if m[1].lower() == "script" and _JSON_TYPE.search(m[2]) else " ",
+                census[key])
+            tracks.append(("html", unescape(content)))
             break
     return tracks
 

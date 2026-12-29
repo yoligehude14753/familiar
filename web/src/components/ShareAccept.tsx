@@ -38,10 +38,10 @@ export const shareStageAt = (sec: number): ShareStage => (sec < 4 ? 'relay' : se
 
 /** 当前阶段的标题（逐字给用户看；也是「诚实提示」的那一层：说清此刻在等谁） */
 export const shareStageText = (s: ShareStage): string =>
-  s === 'relay' ? t('正在连接通道…') : s === 'host' ? t('已连上通道，等待对方主机响应…') : t('对方主机已响应，正在校验额度…')
+  s === 'relay' ? t('正在连接通道…') : s === 'host' ? t('已连上通道，等待对方的 Agent Computer 响应…') : t('对方的 Agent Computer 已响应，正在校验额度…')
 
 const HINT: Record<string, string> = {
-  owner_offline: t('对方的电脑现在没开 Familiar。等对方上线后，到 设置 › 模型 › 添加模型来源 › 共享算力 里再填一次算力链接。'),
+  owner_offline: t('对方的 Agent Computer 已离线。上线后，请到设置 › 模型 › 添加模型来源 › 共享算力重新输入链接。'),
   revoked: t('请对方重新生成一个算力链接。'), expired: t('请对方重新生成一个算力链接。'), kicked: t('需要对方重新分享给你。'),
   redeemers_full: t('可以请对方加名额。'), pending: t('对方同意后自动加入使用顺序，不用再点。'),
 }
@@ -123,7 +123,7 @@ export function ShareAccept({ client, code, onBusy, onClose }: { client: CoreCli
         {res?.ok && <>
           <p className="t-body shr-strong">{line}</p>
           {res.replaces && <p className="t-caption dev-muted">{t('这个分享已经在使用顺序里，加入后替换原来那条。')}</p>}
-          <p className="t-body">{t('来自朋友的算力分享将经由对方服务器处理你的对话内容，是否继续？')}</p>
+          <p className="t-body">{t('使用这份算力时，你的对话由对方的服务器处理。')}</p>
           {busy && <StageNote waited={waited} stage={stage} />}
           {fail && <>
             <p className="t-body mdl-err-title" role="alert">{fail.kind ? shareFailText(fail.kind).title : t('这次没加进去')}</p>

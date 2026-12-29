@@ -144,7 +144,7 @@ enum SystemAccess {
         out["system"] = sys
         out["needs_restart"] = needsRestart(sys)
         out["blocked_folders"] = Store.blockedFolders.map { ["path": $0, "name": NodeCommands.display($0)] }
-        out["blocked_apps"] = Store.blockedApps
+        out["blocked_apps"] = Store.blockedApps.map { ["path": $0, "name": $0] }
         return out
     }
 
@@ -183,10 +183,10 @@ enum SystemAccess {
     static func addBlockedApp(_ name: String) -> [String: Any] {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !n.isEmpty else { return ["status": "cancelled"] }
-        if let hit = ScreenModel.appBlocked(n, in: Store.blockedApps) { return ["status": "exists", "name": hit] }
+        if let hit = ScreenModel.appBlocked(n, in: Store.blockedApps) { return ["status": "exists", "name": hit, "path": hit] }
         Store.blockedApps.append(n)
         changed()
-        return ["status": "added", "name": n]
+        return ["status": "added", "name": n, "path": n]
     }
 
     static func removeBlockedApp(_ name: String) {

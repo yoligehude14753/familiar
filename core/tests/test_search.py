@@ -126,8 +126,26 @@ async def test_search(app):
     app.goals.update(g2id, status="completed")
     gs = next(g for g in (await S(query="咖啡", types=["goal"]))["groups"])["items"]
     assert [x["id"] for x in gs] == [gid, g2id] and gs[1]["status"] == "completed"
-    from pam.chat.search import snippet as _sn
+    from pam.chat.search import body_of as _body, snippet as _sn
     assert "[code]" in _sn("看 ```x=1``` 咖啡", ["咖啡"], "en") and "[代码]" in _sn("看 ```x=1``` 咖啡", ["咖啡"])
+    for raw in ("年度总结正在生成（job_id arbg_2026_572a966a1441），稍后回来。",
+                "年度总结正在生成 (jobid job_572a966a1441)，稍后回来。"):
+        shown = _sn(raw, ["年度总结"])
+        assert "jobid" not in shown.lower() and "job_id" not in shown.lower() and "arbg" not in shown.lower()
+        assert "job_572a" not in shown.lower()
+        assert "arbg" not in _body("assistant", raw).lower()
+    assert "job_id 字段" in _body("user", "请解释 job_id 字段")  # 不带内部值的普通正文不误删
+    focused = _sn("前文" * 80 + "匹配关键词" + "后文" * 80, ["匹配关键词"])
+    assert focused.index("匹配关键词") <= 13 and len(focused) <= 122
+    ligature = _sn("前文" * 80 + "oﬃce" + "后文" * 80, ["office"])
+    assert ligature.index("oﬃce") <= 13 and len(ligature) <= 122
+    expanded_lower = _sn("İ" * 30 + "MATCH keyword tail", ["keyword"])
+    assert expanded_lower.index("keyword") <= 13 and len(expanded_lower) <= 122
+    decomposed = _sn("前文" * 80 + "e\u0301clair", ["éclair"])
+    assert decomposed.index("e\u0301clair") <= 13 and len(decomposed) <= 122
+    assert "(job id jobless)" in _body("user", "保留 (job id jobless) 与 (job_id job_description)")
+    internal = msg(app, main, "assistant", "年报正在生成（job_id arbg_2026_572a966a1441）")
+    assert internal not in ids(await S(query="arbg", types=["chat"]), "chat")
     with app.db.write() as c:
         c.execute("UPDATE units SET title='拿铁拉花' WHERE unit_id='u1'")
         c.execute("DELETE FROM messages WHERE message_id=?", (m2,))

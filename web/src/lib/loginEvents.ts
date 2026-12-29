@@ -11,7 +11,7 @@ export type LoginEvent = {
 export type EventsList = { events: LoginEvent[]; this_node_id?: string | null }
 
 const METHOD: Record<string, string> = {
-  approved: t('已登录设备的确认'), pairing: t('加入链接'), claim: t('一次性口令'), local: t('本机'), open: t('首次连接'), device: t('设备凭据'),
+  approved: t('已登录设备的确认'), claim: t('一次性口令'), local: t('本机'),
 }
 const ROUTE: Record<string, string> = { local: t('本机'), lan: t('局域网'), tailscale: t('Tailscale'), public: t('公网'), relay: t('远程连接') }
 const PLATFORM: Record<string, string> = { android: t('安卓设备'), ios: t('iPhone'), macos: t('Mac'), windows: t('Windows 电脑'), web: t('浏览器') }
@@ -19,7 +19,7 @@ const PLATFORM: Record<string, string> = { android: t('安卓设备'), ios: t('i
 /** 事件里设备的称呼：有名字用名字，没有按平台说「一台安卓设备」 */
 export const eventWho = (e: LoginEvent) => e.name?.trim() ? `“${e.name.trim()}”` : t('一台{0}', PLATFORM[e.platform ?? ''] ?? t('设备'))
 
-/** 「加入链接，局域网」「由 Mac 允许」这类括号里的内容；没有为 null */
+/** 只补充动作里没说过的登录方式、网络和确认人。 */
 export function eventVia(e: LoginEvent): string | null {
   const parts = [METHOD[e.method ?? ''], ROUTE[e.route ?? ''], e.by_name?.trim() ? t('由 {0} 允许', e.by_name.trim()) : ''].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i) // 方式和路径同一个词（本机，本机）只留一个
   return parts.length ? parts.join(t('，')) : null
@@ -29,7 +29,19 @@ export function eventVia(e: LoginEvent): string | null {
 export function eventText(e: LoginEvent): string | null {
   const who = eventWho(e)
   switch (e.kind) {
-    case 'device_joined': { const v = eventVia(e); return v ? t('{0}加入了（{1}）', who, v) : t('{0}加入了', who) }
+    case 'device_joined': {
+      const via = eventVia(e)
+      if (e.method === 'device_secret' || e.method === 'device') {
+        return via ? t('{0}已重新连接（{1}）', who, via) : t('{0}已重新连接', who)
+      }
+      if (e.method === 'pairing') {
+        return via ? t('{0}已通过链接配对（{1}）', who, via) : t('{0}已通过链接配对', who)
+      }
+      if (e.method === 'local' || e.method === 'open') {
+        return via ? t('{0}已登录（{1}）', who, via) : t('{0}已登录', who)
+      }
+      return via ? t('{0}加入了（{1}）', who, via) : t('{0}加入了', who)
+    }
     case 'logout': return t('{0}退出了登录', who)
     case 'logout_others': return t('{0}让其他设备全部退出了登录', who)
     case 'device_removed': return t('{0}被移除了', who)

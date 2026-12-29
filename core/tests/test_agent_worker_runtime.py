@@ -447,6 +447,25 @@ def test_restricted_headless_config_rejects_unrestricted_modes():
 # ---------- daemon / concurrency / success path ----------
 
 
+async def test_daemon_without_explicit_limit_claims_past_64():
+    tasks = [_make_task(f"task-{i}", lease_seconds=5.0) for i in range(65)]
+    api = FakeAPI(tasks)
+    spawn = FakeSpawn(stdout_lines=_success_lines(), hold=True)
+    runner = AgentWorkerRuntime(api, RunnerConfig(worker_id="worker-1"), spawn=spawn)
+    stop = asyncio.Event()
+    loop_task = asyncio.create_task(runner.run(stop))
+    try:
+        await _wait_until(lambda: spawn.max_active == 65, what="all unbounded tasks active")
+        assert len(api.claims) == 65
+        for proc in spawn.processes:
+            proc.finish(0)
+        await _wait_until(lambda: len(api.completes) == 65, what="all unbounded tasks complete")
+    finally:
+        stop.set()
+        await loop_task
+    assert not api.fails and not api.cancels
+
+
 async def test_daemon_enforces_exact_bounded_concurrency():
     tasks = [_make_task(f"task-{i}", lease_seconds=5.0) for i in range(5)]
     api = FakeAPI(tasks)

@@ -28,7 +28,7 @@ test('「法律与隐私」：数据控制页里有入口、子页四段说明�
   assert.match(rd('src/pages/DataControls.tsx'), /go\('settings', \{ p: 'legal' \}\)/)
   assert.match(rd('src/pages/Settings.tsx'), /\{p === 'legal' && <Legal \/>\}/)
   const parts = legalParts()
-  assert.deepEqual(parts.map((x) => x.title), ['你的数据放在哪', '内容会发到哪里', 'AI 可能出错', '开源许可'])
+  assert.deepEqual(parts.map((x) => x.title), ['你的数据放在哪', '内容会发到哪里', '分享链接的访问权限', '开源许可'])
   for (const x of parts) { assert.ok(x.body.length > 10 && x.body.length <= 140, x.title); assert.ok(!/同意|勾选/.test(x.body)) }
 })
 

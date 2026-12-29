@@ -42,7 +42,9 @@ export function createQueryFlight(now: () => number = Date.now): QueryFlight {
     fresh: (key, ms = FRESH_MS) => { const t = okAt.get(key); return t !== undefined && now() - t < ms },
     fetchResult<T>(key: string, fetcher: () => Promise<T>, force = false): Promise<{ data: T; token: number }> {
       const cur = inflight.get(key)
-      if (cur && (!force || cur.seq > staleSince(key))) return cur.p as Promise<{ data: T; token: number }>
+      // 在途请求一旦被失效 / forget（cur.seq <= staleSince），不管 force 与否都不能再复用：
+      // 否则调用方会拿到失效请求的结果，随后被 acceptQueryResult 丢弃，状态就卡死在「没数据、没在取」。
+      if (cur && cur.seq > staleSince(key)) return cur.p as Promise<{ data: T; token: number }>
       const mine = ++seq
       latest.set(key, mine)
       const p: Promise<{ data: T; token: number }> = fetcher().then((d) => {

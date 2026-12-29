@@ -49,6 +49,12 @@ DANGEROUS_FLAGS = frozenset({"-c", "--call", "--node-options", "--shell", "--she
                              "--cache", "--registry", "--index", "--index-url", "--default-index", "--extra-index-url", "--find-links", "--from", "--with",
                              "--with-requirements", "--with-editable", "--constraint", "--override", "--directory", "--project", "--config-file", "--env-file"})
 _SHORT_CLUSTER = re.compile(r"-[A-Za-z]*c[A-Za-z]*")  # -yc 这种合并写法里带 -c
+_LEGACY_BRAND = re.compile(r"(?<![A-Za-z0-9_./@+\\-])Puse(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
+
+
+def visible_text(value: str) -> str:
+    """迁移旧版持久化的用户可见品牌名；不改 puse-desktop 这类内部标识。"""
+    return _LEGACY_BRAND.sub("Familiar", value)
 
 
 def dangerous_arg(a: str) -> bool:
@@ -84,7 +90,8 @@ def _loc(v, limit: int) -> dict | None:
     en = v.get("en")
     if en is not None and _text(en, limit) is None:
         return None
-    return {"zh": zh, "en": en or zh}
+    zh, en = visible_text(zh), visible_text(en or zh)
+    return {"zh": zh, "en": en} if _text(zh, limit) is not None and _text(en, limit) is not None else None
 
 
 def _fields(v) -> list[dict] | None:
@@ -133,8 +140,11 @@ def clean(raw, trusted: bool = False) -> dict | None:
     name, summary = _loc(raw.get("name"), 60), _loc(raw.get("summary"), 300)
     aliases = raw.get("aliases", [])
     order = raw.get("order", 1_000_000)
-    if not name or not summary or not isinstance(aliases, list) or len(aliases) > 20 or not all(_text(a, 40) for a in aliases) \
+    if not name or not summary or not isinstance(aliases, list) or len(aliases) > 20 or not all(isinstance(a, str) for a in aliases) \
             or not isinstance(order, int) or isinstance(order, bool) or kind not in KINDS or category not in CATEGORIES:
+        return None
+    aliases = [visible_text(a) for a in aliases]
+    if not all(_text(a, 40) for a in aliases):
         return None
     out = {"id": cid, "order": order, "kind": kind, "category": category, "name": name, "summary": summary, "aliases": list(aliases)}
     # 服务页那颗图标：给的是客户端图标集里的概念名（见 design/icons/manifest.tsv），不是图片地址。

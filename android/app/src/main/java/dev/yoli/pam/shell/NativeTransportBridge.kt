@@ -28,6 +28,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
@@ -253,15 +255,28 @@ class NativeTransportBridge(
     }
 
     fun start(session: JsonObject, lastSeq: Long?, role: String?): JsonObject = try {
+        // 旧连接的 lastHello 只能在仍处于已连接时才可重放；断开 / 重连途中绝不能用它冒充已连上。
+        val initial = host.statusSnapshot()
+        if (!isConnectedState(initial)) lastHello = null
         val res = host.startTransport(session, lastSeq, role)
         if (res.jBool("ok") == false) res else {
-            val baseline = lastSeq ?: 0L
-            val replay = synchronized(ringLock) { eventRing.filter { (it.jLong("seq") ?: 0L) > baseline } }
-            replay.forEach { pushEvent(it) }
-            val st = lastState ?: host.statusSnapshot()
-            pushState(st)
-            lastHello?.let { pushHello(it) }
-            ShellContract.ok("generation" to JsonPrimitive(generation.get()))
+            if (res.jBool("switched") == true) {
+                // 切到另一台 Core：旧核的 lastHello / lastState / 事件环必须立即清空，绝不重放旧核快照。
+                lastHello = null
+                lastState = null
+                synchronized(ringLock) { eventRing.clear() }
+                val after = host.statusSnapshot()
+                pushState(after)
+                ShellContract.ok("generation" to JsonPrimitive(generation.get()))
+            } else {
+                val baseline = lastSeq ?: 0L
+                val replay = synchronized(ringLock) { eventRing.filter { (it.jLong("seq") ?: 0L) > baseline } }
+                replay.forEach { pushEvent(it) }
+                val st = if (isConnectedState(initial)) lastState?.takeIf { isConnectedState(it) } ?: initial else initial
+                pushState(st)
+                if (isConnectedState(st)) lastHello?.let { pushHello(it) }
+                ShellContract.ok("generation" to JsonPrimitive(generation.get()))
+            }
         }
     } catch (e: RpcException) {
         ShellContract.errorOf(e)
@@ -650,14 +665,19 @@ class NativeTransportBridge(
         pushJson("transport.event", event)
     }
 
-    fun pushState(state: JsonObject) { pushJson("transport.state", state) }
+    fun pushState(state: JsonObject) {
+        if (!isConnectedState(state)) lastHello = null
+        pushJson("transport.state", state)
+    }
     fun pushHello(hello: JsonObject) { pushJson("transport.hello", hello) }
 
     /** Replay the active connection to a newly ready page after pending pushes were cleared. */
     fun replayCurrentConnection() {
-        val st = lastState ?: host.statusSnapshot()
+        val current = host.statusSnapshot()
+        val st = if (isConnectedState(current)) lastState?.takeIf { isConnectedState(it) } ?: current else current
         lastState = st
         pushState(st)
+        if (!isConnectedState(st)) return
         val hello = lastHello ?: host.currentHello()?.also { lastHello = it }
         if (hello != null) pushHello(hello)
     }
@@ -683,9 +703,14 @@ class NativeTransportBridge(
         pushState(state)
     }
     private fun onHostHello(hello: JsonObject) {
+        if (!isConnectedState(host.statusSnapshot())) {
+            lastHello = null
+            return
+        }
         lastHello = hello
         pushHello(hello)
     }
+    private fun isConnectedState(state: JsonObject?): Boolean = state?.jStr("state") == "connected"
     private fun onHostSession(session: JsonObject?) {
         pushSession(session)
         onSessionChanged?.invoke()
@@ -855,6 +880,10 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
         AuthApi.clearTicket()
         graph.store.clearSession()
         graph.store.boundHost = ""
+        graph.store.pendingShareCode = null
+        graph.store.clearCustomEntry()
+        graph.store.lastSeq = 0L
+        graph.store.dataEpoch = null
         graph.viewCache.clear()
         graph.store.refreshSeedTrust()
         return buildJsonObject {
@@ -880,7 +909,7 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
         if (changed) {
             if (graph.client.state.value is ConnState.Connected) graph.client.forceReconnect() else graph.client.reconnectNow()
         }
-        return ShellContract.ok()
+        return ShellContract.ok("switched" to JsonPrimitive(changed))
     }
 
     override fun stopTransport(reason: String): JsonObject {
@@ -961,9 +990,46 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
         )
     }
 
+    private val authRefreshLock = Mutex()
+
+    private fun isUnauthorizedCode(code: String?): Boolean =
+        code.orEmpty().lowercase() in setOf("unauthorized", "token_invalid", "token_expired", "token_revoked", "invalid_token", "device_revoked")
+
+    /** 401 / 令牌被拒后调原生刷新一次；并发 401 共用同一次刷新，已经换过令牌的请求直接重试。 */
+    private suspend fun refreshAuthAfter401(failedToken: String?): Boolean = authRefreshLock.withLock {
+        val current = graph.store.session() ?: return@withLock false
+        if (failedToken != null && current.accessToken != failedToken) return@withLock true
+        try {
+            authRefresh()
+            true
+        } catch (e: DeviceRemovedException) {
+            throw e
+        } catch (e: WrongCoreException) {
+            throw e
+        } catch (e: AuthException) {
+            false
+        } catch (e: AuthZException) {
+            false
+        } catch (e: RpcException) {
+            false
+        } catch (e: IOException) {
+            false
+        } catch (e: IllegalArgumentException) {
+            false
+        } catch (e: java.util.concurrent.TimeoutException) {
+            false
+        }
+    }
+
     override suspend fun rpc(method: String, params: JsonObject, timeoutMs: Long?): JsonObject {
         val total = (timeoutMs ?: 30_000L).coerceAtLeast(1)
-        return graph.client.request(method, params, timeoutMs = total, waitConnectedMs = minOf(15_000L, total))
+        val before = graph.store.session()?.accessToken
+        return try {
+            graph.client.request(method, params, timeoutMs = total, waitConnectedMs = minOf(15_000L, total))
+        } catch (e: RpcException) {
+            if (!isUnauthorizedCode(e.code) || !refreshAuthAfter401(before)) throw e
+            graph.client.request(method, params, timeoutMs = total, waitConnectedMs = minOf(15_000L, total))
+        }
     }
 
     private fun sanitizedHeaders(headers: Map<String, String>, auth: String, token: String?): Map<String, String> {
@@ -979,36 +1045,75 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
         return host == "localhost" || host == "127.0.0.1" || host == "::1" || host?.startsWith("127.") == true
     }
 
+    private val relayPathPrefix = Regex("^/h/[A-Za-z0-9_-]{8,}(?=/v1/)")
+    private val relayUrlPrefix = Regex("^(https?://[^/]+)/h/[A-Za-z0-9_-]{8,}(?=/v1/)")
+
+    private fun stripRelayPath(path: String): String = relayPathPrefix.replace(path, "")
+
+    private fun stripRelayUrl(url: String): String {
+        val m = relayUrlPrefix.find(url) ?: return url
+        return m.groupValues[1] + url.substring(m.range.last + 1)
+    }
+
+    /** HTTP 走的实际 Core 入口：优先当前连接入口；中继只转 Noise，去掉 /h/<host_id> 才会被隧道拦截。 */
+    private fun coreHttpBase(session: Session): String {
+        val actual = actualTransportBase(graph.client.connectedBase, session.coreUrl) ?: session.coreUrl
+        val base = runCatching { AuthApi.httpBase(actual) }.getOrNull()?.takeIf { it.isNotBlank() } ?: actual
+        return (if (AuthApi.isRelay(base)) AuthApi.relayOrigin(base) else base).trimEnd('/')
+    }
+
+    private fun resolveHttpTarget(raw: String, session: Session): AuthedUrl.Target {
+        val base = coreHttpBase(session)
+        val clean = if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) stripRelayUrl(raw) else stripRelayPath(raw)
+        val origins = (listOf(session.coreUrl, base) + AuthApi.authBases(session.coreUrl))
+            .mapNotNull { runCatching { AuthApi.normalize(it) }.getOrNull() }
+            .filter { it.isNotBlank() }
+        val t = AuthedUrl.resolve(clean, base, origins)
+        return AuthedUrl.Target(stripRelayUrl(t.url), t.bearer)
+    }
+
     override suspend fun httpRequest(method: String, path: String, headers: Map<String, String>, auth: String, body: ByteArray?, timeoutMs: Long?): HttpResult {
-        val session = graph.store.session() ?: throw AuthException(401, "no session")
         val cleanPath = ShellContract.sanitizePath(path) ?: throw IllegalArgumentException("bad path")
-        val target = AuthedUrl.of(cleanPath, session.coreUrl)
-        if (cleanPath.startsWith("http", ignoreCase = true) && !target.bearer) throw IllegalArgumentException("foreign host")
-        val token = if (auth == "none") null else session.accessToken
-        val hdrs = sanitizedHeaders(headers, if (target.bearer) auth else "none", if (target.bearer) token else null)
-        val builder = Request.Builder().url(target.url).apply { for ((k, v) in hdrs) header(k, v) }
-        val m = method.uppercase()
-        val request = when (m) {
-            "GET", "HEAD" -> builder.method(m, null).build()
-            else -> {
-                val media = hdrs.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.toMediaType() ?: "application/octet-stream".toMediaType()
-                builder.method(m, (body ?: ByteArray(0)).toRequestBody(media)).build()
-            }
-        }
         val timeout = (timeoutMs ?: 30_000L).coerceAtLeast(1)
         val client = if (timeout != 30_000L) graph.http.newBuilder().callTimeout(timeout, java.util.concurrent.TimeUnit.MILLISECONDS).build() else graph.http
-        return try {
-            withTimeout(timeout + 1_000) {
-                client.newCall(request).await { r: Response ->
-                    val bytes = if (m == "HEAD") ByteArray(0) else (r.body?.bytes() ?: ByteArray(0))
-                    val hmap = LinkedHashMap<String, String>()
-                    for (i in 0 until r.headers.size) hmap[r.headers.name(i)] = r.headers.value(i)
-                    HttpResult(r.code, hmap, bytes)
+        val m = method.uppercase()
+        suspend fun send(session: Session, target: AuthedUrl.Target, tokenOverride: String?): HttpResult {
+            val token = if (auth == "none" || !target.bearer) null else (tokenOverride ?: session.accessToken)
+            val hdrs = sanitizedHeaders(headers, if (target.bearer) auth else "none", token)
+            val builder = Request.Builder().url(target.url).apply { for ((k, v) in hdrs) header(k, v) }
+            val request = when (m) {
+                "GET", "HEAD" -> builder.method(m, null).build()
+                else -> {
+                    val media = hdrs.entries.firstOrNull { it.key.equals("Content-Type", true) }?.value?.toMediaType() ?: "application/octet-stream".toMediaType()
+                    builder.method(m, (body ?: ByteArray(0)).toRequestBody(media)).build()
                 }
             }
-        } catch (e: TimeoutCancellationException) {
-            throw java.util.concurrent.TimeoutException("timeout")
+            return try {
+                withTimeout(timeout + 1_000) {
+                    client.newCall(request).await { r: Response ->
+                        val bytes = if (m == "HEAD") ByteArray(0) else (r.body?.bytes() ?: ByteArray(0))
+                        val hmap = LinkedHashMap<String, String>()
+                        for (i in 0 until r.headers.size) hmap[r.headers.name(i)] = r.headers.value(i)
+                        HttpResult(r.code, hmap, bytes)
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                throw java.util.concurrent.TimeoutException("timeout")
+            }
         }
+        var session = graph.store.session() ?: throw AuthException(401, "no session")
+        var target = resolveHttpTarget(cleanPath, session)
+        if (cleanPath.startsWith("http", ignoreCase = true) && !target.bearer) throw IllegalArgumentException("foreign host")
+        val token = if (auth == "none") null else session.accessToken
+        var res = send(session, target, token)
+        if (res.status == 401 && auth == "session") {
+            if (!refreshAuthAfter401(token)) throw AuthException(401, "unauthorized")
+            session = graph.store.session() ?: throw AuthException(401, "no session")
+            target = resolveHttpTarget(cleanPath, session)
+            res = send(session, target, session.accessToken)
+            if (res.status == 401) throw AuthException(401, "unauthorized")
+        }
+        return res
     }
 
     override fun sendBinary(bytes: ByteArray): Boolean = graph.client.sendBinary(bytes)
@@ -1219,7 +1324,10 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
             return true
         }
 
-        /** transport.hello = 原始 hello_ok 全量字段 + 合约要求的 coreId/seq/last_seq/平台/重启/命名等校正字段。 */
+        /** hello_ok 交给页面前剔除的协议信封与原生独占凭据控制面；其余公开字段全部透传，不维护字段白名单。 */
+        private val HELLO_PRIVATE_KEYS = setOf("type", "auth", "refresh_token", "device_secret", "access_token")
+
+        /** transport.hello = 原始 hello_ok 全部公开字段（剔除 type 与原生凭据控制面）+ 合约要求的 coreId/seq/last_seq/平台/重启/命名等校正字段。 */
         fun helloPayload(
             raw: JsonObject?,
             coreId: String,
@@ -1231,14 +1339,14 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
             nowMs: Long,
             platform: String,
         ): JsonObject = buildJsonObject {
-            raw?.forEach { (k, v) -> put(k, v) }
-            put("coreId", coreId)
+            raw?.forEach { (k, v) -> if (k !in HELLO_PRIVATE_KEYS) put(k, v) }
+            put("coreId", coreId.ifBlank { raw?.jStr("core_id").orEmpty() })
             put("seq", helloSeq)
             put("last_seq", lastSeq)
             if (raw?.get("resync") == null && raw?.jBool("reset") == true) put("resync", true)
-            put("naming_asked", namingAsked?.let { JsonPrimitive(it) } ?: JsonNull)
-            put("credential_masking", credentialMasking?.let { JsonPrimitive(it) } ?: JsonNull)
-            if (restarting != null) put("restarting", restarting)
+            put("naming_asked", (namingAsked ?: raw?.jBool("naming_asked"))?.let { JsonPrimitive(it) } ?: JsonNull)
+            put("credential_masking", (credentialMasking ?: raw?.jBool("credential_masking"))?.let { JsonPrimitive(it) } ?: JsonNull)
+            if (raw?.containsKey("restarting") != true && restarting != null) put("restarting", restarting)
             put("now_ms", raw?.jLong("now_ms") ?: nowMs)
             put("platform", raw?.jStr("platform") ?: platform)
             raw?.jStr("host_id")?.takeIf { it.isNotBlank() }?.let { put("host_id", it) }
@@ -1251,47 +1359,47 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
     }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun resolveCoreHttpUrl(path: String, session: Session): String {
-        val core = session.coreUrl
-        val base = runCatching { AuthApi.httpBase(core) }.getOrNull() ?: core
-        val cleanBase = if (AuthApi.isRelay(base)) AuthApi.relayOrigin(base) else base
-        return if (path.startsWith("http://", true) || path.startsWith("https://", true)) path else cleanBase.trimEnd('/') + path
+        val base = coreHttpBase(session)
+        val clean = if (path.startsWith("http://", true) || path.startsWith("https://", true)) stripRelayUrl(path) else stripRelayPath(path)
+        return if (clean.startsWith("http://", true) || clean.startsWith("https://", true)) clean else base + clean
     }
 
     override suspend fun downloadFile(path: String, name: String, key: String, headers: Map<String, String>, onProgress: (Int) -> Unit): JsonObject {
-        val session = graph.store.session() ?: return buildJsonObject { put("ok", false); put("reason", "auth") }
+        var session = graph.store.session() ?: return buildJsonObject { put("ok", false); put("reason", "auth") }
         val clean = ShellContract.filePathForOpen(path)
             ?: return buildJsonObject { put("ok", false); put("reason", "other") }
-        val ticket = mintFileTicket(clean.substringBefore('?'))
-        val baseUrl = resolveCoreHttpUrl(clean, session)
-        val url = if (ticket != null) ShellContract.appendTicket(baseUrl, ticket) else baseUrl
-        if (listOf("access_token=", "refresh_token=", "device_secret=", "auth_token=", "pairing_token=", "password=")
-                .any { url.contains(it, ignoreCase = true) }) {
-            return buildJsonObject { put("ok", false); put("reason", "other") }
-        }
         val safeName = FileTransfer.safeName(name)
         val safeKey = FileTransfer.safeName(key)
         val outDir = File(graph.app.cacheDir, "shell-files/$safeKey").apply { mkdirs() }
         val out = File(outDir, safeName)
         val part = File(outDir, safeName + ".part")
-        val builder = Request.Builder().url(url)
-        if (ticket == null) builder.header("Authorization", "Bearer ${session.accessToken}")
         // 页面 headers 里的 Authorization / 令牌一概不转发；只留无凭据的业务头（Range 等）
         val forbidden = setOf("authorization", "cookie", "x-pam-local", "x-pam-bulk", "host", "content-length")
-        for ((k, v) in headers) if (k.lowercase() !in forbidden && v.isNotBlank() && !v.contains('\n')) builder.header(k, v)
         val client = graph.http.newBuilder().callTimeout(10 * 60_000L, java.util.concurrent.TimeUnit.MILLISECONDS).build()
-        return try {
-            val result = withTimeout(10 * 60_000L) {
+        class Attempt(val result: JsonObject?, val retryAuth: Boolean)
+        suspend fun tryDownload(s: Session, ticket: String?): Attempt {
+            val baseUrl = resolveCoreHttpUrl(clean, s)
+            val url = if (ticket != null) ShellContract.appendTicket(baseUrl, ticket) else baseUrl
+            if (listOf("access_token=", "refresh_token=", "device_secret=", "auth_token=", "pairing_token=", "password=")
+                    .any { url.contains(it, ignoreCase = true) }) {
+                return Attempt(buildJsonObject { put("ok", false); put("reason", "other") }, false)
+            }
+            val builder = Request.Builder().url(url)
+            if (ticket == null) builder.header("Authorization", "Bearer ${s.accessToken}")
+            for ((k, v) in headers) if (k.lowercase() !in forbidden && v.isNotBlank() && !v.contains('\n')) builder.header(k, v)
+            return withTimeout(10 * 60_000L) {
                 client.newCall(builder.build()).await { r: Response ->
                     val status = r.code
                     if (status != 200 && status != 206) {
                         r.close()
+                        if (status == 401) return@await Attempt(null, true)
                         val reason = when (status) {
-                            401, 403 -> "auth"
+                            403 -> "auth"
                             404 -> "gone"
                             in 500..599 -> "network"
                             else -> "other"
                         }
-                        return@await buildJsonObject { put("ok", false); put("reason", reason) }
+                        return@await Attempt(buildJsonObject { put("ok", false); put("reason", reason) }, false)
                     }
                     val total = r.body?.contentLength() ?: -1L
                     r.body?.byteStream()?.use { input ->
@@ -1312,23 +1420,37 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
                     }
                     if (total > 0 && part.length() != total) {
                         part.delete()
-                        return@await buildJsonObject { put("ok", false); put("reason", "size") }
+                        return@await Attempt(buildJsonObject { put("ok", false); put("reason", "size") }, false)
                     }
                     out.delete()
                     if (!part.renameTo(out)) {
                         part.delete()
-                        return@await buildJsonObject { put("ok", false); put("reason", "other") }
+                        return@await Attempt(buildJsonObject { put("ok", false); put("reason", "other") }, false)
                     }
                     val ext = safeName.substringAfterLast('.', "").lowercase()
-                    buildJsonObject {
+                    Attempt(buildJsonObject {
                         put("ok", true)
                         put("path", out.absolutePath)
                         put("mime", FileTransfer.mimeOf(ext))
                         put("size", out.length())
-                    }
+                    }, false)
                 }
             }
-            result
+        }
+        var ticket = mintFileTicket(clean.substringBefore('?'))
+        var attempt = 0
+        return try {
+            while (true) {
+                val r = tryDownload(session, ticket)
+                if (!r.retryAuth) return r.result ?: buildJsonObject { put("ok", false); put("reason", "other") }
+                if (attempt >= 1) return buildJsonObject { put("ok", false); put("reason", "auth") }
+                val failedToken = if (ticket == null) session.accessToken else null
+                if (!refreshAuthAfter401(failedToken)) return buildJsonObject { put("ok", false); put("reason", "auth") }
+                session = graph.store.session() ?: return buildJsonObject { put("ok", false); put("reason", "auth") }
+                if (ticket != null) ticket = mintFileTicket(clean.substringBefore('?'))
+                attempt++
+            }
+            @Suppress("UNREACHABLE_CODE") throw IllegalStateException("unreachable")
         } catch (e: CancellationException) {
             part.delete()
             throw e
@@ -1342,6 +1464,12 @@ class GraphTransportHost(private val graph: Graph) : TransportHost {
             part.delete()
             buildJsonObject { put("ok", false); put("reason", "auth") }
         } catch (e: AuthZException) {
+            part.delete()
+            buildJsonObject { put("ok", false); put("reason", "auth") }
+        } catch (e: DeviceRemovedException) {
+            part.delete()
+            buildJsonObject { put("ok", false); put("reason", "auth") }
+        } catch (e: WrongCoreException) {
             part.delete()
             buildJsonObject { put("ok", false); put("reason", "auth") }
         } catch (e: java.util.concurrent.TimeoutException) {

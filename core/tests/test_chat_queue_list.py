@@ -188,7 +188,8 @@ def test_save_wins_transaction_consumer_reads_new_snapshot(app, monkeypatch, ste
     assert "attachments" not in meta and "credential_masked" not in meta
     message = app.db.one("SELECT * FROM messages WHERE message_id=?", (mid,))
     assert message["content"] == "新文"
-    assert message["created_at"] == old_message["created_at"]
+    # 开轮领取时 reallocate_seq 会把排队输入挪到此刻（created_at 只往前推，不能倒退）
+    assert message["created_at"] >= old_message["created_at"]
     assert json.loads(message["meta"]) == {"client_tz": "UTC", "source": "test"}
 
 
@@ -282,3 +283,10 @@ async def test_queue_ops_on_unknown_message(app, fake_llm):
             assert getattr(e, "code", None) == "not_found"
         else:
             raise AssertionError(m)
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

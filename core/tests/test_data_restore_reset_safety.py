@@ -32,6 +32,15 @@ def mains(app) -> list[str]:
     return [m["content"] for m in app.session_store.history(app.session_store.main_session_id(), limit=200)]
 
 
+def test_english_rollback_notice_is_the_chat_message(app):
+    app.cfg.language = "en"
+    backup = dc.make_backup(app, "reset")
+    text = dc._rollback_note(app, "reset", backup["backup_id"], "超时")
+    assert text in mains(app) and "The reset timed out." in text and "automatic backup from " in text
+    assert "Settings › Backup & reset › Automatic backups" in text and "超时" not in text
+    assert json.loads(app.db.kv_get(dc.ROLLBACK_KV))["backup_id"] == backup["backup_id"]
+
+
 async def until(pred, n: int = 200):
     for _ in range(n):
         if pred():
@@ -275,7 +284,7 @@ def test_salvage_copies_readable_rows_and_announces(tmp_path, fake_llm):
 def test_unsalvageable_db_starts_empty_and_points_to_backups(tmp_path, fake_llm):
     from pam.conf.config import load_config
 
-    d = tmp_path / "pam"
+    d = tmp_path / "pam_unsalvageable"
     a = App(load_config(d), llm=fake_llm)
     a.init()
     a.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -288,7 +297,7 @@ def test_unsalvageable_db_starts_empty_and_points_to_backups(tmp_path, fake_llm)
         s = json.loads(a2.db.kv_get(db_salvage.SALVAGE_KV))
         assert s["file"].startswith("pam.db.corrupt-")
         notes = [m["content"] for m in a2.session_store.history(a2.session_store.main_session_id(), limit=20)]
-        assert any("没能抢救" in m and "数据控制" in m for m in notes)
+        assert any("没能抢救" in m and "设置 › 备份与重置" in m and "数据控制" not in m for m in notes)
     finally:
         close_app(a2)
 

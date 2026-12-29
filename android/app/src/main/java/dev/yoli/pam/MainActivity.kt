@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dev.yoli.pam.proto.str
+import dev.yoli.pam.shell.ShareRequest
 import dev.yoli.pam.shell.ShellWebHost
 import androidx.lifecycle.repeatOnLifecycle
 import dev.yoli.pam.net.AuthApi
@@ -43,6 +44,7 @@ import dev.yoli.pam.ui.NoGroupScreen
 import dev.yoli.pam.ui.OpenRequest
 import dev.yoli.pam.ui.PamTheme
 import dev.yoli.pam.ui.PendingTeamInvite
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -52,6 +54,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class MainActivity : ComponentActivity() {
     private val g get() = App.graph
     private val openRequests = MutableStateFlow<OpenRequest?>(null)
+    private val shareRequests = Channel<ShareRequest>(Channel.BUFFERED)
     private var linkNotice by mutableStateOf<Int?>(null)
     /** 无 Group 版收到 join / invite 深链：开固定屏（ui/NoGroupScreen.kt）。链接内容一概不看、不发 RPC、不提示 */
     private var noGroup by mutableStateOf(false)
@@ -160,14 +163,15 @@ class MainActivity : ComponentActivity() {
         g.client.start()
         KeepAliveWorker.schedule(this)
         CoreService.start(this)
-        // 乙链路（2.4）：启动时读剪贴板，识别 FAMILIAR- 算力链接存 SecureStore；算力链接打开的不读，免得被剪贴板里别的算力链接盖掉。
-        // 处理过的算力链接（问过 / 加过 / 点过 ×）不再暂存：剪贴板里一直留着同一个算力链接时，每次启动都重新认出来再弹一遍就是 0.3.8 反复弹的来源
-        if (!linkCode) try {
-            val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            val clip = cm.primaryClip?.getItemAt(0)?.coerceToText(this)
-            g.sharePrompt.onClipboard(clip)
-            dev.yoli.pam.ui.ShareCode.rememberFrom(this, clip?.toString())
-        } catch (e: Exception) { /* 剪贴板读不了就忽略 */ }
+        // 每次启动只检查一次。等待窗口获焦期间收到的深链和加入链接自带的算力码优先。
+        lifecycleScope.launch {
+            window.decorView.awaitClipboardFocus()
+            if (linkCode || g.joinShareCode != null || g.sharePrompt.toAsk() != null) return@launch
+            val clip = clipboardText()
+            val code = g.sharePrompt.onClipboard(clip)
+            dev.yoli.pam.ui.ShareCode.rememberFrom(this@MainActivity, clip?.toString())
+            if (code != null && g.client.state.value is ConnState.Connected) g.askShareCode()
+        }
 
         setContent {
             PamTheme {
@@ -208,7 +212,7 @@ class MainActivity : ComponentActivity() {
                             // 别的设备重置 / 导入数据后整套界面重建（WebView 重载，native 会话/传输保持）
                             val dataResets by g.client.dataResets.collectAsStateWithLifecycle()
                             androidx.compose.runtime.key(dataResets) {
-                                ShellWebHost(firstOpen = false, openRequests = openRequests, onShowFirstOpen = { route = Route.FirstOpen })
+                                ShellWebHost(firstOpen = false, openRequests = openRequests, shareRequests = shareRequests, onShowFirstOpen = { route = Route.FirstOpen })
                             }
                         }
                     } }
@@ -402,11 +406,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 分享进来：文件 / 图片进附件条（选中即上传），EXTRA_TEXT 预填输入框（超长的转成 txt 附件，ui/LongText.kt），不自动发送。
-     *  落点（ui/ShareTarget.kt，A13）：Familiar 前台正开着某个旁聊就进那个旁聊，否则进主聊天。
-     *  应用锁锁着时先不上传，解锁后再加进附件条（锁着时分享进来的文件不该已经传到 Core 上） */
+    /** 分享进来：附件与文字都交给当前 WebView 会话（附件经壳源只读路径注入成 File 进 Web 附件条，文字预填进输入框），不自动发送。
+     *  不再写已废弃的旧 Compose Uploads 草稿；应用锁锁着时先不交付，解锁后再送进 WebView。 */
     private fun handleShare(i: Intent) {
-        val to = dev.yoli.pam.ui.ShareTarget.current // 进来这一刻就取：等解锁时这次启动的界面可能已登记成主聊天
         @Suppress("DEPRECATION")
         val roots = listOfNotNull(applicationInfo.dataDir, applicationInfo.deviceProtectedDataDir, "/data/data/$packageName", "/data/user/0/$packageName",
             getExternalFilesDir(null)?.parent, externalCacheDir?.parent)
@@ -420,13 +422,8 @@ class MainActivity : ComponentActivity() {
         i.action = null // 旋转 / 重建时不重复加入
         lifecycleScope.launch {
             AppLock.locked.first { !it }
-            val toast = { m: String -> android.widget.Toast.makeText(this@MainActivity, m, android.widget.Toast.LENGTH_SHORT).show() }
-            if (uris.isNotEmpty()) dev.yoli.pam.net.Uploads.add(g, to, uris) { toast(it) }
-            // 分享进来带了文件却一个都没收下（地址指向 Familiar 私有目录 / 读不了）：说一句，不能只剩一个空聊天页
-            else if (raw.isNotEmpty()) toast(getString(R.string.pick_share_empty))
-            val long = dev.yoli.pam.ui.LongText.shouldAttach(text)
-            if (long) dev.yoli.pam.net.Uploads.addText(g, to, dev.yoli.pam.ui.LongText.fileName("shared"), text!!) { toast(it) }
-            openRequests.value = OpenRequest(to, "chat", System.nanoTime(), prefill = text.takeUnless { long }, share = true)
+            if (raw.isNotEmpty()) shareRequests.send(ShareRequest(System.nanoTime(), uris, rejected = raw.size - uris.size))
+            openRequests.value = OpenRequest(null, "chat", System.nanoTime(), prefill = text, share = true)
         }
     }
 }

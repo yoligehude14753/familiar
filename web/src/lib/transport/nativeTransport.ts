@@ -143,7 +143,7 @@ function parsePostError(reply: unknown, fallback = 'unknown'): never {
 
 /** Fire-and-forget bridge calls: keep the failure visible instead of swallowing it silently (no empty catches). */
 function warnBackground(action: string, e: unknown): void {
-  console.warn('[pam] 原生传输桥后台调用失败:', action, e)
+  console.warn('[pam] Native transport background call failed:', action, e)
 }
 
 // ---- Stateless auth helpers (used by client.ts login paths in native mode) ----
@@ -191,16 +191,20 @@ interface HttpCollector {
   onChunk?: (b: Uint8Array) => void
   onProgress?: (bytes: number) => void
   timer?: ReturnType<typeof setTimeout>
+  timeoutMs?: number
+  armTimer?: () => void
   signal?: AbortSignal
   onAbort?: () => void
   done: boolean
 }
 
 interface WsState {
+  id: string
   queue: Array<{ kind: 'msg'; data: string | Uint8Array } | { kind: 'close'; code: number; reason: string }>
   msgFns: Array<(data: string | Uint8Array) => void>
   closeFns: Array<(code: number, reason: string) => void>
   opned: boolean
+  openWait?: { resolve: () => void; reject: (e: Error) => void }
   closed: boolean
   closedInfo?: { code: number; reason: string }
 }
@@ -284,6 +288,13 @@ export class NativeTransport implements CoreTransport {
 
   start(session: StoredSession | NativeSession, opts: { role?: 'control' | 'reader'; lastSeq?: number } = {}): void {
     if (this.started) this.stop('rebind')
+    const prevBase = this.session?.base ?? ''
+    const prevHost = (this.session as { host_id?: string } | null)?.host_id ?? ''
+    const nextHost = (session as { host_id?: string } | null)?.host_id ?? ''
+    if (prevBase && (prevBase !== session.base || prevHost !== nextHost)) {
+      this.ticketCache.clear()
+      this.ticketInflight.clear()
+    }
     this.attach()
     this.generation++
     this.resetEventDedup()
@@ -364,6 +375,10 @@ export class NativeTransport implements CoreTransport {
     if (!isRecord(raw)) return
     // A resync hello means the shell lost/replaced its replay window; old seq numbers may overlap new events.
     if (raw.resync === true) this.resetEventDedup()
+    const rawRestarting = raw.restarting === 'soon' || raw.restarting === 'now' ? raw.restarting
+      : isRecord(raw.restarting) ? raw.restarting : undefined
+    const stateRestarting = raw.restarting === 'soon' || raw.restarting === 'now' ? raw.restarting
+      : isRecord(raw.restarting) ? 'soon' : undefined
     const hello: TransportHelloPayload = {
       ...raw,
       coreId: String(raw.coreId ?? raw.core_id ?? ''),
@@ -373,18 +388,17 @@ export class NativeTransport implements CoreTransport {
       ...(isRecord(raw.client_config) ? { client_config: raw.client_config } : {}),
       ...(typeof raw.naming_asked === 'boolean' ? { naming_asked: raw.naming_asked } : {}),
       ...(typeof raw.credential_masking === 'boolean' ? { credential_masking: raw.credential_masking } : {}),
-      ...(raw.restarting === 'soon' || raw.restarting === 'now' ? { restarting: raw.restarting } : {}),
+      ...(rawRestarting !== undefined ? { restarting: rawRestarting } : {}),
       ...(typeof raw.now_ms === 'number' ? { now_ms: raw.now_ms } : {}),
       ...(typeof raw.started_at === 'number' ? { started_at: raw.started_at } : {}),
       ...(typeof raw.platform === 'string' ? { platform: raw.platform } : {}),
     }
-    this.helloSubs.forEach((fn) => fn(hello))
     const role = typeof raw.role === 'string' ? raw.role : undefined
     const st: TransportStatePayload = {
       ...this.statusCache.state,
       state: role === 'local' ? 'local' : 'connected',
       ...(hello.coreId ? { coreId: hello.coreId } : {}),
-      ...(hello.restarting ? { restarting: hello.restarting } : {}),
+      ...(stateRestarting ? { restarting: stateRestarting } : {}),
       ...(typeof hello.naming_asked === 'boolean' ? { namingAsked: hello.naming_asked } : {}),
       ...(typeof hello.credential_masking === 'boolean' ? { credentialMasking: hello.credential_masking } : {}),
       error: undefined,
@@ -392,6 +406,7 @@ export class NativeTransport implements CoreTransport {
       seq: this.statusCache.state.seq + 1,
     }
     this.emitState(st)
+    this.helloSubs.forEach((fn) => fn(hello))
   }
 
   private onSessionPush(raw: any): void {
@@ -423,6 +438,7 @@ export class NativeTransport implements CoreTransport {
     if (dataB64 !== undefined) {
       let bytes: Uint8Array
       try { bytes = b64decode(dataB64) } catch { this.finishHttp(id, null, new TransportError('bad_request', 'invalid base64')); return }
+      c.armTimer?.() // 大文件流式传输期间每个分块都续期，不能按首块起算 30 s 必断
       c.chunks.push(bytes)
       c.total += bytes.length
       try { c.onChunk?.(bytes) } catch { /* consumer error */ }
@@ -459,6 +475,12 @@ export class NativeTransport implements CoreTransport {
   private finishWs(state: WsState, code: number, reason: string): void {
     if (state.closed) return
     state.closed = true
+    if (state.openWait) {
+      const w = state.openWait; state.openWait = undefined
+      this.ws.delete(state.id)
+      w.reject(new TransportError(code === 1006 ? 'offline' : 'disconnected', reason || undefined))
+      return
+    }
     state.closedInfo = { code, reason }
     if (state.closeFns.length) state.closeFns.forEach((fn) => { try { fn(code, reason) } catch { /* ignore */ } })
     else state.queue.push({ kind: 'close', code, reason })
@@ -470,7 +492,12 @@ export class NativeTransport implements CoreTransport {
     const s = this.ws.get(id)
     if (!s) return
     const type = typeof raw.type === 'string' ? raw.type : ''
-    if (type === 'transport.ws.open') { s.opned = true; return }
+    if (type === 'transport.ws.open') {
+      s.opned = true
+      const w = s.openWait; s.openWait = undefined
+      w?.resolve()
+      return
+    }
     if (type === 'transport.ws.error') { this.finishWs(s, 1006, String(raw.code ?? raw.message ?? 'error')); return }
     if (type === 'transport.ws.close') { this.finishWs(s, typeof raw.code === 'number' ? raw.code : 1000, typeof raw.reason === 'string' ? raw.reason : ''); return }
     if (type === 'transport.ws.message' || raw.data_base64 !== undefined) {
@@ -571,10 +598,16 @@ export class NativeTransport implements CoreTransport {
         try { void postNative({ type: 'transport.http.cancel', id }, 0).catch((e) => warnBackground('transport.http.cancel', e)) } catch { /* ignore */ }
         this.finishHttp(id, null, abortError())
       }
-      c.timer = setTimeout(() => {
-        try { void postNative({ type: 'transport.http.cancel', id }, 0).catch((e) => warnBackground('transport.http.cancel', e)) } catch { /* ignore */ }
-        this.finishHttp(id, null, new TransportError('timeout', path, undefined, true))
-      }, timeoutMs)
+      c.timeoutMs = timeoutMs
+      c.armTimer = () => {
+        if (c.done) return
+        if (c.timer) clearTimeout(c.timer)
+        c.timer = setTimeout(() => {
+          try { void postNative({ type: 'transport.http.cancel', id }, 0).catch((e) => warnBackground('transport.http.cancel', e)) } catch { /* ignore */ }
+          this.finishHttp(id, null, new TransportError('timeout', path, undefined, true))
+        }, timeoutMs)
+      }
+      c.armTimer()
       if (init.signal) init.signal.addEventListener('abort', c.onAbort, { once: true })
       this.httpWaiters.set(id, c)
       ;(async () => {
@@ -593,8 +626,10 @@ export class NativeTransport implements CoreTransport {
             for (let i = 0; i < body.length; i += chunkSize) {
               const part = body.subarray(i, i + chunkSize)
               await postNative({ type: 'transport.http.chunk', id, seq: seq++, data_base64: b64encode(part) }, 10_000)
+              c.armTimer?.() // 上传大文件同样要续期：每个已发出的分块都算活动
             }
             await postNative({ type: 'transport.http.end', id }, 10_000)
+            c.armTimer?.()
           }
           if (isRecord(reply) && (typeof reply.status === 'number' || typeof reply.body_base64 === 'string')) {
             const status = typeof reply.status === 'number' ? reply.status : 200
@@ -684,7 +719,7 @@ export class NativeTransport implements CoreTransport {
         if (k >= tries) return r.url
         await new Promise<void>((res) => { setTimeout(res, backoff[Math.min(k, backoff.length - 1)]) })
       }
-    })().finally(() => { this.ticketInflight.delete(path) })
+    })().finally(() => { if (this.ticketInflight.get(path) === p) this.ticketInflight.delete(path) })
     this.ticketInflight.set(path, p)
     return p
   }
@@ -731,7 +766,7 @@ export class NativeTransport implements CoreTransport {
       const r = await this.http(`/v1/uploads/${id}`, { method: 'DELETE' })
       return (r.status >= 200 && r.status < 300) || r.status === 404
     } catch (e) {
-      console.warn('[pam] 取消上传失败:', e)
+      console.warn('[pam] Upload cancellation failed:', e)
       return false
     }
   }
@@ -740,7 +775,7 @@ export class NativeTransport implements CoreTransport {
     const h = nativeHandler()
     if (!h) return Promise.reject(new TransportError('offline'))
     const id = 'w' + (++this.wsCounter)
-    const state: WsState = { queue: [], msgFns: [], closeFns: [], opned: false, closed: false }
+    const state: WsState = { id, queue: [], msgFns: [], closeFns: [], opned: false, closed: false }
     this.ws.set(id, state)
     const handle: TransportWsHandle = {
       send: (data) => {
@@ -758,12 +793,14 @@ export class NativeTransport implements CoreTransport {
         if (state.closed) this.ws.delete(id)
       },
     }
-    void postNative({ type: 'transport.ws.open', id, path, ...(protocols.length ? { protocols } : {}) }, 10_000)
-      .then((reply) => {
-        if (isBridgeErrorReply(reply) || (isRecord(reply) && reply.ok === false)) this.finishWs(state, 1006, 'open_failed')
-      })
-      .catch(() => this.finishWs(state, 1006, 'offline'))
-    return Promise.resolve(handle)
+    return new Promise<TransportWsHandle>((resolve, reject) => {
+      state.openWait = { resolve: () => resolve(handle), reject }
+      void postNative({ type: 'transport.ws.open', id, path, ...(protocols.length ? { protocols } : {}) }, 10_000)
+        .then((reply) => {
+          if (isBridgeErrorReply(reply) || (isRecord(reply) && reply.ok === false)) this.finishWs(state, 1006, 'open_failed')
+        })
+        .catch(() => this.finishWs(state, 1006, 'offline'))
+    })
   }
 
   // Auth helpers implementing contract transport.auth.*.

@@ -139,6 +139,7 @@ class SettleTest {
 }
 
 class ShotFirstTest {
+    @get:org.junit.Rule val strings = dev.yoli.pam.hands.PhoneTextRule()
     private class Port(private val s: ScreenSnapshot) : MikaPort {
         override suspend fun observe() = s
         override suspend fun act(a: MikaAction, s: ScreenSnapshot) = ActResult(true, true)
@@ -166,7 +167,7 @@ class ShotFirstTest {
         val r2 = MikaLoop(Port(web), again, canLook = true, sleep = {}, shots = shots).run(req, StopSignal())
         assertEquals(PhoneEngines.FALLBACK, r2.outcome)
         assertEquals(0, again.calls)
-        assertTrue(r2.message!!.contains("直接看截图"))
+        assertEquals("这个页面需要通过截图读取。", r2.message)
     }
 
     @Test fun memoryExpiresAndIgnoresBlankPackages() {

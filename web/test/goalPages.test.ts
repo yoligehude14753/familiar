@@ -7,8 +7,28 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { GOAL_PAGE, loadRest, pageParams } from '../src/lib/goalPages'
 import { loadParentCandidates } from '../src/lib/parentCandidates'
+import './env-stub'
+import { projectCount } from '../src/lib/goalLoop'
 
 const src = (p: string) => readFileSync(join(process.cwd(), 'src', p), 'utf8')  // 从 web/ 下跑
+
+test('项目和其他 AI 工具一起等待列表取齐，导览区只显示一次标题', () => {
+  const goals = src('pages/Goals.tsx')
+  assert.equal(projectCount({ goals: Array(197), total: 578, next_cursor: '197' }, []), null)
+  assert.equal(projectCount({ goals: Array(578), total: 578, next_cursor: '197' }, []), 0)
+  assert.match(goals, /view: 'handoff', icon: 'link', count: projects === null \? null : handoff\.length/)
+  const tour = goals.slice(goals.indexOf('function TourGoals()'), goals.indexOf('function CompletedDialog'))
+  assert.equal(tour.match(/<h[12]\b/g)?.length, 1)
+  assert.match(tour, /id="tour-goals-title"[^>]*>\{TOUR_GOALS_HEAD\}/)
+  assert.match(tour, /data-tour="goals-handoff" aria-labelledby="tour-goals-title"/)
+})
+
+test('目标详情页标题可以在返回和菜单按钮之间换行，不继承单行省略', () => {
+  const heading = src('pages/GoalDetail.tsx').match(/<h1 [^>]*gd-title[^>]*>.*?<\/h1>/)?.[0]
+  assert.ok(heading)
+  assert.match(heading, /whiteSpace: 'normal'/)
+  assert.match(heading, /title=\{title\}>\{headline\(title\)\}/)
+})
 
 test('首屏请求带 view:lite 和 limit，筛选条件原样保留', () => {
   assert.deepEqual(pageParams(), { view: 'lite', limit: 50 })

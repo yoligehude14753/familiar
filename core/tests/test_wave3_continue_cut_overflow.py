@@ -131,10 +131,10 @@ async def test_slow_local_timeout_with_alt_does_not_cool_provider(tmp_path, monk
 
 
 @pytest.mark.parametrize("name,nxt", [
-    ("silent_length_empty", LLMResult(text="", finish_reason="length", usage={"prompt_tokens": 32700, "completion_tokens": 0})),
+    ("silent_length_empty", LLMResult(text="", finish_reason="length", usage={"prompt_tokens": 260000, "completion_tokens": 0})),
     ("length_partial_text", LLMResult(text="续写了一半", finish_reason="length", usage={"prompt_tokens": 100, "completion_tokens": 7})),
 ])
-async def test_continue_cut_length_or_silent_overflow_accounts_failed_and_reraises_context(cfg, monkeypatch, name, nxt):
+async def test_continue_cut_length_or_silent_overflow_accounts_and_only_silent_is_context(cfg, monkeypatch, name, nxt):
     llm = LLMClient(cfg)
     prov = cfg.providers[0]
     accounts = []
@@ -153,10 +153,18 @@ async def test_continue_cut_length_or_silent_overflow_accounts_failed_and_rerais
     monkeypatch.setattr(llm, "_account_off_loop", fake_account)
     monkeypatch.setattr("pam.base.cutoff.looks_cut", lambda t: "mid_line")
     res = LLMResult(text="第一行\n第二行半截而没有", finish_reason="stop", usage={"prompt_tokens": 10, "completion_tokens": 5})
-    with pytest.raises(LLMError) as ei:
-        await llm._continue_cut("chat", prov, False, "m", [{"role": "user", "content": "x"}], None, cb,
-                                None, None, None, None, None, res)
-    assert ei.value.kind == "context"
-    assert accounts, "续写被截断 / 静默超限也必须把花掉的用量记一笔"
-    kwargs = accounts[-1][1]
-    assert kwargs["status"] == "failed" and kwargs["usage"] == nxt.usage
+    if name == "silent_length_empty":
+        with pytest.raises(LLMError) as ei:
+            await llm._continue_cut("chat", prov, False, "m", [{"role": "user", "content": "x"}], None, cb,
+                                    None, None, None, None, None, res)
+        assert ei.value.kind == "context"
+        assert accounts, "静默超限也必须把花掉的用量记一笔"
+        kwargs = accounts[-1][1]
+        assert kwargs["status"] == "failed" and kwargs["usage"] == nxt.usage
+    else:
+        # 普通 finish_reason=length（max_tokens 截断）不是上下文超长：不能抛 context、也不能把学到的窗口压小。
+        out = await llm._continue_cut("chat", prov, False, "m", [{"role": "user", "content": "x"}], None, cb,
+                                      None, None, None, None, None, res)
+        assert out is res
+        assert accounts and accounts[-1][1]["status"] == "ok" and accounts[-1][1]["usage"] == nxt.usage
+        assert llm.learned_ctx("m") is None

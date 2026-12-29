@@ -19,7 +19,8 @@ if not (REPO / "profiles" / "parallel.toml").is_file():
 
 HELPER = REPO / "scripts" / "lib" / "variant_version.py"
 IDENTITY_FIELDS = ("product_name", "exe_name", "app_id", "nsis_guid", "installer", "data_dir", "port", "url_scheme", "updater_dir", "ota_channel")
-RESERVED_PORTS = {18810, 18811, 18820, 18830, 18860, 18861}
+MAC_IDENTITY_FIELDS = ("app_name", "bundle_id", "data_dir", "launchd_label", "port", "url_scheme", "support_dir", "ota_channel")
+RESERVED_PORTS = {18810, 18811, 18820, 18830, 18860, 18861, 18870, 18871}
 
 
 def _profile(profile_id: str) -> dict:
@@ -36,6 +37,7 @@ def _helper(*args: str) -> str:
 
 
 PARALLEL = _profile("parallel")["windows"]["zh"]
+PARALLEL_MAC = _profile("parallel")["mac"]["zh"]
 
 
 def test_parallel_profile_has_no_inject_placeholders():
@@ -47,6 +49,20 @@ def test_parallel_windows_identity_shares_nothing_with_other_profiles():
         for field in IDENTITY_FIELDS:
             assert PARALLEL[field] != other[field], field
     assert PARALLEL["port"] not in RESERVED_PORTS
+
+
+def test_parallel_mac_identity_shares_nothing_with_other_profiles():
+    others = (
+        _profile("open")["mac"]["zh"],
+        _profile("open")["mac"]["en"],
+        _profile("official-cn")["mac"]["zh"],
+        _profile("official-global")["mac"]["en"],
+        _profile("internal")["mac"]["gov"],
+    )
+    for other in others:
+        for field in MAC_IDENTITY_FIELDS:
+            assert PARALLEL_MAC[field] != other[field], field
+    assert PARALLEL_MAC["port"] not in RESERVED_PORTS
 
 
 def test_parallel_version_is_the_base_plus_a_suffix_and_not_a_new_release_line():

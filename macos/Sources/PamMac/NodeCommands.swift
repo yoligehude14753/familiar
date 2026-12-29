@@ -315,7 +315,7 @@ enum NodeCommands {
             return ScreenReader.str(f as! AXUIElement, kAXSubroleAttribute) == "AXSecureTextField"
         }
         if secure || CredentialGuard.authWindow(bundleID: front?.bundleIdentifier) {
-            return .fail("handoff", L("光标在密码框或系统认证窗里，%@ 不替你输入密码。请你自己输完，再告诉 %@ 接着做。", productName, productName))
+            return .fail("handoff", L("请在这台 Mac 上完成验证，再告诉我继续。"))
         }
         return nil
     }
@@ -636,7 +636,7 @@ enum Permission {
         alert.informativeText = detail(cmd, p)
         if scoped { alert.informativeText += (alert.informativeText.isEmpty ? "" : "\n\n") + L("选允许或拒绝后，本次运行内这个文件夹不再询问。") }
         if let s = sensitive {
-            alert.informativeText += (alert.informativeText.isEmpty ? "" : "\n\n") + L("目标是 %@：系统设置、钥匙串、密码类 App 和系统认证窗每次都会先问你。", s)
+            alert.informativeText += (alert.informativeText.isEmpty ? "" : "\n\n") + L("本次操作需要你确认才能访问 %@。", s)
         }
         if cmd == "system.run" { alert.accessoryView = commandView(p) }
         if cmd == "system.applescript" { alert.accessoryView = commandView(["cmd": p["script"] ?? ""]) }

@@ -66,6 +66,16 @@ function run(args, { web, env, injectUv = true } = {}) {
   return { status: r.status, stderr: r.stderr, stdout: r.stdout, out, tmp, cleanup: () => rmSync(tmp, { recursive: true, force: true }) }
 }
 
+test('package_core honors an explicit PYTHON path even when a default interpreter is available', () => {
+  const python = path.join(tmpdir(), 'missing python', 'python.exe')
+  const t = run([], { env: { PYTHON: python } })
+  try {
+    assert.equal(t.status, 2, t.stderr)
+    assert.ok(t.stderr.includes(python), t.stderr)
+    assert.equal(existsSync(t.out), false)
+  } finally { t.cleanup() }
+})
+
 test('归档打包共用 PAM_COMMIT，缺少提交号或混入旧壳、旧 Web 时拒绝生成', () => {
   const root = mkdtempSync(path.join(tmpdir(), 'pkgcore-archive-'))
   try {
@@ -162,7 +172,8 @@ test('--seed：同目录写下 seed-manifest.json（1ms 校验用），轻 OTA �
     mkdirSync(path.join(src, 'python', 'bin'), { recursive: true })
     writeFileSync(path.join(src, 'python', 'bin', 'python3.12'), '#!/bin/sh\nexit 0\n')
     const seed = path.join(dir, 'runtime-seed.tar.gz')
-    const tar = spawnSync('/usr/bin/tar', ['-czf', seed, '-C', src, 'manifest.json', 'python'], { encoding: 'utf8' })
+    const tar = spawnSync('tar', ['-czf', seed, '-C', src, 'manifest.json', 'python'], { encoding: 'utf8' })
+    assert.ifError(tar.error)
     assert.equal(tar.status, 0, tar.stderr)
 
     const withSeed = run(['--seed', seed])

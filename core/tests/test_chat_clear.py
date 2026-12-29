@@ -431,3 +431,10 @@ async def test_running_background_work_stays_in_run_center_after_clear(app, fake
     kinds = {(x["kind"], x["key"]) for x in run_center.delegated_rows(app)}  # 运行中心里交办的那几类（读登记表）
     run.job.cancel()
     assert ("phone", "rc1") in kinds and ("workflow", "wfrc") in kinds
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

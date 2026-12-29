@@ -196,17 +196,16 @@ def routes(app, bg) -> "list[Route]":
         return {"images": await images.status(app, ROLE)}
 
     def update_source(source: str, vals: dict, device, brief: bool) -> dict:
-        # 设备开关和逻辑 Agent 策略都是读改写，整个操作共用一次事务，提交后才派发更新。
-        with app.db.write():
-            try:
-                if device:
-                    app.ingest.set_device_switch(source, str(device), vals["read_enabled"])
-                    row = app.ingest._need(source)
-                else:
-                    row = app.ingest.set_switches(source, **vals)
-            except KeyError:
-                raise RpcError("not_found", f"数据源 {source} 没登记") from None
-            return control(row, app.ingest._device_off_all()) if brief else row
+        # 开关 / 逻辑 Agent 策略各自在自己的库里做原子写；这里不套 pam 写事务，避免 agent.* 源嵌套持 pam→agent 双库锁。
+        try:
+            if device:
+                app.ingest.set_device_switch(source, str(device), vals["read_enabled"])
+                row = app.ingest._need(source)
+            else:
+                row = app.ingest.set_switches(source, **vals)
+        except KeyError:
+            raise RpcError("not_found", f"数据源 {source} 没登记") from None
+        return control(row, app.ingest._device_off_all()) if brief else row
 
     async def set_(p, conn):
         brief = flag(p.get("control_only", False), "control_only")
@@ -242,9 +241,9 @@ def routes(app, bg) -> "list[Route]":
         return await app.ingest.forget_source(r["source"])
 
     def register_source(source: str, platform: str, origin_kind: str, kw: dict, brief: bool) -> dict:
-        with app.db.write():
-            row = app.ingest.register_source(source, platform=platform, origin_kind=origin_kind, **kw)
-            return control(row, app.ingest._device_off_all()) if brief else row
+        # register_source 按来源落到 pam 或 agent_sessions，各自开自己那一个事务；外层不能再套 pam 写锁。
+        row = app.ingest.register_source(source, platform=platform, origin_kind=origin_kind, **kw)
+        return control(row, app.ingest._device_off_all()) if brief else row
 
     async def register(p, conn):
         brief = flag(p.get("control_only", False), "control_only")

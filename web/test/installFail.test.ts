@@ -26,10 +26,10 @@ test('没有原因：回落「安装失败，请重试」', () => {
   assert.deepEqual(installFailure(null), { line: '安装失败，请重试', detail: null })
 })
 
-test('引擎安装失败：Core 带了 fail_code 就用「分类原因 + fail_text」，原始报错进详情', () => {
+test('引擎安装失败：Core 带了 fail_code 就用「分类原因 + fail_text」，隐藏原始异常', () => {
   const v = failureView({ text: '', error: 'ERROR: HTTPSConnectionPool: Read timed out.', fail_text: '检查这台机器能不能访问 github.com，网络通了再重试', fail_code: 'network' })
   assert.equal(v.line, '下载没完成。 检查这台机器能不能访问 github.com，网络通了再重试')
-  assert.equal(v.detail, 'ERROR: HTTPSConnectionPool: Read timed out.')
+  assert.equal(v.detail, null)
 })
 
 test('引擎安装失败：Core 没分出类别时不按原文猜（通用一句 + 详情）；中文原因原样', () => {

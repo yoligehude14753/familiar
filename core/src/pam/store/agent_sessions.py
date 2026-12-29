@@ -3,7 +3,6 @@
 # 构建并校验外库、在 pam.db 单笔事务里删除已搬走的行并应用 v3 schema / 回填、原子换入；任何失败都恢复成对快照并中止。
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import logging
@@ -11,14 +10,21 @@ import math
 import os
 import shutil
 import sqlite3
+import stat
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-from .db import _DBShared
+from .db import (
+    _DBShared,
+    _DB_LOCK_RANK_AGENT_SESSIONS,
+    _dual_db_check_acquire,
+    _dual_db_mark_acquired,
+    _dual_db_mark_released,
+)
 from ..base.outcome import best_effort
 from ..base import oscompat
 
@@ -27,9 +33,14 @@ log = logging.getLogger("pam.agent_sessions")
 AGENT_SCHEMA_VERSION = 1
 AGENT_DB_NAME = "agent_sessions.db"
 JOURNAL_NAME = "agent_sessions.migration.json"
+RESTORE_INTENT = "agent_sessions.restore.json"
+_DB_SUFFIXES = ("", "-wal", "-shm", "-journal")
+_INIT_LOCK = threading.RLock()
+_locked_dirs: set[Path] = set()
 MIGRATION_PREFIX = "migration-v2-v3-"
 AGENT_TABLE_NAMES = ("agent_observations", "agent_observation_bodies", "agent_ingest_files", "agent_ingest_sources")
 PRE_UPGRADE_KEPT = 2
+SNAPSHOT_KEEP_DAYS = 7.0  # 迁移前快照保留期：7 天内不按「只留 2 份」提前删还没到期的副本
 PRE_UPGRADE_MARGIN = 256 * 1024 * 1024
 BACKUP_MARGIN = PRE_UPGRADE_MARGIN
 MEMORY_FTS_COLS = ("ref", "kind", "text", "topic", "bigrams")
@@ -82,7 +93,7 @@ class AgentSchemaTooNew(RuntimeError):
 
     def __init__(self, path: Path, found: int):
         self.path, self.found = Path(path), int(found)
-        super().__init__(f"agent_sessions.db 是更新版本的 Familiar 写的（库版本 {found}，这个 Core 只认到 {AGENT_SCHEMA_VERSION}），没有打开它。")
+        super().__init__(f"agent_sessions.db 是更新版本的 Familiar 写的（库版本 {found}，当前版本只认到 {AGENT_SCHEMA_VERSION}），没有打开它。")
 
 
 class AgentMigrationError(RuntimeError):
@@ -105,25 +116,101 @@ def _statements(ddl: str | list[str]) -> list[str]:
 
 
 def _fsync_dir(path: Path) -> None:
-    try:
-        fd = os.open(str(path), os.O_RDONLY)
+    if oscompat.WINDOWS:
+        # Windows 的 CRT 不能用 os.open 打开目录。直接以目录句柄提交，错误同样上报。
+        import ctypes
+        from ctypes import wintypes
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = wintypes.HANDLE
+        k32.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+        k32.FlushFileBuffers.argtypes = k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        handle = k32.CreateFileW(str(path), 0x40000000, 7, None, 3, 0x02000000, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
         try:
-            try:
-                os.fsync(fd)
-            except OSError:
-                pass
+            if not k32.FlushFileBuffers(handle):
+                raise ctypes.WinError(ctypes.get_last_error())
         finally:
-            os.close(fd)
-    except OSError:
-        pass
+            k32.CloseHandle(handle)
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _fsync_file(path: Path) -> None:
+    with open(path, "r+b") as f:
+        os.fsync(f.fileno())
+
+
+def _regular_size(path: Path) -> int | None:
     try:
-        with open(path, "rb") as f:
-            os.fsync(f.fileno())
-    except OSError:
-        pass
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise AgentMigrationError(f"拒绝操作非普通数据库文件：{path}")
+    return info.st_size
+
+
+def _check_live_path(path: Path) -> None:
+    size = _regular_size(path)
+    if size == 0 or (size is None and any(_regular_size(Path(str(path) + s)) is not None for s in _DB_SUFFIXES[1:])):
+        raise AgentMigrationError(f"{path.name} 为空或缺失，已保留原文件及旁路文件")
+
+
+@contextmanager
+def _storage_lock(directory: Path, *, restoring: bool = False) -> Iterator[dict | None]:
+    """同线程建主库时允许嵌套建外库。开库、恢复、隔离坏库共用目录互斥。"""
+    directory = directory.resolve()
+    with _INIT_LOCK:
+        if directory in _locked_dirs:
+            yield
+            return
+        with (directory / ".storage.lock").open("a+b") as lock:
+            if not oscompat.lock_nb(lock.fileno()):
+                raise AgentMigrationError("数据目录正在开库或恢复")
+            _locked_dirs.add(directory)
+            try:
+                parked = None
+                if _regular_size(directory / RESTORE_INTENT) is not None:
+                    parked = _recover_swap(directory, restoring=restoring)
+                yield parked
+            finally:
+                _locked_dirs.remove(directory)
+
+
+def _require_idle(path: Path) -> None:
+    # 目录锁阻止新增连接。独立锁文件上的共享读事务随实际连接存活，进程退出由系统解锁。
+    with closing(sqlite3.connect(str(path) + ".open", timeout=0)) as gate:
+        gate.execute("BEGIN EXCLUSIVE")
+
+
+@contextmanager
+def _opening_db(db: _DBShared) -> Iterator[None]:
+    path = db.path
+    db._lease = None
+    if path.name not in ("pam.db", AGENT_DB_NAME):
+        with _INIT_LOCK:
+            yield
+        return
+    with _storage_lock(path.parent):
+        _check_live_path(path)
+        try:
+            yield
+            db._lease = sqlite3.connect(str(path) + ".open", check_same_thread=False, timeout=0)
+            db._lease.execute("BEGIN")
+            db._lease.execute("SELECT count(*) FROM sqlite_master").fetchone()
+        except BaseException:
+            if db._lease is not None:
+                db._lease.close()
+            if getattr(db, "conn", None) is not None:
+                db.conn.close()
+            raise
 
 
 def _backup_dirs(data_dir: Path) -> list[Path]:
@@ -249,21 +336,55 @@ def prune_upgrade_copies(data_dir: Path, now: float, keep_days: float = 7.0) -> 
     return {"removed": removed, "bytes": freed}
 
 
+class _OrderedAgentLock:
+    """agent_sessions.db 的锁（rank 2）：沿用 RLock 的可重入语义，同时登记到全进程共享的双库锁层级。
+    同一线程持有本锁时再去申请 pam.db 的锁，由 db._dual_db_check_acquire 在等待前立刻拒绝。"""
+
+    __slots__ = ("_l",)
+
+    def __init__(self) -> None:
+        self._l = threading.RLock()
+
+    def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        if timeout == -1:
+            got = self._l.acquire(blocking)
+        else:
+            got = self._l.acquire(blocking, timeout)
+        if got:
+            _dual_db_mark_acquired(_DB_LOCK_RANK_AGENT_SESSIONS)
+        return got
+
+    def release(self) -> None:
+        self._l.release()
+        _dual_db_mark_released(_DB_LOCK_RANK_AGENT_SESSIONS)
+
+    def locked(self) -> bool:
+        return self._l._is_owned()  # type: ignore[attr-defined]
+
+    def __enter__(self) -> "_OrderedAgentLock":
+        _dual_db_check_acquire(_DB_LOCK_RANK_AGENT_SESSIONS)
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
 class AgentSessionsDB(_DBShared):
     """独立 agent_sessions.db 的访问层：1 个写连接 + 读锁快照，接口与 store.db.DB 的核心方法对齐。"""
 
-    _init_lock = threading.RLock()
+    _init_lock = _INIT_LOCK
 
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
+        self._lock = _OrderedAgentLock()
         self._tx_owner: int | None = None
         self._snap_owner: int | None = None
         self._after_commit: list[Callable[[], None]] = []
         self._closed = False
         self._tl = threading.local()
-        with AgentSessionsDB._init_lock:
+        with _opening_db(self):
             self.conn = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30)
             self.conn.row_factory = sqlite3.Row
             self.conn.execute("PRAGMA journal_mode=WAL")
@@ -407,8 +528,19 @@ class AgentSessionsDB(_DBShared):
                 except sqlite3.DatabaseError:
                     pass
                 self.conn.close()
+                if self._lease is not None:
+                    self._lease.close()
             finally:
                 self.conn = None
+
+    @staticmethod
+    def rollback(data_dir: Path, *, mode: str = "reverse") -> dict:
+        """公共回滚入口：同模块级 rollback（供持有 AgentSessionsDB 的调用方/入口直接调）。"""
+        return rollback(Path(data_dir), mode=mode)
+
+    @staticmethod
+    def rollback_reverse(data_dir: Path) -> dict:
+        return rollback(Path(data_dir), mode="reverse")
 
 
 # ---------------------------------------------------------------- 迁移辅助
@@ -473,7 +605,7 @@ def _file_info(path: Path, *, absent: bool = False) -> dict:
 
 
 def _quick_check(path: Path) -> str:
-    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    c = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
     try:
         result = [tuple(r) for r in c.execute("PRAGMA quick_check").fetchall()]
     finally:
@@ -481,8 +613,29 @@ def _quick_check(path: Path) -> str:
     return "ok" if result == [("ok",)] else str(result[:3])
 
 
+def _valid_agent_db(path: Path) -> bool:
+    """agent_sessions.db 是不是一份完整的库：非空、quick_check 通过、四张表齐全。
+    0 字节或只建了半张表的文件不能当作「有效空库」放行（会把已有 agent 会话静默变没）。"""
+    try:
+        if not _regular_size(path):
+            return False
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)) as c:
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+            if version > AGENT_SCHEMA_VERSION:
+                raise AgentSchemaTooNew(path, version)
+            if version < 1:
+                return False
+            have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        return set(AGENT_TABLE_NAMES) <= have and _quick_check(path) == "ok"
+    except sqlite3.DatabaseError as exc:
+        from .db_salvage import _corrupt
+        if not _corrupt(exc):
+            raise
+        return False
+
+
 def _sqlite_backup(src: Path, dst: Path) -> None:
-    s = sqlite3.connect(str(src), timeout=30)
+    s = sqlite3.connect(src.absolute().as_uri() + "?mode=ro", uri=True, timeout=30)
     try:
         d = sqlite3.connect(str(dst))
         try:
@@ -518,7 +671,7 @@ _AGENT_SOURCE_SQL_DEFAULTS = {
 
 
 def _canonical_source_select(cols: tuple[str, ...], have: set[str], defaults: dict[str, str]) -> str:
-    """按目标表全列投影源库行：旧版 pam.db 缺少后增列（如 ingest_sources.deleted_at / observations.event_class）时
+    """按目标表全列投影源库行：pam.db 缺少后增列（如 ingest_sources.deleted_at / observations.event_class）时
     用与 AGENT_SCHEMA 完全一致的默认值补齐，保证源摘要与迁移后的 agent_sessions.db 摘要逐列一致。"""
     return ", ".join(f'"{x}"' if x in have else defaults.get(x, "NULL") for x in cols)
 
@@ -585,7 +738,7 @@ _AGENT_SOURCE_COLS = ("source", "platform", "origin", "state", "permission", "re
 
 
 def _agent_file_counts_and_digests(path: Path) -> tuple[dict[str, int], dict[str, str]]:
-    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    c = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
     try:
         counts: dict[str, int] = {}
         digests: dict[str, str] = {}
@@ -659,7 +812,8 @@ def _build_agent_db(pam_conn: sqlite3.Connection, dst_path: Path) -> dict:
                 cols = list(obs_cols) + missing
                 insert_cols = ", ".join(f'"{x}"' for x in cols)
                 marks = ",".join("?" for _ in cols)
-                cur = pam.execute(f"SELECT {sel} FROM observations WHERE source GLOB 'agent.*' ORDER BY id")
+                # 按旧表 rowid 顺序搬：拆库后新外库的 rowid 与旧表顺序一致，people_graph 游标才能精确校准。
+                cur = pam.execute(f"SELECT {sel} FROM observations WHERE source GLOB 'agent.*' ORDER BY rowid")
                 n = 0
                 out.execute("BEGIN")
                 while batch := cur.fetchmany(1000):
@@ -772,7 +926,7 @@ def _make_pair_backup(data_dir: Path, pam_path: Path, agent_path: Path, from_ver
         files["pam.db"] = _file_info(pair / "pam.db")
         # 在备份文件本身上重算源数据行数 / 摘要，和调用方传入的源库清单逐项核对（不能只信写入前的源值）
         try:
-            bc = sqlite3.connect(f"file:{pair / 'pam.db'}?mode=ro", uri=True)
+            bc = sqlite3.connect((pair / "pam.db").absolute().as_uri() + "?mode=ro", uri=True)
             try:
                 backup_counts, backup_digests = _source_counts_and_digests(bc)
             finally:
@@ -863,12 +1017,14 @@ def _verify_pair_dir(pair: Path) -> bool:
     m = _pair_manifest(pair)
     if not m or not isinstance(m.get("files"), dict):
         return False
+    if set(m["files"]) not in ({"pam.db", AGENT_DB_NAME}, {"pam.db", AGENT_DB_NAME + ".absent"}):
+        return False
     want_counts, want_digests = m.get("counts"), m.get("digests")
     if not isinstance(want_counts, dict) or not isinstance(want_digests, dict):
         return False
     for name, info in m["files"].items():
         p = pair / name
-        if not p.is_file() or not isinstance(info, dict):
+        if _regular_size(p) is None or not isinstance(info, dict):
             return False
         if info.get("size") != p.stat().st_size:
             return False
@@ -883,7 +1039,7 @@ def _verify_pair_dir(pair: Path) -> bool:
             return False
     # 备份文件本身必须能复算出 manifest 登记的行数 / 摘要（防 manifest 与备份内容不一致、或被改过的备份）
     try:
-        c = sqlite3.connect(f"file:{pair / 'pam.db'}?mode=ro", uri=True)
+        c = sqlite3.connect((pair / "pam.db").absolute().as_uri() + "?mode=ro", uri=True)
         try:
             got_counts, got_digests = _source_counts_and_digests(c)
         finally:
@@ -929,69 +1085,307 @@ def _prune_pairs(data_dir: Path) -> None:
     backups = Path(data_dir) / "backups"
     if not backups.is_dir():
         return
-    dirs = sorted((p for p in backups.glob(MIGRATION_PREFIX + "*") if p.is_dir()), key=lambda p: (p.stat().st_mtime, p.name))
-    for old in dirs[:-PRE_UPGRADE_KEPT]:
-        oscompat.rmtree(old, ignore_errors=True)
+    cutoff = time.time() - SNAPSHOT_KEEP_DAYS * 86400
+    for old in sorted((p for p in backups.glob(MIGRATION_PREFIX + "*") if p.is_dir()),
+                      key=lambda p: (p.stat().st_mtime, p.name)):
+        try:
+            created = _snapshot_created_at(old)
+            if created is not None and created < cutoff:
+                oscompat.rmtree(old, ignore_errors=True)
+        except OSError:
+            continue
+
+
+def _free_backup_base(base: Path) -> Path:
+    candidate = base
+    n = 0
+    while any(os.path.lexists(str(candidate) + tag + suffix)
+              for tag in ("", ".hold") for suffix in _DB_SUFFIXES):
+        n += 1
+        candidate = base.with_name(f"{base.name}.{n}")
+    return candidate
+
+
+def _group_path(base: Path, suffix: str) -> Path:
+    return base.with_name(base.name + suffix)
+
+
+def _swap_note(exc: BaseException, detail: str, error: OSError) -> None:
+    message = f"恢复回滚失败 (rollback failed)：{detail}（{error}）"
+    log.error("%s", message)
+    exc.add_note(message)
+
+
+def _undo_group(directory: Path, group: dict, exc: BaseException) -> bool:
+    live = directory / group["live"]
+    old = directory / group["backup"]
+    hold = _group_path(old, ".hold")
+    members = group["members"]
+    try:
+        if group["absent"] and group["stage"] and not (directory / group["stage"]).exists():
+            live.unlink(missing_ok=True)
+        for suffix in members:
+            original = _group_path(live, suffix)
+            backup = _group_path(old, suffix)
+            if backup.exists():
+                os.replace(backup, original)
+            elif not original.exists():
+                os.link(_group_path(hold, suffix), original, follow_symlinks=False)
+        return True
+    except OSError as error:
+        _swap_note(exc, f"放回 {live}，保留文件组 {old}", error)
+        # 正式名不能暴露缺 WAL 的主文件。先用完整保护组补齐备份，再撤下已放回的部分。
+        if len(members) > 1 and all(_group_path(hold, s).is_file() for s in members):
+            for suffix in members:
+                backup = _group_path(old, suffix)
+                if not backup.exists():
+                    try:
+                        os.link(_group_path(hold, suffix), backup, follow_symlinks=False)
+                    except OSError as err:
+                        _swap_note(exc, f"归集失败，完整文件组保留在 {hold}", err)
+            for suffix in members:
+                try:
+                    _group_path(live, suffix).unlink(missing_ok=True)
+                except OSError as err:
+                    _swap_note(exc, f"撤销正式名 {live}{suffix}", err)
+        return False
+
+
+def _finish_swap(directory: Path, intent: dict, cause: BaseException | None = None) -> None:
+    """先撤回所有组。目录同步之前，旧组和保护链接都仍然可用。"""
+    committed = intent["committed"]
+    groups = intent["groups"]
+    if not committed:
+        failure = cause or AgentMigrationError("未能撤回中断的换库，已保留恢复记录")
+        failed = []
+        for group in groups:
+            if cause is not None and group.get("parked"):
+                # 显式重做恢复之前，这一组已完整隔离。换入再次失败时不能消费上次留下的原件。
+                if group["stage"] and not (directory / group["stage"]).exists():
+                    try:
+                        (directory / group["live"]).unlink(missing_ok=True)
+                    except OSError as err:
+                        _swap_note(failure, group["live"], err)
+                failed.append(group)
+            else:
+                try:
+                    if not _undo_group(directory, group, failure):
+                        failed.append(group)
+                except OSError as err:
+                    _swap_note(failure, group["live"], err)
+                    failed.append(group)
+        if failed:
+            if cause is None:
+                raise failure
+            if all(not os.path.lexists(directory / (g["live"] + s)) for g in failed for s in _DB_SUFFIXES):
+                _fsync_dir(directory)
+                oscompat.write_atomic(directory / RESTORE_INTENT, json.dumps({
+                    **intent, "detached": [g["live"] for g in failed]}))
+                _fsync_dir(directory)
+            return
+    _fsync_dir(directory)
+    cleanup = []
+    for group in groups:
+        backup = directory / group["backup"]
+        for suffix in group["members"]:
+            if not committed or not group["keep"]:
+                cleanup.append(_group_path(backup, suffix))
+            if len(group["members"]) > 1 and not (committed and group.get("parked")):
+                cleanup.append(_group_path(backup, ".hold" + suffix))
+        if group["stage"]:
+            stage = directory / group["stage"]
+            cleanup.extend(_group_path(stage, s) for s in _DB_SUFFIXES)
+    errors = []
+    for path in cleanup:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as err:
+            errors.append((path, err))
+    if errors:
+        for path, err in errors:
+            if cause is not None:
+                _swap_note(cause, f"清理 {path}", err)
+            else:
+                log.warning("换库已%s，清理 %s 失败：%s", "提交" if committed else "撤回", path, err)
+        return
+    _fsync_dir(directory)
+    (directory / RESTORE_INTENT).unlink()
+    _fsync_dir(directory)
+
+
+def _recover_swap(directory: Path, *, restoring: bool) -> dict | None:
+    intent = json.loads((directory / RESTORE_INTENT).read_text(encoding="utf-8"))
+    if not isinstance(intent["committed"], bool) or not intent["groups"]:
+        raise AgentMigrationError("换库记录不完整")
+    for group in intent["groups"]:
+        live, backup, stage = group["live"], group["backup"], group["stage"]
+        if (Path(live).name != live or not live.endswith(".db") or Path(backup).name != backup
+                or not backup.startswith((live + ".restore-old", live + ".corrupt-", live + ".rolled-back-"))
+                or stage not in (None, live + ".restore-new", live + ".migrating", live + ".rollback")
+                or any(s not in _DB_SUFFIXES for s in group["members"])
+                or group["absent"] != ("" not in group["members"])):
+            raise AgentMigrationError("换库记录中的文件组不完整")
+        _require_idle(directory / live)
+        if intent["committed"] and stage and not _regular_size(directory / live):
+            raise AgentMigrationError(f"已提交的 {live} 缺失，保留恢复记录和原件")
+    if restoring and not intent["committed"] and intent.get("detached"):
+        # 仅显式恢复可接续完全撤下的组。正常开库仍先把上一次的两组原件放回。
+        return {g["live"]: g for g in intent["groups"] if g["live"] in intent["detached"]}
+    _finish_swap(directory, intent)
+    if (directory / RESTORE_INTENT).exists():
+        raise AgentMigrationError("上次换库清理未完成，已保留恢复记录")
+    return None
+
+
+def _swap_groups(directory: Path, changes: list[tuple[Path, Path | None, Path | None]],
+                 *, parked: dict | None = None) -> list[Path]:
+    """目录锁内按主文件、WAL、SHM、journal 的顺序搬移。指定留存名时整组保留。"""
+    with ExitStack() as locks:
+        for live, _, keep_as in changes:
+            _require_idle(live)
+            size = _regular_size(live)
+            if size == 0:
+                raise AgentMigrationError(f"{live.name} 为空，已保留原文件及旁路文件")
+            if size is None or (keep_as and keep_as.name.startswith(live.name + ".corrupt-")):
+                continue
+            # 直连 SQLite 的写者没有登记 .open。排他锁覆盖文件清点到移走正式名，关闭时不合并 WAL。
+            conn = locks.enter_context(closing(sqlite3.connect(live.absolute().as_uri() + "?mode=rw",
+                                                               uri=True, timeout=0, isolation_level=None)))
+            conn.setconfig(sqlite3.SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, True)
+            conn.execute("PRAGMA locking_mode=EXCLUSIVE")
+            conn.execute("BEGIN EXCLUSIVE")
+        if oscompat.WINDOWS:
+            locks.close()  # Windows 不允许改名打开的文件，目录锁继续阻止新开库。
+        return _install_groups(directory, changes, parked, locks)
+
+
+def _install_groups(directory: Path, changes: list[tuple[Path, Path | None, Path | None]],
+                    parked: dict | None, locks: ExitStack) -> list[Path]:
+    groups = []
+    for live, stage, keep_as in changes:
+        backup = _free_backup_base(keep_as or _group_path(live, ".restore-old"))
+        members = [s for s in _DB_SUFFIXES if _regular_size(_group_path(live, s)) is not None]
+        if stage is not None:
+            if not _regular_size(stage):
+                raise AgentMigrationError(f"换入文件缺失或为空：{stage}")
+            _fsync_file(stage)
+        if parked and live.name in parked and not members:
+            groups.append({**parked[live.name], "stage": stage.name if stage else None, "keep": True, "parked": True})
+        else:
+            groups.append(dict(live=live.name, backup=backup.name, stage=stage.name if stage else None,
+                               absent="" not in members, members=members, keep=bool(keep_as or "" not in members)))
+    intent = {"committed": False, "groups": groups}
+    record = directory / RESTORE_INTENT
+    if parked is None and _regular_size(record) is not None:
+        raise AgentMigrationError("前一次换库尚未清理完成")
+    oscompat.write_atomic(record, json.dumps(intent))
+    _fsync_dir(directory)
+    try:
+        moving = [g for g in groups if not g.get("parked")]
+        for group in moving:
+            if len(group["members"]) > 1:
+                for s in group["members"]:
+                    os.link(directory / (group["live"] + s), directory / (group["backup"] + ".hold" + s),
+                            follow_symlinks=False)
+        _fsync_dir(directory)
+        for group in moving:
+            for s in group["members"]:
+                os.replace(directory / (group["live"] + s), directory / (group["backup"] + s))
+        locks.close()
+        _fsync_dir(directory)
+        for live, stage, _ in changes:
+            if stage is not None:
+                os.replace(stage, live)
+        _fsync_dir(directory)
+        oscompat.write_atomic(record, json.dumps({**intent, "committed": True}))
+    except BaseException as exc:
+        locks.close()
+        try:
+            _finish_swap(directory, intent, exc)
+        except OSError as err:
+            _swap_note(exc, "同步撤回结果", err)
+        raise
+    intent["committed"] = True
+    _finish_swap(directory, intent)
+    return [directory / g["backup"] for g in groups]
+
+
+def _staged_digest(source: Path, stage: Path) -> str:
+    """对照快照的整库摘要。backup 只会重写库头的变更计数、schema cookie 和写入版本。"""
+    with source.open("rb") as original, stage.open("rb") as copy:
+        header = original.read(100)
+        copied = bytearray(copy.read(100))
+        for start, end in ((24, 28), (40, 44), (92, 100)):
+            copied[start:end] = header[start:end]
+        digest = hashlib.sha256(copied)
+        while chunk := copy.read(1 << 20):
+            digest.update(chunk)
+        return digest.hexdigest()
 
 
 def _restore_pair_to_dir(pair: Path, data_dir: Path) -> None:
-    """把成对备份原子换回数据目录（pam.db + agent_sessions.db / 删除外库），并清掉旁路 WAL/SHM/临时文件。"""
     from .db import PreUpgradeBackupError
 
-    src_pam = pair / "pam.db"
-    if not src_pam.is_file():
-        raise PreUpgradeBackupError(f"迁移前成对备份缺失 pam.db：{pair}")
-    data_dir = Path(data_dir)
-    pam = data_dir / "pam.db"
-    agent = data_dir / AGENT_DB_NAME
-    _sqlite_restore_file(src_pam, pam)
-    src_agent = pair / "agent_sessions.db"
-    with AgentSessionsDB._init_lock:
-        if src_agent.is_file():
-            _sqlite_restore_file(src_agent, agent)
-        else:
-            for p in (agent, Path(str(agent) + "-wal"), Path(str(agent) + "-shm"), Path(str(agent) + "-journal")):
-                p.unlink(missing_ok=True)
-    for name in (AGENT_DB_NAME + ".migrating", AGENT_DB_NAME + ".rolled-back", "pam.db.rollback", "pam.db.rollback-journal"):
-        (data_dir / name).unlink(missing_ok=True)
-    for p in data_dir.glob(AGENT_DB_NAME + ".migrating*"):
-        p.unlink(missing_ok=True)
-    _fsync_dir(data_dir)
+    with _storage_lock(data_dir, restoring=True) as parked:
+        pam, agent = data_dir / "pam.db", data_dir / AGENT_DB_NAME
+        _require_idle(pam)
+        _require_idle(agent)
+        src_pam, src_agent = pair / pam.name, pair / agent.name
+        marker = pair / (agent.name + ".absent")
+        absent = _regular_size(marker) is not None
+        if (not _regular_size(src_pam) or absent == (_regular_size(src_agent) is not None)
+                or (absent and marker.stat().st_size != 0)):
+            raise PreUpgradeBackupError(f"成对快照缺失或外库标记冲突：{pair}")
+        originals = {p: os.lstat(p) for p in (src_pam, marker if absent else src_agent)}
+        manifest = _pair_manifest(pair)
+        if _regular_size(pair / "manifest.json") is not None and (not manifest or not _verify_pair_dir(pair)):
+            raise PreUpgradeBackupError(f"迁移前成对快照校验失败：{pair}")
+        stages = [_group_path(pam, ".restore-new"), _group_path(agent, ".restore-new")]
+        for stage in stages:
+            for suffix in _DB_SUFFIXES:
+                _group_path(stage, suffix).unlink(missing_ok=True)
+        try:
+            for src, stage in zip((src_pam, src_agent), stages):
+                if src == src_agent and absent:
+                    continue
+                _sqlite_restore_file(src, stage)
+                if not _regular_size(stage) or _quick_check(stage) != "ok":
+                    raise PreUpgradeBackupError(f"暂存副本校验失败：{src}")
+                expected = manifest["files"][src.name] if manifest else _file_info(src)
+                if stage.stat().st_size != expected["size"] or _staged_digest(src, stage) != expected["sha256"]:
+                    raise PreUpgradeBackupError(f"暂存副本与快照内容不符：{src.name}")
+            for path, before in originals.items():
+                after = os.lstat(path)
+                if not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns:
+                    raise PreUpgradeBackupError(f"校验后快照源已改变：{path}")
+            _swap_groups(data_dir, [(pam, stages[0], None), (agent, None if absent else stages[1], None)],
+                         parked=parked)
+        except BaseException as exc:
+            if not (data_dir / RESTORE_INTENT).exists():
+                for stage in stages:
+                    for s in _DB_SUFFIXES:
+                        try:
+                            _group_path(stage, s).unlink(missing_ok=True)
+                        except OSError as err:
+                            _swap_note(exc, f"清理 {stage}{s}", err)
+            raise
 
 
 def _sqlite_restore_file(src: Path, dst: Path) -> None:
-    """用 sqlite backup 把 src 恢复进 dst：dst 已存在时直接 backup 进现有库（由 SQLite 自己处理 WAL/SHM 与事务原子性），
-    绝不在替换主库之前删掉仍然活着的 -wal/-shm；dst 不存在时先写 .restore-part 并 fsync，再清旁路文件后原子改名。"""
-    dst = Path(dst)
+    """已存在的目标由 SQLite 在线还原，旁路文件只交给 SQLite 管理。"""
+    if not _regular_size(src):
+        raise AgentMigrationError(f"快照源缺失或为空：{src}")
+    _check_live_path(dst)
     if dst.exists():
-        s = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
-        try:
-            d = sqlite3.connect(str(dst), timeout=30, isolation_level=None)
-            try:
-                d.execute("PRAGMA busy_timeout=30000")
-                s.backup(d)
-                try:
-                    d.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                except sqlite3.DatabaseError:
-                    pass
-            finally:
-                d.close()
-        finally:
-            s.close()
-        _fsync_file(dst)
-        # 主库已经由 backup 原子写完并关闭：此时残留的旁路文件不再是活 WAL，清掉避免下次打开回放到旧内容
-        for suf in ("-wal", "-shm", "-journal"):
-            Path(str(dst) + suf).unlink(missing_ok=True)
-        _fsync_dir(dst.parent)
-        return
-    tmp = dst.with_name(dst.name + ".restore-part")
-    tmp.unlink(missing_ok=True)
-    _sqlite_backup(src, tmp)
-    _fsync_file(tmp)
-    # dst 不存在就没有活 WAL 可丢：先清掉可能残留的同名旁路，再原子换上主库
-    for suf in ("-wal", "-shm", "-journal"):
-        Path(str(dst) + suf).unlink(missing_ok=True)
-    tmp.replace(dst)
+        with closing(sqlite3.connect(src.absolute().as_uri() + "?mode=ro", uri=True)) as source:
+            with closing(sqlite3.connect(dst.absolute().as_uri() + "?mode=rw", uri=True, isolation_level=None)) as target:
+                source.backup(target)
+                busy, _, _ = target.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+                if busy:
+                    raise sqlite3.OperationalError("database is locked")
+    else:
+        _sqlite_backup(src, dst)
+    _fsync_file(dst)
     _fsync_dir(dst.parent)
 
 
@@ -1001,10 +1395,7 @@ def _journal_path(data_dir: Path) -> Path:
 
 def _write_journal(data_dir: Path, payload: dict) -> None:
     p = _journal_path(data_dir)
-    tmp = p.with_name(p.name + ".tmp")
-    tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-    _fsync_file(tmp)
-    tmp.replace(p)
+    oscompat.write_atomic(p, json.dumps(payload, ensure_ascii=False, indent=2))
     _fsync_dir(p.parent)
 
 
@@ -1012,7 +1403,7 @@ def _read_journal(data_dir: Path) -> dict | None:
     try:
         v = json.loads(_journal_path(data_dir).read_text(encoding="utf-8"))
         return v if isinstance(v, dict) else None
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None
 
 
@@ -1097,11 +1488,15 @@ def _apply_v3_schema(c: sqlite3.Connection) -> None:
     # 5) 回填 session_seq：每个 session 按 (created_at, rowid) 唯一排序（重复 created_at 用 rowid 破平）
     T_MSG, T_SES, T_CMP = "messages", "sessions", "compactions"
     if T_MSG in _existing_tables(c) and "session_seq" in set(_table_columns(c, T_MSG)):
-        c.execute(
-            f"UPDATE {T_MSG} SET session_seq = ("
-            " SELECT rn FROM ("
-            f"  SELECT rowid AS rid, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at, rowid) AS rn FROM {T_MSG}"
-            f" ) t WHERE t.rid = {T_MSG}.rowid)")
+        # 旧库有 AFTER UPDATE 触发器时，相关子查询会逐行重扫全库排名。
+        # 从消息取会话（含缺少父记录的消息），每组沿 ix_messages_session 排一次，再按 rowid 写回。
+        session_ids = c.execute(f"SELECT DISTINCT session_id FROM {T_MSG}").fetchall()
+        c.executemany(
+            f"UPDATE {T_MSG} SET session_seq = t.rn FROM ("
+            " SELECT rowid AS rid, ROW_NUMBER() OVER (ORDER BY created_at, rowid) AS rn"
+            f" FROM {T_MSG} WHERE session_id IS ?"
+            f") AS t WHERE {T_MSG}.rowid = t.rid AND {T_MSG}.session_seq IS NOT t.rn",
+            session_ids)
     if T_SES in _existing_tables(c) and "next_message_seq" in set(_table_columns(c, T_SES)):
         c.execute(
             f"UPDATE {T_SES} SET "
@@ -1116,13 +1511,14 @@ def _apply_v3_schema(c: sqlite3.Connection) -> None:
 
 
 def _verify_agent_db_file(agent_path: Path, journal: dict) -> tuple[bool, str]:
-    if not agent_path.is_file():
+    if not _valid_agent_db(agent_path):
         return False, "agent_sessions.db missing"
     try:
-        if _quick_check(agent_path) != "ok":
-            return False, "agent_sessions.db quick_check failed"
         counts, digests = _agent_file_counts_and_digests(agent_path)
     except sqlite3.DatabaseError as e:
+        from .db_salvage import _corrupt
+        if not _corrupt(e):
+            raise
         return False, str(e)
     want_counts = journal.get("counts") or {}
     want_digests = journal.get("digests") or {}
@@ -1164,6 +1560,20 @@ def _apply_pam_transaction(pam_path: Path, agent_path: Path, journal: dict) -> d
         tables = _existing_tables(c)
         # 记录删除前计数用于结果
         T_OBS1, T_BODIES1, T_SRC1, T_FILES1 = "observations", "observation_bodies", "ingest_sources", "agent_ingest_files"
+        old_people_cur: int | None = None
+        agent_rows_before_cur = 0
+        agent_rows_total = 0
+        if "kv" in tables:
+            row = c.execute("SELECT value FROM kv WHERE key='people_graph.obs_rowid'").fetchone()
+            if row is not None and str(row[0] or "").strip():
+                try:
+                    old_people_cur = int(str(row[0]).strip())
+                except ValueError:
+                    old_people_cur = None
+        if old_people_cur is not None and T_OBS1 in tables:
+            agent_rows_total = int(c.execute(f"SELECT COUNT(*) FROM {T_OBS1} WHERE source GLOB 'agent.*'").fetchone()[0])
+            agent_rows_before_cur = int(c.execute(
+                f"SELECT COUNT(*) FROM {T_OBS1} WHERE source GLOB 'agent.*' AND rowid<=?", (old_people_cur,)).fetchone()[0])
         if T_OBS1 in tables:
             n_obs = c.execute(f"SELECT COUNT(*) FROM {T_OBS1} WHERE source GLOB 'agent.*'").fetchone()[0]
             if T_BODIES1 in tables:
@@ -1192,6 +1602,32 @@ def _apply_pam_transaction(pam_path: Path, agent_path: Path, journal: dict) -> d
             if key in expected and int(got) != expected[key]:
                 raise AgentMigrationError(f"迁移删除行数与清单不一致：{key} 删了 {got}，清单是 {expected[key]}")
         _apply_v3_schema(c)
+        if old_people_cur is not None and agent_rows_total > 0 and "kv" in tables:
+            # 拆库把 agent.* 观察搬去了外库的新 rowid：主库游标按走 prefix 校准，外库游标按旧 rowid 顺序
+            # 对应到新的 agent_observations rowid，避免重数旧观察或跳过还没数的。
+            main_cur = 0
+            try:
+                r = c.execute("SELECT MAX(rowid) FROM observations WHERE rowid<=?", (old_people_cur,)).fetchone()
+                main_cur = int(r[0] or 0) if r is not None else 0
+            except sqlite3.DatabaseError:
+                main_cur = 0
+            agent_cur = 0
+            if agent_rows_before_cur > 0:
+                try:
+                    ac = sqlite3.connect(agent_path.absolute().as_uri() + "?mode=ro", uri=True)
+                    try:
+                        r = ac.execute("SELECT rowid FROM agent_observations ORDER BY rowid LIMIT 1 OFFSET ?",
+                                       (agent_rows_before_cur - 1,)).fetchone()
+                        if r is not None:
+                            agent_cur = int(r[0] or 0)
+                    finally:
+                        ac.close()
+                except (sqlite3.DatabaseError, OSError):
+                    agent_cur = 0
+            c.execute("INSERT INTO kv(key,value) VALUES('people_graph.obs_rowid',?)"
+                      " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(main_cur),))
+            c.execute("INSERT INTO kv(key,value) VALUES('people_graph.agent_obs_rowid',?)"
+                      " ON CONFLICT(key) DO UPDATE SET value=excluded.value", (str(agent_cur),))
         for name, sql in stale_triggers:
             try:
                 c.execute(sql)
@@ -1207,10 +1643,10 @@ def _apply_pam_transaction(pam_path: Path, agent_path: Path, journal: dict) -> d
         c.close()
 
 
-def _restore_legacy_pre_if_needed(data_dir: Path, legacy_pre: Path | None, found: int) -> Path | None:
-    """给 user_version < 2 的旧库留一份 pre-upgrade-v<found>-*.db（兼容既有测试 / 旧流程）。"""
-    if legacy_pre is not None:
-        return legacy_pre
+def _backup_before_v2(data_dir: Path, pre_upgrade: Path | None, found: int) -> Path | None:
+    """给 user_version < 2 的库留一份 pre-upgrade-v<found>-*.db。"""
+    if pre_upgrade is not None:
+        return pre_upgrade
     if found >= 2:
         return None
     pam = Path(data_dir) / "pam.db"
@@ -1227,23 +1663,31 @@ def _restore_legacy_pre_if_needed(data_dir: Path, legacy_pre: Path | None, found
         tmp.unlink(missing_ok=True)
         from .db import PreUpgradeBackupError
         raise PreUpgradeBackupError(f"库从版本 {found} 升到 3：升级前副本校验失败（{e}），已中止升级") from e
-    for old in sorted(backups.glob("pre-upgrade-v*.db"), key=lambda x: x.stat().st_mtime)[:-PRE_UPGRADE_KEPT]:
-        old.unlink(missing_ok=True)
+    cutoff = time.time() - SNAPSHOT_KEEP_DAYS * 86400
+    for old in sorted(backups.glob("pre-upgrade-v*.db"), key=lambda x: x.stat().st_mtime):
+        try:
+            if old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+        except OSError:
+            pass
     return dst
 
 
-def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
+def migrate(data_dir: Path, *, pre_upgrade: Path | None = None) -> dict:
+    with _storage_lock(Path(data_dir)):
+        return _migrate_locked(Path(data_dir), pre_upgrade)
+
+
+def _migrate_locked(data_dir: Path, pre_upgrade: Path | None) -> dict:
     """一次性把所有 agent.* 行与 agent_ingest_files 搬进 agent_sessions.db，并把 pam.db 升到 v3。
     幂等；带 journal / 成对备份 / 失败原子回滚；pam v3 已提交但 agent 缺失时 fail closed 不造空库。"""
-    from .db import PreUpgradeBackupError
-
-    data_dir = Path(data_dir)
     pam_path = data_dir / "pam.db"
     agent_path = data_dir / AGENT_DB_NAME
+    _check_live_path(pam_path)
     if not pam_path.exists():
         return {"skipped": True, "reason": "no_pam_db"}
     # 先读版本（避免在只读场景碰写锁）
-    probe = sqlite3.connect(str(pam_path), timeout=30)
+    probe = sqlite3.connect(pam_path.absolute().as_uri() + "?mode=ro", uri=True, timeout=30)
     try:
         found = int(probe.execute("PRAGMA user_version").fetchone()[0])
         has_sessions = bool(probe.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone())
@@ -1273,11 +1717,11 @@ def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
                     return True
                 finally:
                     c.close()
-            if state in ("preparing", "agent_ready", "pam_committed", "done"):
+            if state in ("preparing", "agent_ready", "pam_committed"):
                 if j.get("counts") or j.get("digests"):
                     ok_agent, why = _verify_agent_db_file(agent_path, j)
                 else:
-                    ok_agent, why = agent_path.is_file(), "agent_sessions.db missing"
+                    ok_agent, why = _valid_agent_db(agent_path), "agent_sessions.db missing"
                 pair_ok = (not pair) or _verify_pair_dir(pair)
                 if ok_agent and _pam_v3_clean() and pair_ok:
                     _write_journal(data_dir, {**j, "state": "done"})
@@ -1289,7 +1733,7 @@ def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
                                 "digests": j.get("digests") or {}, "pair": str(j.get("pair") or ""), "recovered": recovered}
                     return {"skipped": True, "from_version": j.get("from_version"), "to_version": 3,
                             "pair": str(pair) if pair else None, "recovered": "finalized"}
-                if pair and _verify_pair_dir(pair):
+                if pair and pair_ok:
                     if not ok_agent or state in ("preparing", "agent_ready"):
                         # agent 缺失 / 校验失败，或 agent_ready 阶段但 pam v3 状态不干净：回滚成对快照，绝不留下半拆状态
                         _restore_pair_to_dir(pair, data_dir)
@@ -1300,20 +1744,19 @@ def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
                     raise AgentMigrationError(f"pam.db 已是 v3 但迁移校验失败：{why}")
                 raise AgentMigrationError(f"pam.db 已是 v3 但迁移校验失败：{why}")
         # 无 journal / v3 已正常
-        if not agent_path.is_file():
-            # 不创建空 agent 库；有迁移快照则恢复并报错
-            pair = Path(j["pair"]) if j and j.get("pair") and _verify_pair_dir(Path(j["pair"])) else _latest_pair_dir(data_dir)
-            if pair and _verify_pair_dir(pair):
-                _restore_pair_to_dir(pair, data_dir)
-                _clear_journal(data_dir)
-                raise AgentMigrationError("pam.db v3 缺少 agent_sessions.db，已恢复成对迁移前快照")
-            raise AgentMigrationError("pam.db v3 缺少 agent_sessions.db，且没有可恢复的迁移前成对快照")
+        if not _valid_agent_db(agent_path):
+            raise AgentMigrationError("pam.db v3 缺少或损坏 agent_sessions.db，已保留现有主库和迁移快照")
+        if j and j.get("state") == "done":
+            _clear_journal(data_dir)
         return {"skipped": True, "from_version": found, "to_version": 3, "agent_schema_version": AGENT_SCHEMA_VERSION}
     if not has_sessions:
         # 空文件 / 没有业务表：不属于既有用户库升级（fresh DB 由 DB.__init__ 的 SCHEMA 建）
         return {"skipped": True, "reason": "no_sessions_table", "from_version": found}
 
     # v0 / v1 / v2 升级到 v3
+    _require_idle(pam_path)
+    _require_idle(agent_path)
+    _check_live_path(agent_path)
     j = _read_journal(data_dir)
     pair: Path | None = None
     counts: dict[str, int] = {}
@@ -1326,7 +1769,7 @@ def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
             digests = dict(j.get("digests") or {})
     if pair is None:
         if found < 2:
-            _restore_legacy_pre_if_needed(data_dir, legacy_pre, found)
+            _backup_before_v2(data_dir, pre_upgrade, found)
         # 读取源库（用只读连接算 digest；不写）
         probe = sqlite3.connect(str(pam_path), timeout=30)
         try:
@@ -1346,9 +1789,9 @@ def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
             "started_at": int(time.time() * 1000),
         })
     else:
-        # 恢复路径：确保旧库 legacy pre 也有（如果适用）
+        # 恢复路径同样保留 v0 / v1 的升级前副本。
         if found < 2:
-            _restore_legacy_pre_if_needed(data_dir, legacy_pre, found)
+            _backup_before_v2(data_dir, pre_upgrade, found)
 
     # 构建外库（若 journal=agent_ready 且现有 agent_sessions.db 校验通过则重用）
     reused_agent = False
@@ -1390,20 +1833,7 @@ def migrate(data_dir: Path, *, legacy_pre: Path | None = None) -> dict:
             raise AgentMigrationError("agent_sessions.db 迁移副本与 pam.db 源数据摘要不一致，已中止升级")
         counts = built["counts"]
         digests = built["digests"]
-        # 原子换入
-        try:
-            # 换入新外库时先清掉可能残留的旧旁路文件，避免旧 WAL 回放到新库上；初始化锁覆盖并发打开
-            with AgentSessionsDB._init_lock:
-                for suf in ("-wal", "-shm", "-journal"):
-                    Path(str(agent_path) + suf).unlink(missing_ok=True)
-                os.replace(tmp, agent_path)
-                for suf in ("-wal", "-shm", "-journal"):
-                    Path(str(agent_path) + suf).unlink(missing_ok=True)
-                _fsync_dir(data_dir)
-        except OSError:
-            tmp.unlink(missing_ok=True)
-            _clear_journal(data_dir)
-            raise
+        _swap_groups(data_dir, [(agent_path, tmp, None)])
     journal = _read_journal(data_dir) or {"from_version": int(found), "pair": str(pair)}
     journal.update({"state": "agent_ready", "counts": counts, "digests": digests, "pair": str(pair)})
     _write_journal(data_dir, journal)
@@ -1451,7 +1881,7 @@ def _create_tbl(c: sqlite3.Connection, table: str, body: str) -> None:
 
 
 def _reverse_merge(pam_path: Path, agent_path: Path) -> Path:
-    """构建 v2 兼容的 pam.db.rollback：把当前 agent 库最新行并回 observations/bodies/sources/agent_ingest_files。"""
+    """构建 v2 的 pam.db.rollback：把当前 agent 库最新行并回 observations/bodies/sources/agent_ingest_files。"""
     rollback = pam_path.with_name("pam.db.rollback")
     for p in (rollback, Path(str(rollback) + "-journal"), Path(str(rollback) + "-wal"), Path(str(rollback) + "-shm")):
         p.unlink(missing_ok=True)
@@ -1467,7 +1897,7 @@ def _reverse_merge(pam_path: Path, agent_path: Path) -> Path:
           error TEXT, seen_at REAL NOT NULL, updated_at REAL NOT NULL""")
         # 旧索引
         c.execute("CREATE INDEX IF NOT EXISTS ix_agent_ingest_files_src ON agent_ingest_files(source_id, mtime)")
-        a = sqlite3.connect(f"file:{agent_path}?mode=ro", uri=True)
+        a = sqlite3.connect(agent_path.absolute().as_uri() + "?mode=ro", uri=True)
         a.row_factory = sqlite3.Row
         try:
             counts = {}
@@ -1491,11 +1921,7 @@ def _reverse_merge(pam_path: Path, agent_path: Path) -> Path:
         finally:
             a.close()
         # 校验合并结果：agent 库的行数须全部进入 rollback 表（至少覆盖 agent 行）
-        ac = sqlite3.connect(f"file:{agent_path}?mode=ro", uri=True)
-        try:
-            now_counts, _ = _agent_file_counts_and_digests(agent_path)
-        finally:
-            ac.close()
+        now_counts, _ = _agent_file_counts_and_digests(agent_path)
         for t in AGENT_TABLE_NAMES:
             if int(counts.get(t, 0)) != int(now_counts.get(t, 0)):
                 raise AgentMigrationError(f"反向合并行数不一致：{t} {counts.get(t)} != {now_counts.get(t)}")
@@ -1540,50 +1966,37 @@ def _reverse_merge(pam_path: Path, agent_path: Path) -> Path:
 
 
 def rollback(data_dir: Path, *, mode: str = "reverse") -> dict:
-    """把拆库迁回 v2：mode='reverse' 先把 agent 库最新行并回 pam.db（失败自动退回 snapshot），
-    mode='snapshot' 直接用最新成对迁移前快照恢复。成功返回 {mode, from_version, to_version, counts?}。"""
+    """反向合并保留迁移后的写入。只有显式选择 snapshot 才回到迁移前。"""
     if mode not in ("reverse", "snapshot"):
         raise ValueError("mode 只能是 reverse 或 snapshot")
     data_dir = Path(data_dir)
-    pam_path = data_dir / "pam.db"
-    agent_path = data_dir / AGENT_DB_NAME
-    if mode == "reverse":
-        try:
-            if not pam_path.is_file() or not agent_path.is_file():
+    with _storage_lock(data_dir):
+        pam, agent = data_dir / "pam.db", data_dir / AGENT_DB_NAME
+        _require_idle(pam)
+        _require_idle(agent)
+        if mode == "reverse":
+            if not _regular_size(pam) or not _regular_size(agent):
                 raise AgentMigrationError("缺少 pam.db 或 agent_sessions.db，无法反向合并")
-            rollback = _reverse_merge(pam_path, agent_path)
-            # 校验后原子换回：agent 库挪到 rolled-back-*
-            stamp = time.strftime("%Y%m%d-%H%M%S")
-            aside = data_dir / f"{AGENT_DB_NAME}.rolled-back-{stamp}"
-            n = 1
-            while aside.exists():
-                aside = data_dir / f"{AGENT_DB_NAME}.rolled-back-{stamp}-{n}"
-                n += 1
-            _sqlite_restore_file(rollback, pam_path)
-            rollback.unlink(missing_ok=True)
-            if agent_path.exists():
-                for suf in ("-wal", "-shm"):
-                    side = Path(str(agent_path) + suf)
-                    if side.exists():
-                        side.unlink(missing_ok=True)
-                agent_path.replace(aside) if not aside.exists() else None
+            merged = _reverse_merge(pam, agent)
+            aside = _group_path(agent, ".rolled-back-" + time.strftime("%Y%m%d-%H%M%S"))
+            _, moved = _swap_groups(data_dir, [(pam, merged, None), (agent, None, aside)])
             _clear_journal(data_dir)
-            _fsync_dir(data_dir)
-            return {"mode": "reverse", "from_version": 3, "to_version": 2, "agent_moved_to": str(aside) if aside.exists() else None}
-        except (sqlite3.DatabaseError, OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as e:
-            log.warning("反向回滚失败（%s），改用成对快照恢复", e)
-            mode = "snapshot"
-    # snapshot
-    pair = _latest_pair_dir(data_dir)
-    if pair is None:
-        j = _read_journal(data_dir)
-        if j and j.get("pair") and Path(j["pair"]).is_dir():
-            pair = Path(j["pair"])
-    if pair is None or not _verify_pair_dir(pair):
-        raise AgentMigrationError("没有通过校验的 migration-v2-v3-* 成对迁移前快照，无法回滚")
-    _restore_pair_to_dir(pair, data_dir)
-    _clear_journal(data_dir)
-    return {"mode": "snapshot", "from_version": 3, "to_version": 2, "pair": str(pair)}
+            return {"mode": mode, "from_version": 3, "to_version": 2, "agent_moved_to": str(moved)}
+        pair = _latest_pair_dir(data_dir)
+        if pair is None:
+            j = _read_journal(data_dir)
+            if j and j.get("pair") and Path(j["pair"]).is_dir():
+                pair = Path(j["pair"])
+        if pair is None or not (pair / "manifest.json").is_file():
+            raise AgentMigrationError("没有通过校验的 migration-v2-v3-* 成对迁移前快照，无法回滚")
+        _restore_pair_to_dir(pair, data_dir)
+        _clear_journal(data_dir)
+        return {"mode": mode, "from_version": 3, "to_version": 2, "pair": str(pair)}
+
+
+def rollback_reverse(data_dir: Path) -> dict:
+    """把拆库后的最新 agent 数据并回 pam.db 并退回 v2。"""
+    return rollback(Path(data_dir), mode="reverse")
 
 
 
@@ -1604,7 +2017,7 @@ def clear_world(app: Any) -> None:
 
 
 def seed_world(app: Any, path: Path, cutoff: float, as_of: float) -> dict[str, int]:
-    """test.world_seed：把快照里的 agent.* 观察 / 正文灌进 agent_sessions.db（兼容单库快照 observations 或新快照 agent_* 表）。"""
+    """test.world_seed：把快照中 observations 或 agent_* 表里的 agent.* 观察 / 正文灌进 agent_sessions.db。"""
     adb = getattr(app, "agent_db", None)
     if adb is None or not adb.path.exists():
         return {}
@@ -1663,5 +2076,5 @@ def seed_world(app: Any, path: Path, cutoff: float, as_of: float) -> dict[str, i
 
 
 __all__ = ["AGENT_SCHEMA_VERSION", "AGENT_SCHEMA", "AGENT_TABLE_NAMES", "AgentSessionsDB",
-           "AgentSchemaTooNew", "AgentMigrationError", "migrate", "rollback", "verify_pair",
+           "AgentSchemaTooNew", "AgentMigrationError", "migrate", "rollback", "rollback_reverse", "verify_pair",
            "clear_world", "seed_world"]

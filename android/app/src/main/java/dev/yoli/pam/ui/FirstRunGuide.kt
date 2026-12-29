@@ -4,8 +4,8 @@
 // 现在彻底换成：进主界面之后，按 3 步把用户带到真实页面上看“长这样”的样子，示例数据只在内存里：
 //   1/3 设置 › 数据源（锚点 data-tour="ds-agents"）：4 行 Agent 会话（Claude Code 1,280 / DSH 690 / Antigravity 310 / Codex 240）
 //   2/3 目标 › 从别的 AI 工具发现的（锚点 data-tour="goals-handoff"）：3 行 GoalRow（像素肉鸽 / 春节关西 / 美股定投）
-//   3/3 主要聊天（锚点 data-tour="chat-aha"）：1 条用户气泡 + 1 条助手 气泡（5 段）
-// 顶部统一轻标「示例」（en: Sample），交互开关在演示态下禁用；预制数据在 ui/TourPreview.kt（纯内存，绝不写 Core）。
+//   3/3 主要聊天（锚点 data-tour="chat-aha"）：一问一答与三张只读进展卡
+// 交互开关在演示态下禁用；预制数据在 ui/TourPreview.kt（纯内存，绝不写 Core）。
 //
 // 门禁（与 Web 同一张表）：已连上本机/主机 && 非访客页 && onboarding.state(v2).completed === false。
 // **不再要求「有可用模型」**：装完连上就能把这三步走完，模型门排在它后面。旧表里那条 `models.list.usable === true`
@@ -60,7 +60,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.yoli.pam.Graph
 import dev.yoli.pam.R
@@ -404,7 +403,7 @@ object GuideReplay {
  * 主脚手架上的导览覆盖层。由 [StartupOverlayHost] 挂在主脚手架里（阶段由它说了算：读好 onboarding.state、
  * 判出「这一趟真有步要走」之后才把这一层挂上来）。
  *
- * 三步都是**整屏的页面快照**（顶栏 + 页面内容 + 页内轻标「示例」），底下是真的主界面框架；
+ * 三步都是**整屏的页面快照**（顶栏 + 页面内容），底下是真的主界面框架；
  * 每一步的气泡写进度 `n/3`、那句正文、按钮（跳过 · 上一步 · 下一步 / 开始使用）。
  * 预制数据只在 [TourPreview]（内存），收尾时随本层卸载一起消失 —— 零脏写、不需要清理逻辑。
  *
@@ -533,7 +532,7 @@ internal fun tourOrderOf(saved: String): List<String> = saved.split(',').filter 
  */
 internal const val TOUR_NOTE_MAX_CHARS = 40
 
-/** 一步的壳：顶栏（页面名 + 轻标「示例」）→ 页面快照（可滚）→ 底部气泡（进度 + 正文 + 按钮） */
+/** 一步的壳：顶栏（页面名）→ 页面快照（可滚）→ 底部气泡（进度 + 正文 + 按钮） */
 @Composable
 private fun TourFrame(
     step: String,
@@ -543,15 +542,10 @@ private fun TourFrame(
     onNext: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val title = when (step) {
-        Guide.DATA_SOURCES -> R.string.guide_ds_title
-        Guide.GOALS -> R.string.guide_goals_title
-        else -> R.string.guide_chat_title
-    }
-    val body = when (step) {
-        Guide.DATA_SOURCES -> R.string.guide_body_ds
-        Guide.GOALS -> R.string.guide_body_goals
-        else -> R.string.guide_body_chat
+    val (title, headline, body) = when (step) {
+        Guide.DATA_SOURCES -> Triple(R.string.guide_ds_title, R.string.guide_heading_ds, R.string.guide_body_ds)
+        Guide.GOALS -> Triple(R.string.guide_goals_title, R.string.guide_heading_goals, R.string.guide_body_goals)
+        else -> Triple(R.string.guide_chat_title, R.string.guide_heading_chat, R.string.guide_body_chat)
     }
     val last = step == Guide.CHAT
     // P1-c：导览期间真实聊天还在底下 —— 这一层必须吃掉指针事件，并且不许把焦点让给下面的输入框。
@@ -576,6 +570,7 @@ private fun TourFrame(
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), content = content)
             TourBubble(
                 progress = Guide.stepNo(steps, step),
+                headline = headline,
                 body = body,
                 last = last,
                 onBack = onBack,
@@ -586,7 +581,7 @@ private fun TourFrame(
     }
 }
 
-/** 页面顶栏：← 页面名 + 轻标「示例」（演示态统一轻标，交互开关在这一层是禁用的） */
+/** 页面顶栏：← 页面名（交互开关在这一层是禁用的） */
 @Composable
 private fun TourTopBar(title: Int) {
     Row(
@@ -599,26 +594,22 @@ private fun TourTopBar(title: Int) {
         Text(if (chat) assistantName().ifBlank { tr(title) } else tr(title), style = MuseType.pageTitle,
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).semantics { heading() })
-        Text(
-            tr(R.string.guide_sample), style = MuseType.caption.copy(color = Muse.textSecondary),
-            modifier = Modifier.background(Muse.fill, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp),
-        )
     }
 }
 
 /** 底部气泡：进度 n/3 + 那句正文 + 按钮（跳过 · 上一步 · 下一步 / 开始使用） */
 @Composable
-private fun TourBubble(progress: Int, body: Int, last: Boolean, onBack: (() -> Unit)?, onSkip: () -> Unit, onNext: () -> Unit) {
+private fun TourBubble(progress: Int, headline: Int, body: Int, last: Boolean, onBack: (() -> Unit)?, onSkip: () -> Unit, onNext: () -> Unit) {
     MuseCard(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         elevated = true,
         padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Text(tr(R.string.guide_step_fmt, progress), style = MuseType.caption.copy(color = Muse.textTertiary))
-        Text(
-            tr(body), style = MuseType.body.copy(fontWeight = FontWeight.Medium),
-            modifier = Modifier.padding(top = 6.dp, bottom = 12.dp).semantics { heading() },
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(tr(headline), style = MuseType.cardTitle, modifier = Modifier.weight(1f).semantics { heading() })
+            Text(tr(R.string.guide_step_fmt, progress), style = MuseType.caption.copy(color = Muse.textTertiary))
+        }
+        Text(tr(body), style = MuseType.list, color = Muse.textSecondary, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onBack != null) {
                 Text(tr(R.string.guide_back), style = MuseType.list.copy(color = Muse.accent),
@@ -648,7 +639,6 @@ private fun DataSourcesTourStep() {
         runCatching { DataSourcesLogic.parseList(g.client.request("sources.list")) }.onSuccess { rows = it }
     }
     val real = rows.filter { it.platform == "core" && it.label.isNotBlank() }
-    Text(tr(R.string.guide_ds_intro), style = MuseType.caption.copy(color = Muse.textSecondary), modifier = Modifier.padding(bottom = 12.dp))
     // 分组名就是 Spotlight 的锚点（Web: data-tour="ds-agents"；Android: Modifier.testTag 同名值，lead 裁决 §7.9）
     Text(
         tr(R.string.guide_ds_group), style = MuseType.section,
@@ -687,26 +677,37 @@ private fun GoalsTourStep() {
 // ── 第 3/3 步：主要聊天（复用真实 MessageItem / 气泡：预制 1 条用户 + 1 条助手，交互全关） ──
 @Composable
 private fun ChatTourStep(vm: ChatViewModel) {
-    // 用户气泡：靠右（真实气泡，interactive = false 时不出长按菜单 / 滑动回复 / 双击心情 / 选中）
-    MessageItem(
-        m = TourPreview.userMsg(), prevSame = false, nextSame = false, highlighted = false, vm = vm,
-        onOpenArtifact = {}, onOpenSession = {}, interactive = false,
-    )
-    // 助手气泡：5 段逐字（Spotlight 锚点对应 Web 的 data-tour="chat-aha"）
-    Box(Modifier.testTag(Guide.ANCHOR_CHAT)) {
+    Column(Modifier.fillMaxWidth().testTag(Guide.ANCHOR_CHAT)) {
+        MessageItem(
+            m = TourPreview.userMsg(), prevSame = false, nextSame = false, highlighted = false, vm = vm,
+            onOpenArtifact = {}, onOpenSession = {}, interactive = false,
+        )
         MessageItem(
             m = TourPreview.assistantMsg(), prevSame = false, nextSame = false, highlighted = false, vm = vm,
             onOpenArtifact = {}, onOpenSession = {}, interactive = false,
         )
+        TourPreview.GOALS.forEach { row ->
+            Spacer(Modifier.height(10.dp))
+            MuseCard(padding = PaddingValues(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FileBadge(row.ext)
+                    Column(Modifier.weight(1f)) {
+                        val title = tr(row.title)
+                        Text(if (row.ready) "$title.${row.ext}" else title, style = MuseType.cardTitle)
+                        val status = tr(row.progress)
+                        Text(
+                            if (row.ready) "${tr(R.string.fc_type_site)} · $status" else status,
+                            style = MuseType.caption, color = Muse.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
     }
     Spacer(Modifier.height(12.dp))
     // 底部可见的真实输入框占位：导览不写任何东西，这里只是照原样显示
     MuseCard(padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
         Text(tr(R.string.guide_chat_placeholder), style = MuseType.body.copy(color = Muse.textTertiary))
     }
-    Text(
-        tr(R.string.guide_done_note), style = MuseType.caption.copy(color = Muse.textTertiary),
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-    )
     Spacer(Modifier.height(16.dp))
 }

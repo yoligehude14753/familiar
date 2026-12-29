@@ -11,6 +11,7 @@ import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { LabelCtx, MsgLabel } from '../src/components/MsgLabel'
 import { ProactiveCard } from '../src/components/ProactiveCard'
+import { DiscoveryRow } from '../src/components/DiscoveryWindow'
 import type { Message, MsgLabel as Label, Presentation } from '../src/lib/types'
 import { shownMsg, shownPresentation } from '../src/lib/chatPresentation'
 import { actRow, canRetry, cardRow, chatCardCopy, clipTitle, choiceLine, discoveryCopy, discoveryMessage, itemNote, mergeRows, openTarget, rowMeta, sideChat, titleOpenTarget, type ExitItem } from '../src/lib/discovery'
@@ -39,6 +40,115 @@ test('单项卡只显示一个标题，以执行进度为准，保留导航和�
   assert.deepEqual(chatCardCopy(cardRow(task), label).sources, ['来自：微信'])
   assert.deepEqual(chatCardCopy(cardRow(task), { ...label, from: '来自：核对账单' }).sources, ['来自：微信'])
   assert.deepEqual(chatCardCopy(cardRow(task), { ...label, from: '来自：邮件' }).sources, ['来自：微信', '来自：邮件'])
+})
+
+test('合并卡按执行进度和待确认项计数，通知、失败、拒绝和仅点击过的事项不算完成', () => {
+  const heading = (...items: ExitItem[]) => renderToStaticMarkup(h(ProactiveCard, { p: presentation(...items) }))
+    .match(/class="grow pc-title">([^<]+)/)?.[1]
+  const waiting = card('a', 'one_step', { button: { label: '提交', action: 'confirm' } })
+  const go = card('b', 'suggest', { button: { label: '去办', action: 'go' } })
+  const ready = card('c', 'done')
+  assert.equal(heading(waiting, go), '待确认 · 2 条')
+  assert.equal(heading(waiting, task, ready), '共 3 条 · 待确认 1')
+  assert.equal(heading(ready, { ...task, progress: { state: 'done', label: '办成了' } }), '已完成 · 2 条')
+  for (const item of [task, { ...task, progress: null }, { ...waiting, status: 'declined' },
+    { ...task, progress: { state: 'failed' as const, label: '没办成' } }, card('n', 'notice')]) {
+    assert.equal(heading(item, ready), '主动发现 · 2 条')
+  }
+})
+
+test('接手通知不重复中英文固定说明，保留项目、来源、操作和后续交出的最后一步', () => {
+  const zh = '发现了，闲着时在我自己的工作区接着做，做到只差最后一步交给你'
+  const en = "Found it; I'll continue in my own workspace when idle and stop one step short of done"
+  const notices = Array.from({ length: 10 }, (_, i) => card(String(i), 'notice', {
+    kind: 'handoff_goal', topic: '核对账单 ' + i, seen: '你在 Cursor 里做到一半的「核对账单 ' + i + '」',
+    did: i % 2 ? en : zh, why: '来自：Cursor', button: { label: '撤销', action: 'undo' },
+  }))
+  const html = renderToStaticMarkup(h(ProactiveCard, { p: presentation(...notices) }))
+  assert.match(html, /主动发现 · 10 条/)
+  assert.doesNotMatch(html, /今天替你办了|闲着时在我自己的工作区|in my own workspace when idle/)
+  assert.equal(html.match(/>撤销<\/button>/g)?.length, 10)
+  const first = notices[0]
+  assert.deepEqual(chatCardCopy(cardRow(first), null), { title: first.topic, body: '', sources: ['来自：Cursor'] })
+  assert.equal(html.match(/核对账单 \d/g)?.length, 10)
+  assert.doesNotMatch(html, /里做到一半的/)
+  assert.equal(first.seen, '你在 Cursor 里做到一半的「核对账单 0」')
+  assert.equal(first.did, zh)
+  const did = '做到只差最后一步了，等你定：发给财务'
+  assert.deepEqual(discoveryCopy(cardRow({ ...first, did })), { title: first.topic, body: did, source: '来自：Cursor' })
+})
+
+test('历史接手卡从中英文依据还原完整标题，保留下一步，不用无关的引文补标题', () => {
+  for (const [cut, tail] of [['SHA256SUMS 校', '验'], ['launchd 真实 Cor', 'e 任务'], ['状态机与 Kill/', 'Restart']]) {
+    const topic = '核'.repeat(40 - cut.length) + cut
+    const title = topic + tail
+    const did = '等你确认后再发送'
+    for (const seen of ['你在 DSH 里做到一半的「' + title + '」', '“' + title + '”, left half done in DSH']) {
+      const it = card('old', 'notice', { topic, seen, did, kind: 'handoff_goal', why: '来自：DSH' })
+      assert.deepEqual(chatCardCopy(cardRow(it), null), { title, body: did, sources: ['来自：DSH'] })
+      const html = renderCard(it)
+      assert.equal(html.split(title).length, 2)
+      assert.doesNotMatch(html, /做到一半|left half done/)
+      assert.deepEqual(discoveryCopy({ ...it, topic: '核…', why: '来自：DSH' }), { title, body: did, source: '来自：DSH' })
+    }
+  }
+  const topic = '核'.repeat(37) + 'Cor'
+  const seen = '你在 DSH 里做到一半的「另一个项目」'
+  assert.deepEqual(discoveryCopy({ topic, seen, did: '', why: '' }), { title: '核'.repeat(37) + '…', body: seen, source: '' })
+  for (const old of ['Puse' + '核'.repeat(33) + 'Cor', '核'.repeat(39) + ' ']) {
+    const full = old + 'e 任务'
+    assert.deepEqual(discoveryCopy({ topic: old, seen: '你在 DSH 里做到一半的「' + full + '」', did: '', why: '来自：DSH' }),
+      { title: full.replace('Puse', 'Familiar'), body: '', source: '来自：DSH' })
+  }
+})
+
+test('历史聊天卡从不足 40 字的前缀还原年度对照包原题，只显示一次', () => {
+  const topic = 'Familiar 0.6.4 年度对照包 annual-pack-064：查清'
+  const title = topic + " run_annual.py 执行失败：KeyError: 'build' 与退出"
+  const seen = '你在 DSH 里做到一半的「' + title + '」'
+  const did = '做到只差最后一步了，等你定：在确认卡上点「允许在 Mac 上跑」'
+  const it = card('annual', 'notice', { topic, seen, did, kind: 'handoff_goal', why: '来自：DSH' })
+  assert.deepEqual(chatCardCopy(cardRow(it), null), { title, body: did, sources: ['来自：DSH'] })
+  const html = renderCard(it)
+  assert.equal(html.split(topic).length, 2)
+  assert.doesNotMatch(html, /里做到一半的/)
+  assert.ok(html.includes(did))
+})
+
+test('发现窗口去掉同一任务的最后一步复述和开场白，保留实际改动与来源', () => {
+  const title = '修复 DSH 安装器中 Git Bash 检测路径的缺陷'
+  const seen = '从 Cursor 里发现的「修复 DSH 安装器中 Git Bash 检测路径的缺陷」做到只差最后一步'
+  const detail = 'Windows 装 DeepSeek Harness 的脚本查不到 Git Bash —— 我在我自己的副本里改完了：现在它会去 PATH、注册表、常见的 Git 安装目录…'
+  const did = '你在 Cursor 里做到一半的那件事 —— ' + detail
+  const why = '来自：跟上你在做的事 · Cursor · 11-20 12:19'
+  const row = cardRow(card('git', 'one_step', { topic: title, seen, did, why, kind: 'last_step' }))
+  assert.deepEqual(discoveryCopy(row), { title, body: detail, source: why })
+  const html = renderToStaticMarkup(h(DiscoveryRow, { r: row, onChanged() {} }))
+  assert.equal(html.split(title).length, 2)
+  assert.doesNotMatch(html, /里发现的|做到一半的那件事/)
+  assert.ok(html.includes('Windows 装 DeepSeek Harness'))
+  assert.equal(discoveryCopy({ ...row, topic: '更新安装器' }).body, seen + '\n' + did)
+  assert.equal(discoveryCopy({ ...row, did: did.replace('Cursor', 'DSH') }).body, did.replace('Cursor', 'DSH'))
+  assert.equal(discoveryCopy({ ...row, did: '你在 Cursor 里做到一半的那件事' }).body, '')
+})
+
+test('主动发现的来源单列，去掉复述标题的开头，保留结论、跟进和不同标题', () => {
+  const title = '太原回北京火车班次'
+  const seen = '回程机票：12-06 周日 太原 → 北京'
+  const detail = '傍晚有三趟高铁；跟上了「余票」'
+  for (const quoted of ['「' + title + '」', '『' + title + '』']) {
+    const row = cardRow(card('train', 'done', { topic: title, seen, did: quoted + '：我查了' + title + '：' + detail }))
+    assert.deepEqual(discoveryCopy(row), { title, quote: seen, body: detail, source: '' })
+    assert.deepEqual(discoveryCopy({ ...row, did: '我查了' + quoted + '：' + detail }), { title, quote: seen, body: detail, source: '' })
+    const html = renderToStaticMarkup(h(DiscoveryRow, { r: row, onChanged() {} }))
+    assert.equal(html.split(title).length, 2)
+    assert.match(html, /dw-meta">来源：回程机票.*<\/p><p class="dw-did">傍晚有三趟高铁；跟上了「余票」/)
+    assert.equal(discoveryCopy({ ...row, did: quoted + '：我查了' + title }).body, '')
+    assert.equal(discoveryCopy({ ...row, topic: '另一条线路' }).body, seen + '\n' + row.did)
+  }
+  const row = cardRow(card('net', 'done', { topic: 'Puse接入', seen: 'Puse设备接入', did: '「Puse接入」：已检查', why: '来自：Puse' }))
+  assert.deepEqual(discoveryCopy(row), { title: 'Familiar接入', quote: 'Familiar设备接入', body: '已检查', source: '来自：Familiar' })
+  assert.equal(row.topic, 'Puse接入')
 })
 
 test('目标最后一步保留目标链和独立目标名，标题相同时类别仍能打开目标', () => {

@@ -36,11 +36,11 @@ struct RootView: View {
 }
 
 extension ShellVersionHint {
-    /// 提示原文：「你现在连的是 <host>（<远端版本>），本机 <品牌> <本机版本> 已就绪。切到本机？」
+    /// 提示原文：「你现在连的是 <host>（<远端版本>），本机 <品牌> <本机版本> 已就绪。」
     /// 品牌走 L.swift 的 productName，版本来自两边的 /v1/health —— 这里不写死任何品牌 / 版本字面量。
     /// 中英资源：Resources/*.lproj/Localizable.strings
     var text: String {
-        L("你现在连的是 %1$@（%2$@），本机 %3$@ %4$@ 已就绪。切到本机？", host, remoteVersion, productName, localVersion)
+        L("当前连接到 %1$@（%2$@）。这台 Mac 上的 %3$@ %4$@ 已就绪。", host, remoteVersion, productName, localVersion)
     }
 }
 

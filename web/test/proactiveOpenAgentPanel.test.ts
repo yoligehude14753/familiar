@@ -1,4 +1,4 @@
-// 干什么：「设置 › 主动消息 › mili 记下的偏好 › 在聊天里调整」点下去要打开右侧 mili 的 AgentPanel（头像/蛋壳衣橱/记忆/说话方式/身份/关于你），
+// 干什么：「设置 › 主动消息 › 在聊天里调整」点下去要打开右侧 mili 的 AgentPanel（头像/蛋壳衣橱/记忆/说话方式/身份/关于你），
 //   而不是只跳主聊天。回归点：ProactiveSettings 保留草稿预填，并写入一次性 sessionStorage 标记 + 派发 pam:open-agent-panel；
 //   TopBar 监听事件、挂载时消费标记并立刻清掉（覆盖 go('chat') 后 TopBar 才挂载、事件先丢的情况）。
 // 怎么跑（web/ 下）：bash test/run_all.sh proactiveOpenAgentPanel
@@ -33,4 +33,12 @@ test('TopBar：监听 pam:open-agent-panel，挂载时消费一次性标记并�
   assert.ok(/const onOpen\s*=\s*\(\)\s*=>\s*setPanel\(true\)/.test(topbar), '事件处理打开面板')
   assert.ok(/if\s*\(open\)\s*setPanel\(true\)/.test(topbar), '挂载读到标记也打开面板')
   assert.ok(topbar.includes('{panel && <AgentPanel'), '面板仍是右侧 mili 的 AgentPanel')
+})
+
+test('主动消息页不再重复偏好摘要，聊天调整入口保留；宽屏由设置侧栏负责返回', () => {
+  assert.ok(!proactive.includes('s.noted_preferences') && !proactive.includes('showAll') && !proactive.includes("t('mili 记下的偏好')"), '不再把偏好摘要重复画在底部')
+  assert.ok(proactive.includes("t('在聊天里调整')"), '聊天调整入口保留')
+  assert.match(proactive, /const wide = useSettingsDirectory\(\)/)
+  assert.match(proactive, /\{wide \? <span aria-hidden \/> : <button className="set-back"/)
+  assert.match(proactive, /setTimeout\(\(\) => setExpiryTick/)
 })

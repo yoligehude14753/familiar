@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..base import design
+
 # code -> (http_status, 中文, English, 下一步)
 CODES: dict[str, tuple[int, str, str, str]] = {
     "project_not_found": (404, "找不到这个项目", "Project not found", "确认链接里的项目还在，或让成员重新分享"),
@@ -29,8 +31,8 @@ CODES: dict[str, tuple[int, str, str, str]] = {
     "ledger_corrupt": (422, "记录文件有损坏的行", "The project log has a corrupt line", "运行项目体检并重建视图，损坏行已保留待排查"),
     "bundle_blocked_sensitive": (422, "打包时发现敏感内容，已拦下", "Sharing was blocked: sensitive content found", "按回执删掉或改写命中的文件，再重新上传"),
     "bundle_too_large": (413, "这个项目包太大了", "This bundle is too large", "拆分项目，或只上传交付物"),
-    "export_blocked_sensitive": (422, "导出时发现疑似密钥或本机路径，已拦下", "Export blocked: likely secrets or local paths found",
-                                 "按回执删掉或改写命中的内容、或改用脱敏导出，再导一次"),
+    "export_blocked_sensitive": (422, "发现疑似密钥或文件路径，已停止导出", "Export stopped because files may contain secrets or local paths.",
+                                 "请修改标出的内容，或隐藏敏感内容后重新导出。"),
     "sync_partial": (409, "上传只完成了一部分", "Upload is partially complete", "保持联网，系统会从断点继续"),
     "disk_full": (507, "磁盘空间不够了", "Not enough disk space", "清理空间或换一台机器；低水位时上传与备份会暂停"),
     "review_timeout": (504, "检视超时了", "The review timed out", "已保留规则引擎的结论，可重发一次或缩小检视范围"),
@@ -66,7 +68,7 @@ class GroupError(Exception):
 
     @property
     def message(self) -> str:
-        return CODES[self.code][1]
+        return self.message_en if design._state["lang"] == "en" else CODES[self.code][1]
 
     @property
     def message_en(self) -> str:
@@ -74,6 +76,8 @@ class GroupError(Exception):
 
     @property
     def next_step(self) -> str:
+        if self.code == "export_blocked_sensitive" and design._state["lang"] == "en":
+            return "Edit the flagged content or hide sensitive information, then export again."
         return CODES[self.code][3]
 
     def to_payload(self) -> dict:

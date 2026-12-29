@@ -90,7 +90,7 @@ test('nativeInit injects contract descriptor, strips refresh_token and advertise
   const f = fixture(t)
   f.write('session.json', { base: 'https://core.example', node_id: 'linux-1', access_token: 'a1', refresh_token: 'r1', device_secret: 'pds_1', saved_at: 1 })
   const init = f.init()
-  assert.equal(init.platform, 'linux')
+  assert.equal(init.platform, process.platform === 'linux' ? 'linux' : 'windows')
   assert.equal(init.session.access_token, 'a1')
   assert.equal('refresh_token' in init.session, false, 'native transport keeps refresh_token out of the page')
   assert.equal('device_secret' in init.session, false, 'native transport keeps device_secret out of the page')
@@ -162,6 +162,20 @@ test('session.save accepts native session without refresh_token and hands tokens
   assert.equal(transportCall[1].access_token, 'new')
 })
 
+test('session.save accepts a loopback alias without treating it as a host switch or extending trust to other paths', async (t) => {
+  const f = fixture(t)
+  f.ctx.localCore.installed = true
+  const native = { base: 'http://localhost:18820', node_id: 'win-1', access_token: 'a1', transport_protocol: 1 }
+  f.write('session.json', native)
+  const alias = { ...native, base: 'http://[::1]:18820', access_token: 'a2' }
+  assert.equal((await f.send('session.save', { session: alias })).ok, true)
+  assert.equal(f.init().session.base, alias.base)
+  assert.equal(f.calls.some(([name]) => name === 'follow'), false)
+  for (const base of [alias.base + '/other', 'http://localhost:18821', 'http://127.0.0.2:18820', 'http://remote.example:18820']) {
+    assert.equal((await f.send('session.save', { session: { ...alias, base } })).ok, false, base)
+  }
+})
+
 test('session.clear rejects non-local scope with structured bad_request', async (t) => {
   const f = fixture(t)
   const reply = await f.send('session.clear', { scope: 'global' })
@@ -185,7 +199,7 @@ test('session.save reports structured session_save_failed when native persistenc
   const native = { base: 'https://core.example', node_id: 'linux-1', access_token: 'a1', transport_protocol: 1 }
   const reply = await f.send('session.save', { session: native })
   assert.equal(reply.ok, false)
-  assert.equal(reply.error.code, 'session_save_failed')
+  assert.deepEqual(reply.error, { code: 'session_save_failed' })
 })
 
 test('node.projects errors use the structured error envelope and remove-missing is not_found', async (t) => {
@@ -208,6 +222,8 @@ test('node.projects errors use the structured error envelope and remove-missing 
   const missingRemove = await f.send('node.projects.remove', { project_id: 'prj_missing' })
   assert.equal(missingRemove.ok, false)
   assert.equal(missingRemove.error.code, 'not_found')
+  f.ctx.node.addProject = async () => { throw new Error('EACCES C:\\private\\file') }
+  assert.deepEqual((await f.send('node.projects.add')).error, { code: 'failed' })
 })
 
 test('CLEAR_PAGE_STORAGE_SCRIPT removes pam.boot.v1 + owner keys/drafts but preserves participant and unrelated data', () => {

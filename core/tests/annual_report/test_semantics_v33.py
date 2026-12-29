@@ -225,6 +225,25 @@ def test_llm_quote_must_be_verbatim():
     assert out["latest_night"]["quote"] == "凌晨先把渲染那块修了"
 
 
+@pytest.mark.parametrize("original", [None, "", "凌晨先把渲染那块修了"])
+def test_latest_night_never_quotes_same_day_samples(original):
+    day = "2026-11-26"
+    afternoon = "下午一点核对发版清单"
+    night = {"date": day, "local_time": "05:00"}
+    if original is not None:
+        night["text"] = original
+    census = {"year": 2026, "activity": {
+        "latest_night": night, "busiest_day": {"date": day},
+        "samples": [{"date": day, "local_time": "13:00", "text": afternoon}],
+    }}
+    for call in (None, lambda _: {"latest_night": {"name": afternoon, "quote": afternoon}}):
+        out = semantics.build(census, call=call)
+        assert out["latest_night"]["quote"] == (original or "")
+        if not original:
+            assert out["latest_night"]["name"] == semantics.DEFAULT_NIGHT
+        assert out["busiest_day"]["quote"] == afternoon
+
+
 def test_dict_reply_is_accepted():
     """`call` 已经把 JSON 解好了（`return llm.parse_json(raw)` 这种写法）：直接吃，不许当「不是 JSON」。"""
     reply = {"projects": [{"id": "p1", "name": "Familiar 开源发版与文档筹备"},
@@ -564,13 +583,15 @@ def test_english_unmapped_day_project_keeps_original_name():
         "schema": "pam.annual_report.census/1", "year": 2026, "language": "en", "empty": False,
         "projects": {"count": 0, "top": []},
         "activity": {"latest_night": {"date": "2026-05-03", "local_time": "04:10",
-                                      "project": "私人事务"}},
+                                      "project": "私人事务", "text": "整理一下本周笔记"}},
     }
     out = semantics.build(census)
 
     assert out["latest_night"]["name"] == "私人事务 work"
-    assert out["latest_night"]["quote"] == ""
+    assert out["latest_night"]["quote"] == "整理一下本周笔记"
     assert semantics._CJK.search(out["latest_night"]["name"])  # 不因为「英文实例」就把中文项目名过滤掉
+    del census["activity"]["latest_night"]["text"]
+    assert semantics.build(census)["latest_night"]["name"] == semantics.DEFAULT_NIGHT_EN
 
 
 def test_english_prompt_requires_target_language():

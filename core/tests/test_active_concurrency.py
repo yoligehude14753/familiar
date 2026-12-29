@@ -320,9 +320,9 @@ def close_call(tg: Admission, e: mg.Entry) -> None:
 
 
 def test_active_cap_follows_how_many_friends_are_really_using(agate):
-    """静态公式 best_own=2 → 最大并发 2 是下限（不再 × max_factor）；朋友没在用自己的上限可借到 best 4；朋友在用多少就让出多少。"""
+    """容量公式：best_own=2 → 最大并发 4（best_own × max_factor）→ 总数上限 8；活跃模型请求上限按实际朋友占用借用/让出（4/3/2），不乘 max_factor。"""
     cap = agate.capacity()
-    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (2, 2, 4)
+    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (2, 4, 8)
     assert agate.active_cap(cap, agate.engine()) == 4  # 朋友没人用：借走（best）
     f1 = open_call(agate, None, friend=True)
     assert agate.active_cap(cap, agate.engine()) == 3  # 朋友用 1 个：自己 3
@@ -377,9 +377,15 @@ def test_a_task_waiting_on_tool_or_approval_does_not_crowd_new_compute_tasks_but
         close_call(agate, e)  # 全都去等工具了
     assert agate.split()["parked"] == 3 and agate.split()["computing"] == 0
     assert agate.request("loop", "t3", "t3", rank="routine") is True
-    assert agate.in_flight() == 4  # 凑到总数 4
-    assert agate.request("loop", "t4", "t4", rank="routine") is False  # 总数到了：不论在等什么都排队（防堆积）
-    assert "已经有 4 件" in next(r for r in ui_rows(agate.app) if r["key"] == "t4")["why"]
+    agate.called("t3")  # 这些票都不在调模型（parked），只看总任务数口径
+    assert agate.in_flight() == 4
+    # 总任务数口径：best_own 2 × max_factor 2 = 最大并发 4，再 × total_factor 2 = 总数上限 8。
+    for i in range(4, 8):
+        assert agate.request("loop", f"t{i}", f"t{i}", rank="routine") is True
+        agate.called(f"t{i}")
+    assert agate.in_flight() == 8  # 凑到总数上限 8
+    assert agate.request("loop", "t8", "t8", rank="routine") is False  # 总数到了：不论在等什么都排队（防堆积）
+    assert "已经有 8 件" in next(r for r in ui_rows(agate.app) if r["key"] == "t8")["why"]
 
 
 def test_just_admitted_task_holds_a_slot_until_it_calls_the_model_or_the_grace_runs_out(agate):
@@ -449,6 +455,7 @@ def test_run_center_shows_active_slots_total_and_queued_per_source(agate, app):
     a = st["active"]
     assert (a["mine"], a["friends"], a["prefill"], a["streaming"]) == (2, 1, 1, 2)
     assert a["cap"] == 3 and a["slots"] == 4 and a["parked"] == 1 and a["computing"] == 1
-    assert (st["total_cap"], st["in_flight"], st["queued"]) == (4, 2, 0)
+    assert a["requests"] == 3 and st["active_model_requests"] == 3 and st["parked_total"] == 1
+    assert (st["total_cap"], st["in_flight"], st["queued"]) == (8, 2, 0)
     src = st["sources"][0]
     assert src["active"]["mine"] == 2 and src["active"]["friends"] == 1 and src["slots"] == 4

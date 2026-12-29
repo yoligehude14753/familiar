@@ -27,7 +27,7 @@ import {
   keeperLoginDone, hasLocalBinding, loginItemDone, setKeeperLoginDone, setLoginItemDone,
 } from './store'
 import { keepAwakeOffFile, keepAwakeWanted } from './keep-awake'
-import { LoginItem } from './login-item'
+import { LoginItem, writeLinuxAutostart } from './login-item'
 import { loadBuildInfo } from './build-info'
 import { updateSitesFrom, readFamiliarEnv } from './familiar-env'
 import { VARIANT, acceptedSchemes } from './variant'
@@ -41,7 +41,7 @@ import { logLine, openLog } from './exit-log'
 import { GPU_SOFT_SWITCHES, gpuAfterCrash, gpuAfterHealthyLoad, gpuAfterQuit, gpuBootPlan, gpuBootSentinel, parseGpuState, shouldRelaunchForGpu, type GpuCrashState } from './gpu-heal'
 import { shellPlatform } from './capabilities'
 import { NativeCoreTransport } from './transport/native-transport'
-import { NodeService } from './node'
+import { NodeService, detectDshCommand, resolveWorkerMaxConcurrency } from './node'
 
 const APP_ID = VARIANT.appId
 // 认 / 登记的深链 scheme 全集：本档协议 + 构建期注入的历史别名（build-info.json 的 variant.legacy_schemes）。
@@ -50,6 +50,22 @@ const SCHEMES = acceptedSchemes(VARIANT)
 const UPDATE_FIRST_MS = 60_000
 // 定时再查一次兜底：主要靠页面连上 Core 时的 update.connected（发版会重启 Core，重连就是信号）
 const UPDATE_EVERY_MS = 30 * 60_000
+// 包内页面只由本机壳供：CSP 与 Mac AppSchemeHandler 对齐，并允许前端需要的 inline style / blob worker/media / B 站嵌入播放。
+const APP_CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' blob:",
+  "style-src 'self' 'unsafe-inline' blob:",
+  "img-src 'self' data: blob: http: https:",
+  "media-src 'self' data: blob: http: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' http: https: ws: wss: blob:",
+  "frame-src 'self' data: blob: http: https: https://player.bilibili.com",
+  "worker-src 'self' blob:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ')
+const LOGIN_EXEC_PATH = process.platform === 'linux' && process.env.APPIMAGE ? process.env.APPIMAGE : process.execPath
 
 let mainWindow: BrowserWindow | null = null
 let windowReady = false
@@ -181,10 +197,11 @@ const loginItem = new LoginItem(
     list: () => app.getLoginItemSettings({ path: process.execPath }).launchItems ?? [],
     set: (o) => app.setLoginItemSettings(o),
   },
-  process.execPath,
+  LOGIN_EXEC_PATH,
   KEEPER_LOGIN_NAME,
   () => app.isPackaged && hasLocalBinding(localCore),
   () => { setLoginItemDone(); setKeeperLoginDone() },
+  { locale: uiLocale() },
 )
 // 登录时随壳启动：带 --hidden 只进托盘
 const launchedHidden = process.argv.includes('--hidden')
@@ -322,12 +339,20 @@ function installLinuxUpdate(r: ReadyUpdate): boolean {
   // 同一个顺序：先停核（.deb 会就地替换 /opt 下那棵 Core 树，跑着的核一样是边 import 边被换），再换，再起
   void installCoreUpdate({
     stop: () => stopCoreForUpdate(),
-    replace: () => {
-      const how = installLinuxPackage(r.file, {
+    replace: async () => {
+      const how = await installLinuxPackage(r.file, {
         appImage: process.env.APPIMAGE,
         replace: replaceFileAtomic,
-        open: (f) => void shell.openPath(f),
+        open: async (f) => {
+          const error = await shell.openPath(f)
+          if (error) throw new Error(error)
+          return error
+        },
       })
+      if (how === 'failed') {
+        logLine(`更新：${path.basename(r.file)} 没能交给系统安装器`)
+        return 'failed'
+      }
       logLine(`更新：${path.basename(r.file)} ${how === 'replaced' ? '已就地替换，重启后生效' : '交给系统安装器'}`)
       if (how !== 'replaced') return 'taken-over'  // 系统安装器起来了：装完用户自己重开 Familiar
       updater.installed(r.version)
@@ -336,11 +361,23 @@ function installLinuxUpdate(r: ReadyUpdate): boolean {
     // 只有 replaced 走这里：文件已经换好，AppImage 只能重启自己才生效
     relaunch: () => {
       quitting = true
-      app.relaunch()
+      if (process.env.APPIMAGE) app.relaunch({ execPath: process.env.APPIMAGE })
+      else app.relaunch()
       setImmediate(() => quitFor('installing update'))
     },
     // failed 走这里：没换成、已经回滚。壳**不重启**，留在原地把这一版的核拉回可用（否则用户落到「壳开着、核没了」）
-    rollback: () => hasLocalBinding(localCore) ? localCore.start() : undefined,
+    rollback: async () => {
+      if (!hasLocalBinding(localCore)) return
+      if (process.platform === 'win32') { await startCoreAfterUpdate(); return }
+      try {
+        await startKeeper()
+        if (await localCore.waitServing(30_000)) return
+      } catch (err) {
+        logLine('更新：回滚时看护没能拉起本机核，直接启动本机核', err)
+      }
+      await localCore.start()
+      if (!(await localCore.waitServing(30_000))) throw new Error('30 秒内没有就绪')
+    },
     fail: (reason) => updater.installFailed(reason),
   }, logLine)
   return true
@@ -441,9 +478,25 @@ if (!gotTheLock) {
     protocol.handle('app', (req) => {
       // 壳自己的包内页在前（无团队档的说明页不依赖 web 产物，换了哪个 web 包都是同一句话）；其余落回 web 目录
       const own = shellPage(req.url, { group: GROUP_ENABLED, locale: uiLocale() })
-      if (own) return new Response(own.body, { headers: { 'content-type': own.type } })
+      if (own) {
+        return new Response(own.body, {
+          headers: {
+            'content-type': own.type,
+            'Content-Security-Policy': APP_CSP,
+            'X-Content-Type-Options': 'nosniff',
+            'Referrer-Policy': 'no-referrer',
+          },
+        })
+      }
       const file = appFile(webDir, req.url)
-      return file ? net.fetch(pathToFileURL(file).href) : new Response('not found', { status: 404 })
+      if (!file) return new Response('not found', { status: 404 })
+      return net.fetch(pathToFileURL(file).href).then((res) => {
+        const headers = new Headers(res.headers)
+        headers.set('Content-Security-Policy', APP_CSP)
+        headers.set('X-Content-Type-Options', 'nosniff')
+        headers.set('Referrer-Policy', 'no-referrer')
+        return new Response(res.body, { status: res.status, statusText: res.statusText, headers })
+      })
     })
     const pushTransport = (kind: TransportPushKind, payload: unknown): void => {
       const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
@@ -452,6 +505,7 @@ if (!gotTheLock) {
     const nodePlatform = shellPlatform(process.platform)
     nativeTransport = new NativeCoreTransport({
       platform: nodePlatform,
+      locale: uiLocale(),
       userData: app.getPath('userData'),
       getWebContents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null),
       onSession: (session, _reason) => {
@@ -468,10 +522,22 @@ if (!gotTheLock) {
       },
       onState: (state) => {
         pushTransport('state', state)
+        if (quitting) return
+        if (state.state === 'idle') void nodeService?.stop()
         if ((state.state === 'connected' || state.state === 'local') && nodeService) {
           const service = nodeService
           void service.start()
-            .then(() => service.startAgentWorker())
+            .then(() => {
+              if (quitting) return
+              // 本机真实存在 dsh 才启动 DSH Worker，避免在没装 dsh 的机器上登记空能力；并发读真实配置。
+              const dshCommand = detectDshCommand({ env: process.env, platform: nodePlatform, home: os.homedir() })
+              if (!dshCommand) return
+              service.setWorkerOptions({
+                dshCommand: [dshCommand],
+                maxConcurrency: resolveWorkerMaxConcurrency({ env: process.env, platform: nodePlatform }),
+              })
+              return service.startAgentWorker()
+            })
             .catch((err) => logLine('节点服务注册失败', err))
         }
       },
@@ -487,7 +553,7 @@ if (!gotTheLock) {
     nodeService = new NodeService({
       transport: nativeTransport,
       platform: nodePlatform,
-      nodeId: deviceId(loadSession(localCore)),
+      nodeId: () => deviceId(loadSession(localCore)),
       displayName: os.hostname(),
       userData: app.getPath('userData'),
       localCore,
@@ -522,7 +588,11 @@ if (!gotTheLock) {
     setupAgentIngest({ contents: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null), fromHost, deviceId: () => deviceId(loadSession(localCore)), ingest })
     // 安装版第一次运行登记开机自启（--hidden 只进托盘，后台收通知）；之后以用户在系统「启动应用」里的设置为准，不再改
     if (app.isPackaged && !loginItemDone()) {
-      app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] })
+      if (process.platform === 'linux') {
+        writeLinuxAutostart({ keeperName: KEEPER_LOGIN_NAME, execPath: LOGIN_EXEC_PATH, app: true, keeper: false, locale: uiLocale() })
+      } else {
+        app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] })
+      }
       setLoginItemDone()
     }
     updater.takePending() // 上次静默安装没装上：状态随 __PAM_NATIVE__.update_status 进页面
@@ -537,11 +607,22 @@ if (!gotTheLock) {
   })
 }
 
-app.on('before-quit', () => {
+let stoppingWorker = false
+app.on('before-quit', (event) => {
   quitting = true
+  if (stoppingWorker) { event.preventDefault(); return }
   logLine('before-quit')
+  // The worker sends its final unregister over this socket. Electron does not await listeners.
+  if (nodeService?.agentWorkerState().running && nativeTransport?.canSendRpc()) {
+    event.preventDefault()
+    stoppingWorker = true
+    void nodeService.stopAgentWorker()
+      .catch((err) => logLine('Worker shutdown failed', err))
+      .finally(() => { stoppingWorker = false; app.quit() })
+    return
+  }
+  void nodeService?.stop()
   try { nativeTransport?.stopSync('user') } catch { /* exiting */ }
-  void nodeService?.stopAgentWorker().catch(() => {})
 })
 
 /** 登录前只把用户明确选的地址传给包内 Web，关闭进程后不会恢复半份绑定。 */
@@ -608,7 +689,11 @@ async function load(target: string, _joining = false): Promise<boolean> {
 /** 本机核交给看护起和重起（core-keeper.ts），第一次用时登记它的登录自启；已有看护在跑时新起的那个自己退出 */
 function startKeeper(): Promise<void> {
   if (app.isPackaged && !keeperLoginDone()) {
-    app.setLoginItemSettings({ openAtLogin: true, name: KEEPER_LOGIN_NAME, path: process.execPath, args: ['--core-keeper'] })
+    if (process.platform === 'linux') {
+      writeLinuxAutostart({ keeperName: KEEPER_LOGIN_NAME, execPath: LOGIN_EXEC_PATH, app: false, keeper: true, locale: uiLocale() })
+    } else {
+      app.setLoginItemSettings({ openAtLogin: true, name: KEEPER_LOGIN_NAME, path: LOGIN_EXEC_PATH, args: ['--core-keeper'] })
+    }
     setKeeperLoginDone()
   }
   // 直接 detached spawn（不经 PowerShell Start-Process：那条路在 Windows 上会卡在 shell 里永不返回，见 core-keeper.ts）

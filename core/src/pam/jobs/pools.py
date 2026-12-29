@@ -132,8 +132,16 @@ def used_heavy(app: "App") -> int | None:
 
 
 def used_subagent(app: "App") -> int | None:
-    live = {r["agent_id"] for r in app.db.all("SELECT agent_id FROM subagents WHERE status IN ('queued','starting','running','parked','waiting_compute','paused','awaiting_user','orphaned')")}
-    live.update(aid for aid, task in _subagents(app).tasks.items() if not task.done())
+    live = {aid for aid, task in _subagents(app).tasks.items() if not task.done()}
+    for row in app.db.all(
+        "SELECT a.agent_id, json_type(s.context,'$.agent_worker_dispatch') AS dispatch "
+        "FROM subagents a LEFT JOIN sessions s ON s.session_id=a.session_id "
+        "WHERE a.status IN ('queued','starting','running','parked','waiting_compute','paused','awaiting_user','orphaned')"
+    ):
+        if row["dispatch"] == "object":
+            live.discard(row["agent_id"])
+        else:
+            live.add(row["agent_id"])
     return len(live)
 
 

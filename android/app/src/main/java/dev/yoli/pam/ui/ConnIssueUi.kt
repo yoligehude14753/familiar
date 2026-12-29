@@ -30,14 +30,14 @@ import dev.yoli.pam.net.RoutePolicy
 import dev.yoli.pam.net.RouteTry
 import dev.yoli.pam.tr
 
-/** 原因码（RouteDiag）→ 文案资源；http_NNN 带状态码。纯映射，单测 net/ConnIssueTest.kt */
+/** 原因码（RouteDiag）→ 文案资源；状态码仅保留在诊断记录中。纯映射，单测 net/ConnIssueTest.kt */
 fun routeReasonRes(code: String): Int = when {
     code == RouteDiag.TIMEOUT -> R.string.ci_r_timeout
     code == RouteDiag.REFUSED -> R.string.ci_r_refused
     code == RouteDiag.DNS -> R.string.ci_r_dns
     code == RouteDiag.TLS -> R.string.ci_r_tls
     code == RouteDiag.STANDBY -> R.string.ci_r_standby
-    code.startsWith("http_") -> R.string.ci_r_http_fmt
+    code.startsWith("http_") -> R.string.ci_r_http
     else -> R.string.ci_r_unreachable
 }
 
@@ -49,8 +49,16 @@ fun routeKindRes(kind: String?): Int = when (kind) {
     else -> R.string.ci_kind_public
 }
 
+/** 只展示主机地址，连接路径和身份信息不属于地址标签。 */
+internal fun routeAddress(url: String): String {
+    val uri = runCatching { java.net.URI(AuthApi.normalize(url)) }.getOrNull()
+    val host = uri?.host ?: return "Familiar"
+    if (AuthApi.urlKind(url) == "local") return "Familiar"
+    return if (uri.port > 0) "$host:${uri.port}" else host
+}
+
 fun routeLine(t: RouteTry): String =
-    tr(R.string.ci_route_fmt, RouteDiag.label(t.url), tr(routeKindRes(t.kind)), tr(routeReasonRes(t.reason), t.reason.removePrefix("http_")))
+    tr(R.string.ci_route_fmt, routeAddress(t.url), tr(routeKindRes(t.kind)), tr(routeReasonRes(t.reason)))
 
 /** 生产派生 / 测试共用的列表视图：实际尝试与策略跳过严格分开，跳过项不算试过。 */
 fun connIssueTried(issue: ConnIssue?): List<RouteTry> =
@@ -61,7 +69,7 @@ fun connIssueSkipped(issue: ConnIssue?): List<String> =
 
 /** 策略跳过的路线单独一行，不混进「试过这些线路」。 */
 fun skippedRouteLine(url: String): String =
-    tr(R.string.ci_route_fmt, RouteDiag.label(url), tr(routeKindRes(RoutePolicy.kindOf(url))), tr(R.string.pw_step_skipped))
+    tr(R.string.ci_route_fmt, routeAddress(url), tr(routeKindRes(RoutePolicy.kindOf(url))), tr(R.string.pw_step_skipped))
 
 /** Core 明确拒绝（要重新登录）而不是网络不通：连接循环停在 AuthFailed，或已经记下了被拒原因 */
 fun connRejected(conn: ConnState, issue: ConnIssue?): Boolean = conn is ConnState.AuthFailed || issue is ConnIssue.Rejected
@@ -173,7 +181,7 @@ fun NetworkPathDialog(onClose: () -> Unit) {
         text = {
             Column {
                 Text(
-                    if (cur != null && conn is ConnState.Connected) tr(R.string.np_current_fmt, RouteDiag.label(cur), tr(routeKindRes(AuthApi.urlKind(cur))))
+                    if (cur != null && conn is ConnState.Connected) tr(R.string.np_current_fmt, routeAddress(cur), tr(routeKindRes(AuthApi.urlKind(cur))))
                     else tr(R.string.np_not_connected),
                     style = MuseType.body, color = Muse.textSecondary,
                 )

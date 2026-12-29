@@ -13,7 +13,7 @@ import './env-stub'
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  FOREGROUND_FLOWS, GUIDE_MAX_STEPS, GUIDE_STEPS, ONBOARDING_VERSION, TOUR_BODY_MAX, TOUR_POINTS_MAX, TOUR_STEPS, TOUR_TITLE_MAX,
+  FOREGROUND_FLOWS, GUIDE_MAX_STEPS, GUIDE_STEPS, ONBOARDING_VERSION, TOUR_BODY_MAX, TOUR_STEPS, TOUR_TITLE_MAX,
   backTour, beginTour, clearGuideReplay, completeOnboarding, completeParams,
   currentStep, demoAt, dismissPhoneCard, gateBeforeState, gateOpen, guideReplayPending, guideWanted, hostRouteOf, initialTour, noOnboarding,
   foregroundBlockers, gateStart, heldForeground, holdForeground, installInFlight, isForegroundIdle, readInstallProgress, resetForeground, settledEnough,
@@ -336,28 +336,25 @@ test('3 步的路由、锚点、进度、卡片文案逐字（CONTRACT §3.3 + P
   assert.deepEqual(TOUR_STEPS.map((s) => s.anchor), ['ds-agents', 'goals-handoff', 'chat-aha'])
   assert.deepEqual(TOUR_STEPS.map((s) => s.progress), ['1/3', '2/3', '3/3'])
   assert.deepEqual(TOUR_STEPS.map((s) => s.body), [
-    '已经连上，Claude Code 的对话都在这',
-    '上次没做完的，会自动接着做',
-    '想做什么，就在这说一句',
+    '常用 AI 工具的对话自动汇总',
+    '上次停下的事会自动继续，需要确认时标「等你定」',
+    '想查进度、改方向或派新任务，直接发消息',
   ])
-  assert.deepEqual(TOUR_STEPS.map((s) => s.title), ['对话汇总在这', '没做完接着做', '直接说就行'])
+  assert.deepEqual(TOUR_STEPS.map((s) => s.title), ['AI 工具会话', '没做完接着做', '直接说就行'])
   assert.deepEqual(TOUR_STEPS.map((s) => s.icon), ['feed', 'goal', 'chat'])
-  assert.deepEqual(TOUR_STEPS.map((s) => s.points), [
-    ['按工具、按天分组', '想看原文点一下就开'],
-    ['要你拿主意时标「等你定」'],
-    ['说一句就开始，剩下的我来'],
-  ])
+  for (const step of TOUR_STEPS) {
+    assert.equal('points' in step, false)
+    assert.doesNotMatch(step.title + step.body, /已经连上|按天|原文|点一下|示例|演示|仅用于展示|Sample|preview/i)
+  }
 })
 
 // P13：卡片化就是「少字」——字数上限必须被单测卡住，否则下一次改文案会悄悄长回去
-test('卡片化字数上限：标题 ≤8 字、说明 ≤25 字、预览要点 ≤2 条（每步都查）', () => {
+test('卡片化字数上限：标题 ≤8 字、说明 ≤25 字（每步都查）', () => {
   for (const s of TOUR_STEPS) {
     assert.ok(s.title.length <= TOUR_TITLE_MAX, `第 ${s.no} 步标题 ${s.title.length} 字 > ${TOUR_TITLE_MAX}：${s.title}`)
     assert.ok(s.title.length > 0, `第 ${s.no} 步没有标题`)
     assert.ok(s.body.length <= TOUR_BODY_MAX, `第 ${s.no} 步说明 ${s.body.length} 字 > ${TOUR_BODY_MAX}：${s.body}`)
     assert.ok(s.body.length > 0, `第 ${s.no} 步没有说明`)
-    assert.ok(s.points.length <= TOUR_POINTS_MAX, `第 ${s.no} 步预览要点 ${s.points.length} 条 > ${TOUR_POINTS_MAX}`)
-    for (const p of s.points) assert.ok(p.length <= TOUR_BODY_MAX, `第 ${s.no} 步的要点太长：${p}`)
   }
   // 旧的长段落正文（一句 40+ 字）不许回来
   const oldBodies = ['已经连上 Familiar 了。你在 Claude Code、Codex 这些 AI 工具里的对话，会自动汇总到这里。']
@@ -478,7 +475,8 @@ test('收尾只写一条 onboarding.complete，状态机自己不写任何演示
 
 test('旧 Core 没有 onboarding.*：安静退出（off），不是错误', () => {
   for (const code of ['unknown_method', 'method_not_found', 'not_implemented', 'not_supported']) assert.equal(readOutcome(err(code)), 'off')
-  for (const code of ['module_disabled', 'timeout', 'offline', 'internal', '']) assert.equal(readOutcome(err(code)), 'retry')
+  assert.equal(readOutcome(err('module_disabled')), 'off', '功能模块关掉时静默收起，不弹错误条')
+  for (const code of ['timeout', 'offline', 'internal', '']) assert.equal(readOutcome(err(code)), 'retry')
   assert.equal(noOnboarding(null), false)
 })
 
@@ -494,13 +492,13 @@ test('版本容错（合流前的过渡保护）：Core 还是 v1 时静默不�
 })
 
 test('首读失败分类 + 重连后自动补读一次（不变成轮询）', async () => {
-  const core = mockCore({ failFirst: err('module_disabled') })
+  const core = mockCore({ failFirst: err('timeout') })
   const seen: OnboardingState[] = []
   const fails: string[] = []
   let offs = 0
   const stop = watchGuideState(core, { onState: (s) => seen.push(s), onOff: () => { offs++ }, onFail: (e) => fails.push((e as { code?: string }).code ?? '') })
   await new Promise((r) => setTimeout(r, 10))
-  assert.deepEqual(fails, ['module_disabled'], '读失败要看得见')
+  assert.deepEqual(fails, ['timeout'], '读失败要看得见')
   assert.equal(offs, 0, '不是旧 Core，不许安静退出')
   core.reconnect()
   await new Promise((r) => setTimeout(r, 10))
@@ -520,6 +518,14 @@ test('首读失败分类 + 重连后自动补读一次（不变成轮询）', as
   await new Promise((r) => setTimeout(r, 10))
   assert.equal(reads(old), 1, '安静退出后不再读')
   stop2()
+
+  const disabled = mockCore({ failAlways: err('module_disabled') })
+  let off3 = 0, fail3 = 0
+  const stop3 = watchGuideState(disabled, { onState: () => {}, onOff: () => { off3++ }, onFail: () => { fail3++ } })
+  await new Promise((r) => setTimeout(r, 10))
+  assert.deepEqual([off3, fail3], [1, 0], 'module_disabled 静默退出，不报错')
+  assert.equal(reads(disabled), 1)
+  stop3()
 })
 
 test('是否还该出现：completed=false 才出；「重新看一遍」时忽略 completed', () => {

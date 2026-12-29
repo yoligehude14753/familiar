@@ -15,9 +15,11 @@ from __future__ import annotations
 import json
 import math
 import re
+from datetime import date
 from typing import Any, Callable
 
 from . import localization, privacy
+from .semantics import BROKEN_PATH, normalize_report_copy, report_metric_error
 
 PERSONA_ORDER: tuple[str, ...] = (
     "MULTI_WINDOW", "NIGHT_DEPLOY", "DIGITAL_COLLECTOR",
@@ -111,7 +113,7 @@ _STACK_LINE_RE = re.compile(
     re.I,
 )
 _SENTENCE_SPLIT_RE = re.compile(r"[。！？!?]+")
-_NUM_RE = re.compile(r"\d+(?:\.\d+)?")
+_NUM_RE = re.compile(r"\d+(?:,\d{3})*(?:\.\d+)?")
 _CN_NUM_RE = re.compile(r"[零〇一二两三四五六七八九十百千万]+")
 _MD_RESIDUE_RE = re.compile(r"(?:\*\*|__|^#{1,6}\s|^\s*[-*]\s|`|\[[^\]]*\]\([^)]*\))")
 _PLACEHOLDER_RE = re.compile(
@@ -289,10 +291,10 @@ def _collect_texts(census: dict) -> list[str]:
         raw = entry.get("text") if isinstance(entry, dict) else entry
         if not isinstance(raw, str):
             continue
-        text = raw.strip()
+        text = normalize_report_copy(raw.strip())
         if not text or text in seen:
             continue
-        if privacy.is_non_evidence_text(text):
+        if BROKEN_PATH.search(text) or privacy.MACHINE_TOKEN.search(text) or privacy.is_non_evidence_text(text):
             continue
         seen.add(text)
         out.append(text)
@@ -320,13 +322,13 @@ def _project_names(census: dict, semantics: dict | None = None) -> list[str]:
     for row in _opt_list(projects.get("top")):
         if not isinstance(row, dict) or row.get("unnamed") is True:
             continue
-        name = str(row.get("name") or "").strip()
+        name = normalize_report_copy(str(row.get("name") or "").strip())
         if name and name not in names:
             names.append(name)
     for row in _opt_list(_opt_dict(semantics).get("projects")):
         if not isinstance(row, dict) or row.get("unnamed") is True:
             continue
-        name = str(row.get("name") or "").strip()
+        name = normalize_report_copy(str(row.get("name") or "").strip())
         if name and name not in names:
             names.append(name)
     return names
@@ -337,7 +339,7 @@ def _theme_titles(themes: dict | None) -> list[str]:
     for row in _opt_list(_opt_dict(themes).get("themes")):
         if not isinstance(row, dict):
             continue
-        title = str(row.get("title") or "").strip()
+        title = normalize_report_copy(str(row.get("title") or "").strip())
         if title and title not in out:
             out.append(title)
     return out
@@ -345,10 +347,26 @@ def _theme_titles(themes: dict | None) -> list[str]:
 
 _AVAILABILITY_KEYS: tuple[str, ...] = (
     "peak_parallel_agents", "max_daily_projects", "max_daily_agents", "multi_agent_project_days",
-    "same_project_tool_switches", "local_model_sessions", "local_model_nights", "night_local_hours",
+    "same_project_tool_switches", "local_model_sessions_all", "local_model_sessions",
+    "local_model_nights", "night_local_hours",
     "detail_review_hits", "detail_review_projects", "workflow_automation_hits", "workflow_projects",
     "workflow_max_project_days", "collection_items", "collection_plugins",
 )
+
+
+def _night_evidence(activity: dict) -> dict | None:
+    night = activity.get("latest_night")
+    if not isinstance(night, dict):
+        return None
+    return {key: normalize_report_copy(value) if key in {"text", "project"} and isinstance(value, str) else value
+            for key, value in night.items()}
+
+
+def _active_days(activity: dict) -> int:
+    return _as_int(activity.get("days_active")) or sum(
+        1 for row in _opt_list(activity.get("heatmap")) if isinstance(row, dict)
+        and (_as_int(row.get("sessions")) > 0 or _as_int(row.get("tokens")) > 0)
+    )
 
 
 def _fallback_signals(census: dict, semantics: dict | None, themes: dict | None) -> dict:
@@ -366,11 +384,7 @@ def _fallback_signals(census: dict, semantics: dict | None, themes: dict | None)
     models = _opt_list(census.get("models"))
     channels = _opt_list(census.get("channels"))
 
-    days_active = _as_int(activity.get("days_active"))
-    if days_active <= 0:
-        heatmap = _opt_list(activity.get("heatmap"))
-        days_active = sum(1 for row in heatmap if isinstance(row, dict) and (
-            _as_int(row.get("sessions")) > 0 or _as_int(row.get("tokens")) > 0))
+    days_active = _active_days(activity)
     sessions_total = _as_int(sessions.get("total"))
     if sessions_total <= 0:
         sessions_total = sum(_as_int(row.get("sessions")) for row in agents if isinstance(row, dict))
@@ -406,7 +420,7 @@ def _fallback_signals(census: dict, semantics: dict | None, themes: dict | None)
     if len(night_hours) < 5:
         night_hours += [0] * (5 - len(night_hours))
 
-    latest_night = activity.get("latest_night") if isinstance(activity.get("latest_night"), dict) else None
+    latest_night = _night_evidence(activity)
     latest_night_local_hit = False
     if latest_night:
         ltime = str(latest_night.get("local_time") or "").strip()
@@ -435,6 +449,7 @@ def _fallback_signals(census: dict, semantics: dict | None, themes: dict | None)
         "max_daily_agents": 0,
         "multi_agent_project_days": 0,
         "same_project_tool_switches": 0,
+        "local_model_sessions_all": 0,
         "local_model_sessions": 0,
         "local_model_nights": 0,
         "night_local_hours": [0, 0, 0, 0, 0],
@@ -476,6 +491,7 @@ def _fallback_signals(census: dict, semantics: dict | None, themes: dict | None)
             "max_daily_agents": False,
             "multi_agent_project_days": False,
             "same_project_tool_switches": False,
+            "local_model_sessions_all": False,
             "local_model_sessions": False,
             "local_model_nights": False,
             "night_local_hours": False,
@@ -522,11 +538,7 @@ def extract_signals(census: dict, semantics: dict | None = None, themes: dict | 
         collection_authorized = bool(raw.get("collection_authorized")) or bool(
             _as_int(raw.get("collection_items")) > 0 or _as_int(raw.get("collection_plugins")) > 0)
 
-        days_active = _as_int(activity.get("days_active"))
-        if days_active <= 0:
-            heatmap = _opt_list(activity.get("heatmap"))
-            days_active = sum(1 for row in heatmap if isinstance(row, dict) and (
-                _as_int(row.get("sessions")) > 0 or _as_int(row.get("tokens")) > 0))
+        days_active = _active_days(activity)
         sessions_total = _as_int(sessions.get("total"))
         if sessions_total <= 0:
             sessions_total = sum(_as_int(row.get("sessions")) for row in agents if isinstance(row, dict))
@@ -543,6 +555,7 @@ def extract_signals(census: dict, semantics: dict | None = None, themes: dict | 
             "max_daily_agents": _as_int(raw.get("max_daily_agents")),
             "multi_agent_project_days": _as_int(raw.get("multi_agent_project_days")),
             "same_project_tool_switches": _as_int(raw.get("same_project_tool_switches")),
+            "local_model_sessions_all": _as_int(raw.get("local_model_sessions_all")),
             "local_model_sessions": _as_int(raw.get("local_model_sessions")),
             "local_model_nights": _as_int(raw.get("local_model_nights")),
             "night_local_hours": hours,
@@ -562,7 +575,7 @@ def extract_signals(census: dict, semantics: dict | None = None, themes: dict | 
             "night_sessions": _as_int(activity.get("night_sessions")),
             "night_share": _as_float(activity.get("night_share")),
             "night_hours": night_hours,
-            "latest_night": activity.get("latest_night") if isinstance(activity.get("latest_night"), dict) else None,
+            "latest_night": _night_evidence(activity),
             "agents_count": len([row for row in agents if isinstance(row, dict)]),
             "models_count": len([row for row in models if isinstance(row, dict)]),
             "projects_count": _as_int(projects.get("count")),
@@ -755,7 +768,8 @@ def _score_personas(signals: dict) -> tuple[dict[str, float], dict[str, bool]]:
     return scores, eligible
 
 
-def classify_persona(census: dict, semantics: dict | None = None, themes: dict | None = None) -> dict:
+def classify_persona(census: dict, semantics: dict | None = None, themes: dict | None = None, *,
+                     lang: str = "zh") -> dict:
     """按 6 类严谨阈值分类；证据不足返回 OBSERVED_HABIT（matched=False, art="neutral"）。"""
     signals = extract_signals(census, semantics, themes)
     scores, eligible = _score_personas(signals)
@@ -768,7 +782,8 @@ def classify_persona(census: dict, semantics: dict | None = None, themes: dict |
         # 只在达标的类里挑最高分；并列按 PERSONA_ORDER 固定顺序。
         best = max(PERSONA_ORDER, key=lambda pid: (scores.get(pid, 0.0), -PERSONA_ORDER.index(pid)))
         meta = PERSONA_META[best]
-        reason = f"命中 {best}：实测信号达到该类门槛（{scores[best]:.2f}）。"
+        reason = (f"Your activity matched {PERSONA_META_EN[best]['name']} with a score of {scores[best]:.2f}."
+                  if lang == "en" else f"命中 {best}：实测信号达到该类门槛（{scores[best]:.2f}）。")
         return {
             "id": best,
             "matched": True,
@@ -782,12 +797,15 @@ def classify_persona(census: dict, semantics: dict | None = None, themes: dict |
 
     name, line = _observed_name_and_line(signals)
     if days < MIN_DAYS_FOR_PERSONA or sessions < MIN_SESSIONS_FOR_PERSONA:
-        reason = (f"活跃 {days} 天 / {sessions} 场对话，样本偏轻或时间跨度不足，"
+        reason = ("There are too few active days or sessions to identify a pattern." if lang == "en" else
+                  f"活跃 {days} 天 / {sessions} 场对话，样本偏轻或时间跨度不足，"
                   f"诚实展示已观察到的习惯，不强行分型。")
     elif not signals.get("has_persona_signals"):
-        reason = "历史 census 缺少对话级交叉信号（区间重叠/同项目切换等），不拿工具总数硬凑分型。"
+        reason = ("The records lack details about overlapping sessions and tool changes within a project."
+                  if lang == "en" else "历史 census 缺少对话级交叉信号（区间重叠/同项目切换等），不拿工具总数硬凑分型。")
     else:
-        reason = "已观察到的信号没有达到六类中任何一类的严格门槛，不强行分型。"
+        reason = ("Your activity did not match any of the six patterns closely enough."
+                  if lang == "en" else "已观察到的信号没有达到六类中任何一类的严格门槛，不强行分型。")
     return {
         "id": OBSERVED_ID,
         "matched": False,
@@ -815,7 +833,7 @@ def _fmt_hour_range(hours: list[int]) -> str:
         lo -= 1
     while hi + 1 < len(hours) and hours[hi + 1] >= threshold:
         hi += 1
-    return f"{lo:02d}–{hi:02d} 时"
+    return f"{lo:02d}–{hi + 1:02d} 时"
 
 
 def _observed_name_and_line_en(signals: dict) -> tuple[str, str]:
@@ -991,19 +1009,19 @@ def _deterministic_copy(persona_id: str, matched: bool, signals: dict, lang: str
                 text = "No activity is recorded yet. This page stays honest and waits for the next session."
             elif days < MIN_DAYS_FOR_PERSONA or sessions < MIN_SESSIONS_FOR_PERSONA:
                 text = (f"You recorded {days} day(s) and {sessions} session(s) this year, "
-                        f"using {agents_count} AI agent(s). The sample is still light, so only the observed habit is shown.")
+                        f"using {agents_count} AI agent(s). Here is the habit the record shows.")
             else:
                 text = (f"You were active on {days} days across {sessions} sessions with "
-                        f"{agents_count} agent(s). The evidence is not enough to force a persona, so here is the honest picture.")
+                        f"{agents_count} agent(s). Your own rhythm comes through in the record.")
         else:
             if days <= 0 and sessions <= 0:
                 text = "这一年还没有留下可核实的记录，这一页先空着，等下一次敲键盘再写。"
             elif days < MIN_DAYS_FOR_PERSONA or sessions < MIN_SESSIONS_FOR_PERSONA:
                 text = (f"这一年留下了 {days} 天、{sessions} 场对话的记录，用过 {agents_count} 款 Agent。"
-                        f"样本还轻，先只把确实观察到的习惯摆在这里。")
+                        f"先从这里记着的习惯说起。")
             else:
                 text = (f"这一年有 {days} 天在干活、{sessions} 场对话，碰过 {agents_count} 款 Agent。"
-                        f"重叠与切换的证据还不够扎实，就先不给你硬贴标签。")
+                        f"你的用法里有自己的节奏，先按这些真实记录来写。")
         return privacy.scrub_text(text)
 
     if persona_id == "MULTI_WINDOW":
@@ -1082,15 +1100,13 @@ def _deterministic_copy(persona_id: str, matched: bool, signals: dict, lang: str
                         f"with one workflow stretched over {days_max} day(s). Repetition became a script.")
             else:
                 proj_txt = f"，横跨 {projects} 个项目" if projects else ""
-                text = (f"这一年你搭过或迭代过 {hits} 次自动化流程{proj_txt}，同一条流程最长跨了 {days_max} 天。"
-                        f"同一件事做两遍，第三遍就交给脚本。")
+                text = f"这一年你搭过或迭代过 {hits} 次自动化流程{proj_txt}，同一条流程最长跨了 {days_max} 天。"
         else:
             if en:
                 text = (f"Across {days} active days, you repeatedly turned manual steps into automation ({hits} times). "
                         f"Repetition became a reusable workflow.")
             else:
-                text = (f"活跃的 {days} 天里，你把定时任务、自启动与工作流反复固化下来（共 {hits} 处记录）。"
-                        f"同一件事做两遍，第三遍就交给脚本。")
+                text = f"活跃的 {days} 天里，你把定时任务、自启动与工作流反复固化下来（共 {hits} 处记录）。"
     else:  # TOOL_EXPLORER
         switches = int(signals.get("same_project_tool_switches", 0))
         if switches > 0:
@@ -1185,6 +1201,7 @@ def number_pool(census: dict, extra: Any = ()) -> tuple[set[str], list[float]]:
     for item in extra if isinstance(extra, (list, tuple, set)) else (extra,):
         if isinstance(item, str):
             for match in _NUM_RE.findall(item):
+                match = match.replace(",", "")
                 tokens.add(match)
                 f, _ = _number_forms(match)
                 tokens |= f
@@ -1201,6 +1218,7 @@ def number_pool(census: dict, extra: Any = ()) -> tuple[set[str], list[float]]:
             return
         if isinstance(obj, str):
             for match in _NUM_RE.findall(obj):
+                match = match.replace(",", "")
                 tokens.add(match)
                 tokens.add(match.rstrip("0") or "0" if "." in match else match)
                 forms, values = _number_forms(match)
@@ -1251,7 +1269,7 @@ def numbers_ok(text: str, pool: tuple[set[str], list[float]]) -> bool:
             return False
         if value in allowed_numbers:
             continue
-        if clean.rstrip("0").rstrip(".") in tokens:
+        if "." in clean and clean.rstrip("0").rstrip(".") in tokens:
             continue
         return False
     for token in _CN_NUM_RE.findall(text or ""):
@@ -1294,9 +1312,81 @@ def _unwrap_llm_copy(raw: Any) -> str:
     return text
 
 
+def _strip_subtitle(copy: str, subtitle: str) -> str:
+    """正文里若原样复述了页面副标题，去掉这一句并收口残留标点。"""
+    value = str(copy or "")
+    line = str(subtitle or "").strip()
+    if not value or not line or line not in value:
+        return value.strip()
+    value = re.sub(r"(?:[—–\-－~～]{1,}\s*)?" + re.escape(line), "", value)
+    value = re.sub(r"[，,、；;：:]\s*([。！？!?])", r"\1", value)
+    value = re.sub(r"([。！？!?])\1+", r"\1", value)
+    value = re.sub(r"[—–\-－~～，,、；;：:\s]+$", "", value).strip()
+    if value and value[-1] not in "。！？!?.":
+        value += "。"
+    return value.strip()
+
+
+_DAY_COUNT = re.compile(
+    r"(\d+|[一二两三四五六七八九十百零]+)\s*(?:个?活跃日|天|(?:active |consecutive )?days?\b)", re.I)
+_VOLUME = re.compile(
+    r"(?:\d[\d,.]*|[一二两三四五六七八九十百千万亿]+)\s*(?:[场次个款种轮万亿]|[kmb])?\s*"
+    r"(?:对话|聊天|工具|搭档|智能体|agents?|tokens?|chats?|sessions?|conversations?)"
+    r"|(?:对话|聊天|token|agent)\s*总[数量]|(?:聊|对话)了?\s*\d+\s*[场轮次]", re.I)
+
+
+def _usage_periods_ok(text: str, activity: dict, numbers: set[str]) -> bool:
+    """按用途校验天数。只有经日期或热力图核实的派生量才能进入本句数字池。"""
+    active = _active_days(activity)
+    streak = _as_int(activity.get("streak_days"))
+    for sentence in re.split(r"[。！？；!?\n;]|\.(?!\d)", text):
+        for match in _DAY_COUNT.finditer(sentence):
+            days = int(match[1]) if match[1].isdigit() else _cn_to_number(match[1])
+            before, after = sentence[:match.start()], sentence[match.end():]
+            consecutive = (re.search(r"(?:连续|连着|连跑|最长连)(?:活跃|有记录)?\s*$", before)
+                           or "consecutive" in match[0].lower()
+                           or re.match(r"\s*(?:没断|未中断|in a row|straight|streak)", after, re.I))
+            if consecutive:
+                if days != streak:
+                    return False
+            elif ("活跃日" in match[0] or "active" in match[0].lower()
+                  or re.search(r"(?:活跃|有记录)\s*$", before) or re.match(r"\s*(?:活跃|有记录)", after)):
+                if days != active:
+                    return False
+            # 「最长连续 4 天，全年共 19 场」的两个口径独立，逗号本身不切断「这 4 天，跑了 19 场」。
+            following = re.split(r"[,，]\s*(?:全年|今年|这一年|year[- ]round|this year)", after, 1, flags=re.I)[0]
+            preceding = re.split(r"[，,]", before)[-1] if consecutive else before
+            volumes = _VOLUME.findall(preceding + " " + following)
+            if not volumes or days == active:
+                continue
+            if consecutive:
+                start, end = activity.get("streak_start"), activity.get("streak_end")
+                if not start or not end:
+                    return False
+                rows = [r for r in _opt_list(activity.get("heatmap")) if isinstance(r, dict)
+                        and start <= str(r.get("date")) <= end]
+                if len(rows) != streak:
+                    return False
+                count = sum(_as_int(r.get("sessions")) for r in rows)
+                session_count = rf"(?:{count}\s*(?:[场次个轮]?\s*(?:对话|聊天)|chats?|sessions?|conversations?)|(?:聊|对话)了?\s*{count}\s*[场轮次])"
+                if not all(re.fullmatch(session_count, v, re.I) for v in volumes):
+                    return False
+                numbers.add(str(count))
+            else:
+                try:
+                    first = date.fromisoformat(str(activity.get("first_day")))
+                    last = date.fromisoformat(str(activity.get("last_day")))
+                except ValueError:
+                    return False
+                if days != (last - first).days + 1:
+                    return False
+                numbers.add(str(days))
+    return True
+
+
 def llm_text_ok(text: Any, *, census: dict, max_width: float, lang: str = "zh",
                 min_sentences: int | None = None, max_sentences: int | None = None,
-                min_width: float | None = None, extra_numbers: Any = ()) -> bool:
+                min_width: float | None = None, extra_numbers: Any = (), extra_numbers_only: bool = False) -> bool:
     """LLM 文案过闸：非空、无占位/markdown/JSON壳、隐私清洗幂等、数字可溯源、长度与句数达标。"""
     value = _clean_copy(_unwrap_llm_copy(text))
     if not value:
@@ -1307,7 +1397,7 @@ def llm_text_ok(text: Any, *, census: dict, max_width: float, lang: str = "zh",
         return False
     if "\n" in str(_unwrap_llm_copy(text) or "").strip():
         return False
-    if not _scrub_ok(value):
+    if BROKEN_PATH.search(value) or privacy.MACHINE_TOKEN.search(value) or report_metric_error(value) or not _scrub_ok(value):
         return False
     if localization.is_raw_request(value):
         return False
@@ -1323,10 +1413,14 @@ def llm_text_ok(text: Any, *, census: dict, max_width: float, lang: str = "zh",
         if max_sentences is not None and count > max_sentences:
             return False
     if lang == "en":
-        # 英文正文不能出现整段汉字；中文正文保留原样检查
-        if re.search(r"[\u4e00-\u9fff]", value):
+        from .narrative import _verbatim_quotes, language_allow_terms
+        if not localization.field_language_ok(
+                value, lang, allowed_terms=language_allow_terms(census, language=lang),
+                quote_pool=_verbatim_quotes(census, language=lang)):
             return False
-    pool = number_pool(census, extra=extra_numbers)
+    pool = number_pool({} if extra_numbers_only else census, extra=extra_numbers)
+    if not _usage_periods_ok(value, _opt_dict(census.get("activity")), pool[0]):
+        return False
     if not numbers_ok(value, pool):
         return False
     return True
@@ -1335,7 +1429,7 @@ def llm_text_ok(text: Any, *, census: dict, max_width: float, lang: str = "zh",
 def _llm_prompt_persona(persona_id: str, matched: bool, signals: dict, facts: list[list[str]],
                         census: dict, semantics: dict | None, themes: dict | None, lang: str) -> str:
     meta = PERSONA_META.get(persona_id)
-    persona_desc = (f"{meta['name']}（{persona_id}）：{meta['line']}" if meta and matched
+    persona_desc = (f"{meta['name']}（{persona_id}）" if meta and matched
                     else f"观察到的日常习惯（{persona_id}），不强行分型")
     projects = _project_names(census, semantics)[:4]
     themes_list = _theme_titles(themes)[:4]
@@ -1352,6 +1446,7 @@ def _llm_prompt_persona(persona_id: str, matched: bool, signals: dict, facts: li
         f"真实主题：{'、'.join(themes_list) if themes_list else '无'}\n"
         f"真实原话（只作语气参考，禁止整句照抄）：{'；'.join(prompts) if prompts else '无'}\n"
         "要求：\n"
+        "0. 页面副标题已单独展示，正文不要再复述副标题。\n"
         f"1. {language_line}{contract['min_sentences']}-{contract['max_sentences']} 句话，"
         f"口语克制、有画面感，至少 {int(contract['min_width'])} 个全角字符且总宽度不超过 "
         f"{int(contract['max_width'])} 个全角字符（中文 1 字=1，英文半角=0.5）。\n"
@@ -1368,12 +1463,22 @@ def build_persona(census: dict, semantics: dict | None = None, themes: dict | No
     且必须通过长度、句数、隐私清洗与数字溯源校验，不通过自动回退确定性文案（engine="deterministic"）。
     """
     language = "en" if str(lang or "").strip().lower() == "en" else "zh"
-    decision = classify_persona(census, semantics, themes)
+    decision = classify_persona(census, semantics, themes, lang=language)
     persona_id = str(decision.get("id") or OBSERVED_ID)
     matched = bool(decision.get("matched"))
     signals = _opt_dict(decision.get("signals"))
     facts = _build_facts(persona_id, matched, signals, lang=language)
     deterministic_copy = _deterministic_copy(persona_id, matched, signals, language)
+    if language == "en":
+        if matched and persona_id in PERSONA_META_EN:
+            disp_name = PERSONA_META_EN[persona_id]["name"]
+            disp_line = PERSONA_META_EN[persona_id]["line"]
+        else:
+            disp_name, disp_line = _observed_name_and_line_en(signals)
+    else:
+        disp_name = str(decision.get("name") or "")
+        disp_line = str(decision.get("line") or "")
+    deterministic_copy = _strip_subtitle(normalize_report_copy(deterministic_copy), disp_line)
     if fullwidth_len(deterministic_copy) > COPY_MAX_WIDTH:
         deterministic_copy = deterministic_copy[:int(COPY_MAX_WIDTH)]  # 极端兜底，正常模板远短于上限
 
@@ -1390,7 +1495,7 @@ def build_persona(census: dict, semantics: dict | None = None, themes: dict | No
             f"{k}={v}" for k, v in signals.items()
             if isinstance(v, (int, float)) and not isinstance(v, bool)
         ]
-        cleaned_raw = _unwrap_llm_copy(raw)
+        cleaned_raw = _strip_subtitle(localization.format_prose(_unwrap_llm_copy(raw), normalize_report_copy), disp_line)
         contract = PERSONA_COPY_CONTRACT
         if llm_text_ok(cleaned_raw, census=census, max_width=contract["max_width"], lang=language,
                         min_sentences=contract["min_sentences"],
@@ -1399,15 +1504,6 @@ def build_persona(census: dict, semantics: dict | None = None, themes: dict | No
             copy = _clean_copy(cleaned_raw)
             engine = "llm"
 
-    if language == "en":
-        if matched and persona_id in PERSONA_META_EN:
-            disp_name = PERSONA_META_EN[persona_id]["name"]
-            disp_line = PERSONA_META_EN[persona_id]["line"]
-        else:
-            disp_name, disp_line = _observed_name_and_line_en(signals)
-    else:
-        disp_name = str(decision.get("name") or "")
-        disp_line = str(decision.get("line") or "")
     return {
         "id": persona_id,
         "matched": matched,

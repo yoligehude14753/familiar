@@ -157,9 +157,9 @@ def _install(monkeypatch, *, fail_persona_llm: bool = False):
                                  "call": call, "lang": lang})
         if call is not None:
             call("硬件文案")
-        return {"mode": "ideal", "title": "你的理想硬件", "lead": "给多线并行的你",
-                "panel_title": "多路并行工作站 · 建议配置",
-                "facts": [["统一内存", "64 GB"]], "body": "推荐理由", "footer_note": "",
+        return {"mode": "ideal", "title": "最适合你的 Agent Computer", "lead": "给多线并行的你",
+                "panel_title": "多路并行 · Qwen4 35B-A3B",
+                "facts": [["显存", "96 GB"], ["显存带宽", "600 GB/s"], ["流畅并发", "5 路"]], "body": "推荐理由", "footer_note": "",
                 "evidence": {"has_local_history": False, "detected_machine": None,
                              "workload_tags": ["multi_agent"]},
                 "engine": "llm" if call is not None else "deterministic"}
@@ -208,7 +208,10 @@ def test_generate_writes_persona_v3_and_hardware_v3_into_angles(tmp_path, monkey
     angles = state["angles"]
     assert angles["persona_v3"]["id"] == "MULTI_WINDOW"
     assert angles["hardware_v3"]["mode"] == "ideal"
-    assert angles["hardware_v3"]["facts"] == [["统一内存", "64 GB"]]
+    assert angles["hardware_v3"]["title"] == "最适合你的 Agent Computer"
+    assert angles["hardware_v3"]["panel_title"] == "多路并行 · Qwen4 35B-A3B"
+    assert angles["hardware_v3"]["footer_note"] == ""
+    assert angles["hardware_v3"]["facts"] == [["显存", "96 GB"], ["显存带宽", "600 GB/s"], ["流畅并发", "5 路"]]
     # 两段都拿到了与 angles.build 相同的调用器与语言，并且 render 拿到的 angles 已包含两块。
     assert seen["persona"][0]["call"] is not None and seen["persona"][0]["lang"] == "zh"
     assert seen["hardware"][0]["call"] is not None and seen["hardware"][0]["lang"] == "zh"
@@ -238,7 +241,7 @@ def test_reangle_refreshes_persona_v3_and_hardware_v3_in_angles(tmp_path, monkey
     assert result["ok"] is True
     state = rpc.load_state(app)
     assert state["angles"]["persona_v3"]["name"] == "多窗指挥官"
-    assert state["angles"]["hardware_v3"]["title"] == "你的理想硬件"
+    assert state["angles"]["hardware_v3"]["title"] == "最适合你的 Agent Computer"
     assert (len(seen["persona"]), len(seen["hardware"])) == (before[0] + 1, before[1] + 1)
     assert seen["persona"][-1]["call"] is not None and seen["hardware"][-1]["call"] is not None
 

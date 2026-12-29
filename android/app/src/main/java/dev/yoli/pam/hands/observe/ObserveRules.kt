@@ -2,6 +2,8 @@
 // 系统界面与 Familiar 自己不读（读多勤由 ScreenPacing 管）。纯 Kotlin。
 package dev.yoli.pam.hands.observe
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneText
 import java.util.concurrent.ConcurrentHashMap
 
 object ObserveRules {
@@ -40,5 +42,5 @@ object ObserveRules {
         return "bank" in p || "password" in p || "keepass" in p || "authenticator" in p
     }
 
-    const val CREDENTIAL_NOTE = "这是密码类 App，请你自己操作。Familiar 不在密码管理器、验证器、银行这类 App 里点按或输入；你弄好了告诉我，我接着做。"
+    val CREDENTIAL_NOTE get() = phoneText(R.string.phone_step_credential_app)
 }

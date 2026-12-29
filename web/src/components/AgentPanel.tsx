@@ -122,7 +122,7 @@ function Wardrobe() {
         </div>}
         <p className="mili-note">{t('每天按心情换一套。你选的会穿到今天结束。')}</p>
       </div>
-      {localOnly && <p className="mili-note">{t('仅保存在这台设备上')}</p>}
+      {localOnly && <p className="mili-note">{t('已保存在这台设备上')}</p>}
       {error && <p className="mili-note" role="alert">{error}</p>}
     </section>
   )

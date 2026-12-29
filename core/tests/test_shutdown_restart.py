@@ -684,3 +684,10 @@ async def test_handoff_ready_skips_during_shutdown_and_when_session_busy(app, fa
     await asyncio.wait_for(t_chat, 5)
     await settle(app)
     assert app.db.one("SELECT delivered FROM subagents WHERE agent_id=?", (aid2,))["delivered"] == 1
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

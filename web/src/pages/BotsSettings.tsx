@@ -181,7 +181,7 @@ function EditBot({ b, onSaved }: { b: Bot; onSaved: () => void }) {
         <div className="gi-field"><span className="t-caption gi-label">{t('工具')}</span>
           <Toggle on={!tools.length} label={t('同主 Bot（全部工具）')} onChange={(v) => setTools(v ? [] : ['pam'])} />
           {TOOL_NS.map(([n, label]) => <Toggle key={n} on={tools.includes(n)} label={label} onChange={(v) => setTools(v ? [...tools, n] : tools.filter((x) => x !== n))} />)}
-          {extra.length > 0 && <details className="t-caption"><summary>{t('详情')}</summary>{t('另外还允许：{0}', extra.join(', '))}</details>}
+          {extra.length > 0 && <details className="t-caption"><summary>{t('详情')}</summary>{t('另有 {0} 项工具权限', extra.length)}</details>}
         </div>
         {err && <p className="t-caption gi-err" role="alert">{err}</p>}
         <hr className="sb-sep" />

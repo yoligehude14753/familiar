@@ -3,6 +3,8 @@
 // Apache-2.0，commit 7172c913）收窄而来：Mika 用原生工具调用，Core 的 llm.proxy 只回文字，所以改成一步一个 JSON 动作。纯 Kotlin，单测直接跑。
 package dev.yoli.pam.hands.mika
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneText
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -16,23 +18,44 @@ sealed class MikaAction {
     abstract fun describe(): String
 
     /** 给用户看的说法（任务卡、结果里）：不带元素编号、坐标和 up / down 这类内部写法。 */
-    open fun said(): String = describe()
+    fun said(): String = when (this) {
+        is Tap -> if (label.isBlank()) phoneText(if (long) R.string.phone_step_hold_screen else R.string.phone_step_tap_screen)
+            else phoneText(if (long) R.string.phone_step_hold else R.string.phone_step_tap, label.take(20))
+        is Type -> phoneText(R.string.phone_step_type)
+        is Clear -> phoneText(R.string.phone_step_clear)
+        Enter -> phoneText(R.string.phone_step_enter)
+        is Scroll -> phoneText(when (direction) {
+            "up" -> R.string.phone_step_up
+            "left" -> R.string.phone_step_left
+            "right" -> R.string.phone_step_right
+            else -> R.string.phone_step_down
+        })
+        is Swipe -> phoneText(R.string.phone_step_swipe)
+        Back -> phoneText(R.string.phone_step_back)
+        Home -> phoneText(R.string.phone_step_home)
+        is OpenApp -> phoneText(R.string.phone_step_open_app)
+        is OpenLink -> phoneText(R.string.phone_step_open_link)
+        is Wait -> phoneText(R.string.phone_step_wait)
+        is Done -> phoneText(R.string.phone_step_done)
+        is AskUser -> phoneText(R.string.phone_step_ask)
+        is HandToUser -> phoneText(R.string.phone_step_handover)
+        is Infeasible -> phoneText(R.string.phone_step_infeasible)
+        is Steps -> phoneText(R.string.phone_step_steps, steps.size)
+        is Look -> phoneText(R.string.phone_step_look)
+    }
 
     /** 点 [ref]（最近一屏的 @eN）或 0–999 坐标 [x],[y]；[label] 是模型说它要点的按钮文字（双证据审批用）。
      *  [risk]：模型报的这一下点下去的风险（money / outbound / destructive / none，小写原样）；没报为 null，由 PhoneGuard.checkMika 当作要审批。 */
     data class Tap(val ref: String?, val x: Int?, val y: Int?, val label: String, val long: Boolean = false, val risk: String? = null) : MikaAction() {
         override fun describe() = (if (long) "长按 " else "点 ") + (ref ?: "($x,$y)") + (if (label.isNotBlank()) " 「$label」" else "")
-        override fun said() = (if (long) "长按" else "点") + (if (label.isNotBlank()) "「${label.take(20)}」" else "屏幕")
     }
     /** 往 [ref]（不给就是当前有输入焦点的框；给了 0–999 坐标 [x],[y] 就先点那个框）里整段写入 [text]；[enter] 写完按回车。
      *  坐标用于节点树里看不到的框（内嵌网页、自绘输入框）：先点中再经内置助手打字。 */
     data class Type(val ref: String?, val text: String, val enter: Boolean, val x: Int? = null, val y: Int? = null) : MikaAction() {
         override fun describe() = "输入 ${ref ?: if (x != null && y != null) "($x,$y)" else "焦点框"} 「${text.take(40)}」" + if (enter) " 回车" else ""
-        override fun said() = "输入文字"
     }
     data class Clear(val ref: String?) : MikaAction() {
         override fun describe() = "清空 ${ref ?: "焦点框"}"
-        override fun said() = "清空输入框"
     }
     data object Enter : MikaAction() {
         override fun describe() = "回车"
@@ -40,11 +63,9 @@ sealed class MikaAction {
     /** [direction] 是想看的内容在哪边：down 看下面的。 */
     data class Scroll(val direction: String, val ref: String?) : MikaAction() {
         override fun describe() = "滚动 $direction" + (ref?.let { " $it" } ?: "")
-        override fun said() = when (direction) { "up" -> "往上翻"; "left" -> "往左翻"; "right" -> "往右翻"; else -> "往下翻" }
     }
     data class Swipe(val x1: Int, val y1: Int, val x2: Int, val y2: Int) : MikaAction() {
         override fun describe() = "滑动 ($x1,$y1)→($x2,$y2)"
-        override fun said() = "滑动屏幕"
     }
     data object Back : MikaAction() {
         override fun describe() = "返回"
@@ -61,7 +82,6 @@ sealed class MikaAction {
     }
     data class Wait(val ms: Long) : MikaAction() {
         override fun describe() = "等 ${ms} ms"
-        override fun said() = "等页面加载"
     }
     data class Done(val answer: String) : MikaAction() {
         override fun describe() = "完成"
@@ -188,7 +208,7 @@ sealed class MikaAction {
             "wait" -> Wait(((o.i("ms") ?: ((o.i("seconds") ?: 1) * 1000))).toLong().coerceIn(200, 5_000))
             "done", "finish" -> Done(o.s("answer") ?: o.s("result") ?: "")
             "ask_user" -> o.s("question")?.let { AskUser(it, options(o)) }
-            "hand_to_user", "handoff" -> HandToUser(o.s("reason") ?: "这一步要你自己在手机上操作")
+            "hand_to_user", "handoff" -> HandToUser(o.s("reason") ?: phoneText(R.string.phone_step_credential_app))
             "infeasible" -> Infeasible(o.s("reason") ?: "")
             "look", "screenshot", "need_screenshot" -> Look(o.s("reason") ?: "")
             "steps", "do_steps" -> steps(o["steps"] as? JsonArray)

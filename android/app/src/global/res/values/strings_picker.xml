@@ -17,4 +17,8 @@
     <string name="pick_read_failed">Couldn\'t read that image — pick another</string>
     <string name="pick_album_one">The gallery entry on this phone hands back one image at a time; tap again to add more</string>
     <string name="pick_share_empty">Couldn\'t read what was shared. Try another file.</string>
+    <string name="pick_share_denied_fmt">Cannot access %1$d attachment(s). Check permissions and share again.</string>
+    <string name="pick_share_read_failed_fmt">Cannot read %1$d attachment(s). Check the files and share again.</string>
+    <string name="pick_share_delivery_failed_fmt">Couldn\'t add %1$d attachment(s) to chat. Please share again.</string>
+    <string name="pick_share_mixed_failed_fmt">Couldn\'t read or add %1$d attachment(s) to chat. Please share again.</string>
 </resources>

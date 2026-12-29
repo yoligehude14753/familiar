@@ -25,15 +25,20 @@ __all__ = ["AgentWorkers", "ensure_schema", "routes"]
 OWNER = "U25-entry-shell"
 TASKS_TABLE = "agent_worker_tasks"
 NODES_TABLE = "agent_worker_nodes"
+_DUE_RUNNING = "status='running' AND (lease_expires_at IS NULL OR lease_expires_at<=?)"
+_DUE_QUEUED = "status='queued' AND expires_at IS NOT NULL AND expires_at<=?"
+_DUE_TASK = f"({_DUE_RUNNING}) OR ({_DUE_QUEUED})"
 MAX_ID_LEN = 256
 MAX_TYPE_LEN = 128
 MAX_CAPABILITY_LEN = 128
 MAX_CAPABILITIES = 64
-MAX_CONCURRENCY = 64
 MAX_PAYLOAD_BYTES = 64 * 1024
 MAX_OUTPUT_BYTES = 8 * 1024
 MAX_ERROR_BYTES = 2 * 1024
 DEFAULT_LEASE_S = 60.0
+NODE_LEASE_S = 60.0
+EXECUTOR_CAPABILITIES = ("agent.computer.dsh", "agent.computer.codex")
+CLI_CAPABILITIES = (*EXECUTOR_CAPABILITIES, "agent.computer.claude")
 STATUSES = ("queued", "running", "completed", "failed", "unknown", "cancelled", "expired")
 TERMINAL_STATUSES = frozenset({"completed", "failed", "unknown", "cancelled", "expired"})
 RESUME_POLICIES = ("retry_safe", "unknown")
@@ -73,14 +78,47 @@ SCHEMA = [
   node_id TEXT PRIMARY KEY,
   capabilities TEXT NOT NULL,
   max_concurrency INTEGER NOT NULL,
-  updated_at REAL NOT NULL
+  updated_at REAL NOT NULL,
+  lease_expires_at REAL,
+  is_local INTEGER NOT NULL DEFAULT 0
 );""",
 ]
 
 
 def ensure_schema(db: Any) -> None:
     """建本模块的表和索引（幂等；只走 DB.ensure，不碰其它模块的表）。"""
-    db.ensure(SCHEMA)
+    db.ensure(SCHEMA, columns={NODES_TABLE: {
+        "lease_expires_at": "REAL",
+        "is_local": "INTEGER NOT NULL DEFAULT 0",
+    }})
+
+
+def _conn_is_local(conn: Any) -> bool:
+    """认证连接是否来自本机（用于优先本机外部 Agent）。只读连接身份，不信报文自称。"""
+    if conn is None:
+        return False
+    origin = getattr(conn, "origin", None)
+    if origin is not None:
+        if str(getattr(origin, "route", "") or "") == "local":
+            return True
+        this_machine = getattr(origin, "this_machine", None)
+        if callable(this_machine):
+            try:
+                if this_machine():
+                    return True
+            except (AttributeError, TypeError, ValueError):
+                pass
+    if str(getattr(conn, "via", "") or "") == "local":
+        return True
+    return bool(getattr(conn, "local", False) or getattr(conn, "is_local", False))
+
+
+def _node_row_is_local(node: dict | None) -> bool:
+    if not isinstance(node, dict):
+        return False
+    if bool(node.get("local") or node.get("is_local")):
+        return True
+    return str(node.get("route") or node.get("via") or "") == "local"
 
 
 def _bad(param: str, message: str) -> RpcError:
@@ -226,21 +264,21 @@ def _row_to_task(row: Any) -> dict:
     }
 
 
-def _require_node(conn: Any) -> str:
+def _require_node(conn: Any, en: bool) -> str:
     """只认已认证连接的主体节点；不读报文里的 node_id，也不回退 conn.node_ids。"""
     if conn is None:
-        raise RpcError("forbidden", "这个接口只允许已认证的 Agent Computer 节点调用")
+        raise RpcError("forbidden", "Sign in on this device before connecting to the Agent Computer." if en else "请先登录设备，再连接 Agent Computer。")
     who = trust.who_of(conn) or {}
     node_id = trust.subject_of(conn)
     if not node_id:
-        raise RpcError("forbidden", "这条连接没有已认证的节点主体")
+        raise RpcError("forbidden", "Sign in on this device first." if en else "请先登录设备。")
     if not isinstance(who, dict):
-        raise RpcError("forbidden", "这条连接的身份信息不完整")
+        raise RpcError("forbidden", "The device could not be verified. Sign in again." if en else "无法确认设备身份，请重新登录。")
     platform = who.get("platform")
     if who.get("internal") or platform == "core" or node_id in INTERNAL_NODES:
-        raise RpcError("forbidden", "内部连接或 Familiar 对端不能当 Agent Computer 执行节点")
+        raise RpcError("forbidden", "Use a signed-in device to accept tasks from the Agent Computer." if en else "请使用已登录的设备接收 Agent Computer 的任务。")
     if platform is not None and platform not in PLATFORMS:
-        raise RpcError("forbidden", "只有已登录的设备节点能领取 Agent Computer 任务")
+        raise RpcError("forbidden", "Only signed-in devices can accept tasks from the Agent Computer." if en else "只有已登录的设备能接收 Agent Computer 的任务。")
     return node_id
 
 
@@ -254,11 +292,13 @@ def _service(app: Any) -> "AgentWorkers":
 class AgentWorkers:
     """持久化队列 + 节点认领/回调协议。实例不保存任务写状态，所有状态变化都落 SQLite。"""
 
-    def __init__(self, app: Any, *, lease_s: float = DEFAULT_LEASE_S, clock: Any = None) -> None:
+    def __init__(self, app: Any, *, lease_s: float = DEFAULT_LEASE_S, node_lease_s: float = NODE_LEASE_S,
+                 clock: Any = None) -> None:
         self.app = app
         self.db = app.db
         self.lease_s = _lease_seconds(lease_s)
-        self.clock = clock or time.time
+        self.node_lease_s = _lease_seconds(node_lease_s)
+        self.clock = clock or (lambda: time.time())
         ensure_schema(self.db)
 
     def _now(self) -> float:
@@ -330,10 +370,21 @@ class AgentWorkers:
             return _row_to_task(row)
 
     def get(self, task_id: str) -> dict | None:
-        row = self.db.one(f"SELECT * FROM {TASKS_TABLE} WHERE task_id=?", (task_id,))
+        # 最后一台执行设备离线后只剩父任务轮询。正常轮询只按主键读，过期才进写事务复核。
+        now = self._now()
+        row = self.db.one(f"SELECT *, ({_DUE_TASK}) AS due FROM {TASKS_TABLE} WHERE task_id=?", (now, now, task_id))
+        if row is not None and row["due"]:
+            with self.db.write() as c:
+                self._sweep_tx(c, self._now())
+                row = c.execute(f"SELECT * FROM {TASKS_TABLE} WHERE task_id=?", (task_id,)).fetchone()
         return _row_to_task(row) if row is not None else None
 
     def list_tasks(self, *, status: str | None = None, parent_session_id: str | None = None) -> list[dict]:
+        # 先结算再按目标状态筛选，否则只查 unknown / queued 时看不到刚过期的 running。
+        now = self._now()
+        if self.db.one(f"SELECT 1 FROM {TASKS_TABLE} WHERE {_DUE_TASK} LIMIT 1", (now, now)):
+            with self.db.write() as c:
+                self._sweep_tx(c, self._now())
         clauses, args = [], []
         if status is not None:
             clauses.append("status=?")
@@ -345,13 +396,102 @@ class AgentWorkers:
         rows = self.db.all(f"SELECT * FROM {TASKS_TABLE}{where} ORDER BY created_at, rowid", tuple(args))
         return [_row_to_task(row) for row in rows]
 
+    def _node_rows_by_id(self) -> dict[str, dict]:
+        nodes = getattr(self.app, "nodes", None)
+        if nodes is None:
+            return {}
+        try:
+            from ..mesh.nodes import public_nodes_of
+
+            rows = public_nodes_of(nodes)
+        except (AttributeError, ImportError, TypeError, ValueError):
+            lister = getattr(nodes, "list", None)
+            rows = lister() if callable(lister) else []
+        if not isinstance(rows, (list, tuple)):
+            return {}
+        return {
+            str(row["node_id"]): row for row in rows
+            if isinstance(row, dict) and isinstance(row.get("node_id"), str) and row.get("node_id")
+        }
+
+    def _active_by_node(self, c: Any, now: float) -> dict[str, int]:
+        rows = c.execute(
+            f"SELECT worker_node_id, COUNT(*) AS n FROM {TASKS_TABLE} "
+            "WHERE status='running' AND worker_node_id IS NOT NULL "
+            "AND lease_expires_at IS NOT NULL AND lease_expires_at>? GROUP BY worker_node_id",
+            (now,),
+        ).fetchall()
+        return {str(r["worker_node_id"]): int(r["n"] or 0) for r in rows}
+
+    def _worker_capabilities(self, row: Any) -> set[str]:
+        try:
+            caps = json.loads(row["capabilities"] or "[]")
+        except (TypeError, ValueError):
+            return set()
+        return {str(c) for c in caps if isinstance(c, str) and c} if isinstance(caps, list) else set()
+
+    def _lease_valid_at(self, lease: Any, now: float) -> bool:
+        return lease is not None and float(lease) > now
+
+    def node_lease_valid(self, node_id: str, *, now: float | None = None) -> bool:
+        """节点存活租约是否仍有效；在线判定、候选选择、额度快照共用这一处。"""
+        if not isinstance(node_id, str) or not node_id:
+            return False
+        row = self.db.one(f"SELECT lease_expires_at FROM {NODES_TABLE} WHERE node_id=?", (node_id,))
+        if row is None:
+            return False
+        return self._lease_valid_at(row["lease_expires_at"], self._now() if now is None else float(now))
+
+    def _rank_candidates_tx(
+        self,
+        c: Any,
+        *,
+        required_options: dict[str, list[tuple[str, ...]]],
+        authorized: set[str] | None,
+        online: set[str],
+        now: float,
+        exclude: set[str],
+    ) -> list[tuple[tuple, str, str, tuple[str, ...], int, int | None]]:
+        """按 (is_local desc, available desc, load_ratio asc, node_id asc) 排序所有合格节点。"""
+        active = self._active_by_node(c, now)
+        node_rows = self._node_rows_by_id()
+        out: list[tuple[tuple, str, str, tuple[str, ...], int, int | None]] = []
+        for row in c.execute(f"SELECT * FROM {NODES_TABLE}"):
+            node_id = str(row["node_id"])
+            if node_id in exclude or node_id not in online:
+                continue
+            if authorized is not None and node_id not in authorized:
+                continue
+            if not self._lease_valid_at(row["lease_expires_at"], now):
+                continue
+            caps = self._worker_capabilities(row)
+            picked: tuple[str, ...] | None = None
+            for required in required_options.get(node_id, ()):
+                if all(cap in caps for cap in required):
+                    picked = required
+                    break
+            if picked is None:
+                continue
+            limit = row["max_concurrency"] or None
+            now_active = int(active.get(node_id, 0))
+            available = limit - now_active if limit is not None else math.inf
+            if available <= 0:
+                continue
+            stored_local = bool(row["is_local"]) if "is_local" in row.keys() else False
+            is_local = stored_local or _node_row_is_local(node_rows.get(node_id))
+            load_ratio = now_active / limit if limit is not None else now_active
+            key = (0 if is_local else 1, -available, load_ratio, node_id)
+            out.append((key, node_id, node_id, picked, now_active, limit))
+        out.sort(key=lambda item: item[0])
+        return out
+
     def select_unique_candidate(
         self,
         required_capability: str | tuple[str, ...] | list[str],
         authorized_node_ids: Any,
         online_node_ids: Any,
     ) -> str | None:
-        """返回唯一同时获项目授权、当前在线且已登记该 worker capability 的节点。"""
+        """多候选择优：返回同时获项目授权、在线、租约有效、能力匹配且有空闲槽位的最优节点。"""
         required = (
             (_require_text("required_capability", required_capability, limit=MAX_CAPABILITY_LEN),)
             if isinstance(required_capability, str)
@@ -364,29 +504,102 @@ class AgentWorkers:
         )
         if not required:
             return None
-        if not isinstance(authorized_node_ids, (list, tuple, set, frozenset)):
+        if authorized_node_ids is not None and not isinstance(authorized_node_ids, (list, tuple, set, frozenset)):
             return None
         if not isinstance(online_node_ids, (list, tuple, set, frozenset)):
             return None
-        authorized = {str(node_id) for node_id in authorized_node_ids if isinstance(node_id, str) and node_id}
+        authorized = None if authorized_node_ids is None else {
+            str(node_id) for node_id in authorized_node_ids if isinstance(node_id, str) and node_id
+        }
         online = {str(node_id) for node_id in online_node_ids if isinstance(node_id, str) and node_id}
-        eligible: list[str] = []
-        for row in self.db.all(f"SELECT node_id, capabilities FROM {NODES_TABLE}"):
-            node_id = str(row["node_id"])
-            if node_id not in authorized or node_id not in online:
-                continue
-            try:
-                capabilities = json.loads(row["capabilities"] or "[]")
-            except (TypeError, ValueError):
-                continue
-            if isinstance(capabilities, list) and all(capability in capabilities for capability in required):
-                eligible.append(node_id)
-        return eligible[0] if len(eligible) == 1 else None
+        now = self._now()
+        with self.db.write() as c:
+            node_ids = [str(r["node_id"]) for r in c.execute(f"SELECT node_id FROM {NODES_TABLE}")]
+            ranked = self._rank_candidates_tx(
+                c,
+                required_options={node_id: [required] for node_id in node_ids},
+                authorized=authorized,
+                online=online,
+                now=now,
+                exclude=set(),
+            )
+        return ranked[0][1] if ranked else None
 
-    def supports_node(self, node_id: str, required_capability: str | tuple[str, ...] | list[str]) -> bool:
+    def select_candidate_for_executors(
+        self,
+        project_id: str | None,
+        authorized_node_ids: Any,
+        online_node_ids: Any,
+        *,
+        executor_capabilities: tuple[str, ...] = EXECUTOR_CAPABILITIES,
+        exclude_node_ids: Any = (),  # default-ok: () = 不排除任何候选节点（重路由时显式传要排除的节点）
+    ) -> tuple[str, str] | None:
+        """在 dsh / codex 等真实注册执行器能力中择优，返回 (node_id, required_capability)。"""
+        if authorized_node_ids is not None and not isinstance(authorized_node_ids, (list, tuple, set, frozenset)):
+            return None
+        if not isinstance(online_node_ids, (list, tuple, set, frozenset)):
+            return None
+        authorized = None if authorized_node_ids is None else {
+            str(node_id) for node_id in authorized_node_ids if isinstance(node_id, str) and node_id
+        }
+        online = {str(node_id) for node_id in online_node_ids if isinstance(node_id, str) and node_id}
+        bases = tuple(str(base) for base in executor_capabilities if isinstance(base, str) and base)
+        if not bases:
+            return None
+        now = self._now()
+        with self.db.write() as c:
+            node_ids = [str(r["node_id"]) for r in c.execute(f"SELECT node_id FROM {NODES_TABLE}")]
+            options: dict[str, list[tuple[str, ...]]] = {}
+            for node_id in node_ids:
+                opts: list[tuple[str, ...]] = []
+                for base in bases:
+                    req: tuple[str, ...] = (base, f"{base}.project:{project_id}") if project_id else (base,)
+                    opts.append(req)
+                options[node_id] = opts
+            ranked = self._rank_candidates_tx(
+                c,
+                required_options=options,
+                authorized=authorized,
+                online=online,
+                now=now,
+                exclude={str(x) for x in exclude_node_ids if isinstance(x, str) and x},
+            )
+        if not ranked:
+            return None
+        _key, node_id, _same, picked, _active, _limit = ranked[0]
+        return node_id, picked[0]
+
+    def executor_capability_for(
+        self,
+        node_id: str,
+        project_id: str | None = None,  # default-ok: None = 不限定项目目录映射，按节点已登记执行器能力判定
+        *,
+        executor_capabilities: tuple[str, ...] = EXECUTOR_CAPABILITIES,
+    ) -> str | None:
+        """这个节点当前租约有效、真实登记的可用执行器能力（优先 DSH，其次 Codex）。"""
+        if not isinstance(node_id, str) or not node_id:
+            return None
+        now = self._now()
+        row = self.db.one(f"SELECT * FROM {NODES_TABLE} WHERE node_id=?", (node_id,))
+        if row is None or not self._lease_valid_at(row["lease_expires_at"], now):
+            return None
+        caps = self._worker_capabilities(row)
+        for base in executor_capabilities:
+            if base not in caps:
+                continue
+            if project_id and f"{base}.project:{project_id}" not in caps:
+                continue
+            return base
+        return None
+
+    def supports_node(self, node_id: str, required_capability: str | tuple[str, ...] | list[str],
+                      *, require_lease: bool = True) -> bool:
         """只认由认证 worker RPC 登记的能力；普通 node command 不能替代 durable worker registration。"""
-        row = self.db.one(f"SELECT capabilities FROM {NODES_TABLE} WHERE node_id=?", (_require_text("node_id", node_id),))
+        row = self.db.one(f"SELECT capabilities, lease_expires_at FROM {NODES_TABLE} WHERE node_id=?",
+                          (_require_text("node_id", node_id),))
         if row is None:
+            return False
+        if require_lease and not self._lease_valid_at(row["lease_expires_at"], self._now()):
             return False
         try:
             capabilities = json.loads(row["capabilities"] or "[]")
@@ -398,9 +611,15 @@ class AgentWorkers:
         )
 
     def registered_nodes(self) -> list[dict]:
-        """已登记的 DSH Worker 能力事实（合法来源只有认证 worker RPC 的 register_node）。"""
+        """已登记的 Agent Worker 能力事实（合法来源只有认证 worker RPC 的 register_node / heartbeat）。"""
+        now = self._now()
         out: list[dict] = []
-        for row in self.db.all(f"SELECT node_id, capabilities, max_concurrency, updated_at FROM {NODES_TABLE} ORDER BY node_id"):
+        # 移除配对立即生效，不等旧租约到期。本机独立登记可能没有 devices 行，不能用内连接过滤。
+        for row in self.db.all(
+            f"SELECT node_id, capabilities, max_concurrency, updated_at, lease_expires_at, is_local "
+            f"FROM {NODES_TABLE} AS w WHERE w.is_local=0 OR NOT EXISTS "
+            "(SELECT 1 FROM devices AS d WHERE d.node_id=w.node_id AND d.removed_at IS NOT NULL) ORDER BY w.node_id"
+        ):
             try:
                 caps = json.loads(row["capabilities"] or "[]")
             except (TypeError, ValueError):
@@ -410,26 +629,30 @@ class AgentWorkers:
             out.append({
                 "node_id": str(row["node_id"]),
                 "capabilities": sorted({str(c) for c in caps if isinstance(c, str) and c}),
-                "max_concurrency": max(1, int(row["max_concurrency"] or 1)),
+                "max_concurrency": row["max_concurrency"] or None,
                 "updated_at": float(row["updated_at"] or 0.0),
+                "lease_expires_at": float(row["lease_expires_at"]) if row["lease_expires_at"] is not None else None,
+                "lease_valid": self._lease_valid_at(row["lease_expires_at"], now),
+                "is_local": bool(row["is_local"]) if "is_local" in row.keys() else False,
             })
         return out
 
     def worker_snapshot(self) -> list[dict]:
-        """registered_nodes + 当前 running 任务数 / 可用并发（只读观察快照，不作为物理容量来源）。"""
-        active_rows = self.db.all(
-            f"SELECT worker_node_id, COUNT(*) AS n FROM {TASKS_TABLE} "
-            "WHERE status='running' AND worker_node_id IS NOT NULL GROUP BY worker_node_id"
-        )
-        active = {str(r["worker_node_id"]): int(r["n"] or 0) for r in active_rows}
+        """registered_nodes + 未过期 task lease 的 running 数 / 可用并发（只读观察快照）。"""
+        now = self._now()
+        with self.db.write() as c:
+            active = self._active_by_node(c, now)
         out: list[dict] = []
         for node in self.registered_nodes():
             now_active = active.get(node["node_id"], 0)
-            limit = max(1, int(node["max_concurrency"]))
+            limit = node["max_concurrency"]
+            lease_valid = bool(node.get("lease_valid"))
+            available = max(0, limit - now_active) if limit is not None else None
             out.append({
                 **node,
                 "active": now_active,
-                "available": max(0, limit - now_active),
+                "available": available if lease_valid else 0,
+                "online": lease_valid,
             })
         return out
 
@@ -462,7 +685,11 @@ class AgentWorkers:
             return cancelled
 
     # ---------------------------------------------------------------- 节点能力登记
-    def register_node(self, node_id: str, capabilities: Any, max_concurrency: int = 1) -> dict:
+    def register_node(self, node_id: str, capabilities: Any, max_concurrency: int | None = None, *,
+                      lease_s: float | None = None, is_local: bool | None = None,
+                      local: bool | None = None) -> dict:
+        if is_local is None and local is not None:
+            is_local = local
         node_id = _require_text("node_id", node_id)
         if not isinstance(capabilities, (list, tuple, set)):
             raise _bad("capabilities", "capabilities 要是字符串数组")
@@ -472,22 +699,104 @@ class AgentWorkers:
         clean = sorted(set(clean))
         if len(clean) > MAX_CAPABILITIES:
             raise _bad("capabilities", f"capabilities 最多 {MAX_CAPABILITIES} 项")
-        limit = _require_int("max_concurrency", max_concurrency)
-        if limit > MAX_CONCURRENCY:
-            raise _bad("max_concurrency", f"max_concurrency 最多 {MAX_CONCURRENCY}")
+        limit = None if max_concurrency is None else _require_int("max_concurrency", max_concurrency)
+        if limit is None and not any(cap in CLI_CAPABILITIES for cap in clean):
+            limit = 1
+        now = self._now()
+        node_lease = _lease_seconds(self.node_lease_s if lease_s is None else lease_s)
+        lease_expires_at = now + node_lease
+        with self.db.write() as c:
+            if is_local is None:
+                existing = c.execute(f"SELECT is_local FROM {NODES_TABLE} WHERE node_id=?", (node_id,)).fetchone()
+                if existing is not None:
+                    local_flag = 1 if int(existing["is_local"] or 0) else 0
+                else:
+                    local_flag = 1 if _node_row_is_local(self._node_rows_by_id().get(node_id)) else 0
+            else:
+                local_flag = 1 if is_local else 0
+            c.execute(
+                f"INSERT INTO {NODES_TABLE}(node_id,capabilities,max_concurrency,updated_at,lease_expires_at,is_local) "
+                "VALUES(?,?,?,?,?,?) "
+                "ON CONFLICT(node_id) DO UPDATE SET capabilities=excluded.capabilities, "
+                "max_concurrency=excluded.max_concurrency, updated_at=excluded.updated_at, "
+                "lease_expires_at=excluded.lease_expires_at, is_local=excluded.is_local",
+                # 既有 NOT NULL 列用 0 存「不限」，接口只接受正整数或 null。
+                (node_id, _json_text(clean, param="capabilities"), limit or 0, now, lease_expires_at, local_flag),
+            )
+        return {
+            "node_id": node_id, "capabilities": clean, "max_concurrency": limit,
+            "updated_at": now, "lease_expires_at": lease_expires_at, "lease_valid": True,
+            "lease_seconds": node_lease, "is_local": bool(local_flag),
+        }
+
+    def renew_node(self, node_id: str, lease_s: float | None = None) -> dict | None:
+        """认证节点续租；找不到登记返回 None。"""
+        node_id = _require_text("node_id", node_id)
+        now = self._now()
+        node_lease = _lease_seconds(self.node_lease_s if lease_s is None else lease_s)
+        lease_expires_at = now + node_lease
+        with self.db.write() as c:
+            cur = c.execute(
+                f"UPDATE {NODES_TABLE} SET lease_expires_at=?, updated_at=? WHERE node_id=?",
+                (lease_expires_at, now, node_id),
+            )
+            if cur.rowcount != 1:
+                return None
+            row = c.execute(f"SELECT * FROM {NODES_TABLE} WHERE node_id=?", (node_id,)).fetchone()
+        try:
+            caps = json.loads(row["capabilities"] or "[]")
+        except (TypeError, ValueError):
+            caps = []
+        return {
+            "node_id": node_id,
+            "capabilities": sorted({str(c) for c in caps if isinstance(c, str) and c}) if isinstance(caps, list) else [],
+            "max_concurrency": row["max_concurrency"] or None,
+            "updated_at": now, "lease_expires_at": lease_expires_at, "lease_valid": True,
+            "lease_seconds": node_lease, "is_local": bool(row["is_local"]) if "is_local" in row.keys() else False,
+        }
+
+    def unregister_node(self, node_id: str) -> bool:
+        """正常退出注销：删除持久登记，立即从候选与额度快照消失。返回是否确有登记。"""
+        node_id = _require_text("node_id", node_id)
+        with self.db.write() as c:
+            return c.execute(f"DELETE FROM {NODES_TABLE} WHERE node_id=?", (node_id,)).rowcount > 0
+
+    def retarget_task(self, task_id: str, target_node_id: str | None, *,
+                      required_capability: str | None = None) -> dict | None:
+        """只对尚未被领取（queued / attempt=0）的 durable task 改目标节点与能力，CAS 防并发。"""
+        task_id = _require_text("task_id", task_id)
+        target = _target_node(target_node_id)
+        required = None if required_capability is None else _require_text(
+            "required_capability", required_capability, limit=MAX_CAPABILITY_LEN
+        )
         now = self._now()
         with self.db.write() as c:
-            c.execute(
-                f"INSERT INTO {NODES_TABLE}(node_id,capabilities,max_concurrency,updated_at) VALUES(?,?,?,?) "
-                "ON CONFLICT(node_id) DO UPDATE SET capabilities=excluded.capabilities, "
-                "max_concurrency=excluded.max_concurrency, updated_at=excluded.updated_at",
-                (node_id, _json_text(clean, param="capabilities"), limit, now),
+            row = c.execute(f"SELECT * FROM {TASKS_TABLE} WHERE task_id=?", (task_id,)).fetchone()
+            if row is None:
+                return None
+            if row["status"] != "queued" or int(row["attempt"] or 0) != 0:
+                return None
+            if row["expires_at"] is not None and float(row["expires_at"]) <= now:
+                self._expire_queued_tx(c, row, now)
+                return None
+            caps_sql = "required_capability=?, " if required is not None else ""
+            args: list[Any] = [target]
+            if required is not None:
+                args.append(required)
+            args.extend([now, task_id, row["attempt"], row["fence"]])
+            cur = c.execute(
+                f"UPDATE {TASKS_TABLE} SET target_node_id=?, {caps_sql}updated_at=? "
+                "WHERE task_id=? AND status='queued' AND attempt=? AND fence=?",
+                tuple(args),
             )
-        return {"node_id": node_id, "capabilities": clean, "max_concurrency": limit, "updated_at": now}
+            if cur.rowcount != 1:
+                return None
+            updated = c.execute(f"SELECT * FROM {TASKS_TABLE} WHERE task_id=?", (task_id,)).fetchone()
+            return _row_to_task(updated)
 
     # ---------------------------------------------------------------- 节点领取
-    def _fallback_profile(self, node_id: str) -> tuple[set[str], int]:
-        """未走本模块登记的节点：沿用既有 node.register 的命令表，命令名即能力名；默认并发 1。"""
+    def _fallback_profile(self, node_id: str) -> tuple[set[str], int | None]:
+        """沿用 node.register 的命令表，CLI 助手不限，普通命令保持单并发。"""
         nodes = getattr(self.app, "nodes", None)
         describe = getattr(nodes, "describe", None)
         if not callable(describe):
@@ -498,22 +807,27 @@ class AgentWorkers:
             for cmd in desc.get("commands") or ():
                 if isinstance(cmd, dict) and isinstance(cmd.get("name"), str) and cmd["name"]:
                     caps.add(cmd["name"])
-        return caps, 1
+        return caps, None if caps.intersection(CLI_CAPABILITIES) else 1
 
-    def _profile_tx(self, c: Any, node_id: str, fallback: tuple[set[str], int]) -> tuple[set[str], int]:
-        row = c.execute(f"SELECT capabilities, max_concurrency FROM {NODES_TABLE} WHERE node_id=?", (node_id,)).fetchone()
+    def _profile_tx(self, c: Any, node_id: str, fallback: tuple[set[str], int | None]) -> tuple[set[str], int | None]:
+        row = c.execute(
+            f"SELECT capabilities, max_concurrency, lease_expires_at FROM {NODES_TABLE} WHERE node_id=?",
+            (node_id,),
+        ).fetchone()
         if row is None:
             return fallback
+        if not self._lease_valid_at(row["lease_expires_at"], self._now()):
+            return set(), 0
         try:
             caps = set(json.loads(row["capabilities"] or "[]"))
         except (TypeError, ValueError):
             caps = set()
-        return caps, max(1, int(row["max_concurrency"] or 1))
+        return caps, row["max_concurrency"] or None
 
     def _sweep_tx(self, c: Any, now: float) -> None:
         """先把过期租约按 resume_policy 收口，再把过了任务期限的 queued 标 expired；都在同一个写事务里 CAS。"""
         running = c.execute(
-            f"SELECT * FROM {TASKS_TABLE} WHERE status='running' AND (lease_expires_at IS NULL OR lease_expires_at<=?)",
+            f"SELECT * FROM {TASKS_TABLE} WHERE {_DUE_RUNNING}",
             (now,),
         ).fetchall()
         for r in running:
@@ -541,7 +855,7 @@ class AgentWorkers:
                     (new_status, r["worker_node_id"], error, finished, now, r["task_id"], r["attempt"], r["fence"]),
                 )
         queued = c.execute(
-            f"SELECT * FROM {TASKS_TABLE} WHERE status='queued' AND expires_at IS NOT NULL AND expires_at<=?",
+            f"SELECT * FROM {TASKS_TABLE} WHERE {_DUE_QUEUED}",
             (now,),
         ).fetchall()
         for r in queued:
@@ -602,12 +916,15 @@ class AgentWorkers:
         with self.db.write() as c:
             self._sweep_tx(c, now)
             caps, limit = self._profile_tx(c, node_id, fallback)
-            active = c.execute(
-                f"SELECT COUNT(*) AS n FROM {TASKS_TABLE} WHERE status='running' AND worker_node_id=? AND lease_expires_at>?",
-                (node_id, now),
-            ).fetchone()["n"]
-            if int(active) >= limit:
+            if limit == 0:  # 登记已过期
                 return None
+            if limit is not None:
+                active = c.execute(
+                    f"SELECT COUNT(*) AS n FROM {TASKS_TABLE} WHERE status='running' AND worker_node_id=? AND lease_expires_at>?",
+                    (node_id, now),
+                ).fetchone()["n"]
+                if int(active) >= limit:
+                    return None
             sql = f"SELECT * FROM {TASKS_TABLE} WHERE status='queued'"
             args: list[Any] = []
             if task_id is not None:
@@ -632,7 +949,14 @@ class AgentWorkers:
                     try:
                         from ..project.rpc import project_worker_node_ids
 
-                        if f"agent.computer.dsh.project:{project_id}" not in caps:
+                        if required == "*":
+                            if not any(
+                                isinstance(cap, str) and cap.startswith("agent.computer.")
+                                and cap.endswith(f".project:{project_id}")
+                                for cap in caps
+                            ):
+                                continue
+                        elif f"{required}.project:{project_id}" not in caps:
                             continue
                         if node_id not in set(project_worker_node_ids(self.app, project_id)):
                             continue
@@ -809,6 +1133,11 @@ class AgentWorkers:
         return self._settle(node_id, task_id, attempt, fence, "completed", result=result)
 
     def fail(self, node_id: str, task_id: str, attempt: int, fence: int, error: str = "") -> dict:
+        # 执行设备不持有 Agent Computer 的语言配置，按接收任务结果的实例语言保存提示。
+        if getattr(getattr(self.app, "cfg", None), "language", "zh") == "en" and isinstance(error, str):
+            from ..tools.subagent.agent_worker_client import SCOPE_ERRORS_EN
+
+            error = SCOPE_ERRORS_EN.get(error, error)
         return self._settle(node_id, task_id, attempt, fence, "failed", error=error)
 
     def unknown(self, node_id: str, task_id: str, attempt: int, fence: int, error: str = "") -> dict:
@@ -878,7 +1207,12 @@ _ENQUEUE_SCHEMA = Schema(fields={
     "lease_s": Field("float", nullable=True),
     "max_attempts": Field("int", nullable=True),
 })
-_REGISTER_SCHEMA = Schema(fields={"capabilities": Field("list", required=True), "max_concurrency": Field("int")})
+_REGISTER_SCHEMA = Schema(fields={
+    "capabilities": Field("list", required=True),
+    "max_concurrency": Field("int", nullable=True),
+    "lease_s": Field("float", nullable=True),
+    "is_local": Field("bool", nullable=True),
+})
 _CLAIM_SCHEMA = Schema(fields={"task_id": Field("str", nullable=True)})
 _PROGRESS_SCHEMA = Schema(fields={
     "task_id": Field("str", required=True),
@@ -887,10 +1221,12 @@ _PROGRESS_SCHEMA = Schema(fields={
     "progress": Field("json"),
 })
 _HEARTBEAT_SCHEMA = Schema(fields={
-    "task_id": Field("str", required=True),
-    "attempt": Field("int", required=True),
-    "fence": Field("int", required=True),
+    "task_id": Field("str", nullable=True),
+    "attempt": Field("int", nullable=True),
+    "fence": Field("int", nullable=True),
+    "lease_s": Field("float", nullable=True),
 })
+_UNREGISTER_SCHEMA = Schema(fields={})
 _COMPLETE_SCHEMA = Schema(fields={
     "task_id": Field("str", required=True),
     "attempt": Field("int", required=True),
@@ -913,6 +1249,8 @@ _CANCEL_SCHEMA = Schema(fields={
 
 def routes(app: Any) -> list[Route]:
     """node 方法只认认证主体；audience="node" 只是契约标注（网关不执法），实际鉴权在 _require_node。"""
+    en = getattr(getattr(app, "cfg", None), "language", "zh") == "en"
+
     async def enqueue(p: dict, conn: Any) -> dict:
         if conn is not None:
             raise RpcError("forbidden", "enqueue 只能由本机主进程在进程内调用")
@@ -924,19 +1262,30 @@ def routes(app: Any) -> list[Route]:
         )}
 
     async def register(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
-        return {"node": _service(app).register_node(node_id, p["capabilities"], p.get("max_concurrency", 1))}
+        node_id = _require_node(conn, en)
+        local = p.get("is_local")
+        if local is None:
+            local = _conn_is_local(conn)
+        return {"node": _service(app).register_node(
+            node_id, p["capabilities"], p.get("max_concurrency"),
+            lease_s=p.get("lease_s"), is_local=bool(local),
+        )}
 
     async def claim(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
         return {"task": _service(app).claim(node_id, task_id=p.get("task_id"))}
 
     async def progress(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
         return {"task": _service(app).progress(node_id, p["task_id"], p["attempt"], p["fence"], p.get("progress"))}
 
     async def heartbeat(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
+        if p.get("task_id") is None:
+            node = _service(app).renew_node(node_id, lease_s=p.get("lease_s"))
+            if node is None:
+                raise RpcError("not_found", "这个节点还没有登记")
+            return {"node": node, "lease_seconds": node.get("lease_seconds"), "renewed": True}
         result = _service(app).heartbeat(node_id, p["task_id"], p["attempt"], p["fence"])
         return {
             "cancel_requested": result["cancel_requested"],
@@ -946,23 +1295,28 @@ def routes(app: Any) -> list[Route]:
             "progress": result.get("progress"),
         }
 
+    async def unregister(p: dict, conn: Any) -> dict:
+        node_id = _require_node(conn, en)
+        removed = _service(app).unregister_node(node_id)
+        return {"node_id": node_id, "unregistered": bool(removed)}
+
     async def complete(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
         return {"task": _service(app).complete(node_id, p["task_id"], p["attempt"], p["fence"], p.get("result"))}
 
     async def fail(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
         return {"task": _service(app).fail(node_id, p["task_id"], p["attempt"], p["fence"], p.get("error") or "")}
 
     async def unknown(p: dict, conn: Any) -> dict:
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
         return {"task": _service(app).unknown(node_id, p["task_id"], p["attempt"], p["fence"], p.get("error") or "")}
 
     async def cancel(p: dict, conn: Any) -> dict:
         workers = _service(app)
         if conn is None:
             return {"task": workers.cancel(p["task_id"], reason=p.get("reason") or "")}
-        node_id = _require_node(conn)
+        node_id = _require_node(conn, en)
         if p.get("attempt") is None or p.get("fence") is None:
             raise RpcError("bad_request", "节点取消要带 attempt 和 fence")
         return {"task": workers.cancel(p["task_id"], reason=p.get("reason") or "", node_id=node_id,
@@ -977,6 +1331,8 @@ def routes(app: Any) -> list[Route]:
               params_schema=_CLAIM_SCHEMA),
         Route("agent_worker.heartbeat", heartbeat, owner=OWNER, kind="write", audience="node",
               params_schema=_HEARTBEAT_SCHEMA),
+        Route("agent_worker.unregister", unregister, owner=OWNER, kind="write", audience="node",
+              params_schema=_UNREGISTER_SCHEMA),
         Route("agent_worker.progress", progress, owner=OWNER, kind="write", audience="node",
               params_schema=_PROGRESS_SCHEMA),
         Route("agent_worker.complete", complete, owner=OWNER, kind="write", audience="node",

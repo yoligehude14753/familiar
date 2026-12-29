@@ -19,11 +19,11 @@ import { readFamiliarEnv } from './familiar-env'
 import { join as joinPath } from 'node:path'
 import { isReadableSession, isStoredSession, type StoredSession } from './session-store'
 import { EXTERNAL_URL } from './navigation'
-import { sameLoopbackOrigin } from './transport/route'
+import { coreBaseKey, sameLoopbackOrigin } from './transport/route'
 import { isShellDocument } from './entry-route'
 import { APP_ORIGIN, choosingHost, pendingCoreBase, setChoosingHost } from './host'
 import { FIRST_OPEN_URL, entryUrl, pageEntryUrl, probeEntry } from './entry'
-import { LocalCore, type LocalProgress } from './local-core'
+import { installFailure, LocalCore, type LocalProgress } from './local-core'
 import { BuildInfo } from './build-info'
 import { Updater } from './update'
 import { shellCapabilities, shellPlatform } from './capabilities'
@@ -134,7 +134,7 @@ export const CLEAR_PAGE_STORAGE_SCRIPT = `(() => {
   const fixed = ['pam.boot.v1', 'pam.session', 'pam.device_secret', 'pam.main_session',
     'pam.first_send', 'pam.memory.from', 'pam.memory.search_q', 'pam.search_back', 'pam.settings.page',
     'pam.open_agent_panel', 'pam.newside.prefill', 'pam.newgroup', 'pam.router.session'];
-  const prefixes = ['pam.draft.', 'pam.memory.draft.'];
+  const prefixes = ['pam.draft.', 'pam.memory.draft.', 'pam.carry.'];
   const removeKey = (storage, key) => { if (!key || key === participant) return; try { storage.removeItem(key); } catch {} };
   try { for (const key of fixed) removeKey(localStorage, key); } catch {}
   try {
@@ -237,11 +237,45 @@ let installing: Promise<unknown> | null = null
 let localProgress: LocalProgress | null = null
 
 export function setupBridge(ctx: BridgeContext): void {
-  const clearLocalForReconfigure = async (clearPage = true) => {
+  const bindingChanged = (before: StoredSession | null, next: StoredSession) =>
+    !before || before.host_id !== next.host_id ||
+    coreBaseKey(entryUrl(before.base) ?? '') !== coreBaseKey(entryUrl(next.base) ?? '')
+  type TransportClearResult = { ok: boolean; generation?: number }
+  const clearTransportSession = async (mode: 'clear' | 'stop', stopReason: 'logout' | 'rebind' | 'user' = mode === 'clear' ? 'logout' : 'rebind'): Promise<TransportClearResult> => {
+    try {
+      if (mode === 'clear' && ctx.transport?.clearSession) {
+        const r = await ctx.transport.clearSession()
+        if (r && typeof r === 'object') {
+          if ((r as { ok?: unknown }).ok === false) return { ok: false }
+          const generation = typeof (r as { generation?: unknown }).generation === 'number'
+            ? (r as { generation: number }).generation : undefined
+          return { ok: true, ...(generation !== undefined ? { generation } : {}) }
+        }
+        return { ok: true }
+      }
+      if (ctx.transport?.stop) {
+        const r = await ctx.transport.stop(stopReason)
+        const generation = r && typeof r === 'object' && typeof (r as { generation?: unknown }).generation === 'number'
+          ? (r as { generation: number }).generation : undefined
+        return { ok: true, ...(generation !== undefined ? { generation } : {}) }
+      }
+      return { ok: true }
+    } catch {
+      return { ok: false }
+    }
+  }
+  const clearLocalForReconfigure = async (clearPage = true, transportMode: 'clear' | 'stop' | 'none' = 'clear') => {
     if (ctx.switching?.()) return { ok: false, error: 'switch_in_progress' }
+    if (transportMode !== 'none') {
+      const tr = await clearTransportSession(transportMode)
+      if (!tr.ok) return { ok: false, error: 'clear_failed' }
+    }
     if (clearPage && ctx.clearLocalStorage) {
       try { await ctx.clearLocalStorage() }
-      catch (err) { return { ok: false, error: String(err) } }
+      catch (err) {
+        console.error('Failed to clear shell storage:', err)
+        return { ok: false, error: 'clear_failed' }
+      }
     }
     return clearLocalFiles(ctx.localCore.layout?.home)
   }
@@ -259,6 +293,7 @@ export function setupBridge(ctx: BridgeContext): void {
     ++selection
     resetting = true
     if (ctx.switching?.()) { resetting = false; return { ok: false, error: 'switch_in_progress' } }
+    const transport = await clearTransportSession('clear')
     try {
       // Electron 的 clearStorageData 不清当前标签页的 sessionStorage，里面可能还有未完成的配对。
       const frame = event.senderFrame as unknown as { executeJavaScript?: (code: string) => Promise<unknown> } | undefined
@@ -274,8 +309,9 @@ export function setupBridge(ctx: BridgeContext): void {
       console.error('Failed to clear shell storage:', err)
       return { ok: false, error: 'clear_failed' }
     }
-    const result = await clearLocalForReconfigure(false)
+    const result = await clearLocalForReconfigure(false, 'none')
     if (!result.ok) { resetting = false; return result }
+    if (!transport.ok) { resetting = false; return { ok: false, error: 'clear_failed' } }
     setChoosingHost(false)
     localProgress = null
     go(FIRST_OPEN_URL)
@@ -307,7 +343,7 @@ export function setupBridge(ctx: BridgeContext): void {
           // 旧壳测试 / 兼容路径：会话原样落盘，变更时交给入口切换事务。
           if (!isReadableSession(session)) return { ok: false, error: 'invalid session' }
           const before = loadSession()
-          const changed = before?.host_id !== session.host_id || entryUrl(before?.base) !== entryUrl(session.base)
+          const changed = bindingChanged(before, session)
           if (changed && ctx.switching?.()) return { ok: false, error: 'switch_in_progress' }
           const saved = saveSession(session)
           if (saved && changed) ctx.entryFollowSession(session, before)
@@ -317,7 +353,7 @@ export function setupBridge(ctx: BridgeContext): void {
         if (!isStoredSession(session)) return errorEnvelope('invalid_session', 'invalid session')
         const before = loadBinding(ctx.localCore)
         const saved = saveSession(session, before, ctx.localCore)
-        if (!saved) return errorEnvelope('session_save_failed', 'failed to save session')
+        if (!saved) return errorEnvelope('session_save_failed')
         if (saved && ctx.transport?.saveSession) {
           try {
             const nativeResult = ctx.transport.saveSession(session, {
@@ -325,11 +361,11 @@ export function setupBridge(ctx: BridgeContext): void {
               ...(typeof rawSession.device_secret === 'string' && rawSession.device_secret ? { device_secret: rawSession.device_secret } : {}),
             })
             if (isRecord(nativeResult) && nativeResult.ok === false) {
-              return errorEnvelope('session_save_failed', typeof nativeResult.error === 'string' ? nativeResult.error : 'native session persistence failed')
+              return errorEnvelope('session_save_failed')
             }
           } catch (e) { return transportErrorReply(e, 'session_save_failed') }
         }
-        const changed = !before || before.session.host_id !== session.host_id || entryUrl(before.session.base) !== entryUrl(session.base)
+        const changed = bindingChanged(before?.session ?? null, session)
         if (saved && changed) {
           ++selection
           const reload = !before || choosingHost || !!pendingCoreBase()
@@ -350,21 +386,9 @@ export function setupBridge(ctx: BridgeContext): void {
         const scope = message.scope ?? 'local'
         if (scope !== 'local') return errorEnvelope('bad_request', 'session.clear only supports scope=local')
         ++selection
-        let transportOk = true
-        let transportGeneration: number | undefined
-        try {
-          if (ctx.transport?.clearSession) {
-            const r = await ctx.transport.clearSession()
-            if (r && typeof r === 'object') {
-              if ((r as { ok?: unknown }).ok === false) transportOk = false
-              if (typeof (r as { generation?: unknown }).generation === 'number') transportGeneration = (r as { generation: number }).generation
-            }
-          } else if (ctx.transport?.stop) {
-            await ctx.transport.stop('logout')
-          }
-        } catch {
-          transportOk = false
-        }
+        const transport = await clearTransportSession('clear')
+        const transportOk = transport.ok
+        const transportGeneration = transport.generation
         // Worker shutdown must not block the logout ack; signal it and let the child exit/kill asynchronously.
         try {
           const stopping = ctx.node?.stop?.()
@@ -383,6 +407,14 @@ export function setupBridge(ctx: BridgeContext): void {
             pageCleared = true
           } else {
             bootCacheCleared = false
+          }
+        } catch {
+          pageCleared = false
+        }
+        try {
+          const pageSession = (event as unknown as { sender?: { session?: { clearStorageData?: (opts: unknown) => Promise<unknown> } } }).sender?.session
+          if (typeof pageSession?.clearStorageData === 'function') {
+            await pageSession.clearStorageData({ origin: APP_ORIGIN, storages: ['indexdb', 'cachestorage'] })
           }
         } catch {
           pageCleared = false
@@ -557,7 +589,7 @@ export function setupBridge(ctx: BridgeContext): void {
           return { ok: true, projects }
         } catch (e) {
           const code = e instanceof Error && e.message === 'invalid_project' ? 'invalid_project' : 'failed'
-          return errorEnvelope(code, e instanceof Error ? e.message : String(e))
+          return errorEnvelope(code)
         }
       }
 
@@ -575,7 +607,7 @@ export function setupBridge(ctx: BridgeContext): void {
           return { ok: true, project }
         } catch (e) {
           const code = e instanceof Error && e.message === 'invalid_project' ? 'invalid_project' : 'failed'
-          return errorEnvelope(code, e instanceof Error ? e.message : String(e))
+          return errorEnvelope(code)
         }
       }
       case 'node.projects.remove': {
@@ -585,8 +617,8 @@ export function setupBridge(ctx: BridgeContext): void {
           const removed = await ctx.node.removeProject(message.project_id)
           if (!removed) return errorEnvelope('not_found', 'project mapping not found')
           return { ok: true, removed: true }
-        } catch (e) {
-          return errorEnvelope('failed', e instanceof Error ? e.message : String(e))
+        } catch {
+          return errorEnvelope('failed')
         }
       }
 
@@ -636,8 +668,10 @@ export function setupBridge(ctx: BridgeContext): void {
       case 'firstopen.show':
         // 换地址期间仍保留磁盘绑定。只有明确重置才清除会话和页面数据。
         if (message.drop === true && message.reset === true) return reset(event)
+        if (message.drop !== true && !choosingHost && loadSession(ctx.localCore)) return { ok: false, error: 'has_session' }
+        const tr = await clearTransportSession('stop')
+        if (!tr.ok) return { ok: false, error: 'clear_failed' }
         if (message.drop === true) setChoosingHost(true)
-        else if (!choosingHost && loadSession(ctx.localCore)) return { ok: false, error: 'has_session' }
         go(FIRST_OPEN_URL)
         return { ok: true }
 
@@ -649,6 +683,8 @@ export function setupBridge(ctx: BridgeContext): void {
           if (r.ok) go(FIRST_OPEN_URL + '#own')
           return r
         }
+        const tr = await clearTransportSession('stop')
+        if (!tr.ok) return { ok: false, error: 'clear_failed' }
         setChoosingHost(true)
         go(FIRST_OPEN_URL + '#own')
         return { ok: true }
@@ -674,7 +710,7 @@ export function setupBridge(ctx: BridgeContext): void {
         installing ??= ctx.localCore.installAndWait(120_000, (p) => {
           localProgress = p
           // 装的时候可能已经离开了这一页：失败发一条系统通知，回到分流页还能看到原因
-          if (p.state === 'failed' && Notification.isSupported()) new Notification({ title: 'Familiar', body: ctx.info.locale === 'en' ? "Familiar on this computer didn't install. Open Familiar to see why." : '这台电脑上的 Familiar 没装成，打开 Familiar 看看是怎么回事。' }).show() // 原始报错只在页面的「查看详情」里
+          if (p.state === 'failed' && Notification.isSupported()) new Notification({ title: 'Familiar', body: ctx.info.locale === 'en' ? "Familiar on this computer didn't install. Open Familiar to see why." : '这台电脑上的 Familiar 没装成，打开 Familiar 看看是怎么回事。' }).show()
         }).finally(() => { installing = null })
         try {
           const url = (await installing) as string
@@ -684,7 +720,7 @@ export function setupBridge(ctx: BridgeContext): void {
           go(base)
           return { ok: true, url }
         } catch (err) {
-          return { ok: false, error: err instanceof Error ? err.message : String(err) }
+          return { ok: false, error: installFailure(err).message }
         }
       }
 

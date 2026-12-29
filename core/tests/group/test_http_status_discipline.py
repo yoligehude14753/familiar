@@ -84,6 +84,20 @@ def test_authz_table_covers_every_403_code_except_documented_legacy() -> None:
             assert canonical_code(code) in CONTRACT_403 | allowed_extra, f"{code} 是野码：403 但不在码表里"
 
 
+def test_export_blocked_message_and_action(monkeypatch):
+    from pam.base import design
+
+    monkeypatch.setitem(design._state, "lang", "zh")
+    payload = GroupError("export_blocked_sensitive").to_payload()
+    assert payload["http"] == 422 and payload["code"] == "export_blocked_sensitive"
+    assert "隐藏敏感内容" in payload["next"] and "脱敏" not in payload["next"]
+    assert "secrets or local paths" in payload["message_en"]
+    monkeypatch.setitem(design._state, "lang", "en")
+    english = GroupError("export_blocked_sensitive").to_payload()
+    assert english["message"] == payload["message_en"]
+    assert "hide sensitive information" in english["next"]
+
+
 def test_domain_codes_agree_with_gateway_table() -> None:
     """group_core.errors.CODES 的 http 状态与网关表必须逐条一致（同一份事实，不许两处口径）。"""
     for code, row in CODES.items():

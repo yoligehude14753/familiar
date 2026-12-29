@@ -428,11 +428,15 @@ async def test_proactive_card_click_while_busy_goes_into_the_queue_list(app, mon
     from test_proactive_card_run import card
 
     it = card(app)
+    from conftest import hold_turn
     sid = app.session_store.main_session_id()
-    monkeypatch.setattr(app.agent, "busy", lambda s: True)
+    holder = hold_turn(app.agent, sid, None, visible=True, run={"origin": "chat", "turn_id": "turn_busy"})
     events = []
     app.bus.observe(lambda ev: events.append((ev["event"], ev["payload"])))
-    await click(app.proactive_exits, it["item_id"], "confirm")
+    try:
+        await click(app.proactive_exits, it["item_id"], "confirm")
+    finally:
+        app.agent.turns.finish(holder, "cancelled")
     [mid] = app.agent.queue.waiting_ids(sid)
     assert any(t == "delta.message_start" and p.get("queued") is True and p["message_id"] == mid for t, p in events)  # 进排队列表
     row = app.db.one("SELECT meta, run FROM hybrid_inputs WHERE message_id=?", (mid,))
@@ -486,3 +490,10 @@ def test_card_choice_entry_points_are_gone():
     src = pathlib.Path(__file__).resolve().parent.parent / "src" / "pam"
     assert "def card_choice" not in (src / "phone/phone_use.py").read_text(encoding="utf-8")
     assert "card_choice" not in (src / "entry/chat_rpc.py").read_text(encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

@@ -13,9 +13,9 @@ import asyncio
 import logging
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from ...base import design, handoff
+from ...base import design, handoff, locale as i18n
 from ...base.rpc_base import RpcError
 from ...mesh.nodes import public_nodes_of
 from ...runtime import shutdown
@@ -32,6 +32,10 @@ if TYPE_CHECKING:
     from ...store.db import DB
 
 log = logging.getLogger("pam.subagents")
+
+# 可执行远程任务的设备能力（与 agent_worker_runtime / client 注册一致）
+EXECUTOR_CAPABILITIES = ("agent.computer.dsh", "agent.computer.codex")
+DEFAULT_EXECUTOR_CAPABILITY = "agent.computer.dsh"
 
 # 结果落盘（CORE-SUBAGENT-LAND）：子 agent 成功交回的结果由代码写成一份文件并登记成产物，不再指望主会话某一步碰巧去写。
 LAND_DIR = "研究/整理"  # policies/subagent.toml persist_dir 覆盖
@@ -191,17 +195,14 @@ class Subagents:
         pol = design.policy("subagent")
         depth = ctx.depth + 1
         if (bg := self.app.background).paused() and (bg.owner() or bg.owns(ctx.session_id)):
-            return {"error": "后台已暂停：Familiar 自己的活先不往外派，恢复后再做"}
+            return {"error": i18n.t("subtask.paused", i18n.effective(self.app))}
         if depth > min(2, int(pol.get("max_depth", 2))):
-            return {"error": "嵌套到此为止：子 agent 不能再派子 agent"}
+            return {"error": i18n.t("subtask.depth", i18n.effective(self.app))}
         kind = (agent_type or "general").strip().lower()
         if kind not in agent_types():
             return {"error": f"没有 {kind} 这种子 agent，可选：{', '.join(agent_types())}"}
         if kind == "reviewer" and target_node_id:
-            return {"error": "只读检视子任务需要本机沙箱，不能指定 Agent Computer"}
-        err = self._cap(ctx.session_id, pol)
-        if err:
-            return {"error": err}
+            return {"error": i18n.t("subtask.review_local", i18n.effective(self.app))}
         atts: list[dict] = []
         if items:
             if not isinstance(items, list) or not all(isinstance(x, dict) for x in items):
@@ -212,9 +213,19 @@ class Subagents:
                 atts = self.app.uploads.resolve([x.get("file_id") for x in items if x.get("type") == "file"])
             except (KeyError, ValueError) as e:
                 return {"error": str(e).strip("'\"")}
+        project_id = ctx.turn.get("project_id")
+        worker_target, worker_error = (None, None) if kind == "reviewer" else self._worker_target(ctx, target_node_id)
+        if worker_error:
+            return {"error": worker_error}
+        if worker_target and atts:
+            if target_node_id:
+                return {"error": i18n.t("subtask.attachment", i18n.effective(self.app))}
+            worker_target = None
+        if not worker_target and (err := self._cap(ctx.session_id, pol)):
+            return {"error": err}
         aid = new_id("sub")
         name = title or task[:40]
-        brief = self.app.briefs.handoff(ctx.session_id)
+        brief = self.app.briefs.handoff(ctx.session_id, ctx.turn.get("input_id"))
         context = {"agent_id": aid, "goal_id": ctx.goal_id, "agent_type": kind, "acceptance_rules": list(ctx.acceptance_rules or []),
                    "unattended": ctx.unattended, "parent": parent_record(ctx)}
         if kind == "reviewer":  # 只读检视：项目目录只读挂载（缺省 = 当前工作区），spec 随会话存，沙箱实例挂进进程内那张表
@@ -222,21 +233,14 @@ class Subagents:
             context["sandbox"] = sandbox_spec(root)
         if (scoped := inherited_allow(ctx.allow, kind)) is not None:
             context["allow"] = scoped
-        project_id = ctx.turn.get("project_id")
-        worker_target, worker_error = (None, None) if kind == "reviewer" else self._worker_target(ctx, target_node_id)
-        if worker_error:
-            return {"error": worker_error}
-        if worker_target and atts:
-            if target_node_id:
-                return {"error": "指定设备执行的子任务暂不支持本机上传附件"}
-            worker_target = None
         if worker_target:
             instruction = f"[子任务]\n{task}" + (f"\n\n{brief}" if brief else "")
+            required_capability = self._required_capability(worker_target, project_id)
             context["agent_worker_dispatch"] = {
                 "task_id": aid,
                 "target_node_id": worker_target,
                 "project_id": str(project_id) if project_id else None,
-                "required_capability": "agent.computer.dsh",
+                "required_capability": required_capability,
                 "instruction": instruction,
             }
         sid = self.app.session_store.new_session("subagent", title=name, parent_id=ctx.session_id, depth=depth, context=context)
@@ -248,12 +252,12 @@ class Subagents:
         from ...initiative import push
 
         push.want_tell(self.app, ctx, f"sub:{aid}")
-        pos = self._would_queue(ctx.session_id, pol)
+        pos = 0 if worker_target else self._would_queue(ctx.session_id, pol)
         if worker_target:
             self._start_worker(aid, ctx, context["agent_worker_dispatch"]["instruction"], kind, [], project_id, worker_target)
         else:
             self._start(aid, ctx, f"[子任务]\n{task}" + (f"\n\n{brief}" if brief else ""), {"attachments": atts} if atts else None)
-        self._book(aid)
+            self._book(aid)
         ctx.turn.setdefault("spawned", []).append(aid)  # 这一轮派过谁：回合末自检（turn/vet.py persist_gap）看它们有没有结果落盘
         self.bus.emit(SUBAGENTS_UPDATED, {"agent_id": aid, "parent_session_id": ctx.session_id, "depth": depth, "change": "spawned"})
         if pos:
@@ -263,51 +267,150 @@ class Subagents:
         return {"agent_id": aid, "session_id": sid, "agent_type": kind, "depth": depth, "status": "running",
                 "note": "已在后台开始。简短告诉用户派了什么去做，然后结束本轮；不要轮询 subagent.list，不要预测或编造结果，也不估计要多久。结果会自动交回给你。"}
 
-    def _worker_target(self, ctx: "ToolContext", explicit_target: str | None) -> tuple[str | None, str | None]:
-        """普通会话仅响应明确设备目标；项目会话自动派发须同时命中项目授权、在线节点和 worker capability。"""
-        project_id = ctx.turn.get("project_id")
-        if not project_id and not explicit_target:
-            return None, None
-        required_capabilities = ["agent.computer.dsh"]
-        if project_id:
-            required_capabilities.append(f"agent.computer.dsh.project:{project_id}")
-        authorized: list[str] = []
-        if project_id:
-            try:
-                from ...project.rpc import project_worker_node_ids
+    def _supports_capability(self, node_id: str, required: str | tuple[str, ...], *, require_lease: bool = True) -> bool:
+        workers = self.app.agent_workers
+        try:
+            return bool(workers.supports_node(node_id, required, require_lease=require_lease))
+        except TypeError:
+            return bool(workers.supports_node(node_id, required))
 
-                authorized = project_worker_node_ids(self.app, str(project_id))
-            except (ImportError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError):
-                if explicit_target:
-                    return None, "项目执行设备授权暂时不可用，无法派到指定设备"
-                return None, None
+    def _required_capability(self, target_node_id: str, project_id: str | None) -> str:
+        """这个真实登记节点上可用的执行器能力（DSH / Codex 等）；选不出时保守按 DSH。"""
+        workers = self.app.agent_workers
+        resolver = getattr(workers, "executor_capability_for", None)
+        if callable(resolver):
+            got = resolver(target_node_id, str(project_id) if project_id else None)
+            if isinstance(got, str) and got:
+                return got
+        for base in EXECUTOR_CAPABILITIES:
+            required: tuple[str, ...] = (base, f"{base}.project:{project_id}") if project_id else (base,)
+            if self._supports_capability(target_node_id, required):
+                return base
+        return DEFAULT_EXECUTOR_CAPABILITY
+
+    def _online_worker_nodes(self) -> set[str]:
+        online: set[str] = set()
+        nodes = getattr(self.app, "nodes", None)
+        if nodes is None:
+            return online
+        for node in public_nodes_of(nodes):
+            node_id = node.get("node_id")
+            if isinstance(node_id, str) and node_id and node.get("online") and node.get("platform") != "fake":
+                online.add(node_id)
+        return online
+
+    def _node_online(self, node_id: str) -> bool:
+        nodes = getattr(self.app, "nodes", None)
+        describe = getattr(nodes, "describe", None)
+        if callable(describe):
+            try:
+                desc = describe(node_id)
+            except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
+                desc = None
+            if isinstance(desc, dict):
+                return bool(desc.get("online")) and desc.get("platform") != "fake"
+        return node_id in self._online_worker_nodes()
+
+    def _project_authorized_nodes(self, project_id: Any, explicit_target: str | None) -> tuple[list[str] | None, str | None]:
+        if not project_id:
+            return None, None
+        try:
+            from ...project.rpc import project_worker_node_ids
+
+            return list(project_worker_node_ids(self.app, str(project_id))), None
+        except (ImportError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError):
+            if explicit_target:
+                return None, i18n.t("subtask.project_check", i18n.effective(self.app))
+            return None, None
+
+    def _worker_target(self, ctx: "ToolContext", explicit_target: str | None) -> tuple[str | None, str | None]:
+        """无限模式开启时个人 / 项目会话都自动择优派到在线、租约有效、能力匹配且有空闲槽位的 worker；
+        关闭时自动派发回退本机 subagent；显式指定目标始终按真实注册能力与项目授权复检。"""
+        project_id = ctx.turn.get("project_id")
+        workers = self.app.agent_workers
+        authorized, auth_error = self._project_authorized_nodes(project_id, explicit_target)
+        if auth_error:
+            return None, auth_error
         if explicit_target:
             node = self.app.nodes.describe(explicit_target)
             if not isinstance(node, dict) or node.get("platform") == "fake":
-                return None, "指定设备没有登记为 Agent Computer"
-            if not self.app.agent_workers.supports_node(explicit_target, required_capabilities):
+                return None, i18n.t("subtask.device_missing", i18n.effective(self.app))
+            base = next(
+                (candidate for candidate in EXECUTOR_CAPABILITIES
+                 if self._supports_capability(explicit_target, candidate, require_lease=False)),
+                None,
+            )
+            if base is None:
+                return None, i18n.t("subtask.unsupported", i18n.effective(self.app))
+            required: tuple[str, ...] = (base, f"{base}.project:{project_id}") if project_id else (base,)
+            if not self._supports_capability(explicit_target, required, require_lease=False):
                 if project_id:
-                    return None, "指定设备尚未登记当前项目的本地目录映射，不能安全派发"
-                return None, "指定设备尚未登记 DSH worker capability"
-            if project_id and explicit_target not in authorized:
-                return None, "这台设备没有获准执行当前项目的子任务"
+                    return None, i18n.t("subtask.no_folder", i18n.effective(self.app))
+                return None, i18n.t("subtask.unsupported", i18n.effective(self.app))
+            if project_id and explicit_target not in (authorized or []):
+                return None, i18n.t("subtask.denied", i18n.effective(self.app))
+            lease_fn = getattr(workers, "node_lease_valid", None)
+            if callable(lease_fn) and not lease_fn(explicit_target):
+                return None, i18n.t("subtask.expired", i18n.effective(self.app))
             return explicit_target, None
         from ...conf import edition
 
         if not edition.orchestration_unlimited():
             return None, None
-        if not authorized:
+        online = self._online_worker_nodes()
+        if not online:
             return None, None
-        online: set[str] = set()
-        for node in public_nodes_of(self.app.nodes):
-            node_id = node.get("node_id")
-            if not isinstance(node_id, str) or not node.get("online"):
-                continue
-            online.add(node_id)
-        candidate = self.app.agent_workers.select_unique_candidate(
-            required_capabilities, authorized, online
+        selector = getattr(workers, "select_candidate_for_executors", None)
+        if callable(selector):
+            picked = selector(str(project_id) if project_id else None, authorized, online)
+            return (picked[0], None) if picked else (None, None)
+        for base in EXECUTOR_CAPABILITIES:
+            required_list = [base, f"{base}.project:{project_id}"] if project_id else [base]
+            candidate = workers.select_unique_candidate(required_list, authorized, online)
+            if candidate:
+                return candidate, None
+        return None, None
+
+    def _reselect_worker_target(self, project_id: Any, *, exclude: str) -> tuple[str, str] | None:
+        workers = self.app.agent_workers
+        authorized, _err = self._project_authorized_nodes(project_id, None)
+        online = self._online_worker_nodes()
+        if not online:
+            return None
+        selector = getattr(workers, "select_candidate_for_executors", None)
+        if not callable(selector):
+            return None
+        return selector(
+            str(project_id) if project_id else None,
+            authorized,
+            online,
+            exclude_node_ids={exclude} if exclude else (),
         )
-        return candidate, None
+
+    def _worker_target_lost(self, target_node_id: str) -> bool:
+        """目标节点租约失效/注销，或设备清单明确不在线。"""
+        workers = self.app.agent_workers
+        lease_fn = getattr(workers, "node_lease_valid", None)
+        if callable(lease_fn):
+            try:
+                if not lease_fn(target_node_id):
+                    return True
+            except (AttributeError, TypeError, ValueError, RuntimeError):
+                return True
+        nodes = getattr(self.app, "nodes", None)
+        if nodes is not None:
+            describe = getattr(nodes, "describe", None)
+            if callable(describe):
+                try:
+                    desc = describe(target_node_id)
+                except (AttributeError, KeyError, TypeError, ValueError, RuntimeError):
+                    desc = None
+                if isinstance(desc, dict) and (desc.get("platform") == "fake" or not desc.get("online")):
+                    return True
+            for node in public_nodes_of(nodes):
+                if node.get("node_id") == target_node_id:
+                    return not (node.get("online") and node.get("platform") != "fake")
+        return False
 
     def _start_worker(self, aid: str, parent_ctx: "ToolContext", task: str, agent_type: str,
                       attachments: list[dict], project_id: str | None, target_node_id: str) -> asyncio.Task:
@@ -328,22 +431,19 @@ class Subagents:
             )
         finally:
             origins.UNATTENDED.reset(token)
-        self.tasks[aid] = pending
-        self._enqueue(parent_ctx.session_id, aid, pending)
+        self._track_task(aid, pending, local_parent=None)
+        self._book(aid, worker_state="queued")
         return pending
 
     async def _run_worker(self, aid: str, worker_task_id: str, sid: str, parent_ctx: "ToolContext",
                           task: str, agent_type: str,
                           attachments: list[dict], project_id: str | None, target_node_id: str,
                           required_capability: str, dsh_session_id: str | None) -> None:
-        """等本会话名额后入 durable queue；轮询同一 task_id 的 durable terminal，重启后可重挂。"""
-        pol = design.policy("subagent")
+        """直接进入设备队列，不占用本机模型名额。重启后仍按同一 task_id 接续。"""
         clock = RunClock()
         self.clocks[sid] = clock
         try:
             with clock.waiting(WAITING_RESOURCE):
-                await self._slot(aid, parent_ctx.session_id, pol)
-                self._book(aid)
                 row = self.db.one("SELECT status FROM subagents WHERE agent_id=?", (aid,))
                 if row is None or row["status"] not in ("running", "queued"):
                     return
@@ -366,10 +466,12 @@ class Subagents:
                     target_node_id,
                     resume_policy="unknown",
                 )
+                retargeted: set[str] = set()
+                booked = "queued"
                 while True:
                     durable = self.app.agent_workers.get(worker_task_id)
                     if durable is None:
-                        self._finish_worker(aid, worker_task_id, None, "failed", "", "durable worker task disappeared")
+                        self._finish_worker(aid, worker_task_id, None, "failed", "", i18n.t("subtask.lost_task", i18n.effective(self.app)))
                         return
                     if durable["status"] in ("completed", "failed", "unknown", "cancelled", "expired"):
                         result = durable.get("result") or {}
@@ -387,16 +489,53 @@ class Subagents:
                             ),
                         )
                         return
+                    if durable["status"] != booked:
+                        booked = durable["status"]
+                        self._book(aid, worker_state=booked)
+                    if durable["status"] == "queued" and int(durable.get("attempt") or 0) == 0:
+                        current_target = durable.get("target_node_id") or target_node_id
+                        if (
+                            isinstance(current_target, str)
+                            and current_target
+                            and current_target not in retargeted
+                            and self._worker_target_lost(current_target)
+                        ):
+                            retargeted.add(current_target)
+                            picked = self._reselect_worker_target(project_id, exclude=current_target)
+                            updated = None
+                            if picked is not None:
+                                new_target, new_capability = picked
+                                retarget = getattr(self.app.agent_workers, "retarget_task", None)
+                                if callable(retarget):
+                                    updated = retarget(worker_task_id, new_target, required_capability=new_capability)
+                                if updated is not None:
+                                    target_node_id, required_capability = new_target, new_capability
+                                    self._update_dispatch_target(sid, worker_task_id, new_target, new_capability)
+                            if updated is None:
+                                fresh = self.app.agent_workers.get(worker_task_id)
+                                if fresh is not None and (
+                                    fresh["status"] != "queued" or int(fresh.get("attempt") or 0) > 0
+                                ):
+                                    await asyncio.sleep(0.5)
+                                    continue
+                                reason = i18n.t("subtask.disconnected", i18n.effective(self.app))
+                                cancel = getattr(self.app.agent_workers, "cancel", None)
+                                if callable(cancel):
+                                    try:
+                                        cancel(worker_task_id, reason=reason)
+                                    except (RpcError, ValueError, TypeError):
+                                        pass
+                                self._finish_worker(aid, worker_task_id, None, "failed", "", reason)
+                                return
                     await asyncio.sleep(0.5)
         except asyncio.CancelledError:
             raise
-        except Exception as exc:
+        except Exception:
             log.exception("agent worker task %s", aid)
-            self._finish_worker(aid, worker_task_id, None, "failed", "", f"{type(exc).__name__}: {exc}")
+            self._finish_worker(aid, worker_task_id, None, "failed", "", i18n.t("subtask.failed", i18n.effective(self.app)))
         finally:
             if self.clocks.get(sid) is clock:
                 self.clocks.pop(sid, None)
-            self._wake()
 
     def _finish_worker(self, aid: str, worker_task_id: str, durable: dict | None,
                        status: str, result: str, error: str | None) -> None:
@@ -426,7 +565,25 @@ class Subagents:
         if status != "cancelled" and not self.app.agent.busy(parent):
             self.app.agent.recovery.handoff_ready(parent)
 
-    def _book(self, aid: str) -> None:
+    def _update_dispatch_target(self, sid: str, task_id: str, target_node_id: str, required_capability: str) -> None:
+        try:
+            session = self.app.session_store.session(sid)
+        except KeyError:
+            return
+        context = dict(session.get("context") or {})
+        dispatch = context.get("agent_worker_dispatch")
+        if not isinstance(dispatch, dict) or dispatch.get("task_id") != task_id:
+            return
+        context["agent_worker_dispatch"] = {
+            **dispatch,
+            "target_node_id": target_node_id,
+            "required_capability": required_capability,
+        }
+        from ...store.db import dumps
+
+        self.app.session_store.session_patch(sid, context=dumps(context))
+
+    def _book(self, aid: str, *, worker_state: str | None = None) -> None:
         """这一个子任务在登记表里的那一件（jobs/native）：派出 / 续跑 / 轮到 / 收尾 / 重启收口的每个地方叫一下。running 的登记成在做（名额满了在排的是排队中），到头的问它自己的表怎么结束的收工。
         浏览器任务也记在 subagents 表里，但它按浏览器那一件登记（占一个子任务名额），这里不单独登记。"""
         from ...jobs import native
@@ -436,8 +593,9 @@ class Subagents:
             if r is None or (r["title"] or "").startswith("浏览器任务 · "):
                 return
             if r["status"] == "running":
-                pos = self.position(aid, r["parent_session_id"])
-                native.put_delegated(self.app, "subagent", aid, title=(r["title"] or r["task"] or "")[:80], state="queued" if pos else "running",
+                state = worker_state or ("queued" if self.position(aid, r["parent_session_id"]) else "running")
+                native.put_delegated(self.app, "subagent", aid, title=(r["title"] or r["task"] or "")[:80],
+                                     state=state, agent_slot=worker_state is None,
                                      session_id=r["parent_session_id"], started_at=r["created_at"],
                                      resources=[{"kind": "conversation", "name": r["parent_session_id"]}])
             else:
@@ -446,13 +604,19 @@ class Subagents:
             log.warning("subagent %s 登记出错", aid, exc_info=True)
 
     def _cap(self, parent_sid: str, pol, exclude: str | None = None) -> str:
-        """整个 Core 同时在跑的子 agent 最多 runs.toml runs.subagents 个（0 = 不限），到顶就不派；一个会话里的名额满了排队（_slot）。"""
+        """本机内置子任务占用 runs.subagents 名额，已交给 CLI 的任务由执行设备调度。"""
         from ...jobs import run_center
 
         total = int(run_center.limit("runs.subagents", 12))
-        live = [r for r in self.db.all("SELECT agent_id FROM subagents WHERE status='running'") if r["agent_id"] != exclude]
-        if total > 0 and len(live) >= total:
-            return f"整个 Familiar 已经有 {len(live)} 个子 agent 在跑（最多 {total} 个）：等它们交回再派，或者自己接着做"
+        if total <= 0:
+            return ""
+        live = self.db.one(
+            "SELECT COUNT(*) AS n FROM subagents a LEFT JOIN sessions s ON s.session_id=a.session_id "
+            "WHERE a.status='running' AND a.agent_id IS NOT ? AND json_extract(s.context,'$.agent_worker_dispatch') IS NULL",
+            (exclude,),
+        )["n"]
+        if live >= total:
+            return f"整个 Familiar 已经有 {live} 个子 agent 在跑（最多 {total} 个）：等它们交回再派，或者自己接着做"
         return ""
 
     @staticmethod
@@ -483,9 +647,19 @@ class Subagents:
                 return pos if cap > 0 and pos > 0 else 0
         return 0
 
-    def _enqueue(self, parent_sid: str, aid: str, task: asyncio.Task) -> None:
-        self.waiting.setdefault(parent_sid, []).append((aid, task))
-        task.add_done_callback(lambda t: self._leave(parent_sid, t))
+    def _track_task(self, aid: str, task: asyncio.Task, *, local_parent: str | None) -> None:
+        self.tasks[aid] = task
+
+        def finished(t: asyncio.Task) -> None:
+            # 旧任务的回调可能晚于同一子任务的 resume。
+            if self.tasks.get(aid) is t:
+                del self.tasks[aid]
+            if local_parent is not None:
+                self._leave(local_parent, t)
+
+        if local_parent is not None:
+            self.waiting.setdefault(local_parent, []).append((aid, task))
+        task.add_done_callback(finished)
 
     def _leave(self, parent_sid: str, task: asyncio.Task) -> None:
         q = [x for x in self.waiting.get(parent_sid, ()) if x[1] is not task]
@@ -549,8 +723,8 @@ class Subagents:
             t = asyncio.ensure_future(self._run(aid, row["session_id"], text, ctx.goal_id, list(ctx.acceptance_rules), meta, hidden=hidden, clock=clock))
         finally:
             origins.UNATTENDED.reset(token)
-        self.tasks[aid] = t
-        self._enqueue(ctx.session_id, aid, t)
+        # 工作流的 agent() 已取得 workflow_agents 名额，只跟踪任务，不进入父会话的 FIFO。
+        self._track_task(aid, t, local_parent=None if "workflow_run" in context else ctx.session_id)
         return t
 
     def _own(self, ctx: "ToolContext", aid: str) -> dict | None:
@@ -568,13 +742,13 @@ class Subagents:
         已结束的等同 resume。source_message_id：这句话来自本轮哪条用户消息（Core 校验后随收件箱条目走，取走时回执 delivered）。"""
         row = self._own(ctx, aid)
         if not row:
-            return {"error": "找不到这个子 agent（只能给本会话派出的发）"}
+            return {"error": i18n.t("subtask.missing_send", i18n.effective(self.app))}
         message = (message or "").strip()
         if not message:
-            return {"error": "message 不能为空"}
+            return {"error": i18n.t("subtask.empty_message", i18n.effective(self.app))}
         if self._worker_dispatch(row):
             return {
-                "error": "Agent Computer 任务暂不支持追加指示；请关闭它后重新派发到同一设备"
+                "error": i18n.t("subtask.no_steer", i18n.effective(self.app))
             }
         raw_src = str(source_message_id).strip() if source_message_id is not None else None
         mid, src_err = task_steer.resolve_source_message_for_steer(self.app, ctx, raw_src)
@@ -610,29 +784,48 @@ class Subagents:
 
     def resume(self, ctx: "ToolContext", aid: str, message: str | None = None, *, source_message_id: str | None = None) -> dict:  # default-ok: None = 没显式给来源时按本轮唯一触发消息解析
         """在原会话再跑一轮（failed / cancelled / lost / 已完成都可以），结果照常交回；还在跑的等同 send。"""
+        from ...chat.session_store import update_session_context
+
         row = self._own(ctx, aid)
         if not row:
-            return {"error": "找不到这个子 agent（只能续本会话派出的）"}
+            return {"error": i18n.t("subtask.missing_resume", i18n.effective(self.app))}
         msg = (message or "").strip()
-        if (dispatch := self._worker_dispatch(row)) is not None:
+        try:
+            context = self.app.session_store.session(row["session_id"])["context"]
+        except KeyError:
+            return {"error": i18n.t("subtask.chat_missing", i18n.effective(self.app))}
+        # 只有真正续跑才随 running 一起换父回合，给在跑的任务补指示不换归属。
+        patch = {}
+        if ctx.turn_id:
+            patch["parent"] = {**(context.get("parent") or {}), "turn_id": ctx.turn_id}
+        if isinstance(dispatch := context.get("agent_worker_dispatch"), dict):
             if row["status"] == "running":
-                return {"agent_id": aid, "status": "running", "note": "Agent Computer 任务仍在设备队列中，结果会自动交回。"}
+                return {"agent_id": aid, "status": "running", "note": i18n.t("subtask.queued", i18n.effective(self.app))}
+            required_capability = dispatch.get("required_capability") or DEFAULT_EXECUTOR_CAPABILITY
             target_node_id = dispatch.get("target_node_id")
-            if not isinstance(target_node_id, str) or not self.app.agent_workers.supports_node(
-                target_node_id, "agent.computer.dsh"
-            ):
-                return {"error": "原 Agent Computer 已不再登记 DSH worker，不能续跑"}
-            node = self.app.nodes.describe(target_node_id)
-            if not isinstance(node, dict) or node.get("platform") == "fake" or not any(
-                (item if isinstance(item, str) else item.get("name") if isinstance(item, dict) else None)
-                == "agent.computer.dsh"
-                for item in (node.get("commands") or ())
-            ):
-                return {"error": "原 Agent Computer 不再是 DSH worker，不能续跑"}
-            try:
-                session = self.app.session_store.session(row["session_id"])
-            except KeyError:
-                return {"error": "原子任务会话已不存在，不能续跑"}
+            if not isinstance(target_node_id, str) or not target_node_id:
+                return {"error": i18n.t("subtask.original_missing", i18n.effective(self.app))}
+            workers = self.app.agent_workers
+            if not self._supports_capability(target_node_id, required_capability, require_lease=False):
+                return {"error": i18n.t("subtask.original_unsupported", i18n.effective(self.app))}
+            project_id = dispatch.get("project_id")
+            if project_id:
+                scoped = f"{required_capability}.project:{project_id}"
+                if not self._supports_capability(target_node_id, scoped, require_lease=False):
+                    return {"error": i18n.t("subtask.original_folder", i18n.effective(self.app))}
+                try:
+                    from ...project.rpc import project_worker_node_ids
+
+                    authorized = list(project_worker_node_ids(self.app, str(project_id)))
+                except (ImportError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError):
+                    return {"error": i18n.t("subtask.resume_check", i18n.effective(self.app))}
+                if target_node_id not in authorized:
+                    return {"error": i18n.t("subtask.resume_denied", i18n.effective(self.app))}
+            lease_fn = getattr(workers, "node_lease_valid", None)
+            if callable(lease_fn) and not lease_fn(target_node_id):
+                return {"error": i18n.t("subtask.resume_expired", i18n.effective(self.app))}
+            if not self._node_online(target_node_id):
+                return {"error": i18n.t("subtask.offline", i18n.effective(self.app))}
             instruction = (
                 f"[补充指示]\n{msg}" if msg else
                 f"[子任务]\n接着把原来的任务做完（上一轮{('没做完：' + row['error']) if row.get('error') else '已结束'}）。"
@@ -645,12 +838,15 @@ class Subagents:
                 dsh_sid = previous["result"].get("session_id")
                 if isinstance(dsh_sid, str) and dsh_sid.strip() and "\x00" not in dsh_sid:
                     dispatch["dsh_session_id"] = dsh_sid
-            dispatch = {**dispatch, "task_id": new_id("aw"), "instruction": instruction}
-            session["context"]["agent_worker_dispatch"] = dispatch
-            from ...store.db import dumps
-
-            self.app.session_store.session_patch(row["session_id"], context=dumps(session["context"]))
+            dispatch = {
+                **dispatch,
+                "task_id": new_id("aw"),
+                "instruction": instruction,
+                "required_capability": required_capability,
+            }
+            patch["agent_worker_dispatch"] = dispatch
             with self.db.write() as c:
+                update_session_context(self.db, row["session_id"], patch)
                 c.execute(
                     "UPDATE subagents SET status='running', result=NULL, error=NULL, finished_at=NULL, delivered=0 "
                     "WHERE agent_id=?",
@@ -660,7 +856,7 @@ class Subagents:
                 aid,
                 ctx,
                 instruction,
-                str(session["context"].get("agent_type") or "general"),
+                str(context.get("agent_type") or "general"),
                 [],
                 dispatch.get("project_id"),
                 target_node_id,
@@ -668,7 +864,6 @@ class Subagents:
             if source_message_id:
                 task_steer.mark(self.app, ctx, SubagentSteerTarget(self.app, row), msg, task_steer.STEER,
                                 task_steer.DELIVERED, source_message_id=source_message_id)
-            self._book(aid)
             self.bus.emit(SUBAGENTS_UPDATED, {
                 "agent_id": aid,
                 "parent_session_id": ctx.session_id,
@@ -679,13 +874,10 @@ class Subagents:
                 "agent_id": aid,
                 "status": "running",
                 "target_node_id": target_node_id,
-                "note": "已在原设备重新排队；设备离线时任务会留在该设备的队列中。",
+                "note": i18n.t("subtask.requeued", i18n.effective(self.app)),
             }
-        try:  # 续跑检视任务：沙箱照旧套上（跑完就摘了，这里按会话里存的那份 spec 重建）
-            spec = (self.app.session_store.session(row["session_id"])["context"] or {}).get("sandbox")
-        except KeyError:
-            spec = None
-        if (sb := sandbox_of(spec)) is not None:
+        # 续跑检视任务：按会话里存的 spec 重建沙箱。
+        if (sb := sandbox_of(context.get("sandbox"))) is not None:
             _SANDBOX_BY_SESSION[row["session_id"]] = sb
         if row["status"] == "running" and aid in self.tasks and not self.tasks[aid].done():
             return (self.send(ctx, aid, msg, source_message_id=source_message_id) if msg
@@ -696,6 +888,8 @@ class Subagents:
         text = f"[补充指示]\n{msg}" if msg else (f"[子任务]\n接着把原来的任务做完（上一轮{('没做完：' + row['error']) if row.get('error') else '已结束'}）。"
                                                    "已经做过的不要重做，最后照常写结果。")
         with self.db.write() as c:
+            if patch:
+                update_session_context(self.db, row["session_id"], patch)
             c.execute("UPDATE subagents SET status='running', error=NULL, finished_at=NULL, delivered=0 WHERE agent_id=?", (aid,))
         pos = self._would_queue(ctx.session_id, design.policy("subagent"))
         self._start(aid, ctx, text)
@@ -713,7 +907,7 @@ class Subagents:
         """取消一个子 agent（连带它派出的下一层和后台命令），记 cancelled、不再交回。"""
         row = self._own(ctx, aid)
         if not row:
-            return {"error": "找不到这个子 agent（只能关本会话派出的）"}
+            return {"error": i18n.t("subtask.missing_stop", i18n.effective(self.app))}
         if row["status"] != "running":
             return {"agent_id": aid, "status": row["status"], "note": "它已经结束了，不用关。"}
         self._cancel(row, (reason or "").strip() or "已关闭")
@@ -796,11 +990,11 @@ class Subagents:
         workflow = "workflow_run" in context
         turn_options = {"llm_kind": "chat.subagent", "auto_expanded": True, **context.get("step_turn", {})}
         try:
-            up = self.db.one("SELECT parent_session_id FROM subagents WHERE agent_id=?", (aid,))
-            if up:
+            if not workflow:
+                up = self.db.one("SELECT parent_session_id FROM subagents WHERE agent_id=?", (aid,))
                 with clock.waiting(WAITING_RESOURCE):  # 资源入口：这个对话的子任务名额满了，排队
                     await self._slot(aid, up["parent_session_id"], pol)
-                self._book(aid)  # 轮到了：排队中改成在做
+            self._book(aid)  # 轮到了：排队中改成在做
             async def turns() -> dict:
                 turn = await self.app.agent.run_turn(text, session_id=sid, origin="subagent", goal_id=goal_id, acceptance_rules=rules,
                                                      role="subagent", input_meta=meta, hidden_input=hidden, **turn_options)
@@ -819,7 +1013,7 @@ class Subagents:
             if turn["status"] not in ("done", "max_steps"):
                 status, error = "failed", f"{turn['status']}: {turn.get('error') or ''}"
             elif not result:
-                status, error = "failed", "子 agent 没有交回任何结果"
+                status, error = "failed", i18n.t("subtask.empty_result", i18n.effective(self.app))
         except Overdue as o:
             status, error = "failed", o.message()
             # 超时只取消了这一轮：它派出的子 agent、后台命令一并停掉（同用户按停止），不再往这个已判失败的会话交回
@@ -854,6 +1048,7 @@ class Subagents:
                 self.clocks.pop(sid, None)
             _SANDBOX_BY_SESSION.pop(sid, None)  # 这一趟跑完就摘掉（手动续跑时 resume() 照着会话里的 spec 重新挂）
             if self.tasks.get(aid) is asyncio.current_task() and status != "restart":
+                self.app.agent.compaction.forget_session(sid)
                 if status != "cancelled":
                     self.app.agent.partial_published.pop(sid, None)
                 self.inbox.pop(sid, None)
@@ -964,8 +1159,6 @@ class Subagents:
 
     def handoff_text(self, row: dict) -> str:
         """子 agent 交回父会话的隐藏消息：按渠道语言写（英文渠道里它也是模型上下文，免得被复述成中文）。不带 agent_id：内部 id 不进模型上下文。"""
-        from ...base import locale as i18n
-
         en = i18n.effective(self.app) == "en"
         if en:
             body = row["result"] if row["status"] == "succeeded" else f"Not finished: {row['error']}\n{row['result'] or ''}"
@@ -1092,7 +1285,7 @@ class Subagents:
                     })
                     resumed.append(aid)
                     continue
-                error = "Familiar 重启时被打断，Agent Computer 任务无法安全接回"
+                error = i18n.t("subtask.interrupted", i18n.effective(self.app))
                 with self.db.write() as c:
                     c.execute(
                         "UPDATE subagents SET status='failed', error=?, delivered=0, finished_at=? WHERE agent_id=?",

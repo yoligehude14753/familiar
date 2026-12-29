@@ -1,4 +1,4 @@
-# v3.3 入口层自检（D-rpc-v3）：新增 reangle、接真模型、去 safe 双轨、5 屏产出。
+# v3.3 入口层自检（D-rpc-v3）：新增 reangle、接真模型、去 safe 双轨、6 屏产出。
 # 兄弟模块（census / semantics / themes / angles / narrative / render / privacy / llm / badges）在这里全用替身：
 # 本文件只验编排（谁按什么顺序、拿到什么参数、换视角重不重扫盘、meta 里记成 live 还是 offline），
 # 各模块自己的算法在各自的测试里验。替身挂在 pam.annual_report 包上，产品代码里的 `_module("…")` 拿到的就是它
@@ -42,7 +42,7 @@ CTX = SimpleNamespace(kind="familiar_context", empty=False)
 
 # 契约 §0 的禁用词（含 v1 的那些说法）：工具描述里一个都不许出现。
 BANNED = ("AI 分身", "数字分身", "热敏小票", "跨平台武器库", "武器库", "邮票", "指挥句式", "含估算来源", "含代理价",
-          "置信度", "硅谷 VC", "VC 尽调", "深夜咨询师", "确诊病历体", "Bonjour", "6 屏")
+          "置信度", "硅谷 VC", "VC 尽调", "深夜咨询师", "确诊病历体", "Bonjour", "5 屏")
 
 
 # ───────────────────────── App / 产物替身 ─────────────────────────
@@ -837,7 +837,7 @@ def test_tool_card_has_reangle_and_no_banned_words_in_the_copy():
     texts = [tool.description, tool.summary] + [a.description for a in tool.actions.values()]
     hits = [w for w in BANNED for t in texts if w in t]
     assert hits == [], f"工具文案里有禁用词：{hits}"
-    assert "5 屏" in tool.description
+    assert "6 屏" in tool.description
 
 
 # ---------------------------------------------------------------- 小助手称呼 / P5 直传 / force 重扫

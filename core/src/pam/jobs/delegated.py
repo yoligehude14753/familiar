@@ -45,7 +45,7 @@ def command_title(command: str) -> str:
 
 
 def _row(kind: str, key: str, title: str, started_at: float | None, state: str = "running", **view: Any) -> dict:
-    """state：running 在做 / queued 排着 / needs_user 等你 / paused 已暂停；view = 点开只读看过程用的 id（端上按 kind 打开对应的页）"""
+    """state：running 在做 / queued 排着 / stopping 正在停止 / needs_user 等你 / paused 已暂停。"""
     return {"kind": kind, "key": key, "title": title, "started_at": ms(started_at), "state": state, "view": {k: v for k, v in view.items() if v}}
 
 
@@ -183,7 +183,7 @@ def _enrich(app: "App", rows: list[dict], sid: str) -> list[dict]:
             e = browser_entries.get(r["key"])
             progress = str(e.task.status) if e is not None else ""
         elif r["kind"] == "subagent":
-            progress = "running"
+            progress = r["state"]
         dev = _device_of(app, r, t, browser_entries, cmd_devices, phone_src)
         out.append({**r, "steerable": t is not None, "progress": progress, "asking": asking,
                     "device_id": str(dev) if dev else None})
@@ -197,11 +197,17 @@ def items(app: "App", sid: str, phone: bool = True) -> list[dict]:
     browser_aids = {e.agent_id for e in live if e.agent_id}  # 刚喊停、收尾还没完的浏览器任务，它在 subagents 表里那一行也不单列
     browsers = [e for e in live if not e.task.stopped_by]
     subs = getattr(app, "subagents", None)
+    waiting = {aid for aid, _ in subs.waiting.get(sid, ())} if subs else set()
     for r in subs.in_flight(sid) if subs else []:
         if r["agent_id"] in browser_aids or (r["title"] or "").startswith("浏览器任务 · "):
             continue  # 浏览器任务也记在 subagents 表里：按浏览器那一行列
         row = app.db.one("SELECT session_id, created_at FROM subagents WHERE agent_id=?", (r["agent_id"],))
-        out.append(_row("subagent", r["agent_id"], (r["title"] or r["task"] or "").strip()[:80], row["created_at"] if row else None, session_id=row["session_id"] if row else None))
+        position = subs.position(r["agent_id"], sid)
+        item = _row("subagent", r["agent_id"], (r["title"] or r["task"] or "").strip()[:80], row["created_at"] if row else None,
+                    "queued" if r["agent_id"] in waiting else "running", session_id=row["session_id"] if row else None)
+        if position:
+            item["position"] = position
+        out.append(item)
     procs = getattr(app, "procs", None)
     for c in (procs.running() if procs else []):
         if c["session_id"] != sid:
@@ -209,7 +215,8 @@ def items(app: "App", sid: str, phone: bool = True) -> list[dict]:
         if c.get("offline_s", 0) >= OFFLINE_SHOW_S:
             continue  # Mac 已经断开好一阵：等它连回来补交，不在任务条上算「在做」
         title = app.redactor.redact(command_title(c["command"]))
-        out.append(_row("command", c["proc_id"], title, c["started_at"], "stopping" if c.get("status") == "stopping" else "needs_user" if c["confirming"] else "running", proc_id=c["proc_id"]))
+        state = "needs_user" if c["confirming"] and c["status"] == "running" else c["status"]
+        out.append(_row("command", c["proc_id"], title, c["started_at"], state, proc_id=c["proc_id"]))
     for w in app.db.all("SELECT run_id, name, status, created_at, started_at FROM wf_runs WHERE session_id=? AND status IN ('queued','running','paused') ORDER BY created_at",
                         (sid,)):
         out.append(_row("workflow", w["run_id"], w["name"], w["started_at"] or w["created_at"], w["status"],

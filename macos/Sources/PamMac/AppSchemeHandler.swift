@@ -45,6 +45,8 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     var coreURLs: [String] = []
+    /// 连接 / 切换 Core 后实时提供允许的来源；设置后优先于 coreURLs（不冻结首启时的快照）
+    var coreURLsProvider: (() -> [String])?
     var missingScript = false
     private let mutex = NSLock()
     private var stopped: Set<ObjectIdentifier> = []
@@ -53,7 +55,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
 
     func webView(_ webView: WKWebView, start urlSchemeTask: WKURLSchemeTask) {
         let url = urlSchemeTask.request.url
-        let reply = Self.reply(for: url, coreURLs: coreURLs)
+        let reply = Self.reply(for: url, coreURLs: coreURLsProvider?() ?? coreURLs)
         if reply.status == 404, let url, url.path.hasPrefix("/assets/"), ["js", "mjs"].contains(url.pathExtension) {
             missingScript = true
         }
@@ -94,7 +96,7 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
             "Content-Type": mimeType(forExtension: ext),
             "Content-Length": String(data.count),
             "Cache-Control": cacheControl(for: file, root: root),
-            // 包内页只由本机壳供：不嗅探、不外带 Referer；脚本和样式只认包内，媒体还可来自当前 Core 名册
+            // 包内页只由本机壳供：不嗅探、不外带 Referer；脚本可走包内、内联卡片与 blob AudioWorklet，媒体 / 帧还可来自当前 Core 名册
             "X-Content-Type-Options": "nosniff",
             "Referrer-Policy": "no-referrer",
         ]
@@ -162,18 +164,19 @@ final class AppSchemeHandler: NSObject, WKURLSchemeHandler {
     }
 
     /// LAN 上的带票图片、音视频和预览帧可读取 Core。Relay 走 Web 隧道后使用 blob:。
+    /// html_widget / wrapped.html 卡片需要内联脚本与 blob: AudioWorklet；Feed 的 B 站播放器走 https://player.bilibili.com。
     static func contentSecurityPolicy(coreURLs: [String]) -> String {
         let origins = Set(coreURLs.compactMap(ShellTrust.mediaOrigin)).sorted()
         let media = (["'self'", "data:", "blob:"] + origins).joined(separator: " ")
         return [
             "default-src 'self'",
-            "script-src 'self'",
+            "script-src 'self' 'unsafe-inline' blob:",
             "style-src 'self' 'unsafe-inline'",
             "img-src \(media)",
             "media-src \(media)",
             "font-src 'self' data:",
             "connect-src 'self' http: https: ws: wss:",
-            "frame-src \(media)",
+            "frame-src \(media) https://player.bilibili.com",
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'none'",

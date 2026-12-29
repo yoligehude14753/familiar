@@ -54,7 +54,7 @@ export function trayItems(o: {
 export function trayLabels(locale: string | undefined): TrayLabels {
   return /^en/i.test(locale ?? '')
     ? { open: 'Open Familiar', newSide: 'New Side Chat', settings: 'Settings…', quit: 'Quit', update: (v) => `Restart to update to ${v}` }
-    : { open: '打开 Familiar', newSide: '新旁聊', settings: '设置…', quit: '退出', update: (v) => `重启更新到 ${v}` }
+    : { open: '打开 Familiar', newSide: '新旁聊', settings: '设置…', quit: '退出', update: (v) => `重启并更新到 ${v}` }
 }
 
 /** 新旁聊：页面的 Ctrl+N 快捷键（web App.tsx）就是新旁聊，派发同一个按键 */

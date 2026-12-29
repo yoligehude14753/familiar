@@ -340,6 +340,8 @@ class FeedStream:
         if self.gen.ready() < GEN_LOW:  # 搜集卡进池之后再做生成卡：生成慢，不挡第一批
             try:
                 gen = await self.gen.run(wf)
+            except asyncio.CancelledError:
+                raise  # 关停取消：gen.run 已把 seed_state 退回 todo，这里照常向上传播为 cancelled
             except Exception as e:  # noqa: BLE001  模型断线等：搜集卡已经进池，生成这轮不做
                 log.info("feed_stream gen failed: %s", e)
             if gen:
@@ -416,9 +418,9 @@ class FeedStream:
         lang = i18n.effective(self.app)
         lim = feed_card.limits(lang)
         item = obj({"id": S, "kicker": S, "title": S, "summary": S, "points": {"type": "array", "maxItems": lim["points_max"], "items": S},
-                    "why_did_i_see_this": S, "verify_hint": S})
+                    "why_did_i_see_this": S})
         out = await wf.model("lede", role="feed_writer", llm_kind="feed.write", schema=obj({"items": {"type": "array", "items": item}}),
-                             task=prompts.render(feed_card.tpl("steps/harvest_lede", lang), user_block=self._reader(wf), items=lines, card_layer=feed_card.spec(lang)))
+                             task=feed_card.write_prompt("steps/harvest_lede", lang, user_block=self._reader(wf), items=lines, card_layer=feed_card.spec(lang)))
         by = {r["k"]: r for r in rows}
         n = 0
         with self.db.write() as c:
@@ -547,7 +549,7 @@ class FeedStream:
                           "beat,stake_type,attachment,created_at,summary,points) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                           (uid, eid, pid, pos + i, card["kicker"], card["title"], "\n".join([summary, *points]) if summary else card["lede"],
                            dumps([{"title": r["source"], "url": r["url"], "type": r["format_hint"]}]),
-                           card["why"], card["verify"], tags.get("topic") or "", "harvest", card["kicker"], "none", r["media"], t,
+                           card["why"], clean_hint(card.get("verify")), tags.get("topic") or "", "harvest", card["kicker"], "none", r["media"], t,
                            summary or None, dumps(points) if summary else None))
                 self._set(c, r["item_id"], state="delivered", unit_id=uid, delivered_at=t)
                 ids.append(uid)

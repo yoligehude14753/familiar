@@ -11,9 +11,9 @@
     <string name="wc_err_offline">还没连上 Familiar，连上后再选</string>
     <string name="wc_err_timeout">网络不太好，没确认选上，稍后看看</string>
     <string name="annual_report_share">分享年报</string>
-    <string name="annual_report_share_message">Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧</string>
+    <string name="annual_report_share_message">这是 Familiar 帮我做的 2026 年 AI 使用回顾。下载 Familiar，生成你的 AI 年报吧。</string>
     <string name="annual_report_share_preparing">正在准备分享链接…</string>
-    <string name="annual_report_share_unavailable">这台还没有可分享链接</string>
+    <string name="annual_report_share_unavailable">这台设备还没有可分享的链接</string>
     <string name="annual_report_share_failed">没能拿到分享链接</string>
     <string name="annual_report_share_retry">重试</string>
     <string name="annual_report_share_system">系统分享</string>

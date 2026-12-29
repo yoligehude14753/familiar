@@ -8,6 +8,12 @@ import { t } from '../lib/i18n'
 import { Dialog, Menu, toast } from './ui'
 import './ExecModeSwitch.css'
 
+const modeHint: Record<ExecMode, string> = {
+  read_only: t('只能查看文件、运行只读命令'),
+  workspace: t('可修改工作区内的文件，命令访问其他目录前会先问你'),
+  full: t('可在工作区外修改文件、运行命令，危险命令仍需确认'),
+}
+
 export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
   const c = useCoreMaybe()
   const st = useExecMode(c)
@@ -17,7 +23,7 @@ export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
   useEffect(() => () => { selection.current++ }, [c])
   if (!c || !st.supported) return null
   const key = fullModeKey(c)
-  const title = t('默认 Agent 执行权限')
+  const title = t('文件与命令权限')
   const pick = async (mode: ExecMode, confirmed = false) => {
     const id = ++selection.current
     setConfirming(undefined)
@@ -41,14 +47,14 @@ export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
           // 在聊天输入框里向上翻转时，菜单底落在整个输入框上沿：编辑区首行和操作栏都不被盖住。
           // 设置页不在 .composer 里，返回 null 走原来的 trigger 基准。
           above={() => wrap.current?.closest('.composer')?.getBoundingClientRect().top ?? null}
-          items={st.saving ? [] : EXEC_MODES.map(mode => ({ label: EXEC_MODE_LABEL[mode], checked: st.mode === mode,
+          items={st.saving ? [] : EXEC_MODES.map(mode => ({ label: EXEC_MODE_LABEL[mode], hint: modeHint[mode], checked: st.mode === mode,
             radio: true, danger: mode === 'full', onSelect: () => void pick(mode) }))} />
       ) : (
         <button type="button" className="exec-mode-trigger" onClick={() => void retryExecMode(c)}>{label}</button>
       )}
       {confirming !== undefined && confirming === key && st.mode !== 'full' && (
         <Dialog title={t('开启完全权限？')} onClose={() => setConfirming(undefined)}>
-          <p className="t-body exec-mode-warning">{t('Agent 将能读写工作区以外的文件并执行命令，可能造成数据丢失。')}</p>
+          <p className="t-body exec-mode-warning" style={{ textWrap: 'balance' }}>{t('Familiar 将能读写工作区外的文件并运行命令，可能造成数据丢失。')}</p>
           <div className="row exec-mode-actions">
             <button type="button" className="btn" data-autofocus onClick={() => setConfirming(undefined)}>{t('取消')}</button>
             <button type="button" className="btn danger" onClick={() => void pick('full', true)}>{t('开启完全权限')}</button>
@@ -63,6 +69,7 @@ export function ExecModeSwitch({ settings = false }: { settings?: boolean }) {
       <div className="set-row perm-row">
         <span className="grow perm-text">
           <span className="t-body perm-name">{title}</span>
+          {st.mode && <span className="t-caption sna-desc">{modeHint[st.mode]}</span>}
         </span>
         {control}
       </div>

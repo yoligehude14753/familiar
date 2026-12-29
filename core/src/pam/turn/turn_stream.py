@@ -23,6 +23,7 @@ from ..base.stream import DeltaCoalescer, SecretCoalescer
 from ..model.inline_calls import InlineCalls
 
 log = logging.getLogger("pam.agent")
+_HOLD_UNSET = object()
 
 
 
@@ -37,13 +38,15 @@ class StreamEvents:
 
     def emit(self, kind, payload):
         self.pending.append((kind, payload))
-        if self.writer is None or (self.writer.done() and self.writer.exception() is None):
+        # 只有正常写完才能接下一批。失败或取消的任务留给 drain，后续正文不能绕过失败的开始事件。
+        if self.writer is None or (self.writer.done() and not self.writer.cancelled() and self.writer.exception() is None):
             self.writer = asyncio.create_task(self._write())
 
     async def _write(self):
         while self.pending:
-            kind, payload = self.pending.popleft()
+            kind, payload = self.pending[0]
             await self.streams.emit(kind, payload)
+            self.pending.popleft()
 
     async def drain(self):
         while self.writer:
@@ -57,8 +60,9 @@ class StepStream:
     """一步里「模型边写边推给端」的那一摊：当前气泡、思考流、<message_break/> 分段、标签过滤、同义短句扣留、正文里的伪工具调用。
     agent._loop 的每一步建一个；on_text 交给模型调用，close() 在调用结束（无论成败）时把扣着的尾巴推出去。"""
 
-    def __init__(self, ag: Any, r: SimpleNamespace, step: int, labels: set, filt: Any) -> None:
-        """filt：情绪标签 [[soul:x]] 的过滤器（agent 传进来，turn_stream 不 import soul）。"""
+    def __init__(self, ag: Any, r: SimpleNamespace, step: int, labels: set, filt: Any, *, hold: Any = _HOLD_UNSET) -> None:
+        """filt：情绪标签 [[soul:x]] 的过滤器（agent 传进来，turn_stream 不 import soul）。
+        hold：调用方已在工作线程算好的签名 emoji 扣留器（persona.stream_hold 会查库，异步路径必须提前算）；不传时照旧现算。"""
         sid, ctx, uid, bmode, state = r.sid, r.ctx, r.uid, r.bmode, r.state
         mid = new_id("msg")
         cur = {"mid": mid, "text": "", "parts": [], "shown": "", "sent": "", "sent_parts": {}}  # sent：真推给端的，live_segments 用
@@ -80,7 +84,7 @@ class StepStream:
 
         open_seg()
         brk = reply.BreakStream(split=bmode == "split") if bmode != "raw" else None
-        ehold = ag.app.persona.stream_hold(sid)  # 签名 emoji 流式时就扣下（F40），入库前 _enforce 再补标点
+        ehold = ag.app.persona.stream_hold(sid) if hold is _HOLD_UNSET else hold  # 签名 emoji 流式时就扣下（F40），入库前 _enforce 再补标点
 
         def seg_end(_cur=cur, _e=ehold) -> None:
             """一段正文流完：签名 emoji 扣留器的半截推出去。"""

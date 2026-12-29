@@ -54,7 +54,7 @@ async def test_massive_session_history_is_exact_and_batched(app, monkeypatch):
             {"message_id": user_id, "role": "user", "text": f"问题 {i}", "tools": [], "presentations": []},
             {"message_id": answer_id, "role": "assistant", "text": f"回答 {i}",
              "tools": [{"tool_call_id": f"call-{i:04d}", "name": "web_search", "status": "ok", "summary": f'{{"ok": {i}}}',
-                        "web": {"kind": "search", "query": expected_query},
+                        "args": {"query": expected_query}, "web": {"kind": "search", "query": expected_query},
                         "label": steplabel.label("web_search", {"query": expected_query}, status="ok",
                                                  web={"kind": "search", "query": expected_query}, lang="zh")}],
              "presentations": [step_card, answer_file, answer_option]},

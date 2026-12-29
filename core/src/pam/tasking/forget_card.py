@@ -6,12 +6,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import TYPE_CHECKING
 
 from ..base import locale as i18n
 from ..store.db import dumps, now
-from ..mem.forget import PLAN_KV, obs_hits, pol
+from ..mem.forget import PLAN_KV, pol
 
 if TYPE_CHECKING:
     from ..app import App
@@ -65,12 +66,11 @@ class _F:
         self.app, self.forget, self.terms = app, app.forget, terms
 
 
-def preview(app: "App", terms: list[str], skip: set[str] | frozenset[str] = frozenset()) -> dict:
-    """三类预览：{categories:[{key, count, items}], followups}。条数和 forget.topic 会清的一致（记忆条目含文件行、条目、claim、摘要、承诺、待办、画像）。
-    skip：「忘掉 X」这句请求本身——忘的时候照样清，但不算进「聊天原话」，否则永远不会「没找到」。"""
+def preview(app: "App", plan: dict) -> dict:
+    """条数直接取计划，只按那份快照点名的记录查预览文字。"""
     fg = app.forget
-    m = fg._matches(terms)
-    f = _F(app, terms)
+    m = plan["snapshot"]
+    f = _F(app, plan["terms"])
     lang = _lang(app)
     mem: list[dict] = []
     seen: set[str] = set()
@@ -83,6 +83,8 @@ def preview(app: "App", terms: list[str], skip: set[str] | frozenset[str] = froz
             mem.append({"text": shown, "sensitive": sensitive})
 
     for x in m["lines"]:
+        if x["cat"] != "memory":
+            continue
         rows = fg.ws.read(x["file"]).splitlines()
         if 0 < x["line"] <= len(rows):
             add(rows[x["line"] - 1])
@@ -94,26 +96,31 @@ def preview(app: "App", terms: list[str], skip: set[str] | frozenset[str] = froz
         q = ",".join("?" * len(m["items"]))
         for r in app.db.all(f"SELECT text FROM memory_items WHERE item_id IN ({q})", tuple(m["items"])):
             add(r["text"])
-    n_mem = len(m["lines"]) + len(m["claims"]) + len(m["items"]) + len(m["summaries"]) + len(m["promises"]) + len(m["todos"]) + (1 if m["portrait"] else 0)
     chat = []
-    said = [x for x in m["messages"] if x not in skip]
+    said = [x for x in m["messages"] if x != plan.get("request_id")]
     if said:
         q = ",".join("?" * len(said))
         for r in app.db.all(f"SELECT content, created_at FROM messages WHERE message_id IN ({q}) AND role='user' ORDER BY created_at DESC LIMIT ?",
                             (*said, PREVIEW_MAX)):
             shown, sensitive = _mask(_cut(_clause(r["content"], f), 40))
             chat.append({"text": shown, "sensitive": sensitive, "at": int(r["created_at"] * 1000)})
-    mats, n_mat = [], 0
-    for r in sorted(obs_hits(app.db, "kind, source, text, raw_ref, entities, observed_at", terms, app, getattr(fg, "_exclude", ())), key=lambda r: r["observed_at"], reverse=True):
-        if fg._hit(f"{r['text']} {r['raw_ref'] or ''} {r['entities'] or ''}", terms):
-            n_mat += 1
-            if len(mats) < PREVIEW_MAX:
-                mats.append({"text": _material(r["kind"], r["source"], lang), "at": int(r["observed_at"] * 1000)})
-    cats = [c for c in (
-        {"key": "memory", "count": n_mem, "items": mem},
-        {"key": "chat", "count": len(said), "items": chat},
-        {"key": "material", "count": n_mat, "items": mats},
-    ) if c["count"]]
+    materials = []
+    if ids := m["observations"]:
+        q = ",".join("?" * len(ids))
+        for db, table in ((app.db, "observations"), (app.agent_db, "agent_observations")):
+            materials.extend(db.all(f"SELECT kind, source, observed_at FROM {table} WHERE id IN ({q})", ids))
+    mats = [{"text": _material(r["kind"], r["source"], lang), "at": int(r["observed_at"] * 1000)}
+            for r in sorted(materials, key=lambda r: r["observed_at"], reverse=True)[:PREVIEW_MAX]]
+    # 客户端只识别三类。其余来源在材料中列明名称和条数，工具也取同一份合计和分项。
+    counts = plan["counts"]
+    cats = [{"key": key, "category": fg.label(cat), "count": counts[cat], "items": items}
+            for cat, key, items in (("memory", "memory", mem), ("chats", "chat", chat)) if cat in counts]
+    details = [{"category": fg.label(cat), "count": n} for cat, n in counts.items() if cat not in ("memory", "chats")]
+    if details:
+        labels = [{"text": f"{d['category']} × {d['count']}"} for d in details if d["category"] != fg.label("observations")]
+        group = details[0] if len(details) == 1 else {
+            "category": "Materials" if lang == "en" else "读到的材料", "count": sum(d["count"] for d in details), "details": details}
+        cats.append({"key": "material", **group, "items": (labels + mats)[:PREVIEW_MAX]})
     return {"categories": cats, "followups": bool(m["goals"] or m["tasks"] or m["ideas"])}
 
 
@@ -123,20 +130,20 @@ def attach(app: "App", sid: str | None, plan: dict, queries: list[str], topic: s
     if not plan.get("plan_id") or not sid:
         return plan
     raw = app.db.kv_get(PLAN_KV + plan["plan_id"])
-    terms = (json.loads(raw) if raw else {}).get("terms") or []
+    rec = json.loads(raw) if raw else {}
     topic = _cut(topic.strip() or str(next((q for q in queries if str(q).strip()), "") or ""), TOPIC_MAX)
     if plan.get("too_broad"):
         status, pv = "too_broad", {"categories": [], "followups": False}
     else:
-        req = app.db.one("SELECT message_id FROM messages WHERE session_id=? AND role='user' ORDER BY created_at DESC LIMIT 1", (sid,))
-        pv = preview(app, terms, {req["message_id"]} if req else frozenset())
+        pv = preview(app, rec)
+        plan = {**plan, "categories": [{k: v for k, v in cat.items() if k not in ("items", "key")} for cat in pv["categories"]]}
         status = "pending" if pv["categories"] else "not_found"
     ttl = pol("forget.plan_ttl_min", 30) * 60
     data = {"plan_id": plan["plan_id"], "topic": topic, "status": status, **pv, "block": True,
             "expires_at": int((now() + ttl) * 1000)}
     p = app.presentations.create(KIND, data, sid)
     if raw:  # 计划记下卡，文字确认（forget.confirm）时找得到
-        app.db.kv_set(PLAN_KV + plan["plan_id"], dumps({**json.loads(raw), "card": p["presentation_id"], "topic": topic}))
+        app.db.kv_set(PLAN_KV + plan["plan_id"], dumps({**rec, "card": p["presentation_id"], "topic": topic}))
     note = {
         "pending": "预览卡已经列出要忘掉的几类和条数：把 embed_token 原样写进回复，一句话请他看卡、点「忘掉」或「不忘了」；他在聊天里明确说同意也可以调 forget.confirm。不要复述那件事。",
         "not_found": "没找到和它有关的内容，卡上已经写了：把 embed_token 写进回复，问他是不是换个说法。",
@@ -200,13 +207,15 @@ def decide(app: "App", pid: str, decision: str, node_id: str | None = None, *, v
     try:
         out = app.forget.topic(plan["terms"], block=True, session_id=plan.get("sid") or p["session_id"], since=plan.get("created_at"),
                                label=d.get("topic") or plan["terms"][0])  # 这一次记成「不再记的话题」里的一条
-        if "error" in out:
-            raise RuntimeError(out["error"])
-    except Exception:  # noqa: BLE001 失败不收计划：卡上「重试」再来一次
-        import logging
-
-        logging.getLogger("pam.forget").exception("forget card failed")
-        return _set(app, p, {"status": "failed", **who})
+    except Exception:
+        _set(app, p, {"status": "failed", **who})
+        raise
+    if "error" in out:
+        reason = out["reason"]
+        logging.getLogger("pam.forget").info("遗忘未执行 %s", reason)
+        # 旧范围作废，重试同一份计划不会变成新的授权。只有执行异常才给「重试」。
+        app.db.kv_set(PLAN_KV + d["plan_id"], None)
+        return _set(app, p, {"status": "expired", "reason": reason, "note": out["error"], **who})
     app.db.kv_set(PLAN_KV + d["plan_id"], None)
     if report is not None:
         report.update(out)
@@ -242,8 +251,6 @@ def recover(app: "App", db) -> int:
             _set(app, p, {**(p["state"] or {}), "status": "failed"})
             n += 1
         except Exception:  # noqa: BLE001  一张卡放不回不挡别的
-            import logging
-
             logging.getLogger("pam.forget").warning("遗忘卡 %s 放回失败出错", r["presentation_id"], exc_info=True)
     return n
 

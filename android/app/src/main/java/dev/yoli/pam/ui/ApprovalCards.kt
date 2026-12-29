@@ -446,7 +446,7 @@ fun ApprovalCardView(a: Approval, vm: ChatViewModel, name: String) {
             }
             if (pay) {
                 val pv = PayCardView.of(a, name)
-                Text(pv.notice.text(), style = MaterialTheme.typography.bodySmall, color = Muse.textTertiary, modifier = Modifier.padding(top = 8.dp))
+                pv.notice?.let { Text(it.text(), style = MaterialTheme.typography.bodySmall, color = Muse.textTertiary, modifier = Modifier.padding(top = 8.dp)) }
                 // 照 Muse ios-02：截图右下角叠「核对订单 ↗」回商户页；没有截图时单独一行
                 c.screenshotUrl?.let { Shot(it, c.url) } ?: run { if (c.url.isNotBlank()) ReviewOrder(c.url, overlay = false) }
                 // 逐行照 Core 的 card.rows 排（商品 / 金额 / 地址 / 时效…，PayCardView），和 web 同一套；有逐样商品行时商品那一行画成可改的列表
@@ -471,7 +471,8 @@ fun ApprovalCardView(a: Approval, vm: ChatViewModel, name: String) {
                                 }
                                 else -> Text(r.value, style = MaterialTheme.typography.bodyMedium, color = tone, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             }
-                            r.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muse.textTertiary, modifier = Modifier.padding(top = 2.dp)) }
+                            val note = if (r.key == "items" && c.itemsPartial) tr(R.string.apr_items_partial) else r.note
+                            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muse.textTertiary, modifier = Modifier.padding(top = 2.dp)) }
                             if (r.key == "amount" && linesChanged) Text(tr(R.string.apr_line_changed_note), style = MaterialTheme.typography.bodySmall, color = Muse.textTertiary, modifier = Modifier.padding(top = 2.dp))
                         }
                     }

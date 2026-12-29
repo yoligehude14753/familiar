@@ -79,7 +79,9 @@ def test_long_scenario_uses_current_compaction_policy_override(isolated_core_sta
         assert policy.is_file(), "长会话应写 design/policies/context.toml 覆盖压缩配置"
         compaction = tomllib.loads(policy.read_text(encoding="utf-8"))["compaction"]
         assert 0 < compaction["trigger_ratio"] < 1
-        assert compaction["keep_recent_tokens"] > 0
+        assert 0 < compaction["keep_recent_ratio"] < 1
+        assert 0 < compaction["summary_reserve_ratio"] < 1
+        assert tomllib.loads(policy.read_text(encoding="utf-8"))["window"]["max_context_messages"] > 80
         kinds = tomllib.loads((policy.parent / "llm_kinds.toml").read_text(encoding="utf-8"))["kinds"]
         assert kinds["chat.compaction"]["require"] == ["json_schema"]
     finally:

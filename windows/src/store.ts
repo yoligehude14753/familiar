@@ -10,7 +10,7 @@ import {
 } from './session-store'
 import { CustomEntry, customEntryFor, readCustomEntry, writeCustomEntry } from './custom-entry'
 import { isRelayUrl } from './entry'
-import { sameLoopbackOrigin } from './transport/route'
+import { coreBaseKey, sameLoopbackOrigin } from './transport/route'
 import { hostIdOfPublicKey, hostIdOk } from './local-core'
 
 export type { StoredSession } from './session-store'
@@ -97,7 +97,7 @@ function verifiedEntry(session: StoredSession, raw: unknown): CustomEntry | null
     if (pub.toString('base64url') !== session.core_pub || hostIdOfPublicKey(pub) !== session.host_id.toLowerCase()) return null
   }
   const custom = customEntryFor(session, entry)
-  return custom?.url === session.base.replace(/\/+$/, '') ? custom : null
+  return custom && coreBaseKey(custom.url) === coreBaseKey(session.base) ? custom : null
 }
 
 export function saveSession(incoming: StoredSession, previous?: Binding | null, local?: LocalInstallation): boolean {
@@ -121,7 +121,7 @@ export function saveSession(incoming: StoredSession, previous?: Binding | null, 
     // 本机同样要验证提交的身份，验证完只存本机绑定，不把它注入成外部入口。
     if (sameLoopbackOrigin(session.base, local.url)) custom = null
   } else if (old) {
-    if (old.host_id ? old.host_id !== session.host_id : old.base !== session.base) return false
+    if (old.host_id ? old.host_id !== session.host_id : coreBaseKey(old.base) !== coreBaseKey(session.base)) return false
     if (old.core_pub && old.core_pub !== session.core_pub) return false
     custom = customEntryFor(session, previous?.custom)
   } else {
@@ -145,6 +145,7 @@ export function clearSession(): boolean {
     clearSessionFiles(dataPath(SESSION))
     clearDeviceSecret()
     clearSessionFiles(dataPath(NATIVE_SESSION))
+    clearSessionFiles(dataPath('pending-share.json'))
     pendingJoinLink = null
     removeLegacyEntries()
     return true
@@ -304,7 +305,8 @@ export function clearLocalForReconfigure(coreHome?: string): { ok: boolean; erro
     rmSync(dataPath(FIRST_RUN_FLAG), { force: true })
     return { ok: true }
   } catch (err) {
-    return { ok: false, error: String(err) }
+    console.error('Failed to clear connection settings:', err)
+    return { ok: false, error: 'clear_failed' }
   }
 }
 

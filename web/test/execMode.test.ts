@@ -4,6 +4,7 @@
 import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { fullModeConfirmed, fullModeKey, loadExecMode, setExecMode, applyExecModeEvent, modeOf, retryExecMode, watchExecMode } from '../src/lib/execMode'
 
 /** 假 client：按方法名给应答；respond 返回 undefined 表示抛 code（模拟 offline / unknown_method / forbidden） */
@@ -30,6 +31,18 @@ function fake(respond: (method: string) => unknown) {
   }
   return c as any
 }
+
+test('权限菜单逐档解释文件和命令范围，设置行显示当前档位说明', () => {
+  const src = readFileSync('src/components/ExecModeSwitch.tsx', 'utf8')
+  assert.match(src, /t\('文件与命令权限'\)/)
+  assert.doesNotMatch(src, /t\('[^']*Agent|无限模式/)
+  assert.match(src, /read_only: t\('只能查看文件、运行只读命令'\)/)
+  assert.match(src, /workspace: t\('可修改工作区内的文件，命令访问其他目录前会先问你'\)/)
+  assert.match(src, /full: t\('可在工作区外修改文件、运行命令，危险命令仍需确认'\)/)
+  assert.match(src, /hint: modeHint\[mode\]/)
+  assert.match(src, /\{modeHint\[st.mode\]\}/)
+  assert.match(src, /Familiar 将能读写工作区外的文件并运行命令，可能造成数据丢失。/)
+})
 
 test('断线（offline）不是「没有这个能力」：还会再问，不会判死', async () => {
   const c = fake(() => 'offline')

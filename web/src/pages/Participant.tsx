@@ -1,5 +1,6 @@
 // Public single-session Participant page. It deliberately does not use CoreClient or Owner chat stores.
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { t } from '../lib/i18n'
 import { PageState } from '../components/ui'
 import { replaceRoute, useRoute } from '../lib/core'
 import { sourceLine } from '../lib/modelSource'
@@ -28,17 +29,17 @@ function messageSender(message: ParticipantMessage): string {
   const name = message.sender?.display_name ?? message.display_name
   if (name) return name
   if (message.role === 'assistant') return 'Familiar'
-  return '参与者'
+  return t('参与者')
 }
 
 function participantError(error: unknown): string {
   const code = (error as { code?: string } | null)?.code
-  if (code === 'invite_expired' || code === 'invite_used') return '这个邀请链接已失效，请让邀请人重新邀请。'
-  if (code === 'participant_revoked' || code === 'participant_expired') return '你已无法访问这个会话。'
-  if (code === 'invalid_name') return '请输入显示名称。'
-  if (code === 'invalid_invite') return '邀请链接无效。'
-  if (code === 'offline' || code === 'disconnected') return '暂时连不上会话，请检查网络后重试。'
-  return '暂时无法打开这个会话，请稍后重试。'
+  if (code === 'invite_expired' || code === 'invite_used') return t('这个邀请链接已失效，请让邀请人重新邀请。')
+  if (code === 'participant_revoked' || code === 'participant_expired') return t('你已无法访问这个会话。')
+  if (code === 'invalid_name') return t('请输入显示名称。')
+  if (code === 'invalid_invite') return t('邀请链接无效。')
+  if (code === 'offline' || code === 'disconnected') return t('暂时连不上会话，请检查网络后重试。')
+  return t('暂时无法打开这个会话，请稍后重试。')
 }
 
 function ParticipantAttachmentView({
@@ -81,7 +82,7 @@ function ParticipantAttachmentView({
       }
     } catch (cause) {
       if (participantRevoked(cause)) onRevoked()
-      else setError('附件暂时无法读取，请重试。')
+      else setError(t('附件暂时无法读取，请重试。'))
     } finally {
       setBusy(false)
     }
@@ -94,8 +95,8 @@ function ParticipantAttachmentView({
         <span className="t-caption" style={{ overflowWrap: 'anywhere' }}>
           {attachment.name}{attachment.size > 0 ? ` · ${Math.ceil(attachment.size / 1024)} KB` : ''}
         </span>
-        <button className="btn sm" type="button" disabled={busy} onClick={() => void open()}>
-          {busy ? '正在读取…' : image ? (url ? '已打开' : '查看图片') : '下载附件'}
+        <button className="btn sm" type="button" disabled={busy || (image && !!url)} onClick={() => void open()}>
+          {busy ? t('正在读取…') : image ? (url ? t('已打开') : t('查看图片')) : t('下载附件')}
         </button>
       </div>
       {error && <span className="err-inline" role="status">{error}</span>}
@@ -113,7 +114,7 @@ export function ParticipantMessageView({
 }) {
   return (
     <article className="card sq" data-role={message.role}>
-      <div className="t-caption">{messageSender(message)}{message.queued ? ' · 排队中' : ''}</div>
+      <div className="t-caption">{messageSender(message)}{message.queued ? t(' · 排队中') : ''}</div>
       {message.text && <p className="t-body" style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0' }}>{message.text}</p>}
       {message.attachments?.length && credential && api && onRevoked && (
         <div className="stack" style={{ gap: 8, marginTop: message.text ? 8 : 6 }}>
@@ -135,7 +136,7 @@ export function ParticipantMessageView({
       )}
       {message.role === 'assistant' && !!message.tools?.length && (
         <details className="participant-trace" data-testid="participant-trace" style={{ marginTop: 8 }}>
-          <summary className="t-caption">{`过程 · ${message.tools.length} 步`}</summary>
+          <summary className="t-caption">{t('过程 · {0} 步', message.tools.length)}</summary>
           <ol className="stack" style={{ gap: 4, paddingLeft: 24, margin: '8px 0 0' }}>
             {message.tools.map((tool, index) => (
               <li key={`${message.message_id}:tool:${index}`} className="t-caption" data-status={tool.status}>
@@ -214,7 +215,7 @@ export function ParticipantPage() {
     setLoading(false)
     setBusy(false)
     sendLock.current = false
-    setError('你已无法访问这个会话。')
+    setError(t('你已无法访问这个会话。'))
     setInvite(null)
   }
 
@@ -246,7 +247,7 @@ export function ParticipantPage() {
   useEffect(() => {
     if (!credential && !invite) {
       setLoading(false)
-      setError((current) => current || '请使用邀请链接加入这个会话。')
+      setError((current) => current || t('请使用邀请链接加入这个会话。'))
       return
     }
     if (credential) void loadSession(credential)
@@ -293,13 +294,16 @@ export function ParticipantPage() {
     const epoch = authEpoch.current
     setBusy(true)
     setError('')
+    let joined = false
     try {
       const next = await api.redeem(invite, displayName, () => alive.current && authEpoch.current === epoch)
       if (!alive.current || authEpoch.current !== epoch) return
       setCredential(next)
       setDisplayName(next.displayName)
-      setNotice('已加入会话。')
+      setNotice(t('已加入会话。'))
       setInvite(null)
+      setLoading(true)
+      joined = true
       // The scoped credential is in sessionStorage. The one-time invite is no longer in the URL.
       replaceRoute('participant')
     } catch (e) {
@@ -308,7 +312,7 @@ export function ParticipantPage() {
     } finally {
       if (alive.current && authEpoch.current === epoch) {
         setBusy(false)
-        setLoading(false)
+        if (!joined) setLoading(false)
       }
     }
   }
@@ -335,7 +339,7 @@ export function ParticipantPage() {
       const ack = await api.send(credential, clientMessageId, text)
       if (!alive.current || authEpoch.current !== epoch) return
       if (ack.session_id !== credential.sessionId) throw new Error('participant_scope_mismatch')
-      setNotice(ack.queued ? '消息已排队。' : '')
+      setNotice(ack.queued ? t('消息已排队。') : '')
       await loadSession(credential)
     } catch (e) {
       if (!alive.current || authEpoch.current !== epoch) return
@@ -354,43 +358,43 @@ export function ParticipantPage() {
   }
 
   if (!credential) {
-    if (!invite) return <PageState kind="info" graceMs={0} title="需要会话邀请" text={error || '请打开邀请人发送的会话链接。'} fill="screen" />
+    if (!invite) return <PageState kind="info" graceMs={0} title={t('需要会话邀请')} text={error || t('请打开邀请人发送的会话链接。')} fill="screen" />
     return (
       <div className="page-inner" style={{ maxWidth: 560 }}>
         <section className="card sq stack" aria-labelledby="participant-join-title">
           <div>
-            <p className="t-caption">Familiar · 参与者</p>
-            <h1 id="participant-join-title" className="t-section">加入共享会话</h1>
-            <p className="t-body">加入后，你可以查看这个会话并发送消息。消息会由同一个 Familiar 助手处理。</p>
+            <p className="t-caption">{t('Familiar · 参与者')}</p>
+            <h1 id="participant-join-title" className="t-section">{t('加入共享会话')}</h1>
+            <p className="t-body">{t('加入后，你可以查看这个会话并发送消息。消息会由同一个 Familiar 助手处理。')}</p>
           </div>
           <label className="stack" style={{ gap: 6 }}>
-            <span className="t-caption">你的显示名称</span>
+            <span className="t-caption">{t('你的显示名称')}</span>
           <input className="input sq" autoComplete="nickname" maxLength={64} value={displayName}
               disabled={busy} onChange={(event) => setDisplayName(event.target.value)} />
           </label>
           {error && <p className="err-inline sq" role="alert">{error}</p>}
           <button className="btn primary" disabled={busy || !displayName.trim()} aria-busy={busy} onClick={() => void redeem()}>
-            {busy ? '正在加入…' : '加入会话'}
+            {busy ? t('正在加入…') : t('加入会话')}
           </button>
         </section>
       </div>
     )
   }
 
-  if (loading && !session) return <PageState kind="connecting" graceMs={0} title="正在打开共享会话" fill="screen" />
-  if (!session) return <PageState kind="error" graceMs={0} title="无法打开共享会话" text={error} action="重试" onAction={() => { setLoading(true); void loadSession(credential) }} fill="screen" />
+  if (loading && !session) return <PageState kind="connecting" graceMs={0} title={t('正在打开共享会话')} fill="screen" />
+  if (!session) return <PageState kind="error" graceMs={0} title={t('无法打开共享会话')} text={error} action={t('重试')} onAction={() => { setLoading(true); void loadSession(credential) }} fill="screen" />
 
   return (
     <div className="page-inner" style={{ maxWidth: 920, height: '100%', boxSizing: 'border-box', display: 'flex', flexDirection: 'column' }}>
       <header className="stack" style={{ gap: 6, paddingBottom: 16 }}>
-        <p className="t-caption">共享会话 · 你以参与者身份加入</p>
-        <h1 className="t-section">{session.title || 'Familiar 会话'}</h1>
+        <p className="t-caption">{t('共享会话 · 你以参与者身份加入')}</p>
+        <h1 className="t-section">{session.title || t('Familiar 会话')}</h1>
       </header>
-      <section className="stack" style={{ flex: 1, overflowY: 'auto', alignItems: 'stretch', gap: 12 }} aria-label="会话消息" role="log" aria-live="polite">
+      <section className="stack" style={{ flex: 1, overflowY: 'auto', alignItems: 'stretch', gap: 12 }} aria-label={t('会话消息')} role="log" aria-live="polite">
         {older && <button className="btn sm" disabled={busy} onClick={() => {
           const first = session.messages[0]
           if (first) void loadSession(credential, first.message_id)
-        }}>查看更早消息</button>}
+        }}>{t('查看更早消息')}</button>}
         {session.messages.map((message) => (
           <ParticipantMessageView
             key={message.message_id}
@@ -406,12 +410,12 @@ export function ParticipantPage() {
       {error && <p className="err-inline sq" role="alert">{error}</p>}
       <form className="stack" style={{ paddingTop: 12 }} onSubmit={(event) => { event.preventDefault(); void send() }}>
         <label className="stack" style={{ gap: 6 }}>
-          <span className="t-caption">以 {credential.displayName} 的身份发言</span>
+          <span className="t-caption">{t('以 {0} 的身份发言', credential.displayName)}</span>
           <textarea className="input sq" rows={3} maxLength={60_000} value={draft} disabled={busy}
-            onChange={(event) => setDraft(event.target.value)} placeholder="发送消息给这个会话" />
+            onChange={(event) => setDraft(event.target.value)} placeholder={t('发送消息给这个会话')} />
         </label>
         <div className="row" style={{ justifyContent: 'flex-end' }}>
-          <button className="btn primary" type="submit" disabled={busy || !draft.trim()}>{busy ? '正在发送…' : '发送'}</button>
+          <button className="btn primary" type="submit" disabled={busy || !draft.trim()}>{busy ? t('正在发送…') : t('发送')}</button>
         </div>
       </form>
     </div>

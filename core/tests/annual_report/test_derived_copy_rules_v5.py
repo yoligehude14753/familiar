@@ -78,7 +78,7 @@ def payload(**over) -> dict:
 
 # ───────────────────────── 禁用词比对工具（与 ops 门禁同一套口径） ─────────────────────────
 def _ci_script() -> Path:
-    """找到 ops/ci/check_annual_words.py：本机是 <repo>/ops/ci/…，daheng 门禁把它同步到 <root>/core/ops/ci/…，
+    """找到 ops/ci/check_annual_words.py：本机是 <repo>/ops/ci/…，测试机把它同步到 <root>/core/ops/ci/…，
     所以从测试文件往上逐层试「<parent>/ops/ci/…」。找不到就 fail——对齐断言不许静默跳过。"""
     here = Path(__file__).resolve()
     tried: list[str] = []

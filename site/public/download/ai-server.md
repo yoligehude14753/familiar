@@ -26,7 +26,7 @@
 6. **每一步先用用户的语言简短说明要做什么、为什么。** 命令失败时，把错误原文给用户看，再说可能的原因。
 7. **装别的软件要先问。** 模型引擎（Ollama 等）、系统软件包、云电脑依赖都不算「Familiar 本身」：说明要装什么、多大、要不要 sudo，用户明确同意才装。
 8. 下面的命令按 Linux / macOS 的 shell 写。Windows 上用 WSL 或 Git Bash 执行，或在 PowerShell 里按同样的意思改写。
-9. **下载站不是谁的 Familiar。** `familiar.yoliyoli.uk` 只是下载地址，不是谁的 Familiar：不要把它填进「我已经有 Familiar 的地址」。要加入别人的 Familiar，用对方给的加入链接（`familiar://join#…`）或 Familiar 地址。
+9. 下载页用于获取安装包。连接已有 Agent Computer 时，请使用它生成的加入链接（`familiar://join#…`）。
 
 ## 第 0 步：弄清楚装在哪
 
@@ -49,7 +49,7 @@ SSH -o BatchMode=yes -o ConnectTimeout=10 'echo ok; uname -sm'
 - `Permission denied`：这台电脑还没有能登录它的密钥。**不要问密码。** 告诉用户两条路，让他选：
   1. 在他自己的终端里运行 `ssh-copy-id user@host`（把 `user@host` 换成他的），按提示输一次服务器密码；好了告诉你，你再重试这一步。
   2. 不用你装：在 Familiar App 里选「接上我的服务器」，填服务器地址和密码，App 自己装。那样就到此为止。
-- `Host key verification failed`：这台电脑第一次连这台服务器。请用户在自己的终端里运行一次 `ssh user@host`，核对指纹后输入 `yes`，再退出；然后重试。不要替用户关掉主机密钥检查。
+- `Host key verification failed`：请用户在自己的终端运行 `ssh user@host`，先向服务商核对服务器身份。确认无误并完成登录后，退出再重试。
 - 超时、`Connection refused`、`Could not resolve hostname`：地址或端口不对，或者网络不通。把原文给用户，请他核对。
 - 输出里不是 `Linux`：Familiar 服务器只装在 Linux 上。Mac / Windows 看「情况 C」。
 
@@ -69,12 +69,12 @@ SSH 'cat /etc/os-release | head -2; free -m | head -2; df -h ~ | tail -1; comman
 
 ## 第 3 步：安装
 
-先看用户贴给你的那段话里有没有一条以 `PAM_CLAIM=` 开头的安装命令（Familiar 页面上「接上我的服务器」生成的，带一次性加入码，30 分钟内有效）：
+先看用户是否附上了 Familiar「接上我的服务器」页面生成的安装命令。命令中的一次性加入码 30 分钟内有效。
 
-- **有**：用那一条。好处是装好后用户那一页会自己连上这台服务器。
+- **有**：在目标主机上完整执行用户给的命令一次，保留加入码和全部参数。安装完成后原页面会自动连接。
 - **没有**：用不带参数的这一条，装完会打印一条加入链接，第 7 步用它连设备。
 
-安装要 1–5 分钟。为了不被你的命令超时或网络断开打断，放到后台跑、把输出写进日志（用 `bash -s` 加 here-doc 把命令原样送到服务器，免得引号套引号）：
+安装通常需要 1–5 分钟。没有加入码时，用下面的命令在后台安装并记录进度。
 
 ```
 SSH 'bash -s' <<'EOF'
@@ -82,17 +82,9 @@ nohup bash -c "$(curl -fsSL https://familiar.yoliyoli.uk/install)" > ~/familiar-
 EOF
 ```
 
-用带加入码的那一条时，在它的 `bash -c` 前面加 `nohup`、末尾加 `> ~/familiar-install.log 2>&1 < /dev/null &`，其余一个字不改，例如：
+没有 `systemctl` 时，公开命令在重定向输出前加 `-- --no-systemd`，带加入码的命令在参数末尾加 `--no-systemd`。
 
-```
-SSH 'bash -s' <<'EOF'
-PAM_CLAIM='页面给的那串' nohup bash -c "$(curl -fsSL https://familiar.yoliyoli.uk/install)" -- --join J-xxxxxxxx > ~/familiar-install.log 2>&1 < /dev/null &
-EOF
-```
-
-没有 `systemctl` 时，不带加入码的写成 `bash -c "$(curl …)" -- --no-systemd`，带加入码的在 `--join J-xxxxxxxx` 后面加 `--no-systemd`。
-
-然后每 20–30 秒看一次进度，直到出现「Core 已就绪」或 `STEP:fail`：
+查看安装输出，直到出现 `STEP:done:start` 或 `STEP:fail`。后台安装时，每 20–30 秒查看一次日志。
 
 ```
 SSH 'grep -E "^(STEP:|==>|错误|警告)" ~/familiar-install.log | tail -8; tail -3 ~/familiar-install.log'
@@ -100,7 +92,7 @@ SSH 'grep -E "^(STEP:|==>|错误|警告)" ~/familiar-install.log | tail -8; tail
 
 进度是六步：`preflight`（预检）→ `download`（下载 Familiar）→ `install`（装依赖，最慢）→ `detect`（找模型引擎）→ `register`（接上 Familiar 通道）→ `start`（启动）。每完成一步出现一行 `STEP:done:<步骤>`，可以把进度转述给用户。
 
-成功：日志最后有 `Core 已就绪。`，下面是一个二维码和一行 `familiar://join#…` 的链接（带加入码安装时是 `Core 已就绪，等待 App 连接`，没有链接）。
+启动完成后，使用公开命令安装的 Agent Computer 会显示二维码和 `familiar://join#…` 加入链接。带加入码安装时，请在原页面确认连接。
 
 失败：日志里有 `STEP:fail:<步骤>:<原因>`。把原因原文给用户。常见的：
 
@@ -125,12 +117,12 @@ Familiar 的命令行装在 `~/pam-own/core/.venv/bin/pam`，每次都带 `--dat
 SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own setup status'
 ```
 
-成功：第一行 `Core 在运行：版本 …`。第二行是模型的情况：
+第一行显示 Familiar 正在运行及当前版本。第二行说明模型连接情况。
 
 - `模型：有能用的来源`：模型已经接上（Familiar 启动后会自己找这台机器上在跑的引擎、跑通三项真实请求才登记）。下面列出各来源，标着 `[正在用]` 的就是现在回答的那个。跳到第 6 步。
 - `模型：还没有能用的来源`：做第 5 步。
 
-报 `连不上本机的 Core`：Familiar 没在跑。看 `SSH 'systemctl --user status pam-core-own.service --no-pager | head -15'`，把原文给用户；刚装完的话等 10 秒再试一次。
+如果连不上 Agent Computer 上的 Familiar，运行 `SSH 'systemctl --user status pam-core-own.service --no-pager | head -15'`，向用户说明启动状态和失败原因。
 
 报 `invalid choice: 'setup'`：服务器上的 Familiar 是旧版，没有这个命令。重新运行一次第 3 步的安装命令升级；不能升级时跳过第 5 步，告诉用户在 App 的 设置 › 模型 里看模型是否接上。
 
@@ -200,8 +192,8 @@ SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own pair'
 输出是一个二维码和一行 `familiar://join#…` 链接。把这条命令的输出原样给用户看（二维码要等宽字体才扫得出；扫不出就用链接）。只要链接时加 `--link-only`。
 
 - **Android 手机**：没装 Familiar 的话，用手机浏览器打开 https://familiar.yoliyoli.uk/download 下载安装。打开 Familiar →「接上我的服务器」→ 页面下方「已经在服务器上装好了？扫终端里的二维码」→ 拍二维码，或把链接粘进去。
-- **Mac**：没装的话从同一个下载页下载（Apple 芯片、macOS 14 以上），解压后把 Familiar 拖进「应用程序」。打开 Familiar →「我已经有 Familiar 的地址」→ 把链接粘进去 →「连接」。你可以先把链接放进剪贴板（`printf '%s' '<链接>' | pbcopy`），再请用户点那一页的「粘贴」。
-- **Windows**：从下载页下载安装包，双击安装。打开 Familiar →「我已经有 Familiar 的地址」→ 粘贴链接 →「连接」。
+- **Mac**：从下载页获取 Mac 版，解压后把 Familiar 拖进「应用程序」。打开后选「连接我已有的 Agent Computer」，粘贴加入链接，点「用这条链接」。
+- **Windows**：从下载页获取安装包并完成安装。打开 Familiar，选「连接我已有的 Agent Computer」，粘贴加入链接，点「用这条链接」。
 - **iPhone**：还没有 Familiar。
 
 每台连上后，请用户在那台设备上看一眼能不能进到聊天页，再生成下一条。
@@ -212,19 +204,19 @@ SSH '~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own pair'
 
 ## 情况 C：就是这台 Mac / Windows 电脑
 
-不装 Linux 服务器，用 Familiar 桌面版自带的「这台电脑上的 Familiar」：
+用桌面版 Familiar 把这台电脑设为 Agent Computer。
 
 1. 下载：Mac 读 `curl -fsS 'https://familiar.yoliyoli.uk/v1/app/manifest?platform=macos&channel=zh'`，Windows 读 `…?platform=windows&channel=zh`，取返回里的 `url`（形如 `/v1/app/…`），前面加 `https://familiar.yoliyoli.uk` 下载；用返回里的 `sha256` 核对（Mac `shasum -a 256 <文件>`，Windows `Get-FileHash <文件>`）。英文界面把 `channel=zh` 换成 `channel=en`。
 2. 安装：Mac 解压后把 `Familiar.app` 放进「应用程序」（英文版是 `Familiar Global.app`；`ditto -x -k <zip> /Applications/`）；Windows 运行安装包（`Start-Process <安装包>`），系统提示「Windows 已保护你的电脑」时请用户点「更多信息」›「仍要运行」。
-3. 请用户打开 Familiar，选「我没有服务器」›「在这台电脑（Mac）上运行」。第一次要下载运行环境，几分钟。
+3. 打开 Familiar，选「将这台电脑设为我的 Agent Computer」，等待设置完成。
 4. 这台电脑上在跑的 Ollama、LM Studio 等引擎会被自动接上。请用户在 Familiar 的 设置 › 模型 里看一眼；没接上时，那一页有「查找模型引擎」。
-5. 手机连这台电脑：请用户在电脑的 Familiar 里打开 设置 › 设备 › 添加手机，用手机上的 Familiar 扫屏幕上的二维码。
+5. 在 Agent Computer 上打开「设置 › 设备 › 添加手机或电脑」，用手机上的 Familiar 扫码。
 
 ## 最后：给用户一份小结
 
 用用户的语言说清楚：
 
-- **装好了什么**：服务器地址、Familiar 版本（`setup status` 第一行）、数据目录 `~/.pam-own`、开机自启（systemd）还是 `--no-systemd`。
+- **安装**：Agent Computer、Familiar 版本和重启后能否自动启动。
 - **模型**：接上了哪个引擎和模型；没接上的话原因和用户可以选的路。
 - **云电脑**：装好 / 还在装 / 没装（为什么、用户要不要自己装）。
 - **设备**：哪些已经连上；还没连的怎么连（重新运行 `pam pair`）。

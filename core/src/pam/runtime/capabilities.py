@@ -19,9 +19,20 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
+import platform
+import shlex
+import shutil
+import socket
+import subprocess
+import sys
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Iterable, Mapping
+
+from ..base.timeconv import ms
+from . import nesting
 
 if TYPE_CHECKING:
     from ..app import App
@@ -335,8 +346,8 @@ def _node_state(row: dict) -> str:
     raw = row.get("state")
     if isinstance(raw, str) and raw in ("online", "silent", "reconnecting", "sleeping", "offline"):
         return raw
-    if row.get("online") and row.get("silent"):
-        return "silent"
+    if row.get("silent"):  # 网关已按睡眠摘下发送通道，连接仍在，能力视图不算彻底离线。
+        return "sleeping"
     if row.get("online"):
         return "online"
     if row.get("reconnecting"):
@@ -361,6 +372,1119 @@ def _worker_rows(app: "App") -> list[dict]:
     return []
 
 
+# ---------- 设备硬件（node.register 上报 + Agent Computer 真实探测）----------
+HARDWARE_CACHE_TTL_S = 30.0
+_GB = float(1024 ** 3)
+_HARDWARE_CACHE: dict[str, Any] = {"at": None, "value": None}
+_HARDWARE_FLOAT_KEYS = ("ram_total_gb", "ram_avail_gb", "disk_total_gb", "disk_free_gb")
+
+
+def _finite_number(value: Any, *, minimum: float = 0.0) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    got = float(value)
+    return got if math.isfinite(got) and got >= minimum else None
+
+
+def _probe_number(value: Any, *, minimum: float = 0.0) -> float | None:
+    try:
+        got = float(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return got if math.isfinite(got) and got >= minimum else None
+
+
+def normalize_hardware(raw: Any) -> dict | None:
+    """只收真实采集的已知字段；类型不对 / 负数 / NaN 一律丢掉，不编数字（认不出任何有效字段回 None）。"""
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, Any] = {}
+    for key in _HARDWARE_FLOAT_KEYS:
+        value = _finite_number(raw.get(key))
+        if value is not None:
+            out[key] = value
+    chip = raw.get("chip")
+    if isinstance(chip, str) and chip.strip():
+        out["chip"] = chip.strip()[:160]
+    cores = raw.get("cpu_cores")
+    if isinstance(cores, int) and not isinstance(cores, bool) and 0 < cores <= 4096:
+        out["cpu_cores"] = cores
+    gpus = raw.get("gpus")
+    if isinstance(gpus, (list, tuple)):
+        clean: list[dict] = []
+        for item in gpus:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            if not isinstance(name, str) or not name.strip():
+                continue
+            gpu: dict[str, Any] = {"name": name.strip()[:160]}
+            for key in ("vram_total_gb", "vram_used_gb"):
+                value = _finite_number(item.get(key))
+                if value is not None:
+                    gpu[key] = value
+            clean.append(gpu)
+        if clean:
+            out["gpus"] = clean
+    unified = raw.get("unified_memory")
+    if isinstance(unified, bool):
+        out["unified_memory"] = unified
+    return out or None
+
+
+def _copy_hardware(value: dict | None) -> dict | None:
+    if not isinstance(value, dict):
+        return None
+    out = dict(value)
+    if isinstance(out.get("gpus"), list):
+        out["gpus"] = [dict(g) if isinstance(g, dict) else g for g in out["gpus"]]
+    return out
+
+
+def _run_probe(argv: list[str], timeout: float = 2.0) -> tuple[int, str]:
+    """只读探测命令：复用 runtime.nesting 的统一子进程封装（显式 utf-8 / errors=replace），超时 / 找不到都按失败交回。"""
+    try:
+        proc = nesting._run(argv, timeout)
+        return int(proc.returncode), str(proc.stdout or "")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def _sysctl_value(name: str) -> str:
+    exe = shutil.which("sysctl") or "/usr/sbin/sysctl"
+    code, out = _run_probe([exe, "-n", name], timeout=2.0)
+    return out.strip() if code == 0 else ""
+
+
+def _probe_memory_gb() -> tuple[float | None, float | None]:
+    """真实内存总量 / 可用量（GB）：Linux 读 /proc/meminfo，macOS 走 sysctl + vm_stat 计数，Windows 用系统 API。"""
+    if sys.platform.startswith("linux"):
+        try:
+            info: dict[str, int] = {}
+            with open("/proc/meminfo", encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if ":" not in line:
+                        continue
+                    key, rest = line.split(":", 1)
+                    parts = rest.strip().split()
+                    if parts and parts[0].isdigit():
+                        info[key] = int(parts[0]) * 1024
+            total = info.get("MemTotal")
+            avail = info.get("MemAvailable")
+            if avail is None and "MemFree" in info:
+                avail = max(
+                    0,
+                    info.get("MemFree", 0) + info.get("Buffers", 0) + info.get("Cached", 0)
+                    + info.get("SReclaimable", 0) - info.get("Shmem", 0),
+                )
+            return (total / _GB if total else None, avail / _GB if avail is not None else None)
+        except (OSError, ValueError):
+            return None, None
+    if sys.platform == "darwin":
+        raw_total = _sysctl_value("hw.memsize")
+        total = int(raw_total) / _GB if raw_total.isdigit() else None
+        avail = None
+        pages: list[int] = []
+        for name in ("vm.page_free_count", "vm.page_inactive_count", "vm.page_speculative_count"):
+            got = _sysctl_value(name)
+            if not got.isdigit():
+                pages = []
+                break
+            pages.append(int(got))
+        page_size = _sysctl_value("hw.pagesize") or _sysctl_value("vm.pagesize")
+        if pages and page_size.isdigit():
+            avail = sum(pages) * int(page_size) / _GB
+        return total, avail
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            class _MemoryStatus(ctypes.Structure):
+                _fields_ = [
+                    ("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                    ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                    ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                    ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                    ("sullAvailExtendedVirtual", ctypes.c_ulonglong),
+                ]
+
+            status = _MemoryStatus()
+            status.dwLength = ctypes.sizeof(_MemoryStatus)
+            if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):  # type: ignore[attr-defined]
+                return float(status.ullTotalPhys) / _GB, float(status.ullAvailPhys) / _GB
+        except (AttributeError, ImportError, OSError, ValueError):
+            return None, None
+    return None, None
+
+
+def _probe_disk_gb(root: Any = None) -> tuple[float | None, float | None]:
+    candidates = []
+    if root:
+        candidates.append(str(root))
+    try:
+        candidates.append(os.path.expanduser("~"))
+    except (KeyError, OSError):
+        pass
+    try:
+        candidates.append(os.getcwd())
+    except OSError:
+        pass
+    candidates.append(os.path.abspath(os.sep))
+    for path in candidates:
+        try:
+            if path and os.path.exists(path):
+                usage = shutil.disk_usage(path)
+                return round(float(usage.total) / _GB, 1), round(float(usage.free) / _GB, 1)
+        except OSError:
+            continue
+    return None, None
+
+
+def _probe_cpu_cores() -> int | None:
+    cores = os.cpu_count()
+    return cores if isinstance(cores, int) and not isinstance(cores, bool) and cores > 0 else None
+
+
+def _probe_chip() -> str | None:
+    if sys.platform == "darwin":
+        got = _sysctl_value("machdep.cpu.brand_string")
+        if got:
+            return got[:160]
+    if sys.platform.startswith("linux"):
+        try:
+            with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as fh:
+                fallback = ""
+                for line in fh:
+                    if ":" not in line:
+                        continue
+                    key, value = line.split(":", 1)
+                    key, value = key.strip().lower(), value.strip()
+                    if not value:
+                        continue
+                    if key in ("model name", "hardware", "model"):
+                        if key == "model name":
+                            return value[:160]
+                        fallback = fallback or value
+                if fallback:
+                    return fallback[:160]
+        except OSError:
+            pass
+    if sys.platform.startswith("win") or os.name == "nt":
+        proc = ""
+        try:
+            proc = platform.processor() or ""
+        except (AttributeError, OSError):
+            proc = ""
+        proc = proc or str(os.environ.get("PROCESSOR_IDENTIFIER") or "")
+        if proc.strip():
+            return proc.strip()[:160]
+    return None
+
+
+def _probe_gpus() -> list[dict]:
+    """nvidia-smi 只读探测（超时 2 秒）；找不到 / 报错 / 超时回空列表，不猜也不编显存数字。"""
+    exe = shutil.which("nvidia-smi")
+    if not exe and os.name == "nt":
+        env = os.environ
+        for path in (
+            os.path.join(env.get("SystemRoot", r"C:\Windows"), "System32", "nvidia-smi.exe"),
+            os.path.join(env.get("ProgramFiles", r"C:\Program Files"), "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"),
+        ):
+            if os.path.isfile(path):
+                exe = path
+                break
+    if not exe:
+        return []
+    code, out = _run_probe(
+        [exe, "--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"],
+        timeout=2.0,
+    )
+    if code != 0:
+        return []
+    gpus: list[dict] = []
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [p.strip() for p in line.rsplit(",", 2)]
+        if len(parts) != 3:
+            continue
+        name, total_s, used_s = parts
+        if not name:
+            continue
+        gpu: dict[str, Any] = {"name": name[:160]}
+        total = _probe_number(total_s)
+        used = _probe_number(used_s)
+        if total is not None and total > 0:
+            gpu["vram_total_gb"] = round(total / 1024.0, 1)
+        if used is not None:
+            gpu["vram_used_gb"] = round(used / 1024.0, 1)
+        gpus.append(gpu)
+    return gpus
+
+
+def _probe_unified_memory() -> bool:
+    if sys.platform == "darwin":
+        raw = _sysctl_value("hw.optional.arm64")
+        if raw in ("1", "true"):
+            return True
+        if raw in ("0", "false"):
+            return False
+        return platform.machine().strip().lower() in ("arm64", "aarch64")
+    return False
+
+
+def probe_host_hardware(root: Any = None) -> dict | None:
+    """现探一次 Agent Computer 的真实硬件（不走缓存）：所有探不到的项省略，不填假数字。"""
+    out: dict[str, Any] = {}
+    total, avail = _probe_memory_gb()
+    if total is not None:
+        out["ram_total_gb"] = round(total, 1)
+    if avail is not None:
+        out["ram_avail_gb"] = round(avail, 1)
+    disk_total, disk_free = _probe_disk_gb(root)
+    if disk_total is not None:
+        out["disk_total_gb"] = disk_total
+    if disk_free is not None:
+        out["disk_free_gb"] = disk_free
+    chip = _probe_chip()
+    if chip:
+        out["chip"] = chip
+    cores = _probe_cpu_cores()
+    if cores is not None:
+        out["cpu_cores"] = cores
+    gpus = _probe_gpus()
+    if gpus:
+        out["gpus"] = gpus
+    out["unified_memory"] = _probe_unified_memory()
+    return normalize_hardware(out)
+
+
+def clear_hardware_cache() -> None:
+    _HARDWARE_CACHE["at"] = None
+    _HARDWARE_CACHE["value"] = None
+
+
+def host_hardware(root: Any = None) -> dict | None:
+    """Agent Computer 硬件快照（轻量缓存 30 秒）；每次交回副本，调用方改了不会污染缓存。"""
+    now = time.monotonic()
+    cached_at = _HARDWARE_CACHE.get("at")
+    if cached_at is not None and now - float(cached_at) < HARDWARE_CACHE_TTL_S:
+        return _copy_hardware(_HARDWARE_CACHE.get("value"))
+    value = probe_host_hardware(root)
+    _HARDWARE_CACHE["at"] = now
+    _HARDWARE_CACHE["value"] = value
+    return _copy_hardware(value)
+
+
+# ---------- 跨会话全设备任务 / 设备上 Agent 视图 ----------
+AGENT_LABELS: dict[str, tuple[str, str]] = {
+    "agent.computer.dsh": ("dsh", "DSH"),
+    "agent.computer.codex": ("codex", "Codex"),
+    "agent.computer.claude": ("claude", "Claude Code"),
+}
+_AGENT_ORDER = tuple(AGENT_LABELS)
+HOST_CLI_AGENTS_CACHE_TTL_S = 30.0
+_HOST_CLI_AGENTS_CACHE: dict[str, Any] = {"at": None, "value": None}
+_HOST_CLI_SPECS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...] = (
+    ("agent.computer.dsh", "dsh", "DSH", ("dsh",), ("PAM_DSH_BIN", "DSH_BIN")),
+    ("agent.computer.codex", "codex", "Codex", ("codex",), ("PAM_CODEX_BIN", "CODEX_BIN")),
+    ("agent.computer.claude", "claude", "Claude Code", ("claude", "claude-code"), ("PAM_CLAUDE_BIN", "CLAUDE_BIN")),
+)
+_CLI_BASE_BY_KIND: dict[str, str] = {kind: base for base, kind, _name, _bins, _env in _HOST_CLI_SPECS}
+_CLI_BIN_TO_KIND: dict[str, str] = {
+    bin_name: kind
+    for _base, kind, _name, bin_names, _env in _HOST_CLI_SPECS
+    for bin_name in bin_names
+}
+_SHELL_NAMES = frozenset({"sh", "bash", "zsh", "dash"})
+_SIMPLE_WRAPPERS = frozenset({"nohup", "setsid", "command", "exec", "sudo", "nice"})
+
+
+def _is_executable_file(path: str) -> bool:
+    if not isinstance(path, str) or not path or "\x00" in path:
+        return False
+    try:
+        return os.path.isfile(path) and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _host_cli_search_dirs(env: Mapping[str, str], home: str) -> list[str]:
+    """除 PATH 外的常见本机 CLI 安装目录（覆盖非交互 systemd / launchd 启动时 PATH 精简的情况）。"""
+    raw_dirs: list[str] = []
+    if os.name == "nt":
+        appdata = str(env.get("APPDATA") or "").strip()
+        localappdata = str(env.get("LOCALAPPDATA") or "").strip()
+        if appdata:
+            raw_dirs.append(os.path.join(appdata, "npm"))
+        if home:
+            raw_dirs.extend([
+                os.path.join(home, ".local", "bin"),
+                os.path.join(home, ".cargo", "bin"),
+                os.path.join(home, "bin"),
+                os.path.join(home, ".dsh", "bin"),
+            ])
+        if localappdata:
+            raw_dirs.append(os.path.join(localappdata, "Programs"))
+    else:
+        if home:
+            raw_dirs.extend([
+                os.path.join(home, ".local", "bin"),
+                os.path.join(home, ".npm-global", "bin"),
+                os.path.join(home, "bin"),
+                os.path.join(home, ".dsh", "bin"),
+                os.path.join(home, ".cargo", "bin"),
+                os.path.join(home, ".volta", "bin"),
+                os.path.join(home, ".bun", "bin"),
+                os.path.join(home, ".asdf", "shims"),
+                os.path.join(home, ".local", "node-current", "bin"),
+                os.path.join(home, ".local", "node", "bin"),
+            ])
+        raw_dirs.extend(["/usr/local/bin", "/opt/homebrew/bin"])
+        if home:
+            nvm_root = os.path.join(home, ".nvm", "versions", "node")
+            try:
+                if os.path.isdir(nvm_root):
+                    for ver in sorted(os.listdir(nvm_root), reverse=True)[:20]:
+                        raw_dirs.append(os.path.join(nvm_root, ver, "bin"))
+            except OSError:
+                pass
+    out: list[str] = []
+    seen: set[str] = set()
+    for directory in raw_dirs:
+        if not directory:
+            continue
+        key = directory.casefold() if os.name == "nt" else directory
+        if key not in seen:
+            seen.add(key)
+            out.append(directory)
+    return out
+
+
+def _find_cli_executable(
+    names: tuple[str, ...],
+    env_keys: tuple[str, ...],
+    *,
+    env: Mapping[str, str],
+    dirs: Iterable[str],
+    which_fn: Any,
+    use_env_path: bool,
+) -> str | None:
+    for key in env_keys:
+        raw = str(env.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            expanded = os.path.expanduser(raw)
+        except (KeyError, OSError):
+            expanded = raw
+        if _is_executable_file(expanded):
+            return expanded
+    for name in names:
+        try:
+            found = which_fn(name, path=env.get("PATH", "")) if use_env_path else which_fn(name)
+        except (OSError, TypeError, ValueError):
+            found = None
+        if isinstance(found, str) and found:
+            return found
+    if os.name == "nt":
+        raw_exts = str(env.get("PATHEXT") or ".EXE;.CMD;.BAT").split(";")
+        exts = tuple(e.lower() for e in raw_exts if e.strip()) or (".exe", ".cmd", ".bat")
+    else:
+        exts = ()
+    for directory in dirs:
+        for name in names:
+            candidates = [os.path.join(directory, name)]
+            if exts and "." not in name:
+                candidates.extend(os.path.join(directory, f"{name}{ext}") for ext in exts)
+            for candidate in candidates:
+                if _is_executable_file(candidate):
+                    return candidate
+    return None
+
+
+def probe_host_cli_agents(
+    *,
+    env: Mapping[str, str] | None = None,
+    home: str | None = None,
+    search_dirs: Iterable[str] | None = None,
+    which: Any = None,
+) -> list[dict]:
+    """轻量探测 Agent Computer 本机安装的 CLI Agent（DSH / Codex / Claude Code）；仅查文件权限，不起子进程。"""
+    use_env = os.environ if env is None else env
+    if home is None:
+        try:
+            use_home = os.path.expanduser("~")
+        except (KeyError, OSError):
+            use_home = ""
+    else:
+        use_home = str(home)
+    dirs = _host_cli_search_dirs(use_env, use_home) if search_dirs is None else list(search_dirs)
+    which_fn = shutil.which if which is None else which
+    use_env_path = env is not None and which is None and which_fn is shutil.which
+    found: list[dict] = []
+    for base, kind, name, bin_names, env_keys in _HOST_CLI_SPECS:
+        exe = _find_cli_executable(
+            bin_names,
+            env_keys,
+            env=use_env,
+            dirs=dirs,
+            which_fn=which_fn,
+            use_env_path=use_env_path,
+        )
+        if exe:
+            found.append({"base": base, "kind": kind, "name": name, "executable": exe})
+    return found
+
+
+def clear_host_cli_agents_cache() -> None:
+    _HOST_CLI_AGENTS_CACHE["at"] = None
+    _HOST_CLI_AGENTS_CACHE["value"] = None
+
+
+def host_cli_agents() -> list[dict]:
+    """Agent Computer 本机 CLI Agent 探测快照（缓存 30 秒）；每次返回副本，避免调用方污染缓存。"""
+    now = time.monotonic()
+    cached_at = _HOST_CLI_AGENTS_CACHE.get("at")
+    if cached_at is not None and now - float(cached_at) < HOST_CLI_AGENTS_CACHE_TTL_S:
+        cached = _HOST_CLI_AGENTS_CACHE.get("value")
+        return [dict(item) for item in cached] if isinstance(cached, list) else []
+    value = probe_host_cli_agents()
+    _HOST_CLI_AGENTS_CACHE["at"] = now
+    _HOST_CLI_AGENTS_CACHE["value"] = value
+    return [dict(item) for item in value]
+
+
+def host_cli_max_concurrency(env: Mapping[str, str] | None = None) -> int | None:
+    """本机 CLI 助手只认用户显式设置的正整数，未设置时不限。"""
+    use_env = os.environ if env is None else env
+    plat = _host_platform()
+    if plat == "macos":
+        keys = (
+            "PAM_HOST_WORKER_MAX_CONCURRENCY",
+            "PAM_MAC_WORKER_MAX_CONCURRENCY",
+            "PAM_WORKER_MAX_CONCURRENCY",
+            "PAM_DSH_WORKER_MAX_CONCURRENCY",
+        )
+    elif plat == "windows":
+        keys = (
+            "PAM_HOST_WORKER_MAX_CONCURRENCY",
+            "PAM_WIN_WORKER_MAX_CONCURRENCY",
+            "PAM_WINDOWS_WORKER_MAX_CONCURRENCY",
+            "PAM_WORKER_MAX_CONCURRENCY",
+            "PAM_DSH_WORKER_MAX_CONCURRENCY",
+        )
+    else:
+        keys = (
+            "PAM_HOST_WORKER_MAX_CONCURRENCY",
+            "PAM_LINUX_WORKER_MAX_CONCURRENCY",
+            "PAM_WORKER_MAX_CONCURRENCY",
+            "PAM_DSH_WORKER_MAX_CONCURRENCY",
+        )
+    for key in keys:
+        raw = str(use_env.get(key) or "").strip()
+        if not raw:
+            continue
+        try:
+            val = int(raw)
+        except ValueError:
+            continue
+        if val >= 1:
+            return val
+    return None
+
+
+def _strip_exe_suffix(name: str) -> str:
+    low = name.lower()
+    for ext in (".exe", ".cmd", ".bat"):
+        if low.endswith(ext):
+            return low[:-len(ext)]
+    return low
+
+
+def _command_cli_kind(command: Any) -> str | None:
+    """只认真正把已知 CLI Agent 作为可执行命令拉起的命令行（跳过 env / nohup / shell -c 包装），避免 echo / grep 误报。"""
+    if not isinstance(command, str) or not command.strip():
+        return None
+    text = command.strip()
+    for _ in range(2):
+        try:
+            tokens = shlex.split(text)
+        except ValueError:
+            tokens = text.split()
+        idx = 0
+        n = len(tokens)
+        while idx < n:
+            tok = tokens[idx]
+            if "=" in tok and tok.split("=", 1)[0].isidentifier():
+                idx += 1
+                continue
+            head = _strip_exe_suffix(os.path.basename(tok))
+            if head == "env":
+                idx += 1
+                while idx < n and tokens[idx].startswith("-"):
+                    flag = tokens[idx]
+                    idx += 1
+                    if flag in ("-u", "-C", "-S") and idx < n:
+                        idx += 1
+                continue
+            if head == "timeout":
+                idx += 1
+                while idx < n and tokens[idx].startswith("-"):
+                    flag = tokens[idx]
+                    idx += 1
+                    if flag in ("-k", "-s", "--kill-after", "--signal") and idx < n:
+                        idx += 1
+                if idx < n:
+                    idx += 1
+                continue
+            if head in _SIMPLE_WRAPPERS:
+                idx += 1
+                while idx < n and tokens[idx].startswith("-"):
+                    idx += 1
+                continue
+            if head in _SHELL_NAMES:
+                j = idx + 1
+                inner = None
+                while j < n and tokens[j].startswith("-"):
+                    flag = tokens[j]
+                    j += 1
+                    if "c" in flag.lstrip("-") and j < n:
+                        inner = tokens[j]
+                        break
+                if inner:
+                    text = inner.strip()
+                    break
+                return None
+            return _CLI_BIN_TO_KIND.get(head)
+        else:
+            return None
+    return None
+
+
+def _host_cli_proc_tasks(app: Any) -> dict[str, list[dict]]:
+    """收集 Agent Computer 上正在运行的本机 CLI Agent 后台命令（仅 device_id 为空的本机进程）。"""
+    procs = getattr(app, "procs", None)
+    running_fn = getattr(procs, "running", None)
+    if not callable(running_fn):
+        return {}
+    rows = _safe(running_fn, [])
+    if not isinstance(rows, (list, tuple)):
+        return {}
+    redactor = getattr(app, "redactor", None)
+    redact_fn = getattr(redactor, "redact", None)
+    by_kind: dict[str, list[dict]] = {}
+    for item in rows:
+        if not isinstance(item, dict):
+            continue
+        if item.get("device_id"):
+            continue
+        status = str(item.get("status") or "")
+        if status not in ("running", "stopping"):
+            continue
+        cmd = item.get("command")
+        kind = _command_cli_kind(cmd)
+        if not kind:
+            continue
+        pid = str(item.get("proc_id") or "")
+        if not pid:
+            continue
+        title_raw = str(cmd or "").strip()
+        if callable(redact_fn) and title_raw:
+            title_raw = str(_safe(lambda raw=title_raw: redact_fn(raw), title_raw) or title_raw)
+        by_kind.setdefault(kind, []).append({
+            "task_id": pid,
+            "title": _task_title({}, title_raw),
+            "status": "running",
+            "started_at": _ms_or_none(item.get("started_at")),
+            "device_id": None,
+            "capability": _CLI_BASE_BY_KIND.get(kind, ""),
+            "kind": kind,
+            "source": "proc",
+        })
+    return by_kind
+
+
+def _ms_or_none(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    stamp = ms(float(value))
+    return stamp if stamp and stamp > 0 else None
+
+
+def _task_title(payload: Any, fallback: Any = "") -> str:
+    if isinstance(payload, dict):
+        for key in ("title", "goal", "task", "instruction"):
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()[:120]
+    return str(fallback or "")[:120]
+
+
+def _task_view(task: dict) -> dict:
+    return {
+        "task_id": str(task.get("task_id") or ""),
+        "title": str(task.get("title") or ""),
+        "status": str(task.get("status") or ""),
+        "started_at": task.get("started_at"),
+    }
+
+
+def _sorted_tasks(tasks: Iterable[dict]) -> list[dict]:
+    return sorted(
+        tasks,
+        key=lambda t: (0 if t.get("status") == "running" else 1, -(t.get("started_at") or 0), str(t.get("task_id") or "")),
+    )
+
+
+def _subagent_active_rows(app: Any) -> list[dict]:
+    db = getattr(app, "db", None)
+    if db is not None:
+        got = _safe(
+            lambda: db.all(
+                "SELECT agent_id, parent_session_id, session_id, title, task, status, created_at "
+                "FROM subagents WHERE status IN ('running','queued') ORDER BY created_at, rowid"
+            ),
+            [],
+        )
+        if isinstance(got, (list, tuple)):
+            return [dict(r) for r in got if isinstance(r, dict)]
+        return []
+    subs = getattr(app, "subagents", None)
+    lister = getattr(subs, "list", None)
+    if callable(lister):
+        got = _safe(lambda: lister(None), [])
+        if isinstance(got, (list, tuple)):
+            return [
+                dict(r) for r in got
+                if isinstance(r, dict) and r.get("status") in ("running", "queued")
+            ]
+    return []
+
+
+def _subagent_dispatch(app: Any, row: dict) -> dict | None:
+    sid = row.get("session_id")
+    store = getattr(app, "session_store", None)
+    if store is None or not sid:
+        return None
+    session = _safe(lambda: store.session(sid), {}) or {}
+    context = session.get("context") if isinstance(session, dict) else None
+    dispatch = context.get("agent_worker_dispatch") if isinstance(context, dict) else None
+    return dispatch if isinstance(dispatch, dict) else None
+
+
+def _subagent_is_queued(app: Any, aid: str, row: dict) -> bool:
+    subs = getattr(app, "subagents", None)
+    waiting = getattr(subs, "waiting", None)
+    if not isinstance(waiting, dict):
+        return False
+    parent = row.get("parent_session_id")
+    items = waiting.get(parent) if parent in waiting else None
+    if items is None:
+        for group in waiting.values():
+            items = group
+            if any(isinstance(entry, (list, tuple)) and entry and entry[0] == aid for entry in (items or ())):
+                return True
+        return False
+    return any(isinstance(entry, (list, tuple)) and entry and entry[0] == aid for entry in (items or ()))
+
+
+def active_tasks(app: Any) -> list[dict]:
+    """跨会话全设备运行中 / 排队中任务（含明确归属设备；未分配设备的排队任务 device_id=None）。
+    数据只来自真实运行态：agent_workers 持久任务队列 + 本机 subagent 活动任务，不按当前聊天会话过滤。"""
+    out: list[dict] = []
+    workers = getattr(app, "agent_workers", None)
+    list_tasks = getattr(workers, "list_tasks", None)
+    worker_task_ids: set[str] = set()
+    if callable(list_tasks):
+        for status in ("running", "queued"):
+            got = _safe(lambda status=status: list_tasks(status=status), [])
+            if not isinstance(got, (list, tuple)):
+                continue
+            for task in got:
+                if not isinstance(task, dict):
+                    continue
+                tid = str(task.get("task_id") or "")
+                if not tid:
+                    continue
+                worker_task_ids.add(tid)
+                task_status = str(task.get("status") or status)
+                if task_status not in ("running", "queued"):
+                    continue
+                payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
+                device_id = task.get("worker_node_id") if task_status == "running" else None
+                device_id = device_id or task.get("target_node_id") or task.get("worker_node_id")
+                started = task.get("claimed_at") if task_status == "running" else None
+                started = started or task.get("created_at")
+                out.append({
+                    "task_id": tid,
+                    "title": _task_title(payload, task.get("task_type") or ""),
+                    "status": task_status,
+                    "started_at": _ms_or_none(started),
+                    "device_id": str(device_id) if isinstance(device_id, str) and device_id else None,
+                    "capability": str(task.get("required_capability") or ""),
+                    "kind": str(task.get("task_type") or ""),
+                    "source": "worker",
+                })
+    for row in _subagent_active_rows(app):
+        aid = str(row.get("agent_id") or "")
+        if not aid:
+            continue
+        dispatch = _subagent_dispatch(app, row)
+        dispatch_task_id = (
+            dispatch.get("task_id")
+            if isinstance(dispatch, dict) and isinstance(dispatch.get("task_id"), str)
+            else None
+        )
+        if aid in worker_task_ids or (dispatch_task_id and dispatch_task_id in worker_task_ids):
+            continue
+        status = str(row.get("status") or "running")
+        if status not in ("running", "queued"):
+            continue
+        if status == "running" and _subagent_is_queued(app, aid, row):
+            status = "queued"
+        tid = dispatch_task_id or aid
+        if tid in worker_task_ids:
+            continue
+        device_id = dispatch.get("target_node_id") if isinstance(dispatch, dict) else None
+        title = row.get("title") or (row.get("task") or "")[:80]
+        out.append({
+            "task_id": tid,
+            "title": _task_title({}, title),
+            "status": status,
+            "started_at": _ms_or_none(row.get("created_at")),
+            "device_id": str(device_id) if isinstance(device_id, str) and device_id else None,
+            "capability": str(dispatch.get("required_capability") or "") if isinstance(dispatch, dict) else "",
+            "kind": "subagent",
+            "source": "subagent",
+        })
+    return _sorted_tasks(out)
+
+
+def _agent_identity(base: str) -> tuple[str, str]:
+    known = AGENT_LABELS.get(base)
+    if known:
+        return known
+    tail = base.rsplit(".", 1)[-1] or base
+    return tail, (tail.upper() if len(tail) <= 4 else tail)
+
+
+def _capability_matches(capability: Any, base: str) -> bool:
+    cap = str(capability or "")
+    return bool(cap) and (cap == base or cap.startswith(f"{base}."))
+
+
+def _worker_agent_bases(worker: dict) -> list[str]:
+    raw = worker.get("capabilities")
+    caps = raw if isinstance(raw, (list, tuple, set)) else ()
+    bases: list[str] = []
+    for cap in caps:
+        if not isinstance(cap, str) or not cap:
+            continue
+        base = cap.split(".project:", 1)[0]
+        if base.startswith("agent.computer.") and base not in bases:
+            bases.append(base)
+    bases.sort(key=lambda base: (_AGENT_ORDER.index(base) if base in _AGENT_ORDER else len(_AGENT_ORDER), base))
+    return bases
+
+
+def _agent_entries(node_id: str, worker: dict, tasks: list[dict], *, online: bool, prefix: str | None = None) -> list[dict]:
+    bases = _worker_agent_bases(worker)
+    if not bases:
+        return []
+    lease_valid = bool(worker.get("lease_valid", True))
+    limit = worker.get("max_concurrency")
+    raw_active = worker.get("active")
+    if isinstance(raw_active, int) and not isinstance(raw_active, bool) and raw_active >= 0:
+        active_total = raw_active
+    else:
+        active_total = sum(1 for t in tasks if t.get("status") == "running")
+    raw_available = worker.get("available")
+    if limit is None:
+        node_available = None
+    elif isinstance(raw_available, int) and not isinstance(raw_available, bool) and raw_available >= 0:
+        node_available = raw_available
+    else:
+        node_available = max(0, limit - active_total)
+    reachable = bool(online and lease_valid)
+    if not reachable:
+        node_available = 0
+    out: list[dict] = []
+    for base in bases:
+        kind, name = _agent_identity(base)
+        matching = [t for t in tasks if _capability_matches(t.get("capability"), base)]
+        active = sum(1 for t in matching if t.get("status") == "running")
+        if not reachable:
+            status = "offline"
+        elif active > 0 or node_available == 0:
+            status = "busy"
+        else:
+            status = "ready"
+        key_prefix = prefix or node_id
+        out.append({
+            "id": f"{key_prefix}:{kind}",
+            "name": name,
+            "kind": kind,
+            "status": status,
+            "max_concurrency": limit,
+            "active": active,
+            "available": node_available,
+            "tasks": [_task_view(t) for t in _sorted_tasks(matching)],
+        })
+    return out
+
+
+def _host_name() -> str:
+    try:
+        name = socket.gethostname().split(".", 1)[0].strip()
+    except OSError:
+        name = ""
+    return name or "Familiar"
+
+
+def _host_platform() -> str:
+    if sys.platform.startswith("darwin"):
+        return "macos"
+    if sys.platform.startswith("win") or os.name == "nt":
+        return "windows"
+    if sys.platform.startswith("linux"):
+        return "linux"
+    return sys.platform
+
+
+def _subagent_limit_info(app: Any = None) -> dict[str, Any]:
+    """本机内置子任务并发上限及其真实派生来源（与 subagents._cap / run_center.limit / runs.toml 同源）。
+    规则见 policies/runs.toml：显式覆盖优先，其次为自有模型有效容量 M × 2，无自有模型后端时回落默认值 12。"""
+    default_limit = 12
+    overridden = False
+    try:
+        from ..base import design
+
+        overridden = bool(design.overridden("runs", "runs.subagents"))
+    except (ImportError, AttributeError, TypeError, ValueError):
+        overridden = False
+
+    model_cap: int | None = None
+    try:
+        from ..model import concurrency
+
+        got_cap = (
+            concurrency.model_capacity(app)
+            if getattr(app, "cfg", None) is not None
+            else concurrency.model_capacity()
+        )
+        if isinstance(got_cap, int) and not isinstance(got_cap, bool) and got_cap > 0:
+            model_cap = got_cap
+    except (ImportError, AttributeError, TypeError, ValueError):
+        model_cap = None
+
+    try:
+        from ..jobs import run_center
+
+        limit = int(run_center.limit("runs.subagents", default_limit) or 0)
+    except (ImportError, AttributeError, TypeError, ValueError):
+        limit = default_limit
+
+    if not overridden and model_cap is not None and limit == default_limit:
+        try:
+            from ..model import concurrency
+
+            if concurrency.current() is not app and concurrency.model_capacity() is None:
+                limit = max(1, model_cap * 2)
+        except (ImportError, AttributeError, TypeError, ValueError):
+            pass
+
+    effective = limit if limit > 0 else default_limit
+    if overridden:
+        derived_from = "runs_override"
+    elif model_cap is not None and effective == max(1, model_cap * 2):
+        derived_from = "model_concurrency"
+    else:
+        derived_from = "policy_default"
+    return {
+        "limit": effective,
+        "derived_from": derived_from,
+        "model_concurrency": model_cap,
+    }
+
+
+
+def device_task_overview(
+    app: Any,
+    *,
+    device_ids: Iterable[str] | None = None,  # default-ok: None = 未提供配对清单；空清单表示没有有效设备
+    online: Mapping[str, bool] | None = None,
+    hardware: Mapping[str, Any] | None = None,
+) -> dict:
+    """devices.list 的运行态视图：每台设备的 hardware / agents / active_tasks / 任务计数，
+    Agent Computer 自身（本机内置子任务 + 本机注册的 Agent + 本机自动发现的 CLI Agent），未分配设备的排队任务，以及无限模式统一开关。"""
+    online_map = dict(online or {})
+    hardware_map = dict(hardware or {})
+    paired = dict.fromkeys(map(str, device_ids)) if device_ids is not None else None
+    tasks = active_tasks(app)
+    workers: dict[str, dict] = {}
+    for row in _worker_rows(app):
+        nid = str(row.get("node_id") or "")
+        if nid:
+            workers[nid] = row
+    by_device: dict[str, list[dict]] = {}
+    for task in tasks:
+        dev = task.get("device_id")
+        if isinstance(dev, str) and dev:
+            by_device.setdefault(dev, []).append(task)
+    local_sub_tasks = [
+        t for t in tasks
+        if t.get("source") == "subagent" and not t.get("device_id")
+    ]
+    # 重配会换 node_id。保留可续租的登记和各设备自己的视图，只在主机上按助手种类选取代表。
+    local_workers = {
+        nid: w for nid, w in workers.items() if w.get("is_local")
+        and (w.get("lease_valid", True) or paired is None or nid in paired)
+    }
+
+    def local_rank(nid: str) -> tuple:
+        worker = local_workers[nid]
+        valid = bool(worker.get("lease_valid", True))
+        return (valid and online_map.get(nid, True), valid, worker.get("updated_at") or 0,
+                worker.get("lease_expires_at") or 0, nid)
+
+    local_by_kind: dict[str, dict] = {}
+    for nid in sorted(local_workers, key=local_rank, reverse=True):
+        for agent in _agent_entries(nid, local_workers[nid], by_device.get(nid, []), online=online_map.get(nid, True)):
+            local_by_kind.setdefault(agent["kind"], agent)
+    # 已离线的旧登记不能挡住本机实际发现的同名 CLI。没有可用替代时仍显示一张离线卡。
+    discovered_cli = []
+    for spec in host_cli_agents():
+        if not isinstance(spec, dict):
+            continue
+        registered = local_by_kind.get(spec["kind"])
+        if registered and registered["status"] != "offline":
+            continue
+        local_by_kind.pop(spec["kind"], None)
+        discovered_cli.append(spec)
+    discovered_base_to_kind = {
+        str(spec["base"]): str(spec["kind"])
+        for spec in discovered_cli
+        if spec.get("base") and spec.get("kind")
+    }
+    builtin_sub_tasks: list[dict] = []
+    cli_sub_tasks_by_kind: dict[str, list[dict]] = {}
+    for task in local_sub_tasks:
+        matched_kind = next(
+            (kind for base, kind in discovered_base_to_kind.items() if _capability_matches(task.get("capability"), base)),
+            None,
+        )
+        if matched_kind:
+            cli_sub_tasks_by_kind.setdefault(matched_kind, []).append(task)
+        else:
+            builtin_sub_tasks.append(task)
+    host_proc_tasks_by_kind = _host_cli_proc_tasks(app) if discovered_cli or local_by_kind else {}
+    sub_info = _subagent_limit_info(app)
+    sub_limit = int(sub_info["limit"])
+    sub_active = sum(1 for t in builtin_sub_tasks if t.get("status") == "running")
+    host_agents: list[dict] = [{
+        "id": "local:subagent",
+        "name": "本机子任务",
+        "kind": "subagent",
+        "status": "busy" if sub_active > 0 else "ready",
+        "max_concurrency": sub_limit,
+        "active": sub_active,
+        "available": max(0, sub_limit - sub_active),
+        "derived_from": sub_info["derived_from"],
+        "model_concurrency": sub_info["model_concurrency"],
+        "tasks": [_task_view(t) for t in _sorted_tasks(builtin_sub_tasks)],
+    }]
+    discovered_proc_tasks: list[dict] = []
+    # 注册和命令发现共用一张卡。本机直接启动的 CLI 不占该节点的领取名额。
+    for kind, agent in local_by_kind.items():
+        procs = host_proc_tasks_by_kind.get(kind, ())
+        if procs:
+            discovered_proc_tasks.extend(procs)
+            merged = {t["task_id"]: t for t in agent["tasks"]}
+            for task in procs:
+                merged.setdefault(task["task_id"], _task_view(task))
+            agent["tasks"] = _sorted_tasks(merged.values())
+            agent["active"] = sum(t["status"] == "running" for t in agent["tasks"])
+            agent["status"] = "busy"
+        host_agents.append(agent)
+    if discovered_cli:
+        cli_limit = host_cli_max_concurrency()
+        for spec in discovered_cli:
+            kind = str(spec["kind"])
+            name = str(spec["name"])
+            proc_tasks = host_proc_tasks_by_kind.get(kind, [])
+            discovered_proc_tasks.extend(proc_tasks)
+            matching_by_id: dict[str, dict] = {}
+            for task in [*cli_sub_tasks_by_kind.get(kind, ()), *proc_tasks]:
+                tid = str(task.get("task_id") or "")
+                if tid and tid not in matching_by_id:
+                    matching_by_id[tid] = task
+            matching = _sorted_tasks(matching_by_id.values())
+            active = sum(1 for t in matching if t.get("status") == "running")
+            host_agents.append({
+                "id": f"local:{kind}",
+                "name": name,
+                "kind": kind,
+                "status": "busy" if active > 0 else "ready",
+                "max_concurrency": cli_limit,
+                "active": active,
+                "available": max(0, cli_limit - active) if cli_limit is not None else None,
+                "derived_from": "env" if cli_limit is not None else None,
+                "tasks": [_task_view(t) for t in matching],
+            })
+    host_tasks: list[dict] = []
+    seen_host: set[str] = set()
+    for task in [
+        *local_sub_tasks,
+        *[t for t in tasks if t.get("device_id") in local_workers],
+        *discovered_proc_tasks,
+    ]:
+        tid = str(task.get("task_id") or "")
+        if not tid or tid in seen_host:
+            continue
+        seen_host.add(tid)
+        host_tasks.append(task)
+    host_tasks = _sorted_tasks(host_tasks)
+    device_out: dict[str, dict] = {}
+    for nid in paired or ():
+        dev_tasks = by_device.get(nid, [])
+        worker = workers.get(nid)
+        dev_online = bool(online_map.get(nid, False))
+        agents = _agent_entries(nid, worker, dev_tasks, online=dev_online) if isinstance(worker, dict) else []
+        device_out[nid] = {
+            "hardware": hardware_map.get(nid),
+            "agents": agents,
+            "running_tasks_count": sum(1 for t in dev_tasks if t.get("status") == "running"),
+            "queued_tasks_count": sum(1 for t in dev_tasks if t.get("status") == "queued"),
+            "active_tasks": [_task_view(t) for t in _sorted_tasks(dev_tasks)],
+        }
+    unassigned = [
+        t for t in tasks
+        if t.get("source") == "worker" and t.get("status") == "queued" and not t.get("device_id")
+    ]
+    host = {
+        "name": _host_name(),
+        "online": True,
+        "platform": _host_platform(),
+        "hardware": host_hardware(getattr(getattr(app, "cfg", None), "data_dir", None)),
+        "agents": host_agents,
+        "active_tasks": [_task_view(t) for t in host_tasks],
+    }
+    try:
+        from ..conf import edition
+
+        unlimited = bool(edition.orchestration_unlimited())
+    except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+        unlimited = False
+    return {
+        "devices": device_out,
+        "host": host,
+        "unassigned_tasks": [_task_view(t) for t in _sorted_tasks(unassigned)],
+        "orchestration_unlimited": unlimited,
+    }
+
+
 def _gather_devices(app: "App") -> list[dict]:
     nodes = getattr(app, "nodes", None)
     if nodes is None:
@@ -379,27 +1503,40 @@ def _gather_devices(app: "App") -> list[dict]:
         nid = str(row.get("node_id") or row.get("id") or "")
         if not nid:
             continue
-        worker = workers.get(nid) or {}
+        worker = workers.get(nid)
+        registered = isinstance(worker, dict) and bool(worker)
+        worker = worker if registered else {}
         wcaps = set(worker.get("capabilities") or ()) if isinstance(worker.get("capabilities"), (list, tuple, set)) else set()
         caps = sorted(_command_names(row) | {str(c) for c in wcaps if isinstance(c, str) and c})
         state = _node_state(row)
-        limit = int(worker.get("max_concurrency") or 1)
-        active = int(worker.get("active") or 0)
-        if state != "online":
+        lease_valid = bool(worker.get("lease_valid", True)) if registered else False
+        if not registered:
+            # 未注册 worker 的设备没有可执行槽位：不伪造 1/0 假数据
+            limit = 0
+            active = 0
             available = 0
         else:
-            available = worker.get("available")
-            if not isinstance(available, int) or isinstance(available, bool):
-                available = max(0, limit - active)
+            limit = worker.get("max_concurrency")
+            active = max(0, int(worker.get("active") or 0))
+            if state != "online" or not lease_valid:
+                available = 0
+            elif limit is None:
+                available = None
+            else:
+                available = worker.get("available")
+                if not isinstance(available, int) or isinstance(available, bool):
+                    available = max(0, limit - active)
         out.append({
             "id": nid,
             "name": str(row.get("display_name") or row.get("name") or nid),
             "platform": str(row.get("platform") or ""),
             "state": state,
             "capabilities": caps,
-            "max_concurrency": max(1, limit),
+            "max_concurrency": limit,
             "active": max(0, active),
-            "available": max(0, int(available)),
+            "available": max(0, int(available)) if available is not None else None,
+            "worker_registered": registered,
+            "lease_valid": lease_valid,
         })
     out.sort(key=lambda x: (x["name"].casefold(), x["id"]))
     return out
@@ -409,7 +1546,7 @@ def _gather_agents(app: "App", session_id: str | None = None) -> list[dict]:  # 
     if not session_id:
         return []
     out: list[dict] = []
-    seen_worker_ids: set[str] = set()
+    dispatched: dict[str, dict] = {}
     db = getattr(app, "db", None)
     rows: list[dict] = []
     if db is not None:
@@ -442,8 +1579,6 @@ def _gather_agents(app: "App", session_id: str | None = None) -> list[dict]:  # 
             ctx = session.get("context") if isinstance(session, dict) else {}
         dispatch = ctx.get("agent_worker_dispatch") if isinstance(ctx, dict) else None
         device_id = dispatch.get("target_node_id") if isinstance(dispatch, dict) else None
-        if isinstance(dispatch, dict) and isinstance(dispatch.get("task_id"), str):
-            seen_worker_ids.add(dispatch["task_id"])
         out.append({
             "id": str(row.get("agent_id") or ""),
             "kind": str(ctx.get("agent_type") or "subagent") if isinstance(ctx, dict) else "subagent",
@@ -452,6 +1587,8 @@ def _gather_agents(app: "App", session_id: str | None = None) -> list[dict]:  # 
             "title": str(row.get("title") or (row.get("task") or "")[:80]),
             "device_id": str(device_id) if device_id else None,
         })
+        if isinstance(dispatch, dict) and isinstance(dispatch.get("task_id"), str):
+            dispatched[dispatch["task_id"]] = out[-1]
     workers = getattr(app, "agent_workers", None)
     list_tasks = getattr(workers, "list_tasks", None)
     if callable(list_tasks):
@@ -466,7 +1603,10 @@ def _gather_agents(app: "App", session_id: str | None = None) -> list[dict]:  # 
                 if isinstance(parent, str) and parent != session_id:
                     continue
                 tid = str(task.get("task_id") or "")
-                if not tid or tid in seen_worker_ids:
+                if not tid:
+                    continue
+                if tid in dispatched:
+                    dispatched[tid]["state"] = str(task.get("status") or status)
                     continue
                 payload = task.get("payload") if isinstance(task.get("payload"), dict) else {}
                 title = payload.get("title") or payload.get("goal") or payload.get("task") or payload.get("instruction") or task.get("task_type") or ""
@@ -521,6 +1661,8 @@ def _gather_delegated(app: "App", session_id: str | None) -> list[dict]:
 
 
 def _gather_load(app: "App") -> list[dict]:
+    from ..model import concurrency
+
     llm = getattr(app, "llm", None)
     gate = getattr(llm, "gate", None)
     status = getattr(gate, "status", None)
@@ -547,17 +1689,36 @@ def _gather_load(app: "App") -> list[dict]:
         config = lease_configs.get(resource_id)
         return _positive_int(getattr(config, "capacity", None))
 
+    def _user_active(row: dict) -> int:
+        for key in ("in_flight", "active"):
+            counts = row.get(key)
+            if isinstance(counts, dict) and (n := _nonnegative_int(counts.get("user"))) is not None:
+                return n
+        return 0
+
+    # 同一物理资源上的别名共用前台槽，一个别名已在用时其余别名无需再留。
+    foreground = {b["resource_id"] for b in backends if isinstance(b, dict) and b.get("resource_id") and _user_active(b)}
     out: list[dict] = []
     for b in backends:
         if not isinstance(b, dict):
             continue
         active: Any = b.get("active")
         if isinstance(active, dict):
-            active_n = int(active.get("active", int(active.get("mine") or 0) + int(active.get("friends") or 0)))
+            mine = _nonnegative_int(active.get("mine"))
+            friends = _nonnegative_int(active.get("friends"))
+            active_total = _nonnegative_int(active.get("active"))
+            if active_total is not None:
+                active_n = active_total
+            elif mine is not None or friends is not None:
+                active_n = int(mine or 0) + int(friends or 0)
+            else:
+                active_n = int(_nonnegative_int(active.get("user")) or 0)
+        elif isinstance(active, (int, float)) and not isinstance(active, bool):
+            active_n = int(active)
         elif isinstance(b.get("in_flight"), dict):
-            active_n = sum(int(v) for v in b["in_flight"].values() if isinstance(v, int) and not isinstance(v, bool))
+            active_n = sum(_nonnegative_int(v) or 0 for v in b["in_flight"].values())
         else:
-            active_n = int(active or 0) if isinstance(active, (int, float)) and not isinstance(active, bool) else 0
+            active_n = 0
         queued: Any = b.get("queued")
         if isinstance(queued, dict):
             queued_n = sum(int(v) for v in queued.values() if isinstance(v, int) and not isinstance(v, bool))
@@ -569,7 +1730,12 @@ def _gather_load(app: "App") -> list[dict]:
         physical_max = _positive_int(b.get("physical_max"))
         if physical_max is None:
             physical_max = _lease_physical_max(b.get("resource_id"))
-        available = _nonnegative_int(b.get("available"))
+        effective_capacity = min((n for n in (max_c, _positive_int(b.get("capacity")), physical_max)
+                                  if n is not None), default=0)
+        user_active = 1 if b.get("resource_id") in foreground else _user_active(b)
+        reserve = concurrency.fg_reserve(effective_capacity, user_active=user_active)
+        available = concurrency.available(capacity=effective_capacity, active=active_n, fg_reserve=reserve,
+                                          gate_available=_nonnegative_int(b.get("available")))
         out.append({
             "resource_id": b.get("resource_id") or b.get("backend"),
             "physical_max": physical_max,
@@ -577,6 +1743,7 @@ def _gather_load(app: "App") -> list[dict]:
             "active": max(0, active_n),
             "queued": max(0, queued_n),
             "available": available,
+            "fg_reserve": reserve,
             "capacity_basis": b.get("capacity_basis") or "default",
         })
     return out
@@ -597,8 +1764,8 @@ def _gather_quota(app: "App", devices: list[dict], agents: list[dict]) -> list[d
         out.append({
             "kind": "agent", "id": a["id"], "name": a["title"], "subject_kind": "agent", "subject_id": a["id"],
             "state": a["state"], "device_id": a["device_id"],
-            "max_concurrency": 1, "active": 1 if a["state"] == "running" else 0,
-            "available": 1 if a["state"] in ("queued", "running") else 0, "windows": [],
+            "max_concurrency": 0, "active": 1 if a["state"] == "running" else 0,
+            "available": 0, "windows": [],
         })
     return out
 

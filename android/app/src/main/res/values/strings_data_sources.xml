@@ -11,12 +11,12 @@
     <string name="ds_pf_android">手机</string>
     <string name="ds_pf_macos">Mac</string>
     <string name="ds_pf_windows">Windows</string>
-    <string name="ds_pf_core">这台电脑上的 Familiar</string>
+    <string name="ds_pf_core">你连接的 Familiar</string>
     <string name="ds_pf_other">其他设备</string>
     <string name="ds_read">读取</string>
     <string name="ds_read_fmt">读取 %1$s</string>
     <string name="ds_read_device_fmt">读取：%1$s 上的%2$s</string>
-    <string name="ds_device_off">这台已关，之前读到的内容还在</string>
+    <string name="ds_device_off">这台设备已关闭读取</string>
     <string name="ds_st_unavailable">这台设备上没有这个来源</string>
     <string name="ds_st_read_off">读取已关</string>
     <string name="ds_st_perm">还没授权</string>
@@ -41,7 +41,7 @@
     <string name="ds_forgot_fmt">已删除从「%1$s」读到的内容和只从这里得出的 %2$s 条记忆</string>
     <string name="ds_forgot_kept_fmt">。另有 %1$s 条在别处也看到过，留着了</string>
     <!-- 读图交给谁（docs/design/portrait.md §A.1） -->
-    <string name="ds_img_shared">你在用朋友分享的算力：后台读图也不占朋友的额度。配了自己的模型或 key 后再开始读图。</string>
+    <string name="ds_img_shared">使用自己的模型后即可在后台读图。</string>
     <string name="ds_img_own_blind">你的模型看不了图，只用设备上取出的文字来读截图和照片</string>
     <string name="ds_img_cloud_blind">你配置的模型看不了图，只用设备上取出的文字来读截图和照片</string>
     <string name="ds_img_cloud_on">截图和照片交给你配置的模型服务来读</string>
@@ -49,7 +49,7 @@
     <string name="ds_img_switch">把图片交给模型服务来读</string>
     <string name="ds_media_text">录音和视频转成文字</string>
     <string name="ds_recordings_permission">读取录音文件</string>
-    <string name="ds_recordings_permission_desc">读取已有的录音文件需要单独授权，不会使用麦克风录音。照片和视频已授权也不代表已允许读取录音。</string>
+    <string name="ds_recordings_permission_desc">读取已有录音文件需要单独授权。</string>
     <string name="ds_recordings_grant">允许读取录音文件</string>
     <string name="ds_media_text_desc">我会在你不用的时候听一听新的录音和视频，记下里面说了什么，有值得提醒你的再告诉你。很长的只听开头一段，你一说话我就先停下。</string>
 </resources>

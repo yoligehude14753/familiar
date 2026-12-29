@@ -116,6 +116,16 @@ export function mainBar(pinnedIn: string[], isOn: (page: string) => boolean): Ma
   return mainBarFor(pinnedIn, isOn, groupEnabled)
 }
 
+/** 主栏有空位时补上设备，拖过后沿用它在可见项中的位置。已选满五项时仍从设置进入设备。 */
+export function visibleMainTabs({ pinned, bar }: MainBar): NavItem[] {
+  if (bar.length >= MAIN_BAR_MAX || bar.some(n => n.page === 'devices')) return bar
+  const pages = bar.map(n => n.page)
+  const saved = pinned.filter(p => p === 'devices' || pages.includes(p)).indexOf('devices')
+  const goals = pages.indexOf('goals')
+  const at = saved >= 0 ? saved : goals >= 0 ? goals + 1 : bar.length
+  return [...bar.slice(0, at), { page: 'devices', label: t('设备'), icon: 'monitor' }, ...bar.slice(at)]
+}
+
 /** 放进 / 移出主栏。放进时主栏（开着的）已满回 'full'，不自动挤掉别的；聊天不能移出（回原样）。新放进的接在最后 */
 export function togglePin(pinned: string[], isOn: (page: string) => boolean, page: string, on: boolean): string[] | 'full' {
   if (!on) return page === 'chat' ? pinned : pinned.filter((p) => p !== page)
@@ -142,4 +152,7 @@ export function openNav(p: string) {
   else go(p)
 }
 export const navCurrent = (p: string, page: string, q: URLSearchParams) =>
-  p === 'skills' ? page === 'settings' && q.get('p') === 'skills' : p === 'workflows' ? page === 'workflows' || page === 'workflow_run' : page === p
+  p === 'devices' ? devicesNavCurrent(page, q) : p === 'skills' ? page === 'settings' && q.get('p') === 'skills' : p === 'workflows' ? page === 'workflows' || page === 'workflow_run' : page === p
+/** 设置内的设备页也高亮同一入口。 */
+export const devicesNavCurrent = (page: string, q: URLSearchParams) =>
+  page === 'devices' || (page === 'settings' && q.get('p') === 'devices')

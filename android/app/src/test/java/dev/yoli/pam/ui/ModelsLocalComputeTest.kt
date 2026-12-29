@@ -5,6 +5,7 @@
 package dev.yoli.pam.ui
 
 import dev.yoli.pam.L
+import dev.yoli.pam.R
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.After
@@ -53,13 +54,13 @@ class ModelsLocalComputeTest {
         assertFalse("旧 Core 没有 engine_plan（null）也不许推安装", LocalEngineLogic.canInstall(null))
     }
 
-    @Test fun unavailableLineJoinsReasonAndNextStepWithoutDuplicating() {
-        val p = plan("""{"ok":false,"reason":"这台机器跑不了本机引擎。","fail_text":"换一台带显卡的机器，或填一个 API Key。"}""")
-        assertEquals("这台机器跑不了本机引擎。 换一台带显卡的机器，或填一个 API Key。", LocalEngineLogic.unavailable(p))
-        // 只有一句时就是那一句；两句都没有就是空串（界面换成通用的一句）
-        assertEquals("磁盘空间不够。", LocalEngineLogic.unavailable(plan("""{"ok":false,"reason":"磁盘空间不够。"}""")))
-        assertEquals("", LocalEngineLogic.unavailable(plan("""{"ok":false}""")))
-        assertEquals("", LocalEngineLogic.unavailable(null))
+    @Test fun installFailureUsesLocalCopyEvenWhenHostReturnsRawDetails() {
+        val disk = plan("""{"ok":false,"fail_code":"disk","reason":"raw error","fail_text":"look at /tmp/install.log"}""")
+        assertEquals(R.string.mdl_install_disk, LocalEngineLogic.unavailableRes(disk))
+        assertEquals(R.string.mdl_install_network, LocalEngineLogic.unavailableRes(plan("""{"fail_code":"network"}""")))
+        assertEquals(R.string.mdl_install_failed, LocalEngineLogic.unavailableRes(plan("""{"state":"failed","text":"exit 5"}""")))
+        assertEquals(R.string.mdl_local_unavailable, LocalEngineLogic.unavailableRes(plan("""{"ok":false}""")))
+        assertEquals(R.string.mdl_local_unavailable, LocalEngineLogic.unavailableRes(null))
     }
 
     @Test fun gbHasNoTrailingZero() {
@@ -122,10 +123,10 @@ class ModelsLocalComputeTest {
         assertTrue("面板按 running 单独分支", "LocalEngineLogic.running(plan) && !LocalEngineLogic.canInstall(plan)" in src)
         assertTrue("那一支说「接上就能用」", "R.string.mdl_local_running" in src)
         // 真不可装（没显卡 / 磁盘不够）仍然说原因
-        val blocked = plan("""{"ok":false,"reason":"这台机器跑不了本机引擎。","fail_text":"换一台带显卡的机器。"}""")
+        val blocked = plan("""{"ok":false,"fail_code":"gpu_unsupported"}""")
         assertFalse(LocalEngineLogic.canInstall(blocked))
         assertFalse("不可装不是 running", LocalEngineLogic.running(blocked))
-        assertEquals("这台机器跑不了本机引擎。 换一台带显卡的机器。", LocalEngineLogic.unavailable(blocked))
+        assertEquals(R.string.mdl_install_gpu, LocalEngineLogic.unavailableRes(blocked))
     }
 
     @Test fun installAndAdoptDoNotShareOneBusyFlag() {

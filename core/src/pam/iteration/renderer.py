@@ -38,6 +38,7 @@ from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from pam.base import design
 from pam.iteration.ledger import fold
 
 RENDERER_VERSION = "familiar-iteration v1"
@@ -74,11 +75,19 @@ _VERDICT_TEXT = {"pass": "通过", "suspect": "存疑", "fail": "不通过"}
 # ---------------------------------------------------------------- 小工具
 
 
+def _label(zh: str, en: str) -> str:
+    return en if design._state["lang"] == "en" else zh
+
+
+def _empty() -> str:
+    return _label("暂无", "None")
+
+
 def scrub(text: str) -> str:
     """把 Git 术语换成团队语汇（摘要、变更说明等模型生成文本都要过这一道）。"""
     out = text
-    for reg, rep in _BANNED_RES:
-        out = reg.sub(rep, out)
+    for (reg, rep), en in zip(_BANNED_RES, ("rerun", "combine versions", "version line", "version", "project", "phase")):
+        out = reg.sub(_label(rep, en), out)
     return out
 
 
@@ -102,7 +111,7 @@ def _fmt_at(at: Any) -> str:
             return _dt.datetime.fromisoformat(at).strftime("%Y-%m-%d %H:%M")
         except ValueError:
             return at[:16]
-    return "—"
+    return _empty()
 
 
 def _safe_id(it_id: str) -> str:
@@ -118,7 +127,7 @@ def _code(text: str) -> str:
 
 
 def _member_name(member: Mapping[str, Any]) -> str:
-    return str(member.get("name") or member.get("display_name") or member.get("member_id") or "—")
+    return str(member.get("name") or member.get("display_name") or member.get("member_id") or _empty())
 
 
 def _member_text(meta: Mapping[str, Any], records: list[dict[str, Any]]) -> str:
@@ -130,7 +139,7 @@ def _member_text(meta: Mapping[str, Any], records: list[dict[str, Any]]) -> str:
             by = str(rec.get("by") or "")
             if by and by not in seen:
                 seen.append(by)
-        return " · ".join(seen) if seen else "—"
+        return " · ".join(seen) if seen else _empty()
     parts: list[str] = []
     for m in members:
         if isinstance(m, Mapping):
@@ -138,7 +147,7 @@ def _member_text(meta: Mapping[str, Any], records: list[dict[str, Any]]) -> str:
             parts.append(f"{_member_name(m)}({role})" if role else _member_name(m))
         else:
             parts.append(str(m))
-    return " · ".join(parts) if parts else "—"
+    return " · ".join(parts) if parts else _empty()
 
 
 def _current_version(meta: Mapping[str, Any], records: list[dict[str, Any]]) -> str:
@@ -148,12 +157,12 @@ def _current_version(meta: Mapping[str, Any], records: list[dict[str, Any]]) -> 
     for rec in reversed(records):  # records 已是 at 升序，最后一条就是当前版本
         if rec.get("version"):
             return str(rec["version"])
-    return "—"
+    return _empty()
 
 
 def _last_at(records: list[dict[str, Any]]) -> str:
     if not records:
-        return "—"
+        return _empty()
     return _fmt_at(records[-1].get("at"))
 
 
@@ -168,13 +177,13 @@ def _inputs_text(checkpoint: Mapping[str, Any]) -> str:
             path = str(item.get("path") or "")
             if not path:
                 continue
-            paths.append(path if item.get("present", True) else f"{path}（缺失）")
+            paths.append(path if item.get("present", True) else path + _label("（缺失）", " (missing)"))
         elif isinstance(item, str) and item:
             paths.append(item)
     parts: list[str] = []
     if paths:
-        shown = "、".join(_code(p) for p in paths[:3])
-        parts.append(shown + (f" 等 {len(paths)} 个文件" if len(paths) > 3 else ""))
+        shown = _label("、", ", ").join(_code(p) for p in paths[:3])
+        parts.append(shown + (_label(f" 等 {len(paths)} 个文件", f" ({len(paths)} files total)") if len(paths) > 3 else ""))
     ext = [a for a in (checkpoint.get("external_actions") or []) if isinstance(a, Mapping)]
     if ext:
         total = 0
@@ -186,10 +195,13 @@ def _inputs_text(checkpoint: Mapping[str, Any]) -> str:
                 total += 0
             if not act.get("authorized", False):
                 unauthorized = True
-        kinds = "、".join(sorted({_ACTION_TEXT.get(str(a.get("kind") or ""), "外部动作") for a in ext}))
-        tail = f"⚠️ {kinds} {total or len(ext)} 次（{'未授权' if unauthorized else '已授权'}）"
+        actions = ({"web_search": "Web search", "web_fetch": "Web fetch", "connector": "Connector"}
+                   if design._state["lang"] == "en" else _ACTION_TEXT)
+        kinds = _label("、", ", ").join(sorted({actions.get(str(a.get("kind") or ""), _label("外部动作", "External action")) for a in ext}))
+        tail = _label(f"⚠️ {kinds} {total or len(ext)} 次（{'未授权' if unauthorized else '已授权'}）",
+                      f"⚠️ {kinds}: {total or len(ext)} ({'unauthorized' if unauthorized else 'authorized'})")
         parts.append(tail)
-    return "；".join(parts) if parts else "—"
+    return _label("；", ", ").join(parts) if parts else _empty()
 
 
 def _changes_text(changes: Iterable[Mapping[str, Any]]) -> str:
@@ -200,16 +212,21 @@ def _changes_text(changes: Iterable[Mapping[str, Any]]) -> str:
         path = str(ch.get("path") or "")
         if not path:
             continue
-        note = _summary(str(ch.get("summary") or "")) or _OP_TEXT.get(str(ch.get("op") or ""), "变更")
-        parts.append(f"{_code(path)}（{note}）")
-    return "、".join(parts) if parts else "—"
+        op = str(ch.get("op") or "")
+        note = _summary(str(ch.get("summary") or "")) or _label(_OP_TEXT.get(op, "变更"), {
+            "add": "added", "modify": "modified", "delete": "deleted", "rename": "renamed"}.get(op, "changed"))
+        parts.append(_code(path) + _label(f"（{note}）", f" ({note})"))
+    return _label("、", ", ").join(parts) if parts else _empty()
 
 
 def _flags_text(flags: Iterable[Any], visibility: Any) -> str:
-    parts = [_FLAG_TEXT.get(str(f), f"⚠️ {f}") for f in flags]
+    labels = ({"external_unverified": "⚠️ Unsourced figures", "context_gap": "⚠️ Missing context",
+               "workaround": "⚠️ Possible workaround", "constraint_drift": "⚠️ Original constraints changed"}
+              if design._state["lang"] == "en" else _FLAG_TEXT)
+    parts = [labels.get(str(f), f"⚠️ {f}") for f in flags]
     if visibility == "private":
-        parts.append("🔒 私有（不分享）")
-    return " · ".join(parts) if parts else "无"
+        parts.append(_label("🔒 私有（不分享）", "🔒 Private"))
+    return " · ".join(parts) if parts else _label("无", "None")
 
 
 def _review_fields(review: Mapping[str, Any]) -> dict[str, Any]:
@@ -255,16 +272,18 @@ def _review_line(rec: Mapping[str, Any], review: Mapping[str, Any] | None = None
     if "status" in picked and str(picked.get("status")) != "done":
         return None
     fields = _review_fields(picked)
-    verdict = _VERDICT_TEXT.get(str(fields["verdict"]), "未检视")
-    parts = [f"{verdict}（[报告]({_report_link(rec, fields)})）"]
+    verdict = str(fields["verdict"])
+    result = _label(_VERDICT_TEXT.get(verdict, "未检视"), {"pass": "Passed", "suspect": "Needs review", "fail": "Failed"}.get(verdict, "Not reviewed"))
+    link = _report_link(rec, fields)
+    parts = [_label(f"{result}（[报告]({link})）", f"{result} ([Report]({link}))")]
     score = fields.get("score")
     if isinstance(score, (int, float)) and not isinstance(score, bool):
-        parts.append(f"分数 {float(score):.2f}")
+        parts.append(_label("分数", "Score") + f" {float(score):.2f}")
     if isinstance(fields.get("blockers"), int) and not isinstance(fields.get("blockers"), bool):
-        parts.append(f"阻断 {int(fields['blockers'])}")
-    parts.append("[查看原会话]")
-    parts.append("[发起检视]")
-    return "- **检视**: " + " ｜ ".join(parts)
+        parts.append(_label("阻断", "Blockers") + f" {int(fields['blockers'])}")
+    parts.append(_label("[查看原会话]", "[View original chat]"))
+    parts.append(_label("[发起检视]", "[Start review]"))
+    return _label("- **检视**: ", "- **Review**: ") + " ｜ ".join(parts)
 
 
 def render_block(rec: Mapping[str, Any], names: Mapping[str, str] | None = None,
@@ -275,22 +294,23 @@ def render_block(rec: Mapping[str, Any], names: Mapping[str, str] | None = None,
     `review` 是渲染期 Join 进来的这一版最新检视结论（任务流里 `status == "done"` 的那一行）。
     """
     it_id = str(rec.get("it_id") or "")
-    by = str(rec.get("by") or "—")
+    by = str(rec.get("by") or _empty())
     shown_by = (names or {}).get(by, by)
     checkpoint = rec.get("checkpoint") if isinstance(rec.get("checkpoint"), Mapping) else {}
-    prompt = _clip(str(checkpoint.get("prompt") or ""), 400) or "—"
+    prompt = _clip(str(checkpoint.get("prompt") or ""), 400) or _empty()
+    session = _code(str(rec["session_id"])) if rec.get("session_id") else _empty()
     heading = (
-        f"## {rec.get('version') or '—'} ｜ {_fmt_at(rec.get('at'))} ｜ {shown_by}"
-        f" ｜ {_code(str(rec.get('session_id') or '—'))} ｜ {_code(it_id)}"
+        f"## {rec.get('version') or _empty()} ｜ {_fmt_at(rec.get('at'))} ｜ {shown_by}"
+        f" ｜ {session} ｜ {_code(it_id) if it_id else _empty()}"
     )
     lines = [
         f'<a id="{_safe_id(it_id)}"></a>',
         heading,
-        f"- **原始指令 (Checkpoint)**: {prompt}",
-        f"- **使用上下文**: {_inputs_text(checkpoint)}",
-        f"- **变更文件**: {_changes_text(rec.get('changes') or [])}",
-        f"- **迭代摘要**: {_summary(str(rec.get('summary') or '')) or '—'}",
-        f"- **标记**: {_flags_text(rec.get('flags') or [], rec.get('visibility'))}",
+        f"- **{_label('原始指令 (Checkpoint)', 'Original prompt (Checkpoint)')}**: {prompt}",
+        f"- **{_label('使用上下文', 'Context')}**: {_inputs_text(checkpoint)}",
+        f"- **{_label('变更文件', 'Changed files')}**: {_changes_text(rec.get('changes') or [])}",
+        f"- **{_label('迭代摘要', 'Summary')}**: {_summary(str(rec.get('summary') or '')) or _empty()}",
+        f"- **{_label('标记', 'Flags')}**: {_flags_text(rec.get('flags') or [], rec.get('visibility'))}",
     ]
     joined = _review_line(rec, review)
     if joined:
@@ -340,12 +360,12 @@ def render_iteration_md(
     `latest_reviews_by_it_id` 是渲染期 Join 进来的检视结论（`pam.review.job_store.latest_done_by_it`
     的返回值，键是 `it_id`）；账本里**不存**检视字段，检视流与账本是两股独立的写入。
     `project_meta` 认这些键：`name` / `members[]`（`{member_id, role, name?}`）/ `current_version` /
-    `ledger_rows`（文件头 rows 覆盖位）。缺的一律给「—」，绝不编。
+    `ledger_rows`（文件头 rows 覆盖位）。缺少字段显示当前语言的空状态。
     """
     reviews, meta = _join_args(latest_reviews_by_it_id, project_meta)
     rows = fold([dict(r) for r in records if isinstance(r, Mapping)])  # 折叠 + 按 at 升序（纯函数）
 
-    name = str(meta.get("name") or meta.get("project_name") or "未命名项目")
+    name = str(meta.get("name") or meta.get("project_name") or _label("未命名项目", "Untitled project"))
     names = _names_map(meta)
     row_count = meta.get("ledger_rows")
     rows_n = int(row_count) if isinstance(row_count, int) else len(rows)
@@ -354,7 +374,8 @@ def render_iteration_md(
         f"# Project: {name}",
         f"<!-- generated by {RENDERER_VERSION}; source: {meta.get('source') or LEDGER_SOURCE}; rows: {rows_n} -->",
         "",
-        f"成员：{_member_text(meta, rows)} ｜ 当前 {_current_version(meta, rows)} ｜ 最后更新 {_last_at(rows)}",
+        f"{_label('成员：', 'Members: ')}{_member_text(meta, rows)} ｜ {_label('当前', 'Current version:')} {_current_version(meta, rows)}"
+        f" ｜ {_label('最后更新', 'Last updated:')} {_last_at(rows)}",
         "",
     ]
     for rec in reversed(rows):  # 倒序：最新在上

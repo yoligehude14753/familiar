@@ -7,6 +7,9 @@
 // AppAgent / droidrun，不含它们的代码）。纯 Kotlin：屏幕经 VisionPort、模型经 VisionBrain，单测用假实现驱动。
 package dev.yoli.pam.hands.vision
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneText
+import dev.yoli.pam.hands.phoneAppName
 import dev.yoli.pam.hands.Settle
 import dev.yoli.pam.hands.AskKind
 import dev.yoli.pam.hands.ModelRetry
@@ -181,11 +184,10 @@ object VisionSafety {
         val touches = a is MikaAction.Tap || a is MikaAction.Type || a is MikaAction.Swipe || a is MikaAction.Scroll || a is MikaAction.Enter || a is MikaAction.Clear
         if (!touches) return null
         if (pkg !in SYSTEM_DIALOGS && !(a is MikaAction.Tap && permanentAllow.containsMatchIn(a.label))) return null
-        return "手机上弹出了系统授权确认。这是系统权限，Familiar 不替你点；请你在手机上自己选，选好告诉我，我接着做。"
+        return phoneText(R.string.phone_step_confirm)
     }
 
-    const val SECURE = "手机停在受保护的页面上（比如付款、输密码的页面），系统不让截图，截图模式在这种页面上不操作。" +
-        "请你在手机上自己处理这一步，或者退出这个页面后告诉我，我接着做。"
+    val SECURE get() = phoneText(R.string.phone_step_secure)
 }
 
 class VisionLoop(
@@ -345,7 +347,7 @@ class VisionLoop(
             if (!NodeSparse.blank(tree)) { log += "$name 截图全黑但节点树有内容，按受保护页面处理，不记入只走主屏名单"; return null }
             log += "$name 在后台屏上截图全黑"
             trace.step(step, 0, "截屏", null, "background_blocked", 0)
-            return result("infeasible", step - 1, message = "「$name」不让在后台的屏上看画面（截出来全黑），这件要在手机主屏上做")
+            return result("infeasible", step - 1, message = phoneText(R.string.phone_step_background_blocked, phoneAppName(name)))
                 .copy(backgroundBlocked = pkg to name, noFallback = true)
         }
 
@@ -362,9 +364,9 @@ class VisionLoop(
             return when (val a = reply.action?.let(MikaAction::parse)) {
                 is MikaAction.Done -> {
                     trace.step(step, ScreenDiff.digest(shot.grid), a.describe(), null, "done", 0)
-                    result("done", step, answer = a.answer, message = "$why，按截图上已经读到的收尾")
+                    result("done", step, answer = a.answer, message = phoneText(R.string.phone_step_wrap, why.trimEnd('。', '.')))
                 }
-                is MikaAction.Infeasible -> result("infeasible", step, message = "${a.reason.trimEnd('。', ' ')}（$why）") // 先说做到哪、停在哪，再说为什么收了
+                is MikaAction.Infeasible -> result("infeasible", step, message = phoneText(R.string.phone_step_reason, a.reason.trimEnd('。', ' '), why.trimEnd('。', '.'))) // 先说做到哪、停在哪，再说为什么收了
                 is MikaAction.AskUser -> result("needs_user", step, question = a.question)
                 is MikaAction.HandToUser -> result("needs_user", step, question = a.reason).copy(handover = true)
                 else -> otherwise
@@ -375,8 +377,8 @@ class VisionLoop(
             failures++
             feedback = if (failures >= RETRY_AT) "$why\n$RETRY_NOTE" else why
             if (failures < MAX_FAILURES) return null
-            val msg = "截图模式连续 $failures 步没能推进"
-            return wrapUp(step, msg, result("failed", step, message = "$msg，卡在第 $step 步" + (appName?.let { "（$it）" } ?: "") + "：$why"))
+            val msg = phoneText(R.string.phone_step_paused_no_progress, failures, step)
+            return wrapUp(step, msg, result("failed", step, message = msg))
         }
 
         var step = 0
@@ -387,12 +389,12 @@ class VisionLoop(
             stop.requested?.let { return result("stopped", step - 1, message = it) }
             if (stall.stalled) {
                 log += "${StallClock.LIMIT_MS / 60_000} 分钟没有新进展，收尾"
-                return result("failed", step - 1, message = StallClock.stuckLine(appName, step - 1, history.lastOrNull())).copy(stuck = true, noFallback = true)
+                return result("failed", step - 1, message = StallClock.stuckLine(appName, step - 1)).copy(stuck = true, noFallback = true)
             }
             val t0 = now()
             val frame = readFrame(recheckBlank = true)
             if (frame == null) {
-                return result("failed", step - 1, message = "截图与节点的窗口无法核对，无法安全发送动作")
+                return result("failed", step - 1, message = phoneText(R.string.phone_step_read_failed))
             }
             var shot = frame.shot
             if (shot.b64 != null && ScreenDiff.blank(shot.grid)) {
@@ -407,13 +409,16 @@ class VisionLoop(
                 continue
             }
             if (shot.b64 == null) {
-                if (++captureErrors >= 2) return result("failed", step - 1, message = "截不到屏：${shot.error ?: "原因不明"}")
+                if (++captureErrors >= 2) {
+                    shot.error?.let { log += "capture: $it" }
+                    return result("failed", step - 1, message = phoneText(R.string.phone_step_capture_failed))
+                }
                 pause(600)
                 continue
             }
             captureErrors = 0
             val snap = requireNotNull(frame.snapshot)
-            snap.packageName?.let { framed += it; appName = port.appLabel(it) ?: appName; if (port.background) onFramed(it) }
+            snap.packageName?.let { framed += it; appName = port.appLabel(it)?.let(::phoneAppName) ?: appName; if (port.background) onFramed(it) }
             val digest = ScreenDiff.digest(shot.grid)
             val tRead = now()
 
@@ -446,14 +451,16 @@ class VisionLoop(
             fun parsed(r: VisionReply) = r.action?.let(MikaAction::parse)?.let { a -> if (a is MikaAction.Steps) a.steps.first().takeIf { it.text == null }?.action else a } // 截图模式一步一看
             var reasks = 0
             var reply = try { ask(feedback) } catch (e: Exception) {
-                return result("failed", step - 1, message = "截图模式调模型失败：${e.message ?: e.javaClass.simpleName}").copy(noFallback = true)
+                log += "model: ${e.message ?: e.javaClass.simpleName}"
+                return result("failed", step - 1, message = ModelRetry.failureMessage(e)).copy(noFallback = true)
             }
             while (parsed(reply) == null && reasks < REASK && stop.requested == null) {
                 reasks++
                 log += "回复认不出，就地重问（${reply.error ?: "不是合法的 JSON 动作"}）"
                 val why = listOfNotNull(feedback, reply.error ?: "上一条回复不是合法的 JSON 动作", REASK_NOTE).joinToString("\n")
                 reply = try { ask(why) } catch (e: Exception) {
-                    return result("failed", step - 1, message = "截图模式调模型失败：${e.message ?: e.javaClass.simpleName}").copy(noFallback = true)
+                    log += "model: ${e.message ?: e.javaClass.simpleName}"
+                    return result("failed", step - 1, message = ModelRetry.failureMessage(e)).copy(noFallback = true)
                 }
             }
             val tModel = now()
@@ -501,11 +508,11 @@ class VisionLoop(
             lastSig = desc
             lastDigest = digest
             if (streak >= STOP_AT) {
-                val why = StallClock.retryLine(appName, step, "在没变的屏幕上做同一件事（${action.said()}）")
+                val why = StallClock.retryLine(step, action.said())
                 return wrapUp(step, why, result("failed", step, message = why))
             }
             bounce.add(action)?.let { return result("infeasible", step, message = it) }
-            if (streak >= 2) runCatching { progress(step, "截图模式：" + StallClock.retrying(streak - 1)) }
+            if (streak >= 2) runCatching { progress(step, StallClock.retrying(streak - 1)) }
             if (action is MikaAction.Scroll && action.direction == scrollDir) scrolls++ else { scrolls = if (action is MikaAction.Scroll) 1 else 0; scrollDir = (action as? MikaAction.Scroll)?.direction }
             val note = bounce.note ?: if (action is MikaAction.Scroll && streak >= 2) SCROLL_STUCK_NOTE else if (streak >= NOTE_AT) NOTE else if (scrolls >= SCROLL_NOTE_AT) SCROLL_NOTE else null
 
@@ -521,7 +528,7 @@ class VisionLoop(
                 trace.step(step, digest, desc, risk, "denied", now() - t0)
                 history += "$desc → 用户刚拒绝过这个按钮，没有点"
                 log += "$desc：用户刚拒绝过这个按钮，没有点"
-                if (denials.hit() >= UserDenials.GIVE_UP) return result("needs_user", step, question = "「${act.label.trim()}」被你拒绝过，但任务还需要它，你看怎么办？")
+                if (denials.hit() >= UserDenials.GIVE_UP) return result("needs_user", step, question = phoneText(R.string.phone_step_declined, act.label.trim().ifBlank { phoneText(R.string.phone_step_button) }))
                 feedback = why
                 continue
             }
@@ -537,7 +544,8 @@ class VisionLoop(
                         val detail = if (v.risk == RiskClass.MONEY) PhoneGuard.checkoutDetail(snap) else PhoneGuard.detail(snap)
                         stall.excluding { approve(v.risk, v.label, snap.packageName, v.reason, detail.ifBlank { null }, act.toString()) }
                     } catch (e: Exception) {
-                        return result("failed", step, message = "审批没发出去：${e.message ?: e.javaClass.simpleName}")
+                        log += "approval: ${e.message ?: e.javaClass.simpleName}"
+                        return result("failed", step, message = phoneText(R.string.phone_step_approval_failed))
                     }
                     denials.record(act, snap.packageName, ap, snap)
                     if (!ap.allowed) {
@@ -548,7 +556,7 @@ class VisionLoop(
                         continue
                     }
 
-                    notices += "用户批准了「${v.label}」"
+                    notices += phoneText(R.string.phone_step_approved, v.label)
                 }
                 PhoneGuard.Verdict.Ok -> {}
             }
@@ -563,7 +571,10 @@ class VisionLoop(
                 }
             }
             val tAct0 = now()
-            val r = try { port.act(act, snap) } catch (e: Exception) { ActResult(false, false, e.message ?: e.javaClass.simpleName) }
+            val r = try { port.act(act, snap) } catch (e: Exception) {
+                log += "action: ${e.message ?: e.javaClass.simpleName}"
+                ActResult(false, false)
+            }
             val tActEnd = now()
             stall.credit(r.waitedMs)
             if (r.handoff != null) {
@@ -580,7 +591,7 @@ class VisionLoop(
             val waitNote = settled?.takeIf { it.loading }?.let { "等了 ${it.ms / 1000} 秒画面还是空白（可能还在加载）" }
             trace.timed(step, digest, desc, risk, if (r.ok) "sent" else "failed", tEnd - t0,
                 timing(tAct0 - tApprove0, tEnd - tAct0, settleMs) + ("settle_by" to (settled?.by ?: "none")))
-            runCatching { progress(step, "截图模式：$desc") }
+            runCatching { progress(step, action.said()) }
             if (!r.ok) {
                 history += "$desc → 没执行成功" + (r.message?.let { "（$it）" } ?: "")
                 log += "$desc → failed"
@@ -590,8 +601,9 @@ class VisionLoop(
             pending = Pending(desc, shot.grid, r.changed || settled?.changed == true, action is MikaAction.Wait,
                 listOfNotNull(r.message, waitNote).joinToString("；").ifEmpty { null }, note, unconfirmed = r.unconfirmed)
         }
-        val why = "到了步数上限 $maxSteps"
-        return wrapUp(limit, why, result("failed", limit, message = "$why 还没做完"))
+        // 两种语言都保留主机识别续做所需的步数上限字样。
+        val why = phoneText(R.string.phone_step_limit, maxSteps)
+        return wrapUp(limit, why, result("failed", limit, message = phoneText(R.string.phone_step_limit_incomplete, maxSteps)))
     }
 
     /** 护栏：PhoneGuard（系统框、密码框、聊天回车）+ 点按的风险只看 Core 回的 risk（模型报的）；没回或不认识 → 送审。 */
@@ -623,10 +635,10 @@ class VisionLoop(
 /** 这次有没有截图模式：手机 Android 11+、无障碍开着、Core 说有能看图的免费模型（phone.task 的 vision 参数；旧 Core 不带 = 没有）。 */
 data class VisionGate(val coreAvailable: Boolean?, val coreReason: String? = null) {
     fun why(sdk: Int, a11yOn: Boolean): String? = when {
-        sdk < MIN_SDK -> "截图模式要 Android 11 以上，这台手机的系统更旧"
-        !a11yOn -> "无障碍服务没开：到「设置 → 无障碍 → Familiar」打开"
-        coreAvailable == null -> "Core 版本旧，不支持截图模式"
-        !coreAvailable -> coreReason?.takeIf { it.isNotBlank() } ?: "Core 这边没有能看图的模型，截图模式用不了"
+        sdk < MIN_SDK -> phoneText(R.string.phone_step_android11)
+        !a11yOn -> phoneText(R.string.phone_step_a11y_setup)
+        coreAvailable == null -> phoneText(R.string.phone_step_update_host)
+        !coreAvailable -> phoneText(R.string.phone_step_no_vision)
         else -> null
     }
 

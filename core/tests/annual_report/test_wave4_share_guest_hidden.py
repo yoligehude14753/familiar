@@ -55,8 +55,8 @@ def _report_case() -> dict:
         "angle": "magazine", "angle_title": "年度回望", "verdict_title": "稳稳当当",
         "insights": [], "golden_quote": "", "golden_quote_source": "",
         "letter": LETTER, "letter_preview": PREVIEW,
-        "letter_salutation": "见字好，", "letter_signoff": "Mili\n二〇二六年十二月",
-        "letter_date_label": "2026 年 12 月",
+        "letter_salutation": "见字好，", "letter_signoff": "小满\n2026年12月",
+        "letter_date_label": "2026 年 12 月 26 日",
     }
     return census, narrative, angles
 
@@ -94,9 +94,11 @@ def test_full_render_keeps_letter_and_guest_html_hides_it_identically():
     assert payload["angles"]["letter_full_included"] is False
     assert payload["angles"]["letter_export_default_hidden"] is True
     assert payload["angles"]["letter_preview"] == PREVIEW
-    # 卡片摘录与 private-note 状态保留，模板自带 #letter-private / #p6-preview。
+    assert "letter_export_default_hidden" not in full_payload["angles"]
     assert PREVIEW in guest_text
-    assert 'id="letter-private"' in guest_text and 'id="p6-preview"' in guest_text
+    assert 'id="letter-open"' in guest_text and 'id="p6-preview"' in guest_text
+    assert 'id="letter-private"' not in guest_text
+    assert "完整来信仅本地私密阅读" not in guest_text
 
 
 def test_guest_html_never_raw_fallbacks_recognized_annual_failures(monkeypatch):
@@ -126,7 +128,8 @@ def test_guest_html_explicit_include_full_letter_opt_in():
     assert SECRET in text
     payload = _payload(text)
     assert payload["angles"]["letter"] == LETTER
-    assert payload["narrative"]["p5"]["letter"] == LETTER
+    assert "letter" not in payload["narrative"]["p5"]
+    assert text.count(SECRET) == 1
     assert payload["angles"]["letter_full_included"] is True
 
 
@@ -239,3 +242,61 @@ async def test_direct_share_preview_and_download_both_hide_full_letter(client, a
     download_payload = _payload(download_text)
     assert download_payload["angles"]["letter_full_included"] is False
     assert "letter" not in download_payload["angles"]
+
+
+async def test_existing_excerpt_link_revisited_after_upgrade(client, app):  # noqa: F811
+    """旧链接只存 token、产物与有效期，没有全文授权。重访不调用 share 重新发链。"""
+    import time
+    from pam.works.artifacts import SHARE_OF, SHARE_TOKEN, SHARED_AT, SHARE_EXPIRES
+
+    full, _ = _full_and_share()
+    aid = app.artifacts.create_for_delivery("AI 年报", full, "html", session_id=None,
+                                            delivery_owner="annual_report")["artifact_id"]
+    token = "old_excerpt_link_2026_01"
+    app.db.kv_set(SHARE_OF + aid, token)
+    app.db.kv_set(SHARE_TOKEN + token, aid)
+    app.db.kv_set(SHARED_AT + aid, str(time.time() - 86400))
+    app.db.kv_set(SHARE_EXPIRES + aid, str(time.time() + 86400))
+    for query in ("", "?download=1", "?download=1&include_full_letter=true"):
+        response = await client.get(f"/v1/shared/{token}{query}")
+        assert response.status == 200
+        text = await response.text()
+        assert PREVIEW in text and SECRET not in text and LETTER not in text
+        payload = _payload(text)
+        assert payload["angles"]["letter_full_included"] is False
+        assert "letter" not in payload["angles"] and "letter" not in payload["narrative"]["p5"]
+    row = app.artifacts.shared(token)
+    assert app.ws.path(row["path"]).read_text() == full
+    assert SECRET not in app.artifacts.export_bytes(row, include_full_letter=False).decode()
+    assert SECRET in app.artifacts.export_bytes(row, include_full_letter=True).decode()
+    exported = await app.artifacts.export(aid, "original", include_full_letter=False)
+    assert exported["new"] is True and exported["path"] != row["path"]
+    html = app.ws.path(exported["path"]).read_text()
+    assert PREVIEW in html and SECRET not in html
+    assert _payload(html)["angles"]["letter_full_included"] is False
+    original = await app.artifacts.export(aid, "original", include_full_letter=True)
+    assert original["path"] == row["path"] and app.ws.path(row["path"]).read_text() == full
+
+
+@pytest.mark.parametrize("preview", ["", "Opening.\n\nPrivate tail."])
+def test_short_legacy_letter_cannot_be_its_own_excerpt(preview):
+    letter = "Opening.\n\nPrivate tail."
+    p5 = {"letter": letter, "letter_preview": preview}
+    html = render.render_html({"year": 2026}, {"p5": p5}, angles=dict(p5), lang="en",
+                              include_full_letter=False)
+    assert "Opening." in html and "Private tail." not in html
+    assert p5["letter"] == letter
+    assert render.guest_html(html[:html.index("pam-wrapped-data") + 18].encode()) is None
+
+
+@pytest.mark.parametrize(("lang", "opening", "tail"), [
+    ("zh", "你写了一封信给未来的自己。", "最后那段话我一直记得,只想留在你的书桌上。"),
+    ("zh", "你写了一封信给未来的自己。", "最后那段话我一直记得，只想留在你的书桌上。"),
+    ("en", "You gave it another look.", " The private ending is here."),
+])
+def test_short_single_paragraph_guest_keeps_only_opening(lang, opening, tail):
+    letter = opening + tail
+    full = render.render_html({"year": 2026}, {"p5": {"letter": letter}}, angles={"letter": letter}, lang=lang)
+    guest = render.guest_html(full.encode()).decode()
+    assert _payload(guest)["angles"]["letter_preview"] == opening
+    assert tail.strip().replace(",", "，") not in guest and tail.strip() not in guest

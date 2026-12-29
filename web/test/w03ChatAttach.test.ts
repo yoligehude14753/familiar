@@ -27,6 +27,8 @@ const acts = (x: Record<string, unknown> = {}) => ({ role: 'assistant', time: 1,
 test('D7：消息旁边的操作栏只有一个「···」，原文外露的 ☺ / ↩ 都没了', () => {
   for (const role of ['assistant', 'user'] as const) {
     const html = render(h(MessageShell, { a: acts({ role }), children: h('div', null, '正文') }))
+    assert.match(html, /<button [^>]*aria-label="更多选项"[^>]*aria-haspopup="menu"[^>]*><svg\b[^]*?<\/svg><\/button>/)
+    assert.doesNotMatch(html, /message-action-label|>更多选项</)
     assert.equal(rails(html), 1, `${role} 消息有且只有一条操作栏`)
     assert.equal((html.match(/aria-label="更多选项"/g) ?? []).length, 1, `${role} 的栏里只有一个「···」`)
     assert.ok(!html.includes('留下心情'), `${role}：心情收进「···」菜单，栏上不再外露`)
@@ -114,6 +116,30 @@ const fakeClient = (state = 'connected') => {
   } as any
 }
 const ATT = [{ file_id: 'f1', name: 'a.txt', mime: 'text/plain', size: 3, kind: 'file' as const, url: '/v1/files/f1' }]
+
+test('D1：同名修订只替换当前草稿，发送不带旧文件，批量不同名保留顺序', async () => {
+  const store = attach(fakeClient('offline'))
+  store.restore('chat', ATT)
+  store.restore('other', ATT)
+  const v2 = new File(['new'], 'a.txt')
+  store.add('chat', [v2, new File(['b'], 'b.txt'), new File(['c'], 'c.txt')])
+  assert.deepEqual(store.list('chat').map(d => d.name), ['a.txt', 'b.txt', 'c.txt'])
+  assert.equal(await store.list('chat')[0].file.text(), 'new')
+  assert.equal(store.list('chat')[0].status, 'waiting')
+  assert.deepEqual(store.take('chat'), [])
+  assert.deepEqual(store.take('other'), ATT)
+})
+
+test('D1：同批同名取最后一份，十个附件满额时仍可替换', () => {
+  const store = attach(fakeClient('offline'))
+  const files = Array.from({ length: 10 }, (_, i) => new File(['first'], i + '.txt'))
+  const newer = new File(['second'], '0.txt')
+  store.add('chat', [...files, newer])
+  assert.equal(store.list('chat').length, 10)
+  assert.equal(store.list('chat')[0].file, newer)
+  store.add('chat', [files[0]])
+  assert.deepEqual(store.list('chat').map(d => d.file), files)
+})
 
 test('B03-001：草稿按连接分开（WeakMap），不会把上一台的附件带到新连接上', () => {
   const c1 = fakeClient(), c2 = fakeClient()

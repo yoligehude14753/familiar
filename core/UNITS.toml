@@ -305,7 +305,7 @@ modules = [
     "annual_report", "annual_report.types", "annual_report.pricing", "annual_report.billing", "annual_report.localization", "annual_report.usage_parsers",
     "annual_report.channels", "annual_report.privacy", "annual_report.census", "annual_report.archetypes",
     "annual_report.badges", "annual_report.brand_marks", "annual_report.semantics", "annual_report.themes", "annual_report.angles",
-    "annual_report.persona_v3", "annual_report.hardware_v3",
+    "annual_report.persona_v3", "annual_report.hardware_v3", "annual_report.local_hardware",
     "annual_report.llm",
     "annual_report.narrative", "annual_report.render", "annual_report.rpc", "annual_report.runner",
     # v4.2 新增的内聚模块：Familiar 自身台账 / 记忆与护栏 / 插件边界 / 增量解析缓存

@@ -1,7 +1,7 @@
 # 没有对外地址时不给裸链接（本轮 access.open_base 跳过 kind == "local" 之后）：纯本机核（mac-solo，名册里只有
 # http://127.0.0.1:18820）拿不到地址前缀，artifacts.share 以前会拼出 /#/artifacts?a=… 和 /v1/shared/<tok> 这种裸路径，
 # 还会把 shared 置真、UI 显示「已分享」，用户复制出去连本机都打不开。现在按 projects.py 的写法：base 为空就不拼，
-# 回 no_public_base 让人去 设置 › 连接 打开通道；有地址时行为不变。
+# 回 no_public_base 让人去 设置 › 设备 打开通道；有地址时行为不变。
 # 跑：uv run pytest tests/test_artifact_share_base.py
 import json
 
@@ -30,7 +30,7 @@ async def test_share_without_base_gives_no_links_and_no_shared_state(app):
     out = app.artifacts.share(aid)  # 复制链接
     assert out["ok"] is False and out["error"] == "no_public_base" and out["shared"] is False
     assert out["artifact_id"] == aid
-    assert "还没有对外地址" in out["message"] and "设置 › 连接" in out["message"]
+    assert "还没有对外地址" in out["message"] and "设置 › 设备" in out["message"] and "在外面也能连回电脑" in out["message"]
     assert "url" not in out and "path" not in out  # 不拼 /#/artifacts?a=…
 
     fw = app.artifacts.share(aid, link=True)  # 转发：也不建 token，不置 shared
@@ -40,6 +40,12 @@ async def test_share_without_base_gives_no_links_and_no_shared_state(app):
     item = next(x for x in app.artifacts.list_items() if x["artifact_id"] == aid)
     assert item["shared"] is False and "share_url" not in item
     assert app.artifacts.shares() == []
+    app.cfg.language = "en"
+    for link in (False, True):
+        en = app.artifacts.share(aid, link=link)
+        assert en["error"] == "no_public_base" and "Settings › Devices" in en["message"]
+        assert "Reach this computer when you're away" in en["message"] and "设置" not in en["message"]
+    assert not app.artifacts.is_shared(aid)
 
 
 async def test_share_rpc_surfaces_no_public_base(app):
@@ -48,7 +54,7 @@ async def test_share_rpc_surfaces_no_public_base(app):
     for params in ({"artifact_id": aid}, {"artifact_id": aid, "link": True}):
         with pytest.raises(RpcError) as e:
             await rpc(app).call("artifacts.share", params)
-        assert e.value.code == "no_public_base" and "设置 › 连接" in str(e.value)
+        assert e.value.code == "no_public_base" and "设置 › 设备" in str(e.value) and "在外面也能连回电脑" in str(e.value)
 
 
 async def test_share_with_base_uses_the_public_entry(app):

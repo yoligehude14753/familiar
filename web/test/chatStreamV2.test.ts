@@ -39,9 +39,12 @@ test('整条投递不订阅临时帧，终态正文直接可读', async () => {
   assert.equal(t.pending.length, 0)
   t.setHistory({ messages: [{ ...message, text: '周报已生成', presentations: [], created_at: 1 }] })
   t.event('delta.message_done', { ...message, status: 'complete', text: '周报已生成' })
+  t.event('delta.turn_done', { session_id: identity.session_id, source: 'reply', status: 'done', turn_id: 'previous' })
   await tick()
   assert.equal(t.text(), '周报已生成')
   assert.equal(t.pending.length, 0)
+  assert.equal(t.store.busy(identity.session_id), 'idle')
+  assert.equal(t.store.get(identity.session_id).streaming, false)
 })
 
 test('订阅超时后重连仍能补领同一条消息', async () => {
@@ -84,6 +87,41 @@ test('断线重连更换订阅号，拒绝旧连接快照与帧', async () => {
   await tick()
   assert.equal(t.text(), '当前')
 })
+
+test('断线时漏掉终态，重连的空闲快照和历史不会重新订阅或点亮旧流', async () => {
+  const t = setup(), { session_id, message_id } = identity
+  t.store.setActive(session_id)
+  t.event('agent.status', { session_id, activity: 'working', turn: { phase: 'writing', text: '正在写回复' } })
+  t.start()
+  t.event('_disconnected', {})
+  t.setHistory({ messages: [{ message_id, role: 'assistant', text: '完整结果', presentations: [], created_at: 1 }] })
+  t.event('_connected', { active_streams: [], status: [{ session_id, activity: 'idle' }] })
+  await tick()
+  assert.equal(t.pending.length, 1)
+  t.pending[0].resolve(snapshot(t.pending[0].params.request_id, '过期的半句'))
+  await tick()
+  t.start() // 补推旧的 message_start，不能把已退役的流当成新回合
+  assert.equal(t.pending.length, 1)
+  assert.equal(t.text(), '完整结果')
+  assert.equal(t.store.busy(session_id), 'idle')
+  assert.equal(t.store.get(session_id).streaming, false)
+  assert.equal(t.store.turnStatus(session_id), null)
+})
+
+for (const end of ['agent.status', 'delta.turn_done']) {
+  test(end + ' 已结束但漏了 message_done，迟到的快照和临时帧不能复活该回合', async () => {
+    const t = setup(), { session_id, turn_id } = identity
+    t.event('agent.status', { session_id, activity: 'working' })
+    t.start()
+    t.event(end, end === 'agent.status' ? { session_id, activity: 'idle' } : { session_id, turn_id, origin: 'chat', status: 'done' })
+    t.pending[0].resolve(snapshot(t.pending[0].params.request_id, '旧'))
+    await tick()
+    t.frame(0, 3, '帧')
+    assert.equal(t.store.busy(session_id), 'idle')
+    assert.equal(t.store.get(session_id).streaming, false)
+    assert.equal(t.text(), '')
+  })
+}
 
 test('message_done 以持久历史校准最后丢失的帧，并禁止迟到帧复活', async () => {
   const t = setup(); t.start()

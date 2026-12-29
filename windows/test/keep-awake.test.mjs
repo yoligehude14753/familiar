@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { KeepAwake, holdCommand, keepAwakeOffFile, keepAwakeWanted } from '../dist/keep-awake.js'
 
 function fakeHolders() {
@@ -45,4 +47,21 @@ test('the holder only asks the system to stay awake (screen may sleep) and waits
   assert.match(script, /SetThreadExecutionState\(\[uint32\]2147483649\)/, 'ES_CONTINUOUS | ES_SYSTEM_REQUIRED, no ES_DISPLAY_REQUIRED')
   assert.match(script, /Wait-Process -Id \$env:PAM_KEEP_AWAKE_PID/)
   assert.equal(keepAwakeOffFile('C:\\Users\\a\\.pam-solo', 'win32'), 'C:\\Users\\a\\.pam-solo\\keep-awake-off')
+})
+
+test('Linux sleep inhibition tells the system why in the package language', () => {
+  const path = process.env.PATH
+  try {
+    // File presence alone selects systemd-inhibit. No process is started.
+    const dir = mkdtempSync('familiar-awake-')
+    try {
+      writeFileSync(join(dir, 'systemd-inhibit'), '')
+      process.env.PATH = dir
+      assert.ok(holdCommand(1, 'linux', 'en').args.includes('--why=Keep the Familiar Agent Computer available to other devices'))
+      assert.ok(holdCommand(1, 'linux', 'zh').args.includes('--why=让其他设备随时能连接 Familiar Agent Computer'))
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  } finally {
+    if (path === undefined) delete process.env.PATH
+    else process.env.PATH = path
+  }
 })

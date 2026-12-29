@@ -61,6 +61,8 @@ private const val TB = "com.taobao.taobao"
 private fun req() = PhoneTaskRequest(goal = "看拼多多待收货", runId = "prun_b", constraints = NO_CONSTRAINTS, sessionId = NO_SESSION)
 
 class MikaBatchTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     private val home = page(PDD, 1, b("@e1", "首页"), b("@e44", "个人中心", 1900))
     private val me = page(PDD, 2, b("@e3", "我的订单"), b("@e7", "待收货", 800))
     private val list = page(PDD, 3, b("@e2", "快递已签收"))
@@ -169,6 +171,7 @@ class MikaBatchTest {
         assertEquals(3, sleeps.size)
         val quota = loop(Screens(listOf(home)), Replies(RpcException("quota_exceeded")), sleeps).run(req(), StopSignal())
         assertTrue(quota.noFallback)
+        assertEquals("模型额度已用完，请更换模型后重试。", quota.message)
         assertEquals(3, sleeps.size)
     }
 

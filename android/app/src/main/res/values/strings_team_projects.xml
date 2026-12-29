@@ -7,7 +7,7 @@
     <string name="tp_joined_read">已加入团队，拥有只读权限</string>
     <string name="tp_joined_write">已加入团队，拥有读写权限</string>
     <string name="tp_team_off">请先在当前 Familiar 开启团队功能，再打开邀请链接。</string>
-    <string name="tp_confirm_note">加入后，这台手机会使用邀请指定的成员权限。共享项目中的会话和交付物对项目成员可见。仅接受来自可信发件人的邀请。</string>
+    <string name="tp_confirm_note">加入后，你将获得邀请中指定的权限。项目成员可以查看共享的会话和交付物。</string>
     <string name="tp_link">粘贴完整团队邀请链接</string>
     <string name="tp_join">确认加入</string>
     <string name="tp_joining">正在加入…</string>
@@ -37,5 +37,5 @@
     <string name="tp_fail">检视未通过</string>
     <string name="tp_suspect">需要复核</string>
     <string name="tp_unknown">暂时无法确认检视结果</string>
-    <string name="tp_rules_only">本次结论仅依据规则检查。</string>
+    <string name="tp_rules_only">已检查规则，未使用模型复核</string>
 </resources>

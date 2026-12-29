@@ -83,7 +83,7 @@ export function WrongCore({ client }: { client: CoreClient }) {
   const [busy, setBusy] = useState(false)
   /** 一键脱困面板（D7）：扫码 / 粘贴新加入链接，接上新装的那台 Familiar */
   const [join, setJoin] = useState(false)
-  const url = client.wrong?.url ?? ''
+  const url = (client.wrong?.url ?? client.connectedUrl ?? client.session?.base ?? '').replace(/\/$/, '')
   const canSwitch = !!url && !isRelay(url) // 中继地址只能走加密连接，没法在上面重新登录
   const swap = async () => {
     setBusy(true)

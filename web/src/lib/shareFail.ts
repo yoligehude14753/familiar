@@ -36,7 +36,7 @@ export function shareFailText(k: ShareFailKind): { title: string; next: string }
     case 'full': return { title: t('这次分享的名额已经满了'), next: t('请联系朋友增加名额，或请他重新发一个算力链接。') }
     case 'used_up': return { title: t('这次分享的额度已经用完'), next: t('请联系朋友增加额度，或请他重新发一个算力链接。') }
     case 'later': return { title: t('试得太频繁了'), next: t('请过几分钟再试。') }
-    case 'clock': return { title: t('这台电脑的日期和时间不准'), next: t('请在系统设置里把日期和时间改成自动，再重试。') }
+    case 'clock': return { title: t('Agent Computer 的日期和时间不准'), next: t('请在 Agent Computer 上开启自动设置日期和时间，然后重试。') }
     case 'network': return { title: t('连不上通道，请检查网络后重试'), next: '' }
   }
 }

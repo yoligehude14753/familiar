@@ -14,7 +14,9 @@ const connectTimeoutMs = 18_000
 const copy = lang === 'en' ? {
   pageTitle: 'Annual report',
   eyebrow: 'Familiar · Annual report',
-  footer: 'This page shows the annual report selected by the person who shared it. Revoking the share prevents future access.',
+  home: 'Go to Familiar',
+  prev: 'Previous page',
+  next: 'Next page',
   loading: 'Connecting securely…',
   loadingDetail: 'The report is read over an encrypted connection. The link fragment has been removed from the address bar.',
   ready: 'Report loaded securely',
@@ -28,7 +30,9 @@ const copy = lang === 'en' ? {
 } : {
   pageTitle: '年度报告',
   eyebrow: 'Familiar · 年度报告',
-  footer: '此页面仅展示分享者选定的年度报告。撤销分享后，链接将无法再次读取报告。',
+  home: '返回首页',
+  prev: '上一页',
+  next: '下一页',
   loading: '正在安全连接…',
   loadingDetail: '报告通过加密连接读取，链接片段已从地址栏移除。',
   ready: '报告已安全载入',
@@ -44,7 +48,43 @@ const copy = lang === 'en' ? {
 document.title = `Familiar · ${copy.pageTitle}`
 document.querySelector<HTMLElement>('#page-eyebrow')!.textContent = copy.eyebrow
 document.querySelector<HTMLElement>('#page-title')!.textContent = copy.pageTitle
-document.querySelector<HTMLElement>('#page-footer')!.textContent = copy.footer
+const footer = document.querySelector<HTMLElement>('#page-footer')!
+const home = document.createElement('a')
+home.href = '/'
+home.style.cssText = 'display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:#532b13;color:#fff;font-size:14px;font-weight:600;text-decoration:none'
+home.textContent = copy.home
+footer.replaceChildren(home)
+
+const navigation = document.createElement('nav')
+const previous = document.createElement('button')
+const counter = document.createElement('span')
+const next = document.createElement('button')
+previous.textContent = '←'
+next.textContent = '→'
+previous.ariaLabel = previous.title = copy.prev
+next.ariaLabel = next.title = copy.next
+counter.ariaLive = 'polite'
+navigation.style.cssText = 'display:inline-flex;align-items:center;gap:12px;margin:0 0 18px 12px'
+navigation.append(previous, counter, next)
+downloadApp.after(navigation)
+
+let page = 1
+function showPage(data: Record<string, unknown>) {
+  const { screen, total } = data
+  if (typeof screen !== 'number' || !Number.isInteger(screen) || typeof total !== 'number'
+      || !Number.isInteger(total) || total < 2 || screen < 1 || screen > total) return
+  page = screen
+  previous.disabled = screen === 1
+  next.disabled = screen === total
+  counter.textContent = [screen, total].join(' / ')
+  navigation.style.display = 'inline-flex'
+}
+function turn(delta: number) {
+  if (loadedGeneration !== generation) return
+  reportFrame.contentWindow?.postMessage({ pam: 'annual-report-screen', screen: page + delta }, '*')
+}
+previous.addEventListener('click', () => turn(-1))
+next.addEventListener('click', () => turn(1))
 
 function readLinkAndClearFragment(): LinkData | null {
   const fragment = window.location.hash.slice(1)
@@ -58,6 +98,7 @@ function showState(state: 'loading' | 'ready' | 'error', title: string, detail: 
   statusTitle.textContent = title
   statusDetail.textContent = detail
   retryButton.hidden = !retry
+  footer.hidden = state !== 'error' || retry
 }
 
 function reportDocument(html: string): string {
@@ -115,6 +156,7 @@ function closeActiveSocket() {
 
 /** 换片段时释放旧报告：优先替换 iframe 节点，断掉旧 contentWindow 的消息来源；无 DOM 父节点时退回清空 srcdoc。 */
 function resetReportFrame() {
+  navigation.style.display = 'none'
   loadedGeneration = 0
   let fresh: HTMLIFrameElement | null = null
   if (typeof reportFrame.cloneNode === 'function' && reportFrame.parentNode) {
@@ -253,7 +295,9 @@ retryButton.addEventListener('click', () => loadFromFragment({ link: linkData })
 window.addEventListener('message', (event: MessageEvent<unknown>) => {
   if (event.source !== reportFrame.contentWindow) return
   if (loadedGeneration !== generation) return
-  showDownloadReady(event.data)
+  const data = event.data as Record<string, unknown> | null
+  if (data?.pam === 'annual-report-page') showPage(data)
+  else showDownloadReady(data)
 })
 window.addEventListener('hashchange', (event: HashChangeEvent) => {
   // 浏览器把多次导航的事件排队后依次派发：event.newURL 才是这次事件的导航目标。

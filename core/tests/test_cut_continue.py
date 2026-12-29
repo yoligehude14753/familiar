@@ -1,4 +1,5 @@
 # 回复停在半截的续写兜底（bugs-0.3.9.2 K6）：pam.cutoff 的判据与拼接，LLMClient.chat 在 finish_reason=stop 但正文停在半行时带上已写的整行续写。
+import copy
 import json
 
 import httpx
@@ -116,7 +117,9 @@ def cut_policy(monkeypatch, **kv):
     def fake(domain):
         p = real(domain)
         if domain == "reply":
-            p.data.setdefault("cut_continue", {}).update(kv)
+            data = copy.deepcopy(p.data)
+            data.setdefault("cut_continue", {}).update(kv)
+            return design.Policy(domain, data, list(p.sources))
         return p
 
     monkeypatch.setattr(design, "policy", fake)

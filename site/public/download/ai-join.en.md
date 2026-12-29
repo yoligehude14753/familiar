@@ -2,7 +2,7 @@
 
 # Install Familiar and connect it with the AI assistant on your computer (shared compute from a friend, or a join link)
 
-[简体中文](https://familiar.yoliyoli.uk/download/ai-join.md) | English
+[Simplified Chinese](https://familiar.yoliyoli.uk/download/ai-join.md) | English
 
 This document is written for **an AI assistant on your computer that can run commands** (Claude Code, Codex, Cursor and the like). Following the steps below, the assistant installs Familiar on the user's Mac or Windows computer, connects it with the compute link or join link the user has, and tells the user how to install Familiar on the phone and scan to connect. A person can follow it too.
 
@@ -25,7 +25,7 @@ If you are the AI assistant: read "Rules" first, then start from step 1.
 5. **Stop where the user has to click.** Choices after opening the app, system security prompts, and "Add" / "Connect" in Familiar are the user's to press. Say what will appear and what to press, and wait until they say it is done. Do not simulate clicks with scripts.
 6. **Before each step, briefly tell the user in their language what you are about to do and why.** When a command fails, show the user the exact error, then the likely cause.
 7. Mac commands are for zsh / bash; Windows commands are for PowerShell.
-8. **The download site is not anyone's Familiar.** `familiar.yoliyoli.uk` is a download address only, not anyone's Familiar: never enter it in “I already have a Familiar address”. To join someone else's Familiar, use the join link (`familiar://join#…`) or Familiar address they gave you.
+8. Use the download page for the installer. To connect to an existing Agent Computer, use the join link it generated (`familiar://join#…`).
 
 ## Step 1: What does the user have
 
@@ -99,19 +99,19 @@ Download very slow or failing: ask the user to open https://familiar.yoliyoli.uk
 
 ### Route A: compute link
 
-1. Put the compute link on the clipboard first; Familiar recognizes it when it opens (the compute link stays in this computer's clipboard and is not uploaded):
+1. Put the compute link on the clipboard first; Familiar recognizes it when it opens:
    - Mac: `printf '%s' 'FAMILIAR-XXXX-XXXX-XXXX-XXXX' | pbcopy; open -a "Familiar Global"` (the Chinese build: `open -a Familiar`)
    - Windows: `Set-Clipboard 'FAMILIAR-XXXX-XXXX-XXXX-XXXX'; Start-Process $familiar` (`$familiar` is the Familiar.exe found from the uninstall entry in step 3; look it up again in a new PowerShell window)
-2. On first open, "Welcome to Familiar" appears. Ask the user to choose **"I don't have a server"**, then **"Run on this Mac"** (on Windows, "Run on this computer"). The first time it downloads a runtime, which takes a few minutes; then Familiar opens by itself.
-   - No "Run on this computer" on that page in Windows: the Familiar on this computer is too old. Download and install it again as in step 3 (it goes back to the same place), then open it.
-   - After pressing it the page says "“…” didn't finish: …": tell the user that reason word for word and show them the last few dozen lines of the log (`Get-Content "$env:USERPROFILE\.pam-solo\pam-core.log" -Tail 40`). They can press "Try again"; if it still fails, ask the sharer (or their own server) for a join link and take route B, or wait for a Familiar update (an installed Familiar updates itself).
+2. When Familiar recognizes the compute link, select “Install and connect the compute” and wait for setup to finish.
+   - If the link is not detected and the user wants to run Familiar here, select “Make this computer my Agent Computer”. Add the compute link after setup.
+   - If setup fails, explain the reason shown on the page and ask the user to select “Try again”. If it still fails, use a join link from the sharer or their own Agent Computer and follow route B.
 3. Once in Familiar, it asks whether to add the compute link; ask the user to press "Add". If it does not ask: ask the user to open Settings › Model › Add model source › Shared compute and paste the compute link. On a Mac you can also run `open 'familiar://share?code=FAMILIAR-XXXX-XXXX-XXXX-XXXX'` to make Familiar show the add prompt.
 4. Success: Settings › Model lists the shared compute, marked "in use"; "hello" in chat gets a reply. While the sharer is offline it pauses and resumes when they are back.
 
 ### Route B: join link or Familiar address
 
 1. Put the link on the clipboard and open Familiar (as in route A step 1, with the join link instead of the compute link).
-2. On first open, "Welcome to Familiar" appears. Ask the user to choose **"I already have a Familiar address"**, press "Paste" or paste into the box, then "Connect".
+2. On first launch, select “Connect to my existing Agent Computer”, paste the full join link and select “Use this link”.
    - The Mac says it does not recognize a `familiar://join` link: the Familiar on this Mac is older. Ask the user to get the Familiar address from whoever gave the link, or wait for an update.
    - "Invalid or expired link": join links are valid for 24 hours by default and work once. Ask the user to get a new one.
    - Entered a Familiar address and "Confirm on your other device" appears: ask the user to have a device already signed in to that server press "Allow".
@@ -131,7 +131,7 @@ Already connected to another server and want to switch: that is the user's decis
 
 Connecting the phone:
 
-- Route A (Familiar runs on this computer): ask the user to open Settings › Devices › Add a phone in Familiar on the computer; a QR code appears. On the phone open Familiar → "I don't have a server" → "Scan to join" and scan it. If the phone and computer are on different networks, the Devices page asks to turn on a channel first; ask the user to follow it.
+- Route A: on the Agent Computer, open Settings › Devices › Add phone or computer. On the phone, open Familiar, select “Scan to join” and scan the QR code.
 - Route B (connected to a server): a join link works for one device only. Ask the user to get another one from whoever gave it (running `pam pair` on the server generates one); on the phone open Familiar → "Connect my server" → "Already installed on the server? Scan the QR code in its terminal", then scan or paste the link.
 
 ## Finally: a summary for the user
@@ -146,6 +146,6 @@ Connecting the phone:
 |---|---|
 | The Mac says it cannot verify the developer | macOS 15: ask the user to open System Settings › Privacy & Security and click "Open Anyway" at the bottom; macOS 14: right-click Familiar › Open. Do not change security settings for them. |
 | Familiar opens straight to "Confirm on your other device", without "Welcome to Familiar" | This build ships with a default address. Ask the user to look for a way to use another address on that page; if there is none, ask them to read you what the screen says, pass it on to the user, and stop. |
-| "Run on this Mac" fails halfway | Give the user the reason Familiar shows; for network problems press "Retry". |
+| Agent Computer setup stops during installation | Explain the error shown in Familiar. For a network error, select “Retry” once the connection is back. |
 | The compute link was added but nothing replies | The sharer is offline or out of quota. Ask the user to check with them. |
 | The phone cannot reach the computer after scanning | They are on different networks: ask the user to turn on the channel as prompted under Settings › Devices on the computer. |

@@ -110,12 +110,26 @@ def test_identity_carries_every_platform_identity_field():
     assert identity["display_name"] == identity["app_name"]
 
 
-@NEEDS_PRIVATE_PROFILES
 def test_identity_of_a_windows_only_profile_leaves_mac_fields_null():
-    identity = ident("parallel")
+    identity = compile_mod.identity_section(make_doc(
+        windows={"zh": win_variant(product_name="Win Only", app_id="org.example.familiar.winonly")},
+        pid="win-only",
+    ))
     assert identity["variants"] == {"windows": ["zh"]}
     assert identity["bundle_id"] is None and identity["launchd_label"] is None and identity["support_dir"] is None
-    assert identity["app_name"] == "Familiar Parallel" and identity["windows_app_id"] == "org.example.familiar.par"
+    assert identity["app_name"] == "Win Only" and identity["windows_app_id"] == "org.example.familiar.winonly"
+
+
+@NEEDS_PRIVATE_PROFILES
+def test_identity_of_parallel_profile_covers_mac_and_windows_and_leaves_android_null():
+    identity = ident("parallel")
+    assert identity["variants"] == {"mac": ["zh"], "windows": ["zh"]}
+    assert (identity["app_name"], identity["bundle_id"], identity["launchd_label"]) == (
+        "Familiar Parallel", "org.example.familiar.mac.par", "org.example.familiar.pam-par")
+    assert (identity["data_dir"], identity["port"], identity["url_scheme"], identity["support_dir"]) == (
+        ".pam-par", 18840, "familiar-par", "FamiliarPar")
+    assert identity["windows_app_id"] == "org.example.familiar.par"
+    assert identity["android_app_id"] is None
 
 
 @NEEDS_PRIVATE_PROFILES
@@ -335,6 +349,8 @@ def test_a_new_toml_is_recognised_by_check_all_without_touching_any_tuple(tmp_pa
     if (ROOT / "profiles" / "parallel.toml").is_file():
         src = (ROOT / "profiles" / "parallel.toml").read_text(encoding="utf-8")
         extra = (src.replace('id = "parallel"', 'id = "extra"')
+                    .replace("org.example.familiar.mac.par", "org.example.familiar.mac.x")
+                    .replace("org.example.familiar.pam-par", "org.example.familiar.pam-x")
                     .replace("org.example.familiar.par", "org.example.familiar.x")
                     .replace("Familiar Parallel", "Familiar Extra")
                     .replace("FamiliarPar", "FamiliarExtra")

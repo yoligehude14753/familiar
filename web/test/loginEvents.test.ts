@@ -17,9 +17,26 @@ test('新设备加入：谁、用什么方式、经哪条路、谁允许的', ()
   assert.equal(eventWho(e), '“我的手机”')
   assert.equal(eventVia(e), '已登录设备的确认，局域网，由 Mac 允许')
   assert.equal(eventText(e), '“我的手机”加入了（已登录设备的确认，局域网，由 Mac 允许）')
-  assert.equal(eventText(ev({ name: '', platform: 'android', method: 'pairing', route: 'public' })), '一台安卓设备加入了（加入链接，公网）')
+  assert.equal(eventText(ev({ name: '', platform: 'android', method: 'pairing', route: 'public' })), '一台安卓设备已通过链接配对（公网）')
   assert.equal(eventText(ev({ name: 'x' })), '“x”加入了') // 方式、路径都没有：不带括号
-  assert.equal(eventText(ev({ name: 'y', method: 'device' })), '“y”加入了（设备凭据）') // 凭据自愈这一条也要说清
+  assert.equal(eventText(ev({ name: 'y', method: 'device' })), '“y”已重新连接')
+})
+
+test('同一分钟配对、凭据重连和自动登录按 method 区分，保留路径与确认人', () => {
+  const mac = { name: 'Mac 浏览器', at: 1798464000000, route: 'lan' }
+  const events = [
+    ev({ ...mac, id: 3, method: 'device_secret' }),
+    ev({ ...mac, id: 2, method: 'pairing', by_name: '手机' }),
+    ev({ ...mac, id: 1, method: 'open' }),
+  ]
+  assert.deepEqual(visibleEvents(events).map(eventText), [
+    '“Mac 浏览器”已重新连接（局域网）',
+    '“Mac 浏览器”已通过链接配对（局域网，由 手机 允许）',
+    '“Mac 浏览器”已登录（局域网）',
+  ])
+  assert.equal(eventText(ev({ name: mac.name, method: 'device_secret' })), '“Mac 浏览器”已重新连接')
+  assert.equal(eventText(ev({ name: mac.name, method: 'pairing' })), '“Mac 浏览器”已通过链接配对')
+  assert.equal(eventText(ev({ name: mac.name, method: 'open' })), '“Mac 浏览器”已登录')
 })
 
 test('退出 / 被移除：每种事件一句话', () => {
@@ -49,5 +66,5 @@ test('security.notice 的推送：前台也弹、离线很久再连上也补，�
 })
 
 test('登录记录里方式和路径同一个词只写一次（本机，本机）', () => {
-  assert.equal(eventText(ev({ kind: 'device_joined', name: '连通冒烟', method: 'local', route: 'local' })), '“连通冒烟”加入了（本机）')
+  assert.equal(eventText(ev({ kind: 'device_joined', name: '连通冒烟', method: 'local', route: 'local' })), '“连通冒烟”已登录（本机）')
 })

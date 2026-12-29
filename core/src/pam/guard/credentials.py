@@ -124,7 +124,7 @@ SECRET_PATTERNS = [
 
 # KEY=值（API_KEY=…、apiKey: …、client_secret=…、DB_PASSWORD="…"）：名字里得有 key / token / secret / password 这一节，值还得像密钥。
 # 认错一次的代价大：Redactor 会把认出来的值封存，之后这个串在哪儿出现都换成代号（「search」被认成值后，web_search 也成了 web_SECRET_…）。
-_ASSIGN = re.compile(r"(?<![\w$])(?P<name>[A-Za-z_][\w.-]*?)\s*[=:]\s*(?:(['\"])(?P<v>[^'\"\s]{6,})\2|(?P<w>[A-Za-z0-9_./+=-]{6,}+)(?![(\w]))")
+_ASSIGN = re.compile(r"(?<![\w$])(?P<name>[A-Za-z_][\w.-]*?)\s*[=:]\s*(?:(['\"])(?P<v>[^'\"\s]{6,})\2|(?P<w>[A-Za-z0-9_./+=\-:?&%#@]{6,}+)(?![(\w]))")
 _NAME_PARTS = re.compile(r"[A-Z]+(?![a-z])|[A-Z][a-z]+|[a-z]+|\d+")
 _SECRET_WORDS = ("key", "token", "secret", "password", "passwd")
 # 小写连写的名字（apikey、accesstoken）只认这些前缀：monkey、turkey、hockey 也以 key 结尾
@@ -132,7 +132,7 @@ _COMPOUND = re.compile(r"(?:api|access|auth|app|client|secret|private|refresh|se
 # 名字以这些词收尾时，值通常是路径 / 环境变量名 / 配置项 / 计数而非密钥本身（如 secret_path=/Users/...、api_key_env=OPENAI_API_KEY、token_count=12345）
 _NON_SECRET_TAIL = frozenset({
     "path", "paths", "file", "files", "dir", "dirs", "folder", "root", "env", "var",
-    "name", "names", "field", "header", "prefix", "suffix", "url", "uri", "endpoint",
+    "name", "names", "field", "header", "prefix", "suffix",
     "host", "port", "hint", "count", "counts", "limit", "max", "min", "len", "length",
     "size", "budget", "usage", "cost", "rate", "ratio", "pct", "share", "mode", "type",
     "kind", "format", "status", "state", "error", "reason", "label", "title", "enabled",
@@ -192,18 +192,32 @@ def secretish(v: str) -> bool:
     return any(c.isdigit() for c in v) or len(v) >= 16
 
 
-def _assign_spans(text: str) -> list[tuple[int, int]]:
-    out = []
+def _assign_matches(text: str) -> list[tuple[int, int, str]]:
+    """强上下文赋值（password/passwd/secret/api_key/token 等名字 = / : 值）里认出的值段 [(起, 止, 原值)]。
+    名字本身已经由 _secret_name 排除路径 / 计数等非密钥尾节；这里不再用 looks_non_secret_path_or_slug 跳过值——
+    强上下文里的路径样式 / 连字符样式串（API_KEY=/AbCd…、DB_PASSWORD=correct-horse-battery-staple）也可能是真凭据。"""
+    out: list[tuple[int, int, str]] = []
     for m in _ASSIGN.finditer(text):
         hit = _secret_name(m.group("name"))
+        if not hit:
+            continue
         g = "v" if m.group("v") is not None else "w"
         val = m.group(g)
-        if not hit or looks_non_secret_path_or_slug(val):
-            continue
-        # 口令可以是普通单词（DB_PASSWORD=hunter），名字以 password 结尾时照旧遮这一处（password_hint 这类不算）；其余的值要像密钥
-        if secretish(val) or (hit[0] in ("password", "passwd") and hit[1]):
-            out.append(m.span(g))
+        # 口令可以是普通单词（DB_PASSWORD=hunter），名字以 password 结尾时照旧遮这一处（password_hint 这类不算）；
+        # 其余值要像密钥，或者虽然长得像路径 / slug 但出现在强上下文赋值里（强上下文不得被路径/slug 过滤跳过）。
+        if (secretish(val) or looks_non_secret_path_or_slug(val)
+                or (hit[0] in ("password", "passwd") and hit[1])):
+            out.append((m.start(g), m.end(g), val))
     return out
+
+
+def _assign_spans(text: str) -> list[tuple[int, int]]:
+    return [(a, b) for a, b, _ in _assign_matches(text)]
+
+
+def strong_secret_values(text: str) -> set[str]:
+    """这段文字里由强上下文赋值认出的值：Redactor 用它把路径/slug 样式的真凭据也纳入后续扩散遮罩。"""
+    return {v for _, _, v in _assign_matches(text or "")}
 
 
 def secret_spans(text: str) -> list[tuple[int, int]]:

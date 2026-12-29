@@ -171,7 +171,8 @@ async def test_stop_after_steps_reports_progress(app, fake_llm):
     last = _last_assistant(app)
     assert json.loads(last["meta"]).get("stop_report") is True
     text = last["content"]
-    assert text.startswith("已停止。停下之前做了 2 步：") and "cron.list" in text and "查记忆「东京人口」" in text
+    assert text.startswith("已停止。停下之前做了 2 步：") and "看了你的定时任务" in text and "查记忆「东京人口」" in text
+    assert "cron.list" not in text
     assert "清单里还没做的：写对比报告" in text and "后面的步骤没有继续做" in text and "对外动作" not in text
     ev = app.bus.since(0, 10000)
     starts = [e["payload"]["message_id"] for e in ev if e["event"] == "delta.message_start"]
@@ -208,10 +209,11 @@ def test_progress_lines():
     assert lines[0] == "已停止。停下时正在做：运行命令 make build（还没拿到结果）。"
     # 做完的逐条列，失败和没获批的标出来，在途的另起一行；web_fetch.open 只有 ref 时取结果里的 url
     calls = [call("web_search", query="日本最大的城市"), call("web_fetch.open", ref="r1"), call("file.write", "error", path="report.md"),
-             call("message.use", "denied", to="bob"), call("chat.react", emoji="👍")]
+             call("message.use", "denied", action="send", to="bob"), call("chat.react", emoji="👍")]
     lines = stop_report.progress(_ctx(running_tool={"id": "x", "name": "web_search", "args": {"query": "东京人口"}}), calls, [], ro, "zh")
     assert lines == ["已停止。停下之前做了 4 步：", "- 搜索「日本最大的城市」", "- 打开网页 https://example.com/p", "- 写入文件 report.md（没成功）",
-                     "- message.use（没获批，没有执行）", "停下时正在做：搜索「东京人口」（还没拿到结果）。", "后面的步骤没有继续做；要接着做，再跟我说一声。"]
+                     "- 没批准，没做：bob", "停下时正在做：搜索「东京人口」（还没拿到结果）。", "后面的步骤没有继续做；要接着做，再跟我说一声。"]
+    assert all("message.use" not in line for line in lines)
     # 对外动作在自己的小节里写，不在步骤里重复
     lines = stop_report.progress(_ctx(actions=[{"call_id": "cweb_search"}]), calls[:2], [], ro, "zh")
     assert lines[0] == "已停止。停下之前做了 1 步：" and len(lines) == 3
@@ -232,6 +234,25 @@ def test_step_label_keeps_urls_whole():
     huge = "https://example.com/" + "p" * 400
     assert stop_report.step_label("web_fetch.open", {"url": huge}, "", "zh") == "打开网页 https://example.com"
     assert stop_report.step_label("exec.run", {"command": "x" * 100}, "", "zh").endswith("…")  # 非网址照旧截断
+
+
+def test_step_label_never_exposes_dotted_tool_names():
+    expected = {
+        "annual_report.generate": ("生成年终总结", "generate the annual report"),
+        "annual_report.usage": ("核对今年的 AI 用量", "check this year's AI usage"),
+        "annual_report.latest": ("查看已有年终总结", "view the latest annual report"),
+        "annual_report.reangle": ("调整年终总结视角", "change the annual report angle"),
+        "annual_report.restyle": ("调整年终总结样式", "restyle the annual report"),
+    }
+    for name, (zh, en) in expected.items():
+        assert stop_report.step_label(name, {}, "", "zh") == zh
+        assert stop_report.step_label(name, {}, "", "en") == en
+    for name, args in (("cron.list", {}), ("message.use", {"action": "send", "to": "bob"}), ("unknown.dotted", {})):
+        for lang in ("zh", "en"):
+            assert name not in stop_report.step_label(name, args, "", lang)
+    goal = stop_report.step_label("goal.create", {"title": "跑马拉松"}, "", "zh")
+    assert "跑马拉松" in goal and "goal.create" not in goal
+    assert "job_deadbeef" not in stop_report.step_label("unknown.dotted", {"id": "job_deadbeef"}, "", "zh")
 
 
 def test_unanswered_approval_does_not_report_a_user_denial():

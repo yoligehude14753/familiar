@@ -44,6 +44,18 @@ def test_policy_defaults_and_settings_shape(app):
     assert s["morning"] == {"enabled": True}
 
 
+def test_settings_boundary_drops_expired_dont_rows(app, monkeypatch):
+    monkeypatch.setattr(ps, "now", lambda: 1_000.0)
+    monkeypatch.setattr("pam.initiative.proactive_dont.view", lambda _db, _en: [
+        {"id": "zero", "until": 0},
+        {"id": "expired", "until": 999_000},
+        {"id": "boundary", "until": 1_000_000},
+        {"id": "future", "until": 1_001_000},
+        {"id": "forever", "until": None},
+    ])
+    assert [r["id"] for r in ps.settings(app)["dont"]] == ["future", "forever"]
+
+
 @pytest.mark.cfg(modules={"ideas": True})
 async def test_rpc_update_roundtrip_keeps_hand_keys_and_backup(app, monkeypatch):
     rpc = Rpc(app, background=lambda c: None)

@@ -1,5 +1,4 @@
-// 「复制给 AI 助手，让它帮我装好」那段话（ui/AgentPrompt.kt）：两类用户、两种语言；
-// 复制出去的是一句话 + 文档链接 + 精简步骤正文，和 site/agent-prompt/*.md 一字不差（生成的 Kotlin 字符串里 $ 转义没出错）
+// 检查四种原生安装提示、桌面版实际按钮名以及加入链接的传递。
 package dev.yoli.pam.ui
 
 import java.io.File
@@ -8,26 +7,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AgentPromptTest {
-    /** 只同步 android/ 的远端构建（tools/daheng_android.sh）没有 site/，那里跳过逐字比对；CI 是整仓检出，照比 */
-    private fun src(name: String): List<String>? =
-        listOf("../../site/agent-prompt", "../site/agent-prompt", "site/agent-prompt").map { File(it, name) }.firstOrNull { it.exists() }
-            ?.readText()?.split("\n---\n")?.map { it.trim('\n') }
+    private val macSource = generateSequence(File("").absoluteFile) { it.parentFile }
+        .map { File(it, "macos/Sources/PamMac/AgentPromptText.swift") }.firstOrNull { it.isFile }?.readText()
 
     @Test fun docUrls() {
         assertEquals("https://familiar.yoliyoli.uk/download/ai-server.md", AgentPrompt.docUrl(AgentPrompt.Kind.SERVER, false))
         assertEquals("https://familiar.yoliyoli.uk/download/ai-join.en.md", AgentPrompt.docUrl(AgentPrompt.Kind.JOIN, true))
     }
 
-    @Test fun matchesSource() {
+    @Test fun nativePromptsUseCurrentButtonsAndNoLocalDiagnostics() {
         for (kind in AgentPrompt.Kind.values()) for (english in listOf(false, true)) {
-            val url = AgentPrompt.docUrl(kind, english)
+            val lang = if (english) "en" else "zh"
+            val key = "${kind.doc}.$lang"
             val text = AgentPrompt.text(kind, english)
-            assertTrue(text.contains("\n\n") && text.contains("$url ") && text.length in 2500..9000)
-            val s = src("${kind.doc}.${if (english) "en" else "zh"}.md") ?: continue
-            assertEquals(s[0] + "\n\n" + s[2].replace("{url}", url), text)
+            val url = AgentPrompt.docUrl(kind, english)
+            assertTrue(text.contains("$url "))
+            assertTrue(text.contains(if (english) "Connect to my existing Agent Computer" else "连接我已有的 Agent Computer"))
+            assertTrue(text.contains(if (english) "Make this computer my Agent Computer" else "将这台电脑设为我的 Agent Computer"))
+            assertTrue(text.contains(if (english) "Scan to join" else "扫码加入"))
+            if (english) assertTrue(text.none { it in '一'..'鿿' })
+            val forbidden = listOf("Host", ".pam", "PAM_CLAIM", "USERPROFILE", "127.0.0.1", "Core 已就绪")
+            assertTrue(key, forbidden.none { it in text })
+            if (kind == AgentPrompt.Kind.SERVER) {
+                assertTrue(text.contains("bash -c \"\$(curl -fsSL https://familiar.yoliyoli.uk/install)\""))
+                assertTrue(text.contains("--no-systemd"))
+            }
+            // 单独构建 Android 时没有 Mac 源文件，整仓检查完整三段文本逐字一致。
+            macSource?.let { source ->
+                val entry = AgentPromptText.all.getValue(key)
+                val swiftText = listOf(entry.head, entry.headWith, entry.body)
+                    .joinToString(",\n") { "#\"\"\"\n$it\n\"\"\"#" }
+                assertTrue(key, source.contains("\"$key\": (\n$swiftText),"))
+                assertEquals(entry.head + "\n\n" + entry.body, text)
+            }
         }
-        assertTrue(AgentPrompt.text(AgentPrompt.Kind.SERVER, false).contains("bash -c \"\$(curl -fsSL https://familiar.yoliyoli.uk/install)\""))
-        assertTrue(AgentPrompt.text(AgentPrompt.Kind.SERVER, false).contains("sudo env \"PATH=\$PATH\""))
     }
 
     @Test fun joinPromptCarriesCode() {

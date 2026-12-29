@@ -109,7 +109,7 @@ test('访客页数据契约：成员与交付物真渲染得出来，且不需�
   let members = ''
   assert.doesNotThrow(() => { members = render(h(MemberChips, { members: proj.members })) })
   const mtext = text(members)
-  assert.equal((mtext.match(/成员 /g) ?? []).length, 3, '三位成员各一个 chip（没写显示名时按 id 尾巴显示，不编名字）')
+  assert.equal((mtext.match(/项目成员/g) ?? []).length, 3, '三位成员各一个 chip（没有显示名时不显示内部编号）')
   assert.ok(!mtext.includes('还没有成员'), '不能落到「还没有成员」空态')
 
   let dl = ''

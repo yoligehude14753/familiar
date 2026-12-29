@@ -14,9 +14,12 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 from conftest import agent_tasks, tool_call, wait_background
 from pam.app import App
 from pam.entry.rpc import Rpc
+from pam.model import concurrency
 
 GOLDEN = Path(__file__).parent / "golden"
 ACTUAL = Path(__file__).resolve().parents[2] / "build" / "remote" / "golden-actual"  # 远端：<目录>/build/remote/golden-actual（core/ 的上一级）
@@ -233,7 +236,13 @@ async def test_turn_02_tool_call_between_two_steps(app, fake_llm):
     check_golden(app.db, "turn_02")
 
 
-async def test_turn_03_message_while_running_is_queued(app, fake_llm):
+@pytest.fixture
+def one_slot(monkeypatch):
+    """第一句占满并发额度，第二句才能走排队和立即发送。"""
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)
+
+
+async def test_turn_03_message_while_running_is_queued(app, fake_llm, one_slot):
     script(fake_llm, "第一句的回复", "第二句的回复")
     entered, release = hang_at(fake_llm, 1)
     r, _ = rpc(app)
@@ -261,7 +270,7 @@ async def test_turn_04_user_stop(app, fake_llm):
     assert any(m["meta"].get("values", {}).get("stopped") for m in snap["messages"] if m["role"] == "user")  # 输入打了 meta.stopped
 
 
-async def test_turn_05_send_now_stops_current_and_sends_queued(app, fake_llm):
+async def test_turn_05_send_now_stops_current_and_sends_queued(app, fake_llm, one_slot):
     script(fake_llm, tool_call("cron.list"), "第二句的回复")  # 第 2 次调用（第一轮的第二步）卡住、被停掉，不取走回复
     entered, _ = hang_at(fake_llm, 2)
     r, _ = rpc(app)

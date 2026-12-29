@@ -42,10 +42,11 @@ from typing import TYPE_CHECKING, Any, Callable
 from ..base import clock, oscompat
 from ..base.rpc_base import Route, RpcError, need
 from ..jobs import bg as jobs_bg, policy as jobs_policy
-from . import billing, localization
-from .census import (UNNAMED_PROJECT_LABEL, _REQUEST_TOKEN, _RequestToken, _drop_scan_flights_for_token,
+from . import archetypes, billing, localization
+from .census import (UNNAMED_PROJECT_LABEL, UNNAMED_ROLLUP_AGENT, UNNAMED_ROLLUP_PLAIN,
+                     _REQUEST_TOKEN, _RequestToken, _drop_scan_flights_for_token,
                      _exclude_key, _request_cancelled, _wait_for_flight)
-from .familiar_context import PrivacyPolicyUnavailable
+from .familiar_context import FamiliarContext, PrivacyPolicyUnavailable
 from .privacy import PROMPT_EVENT_INDEX_KEY
 from .types import cutoff_metadata
 
@@ -84,10 +85,12 @@ STYLE_TO_ANGLE: dict[str, str] = {
     "vc": "magazine",
 }
 
-OK_NOTE = "年报卡已由系统自动挂载，无需复制卡片标识。"
-OK_NOTE_EN = "The annual-report card is already attached. Do not copy its card reference."
-FAIL_NOTE = "这次没把产物落成（产物库或工作区出错），稍后再出一份"
-FAIL_NOTE_EN = "The report wasn't saved this time (the artifact library or workspace failed); try again later"
+OK_NOTE = ("这张年报卡已自动挂载在回复下方。用「这张年报卡」指代，简短告知可以翻阅。"
+           "引用数字只写卡片上的数值和单位，省略核对说明和卡片标识。")
+OK_NOTE_EN = ("The annual-report card is already attached below your reply. Refer to it as ‘this card’. "
+              "Briefly invite the reader to open it. Use only displayed figures and units, omitting verification details and card IDs.")
+FAIL_NOTE = "没能保存年报，请稍后重试。"
+FAIL_NOTE_EN = "I couldn't save your report. Please try again later."
 
 # 某一段的模块还没到位时的兜底形状：渲染层认这几个键，缺了就是没有这一块，不补假文案。
 EMPTY_SEMANTICS: dict[str, Any] = {"projects": [], "busiest_day": {}, "latest_night": {}}
@@ -97,15 +100,18 @@ EMPTY_THEMES: dict[str, Any] = {"themes": [], "prompts": []}
 # 落盘的那份 census 是**上一套采集/清洗口径**的产物：判据一改（比如把模板句挡在原话池外），
 # 它在 `prompt_pool` / `quotes` 里留着的就是旧口径下才允许出现的句子。所以复用前必须比口径版本，
 # 不一致就自动重扫 —— 这不是让人记得传 force=True 的事。
-CENSUS_RESCAN_NOTE = "采集口径变了，重扫"
-CENSUS_RESCAN_NOTE_EN = "The census method changed; scanning again"
-PRIVACY_SCOPE_RESCAN_NOTE = "隐私范围变了，重新扫描"
-PRIVACY_SCOPE_RESCAN_NOTE_EN = "The privacy scope changed; scanning again"
-CENSUS_RESCAN_FAILED_NOTE = ("这次要重扫一遍盘（采集口径变了，旧数据不能再用），但盘没读出来；"
-                             "为了不把旧口径下筛出来的原话印回卡上，这一轮先不出，稍后再出一份")
-CENSUS_RESCAN_FAILED_NOTE_EN = ("This run needed to scan the disk again (the census method changed, so the old data "
-                                "can't be reused), but the disk couldn't be read. To keep quotes filtered under the "
-                                "old rules off the card, this run won't produce a report; try again later")
+CENSUS_RESCAN_NOTE = "统计方式已更新，正在重新扫描"
+CENSUS_RESCAN_NOTE_EN = "Scanning again with the updated counting method"
+PRIVACY_SCOPE_RESCAN_NOTE = "隐私设置已变更，正在重新扫描"
+PRIVACY_SCOPE_RESCAN_NOTE_EN = "Your privacy settings changed. Scanning again"
+CENSUS_SCAN_FAILED_NOTE = "年度记录扫描失败，这一轮先不出报告，请稍后重试。"
+CENSUS_SCAN_FAILED_NOTE_EN = "Couldn't scan your yearly records this time; no report was generated."
+CENSUS_RESCAN_FAILED_NOTE = "年度记录重扫失败，这一轮先不出报告，请稍后重试。"
+CENSUS_RESCAN_FAILED_NOTE_EN = CENSUS_SCAN_FAILED_NOTE_EN
+CENSUS_REMOTE_READ_FAILED_NOTE = "远端同步记录读取失败，这一轮先不出报告，请稍后重试。"
+CENSUS_REMOTE_READ_FAILED_NOTE_EN = "Couldn't read remote sync records this time; no report was generated."
+CENSUS_SCOPE_CHANGED_NOTE = "扫描期间设置发生了变化，请重新生成年报。"
+CENSUS_SCOPE_CHANGED_NOTE_EN = "Your settings changed during the scan. Please generate the report again."
 CENSUS_YEAR_CHANGED_NOTE = "报告年份已变，重新扫描今年的记录"
 CENSUS_YEAR_CHANGED_NOTE_EN = "The report year changed; scanning this year's records again"
 CENSUS_YEAR_BLOCKED_NOTE = "今年的记录没能读出来，稍后再出一份年终总结"
@@ -118,39 +124,28 @@ LATEST_EMPTY_NOTE_EN = "No annual report has been generated yet; generate one fi
 REANGLE_NOT_FOUND_NOTE = "还没出过这一年的年终总结，先出一份再换视角"
 REANGLE_NOT_FOUND_NOTE_EN = ("No annual report has been generated for this year yet; generate one before "
                              "changing the angle")
-REANGLE_CONFLICT_NOTE = "已有年度统计与当前隐私范围、来源权限或采集口径不一致，请先重新生成报告再换视角"
-REANGLE_CONFLICT_NOTE_EN = ("The saved yearly statistics no longer match the current privacy scope, source access, "
-                            "or census method; generate a fresh report before changing the angle")
-SCAN_MISSING_NOTE = "年终总结的扫描模块不在，这次扫不了盘"
-SCAN_MISSING_NOTE_EN = "The annual report census module isn't available, so the disk can't be scanned this time"
-PRIVACY_BLOCKED_NOTE = "隐私策略读取失败，已停止生成"
-PRIVACY_BLOCKED_NOTE_EN = "Failed to read the privacy policy; generation stopped"
+REANGLE_CONFLICT_NOTE = "统计条件已变，请先重新生成年报再换视角。"
+REANGLE_CONFLICT_NOTE_EN = "Your data settings have changed. Generate a new report before changing the angle."
+SCAN_MISSING_NOTE = "暂时无法读取年度记录，请稍后重试。"
+SCAN_MISSING_NOTE_EN = "I couldn't read your yearly records. Please try again later."
+PRIVACY_BLOCKED_NOTE = "暂时无法读取隐私设置，未生成年报。请稍后重试。"
+PRIVACY_BLOCKED_NOTE_EN = "I couldn't read your privacy settings. Please try again later."
 LLM_NOT_CONFIGURED_NOTE = "请先在「设置 › 模型」配置可用模型后再生成年度总结。"
 LLM_NOT_CONFIGURED_NOTE_EN = "Configure an available model in Settings › Models before generating your annual report."
-LLM_FAILED_NOTE = "模型调用失败，未生成年度总结（不使用兜底模板），请检查模型配置后重试。"
-LLM_FAILED_NOTE_EN = ("Model call failed; no annual report was generated (offline fallback templates are disabled). "
-                      "Check your model settings and try again.")
-LLM_OUTPUT_INVALID_NOTE = "模型已连通，但这次生成的内容未通过完整性校验，请点重试再生成一次。"
-LLM_OUTPUT_INVALID_NOTE_EN = ("The model is connected, but this response failed the completeness check. "
-                              "Tap retry to generate again.")
-LLM_STAGE_REJECTED_NOTE = "模型已连通，但这次生成的内容未通过内容校验，请点重试再生成一次。"
-LLM_STAGE_REJECTED_NOTE_EN = ("The model is connected, but this response failed the content check. "
-                              "Tap retry to generate again.")
-LLM_PRIVACY_REJECTED_NOTE = "模型调用被隐私护栏拦截，未生成年度总结（不使用兜底模板），请调整隐私范围后重试。"
-LLM_PRIVACY_REJECTED_NOTE_EN = ("The model call was blocked by the privacy guard; no annual report was generated "
-                                "(offline fallback templates are disabled). Adjust your privacy scope and try again.")
-NARRATIVE_MISSING_NOTE = "年终总结的叙事模块不在，这次生不出报告"
-NARRATIVE_MISSING_NOTE_EN = "The annual report narrative module isn't available, so the report can't be generated"
-RENDER_MISSING_NOTE = "年终总结的渲染模块不在，这次生不出报告"
-RENDER_MISSING_NOTE_EN = "The annual report render module isn't available, so the report can't be generated"
-VERIFY_HINT_EN = ("Project names are display names (humanized or chosen by the user), so they may differ from "
-                  "directory names. Check totals such as tokens_total / sessions_total / projects_count in "
-                  "census_digest instead of searching the HTML for a directory name. Billing follows billing.*: "
-                  "top-level tokens_total / cost_usd are numbers only when complete and priced; incomplete or "
-                  "unpriced values are null, and known subtotals stay under billing.total / billing.cost. This "
-                  "report marks when the scan started at census.generated_at (local time); figures reflect the "  # annual-words: ignore 核对提示字段名（T-01 契约）
-                  "records that scan actually read. It is not a strict cutoff at that timestamp or a final live "
-                  "total for the year; usage recorded later is not automatically added to this report.")
+LLM_FAILED_NOTE = "模型未能生成年度总结，请检查模型设置后重试。"
+LLM_FAILED_NOTE_EN = "The model couldn't generate your report. Check your model settings and try again."
+LLM_OUTPUT_INVALID_NOTE = "模型已连通，但这次没能写完年度总结，请重试。"
+LLM_OUTPUT_INVALID_NOTE_EN = "The model returned an incomplete report. Please try again."
+LLM_STAGE_REJECTED_NOTE = "这次没能核实年度总结里的内容，请重试。"
+LLM_STAGE_REJECTED_NOTE_EN = "I couldn't verify the details in your report. Please try again."
+LLM_PRIVACY_REJECTED_NOTE = "当前隐私设置不允许生成年度总结，请检查隐私设置后重试。"
+LLM_PRIVACY_REJECTED_NOTE_EN = "Your privacy settings prevented the report from being generated. Review them and try again."
+NARRATIVE_MISSING_NOTE = "没能写完年度总结，请稍后重试。"
+NARRATIVE_MISSING_NOTE_EN = "I couldn't finish writing your report. Please try again later."
+RENDER_MISSING_NOTE = "没能生成年报页面，请稍后重试。"
+RENDER_MISSING_NOTE_EN = "I couldn't create the report pages. Please try again later."
+VERIFY_HINT_EN = ("Project names are display names. Check census_digest and billing instead of searching "
+                  "the HTML for directory names. census.generated_at is the local scan start, not a strict cutoff.")  # annual-words: ignore 核对提示字段名
 DERIVED_RULES_NOTE_EN = ("Derived documents such as a Word export or a summary follow the same list: refer to the "
                          "run in this product only as a Session or a conversation, and don't use any word from "
                          "the list.")
@@ -244,7 +239,10 @@ _TEXTS: dict[str, dict[str, str]] = {
         "zh": "检测到远端同步或汇总数据已更新，重新扫描",
         "en": "Remote sync or aggregate usage data updated; scanning again",
     },
+    "scan_failed_note": {"zh": CENSUS_SCAN_FAILED_NOTE, "en": CENSUS_SCAN_FAILED_NOTE_EN},
     "rescan_failed_note": {"zh": CENSUS_RESCAN_FAILED_NOTE, "en": CENSUS_RESCAN_FAILED_NOTE_EN},
+    "remote_read_failed_note": {"zh": CENSUS_REMOTE_READ_FAILED_NOTE, "en": CENSUS_REMOTE_READ_FAILED_NOTE_EN},
+    "scope_changed_note": {"zh": CENSUS_SCOPE_CHANGED_NOTE, "en": CENSUS_SCOPE_CHANGED_NOTE_EN},
     "year_changed_note": {"zh": CENSUS_YEAR_CHANGED_NOTE, "en": CENSUS_YEAR_CHANGED_NOTE_EN},
     "year_blocked_note": {"zh": CENSUS_YEAR_BLOCKED_NOTE, "en": CENSUS_YEAR_BLOCKED_NOTE_EN},
     "language_reused_note": {"zh": CENSUS_LANGUAGE_REUSED_NOTE, "en": CENSUS_LANGUAGE_REUSED_NOTE_EN},
@@ -259,12 +257,12 @@ _TEXTS: dict[str, dict[str, str]] = {
     "stage_rejected_note": {"zh": LLM_STAGE_REJECTED_NOTE, "en": LLM_STAGE_REJECTED_NOTE_EN},
     "llm_privacy_rejected_note": {"zh": LLM_PRIVACY_REJECTED_NOTE, "en": LLM_PRIVACY_REJECTED_NOTE_EN},
     "source_conflict_note": {
-        "zh": "部分内部来源的读取状态未明确，本次已保守排除；统计仅覆盖已确认授权且可读取的范围，完整数据源设置仍可在 设置 › 数据源 调整。",
-        "en": "Some internal sources have no resolved read status and were excluded. These figures cover only confirmed, readable sources; data-source settings remain available in Settings › Data Sources.",
+        "zh": "部分数据源未计入，可在「设置 › 数据源」查看。",
+        "en": "Some sources were left out. Review them in Settings › Data Sources.",
     },
     "source_policy_rescan_note": {
-        "zh": "部分内部来源的读取状态未明确，已重新扫描并排除这些来源；本次统计仅覆盖已确认可读取的范围。",
-        "en": "Some internal sources had no resolved read status; rescanned with those sources excluded. These figures cover only confirmed, readable sources.",
+        "zh": "已按当前可读取的数据源重新统计。",
+        "en": "Recalculated using the sources available now.",
     },
     "narrative_missing": {"zh": NARRATIVE_MISSING_NOTE, "en": NARRATIVE_MISSING_NOTE_EN},
     "render_missing": {"zh": RENDER_MISSING_NOTE, "en": RENDER_MISSING_NOTE_EN},
@@ -283,8 +281,17 @@ _UNNAMED_PROJECT_LABELS = {"zh": UNNAMED_PROJECT_LABEL, "en": localization.unnam
 
 
 def _localize_product_label(value: Any, lang: str) -> Any:
-    """只翻译 census 里由产品写死的那一个未归类展示名；其它值（用户项目名 / 原话）原样返回。"""
+    """仅翻译明确标为未归类的产品标签，保留工具名。"""
     text = str(value)
+    plain_en = "Everyday notes from the year"
+    if text in (UNNAMED_ROLLUP_PLAIN, plain_en):
+        return plain_en if lang == "en" else UNNAMED_ROLLUP_PLAIN
+    suffix = UNNAMED_ROLLUP_AGENT.format(agent="")
+    prefix = "Everyday work in "
+    if lang == "en" and text.endswith(suffix):
+        return prefix + text.removesuffix(suffix)
+    if lang == "zh" and text.startswith(prefix):
+        return UNNAMED_ROLLUP_AGENT.format(agent=text.removeprefix(prefix))
     if text not in _UNNAMED_PROJECT_LABELS.values():
         return value
     return _UNNAMED_PROJECT_LABELS[_norm_lang(lang)]
@@ -324,6 +331,8 @@ def _census_in_language(census: dict, lang: str) -> dict:
     target = _norm_lang(lang)
     out = dict(census)
     out["language"] = target
+    if isinstance(out.get("archetype"), dict):
+        out["archetype"] = archetypes.localized_labels(out["archetype"], target)
     notes = out.get("notes")
     if isinstance(notes, list):
         out["notes"] = [_localize_census_note(x, target) for x in notes]
@@ -907,6 +916,26 @@ def _llm_failure_note(reason: str, lang: str) -> str:
     return _text(key, lang)
 
 
+def failure_message(result: dict | None, lang: str) -> str:
+    """聊天和进度只显示本地化的失败原因，异常和模型原文留在日志里。"""
+    result = result or {}
+    reason = result.get("reason")
+    if reason == "privacy_blocked" and not result.get("gate_reason"):
+        return _text("privacy_blocked_note", lang)
+    if reason in ("llm_unavailable", "model_not_configured", "provider_error",
+                  "llm_output_invalid", "stage_rejected", "privacy_blocked"):
+        return _llm_failure_note(reason, lang)
+    if reason == "artifact":
+        return _text("fail_note", lang)
+    if reason == "scan":
+        for key in ("scan_failed_note", "rescan_failed_note", "remote_read_failed_note",
+                    "scope_changed_note", "year_blocked_note", "scan_missing"):
+            if result.get("note") in _TEXTS[key].values():
+                return _text(key, lang)
+    return ("I couldn't finish your annual report. Please try again later." if lang == "en"
+            else "这次没能完成年度总结，请稍后重试。")
+
+
 def _llm_gate_blocked_payload(*, year: int, lang: str, timezone_name: str, gate_failure: str,
                               stage_diags: Any) -> dict:
     """Build a fail-closed response carrying honest reason/copy plus the stage diagnostics."""
@@ -1266,13 +1295,73 @@ def _remote_data_watermark(app: "App | None", year: int, *, all_off: bool = Fals
     return "|".join(parts)
 
 
+def _census_scan_subprocess(data_dir: str, scan_kwargs: dict[str, Any]) -> dict:
+    """在独立 spawn 子进程里执行全量盘/库扫描，隔离 58K+ 会话聚合引发的 GIL 与 Gen-2 GC 停顿，
+    返回紧凑的 census 字典后由操作系统立即回收堆内存。"""
+    import os
+    from . import census as census_mod
+
+    if data_dir:
+        os.environ["PAM_HOME"] = data_dir
+    return census_mod.scan(**scan_kwargs)
+
+
+def _run_census_scan(app: "App", mod: Any, scan_kwargs: dict[str, Any], ctx: Any) -> dict:
+    """活库事件循环运行期且走默认产品扫描器 + 可序列化上下文时，把重扫描下沉到独立子进程，
+    避免主事件循环因 Python GIL / 大堆 GC 出现秒级卡顿；单测替身或同步调用保持进程内执行。"""
+    from concurrent.futures import ProcessPoolExecutor, wait as wait_futures
+    import multiprocessing as mp
+    from ..mem import heavy_workers
+
+    can_isolate = (
+        getattr(mod, "scan", None) is _PRODUCT_CENSUS_SCAN
+        and isinstance(ctx, FamiliarContext)
+        and heavy_workers.off_loop(app) is not None
+        and getattr(getattr(app, "cfg", None), "data_dir", None) is not None
+    )
+    if not can_isolate:
+        return mod.scan(**scan_kwargs)
+    sub_kwargs = {k: v for k, v in scan_kwargs.items() if k != "progress"}
+    if ("bypass_cache" not in sub_kwargs
+            and callable(getattr(mod, "bypass_cache_enabled", None))
+            and mod.bypass_cache_enabled()):
+        sub_kwargs["bypass_cache"] = True
+    data_dir = str(app.cfg.data_dir)
+    pool = ProcessPoolExecutor(max_workers=1, mp_context=mp.get_context("spawn"))
+    ok = False
+    try:
+        fut = pool.submit(_census_scan_subprocess, data_dir, sub_kwargs)
+        while True:
+            if _request_cancelled():
+                abort = getattr(mod, "_abort_pool", None)
+                if callable(abort):
+                    abort(pool)
+                    pool = None
+                raise _FutureCancelledError("annual report scan cancelled")
+            done, _ = wait_futures((fut,), timeout=1.0)
+            if done:
+                result = fut.result()
+                ok = True
+                return result
+    finally:
+        if pool is not None:
+            if ok:
+                pool.shutdown(wait=True, cancel_futures=True)
+            else:
+                abort = getattr(mod, "_abort_pool", None)
+                if callable(abort):
+                    abort(pool)
+                else:
+                    pool.shutdown(wait=False, cancel_futures=True)
+
+
 def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | None" = None,
                ctx: Any = _CTX_UNSET, exclude: dict[str, Any] | None = None) -> tuple[dict, dict]:
     """拿到这次要用的 Census，以及"它怎么来的"（写进 `meta.census`）。三档行为：
 
     1. 落盘里已有这一年、没要 force、且**采集口径与当前一致** → 直接复用（不重扫盘）；
     2. 口径不一致（含老 `state.json` 根本没有 `censused_with` 的情况）→ **自动重扫**，等同 force 的扫盘路径，
-       并在日志与 `meta.census` 里留一句「采集口径变了，重扫」。隐私判据一改，旧缓存必须自己失效；
+       并在日志与 `meta.census` 里留一句「统计方式已更新，正在重新扫描」。隐私判据一改，旧缓存必须自己失效；
     3. 重扫抛错（盘读不到 / 权限 / 外接盘掉了 / 解析器崩）→ 抛 `CensusBlocked`，**不以落盘 census 兜底**。
        旧 census 的原话是按旧口径筛的，宁可这轮不出，也不拿它出卡。
 
@@ -1349,16 +1438,20 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
         progress_cb = _PROGRESS_CB.get()
         if progress_cb is not None and _accepts_kwarg(mod.scan, "progress"):
             scan_kwargs["progress"] = progress_cb
-        fresh = mod.scan(**scan_kwargs)
+        fresh = _run_census_scan(app, mod, scan_kwargs, ctx)
     except PrivacyPolicyUnavailable:
         raise
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
             UnicodeError, LookupError, ArithmeticError, ImportError,
             sqlite3.DatabaseError, sqlite3.InterfaceError, _FutureCancelledError) as exc:
-        log.warning("年终总结：重扫没成功，这轮不出（不退回含旧口径的落盘 census）：%r", exc)
+        is_rescan = usable or reason in ("version", "identity", "source_policy", "privacy_scope", "remote_sync")
+        log.warning("年终总结：年度记录%s失败（%s）：%s", "重扫" if is_rescan else "扫描", type(exc).__name__, exc,
+                    exc_info=True)
         if reason == "year":
             raise CensusBlocked(_text("year_blocked_note", target)) from exc
-        raise CensusBlocked(_text("rescan_failed_note", target)) from exc
+        if is_rescan:
+            raise CensusBlocked(_text("rescan_failed_note", target)) from exc
+        raise CensusBlocked(_text("scan_failed_note", target)) from exc
     fresh = _census_in_language(fresh, target)
     fresh_scan = fresh.get("scan") if isinstance(fresh, dict) and isinstance(fresh.get("scan"), dict) else {}
     if not all_off and (
@@ -1366,17 +1459,17 @@ def _census_of(app: "App", state: dict, *, force: bool, year: int, lang: "str | 
             or fresh_scan.get("remote_watermark") == remote_read_error
             or (cur_remote_failed and fresh_scan.get("remote_read_failed") is not False)):
         log.warning("年终总结：远端数据读取失败，本轮不出（不生成少算的报告）")
-        raise CensusBlocked(_text("rescan_failed_note", target))
+        raise CensusBlocked(_text("remote_read_failed_note", target))
     if not isinstance(fresh_scan.get("remote_watermark"), str):
         fresh = _bind_census_remote_watermark(fresh, {}, cur_remote_wm if not cur_remote_failed else "")
     else:
         fresh = _bind_census_remote_watermark(fresh, {}, fresh_scan["remote_watermark"])
     if callable(getattr(mod, "privacy_scope_fingerprint", None)) and not _privacy_scope_matches(fresh, ctx):
-        log.warning("年终总结：重扫结果缺少与当前范围一致的隐私指纹，这轮不出")
-        raise CensusBlocked(_text("rescan_failed_note", target))
+        log.warning("年终总结：扫描结果缺少与当前范围一致的隐私指纹，这轮不出")
+        raise CensusBlocked(_text("scope_changed_note", target))
     if callable(getattr(mod, "registry_fingerprint", None)) and _registry_changed(fresh, ctx):
-        log.warning("年终总结：重扫结果的显式项目登记指纹与当前不一致，这轮不出")
-        raise CensusBlocked(_text("rescan_failed_note", target))
+        log.warning("年终总结：扫描结果的显式项目登记指纹与当前不一致，这轮不出")
+        raise CensusBlocked(_text("scope_changed_note", target))
     return fresh, _census_meta(reused=False, rescanned=True, reason=reason, note=note,
                                censused_with=fresh.get("censused_with") if isinstance(fresh, dict) else None)
 
@@ -1443,6 +1536,24 @@ def _familiar_ctx(app: "App") -> Any:
             sqlite3.DatabaseError, sqlite3.InterfaceError) as exc:
         _record_privacy_failure("collect_failed", exc)
         raise PrivacyPolicyUnavailable(f"collect_failed: {type(exc).__name__}") from exc
+
+
+_ORIGINAL_FAMILIAR_CTX = _familiar_ctx
+
+
+def _familiar_scope_ctx(app: "App") -> Any:
+    """取只含隐私范围的上下文：与 collect 同源的 blocked/forgotten/sources，不读项目名 / 画像 / 记忆正文。
+
+    发布临界区里的范围复核只需要这一份（与 census.privacy_scope_fingerprint 同字段），
+    避免在 app.db.write() 事务内跑 collect 的大表读取。测试里替换了 rpc._familiar_ctx 时仍走替身。
+    """
+    if _familiar_ctx is not _ORIGINAL_FAMILIAR_CTX:
+        return _familiar_ctx(app)
+    mod = _module("familiar_context")
+    fn = getattr(mod, "host_scope_context", None) if mod is not None else None
+    if callable(fn):
+        return fn(app)
+    return _familiar_ctx(app)
 
 
 def _semantics_of(
@@ -1557,8 +1668,34 @@ def _angles_of(
     return out, _ms(started)
 
 
+def _local_hardware_snapshot(app: App, census: dict, lang: str) -> dict | None:
+    """在生成调用入账前冻结本机摘要，不保存任务明细、来源或主机标识。"""
+    try:
+        from .hardware_v3 import _local_machine, _machine_specs, _verified_local
+        from .local_hardware import collect_local_hardware
+
+        local = census.get("hardware_local")
+        if local is None:
+            local = collect_local_hardware(app, year=census.get("year"), timezone_name=census.get("timezone"), lang=lang)
+        if not isinstance(local, dict):
+            return None
+        outer = census.get("detected_machine")
+        raw_machine = _local_machine(local, outer=outer)
+        summary = _verified_local(local, machine=raw_machine, outer=outer)
+        if summary is None:
+            return None
+        machine = _machine_specs(raw_machine, "zh", local, outer)
+        if machine:
+            summary["detected_machine"] = machine
+        return {"verified": True, **summary}
+    except (RuntimeError, OSError, sqlite3.DatabaseError, sqlite3.InterfaceError,
+            ValueError, TypeError, ImportError, OverflowError) as exc:
+        log.warning("年报未能读取本机推理记录（%s）", type(exc).__name__)
+        return None
+
+
 def _persona_hardware_of(census: dict, *, semantic: dict, themes: dict, call, lang: str, ctx: Any,
-                         diagnostics: dict[str, Any] | None = None) -> tuple[dict, dict]:
+                         diagnostics: dict[str, Any] | None = None, local_hw: dict | None = None) -> tuple[dict, dict]:
     """生成 P4 人格展示层（persona_v3）与 P5 硬件卡（hardware_v3），返回 (persona, hardware)。
 
     两段都用与 angles.build 相同的 `call`（同一套 LLM 调用封装 / 超时），但失败绝不阻断年报：
@@ -1575,13 +1712,16 @@ def _persona_hardware_of(census: dict, *, semantic: dict, themes: dict, call, la
             continue
         started = time.perf_counter()
         doc: dict = {}
+        kwargs: dict[str, Any] = {"lang": lang}
+        if key == "hardware_v3" and local_hw and _accepts_kwarg(builder, "local_hardware"):
+            kwargs["local_hardware"] = local_hw
         try:
-            doc = _dict(builder(census, semantic, themes, call=call, lang=lang))
+            doc = _dict(builder(census, semantic, themes, call=call, **kwargs))
         except (*_failures(), AttributeError, KeyError, IndexError, LookupError, ArithmeticError,
                 UnicodeError, ImportError, sqlite3.DatabaseError, sqlite3.InterfaceError) as exc:  # 一段润色失败只回退离线，不阻断整份报告
             log.warning("年终总结 %s 生成失败（%s），退回 deterministic 离线模式", module_name, exc)
             try:
-                doc = _dict(builder(census, semantic, themes, call=None, lang=lang))
+                doc = _dict(builder(census, semantic, themes, call=None, **kwargs))
             except (*_failures(), AttributeError, KeyError, IndexError, LookupError, ArithmeticError,
                     UnicodeError, ImportError, sqlite3.DatabaseError, sqlite3.InterfaceError) as fallback_exc:
                 log.warning("年终总结 %s 离线兜底也失败（%s），本块留空", module_name, fallback_exc)
@@ -1596,10 +1736,10 @@ def _persona_hardware_of(census: dict, *, semantic: dict, themes: dict, call, la
 
 def _attach_persona_hardware(angles_doc: dict, census: dict, *, semantic: dict, themes: dict,
                               call, lang: str, ctx: Any,
-                              diagnostics: dict[str, Any] | None = None) -> dict:
+                              diagnostics: dict[str, Any] | None = None, local_hw: dict | None = None) -> dict:
     """把 persona_v3 / hardware_v3 写进 angles（V3_CONTRACT §2 要求挂在这里，render 另有 census fallback）。"""
     persona, hardware = _persona_hardware_of(census, semantic=semantic, themes=themes, call=call,
-                                             lang=lang, ctx=ctx, diagnostics=diagnostics)
+                                             lang=lang, ctx=ctx, diagnostics=diagnostics, local_hw=local_hw)
     if persona:
         angles_doc["persona_v3"] = persona
     if hardware:
@@ -1837,6 +1977,30 @@ def _publication_transaction(app: "App"):
         yield None
 
 
+def _run_registered_write(app: "App", fn: Callable[[], Any]) -> Any:
+    """把短写事务交给登记写线程（write_off_loop）执行；同步调用 / 测试替身没有事件循环时原地执行。
+
+    年度报告在 jobs 工作线程里算完 HTML 与状态之后，只剩几条内存参数的 INSERT/UPDATE；
+    这里在异步入口下用 write_off_loop 走 db_write 名额池，避免在业务线程长期占着库锁。
+    """
+    db = getattr(app, "db", None)
+    if not callable(getattr(db, "write", None)):
+        return fn()
+    token = _REQUEST_TOKEN.get()
+    loop = getattr(token, "loop", None) if token is not None else None
+    if loop is not None and not loop.is_closed():
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not loop:
+            from ..store.db import write_off_loop
+
+            future = asyncio.run_coroutine_threadsafe(write_off_loop(fn), loop)
+            return future.result()
+    return fn()
+
+
 def _artifact_fs_path(app: "App", rel: str) -> Path | None:
     ws = getattr(app, "ws", None)
     path_fn = getattr(ws, "path", None)
@@ -1868,18 +2032,37 @@ def _capture_rollback_file(app: "App", rollback: dict | None, rel: str) -> None:
 def _rollback_workspace_changes(app: "App", rollback: dict | None) -> None:
     if not isinstance(rollback, dict):
         return
+    ws = getattr(app, "ws", None)
+    written_cache = getattr(ws, "written", None)
     for rel, saved in list((rollback.get("files") or {}).items()):
         try:
             path = _artifact_fs_path(app, rel)
+            if saved.get("bytes") is None:
+                if path is not None:
+                    path.unlink(missing_ok=True)
+                if isinstance(written_cache, dict) and rel in written_cache:
+                    written_cache[rel] = ""
+                continue
+            restored = False
+            write_fn = getattr(ws, "write", None)
+            if callable(write_fn):
+                try:
+                    write_fn(rel, saved["bytes"].decode("utf-8", "replace"))
+                    restored = True
+                except (OSError, ValueError, TypeError, RuntimeError):
+                    restored = False
+            if not restored:
+                if path is None:
+                    continue
+                path.parent.mkdir(parents=True, exist_ok=True)
+                oscompat.write_atomic(path, saved["bytes"])
             if path is None:
                 continue
-            if saved.get("bytes") is None:
-                path.unlink(missing_ok=True)
-                continue
-            path.parent.mkdir(parents=True, exist_ok=True)
-            oscompat.write_atomic(path, saved["bytes"])
             if "mtime_ns" in saved and "atime_ns" in saved:
-                os.utime(path, ns=(saved["atime_ns"], saved["mtime_ns"]))
+                try:
+                    os.utime(path, ns=(saved["atime_ns"], saved["mtime_ns"]))
+                except OSError:
+                    pass
         except OSError:
             log.exception("年终总结：回滚工作区产物文件失败：%s", rel)
     artifacts_obj = getattr(app, "artifacts", None)
@@ -1901,6 +2084,12 @@ def _restore_state_on_error(app: "App", rollback: dict | None = None):
         yield
     except BaseException:
         _rollback_workspace_changes(app, rollback)
+        for artifact_id, _rel in list((rollback or {}).get("created_artifacts") or []):
+            try:
+                _delete_artifact_row(app, str(artifact_id))
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.DatabaseError,
+                    sqlite3.InterfaceError):
+                log.warning("年终总结：回滚未发布的新产物行失败：%s", artifact_id, exc_info=True)
         try:
             if before is None:
                 p.unlink(missing_ok=True)
@@ -1940,7 +2129,7 @@ def _publication_baseline(app: "App", state: dict, *, check_state: bool = False,
 def _publication_still_valid(app: "App", guard: dict | None) -> bool:
     if not guard:
         return True
-    if guard.get("check_state"):
+    if guard.get("check_state") and not guard.get("state_prechecked"):
         if _state_digest(load_state(app)) != guard.get("state_sha"):
             return False
     aid = guard.get("artifact_id")
@@ -2132,6 +2321,221 @@ def _call_publish(app: "App", html: str, *, title: str, state: dict, lang: str, 
     return publisher(app, html, **kwargs)
 
 
+def _artifact_sha(app: "App", rel: str) -> str | None:
+    from ..works.artifacts import file_sha256
+
+    ws = getattr(app, "ws", None)
+    path_fn = getattr(ws, "path", None)
+    if callable(path_fn):
+        path = path_fn(rel)
+    elif getattr(ws, "root", None) is not None:
+        path = Path(ws.root) / rel
+    else:
+        path = None
+    return file_sha256(path) if path is not None else None
+
+
+def _sync_generated_update(app: "App", artifact_id: str, *, title: str, language: str, year: Any,
+                           sha256: str | None) -> Any:
+    sync = getattr(app.artifacts, "sync_generated_update", None)
+    if not callable(sync):
+        return None
+    try:
+        sync_params = inspect.signature(sync).parameters
+        accepts_owner = (
+            "delivery_owner" in sync_params
+            or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sync_params.values())
+        )
+    except (TypeError, ValueError):
+        accepts_owner = False
+    kwargs: dict[str, Any] = {"title": title, "language": language, "year": year, "sha256": sha256}
+    if accepts_owner:
+        kwargs["delivery_owner"] = "annual_report"
+    return sync(artifact_id, **kwargs)
+
+
+def _prepare_publish(app: "App", html: str, *, title: str, state: dict, lang: str = "zh",
+                     guard: dict | None = None, year: int | None = None,
+                     rollback: dict | None = None) -> dict[str, Any]:
+    """发布前的重活（磁盘写 HTML / 哈希 / 建新产物行）全部放在数据库写事务之外。"""
+    prev = state.get("artifact") if isinstance(state, dict) else {}
+    prev = prev if isinstance(prev, dict) else {}
+    aid = prev.get("artifact_id") if isinstance(prev.get("artifact_id"), str) else None
+    db = getattr(app, "db", None)
+    row = None
+    if aid and callable(getattr(db, "one", None)):
+        row = db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (aid,))
+    prepared: dict[str, Any] = {"mode": "", "aid": aid, "rel": "", "row": None, "new_sha": None,
+                                "created": None, "versions": [], "touched": [], "card_data": None}
+    if aid and row is None:
+        prepared["mode"] = "missing"
+        return prepared
+    if row is not None:
+        rel = str(row.get("path") or "")
+        prepared.update({"mode": "update", "aid": aid, "rel": rel, "row": row})
+        if rel:
+            _capture_rollback_file(app, rollback, rel)
+            app.ws.write(rel, html)
+            prepared["touched"].append(rel)
+            prepared["new_sha"] = _artifact_sha(app, rel)
+        return prepared
+    creator = app.artifacts.create_for_delivery
+    create_kwargs: dict[str, Any] = {"session_id": None, "delivery_owner": "annual_report"}
+    versions: list[tuple[str, list[str]]] = []
+    try:
+        create_params = inspect.signature(creator).parameters
+        if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in create_params.values()) or "defer_version" in create_params:
+            create_kwargs["defer_version"] = versions
+    except (TypeError, ValueError):
+        pass
+    r = creator(title, html, "html", **create_kwargs)  # None = 主聊天：年终总结不属于某个旁聊
+    rel = str(r.get("path") or "")
+    if rollback is not None and rel:
+        rollback.setdefault("files", {}).setdefault(rel, {"bytes": None})
+    if rollback is not None and r.get("artifact_id"):
+        rollback.setdefault("created_artifacts", []).append((r["artifact_id"], rel))
+    new_sha = _artifact_sha(app, rel) if rel else None
+    row_for_card = None
+    if callable(getattr(db, "one", None)):
+        try:
+            row_for_card = db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (r["artifact_id"],))
+        except (AttributeError, TypeError, KeyError, ValueError, RuntimeError):
+            row_for_card = None
+    if row_for_card is None:
+        row_for_card = {"artifact_id": r["artifact_id"], "title": title, "path": rel, "kind": "html"}
+    card_data: dict[str, Any] | None = None
+    card_fn = getattr(app.artifacts, "card", None)
+    if callable(card_fn):
+        card_data = dict(card_fn(row_for_card) or {})
+        if r.get("chars") is not None:
+            card_data["chars"] = r["chars"]
+    prepared.update({"mode": "create", "aid": r["artifact_id"], "rel": rel, "row": row_for_card,
+                     "new_sha": new_sha, "created": r, "versions": versions,
+                     "card_data": card_data, "chars": r.get("chars")})
+    if rel:
+        prepared["touched"].append(rel)
+    return prepared
+
+
+def _commit_publish(app: "App", prepared: dict[str, Any], *, html: str, title: str, state: dict,
+                    lang: str = "zh", guard: dict | None = None, year: int | None = None,
+                    rollback: dict | None = None, defer_version: list | None = None) -> dict:
+    """在短写事务内只做校验与数据库行读写；文件已在 `_prepare_publish` 落盘。"""
+    prev = state.get("artifact") if isinstance(state, dict) else {}
+    prev = prev if isinstance(prev, dict) else {}
+    if prepared.get("mode") == "missing":
+        return {}
+    if guard is not None and not _publication_still_valid(app, guard):
+        log.warning("年终总结发布中止：生成期间产物已被删除/恢复/改动或状态已变化，按用户最新操作优先")
+        return {}
+    aid = prepared.get("aid")
+    report_year = year if year is not None else (state.get("year") if isinstance(state.get("year"), int) else None)
+    if prepared.get("mode") == "update":
+        row = app.db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (aid,)) if aid else None
+        if aid and row is None:
+            return {}
+        if row is not None and str(row.get("path") or "") != str(prepared.get("rel") or ""):
+            return {}
+        synced = _sync_generated_update(app, aid, title=title, language=lang, year=report_year,
+                                        sha256=prepared.get("new_sha"))
+        if callable(getattr(app.artifacts, "sync_generated_update", None)) and synced is None:
+            return {}
+        stored_title = synced["title"] if isinstance(synced, dict) and synced else title
+        version_no = synced.get("report_version") if isinstance(synced, dict) and synced else None
+        if rollback is not None and callable(getattr(app.artifacts, "generation", None)):
+            rollback.setdefault("generations", {}).setdefault(aid, app.artifacts.generation(aid))
+        if isinstance(defer_version, list):
+            defer_version.append((f"artifact: {stored_title}", [prepared["rel"]]))
+        else:
+            prepared["pending_version"] = (f"artifact: {stored_title}", [prepared["rel"]])
+        app.artifacts.bump(aid)
+        prepared["preview_args"] = {"title": stored_title, "artifact_id": aid, "lang": lang,
+                                    "artifact_sha256": prepared.get("new_sha"), "artifact_version": version_no}
+        prepared["emit"] = (aid, prepared.get("new_sha"), version_no)
+        prepared["refresh"] = True
+        return {"artifact_id": aid, "presentation_id": prev.get("presentation_id"),
+                "embed_token": prev.get("embed_token"), "title": stored_title, "preview": {}}
+    r = prepared.get("created") or {}
+    new_id = r.get("artifact_id")
+    synced = _sync_generated_update(app, new_id, title=title, language=lang, year=report_year,
+                                    sha256=prepared.get("new_sha"))
+    if callable(getattr(app.artifacts, "sync_generated_update", None)) and synced is None:
+        return {}
+    stored_title = synced["title"] if isinstance(synced, dict) and synced else title
+    version_no = synced.get("report_version") if isinstance(synced, dict) and synced else None
+    card_data = prepared.get("card_data")
+    if isinstance(card_data, dict):
+        card = app.presentations.create("file", card_data, None)
+    else:
+        from ..tools.artifact import create_file_card
+
+        card = create_file_card(app, new_id, None, chars=r.get("chars"))
+    prepared["preview_args"] = {"title": stored_title, "artifact_id": new_id, "lang": lang,
+                                "artifact_sha256": prepared.get("new_sha"), "artifact_version": version_no}
+    out = {"artifact_id": new_id, "presentation_id": card.get("presentation_id"),
+           "embed_token": card.get("embed_token"), "title": stored_title, "preview": {}}
+    if r.get("version_error"):
+        out["version_error"] = r["version_error"]
+    return out
+
+
+def _finish_publish(app: "App", prepared: dict[str, Any], art: dict, *, html: str,
+                    defer_version: list | None = None) -> dict:
+    """提交之后的收尾（刷新聊天卡 / 预览卡 / 版本记录）也不再占着数据库写锁。"""
+    if not art or not art.get("artifact_id"):
+        return art
+    from ..works.builders import refresh_cards
+
+    if prepared.get("refresh"):
+        _run_registered_write(app, lambda: refresh_cards(app, art["artifact_id"]))  # 卡片数据跟着换；没有挂出去的卡时它什么都不做
+    preview_args = prepared.get("preview_args") or {}
+    art["preview"] = _run_registered_write(app, lambda: _preview(app, html, **preview_args)) if preview_args else {}
+    emit = prepared.get("emit")
+    if emit is not None:
+        _emit_report_update(app, emit[0], emit[1], emit[2])
+    versions: list[tuple[str, list[str]]] = []
+    pending = prepared.get("pending_version")
+    if pending is not None:
+        versions.append(pending)
+    versions.extend(prepared.get("versions") or [])
+    for msg, paths in versions:
+        if isinstance(defer_version, list):
+            defer_version.append((msg, paths))
+            continue
+        why = app.ws.version(msg, paths=paths)
+        if why and not art.get("version_error"):
+            art["version_error"] = why + "。文件本身已经存好；回复里照实告诉用户这一版在历史版本里看不到"
+    return art
+
+
+def _delete_artifact_row(app: "App", artifact_id: str) -> None:
+    db = getattr(app, "db", None)
+    write = getattr(db, "write", None)
+    if callable(write):
+        def _delete() -> None:
+            with write() as c:
+                c.execute("DELETE FROM artifacts WHERE artifact_id=?", (artifact_id,))
+        try:
+            _run_registered_write(app, _delete)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, sqlite3.DatabaseError,
+                sqlite3.InterfaceError):
+            log.warning("年终总结：清理未发布的新产物行失败：%s", artifact_id, exc_info=True)
+        return
+    rows = getattr(db, "rows", None)
+    if isinstance(rows, dict):
+        rows.pop(artifact_id, None)
+
+
+def _discard_prepared_publish(app: "App", prepared: dict[str, Any], rollback: dict | None) -> None:
+    if prepared.get("mode") == "create" and prepared.get("aid"):
+        _delete_artifact_row(app, str(prepared["aid"]))
+    rels = [rel for rel in (prepared.get("touched") or []) if rel]
+    files = (rollback or {}).get("files") or {}
+    subset = {rel: files[rel] for rel in rels if rel in files}
+    if subset:
+        _rollback_workspace_changes(app, {"files": subset})
+
+
 def _publish(app: "App", html: str, *, title: str, state: dict, lang: str = "zh",
              guard: dict | None = None, year: int | None = None,
              rollback: dict | None = None, defer_version: list | None = None) -> dict:
@@ -2141,108 +2545,65 @@ def _publish(app: "App", html: str, *, title: str, state: dict, lang: str = "zh"
     换个视角不该在产物列表里越堆越多。
 
     `preview` 是 v5 加的「不用点开也能看到」的那张卡（见 `_preview`）；`artifact_id` / `presentation_id` / `embed_token`
-    三个老键还是文件卡的、含义与用法一个字没动，`preview` 只是并列多出来的一把引用。"""
-    from ..tools.artifact import create_file_card
-    from ..works.artifacts import file_sha256
-    from ..works.builders import refresh_cards
+    三个老键还是文件卡的、含义与用法一个字没动，`preview` 只是并列多出来的一把引用。
 
-    def artifact_sha(rel: str) -> str | None:
-        ws = getattr(app, "ws", None)
-        path_fn = getattr(ws, "path", None)
-        if callable(path_fn):
-            path = path_fn(rel)
-        elif getattr(ws, "root", None) is not None:
-            path = Path(ws.root) / rel
-        else:
-            path = None
-        return file_sha256(path) if path is not None else None
-
+    重活（写 HTML、建新产物行、刷新卡、预览卡、记版本）都在数据库写事务之外完成；事务里只留校验与数据库行读写。"""
     prev = state.get("artifact")
     prev = prev if isinstance(prev, dict) else {}
     if guard is None:
         guard = _publication_baseline(app, state, check_state=False)
-    with _publication_transaction(app):
-        if not _publication_still_valid(app, guard):
-            log.warning("年终总结发布中止：生成期间产物已被删除/恢复/改动或状态已变化，按用户最新操作优先")
-            return {}
-        aid = prev.get("artifact_id")
-        row = app.db.one("SELECT * FROM artifacts WHERE artifact_id=? AND deleted=0", (aid,)) if aid else None
-        if aid and row is None:
-            return {}
-        sync = getattr(app.artifacts, "sync_generated_update", None)
-        def _sync_generated(artifact_id: str, *, title: str, language: str, year: Any,
-                            sha256: str | None) -> Any:
-            if not callable(sync):
-                return None
-            try:
-                sync_params = inspect.signature(sync).parameters
-                accepts_owner = (
-                    "delivery_owner" in sync_params
-                    or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sync_params.values())
-                )
-            except (TypeError, ValueError):
-                accepts_owner = False
-            kwargs: dict[str, Any] = {"title": title, "language": language, "year": year, "sha256": sha256}
-            if accepts_owner:
-                kwargs["delivery_owner"] = "annual_report"
-            return sync(artifact_id, **kwargs)
+    prepared = _prepare_publish(app, html, title=title, state=state, lang=lang, guard=guard,
+                                year=year, rollback=rollback)
 
-        report_year = year if year is not None else (state.get("year") if isinstance(state.get("year"), int) else None)
-        if row is not None:
-            _capture_rollback_file(app, rollback, row["path"])
-            app.ws.write(row["path"], html)
-            new_sha = artifact_sha(row["path"])
-            synced = _sync_generated(aid, title=title, language=lang, year=report_year, sha256=new_sha)
-            if callable(sync) and synced is None:
-                _rollback_workspace_changes(app, rollback)
-                return {}
-            stored_title = synced["title"] if synced else title
-            version_no = synced.get("report_version") if synced else None
-            if rollback is not None and callable(getattr(app.artifacts, "generation", None)):
-                rollback.setdefault("generations", {}).setdefault(aid, app.artifacts.generation(aid))
-            if isinstance(defer_version, list):
-                defer_version.append((f"artifact: {stored_title}", [row["path"]]))
-                why = None
-            else:
-                why = app.ws.version(f"artifact: {stored_title}", paths=[row["path"]])
-            app.artifacts.bump(aid)
-            refresh_cards(app, aid)  # 卡片数据（大小、摘要、标题）跟着换；没有挂出去的卡时它什么都不做
-            out = {"artifact_id": aid, "presentation_id": prev.get("presentation_id"), "embed_token": prev.get("embed_token"),
-                   "title": stored_title,
-                   # 内容换了一版就该有一张对应的预览：文件卡原地换（老消息里的那张跟着新内容变），
-                   # 预览卡每次新写一张，老回复里那张仍是它当时那一屏
-                   "preview": _preview(app, html, title=stored_title, artifact_id=aid, lang=lang,
-                                       artifact_sha256=new_sha, artifact_version=version_no)}
-            _emit_report_update(app, aid, new_sha, version_no)
-            if why:
-                out["version_error"] = why + "。文件本身已经存好；回复里照实告诉用户这一版在历史版本里看不到"
-            return out
-        creator = app.artifacts.create_for_delivery
-        create_kwargs: dict[str, Any] = {"session_id": None, "delivery_owner": "annual_report"}
-        try:
-            create_params = inspect.signature(creator).parameters
-            if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in create_params.values()) or "defer_version" in create_params:
-                create_kwargs["defer_version"] = defer_version
-        except (TypeError, ValueError):
-            pass
-        r = creator(title, html, "html", **create_kwargs)  # None = 主聊天：年终总结不属于某个旁聊
-        new_id = r["artifact_id"]
-        if rollback is not None:
-            rollback.setdefault("files", {}).setdefault(r["path"], {"bytes": None})
-        new_sha = artifact_sha(r["path"])
-        synced = _sync_generated(new_id, title=title, language=lang, year=report_year, sha256=new_sha)
-        if callable(sync) and synced is None:
-            return {}
-        stored_title = synced["title"] if synced else title
-        version_no = synced.get("report_version") if synced else None
-        card = create_file_card(app, new_id, None, chars=r["chars"])
-        out = {"artifact_id": new_id, "presentation_id": card["presentation_id"], "embed_token": card["embed_token"],
-               "title": stored_title,
-               "preview": _preview(app, html, title=stored_title, artifact_id=new_id, lang=lang,
-                                   artifact_sha256=new_sha, artifact_version=version_no)}
-        if r.get("version_error"):
-            out["version_error"] = r["version_error"]
-        return out
+    def _tx() -> dict:
+        with _publication_transaction(app):
+            return _commit_publish(app, prepared, html=html, title=title, state=state, lang=lang,
+                                   guard=guard, year=year, rollback=rollback, defer_version=defer_version)
+
+    try:
+        art = _run_registered_write(app, _tx)
+        if not art or not art.get("artifact_id"):
+            _discard_prepared_publish(app, prepared, rollback)
+            return art or {}
+        return _finish_publish(app, prepared, art, html=html, defer_version=defer_version)
+    except BaseException:
+        _discard_prepared_publish(app, prepared, rollback)
+        raise
+
+
+_PUBLISH_REAL = _publish
+
+
+def _prepare_call_publish(app: "App", html: str, *, title: str, state: dict, lang: str,
+                          guard: dict | None, year: int, rollback: dict | None) -> dict[str, Any]:
+    """为 generate / reangle 的发布准备重活；测试替换了 `_publish` 时保持原回调路径。"""
+    if _publish is not _PUBLISH_REAL:
+        return {"kind": "custom"}
+    return {"kind": "real",
+            "prepared": _prepare_publish(app, html, title=title, state=state, lang=lang, guard=guard,
+                                         year=year, rollback=rollback)}
+
+
+def _commit_call_publish(app: "App", plan: dict[str, Any], html: str, *, title: str, state: dict,
+                         lang: str, guard: dict | None, year: int, rollback: dict | None,
+                         deferred_versions: list) -> dict:
+    if plan.get("kind") != "real":
+        return _call_publish(app, html, title=title, state=state, lang=lang, guard=guard,
+                             year=year, rollback=rollback, deferred_versions=deferred_versions)
+    return _commit_publish(app, plan["prepared"], html=html, title=title, state=state, lang=lang,
+                           guard=guard, year=year, rollback=rollback, defer_version=deferred_versions)
+
+
+def _finish_call_publish(app: "App", plan: dict[str, Any], art: dict, *, html: str,
+                         deferred_versions: list) -> dict:
+    if plan.get("kind") != "real":
+        return art
+    return _finish_publish(app, plan["prepared"], art, html=html, defer_version=deferred_versions)
+
+
+def _discard_call_publish(app: "App", plan: dict[str, Any], rollback: dict | None) -> None:
+    if plan.get("kind") == "real":
+        _discard_prepared_publish(app, plan["prepared"], rollback)
 
 
 def _strip_material(census: dict) -> dict:
@@ -2349,7 +2710,7 @@ def _merge_private_census(public_census: dict, source_census: Any) -> dict:
 def _remember(app: "App", state: dict, *, census: dict, narrative: dict, semantic: dict, themes: dict,
               angles: dict, labels: list, art: dict, lang: str, year: int, generated_at: str,
               meta: dict, state_census: dict | None = None,
-              remote_watermark: str | None = None) -> None:
+              remote_watermark: str | None = None, local_hw: dict | None = None) -> None:
     """文件和描述属于同一份报告。发布失败时保留完整的上次成品，首次失败才单独缓存统计。"""
     if not art.get("artifact_id") and _dict(state.get("artifact")).get("artifact_id"):
         return
@@ -2367,13 +2728,13 @@ def _remember(app: "App", state: dict, *, census: dict, narrative: dict, semanti
     out = {"year": year, "timezone": census.get("timezone") or "",
            "language": lang,
            "remote_watermark": str(remote_watermark or ""),
-           "census": saved_census,
+           "census": saved_census, "hardware_local": local_hw,
            "semantics": semantic, "themes": themes, "angles": angles, "labels": labels, "meta": meta}
     if art.get("artifact_id"):
         out.update({"generated_at": generated_at, "artifact": art, "narrative": narrative})
     save_state(app, out)
     if art.get("artifact_id"):
-        _clear_regeneration_pending(app, year=year)
+        _run_registered_write(app, lambda: _clear_regeneration_pending(app, year=year))
 
 
 def _census_remote_watermark(census: Any) -> str | None:
@@ -2417,12 +2778,8 @@ def _clear_regeneration_pending(app: "App", *, year: int | None = None) -> None:
 # 核对口径（v5）：卡片上的项目名是**展示名**（人话化 / 用户自己在 work_graph 里起的名字 / 二级归纳），
 # 本来就不等于目录名。主对话里的助手拿到产物后常拿目录名字面去 HTML 里搜，搜不到就把正确的 census 账本判成
 # 错的、要求重扫——这句话与 `census_digest` 一起放进返回体，让助手不必猜。
-VERIFY_HINT = ("项目名是展示名（人话化 / 用户自己起的名字），可能与目录名不同；"
-               "核对请用 census_digest 里的 tokens_total / sessions_total / projects_count 这类总数，"
-               "不要拿目录名字面去 HTML 里搜；账单以 billing 为准，顶层 tokens_total / cost_usd 只在总额完整时"
-               "给数，不完整或未计价为 null，已知小计与是否已计价看 billing.total / billing.cost；"
-               "报告标注扫描开始于 census.generated_at（本地时间），以本次实际读到的记录为准；"  # annual-words: ignore 核对提示字段名（T-01 契约）
-               "它不是按该时刻严格截取的全量或全年最终实时值，之后新记录的用量不会自动补进这份报告")
+VERIFY_HINT = ("项目名是展示名，不要拿目录名去 HTML 里搜。核对数字用 census_digest 和 billing。"
+               "census.generated_at 记录扫描起始时间（本地时间）。")  # annual-words: ignore 核对提示字段名
 VERIFY_COUNTS_FROM = "scan"  # 所有数字来自这一次（或上次落盘的）census 扫描结果，不来自叙事文本
 _TEXTS["verify_hint"] = {"zh": VERIFY_HINT, "en": VERIFY_HINT_EN}
 
@@ -2471,7 +2828,8 @@ def _tokens_total_from_billing(census: dict, view: dict) -> int | None:
 def _cost_usd_from_billing(census: dict, view: dict) -> float | None:
     """完整费用才写入 cost_usd；未计价/部分账单（含旧形状 available=False）返回 None。"""
     cost_view = view.get("cost") if isinstance(view, dict) and isinstance(view.get("cost"), dict) else {}
-    if cost_view.get("available") is True:
+    # billing.cost.available 表示「有可展示的折算金额」；顶层 cost_usd 仍只在完整已计价时给数。
+    if cost_view.get("available") is True and cost_view.get("priced") is True:
         amount = cost_view.get("amount")
         if isinstance(amount, (int, float)) and not isinstance(amount, bool):
             return float(amount)
@@ -2528,10 +2886,9 @@ def _projects_brief(census: dict) -> dict:
 
 
 def _billing_summary(census: dict, narrative: Any, lang: str) -> dict:
-    """聊天 / 卡片摘要永远从 census 事实现算 billing 视图；叙事里的 billing 不能覆盖真相。
+    """RPC 账单由 census 重算，聊天出卡时由 chat_card_result 单独选取票面数字。
 
-    旧叙事可能带未脱敏的 price_source / 额外兼容元数据：只保留 billing.present 没有的
-    非权威附加键（如 legacy_meta）并统一投影 price_source，权威字段全部取自 census。
+    叙事只能补充 billing.present 未定义的字段，附带的价格来源也须经公开字段筛选。
     """
     c = census if isinstance(census, dict) else {}
     fresh = billing.present(c.get("tokens"), c.get("cost"), lang=lang, year=c.get("year"))
@@ -2689,12 +3046,28 @@ def _payload(*, art: dict, census: dict, narrative: dict, angles: dict, themes: 
     return out
 
 
+def chat_card_result(result: dict) -> dict:
+    """聊天仅交付选中的卡和票面数字。完整账单、价格快照与核对信息留在 RPC。"""
+    out = {key: result[key] for key in (
+        "ok", "note", "title", "year", "language", "empty", "sessions", "artifact_id",
+        "presentation_id", "embed_token", "preview", "version_error", "needs_regeneration",
+        "regeneration_reason", "writing_rules", "projects", "census_digest",
+    ) if key in result}
+    bill = _dict(result.get("billing"))
+    total, cost = _dict(bill.get("total")), _dict(bill.get("cost"))
+    if total.get("compact") and total["compact"] != "—":
+        out["tokens_display"] = total["compact"]
+    if cost.get("known_subtotal") is not None:
+        out["cost_display"] = cost["known_subtotal_display"]
+    return out
+
+
 def _meta(*, llm: str, timings: dict, audit: dict, census: dict | None = None,
           stages: dict[str, Any] | None = None) -> dict:
     """落盘 meta（latest 会读回去）：llm 档位 + 三段耗时 + 隐私记账计数 + 这一份 census 怎么来的。
 
     `census` 那一块（见 `_census_meta`）是 v5 加的**只增键**：这次是复用落盘还是重扫、重扫的原因与口径版本。
-    隐私口径变了导致的重扫就在这里留一句「采集口径变了，重扫」，事后排障不必翻日志。
+    隐私口径变了导致的重扫就在这里留一句「统计方式已更新，正在重新扫描」，事后排障不必翻日志。
     """
     audit_ok = _audit_complete(audit)
     audit_meta = {"checked": int(audit.get("checked") or 0), "leaks": int(audit.get("leaks") or 0)}
@@ -3004,6 +3377,16 @@ def _recheck_scope(app: "App", expected_scope: tuple | None) -> Any:
     return ctx
 
 
+def _recheck_scope_light(app: "App", expected_scope: tuple | None) -> Any:
+    """发布事务内的最后一道范围复核：只取隐私范围，不重读项目 / 画像 / 记忆正文。"""
+    if _request_cancelled():
+        raise _RequestCancelled()
+    ctx = _familiar_scope_ctx(app)
+    if expected_scope is not None and _scope_key(ctx) != expected_scope:
+        raise _ScopeChanged()
+    return ctx
+
+
 def _privacy_blocked_generate(year: int, lang: str, state: dict) -> dict:
     timezone_name = str(state.get("timezone") or "") if _matches_year(state, year) else ""
     return _blocked_payload(year=year, lang=lang, timezone_name=timezone_name,
@@ -3176,7 +3559,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     if pre_blocked is not None:
         log.warning("年终总结这轮不出：宿主没有可用模型（llm_unavailable），不扫盘、不落盘")
         return pre_blocked
-    _emit_progress("scanning", "正在扫描本机年度记录…" if lang != "en" else "Scanning local annual records...")
+    _emit_progress("scanning", "正在扫描年度记录…" if lang != "en" else "Scanning annual records...")
     try:
         raw_census, census_meta = _census_of(app, state, force=force, year=year, lang=lang, ctx=ctx,
                                              exclude=exclude)
@@ -3191,6 +3574,13 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
         log.warning("年终总结这轮不出（隐私策略读取失败）：%s", blocked)
         return _privacy_blocked_generate(year, lang, state)
     census = _current_material(_without_private_census(raw_census), ctx)
+    # 未核实本机记录（None）也是这次扫描的结果，切语言时不能重新查账。
+    if census_meta["reused"] and "hardware_local" in state:
+        local_hw = state["hardware_local"]
+    else:
+        local_hw = _local_hardware_snapshot(app, census, lang)
+    if "hardware_local" in census:
+        census = {k: v for k, v in census.items() if k != "hardware_local"}
     state_census = _merge_private_census(census, raw_census)
     # 先从现有报告明细重算本轮标签并覆盖 census.badges（包括空数组），再进模型 / 叙事；
     # 旧缓存里的描述不能流入提示词，也不需要为标签变化重扫统计。
@@ -3213,7 +3603,7 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
                                         diagnostics=stage_diags, themes=themes_doc, narrative=narrative,
                                         assistant_name=_assistant_name(app))
     _attach_persona_hardware(angles_doc, census, semantic=semantic, themes=themes_doc, call=call_ang,
-                             lang=lang, ctx=ctx, diagnostics=stage_diags)
+                             lang=lang, ctx=ctx, diagnostics=stage_diags, local_hw=local_hw)
     _sync_p5_from_angles(narrative, angles_doc)
     _analysis_checkpoint(4)
     gate_failure = _host_generate_llm_gate(census, semantic, themes_doc, angles_doc,
@@ -3236,63 +3626,100 @@ def _generate_locked(app: "App", *, year: int, lang: str, force: bool, exclude: 
     deferred_versions: list[tuple[str, list[str]]] = []
     with _report_lock(app, year):
         with _restore_state_on_error(app, rollback):
-            with _publication_transaction(app):
+            # 状态读取 / 摘要 / 权限复核 / 发布准备全部在数据库写事务之外完成。
+            tx_state = load_state(app)
+            tx_same_year = _matches_year(tx_state, year)
+            tx_snapshot = _artifact_request_snapshot(app, tx_state)
+            tx_stale = False
+            if tx_same_year and entry_snapshot["aid"]:
+                if tx_snapshot["aid"] != entry_snapshot["aid"]:
+                    tx_stale = True
+                elif (tx_snapshot["exists"] != entry_snapshot["exists"]
+                      or tx_snapshot["deleted"] != entry_snapshot["deleted"]
+                      or tx_snapshot["lifecycle"] != entry_snapshot["lifecycle"]):
+                    tx_stale = True
+            if tx_stale:
+                # 并行期间发生删除 / 移入回收站 / 恢复 / 替换：删除优先，旧请求不得写回。
+                return _blocked_payload(year=year, lang=lang, timezone_name=str(tx_state.get("timezone") or ""),
+                                        note=_text("fail_note", lang), reason="artifact")
+            if (tx_same_year and entry_snapshot["aid"] and tx_snapshot["aid"] == entry_snapshot["aid"]
+                    and tx_snapshot["exists"] and tx_snapshot["deleted"] == 0):
+                publish_state = tx_state
+            else:
+                publish_state = _report_publish_state_for_new_request(app, tx_state) if tx_same_year else {}
+            guard = _publication_baseline(app, publish_state, check_state=True, digest_state=tx_state)
+            guard["state_prechecked"] = True  # 摘要刚刚由同一份 tx_state 在锁外算完
+            try:
+                _recheck_scope(app, expected_scope)
+            except PrivacyPolicyUnavailable as blocked:
+                log.warning("年终总结这轮不出（隐私策略读取失败）：%s", blocked)
+                return _privacy_blocked_generate(year, lang, tx_state)
+            plan = (_prepare_call_publish(app, html, title=title, state=publish_state, lang=lang,
+                                          guard=guard, year=year, rollback=rollback)
+                    if html else {"kind": "custom"})
+            art: dict = {}
+            outcome: dict | None = None
+            # 三段都算：语义 / 主题真调了模型也算 live（只看视角那一段会把「前两段回了正文」误报成 offline）
+            llm_flag = _llm_flag(call_sem, call_th, call_ang)
+            timings = {"semantics_ms": semantics_ms, "themes_ms": themes_ms, "angles_ms": angles_ms}
+            if html:
+                def _publish_tx() -> None:
+                    nonlocal art, outcome
+                    with _publication_transaction(app):
+                        try:
+                            # 模型 / 渲染 / 等事务期间都可能发生权限收紧或取消；进入事务后再核一次（只查轻量范围）。
+                            _recheck_scope_light(app, expected_scope)
+                        except PrivacyPolicyUnavailable as blocked:
+                            log.warning("年终总结这轮不出（隐私策略读取失败）：%s", blocked)
+                            outcome = _privacy_blocked_generate(year, lang, tx_state)
+                            return
+                        snap = _artifact_request_snapshot(app, tx_state)
+                        stale = False
+                        if tx_same_year and entry_snapshot["aid"]:
+                            if snap["aid"] != entry_snapshot["aid"]:
+                                stale = True
+                            elif (snap["exists"] != entry_snapshot["exists"]
+                                  or snap["deleted"] != entry_snapshot["deleted"]
+                                  or snap["lifecycle"] != entry_snapshot["lifecycle"]):
+                                stale = True
+                        if stale:
+                            outcome = _blocked_payload(
+                                year=year, lang=lang, timezone_name=str(tx_state.get("timezone") or ""),
+                                note=_text("fail_note", lang), reason="artifact")
+                            return
+                        art = _commit_call_publish(app, plan, html, title=title, state=publish_state,
+                                                   lang=lang, guard=guard, year=year, rollback=rollback,
+                                                   deferred_versions=deferred_versions)
+                        if stage_diags:
+                            log.info("annual_report stages %s", json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
+                        token = _REQUEST_TOKEN.get()
+                        if art.get("artifact_id") and token is not None and token.on_publish is not None:
+                            # 在成品写事务内把已受理的后台交付转换成待送，取消时与成品一起回滚。
+                            token.on_publish(art)
+                        if _request_cancelled():
+                            raise _RequestCancelled()
+                _run_registered_write(app, _publish_tx)
+            if outcome is not None:
+                _discard_call_publish(app, plan, rollback)
+                return outcome
+            if html and not art.get("artifact_id"):
+                _discard_call_publish(app, plan, rollback)
+            art = _finish_call_publish(app, plan, art, html=html, deferred_versions=deferred_versions)
+            should_remember = bool(art.get("artifact_id")) or not _dict(tx_state.get("artifact")).get("artifact_id")
+            if should_remember:
                 try:
-                    # 模型 / 渲染 / 等事务期间都可能发生权限收紧或取消；进入事务后再核一次，旧范围 / 已取消结果不得落盘。
+                    # 写回 state 前最后复核一次；失败会走 _restore_state_on_error 回滚产物与状态。
                     _recheck_scope(app, expected_scope)
                 except PrivacyPolicyUnavailable as blocked:
                     log.warning("年终总结这轮不出（隐私策略读取失败）：%s", blocked)
-                    return _privacy_blocked_generate(year, lang, load_state(app))
-                tx_state = load_state(app)
-                tx_same_year = _matches_year(tx_state, year)
-                tx_snapshot = _artifact_request_snapshot(app, tx_state)
-                tx_stale = False
-                if tx_same_year and entry_snapshot["aid"]:
-                    if tx_snapshot["aid"] != entry_snapshot["aid"]:
-                        tx_stale = True
-                    elif (tx_snapshot["exists"] != entry_snapshot["exists"]
-                          or tx_snapshot["deleted"] != entry_snapshot["deleted"]
-                          or tx_snapshot["lifecycle"] != entry_snapshot["lifecycle"]):
-                        tx_stale = True
-                if tx_stale:
-                    # 并行期间发生删除 / 移入回收站 / 恢复 / 替换：删除优先，旧请求不得写回。
-                    return _blocked_payload(year=year, lang=lang, timezone_name=str(tx_state.get("timezone") or ""),
-                                            note=_text("fail_note", lang), reason="artifact")
-                if (tx_same_year and entry_snapshot["aid"] and tx_snapshot["aid"] == entry_snapshot["aid"]
-                        and tx_snapshot["exists"] and tx_snapshot["deleted"] == 0):
-                    publish_state = tx_state
-                else:
-                    publish_state = _report_publish_state_for_new_request(app, tx_state) if tx_same_year else {}
-                guard = _publication_baseline(app, publish_state, check_state=True, digest_state=tx_state)
-                art = _call_publish(app, html, title=title, state=publish_state, lang=lang,
-                                    guard=guard, year=year, rollback=rollback,
-                                    deferred_versions=deferred_versions) if html else {}
-                # 三段都算：语义 / 主题真调了模型也算 live（只看视角那一段会把「前两段回了正文」误报成 offline）
-                llm_flag = _llm_flag(call_sem, call_th, call_ang)
-                timings = {"semantics_ms": semantics_ms, "themes_ms": themes_ms, "angles_ms": angles_ms}
-                if stage_diags:
-                    log.info("annual_report stages %s", json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
-                should_remember = bool(art.get("artifact_id")) or not _dict(tx_state.get("artifact")).get("artifact_id")
-                if should_remember:
-                    try:
-                        # 写回 state 前最后复核一次；失败会走 _restore_state_on_error 回滚产物与状态。
-                        _recheck_scope(app, expected_scope)
-                    except PrivacyPolicyUnavailable as blocked:
-                        log.warning("年终总结这轮不出（隐私策略读取失败）：%s", blocked)
-                        raise _ScopeChanged() from blocked
-                    _remember(app, tx_state, census=census, narrative=narrative, semantic=semantic, themes=themes_doc,
-                              angles=angles_doc, labels=labels, art=art, lang=lang, year=year,
-                              generated_at=generated_at,
-                              meta=_meta(llm=llm_flag, timings=timings, audit=audit, census=census_meta,
-                                         stages=stage_diags),
-                              state_census=state_census,
-                              remote_watermark=_census_remote_watermark(raw_census))
-                token = _REQUEST_TOKEN.get()
-                if art.get("artifact_id") and token is not None and token.on_publish is not None:
-                    # 在成品写事务内把已受理的后台交付转换成待送，取消时与成品一起回滚。
-                    token.on_publish(art)
-                if _request_cancelled():
-                    raise _RequestCancelled()
+                    raise _ScopeChanged() from blocked
+                _remember(app, tx_state, census=census, narrative=narrative, semantic=semantic, themes=themes_doc,
+                          angles=angles_doc, labels=labels, art=art, lang=lang, year=year,
+                          generated_at=generated_at,
+                          meta=_meta(llm=llm_flag, timings=timings, audit=audit, census=census_meta,
+                                     stages=stage_diags),
+                          state_census=state_census, local_hw=local_hw,
+                          remote_watermark=_census_remote_watermark(raw_census))
     for version_message, version_paths in deferred_versions:
         why = app.ws.version(version_message, paths=version_paths)
         if why and art.get("artifact_id"):
@@ -3309,7 +3736,7 @@ def generate(app: "App", *, force: bool = False, language: str | None = None,
     叙事与产物。llm 可用就把 llm.call 传下去；不可用（或每次都失败）则三段各自退回兜底，meta 里记 llm=offline。
 
     **采集口径变了就自动重扫**（判据在 `_census_of`）：落盘 census 的 `censused_with` 与当前 `CENSUS_VERSION`
-    不一致（含老 state.json 根本没有这个键）时走 force 的扫盘路径，日志与 `meta.census` 里留一句「采集口径变了，重扫」。
+    不一致（含老 state.json 根本没有这个键）时走 force 的扫盘路径，日志与 `meta.census` 里留一句「统计方式已更新，正在重新扫描」。
     重扫又没成功时回 `ok:false` 的失败体（`_blocked_payload`）：**不**拿旧 census 出卡，也不写产物 / 状态。
     同一授权、同年度、同语言、同一请求（含 force / exclude / 当前状态与产物生命周期）同时到达时只跑一次，
     等待者共享这一份在途结果；完成后立刻摘掉，不缓存旧结果。
@@ -3444,6 +3871,7 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
     entry_snapshot = _artifact_request_snapshot(app, state)
     entry_cached_digest = _state_digest(cached)
     census = _current_material(_without_private_census(_census_in_language(cached, lang)), ctx)
+    local_hw = state.get("hardware_local")
     state = {**state, **_current_material(
         {key: state.get(key) for key in ("semantics", "themes", "labels")}, ctx)}
     labels = state.get("labels")
@@ -3472,7 +3900,7 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
                                         diagnostics=stage_diags, themes=themes_doc, narrative=narrative,
                                         assistant_name=_assistant_name(app))
     _attach_persona_hardware(angles_doc, census, semantic=semantic, themes=themes_doc, call=call_ang,
-                             lang=lang, ctx=ctx, diagnostics=stage_diags)
+                             lang=lang, ctx=ctx, diagnostics=stage_diags, local_hw=local_hw)
     _sync_p5_from_angles(narrative, angles_doc)
     gate_failure = _host_reangle_llm_gate(census, angles_doc, call_ang)
     if gate_failure:
@@ -3495,62 +3923,88 @@ def _reangle_locked(app: "App", *, angle: "str | None", this_year: int, pre_ctx:
     deferred_versions: list[tuple[str, list[str]]] = []
     with _report_lock(app, this_year):
         with _restore_state_on_error(app, rollback):
-            with _publication_transaction(app):
+            try:
+                # 换视角期间权限范围收紧或取消：进入写事务前复核（重活不占库锁）。
+                now_ctx = _recheck_scope(app, expected_scope)
+            except PrivacyPolicyUnavailable as blocked:
+                log.warning("年终总结换视角这轮不出（隐私策略读取失败）：%s", blocked)
+                return _privacy_blocked_reangle(this_year, lang, load_state(app))
+            tx_state = load_state(app)
+            tx_cached = tx_state.get("census") if isinstance(tx_state.get("census"), dict) else {}
+            if not _matches_year(tx_state, this_year) or not tx_cached.get("schema"):
+                raise RpcError("not_found", _text("reangle_not_found", lang))
+            if expected_lang is not None and _norm_lang(_language(app)) != lang:
+                raise _ScopeChanged()
+            tx_snapshot = _artifact_request_snapshot(app, tx_state)
+            if _artifact_changed(entry_snapshot, tx_snapshot):
+                # 并行期间产物被删除 / 移入回收站 / 恢复 / 替换：删除优先，不写回旧视角。
+                return _artifact_blocked_reangle(this_year, lang, tx_state)
+            if _state_digest(tx_cached) != entry_cached_digest:
+                # 并行期间别人写入了新盘面：本请求计算的是旧盘面，交回入口按新盘面重来。
+                raise _ScopeChanged()
+            if (_policy_incomplete(now_ctx) or not _census_policy_matches(tx_cached, now_ctx)
+                    or not _privacy_scope_matches(tx_cached, now_ctx) or _registry_changed(tx_cached, now_ctx)):
+                raise RpcError("conflict", _text("reangle_conflict", lang))
+            guard = _publication_baseline(app, tx_state, check_state=True)
+            guard["state_prechecked"] = True
+            plan = (_prepare_call_publish(app, html, title=title, state=tx_state, lang=lang,
+                                          guard=guard, year=year, rollback=rollback)
+                    if html else {"kind": "custom"})
+            art: dict = {}
+            outcome: dict | None = None
+            llm_flag = _llm_flag(call_ang)
+            timings = {"semantics_ms": 0, "themes_ms": 0, "angles_ms": angles_ms, "reused_ms": reused_ms}
+            if html:
+                def _publish_tx() -> None:
+                    nonlocal art, outcome
+                    with _publication_transaction(app):
+                        try:
+                            _recheck_scope_light(app, expected_scope)
+                        except PrivacyPolicyUnavailable as blocked:
+                            log.warning("年终总结换视角这轮不出（隐私策略读取失败）：%s", blocked)
+                            outcome = _privacy_blocked_reangle(this_year, lang, tx_state)
+                            return
+                        snap = _artifact_request_snapshot(app, tx_state)
+                        if _artifact_changed(entry_snapshot, snap):
+                            outcome = _artifact_blocked_reangle(this_year, lang, tx_state)
+                            return
+                        art = _commit_call_publish(app, plan, html, title=title, state=tx_state,
+                                                   lang=lang, guard=guard, year=year, rollback=rollback,
+                                                   deferred_versions=deferred_versions)
+                        if stage_diags:
+                            log.info("annual_report stages %s", json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
+                        token = _REQUEST_TOKEN.get()
+                        if art.get("artifact_id") and token is not None and token.on_publish is not None:
+                            # 在成品写事务内把已受理的后台交付转换成待送，取消时与成品一起回滚。
+                            token.on_publish(art)
+                        if _request_cancelled():
+                            raise _RequestCancelled()
+                _run_registered_write(app, _publish_tx)
+            if outcome is not None:
+                _discard_call_publish(app, plan, rollback)
+                return outcome
+            if html and not art.get("artifact_id"):
+                _discard_call_publish(app, plan, rollback)
+            art = _finish_call_publish(app, plan, art, html=html, deferred_versions=deferred_versions)
+            census_meta = _census_meta(reused=True, rescanned=False, reason="language" if changed_language else "",
+                                       note=_text("language_reused_note", lang) if changed_language else "",
+                                       censused_with=cached.get("censused_with"))
+            if art.get("artifact_id") or not _dict(tx_state.get("artifact")).get("artifact_id"):
                 try:
-                    # 换视角期间权限范围收紧或取消：进入事务后复核，旧范围结果不得发布。
-                    now_ctx = _recheck_scope(app, expected_scope)
+                    # 写回 state 前最后复核一次；失败会走 _restore_state_on_error 回滚产物与状态。
+                    _recheck_scope(app, expected_scope)
                 except PrivacyPolicyUnavailable as blocked:
                     log.warning("年终总结换视角这轮不出（隐私策略读取失败）：%s", blocked)
-                    return _privacy_blocked_reangle(this_year, lang, load_state(app))
-                tx_state = load_state(app)
-                tx_cached = tx_state.get("census") if isinstance(tx_state.get("census"), dict) else {}
-                if not _matches_year(tx_state, this_year) or not tx_cached.get("schema"):
-                    raise RpcError("not_found", _text("reangle_not_found", lang))
-                if expected_lang is not None and _norm_lang(_language(app)) != lang:
-                    raise _ScopeChanged()
-                tx_snapshot = _artifact_request_snapshot(app, tx_state)
-                if _artifact_changed(entry_snapshot, tx_snapshot):
-                    # 并行期间产物被删除 / 移入回收站 / 恢复 / 替换：删除优先，不写回旧视角。
-                    return _artifact_blocked_reangle(this_year, lang, tx_state)
-                if _state_digest(tx_cached) != entry_cached_digest:
-                    # 并行期间别人写入了新盘面：本请求计算的是旧盘面，交回入口按新盘面重来。
-                    raise _ScopeChanged()
-                if (_policy_incomplete(now_ctx) or not _census_policy_matches(tx_cached, now_ctx)
-                        or not _privacy_scope_matches(tx_cached, now_ctx) or _registry_changed(tx_cached, now_ctx)):
-                    raise RpcError("conflict", _text("reangle_conflict", lang))
-                guard = _publication_baseline(app, tx_state, check_state=True)
-                art = _call_publish(app, html, title=title, state=tx_state, lang=lang,
-                                    guard=guard, year=year, rollback=rollback,
-                                    deferred_versions=deferred_versions) if html else {}
-                llm_flag = _llm_flag(call_ang)
-                timings = {"semantics_ms": 0, "themes_ms": 0, "angles_ms": angles_ms, "reused_ms": reused_ms}
-                if stage_diags:
-                    log.info("annual_report stages %s", json.dumps(stage_diags, ensure_ascii=False, sort_keys=True))
-                census_meta = _census_meta(reused=True, rescanned=False, reason="language" if changed_language else "",
-                                           note=_text("language_reused_note", lang) if changed_language else "",
-                                           censused_with=cached.get("censused_with"))
-                if art.get("artifact_id") or not _dict(tx_state.get("artifact")).get("artifact_id"):
-                    try:
-                        # 写回 state 前最后复核一次；失败会走 _restore_state_on_error 回滚产物与状态。
-                        _recheck_scope(app, expected_scope)
-                    except PrivacyPolicyUnavailable as blocked:
-                        log.warning("年终总结换视角这轮不出（隐私策略读取失败）：%s", blocked)
-                        raise _ScopeChanged() from blocked
-                    _remember(app, tx_state, census=census, narrative=narrative, semantic=semantic, themes=themes_doc,
-                              angles=angles_doc, labels=labels, art=art, lang=lang, year=year,
-                              generated_at=generated_at,
-                              meta=_meta(llm=llm_flag, timings=timings, audit=audit, census=census_meta,
-                                         stages=stage_diags),
-                              state_census=state_census,
-                              remote_watermark=(str(tx_state.get("remote_watermark"))
-                                                if isinstance(tx_state.get("remote_watermark"), str)
-                                                else _census_remote_watermark(tx_state.get("census"))))
-                token = _REQUEST_TOKEN.get()
-                if art.get("artifact_id") and token is not None and token.on_publish is not None:
-                    # 在成品写事务内把已受理的后台交付转换成待送，取消时与成品一起回滚。
-                    token.on_publish(art)
-                if _request_cancelled():
-                    raise _RequestCancelled()
+                    raise _ScopeChanged() from blocked
+                _remember(app, tx_state, census=census, narrative=narrative, semantic=semantic, themes=themes_doc,
+                          angles=angles_doc, labels=labels, art=art, lang=lang, year=year,
+                          generated_at=generated_at,
+                          meta=_meta(llm=llm_flag, timings=timings, audit=audit, census=census_meta,
+                                     stages=stage_diags),
+                          state_census=state_census, local_hw=local_hw,
+                          remote_watermark=(str(tx_state.get("remote_watermark"))
+                                            if isinstance(tx_state.get("remote_watermark"), str)
+                                            else _census_remote_watermark(tx_state.get("census"))))
     for version_message, version_paths in deferred_versions:
         why = app.ws.version(version_message, paths=version_paths)
         if why and art.get("artifact_id"):
@@ -3902,6 +4356,7 @@ async def _generation_thread(token: _RequestToken, fn: Any, *, idle_s: float,
                              stage_cb: Callable[[str, str], None] | None = None) -> Any:
     """取得线程名额才开始计时。只有确认的新批次或向前推进的生成步骤能延长截止时间。"""
     loop = asyncio.get_running_loop()
+    token.loop = loop
     timer = asyncio.timeout(None)
     watching = True
 
@@ -3957,6 +4412,10 @@ async def call_thread(fn: Any, *, kind: str, name: str) -> Any:
     旧工作线程可能还在后台收尾（线程停不了），但它已带取消标记：扫描 / 模型 / 渲染之后的权限复核会拒绝
     发布或写回；新请求不会再挂在它的在途登记或按年报告锁上。"""
     token = _RequestToken()
+    try:
+        token.loop = asyncio.get_running_loop()
+    except RuntimeError:
+        token.loop = None
     try:
         if kind == "annual_report" and name == "annual_report.generate":
             return await _generation_thread(token, fn, idle_s=jobs_policy.spec(kind).timeout_s)

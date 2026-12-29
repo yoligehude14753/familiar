@@ -117,3 +117,26 @@ test('settingsRows 经英文插件处理：先剥 zh 搜索别名词表，再继
   assert.ok(code.includes('"Main features"') && code.includes('"Data sources"') && code.includes('"Permissions"') && code.includes('"About"'),
     '设置侧栏 / 分区标题已换成英文译文')
 })
+
+test('D2：英文资源只用半角撇号，英文页面优先使用系统西文字体', () => {
+  assert.doesNotMatch(Object.values(en).join('\n'), /\u2019/)
+  assert.match(fs.readFileSync('src/styles.css', 'utf8'), /:root:lang\(en\)\s*\{\s*--font: system-ui,[^;]*"Noto Sans SC"/)
+})
+
+test('P0-6/7/8/9：检视、重跑、设备授权和访客界面经过真实翻译函数后无中文文案或内部标识', () => {
+  for (const page of ['ReviewReport', 'IterationDetail', 'ProjectSettings', 'Participant']) {
+    const code = fs.readFileSync('src/pages/' + page + '.tsx', 'utf8')
+    const missing = new Set<string>()
+    const visible = maskComments(translateCode(code, en, missing))
+    assert.deepEqual([...missing], [], page)
+    assert.doesNotMatch(visible, /[\u4e00-\u9fff]/, page)
+    assert.doesNotMatch(visible, /r\.profile|r\.model\?\.id|e\.model_label \|\| e\.review_model_id|,\s*reason\)/, page)
+  }
+})
+
+test('P0-31/32：缺少数据时不展示破折号，遗忘卡与数据恢复不用内部术语', () => {
+  for (const file of ['pages/ShareCompute.tsx', 'components/ParticipantSharePanel.tsx', 'lib/runtimeEnv.ts', 'lib/forgetCard.ts', 'lib/dataOps.ts']) {
+    const code = maskComments(fs.readFileSync('src/' + file, 'utf8'))
+    assert.doesNotMatch(code, /['"][^'"\n]*(?:—|冷备|换库|一致性收尾|数据库里的任何一行|换一代)[^'"\n]*['"]/, file)
+  }
+})

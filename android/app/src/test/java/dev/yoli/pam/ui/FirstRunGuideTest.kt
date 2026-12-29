@@ -54,16 +54,12 @@ class FirstRunGuideTest {
     // ── ① 文案与数字：逐条与计划原文比对（照设计文档手写期望值，不由实现反推） ──
 
     @Test fun dataSourcesStepCopyIsVerbatimFromThePlan() {
-        // 顶栏 + 顶部说明（DataSources.tsx:41 原文）+ 分组
         assertEquals("数据源", zh1("guide_ds_title"))
-        assertEquals(
-            "这些是我在读的内容，用来更了解你。关掉「读取」后不再读新的，已经读到的还在；要删掉请点「删除读到的内容」。",
-            zh1("guide_ds_intro"),
-        )
-        // 分组名：旧值「Familiar 主机」里的「主机」是内部说法（术语表 §1），已改成「这台电脑上的 Familiar」。
+        assertFalse("guide_ds_intro" in zh || "guide_ds_intro" in en)
+        // 手机可以连接远端的 Familiar。
         // 这一句必须与数据源页真实分组 ds_pf_core 逐字相等 —— 详见 guideGroupIsTheSameStringAsTheRealDataSourcesPageGroup
-        assertEquals("这台电脑上的 Familiar", zh1("guide_ds_group"))
-        assertEquals("Familiar on this computer", en1("guide_ds_group"))
+        assertEquals("你连接的 Familiar", zh1("guide_ds_group"))
+        assertEquals("Connected Familiar", en1("guide_ds_group"))
         // 4 行 Agent 会话：名字 / 进度格式 / 更新时间 / 开关
         assertEquals("Claude Code 会话", zh1("guide_src_claude"))
         assertEquals("DSH 会话", zh1("guide_src_dsh"))
@@ -85,17 +81,10 @@ class FirstRunGuideTest {
             listOf("Claude Code 会话", "DSH 会话", "Antigravity 会话", "Codex 会话"),
             TourPreview.SOURCES.map { zh1(resName(it.name)) },
         )
-        // 第 1 步气泡：旧句「各 AI 的对话自动汇总到这里。」缺主语、也没交代「已经连上」，已废
-        assertEquals(
-            "已经连上 Familiar 了。你在 Claude Code、Codex 这些 AI 工具里的对话，会自动汇总到这里。",
-            zh1("guide_body_ds"),
-        )
-        assertEquals(
-            "You are connected to Familiar now. Conversations from AI tools on this computer, like Claude Code and Codex, are gathered here.",
-            en1("guide_body_ds"),
-        )
-        // 第一句先交代「已经连上」：导览不再凭空盖上来，用户读得出「先加入这台电脑」这一步发生过
-        assertTrue("第 1 步第一句必须是「已经连上 Familiar 了。」", zh1("guide_body_ds").startsWith("已经连上 Familiar 了。"))
+        assertEquals("AI 工具会话", zh1("guide_heading_ds"))
+        assertEquals("AI tool sessions", en1("guide_heading_ds"))
+        assertEquals("常用 AI 工具的对话自动汇总", zh1("guide_body_ds"))
+        assertEquals("Familiar automatically gathers conversations from the AI tools you use.", en1("guide_body_ds"))
     }
 
     @Test fun goalsStepCopyIsVerbatimFromThePlan() {
@@ -118,14 +107,11 @@ class FirstRunGuideTest {
         )
         // 状态：第 1、3 行「正在做…」，第 2 行「等你定」
         assertEquals(listOf(true, false, true), TourPreview.GOALS.map { it.doing })
-        // 第 2 步气泡：旧句「停下的事，后台会自己接着做。」缺主语、「后台」是内部说法，已废
-        assertEquals("上次没做完的事，会自动接着往下做；要你拿主意时会标「等你定」。", zh1("guide_body_goals"))
-        assertEquals(
-            "Things you left unfinished carry on by themselves; when your call is needed they are marked “Your call”.",
-            en1("guide_body_goals"),
-        )
-        // 正文引用的状态词必须就是屏幕上那一行真实显示的那句（GoalStateLine → ls_waiting），不许自己另造一个说法。
-        // Web en 现在正是反例：正文写 “Waiting on you”、标签是 “Your call”；Android 这边钉住两者相等，不跟它错。
+        assertEquals("没做完接着做", zh1("guide_heading_goals"))
+        assertEquals("Pick up where you left off", en1("guide_heading_goals"))
+        assertEquals("上次停下的事会自动继续，需要确认时标「等你定」", zh1("guide_body_goals"))
+        assertEquals("Work resumes automatically until a task is marked “Your call”.", en1("guide_body_goals"))
+        // 正文引用的状态词须与真实目标页一致。
         val loopZh = strings("android/app/src/main/res/values/strings_loop.xml")
         val loopEn = strings("android/app/src/global/res/values/strings_loop.xml")
         assertTrue(
@@ -142,27 +128,34 @@ class FirstRunGuideTest {
         assertEquals("mili", zh1("guide_chat_title"))
         assertEquals("mili", en1("guide_chat_title"))
         assertEquals("帮我整理一下我最近没做完的想法", zh1(resName(TourPreview.USER_BUBBLE)))
+        assertEquals("Which tasks are still open?", en1(resName(TourPreview.USER_BUBBLE)))
+        assertEquals("有 3 件事还没做完，关西行程等你确认。", zh1(resName(TourPreview.ASSISTANT_REPLY)))
+        assertEquals("Two are underway and one needs your OK.", en1(resName(TourPreview.ASSISTANT_REPLY)))
+        assertEquals(listOf("json", "html", "xlsx"), TourPreview.GOALS.map { it.ext })
+        assertEquals(listOf(false, true, false), TourPreview.GOALS.map { it.ready })
+        assertEquals(TourPreview.GOALS.filterNot { it.doing }, TourPreview.GOALS.filter { it.ready })
         assertEquals(
-            listOf(
-                "翻了你在 Claude Code、Antigravity、Codex 和 DSH 里的记录，有 3 件之前停下的事，我已经在后台接着做了：",
-                "1. 春节关西 6 天行程（Antigravity · 12月2日）：按地铁换乘和退改政策挑好了 3 家酒店，行程表也排完了，放着等你确认。",
-                "2. 像素肉鸽数值与存档（Claude Code · 11月28日）：后台正在跑第 11 轮数值模拟和存档测试，跑完把对比表发你。",
-                "3. 美股定投仓位复盘（DSH · 11月19日）：后台正在拉近 3 年回测数据，做完整理成年度调仓记录。",
-                "这台电脑的额度不设上限，这三件会一直推完；有哪件想先看或改方向，直接说就行。",
-            ),
-            TourPreview.ASSISTANT_PARAGRAPHS.map { zh1(resName(it)) },
+            listOf("第 11 轮数值模拟和存档测试进行中", "行程表已备好，等你确认", "正在拉取近 3 年的回测数据"),
+            TourPreview.GOALS.map { zh1(resName(it.progress)) },
+        )
+        assertEquals(
+            listOf("Round 11 of balance and save tests underway", "Itinerary ready for your approval", "Fetching 3 years of backtest data"),
+            TourPreview.GOALS.map { en1(resName(it.progress)) },
         )
         assertEquals("消息", zh1("guide_chat_placeholder"))
-        // 第 3 步正文本来就通顺，Web 与 Android 都没改（不为了改而改）
-        assertEquals("想做什么，直接在这里说。", zh1("guide_body_chat"))
-        assertEquals("Just say what you want right here.", en1("guide_body_chat"))
-        // 末段「这台机器」→「这台电脑」：设备口径一律写「这台电脑」，「机器」不是产品里的说法
-        assertFalse("演示回复末段不许再出现「这台机器」", "这台机器" in zh1("guide_chat_a5"))
-        assertFalse("en 末段不许再出现 This machine", "This machine" in en1("guide_chat_a5"))
+        assertEquals("直接说就行", zh1("guide_heading_chat"))
+        assertEquals("Just ask", en1("guide_heading_chat"))
+        assertEquals("想查进度、改方向或派新任务，直接发消息", zh1("guide_body_chat"))
+        assertEquals("Message me to check progress, change plans or start a task.", en1("guide_body_chat"))
+        assertFalse((zh.keys + en.keys).any { it.matches(Regex("guide_chat_a[0-9]+")) })
+        for (copy in zh.values + en.values) {
+            assertFalse(Regex("示例|演示|仅用于展示|Sample|preview|这台电脑|这台机器|this computer|this machine|额度|unlimited", RegexOption.IGNORE_CASE).containsMatchIn(copy))
+        }
     }
 
     @Test fun tourChromeCopyMatchesTheContract() {
-        assertEquals("示例", zh1("guide_sample"))
+        assertFalse("guide_done_note" in zh || "guide_done_note" in en)
+        assertFalse("guide_sample" in zh || "guide_sample" in en)
         assertEquals("%1\$d/3", zh1("guide_step_fmt"))
         assertEquals("上一步", zh1("guide_back"))
         assertEquals("跳过", zh1("guide_skip"))
@@ -173,8 +166,6 @@ class FirstRunGuideTest {
         assertEquals("1/3", formatted(zh1("guide_step_fmt"), 1))
         assertEquals("2/3", formatted(zh1("guide_step_fmt"), 2))
         assertEquals("3/3", formatted(zh1("guide_step_fmt"), 3))
-        // 英文：轻标是 Sample（契约 §3.3）
-        assertEquals("Sample", en1("guide_sample"))
         assertEquals("%1\$d/3", en1("guide_step_fmt"))
     }
 
@@ -189,11 +180,10 @@ class FirstRunGuideTest {
     @Test fun guideGroupIsTheSameStringAsTheRealDataSourcesPageGroup() {
         assertEquals("导览分组名必须等于数据源页真实分组（zh）", zhDs["ds_pf_core"], zh1("guide_ds_group"))
         assertEquals("导览分组名必须等于数据源页真实分组（en）", enDs["ds_pf_core"], en1("guide_ds_group"))
-        // 两边都是「这台电脑上的 Familiar」/「Familiar on this computer」，与 Web lib/sources.ts 的 platform='core' 同一句
-        assertEquals("这台电脑上的 Familiar", zh1("guide_ds_group"))
-        assertEquals("Familiar on this computer", en1("guide_ds_group"))
-        assertEquals("这台电脑上的 Familiar", zhDs["ds_pf_core"])
-        assertEquals("Familiar on this computer", enDs["ds_pf_core"])
+        assertEquals("你连接的 Familiar", zh1("guide_ds_group"))
+        assertEquals("Connected Familiar", en1("guide_ds_group"))
+        assertEquals("你连接的 Familiar", zhDs["ds_pf_core"])
+        assertEquals("Connected Familiar", enDs["ds_pf_core"])
         // 真源头也接上：数据源页的分组表里 "core" 指着 ds_pf_core
         assertTrue(
             "DataSources.kt 的 PLATFORMS 要把 \"core\" 指向 ds_pf_core",
@@ -203,16 +193,16 @@ class FirstRunGuideTest {
 
     /**
      * 用户可见文案的术语纪律（与 Web 的 firstRunGuide.test.ts / dataSources.test.ts 同一张表）：
-     * 不出现「主机 / Core / 中继 / 本机核 / 配对码 / token」，要分机器就写「这台电脑」「其他设备」。
+     * 不出现「主机 / Core / 中继 / 本机核 / 配对码 / token」，要分设备就写「你连接的 Familiar」「其他设备」。
      * 导览三步是用户第一次看到的字，这里是最后一道闸。
      */
     @Test fun guideCopyHasNoInternalTerms() {
-        val bannedZh = listOf("主机", "中继", "本机核", "配对码", "接入码", "服务端", "数据空间", "Core", "token", "Token", "relay", "Relay")
+        val bannedZh = listOf("这台电脑", "主机", "中继", "本机核", "配对码", "接入码", "服务端", "数据空间", "Core", "token", "Token", "relay", "Relay")
         val zhUserFacing = zh.filterKeys { it.startsWith("guide_") } + mapOf("ds_pf_core" to zhDs.getValue("ds_pf_core"))
         for ((k, v) in zhUserFacing) {
             for (w in bannedZh) assertFalse("$k = 「$v」里出现了内部词「$w」", w in v)
         }
-        val bannedEn = listOf("host", "Host", "Core", "relay", "Relay", "token", "Token", "pairing code")
+        val bannedEn = listOf("this computer", "host", "Host", "Core", "relay", "Relay", "token", "Token", "pairing code")
         val enUserFacing = en.filterKeys { it.startsWith("guide_") } + mapOf("ds_pf_core" to enDs.getValue("ds_pf_core"))
         for ((k, v) in enUserFacing) {
             for (w in bannedEn) assertFalse("$k = 「$v」里出现了内部词「$w」", w in v)
@@ -348,21 +338,22 @@ class FirstRunGuideTest {
         assertFalse("不新开 Activity", Regex("""class \w+\s*:\s*(Component)?Activity""").containsMatchIn(s))
         assertFalse("不自造路由", "NavHost" in s || "navController" in s)
         assertTrue("走既有 client，不新造调用栈", "OnboardingApi(g.client)" in s)
-        // 三步各自的落点：顶栏页面名 + 轻标「示例」；收尾回到真实主聊天
+        // 三步各自的落点：顶栏页面名；收尾回到真实主聊天
         assertTrue("数据源页顶栏", "R.string.guide_ds_title" in s)
         assertTrue("目标页顶栏", "R.string.guide_goals_title" in s)
         assertTrue("聊天页顶栏", "R.string.guide_chat_title" in s)
-        assertTrue("统一轻标「示例」", "R.string.guide_sample" in s)
+        assertFalse("不显示轻标或读取说明", "guide_sample" in s || "guide_ds_intro" in s)
         assertTrue("收尾回到干净的主聊天（整页导航）", "onGoChat()" in s)
     }
 
     @Test fun everyStringShipsInBothLanguages() {
         assertEquals("中英两份键必须一一对应", zh.keys, en.keys)
         for (k in listOf(
-            "guide_sample", "guide_step_fmt", "guide_back", "guide_skip", "guide_next", "guide_start",
-            "guide_ds_title", "guide_ds_intro", "guide_ds_group", "guide_body_ds",
-            "guide_goals_title", "guide_goal_handoff_fmt", "guide_body_goals",
-            "guide_chat_title", "guide_chat_user", "guide_chat_a1", "guide_chat_a5", "guide_chat_placeholder", "guide_body_chat",
+            "guide_step_fmt", "guide_back", "guide_skip", "guide_next", "guide_start",
+            "guide_ds_title", "guide_heading_ds", "guide_ds_group", "guide_body_ds",
+            "guide_goals_title", "guide_heading_goals", "guide_goal_handoff_fmt", "guide_body_goals",
+            "guide_card_pixel", "guide_card_kansai", "guide_card_portfolio",
+            "guide_chat_title", "guide_chat_user", "guide_chat_reply", "guide_heading_chat", "guide_chat_placeholder", "guide_body_chat",
         )) {
             assertTrue("缺中文 $k", k in zh)
             assertTrue("缺英文 $k", k in en)
@@ -476,7 +467,13 @@ class FirstRunGuideTest {
         // 聊天：真实 ui/ChatMessage.kt::MessageItem（interactive = false 关掉长按菜单 / 滑动回复 / 双击心情 / 选中）
         assertTrue("第 3 步复用真实 MessageItem（用户气泡）", "m = TourPreview.userMsg()" in s)
         assertTrue("第 3 步复用真实 MessageItem（Familiar 气泡）", "m = TourPreview.assistantMsg()" in s)
-        assertTrue("演示态关掉气泡交互", "interactive = false" in s)
+        val chat = s.substringAfter("private fun ChatTourStep(").substringBefore("private fun ")
+        val anchor = chat.substringAfter("testTag(Guide.ANCHOR_CHAT)").substringBefore("    }\n    Spacer")
+        assertTrue("用户提问和回复都在高光内", "TourPreview.userMsg()" in anchor && "TourPreview.assistantMsg()" in anchor)
+        assertEquals(2, Regex("interactive = false").findAll(anchor).count())
+        assertTrue("卡片复用相同目标与文件图标", "TourPreview.GOALS.forEach" in anchor && "FileBadge(row.ext)" in anchor)
+        assertTrue("卡片显示目标标题、状态和网页类型", "tr(row.title)" in anchor && "tr(row.progress)" in anchor && "R.string.fc_type_site" in anchor)
+        assertFalse("只读卡不挂载交互与请求", ".clickable" in anchor || "FileCard(" in anchor || ".request(" in anchor)
         // 以前手画的那几套「长得像」的行必须已经不在了
         for (gone in listOf("SourceRowPreview", "GoalRowPreview", "SourceRowLive")) {
             assertFalse("手画的行组件 $gone 还在", "private fun $gone(" in s)

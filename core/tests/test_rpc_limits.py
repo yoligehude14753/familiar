@@ -322,7 +322,7 @@ async def test_non_droppable_evicts_droppable_before_disconnecting(monkeypatch):
     c.offer("b")
     c.offer("c")
     c.offer("d")  # 满：先挤掉可丢的 a，不断开
-    assert not c._dead and [t for t, _ in c._q] == ["b", "c", "d"]
+    assert not c._dead and [(t, d) for t, d, _ in c._q] == [("b", False), ("c", False), ("d", False)]
     with pytest.raises(ConnectionError):
         c.offer("e")  # 队里没有可丢的了：断开
     assert c._dead

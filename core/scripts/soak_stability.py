@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import csv
 import json
 import math
 import os
@@ -299,12 +300,21 @@ def make_child_env(home: Path) -> dict:
 
 
 def _git(args: list[str]) -> str:
-    return subprocess.check_output(["git", "-C", str(ROOT.parent), *args], encoding="utf-8", timeout=15,
-                                   env={"PATH": os.environ.get("PATH", os.defpath), "GIT_OPTIONAL_LOCKS": "0"}).strip()
+    if not (ROOT.parent / ".git").exists():
+        raise SoakError("git metadata unavailable for --expect-sha")
+    try:
+        return subprocess.check_output(["git", "-C", str(ROOT.parent), *args], encoding="utf-8", timeout=15,
+                                       env={"PATH": os.environ.get("PATH", os.defpath), "GIT_OPTIONAL_LOCKS": "0"}).strip()
+    except subprocess.CalledProcessError as e:
+        raise SoakError(f"git {' '.join(args)} failed (exit {e.returncode})") from e
+    except OSError as e:
+        raise SoakError(f"git {' '.join(args)} failed ({type(e).__name__})") from e
 
 
 def verify_git_pin(expect_sha: str) -> str:
     head = _git(["rev-parse", "HEAD"]).lower()
+    if not head:
+        raise SoakError("git metadata unavailable for --expect-sha")
     if head != expect_sha:
         raise SoakError("git HEAD does not match --expect-sha")
     if _git(["status", "--porcelain", "--untracked-files=normal", "--", "core", "diary", "VERSION"]):
@@ -355,24 +365,84 @@ async def wait_ready(proc: subprocess.Popen, session: aiohttp.ClientSession, por
     raise SoakError(f"core startup timeout: {last}")
 
 
-def _psutil_rss_kib(pid: int) -> int:
-    # 沙箱里 ps 不可执行时的只读兜底；正常环境仍走 ps，RSS 必须为正的校验不变。
-    try:
-        import psutil
-
-        val = int(psutil.Process(pid).memory_info().rss // 1024)
-    except Exception as e:  # noqa: BLE001
-        raise SoakError("ps rss parse failed") from e
+def _valid_rss_kib(val: int, message: str = "rss invalid") -> int:
     if val <= 0:
-        raise SoakError("ps rss invalid")
+        raise SoakError(message)
     return val
 
 
+def _windows_tasklist_rss_kib(pid: int) -> int:
+    try:
+        r = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"], capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=5)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SoakError("tasklist rss failed") from e
+    if r.returncode != 0:
+        raise SoakError("tasklist rss failed")
+    for line in r.stdout.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        cols: list[str] = []
+        if line.startswith('"'):
+            try:
+                cols = next(csv.reader([line]))
+            except (csv.Error, StopIteration):
+                cols = []
+        if len(cols) < 2:
+            parts = line.split()
+            if len(parts) >= 5:
+                cols = [parts[0], parts[1], parts[2], parts[3], " ".join(parts[4:])]
+            else:
+                cols = parts
+        if len(cols) < 5 or not cols[1].strip().isdigit() or int(cols[1].strip()) != int(pid):
+            continue
+        digits = re.sub(r"[^\d]", "", cols[-1])
+        if digits:
+            return _valid_rss_kib(int(digits))
+    raise SoakError("tasklist rss parse failed")
+
+
+def _windows_wmi_rss_kib(pid: int) -> int:
+    cmd = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+           f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').WorkingSetSize"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError) as e:
+        raise SoakError("wmi rss failed") from e
+    if r.returncode != 0:
+        raise SoakError("wmi rss failed")
+    m = re.search(r"\d+", r.stdout or "")
+    if not m:
+        raise SoakError("wmi rss parse failed")
+    return _valid_rss_kib(int(m.group()) // 1024)
+
+
+def _windows_rss_kib(pid: int) -> int:
+    try:
+        return _windows_tasklist_rss_kib(pid)
+    except SoakError:
+        return _windows_wmi_rss_kib(pid)
+
+
+def _proc_rss_kib(pid: int) -> int:
+    try:
+        text = Path(f"/proc/{int(pid)}/status").read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        raise SoakError("ps unavailable and /proc rss unreadable") from e
+    m = re.search(r"^VmRSS:\s+(\d+)\s+kB", text, re.M)
+    if not m:
+        raise SoakError("rss parse failed")
+    return _valid_rss_kib(int(m.group(1)))
+
+
 def ps_rss_kib(pid: int) -> int:
+    if sys.platform == "win32":
+        return _windows_rss_kib(pid)
     try:
         r = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, encoding="utf-8", timeout=5)
     except (PermissionError, FileNotFoundError):
-        return _psutil_rss_kib(pid)
+        return _proc_rss_kib(pid)
     except (OSError, subprocess.SubprocessError) as e:
         raise SoakError("ps failed") from e
     if r.returncode != 0:
@@ -381,9 +451,7 @@ def ps_rss_kib(pid: int) -> int:
         val = int(r.stdout.strip().split()[0])
     except (ValueError, IndexError) as e:
         raise SoakError("ps rss parse failed") from e
-    if val <= 0:
-        raise SoakError("ps rss invalid")
-    return val
+    return _valid_rss_kib(val, "ps rss invalid")
 
 
 def db_wal_bytes(core) -> int:
@@ -465,8 +533,8 @@ async def execute(args, samples_fh, summary: dict, failures: list[str]) -> None:
     expect_sha = args.expect_sha
     mock = core = proc = log_fh = client = health = None
     try:
-        if not expect_sha:
-            summary["head_sha"] = _git(["rev-parse", "HEAD"])
+        if not expect_sha and (ROOT.parent / ".git").exists():  # 未固定版本时允许 git archive
+            summary["head_sha"] = _git(["rev-parse", "HEAD"]) or None
         if expect_sha:
             summary["head_sha"] = verify_git_pin(expect_sha)
             summary["git_clean"] = True

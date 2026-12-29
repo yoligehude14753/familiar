@@ -17,11 +17,40 @@ _ZH_WD = "一二三四五六日"
 _EN_WD = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _UNIT_ZH = {"s": "秒", "m": "分钟", "h": "小时", "d": "天"}
 _UNIT_EN = {"s": "second", "m": "minute", "h": "hour", "d": "day"}
+_LEGACY_BRAND = re.compile(r"(?<![A-Za-z0-9_./@+\\-])Puse(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
+_CHECK_ONLY_PREFIX = re.compile(
+    r"^\s*这是\s+(?:Puse|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。[ \t]*(?:\r?\n[ \t]*)*",
+    re.I | re.S,
+)
+_NOTHING_TO_DO = re.compile(r"\bnothing_to_do\b", re.I)
+_DEVICE_HINT = re.compile(r"(?:\bon\s+|在\s*)?\bdevice_id\s*=\s*[^\s,，;；。!?]+(?:\s*上)?", re.I)
+_TAIL_COMMAND = re.compile(
+    r"(?:^|(?:执行|运行|run|execute)\s+)tail\s+(?:(?:-[^\s]+\s+|\d+\s+)*(?:[~/\.][^\s。！？!?;；]*|[A-Za-z]:[\\/][^\s。！？!?;；]*))",
+    re.I,
+)
 
 
 def _clip(s: object, n: int) -> str:
     s = re.sub(r"\s+", " ", str(s or "")).strip()
     return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def _display_text(s: object, n: int) -> str:
+    return _clip(_LEGACY_BRAND.sub("Familiar", str(s or "")), n)
+
+
+def _prompt_summary(s: object, n: int) -> str:
+    text = _LEGACY_BRAND.sub("Familiar", str(s or ""))
+    text = _CHECK_ONLY_PREFIX.sub("", text, count=1)
+    shown = []
+    for part in re.split(r"(?<=[。！？!?;；])|(?<=\.)\s+|\r?\n+", text):
+        if not part.strip() or _NOTHING_TO_DO.search(part):
+            continue
+        part = _TAIL_COMMAND.sub("", _DEVICE_HINT.sub("", part)).strip()
+        bare = part.strip(" \t。！？!?;.；").lower()
+        if bare and bare not in {"执行", "运行", "run", "execute", "check", "inspect"}:
+            shown.append(part)
+    return _clip(" ".join(shown), n)
 
 
 def _at(dt: datetime, en: bool, ref: datetime | None = None) -> str:
@@ -100,7 +129,8 @@ def _first_run(key: str, lang: str, tz: tzinfo | None, now: datetime | None) -> 
 def _stop_text(a: dict, repeating: bool, en: bool, tz: tzinfo | None) -> str:
     parts = []
     if a.get("done_when"):
-        parts.append((f"it stops by itself once: {_clip(a['done_when'], 80)}" if en else f"达成「{_clip(a['done_when'], 80)}」就自动停止"))
+        done = _display_text(a["done_when"], 80)
+        parts.append((f"it stops by itself once: {done}" if en else f"达成「{done}」就自动停止"))
     if a.get("until"):
         s = str(a["until"]).strip()
         try:
@@ -125,9 +155,9 @@ def build(name: str, a: dict, lang: str, tz: tzinfo | None = None, *, goal_title
     en = lang == "en"
     upd = name == "cron.update"
     job = job or {}
-    title = _clip(a.get("title") or job.get("title") or "", 60)
+    title = _display_text(a.get("title") or job.get("title") or "", 60)
     key = a.get("schedule_key") or job.get("schedule_key") or ""
-    prompt = _clip(a.get("prompt") or job.get("prompt") or "", 220)
+    prompt = _prompt_summary(a.get("prompt") or job.get("prompt") or "", 220)
     when = when_text(key, lang, tz, now) if key else ""
     kind = sch.parse(sch.normalize(key))[0] if when else ""
     repeating = bool(kind) and kind != "runonce"
@@ -153,7 +183,8 @@ def build(name: str, a: dict, lang: str, tz: tzinfo | None = None, *, goal_title
     elif upd and a.get("enabled") is True:
         add("这次改动", "The change", "Turn it back on." if en else "重新打开。")
     if goal_title:
-        add("为什么设", "Why", f"To keep an eye on your goal “{goal_title}”." if en else f"为了帮你盯着目标「{_clip(goal_title, 40)}」。")
+        goal = _LEGACY_BRAND.sub("Familiar", str(goal_title)) if en else _display_text(goal_title, 40)
+        add("为什么设", "Why", f"To keep an eye on your goal “{goal}”." if en else f"为了帮你盯着目标「{goal}」。")
     elif not upd:
         add("为什么设", "Why", "You brought this up in this chat, so I'd like to follow it up for you." if en else "你在这段对话里提到了这件事，我想替你跟进。")
     if when:
@@ -166,8 +197,4 @@ def build(name: str, a: dict, lang: str, tz: tzinfo | None = None, *, goal_title
         add("什么时候停", "When it stops", _stop_text(a, repeating, en, tz))
     if (a.get("reminder") or "").lower() in ("check", "push", "notify", "always"):
         add("到点后", "Then", "The result lands in your chat and is pushed to your phone." if en else "结果会发到聊天里，并推送到手机。")
-    add("为什么先问你", "Why I'm asking", "I just read content from outside (a web page, a message or your phone screen), so I check with you before setting anything that runs on its own."
-        if en else "刚才读过外部内容（网页、消息或手机屏幕），凡是会自动运行的事，设之前先问你一声。")
-    add("取消或修改", "Cancel or change", "After you approve, find it in the Goals tab: pause it, change the time or cancel it. You can also just tell me."
-        if en else "同意后可在「目标」页里找到它：暂停、改时间或取消，也可以直接对我说。")
     return {"headline": headline, "category": "Scheduled task" if en else "定时任务", "fields": fields}

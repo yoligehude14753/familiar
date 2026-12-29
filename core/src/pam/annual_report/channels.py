@@ -479,8 +479,23 @@ def _official_host(host: str) -> bool:
     return bool(h) and any(h == base or h.endswith("." + base) for base in _OFFICIAL_HOSTS)
 
 
-def _local_endpoint(url: str, host: str) -> bool:
-    """本机 / 内网的 base_url 到底是不是本地推理服务：看域名字样与端口，两样都没有就不算。"""
+def is_remote_session(session: Any) -> bool:
+    """远端会话的回环地址属于它自己的设备。"""
+    return bool(_attr(session, "is_remote", False)
+                or str(_attr(session, "path", "")).startswith("node:")
+                or str(_attr(session, "source_path", "")).startswith("node:"))
+
+
+def model_channel(model: str) -> str:
+    """先认明确的中转前缀，避免把上游模型的参数量误判成本机部署。"""
+    name = str(model or "").strip()
+    if _RELAY_MODEL.match(name):
+        return "relay"
+    return "local" if _LOCAL_MODEL.search(name) else UNDETERMINED
+
+
+def _local_endpoint(url: str, host: str, *, remote: bool) -> bool:
+    """按引擎名或已知端口判定本地推理，回环地址还可由受管安装标记确认。"""
     text = f"{url} {host}".lower()
     if any(word in text for word in _LOCAL_ENDPOINT_WORDS):
         return True
@@ -488,16 +503,21 @@ def _local_endpoint(url: str, host: str) -> bool:
         port = urlsplit(url).port
     except ValueError:
         return False
-    return port in _LOCAL_INFERENCE_PORTS
+    if port in _LOCAL_INFERENCE_PORTS:
+        return True
+    if remote:
+        return False
+    try:
+        from ..model import compute_kind
+    except ImportError:  # 独立扫描环境没有宿主模型模块
+        return False
+    return compute_kind.is_local_url(url) and compute_kind._managed_local_marker(url)
 
 
-def _kind(sig: dict[str, Any]) -> str:
+def _kind(sig: dict[str, Any], *, remote: bool) -> str:
     """一份配置证据 → 渠道 id；证据只够说「中间隔了个服务」但说不清是什么，返回 UNDETERMINED。"""
-    model = str(sig.get("model") or "").strip().lower()
-    if model and _LOCAL_MODEL.search(model):
-        return "local"
-    if model and _RELAY_MODEL.match(model):
-        return "relay"
+    if channel := model_channel(sig.get("model")):
+        return channel
     url = str(sig.get("base_url") or "").strip()
     host = _host_of(url)
     if url:
@@ -508,7 +528,7 @@ def _kind(sig: dict[str, Any]) -> str:
         if private_host(host):
             # 本机 / 内网：可能是本地推理服务，也可能是本机网关（cockpit / grouter 这类转发到官方或中转）。
             # 配置里分不出来 —— 拿不准的宁愿不写。
-            return "local" if _local_endpoint(url, host) else UNDETERMINED
+            return "local" if _local_endpoint(url, host, remote=remote) else UNDETERMINED
         return "relay"  # 公网域名又不是官方 → 中转站
     if sig.get("subscription"):
         return "official_subscription"
@@ -527,24 +547,26 @@ def classify(session: Any, env: Any = None) -> str:
        `~/.codex/config.toml` 里**当前生效**那个 `model_providers.<model_provider>.base_url`、
        `~/.gemini/settings.json` 的 `security.auth.selectedType`、`~/.dsh/config*` 里的 base_url。
        host 是官方域 → 官方（有 Key 且不是登录态 → official_api，否则 official_subscription）；
-       是公网非官方域 → relay；是本机 / 内网 → 只有落在已知本地推理端口（11434 / 1234 / 8000 …）
-       或带 ollama / vllm 这类字样才判 local，其余拿不准。
+       是公网非官方域 → relay；是本机 / 内网 → 只有落在已知本地推理端口、带引擎字样
+       或有匹配的本机受管安装标记才判 local，其余拿不准。
 
-    元数据的取值顺序：函数参数 env → 会话自己挂的 `env` 属性（census 的轻量会话会把它设成 None）
-    → 本地配置文件。显式传 {} 表示「这台机器没有可用的配置元数据」→ 拿不准，不许偷偷去读磁盘。
+    元数据的取值顺序：函数参数 env → 会话自己的元数据 → 本地配置文件。
+    远端会话不借用宿主机的配置或受管安装标记。显式传 {} 也不走本地配置文件。
     """
     model = str(_attr(session, "model", "") or "").strip()
-    model_lc = model.lower()
-    if model_lc and _LOCAL_MODEL.search(model_lc):  # 模型名自带证据，优先级高于配置
-        return "local"
-    if model_lc and _RELAY_MODEL.match(model_lc):
-        return "relay"
+    if channel := model_channel(model):
+        return channel
     meta = env if env is not None else _attr(session, "env", None)
-    if meta is not None:
-        candidates = [_signals_from_env(_env_map(meta), model, _family(session))]
+    remote = is_remote_session(session)
+    base_url = _attr(session, "base_url", "")
+    if meta is not None or remote or base_url:
+        sig = _signals_from_env(_env_map(meta), model, _family(session))
+        if not sig["base_url"]:
+            sig["base_url"] = base_url
+        candidates = [sig]
     else:
         candidates = _config_signals(session, model)
-    kinds = {_kind(sig) for sig in candidates}
+    kinds = {_kind(sig, remote=remote) for sig in candidates}
     if len(kinds) == 1:  # 多份配置结论一致（或只有一份）才算判出来
         return kinds.pop()
     return UNDETERMINED  # 一份都没有 / 互相打架 → 拿不准

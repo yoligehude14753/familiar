@@ -15,7 +15,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { UPDATE_FAILED, installCoreUpdate, replaceCoreSafely } from '../dist/core-maintenance.js'
-import { haltKeeper, keeperEnv, runKeeper } from '../dist/core-keeper.js'
+import { haltKeeper, keeperEnv, keeperPipe, runKeeper } from '../dist/core-keeper.js'
+
+let testPipeSeq = 0
+const testPipe = (dir, name) => process.platform === 'win32'
+  ? keeperPipe(`test-${process.pid}-${++testPipeSeq}-${name}`)
+  : join(dir, name)
 import { PORT_ENV, SOLO_PORT, coreEnv, coreJsonPort, layoutPort, portMismatchHint, serveCommand } from '../dist/local-core.js'
 import { Updater } from '../dist/update.js'
 
@@ -87,7 +92,7 @@ test('D-2 回滚：replace 自己抛了也走 start，异常不往上漏给 IPC'
 
 test('D-2 真的：halt 一声，真看护把本机核强制停掉（quiesce force）再退出', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeper-halt-'))
-  const pipe = join(dir, 'k.sock')
+  const pipe = testPipe(dir, 'k.sock')
   const core = fakeCore({ up: true })
   const logs = []
   const keeper = runKeeper(core, (m) => logs.push(m), pipe, 20)
@@ -104,8 +109,8 @@ test('D-2 真的：halt 一声，真看护把本机核强制停掉（quiesce for
 
 test('D-2 halt 的三种结果：没有看护 = absent；占位上是不认 halt 的老版本 = refused（要按进程兜底）', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeper-halt-'))
-  assert.equal(await haltKeeper(join(dir, 'nobody.sock'), 2_000), 'absent', '压根没有占位')
-  const pipe = join(dir, 'old.sock')
+  assert.equal(await haltKeeper(testPipe(dir, 'nobody.sock'), 2_000), 'absent', '压根没有占位')
+  const pipe = testPipe(dir, 'old.sock')
   // 老版本看护：收下连接，一个字节都不回（暂停的 socket 不读的话，close 会一直等；测试结束前自己把它们掐掉）
   const conns = []
   const srv = createServer((s) => { conns.push(s); s.on('error', () => {}) })
@@ -121,11 +126,13 @@ test('D-2 halt 的三种结果：没有看护 = absent；占位上是不认 halt
 
 test('D-3 定责：端口是「起核的那只进程」的 env 决定的 —— 带 PAM_PORT 的新看护占不到占位，它那份端口从没进过 start()', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeper-port-'))
-  const pipe = join(dir, 'k.sock')
+  const pipe = testPipe(dir, 'k.sock')
   const atLogin = fakeCore({ up: true })   // 登录自启那只（HKCU Run 带不了环境变量）：env 里没有 PAM_PORT
   const fromShell = fakeCore({ up: true }) // 用户带 PAM_PORT=28610 起壳时新拉的那只
-  const first = runKeeper(atLogin, () => {}, pipe, 20)
+  const firstLogs = []
+  const first = runKeeper(atLogin, (m) => firstLogs.push(m), pipe, 20)
   await sleep(60)
+  assert.ok(firstLogs.includes('开始看护这台电脑上的 Familiar'), '首个看护必须真正占到占位，不能监听失败伪装通过')
   const logs = []
   await runKeeper(fromShell, (m) => logs.push(m), pipe, 20)
   assert.deepEqual(logs, ['已有这台电脑上的 Familiar 看护在运行'], '用户那只看护启动即退：占位在别人手里')

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from conftest import finish, mk
 
-SMALL_WINDOW = 16384
+SMALL_WINDOW = 8192
 
 
 def _with_learned(app, monkeypatch, model, tokens=SMALL_WINDOW):

@@ -15,16 +15,16 @@ def test_large_mixed_text_split():
     segments = split_by_budget([text], 8192)
     elapsed = perf_counter() - start
     assert elapsed < 0.5
-    assert len(segments) == 21
+    assert len(segments) == 16
     assert all(sum(map(estimate_text_budget, segment)) <= 8192 for segment in segments)
     assert "".join(piece for segment in segments for piece in segment) == text
 
 
 def test_round_after_combining_and_keep_unseparated_text():
-    assert split_by_budget(["中\n文\n字"], 4) == [["中\n文\n"], ["字"]]
+    assert split_by_budget(["中\n文\n字"], 2) == [["中\n"], ["文\n"], ["字"]]
+    assert split_by_budget(["中\n文\n字"], 4) == [["中\n文\n字"]]
     text = "中文abc🙂" * 20
     parts = split_by_budget([text], 5)
     assert all(estimate_text_budget(part) <= 5 for part, in parts)
     assert "".join(part for part, in parts) == text
-    with pytest.raises(ValueError):
-        split_by_budget(["中"], 1)
+    assert split_by_budget(["中"], 1) == [["中"]]

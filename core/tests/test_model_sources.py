@@ -2,11 +2,13 @@
 # 平台组停用时不偷偷走平台、主备时期用 ha.token 封的 key 标成解不开、导出不带 key。
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import stat
 import time
 import zipfile
+from contextlib import asynccontextmanager
 
 import pytest
 from aiohttp import web
@@ -27,6 +29,7 @@ class FakeOpenAI:
     def __init__(self):
         self.calls: list[tuple[str, dict]] = []
         self.mode: dict[str, str] = {}
+        self.tools_error: web.Response | None = None
         self.keys: dict[str, str] = {}
         self.model_modes: dict[str, dict] = {}
         self.model_calls: list[tuple[str, dict]] = []
@@ -53,11 +56,17 @@ class FakeOpenAI:
             return web.json_response({"error": {"message": f"Incorrect API key provided: {auth}"}}, status=401)
         if mode == "down":
             return web.json_response({"error": "engine restarting"}, status=503)
+        if body.get("tools") and self.tools_error is not None:
+            return self.tools_error
         msg: dict = {"role": "assistant", "content": "42"}
         has_img = any(isinstance(m.get("content"), list) and any(p.get("type") == "image_url" for p in m["content"]) for m in body["messages"])
         if has_img and mode == "noimg":
             return web.json_response({"error": {"message": "Invalid content type. image_url is only supported by certain models."}}, status=400)
-        if has_img:
+        if mode == "atem" and body.get("tools"):
+            msg["content"] = self.atem_tools
+        elif mode == "atem" and not (has_img or body.get("response_format")):
+            msg["content"] = self.atem_reply
+        elif has_img:
             msg["content"] = "红色"
         elif body.get("tools") and mode != "notools":
             msg = {"role": "assistant", "content": None, "tool_calls": [
@@ -144,14 +153,118 @@ async def test_set_runs_three_checks_and_saves(mapp, server, caplog):
     assert mapp.redactor.redact(f"token={KEY_A}") != f"token={KEY_A}"
 
 
-async def test_failed_test_explains_error_keeps_raw_in_detail_and_saves_nothing(mapp, server):
+@pytest.mark.parametrize("lang", ["zh", "en"])
+async def test_models_test_bad_key_has_no_provider_dump_on_add_or_edit(mapp, server, lang):
+    mapp.cfg.language = lang
+    server.keys["a"] = KEY_A
+    draft = {"preset": "custom", "base_url": f"{server.url}/a/v1", "key": "sk-bad-invalid-9999", "model": "m-a"}
+    for editing in (False, True):
+        if editing:
+            saved = await add(mapp, server, "a", KEY_A)
+            draft["id"] = saved["id"]
+        before = mapp.db.kv_get("models.sources")
+        result = await mapp.rpc_call("models.test", draft)
+        assert not result["ok"] and result["error_kind"] == "auth"
+        assert ("The API key" if lang == "en" else "API key 不对") in result["error"]
+        assert result["error_detail"] is None
+        assert result["checks"][0]["error"] == result["error"]
+        assert all(ck["error_detail"] is None for ck in result["checks"])
+        assert [ck["state"] for ck in result["checks"]] == ["fail", "skipped", "skipped", "skipped"]
+        blob = json.dumps(result, ensure_ascii=False)
+        for leak in ("LLMError", "HTTP 401", "Incorrect API key", "provider", "9999", "Bearer", "Traceback"):
+            assert leak not in blob
+        if lang == "en":
+            assert not any("一" <= ch <= "鿿" for ch in blob)
+        assert before == mapp.db.kv_get("models.sources")
+        if editing:
+            assert mapp.model_sources.key_file(saved["id"]).read_text() == KEY_A
+
+
+@pytest.mark.parametrize("lang,expected", [
+    ("zh", "这个模型没有按要求调用工具，请换用支持工具调用的模型。"),
+    ("en", "The model did not call the requested tool. Choose a model that supports tool calls."),
+])
+@pytest.mark.parametrize("status,payload", [
+    (500, {"error": {"code": 500, "message": "tools param requires --jinja flag", "type": "server_error"}}),
+    (400, {"object": "error", "message": '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set',
+           "type": "BadRequestError", "param": None, "code": 400}),
+    (500, {"error": {"message": "This model does not support tools"}}),
+    (422, {"error": {"message": "Function calling is currently not supported"}}),
+    (500, {"error": {"message": "Function calling for this model is not supported"}}),
+    (500, {"error": {"message": "Missing --tool-call-parser"}}),
+    (500, {"error": {"message": "Tool calling is disabled for this model"}}),
+    (500, {"error": {"message": "Tools are disabled"}}),
+    (500, {"error": {"message": "Tool is disabled"}}),
+])
+async def test_models_test_explicit_tools_rejection(mapp, server, status, payload, lang, expected):
+    mapp.cfg.language = lang
+    server.tools_error = web.json_response(payload, status=status)
+    result = await mapp.rpc_call("models.test", {"base_url": f"{server.url}/a/v1", "model": "m-a"})
+    checks = {c["id"]: c for c in result["checks"]}
+    assert not result["ok"] and checks["reply"]["ok"] and not checks["tools"]["ok"]
+    assert result["error_kind"] == checks["tools"]["error_kind"] == "tools_unsupported"
+    assert result["error"] == checks["tools"]["error"] == expected
+    assert result["error_detail"] is None and checks["tools"]["error_detail"] is None
+    assert checks["json_schema"]["state"] == checks["vision"]["state"] == "skipped"
+    assert [bool(body.get("tools")) for _, body in server.calls] == [False, True]
+
+
+@pytest.mark.parametrize("status,body,kind", [
+    (500, "internal server error", "upstream"),
+    (500, "", "upstream"),
+    (500, "internal error processing tools", "upstream"),
+    (500, "internal server error in tool-call-parser", "upstream"),
+    (500, "Internal server error: failed to set --tool-call-parser because memory allocation failed", "upstream"),
+    (502, "bad gateway", "upstream"),
+    (503, "tools param requires --jinja flag", "upstream"),
+    (400, "invalid function name in tools", "bad_request"),
+    (400, "This endpoint does not support parameter temperature when using tools", "bad_request"),
+    (422, "invalid tool schema", "bad_request"),
+])
+async def test_models_test_other_tools_errors_keep_original_kind(mapp, server, status, body, kind):
+    from pam.model.model_errors import message
+
+    server.tools_error = web.Response(text=body, status=status)
+    result = await mapp.rpc_call("models.test", {"base_url": f"{server.url}/a/v1", "model": "m-a"})
+    tools = result["checks"][1]
+    assert tools["id"] == "tools" and not tools["ok"]
+    assert result["error_kind"] == tools["error_kind"] == kind
+    assert result["error"] == tools["error"] == message(kind)
+
+
+@pytest.mark.parametrize(("reply", "tools", "passed"), [
+    (" to=self计算过程assistant to=user42", "valid", True),
+    (" to=self计算过程", "valid", False),
+    ("42", "hidden", False),
+    ("42", "missing_city", False),
+    ("42", "json", False),
+])
+async def test_atem_source_probe_checks_visible_reply_and_real_call(mapp, server, reply, tools, passed):
+    from types import SimpleNamespace
+    from pam.model.model_sources import _visible_reply_text
+    from test_inline_calls import ATEM
+
+    server.mode["a"] = "atem"
+    server.atem_reply = reply
+    server.atem_tools = {"valid": ATEM, "hidden": " to=self" + ATEM,
+                         "missing_city": ATEM.replace("上海", " "),
+                         "json": '{"name":"get_weather","arguments":{"city":"上海"}}'}[tools]
+    visible = _visible_reply_text(SimpleNamespace(text=reply))
+    assert visible == ("" if reply == " to=self计算过程" else "42")
+    result = await mapp.rpc_call("models.test", {"base_url": f"{server.url}/a/v1", "model": "muse-glimmer", "level": "basic"})
+    assert result["ok"] is passed
+    assert result["checks"][0]["ok"] == bool(visible)
+    assert result["checks"][1]["state"] == ("skipped" if not visible else "pass" if passed else "fail")
+
+
+async def test_failed_test_explains_error_without_raw_detail_and_saves_nothing(mapp, server):
     server.keys["a"] = KEY_A
     r = await mapp.rpc_call("models.set", {"preset": "custom", "base_url": f"{server.url}/a/v1", "key": KEY_B, "model": "m-a"})
     assert r["saved"] is False and r["ok"] is False
     assert r["error_kind"] == "auth" and "key 不对" in r["error"] and "HTTP" not in r["error"]  # 给用户看的说明
-    assert "401" in r["error_detail"] and "Incorrect API key" in r["error_detail"]  # 原始错误收进详情
+    assert r["error_detail"] is None and "Incorrect API key" not in json.dumps(r)
     assert r["checks"][0]["error_kind"] == "auth" and r["checks"][0]["error_detail"] == r["error_detail"]
-    assert KEY_B not in json.dumps(r) and "…2222" in r["error_detail"]  # 上游回显的 key 只留末四位
+    assert KEY_B not in json.dumps(r) and "2222" not in json.dumps(r)
     assert mapp.db.kv_get("models.sources") is None and not [p for p in mapp.cfg.providers if p.user]
     # 工具调用不通也算不通过；json_schema 不通只记下来、改用工具交结构化结果
     server.mode["b"] = "notools"
@@ -293,7 +406,10 @@ async def test_platform_reachable_needs_token_file_and_live_probe(tmp_path, serv
         assert len(plat()["providers"]) == 2 and plat()["reachable"] is True  # tunnel 还没探过
         app.llm._rtt["tunnel"] = float("inf")
         assert plat()["reachable"] is False and app.model_sources.view()["usable"] is False
-        assert not plat()["in_use"] and app.model_sources.view()["in_use"] is None  # 一条都用不了：不写「正在使用」
+        # /models 探测失败只降序，不禁止正式请求：保留为未验证候选，但不能冒充已验证的 active。
+        view = app.model_sources.view()
+        assert plat()["in_use"] and view["in_use"] == PLATFORM and view["active_id"] is None
+        assert view["chat_state"] == "unknown"
         (tmp_path / "missing.token").write_text("t\n")
         assert plat()["reachable"] is True and plat()["in_use"]
     finally:
@@ -362,7 +478,7 @@ async def test_unreachable_provider_explained_not_raw(mapp, tmp_path):
     """连不上（端口没人听）：说明是「连不上模型来源」，不是 ConnectError 原文；本机地址不提示出口代理。"""
     r = await mapp.rpc_call("models.test", {"base_url": "http://127.0.0.1:9/v1", "key": KEY_A, "model": "m"})
     assert r["ok"] is False and r["error_kind"] == "connect" and r["error"].startswith("连不上模型来源")
-    assert "Connect" not in r["error"] and "出口代理" not in r["error"] and "ConnectError" in r["error_detail"]
+    assert "Connect" not in r["error"] and "出口代理" not in r["error"] and r["error_detail"] is None and "ConnectError" not in json.dumps(r)
 
 
 async def test_policy_limits_show_in_view_for_paid_user_source_only(mapp, server, monkeypatch):
@@ -396,6 +512,218 @@ async def _two(mapp, server):
 
 def _order(mapp) -> list[str]:
     return json.loads(mapp.db.kv_get("models.sources"))["order"]
+
+
+async def _assert_device_capacity(app, concurrency):
+    host = (await app.rpc_call("devices.list", {}))["host"]
+    agent = next(a for a in host["agents"] if a["id"] == "local:subagent")
+    assert agent["derived_from"] == "model_concurrency"
+    assert (agent["model_concurrency"], agent["max_concurrency"]) == (concurrency, 2 * concurrency)
+
+
+@asynccontextmanager
+async def _expect_source_updates(app, *, devices, models=None):
+    # 写锁忙时 EventBus 会延后派发，先等准备阶段的事件发完，再只统计本次操作。
+    bus = app.bus
+    if bus._deferred_task is not None:
+        await bus._deferred_task
+    q = bus.subscribe(lambda e: e["event"] in {"models.updated", "devices.updated"})
+    try:
+        yield
+        if bus._deferred_task is not None:
+            await bus._deferred_task
+        events = [q.get_nowait()["event"] for _ in range(q.qsize())]
+        assert events.count("devices.updated") == devices
+        if models is not None:
+            assert events.count("models.updated") == models
+    finally:
+        bus.unsubscribe(q)
+
+
+async def test_model_prefs_notify_devices_once_per_effective_capacity_change(mapp):
+    from pam.model.model_sources import SourceError
+
+    ms = mapp.model_sources
+    ms.set_prefs(PLATFORM, {"concurrency": 3})
+    await _assert_device_capacity(mapp, 3)
+    for n in (2, 3):
+        async with _expect_source_updates(mapp, devices=1, models=1):
+            ms.set_prefs(PLATFORM, {"concurrency": n})
+        await _assert_device_capacity(mapp, n)
+    for prefs in ({"concurrency": 3}, {"vision": True}, {"max_inflight": 3}):
+        async with _expect_source_updates(mapp, devices=0, models=1):
+            ms.set_prefs(PLATFORM, prefs)
+    async with _expect_source_updates(mapp, devices=1, models=1):
+        ms.set_prefs(PLATFORM, {"max_inflight": 2})
+    async with _expect_source_updates(mapp, devices=0, models=1):
+        ms.set_prefs(PLATFORM, {"concurrency": 4})  # 仍受物理上限约束
+    async with _expect_source_updates(mapp, devices=0, models=0):
+        with pytest.raises(SourceError):
+            ms.set_prefs(PLATFORM, {"concurrency": 0})
+    await _assert_device_capacity(mapp, 2)
+
+
+async def test_devices_follow_first_own_source_on_add_reorder_and_remove(mapp, server):
+    mapp.model_sources.set_prefs(PLATFORM, {"concurrency": 3})
+    async with _expect_source_updates(mapp, devices=1):
+        sid = (await add(mapp, server, "a", KEY_A, concurrency=2, max_inflight=8))["id"]
+    await _assert_device_capacity(mapp, 2)
+    async with _expect_source_updates(mapp, devices=1):
+        await mapp.rpc_call("models.order", {"order": [PLATFORM, sid]})
+    await _assert_device_capacity(mapp, 3)
+    async with _expect_source_updates(mapp, devices=0):
+        mapp.model_sources.set_prefs(sid, {"concurrency": 3})  # 非首选来源
+        await mapp.rpc_call("models.order", {"order": [sid, PLATFORM]})  # 同容量切换
+    async with _expect_source_updates(mapp, devices=1):
+        mapp.model_sources.set_prefs(sid, {"concurrency": 4})
+    await _assert_device_capacity(mapp, 4)
+    async with _expect_source_updates(mapp, devices=1):
+        await mapp.rpc_call("models.remove", {"id": sid})
+    await _assert_device_capacity(mapp, 3)
+
+
+@pytest.mark.parametrize(("base_limit", "new_limit", "expected"), [(2, 5, 5), (None, None, 7)])
+async def test_devices_follow_raised_or_reset_platform_resource_limit(mapp, base_limit, new_limit, expected):
+    from pam.conf.config import ModelResource
+
+    if base_limit is not None:
+        mapp.cfg.providers[0].resource = ModelResource("engine:platform", base_limit)
+    mapp.model_sources.set_prefs(PLATFORM, {"concurrency": 7, "max_inflight": 2})
+    await _assert_device_capacity(mapp, 2)
+    async with _expect_source_updates(mapp, devices=1, models=1):
+        mapp.model_sources.set_prefs(PLATFORM, {"max_inflight": new_limit})
+    await _assert_device_capacity(mapp, expected)
+
+
+@pytest.mark.parametrize("capacity,before,after", [(1, None, 1), (3, None, 1), (1, 1, None), (3, 3, 1)])
+async def test_hot_limit_shares_inflight_and_queue(mapp, capacity, before, after):
+    from pam.conf.config import Provider
+    from pam.model import model_gate
+
+    ms, gate = mapp.model_sources, mapp.llm.gate
+    mapp.cfg.providers = [Provider("only", "http://127.0.0.1:9/v1", concurrency=capacity)]
+    ms.set_prefs(PLATFORM, {"max_inflight": before})
+    old = mapp.cfg.providers[0]
+    first = await gate.acquire(old, model_gate.USER)
+    ms.set_prefs(PLATFORM, {"max_inflight": after})
+    current = mapp.cfg.providers[0]
+    second = asyncio.create_task(gate.acquire(current, model_gate.USER))
+    try:
+        await asyncio.sleep(0)
+        assert not second.done() and gate.total() == gate.total_max() == 1
+        assert gate.lane(old) is first.lane
+        assert gate.total_max() == 1 and first.lane.prov is current
+        assert len(first.lane.waiting) == 1
+        gate.release(old, first)
+        nxt = await asyncio.wait_for(second, 1)
+        assert nxt.lane is first.lane and gate.total() == 1
+        gate.release(current, nxt)
+        assert gate.total() == 0
+    finally:
+        if first in first.lane.inflight:
+            gate.release(old, first)
+        if not second.done():
+            second.cancel()
+        await asyncio.gather(second, return_exceptions=True)
+
+
+async def test_raising_limit_wakes_existing_queue_without_reviving_old_cap(mapp):
+    from pam.conf.config import Provider
+    from pam.model import model_gate
+
+    ms, gate = mapp.model_sources, mapp.llm.gate
+    mapp.cfg.providers = [Provider("only", "http://127.0.0.1:9/v1", concurrency=4)]
+    ms.set_prefs(PLATFORM, {"max_inflight": 1})
+    old = mapp.cfg.providers[0]
+    first = await gate.acquire(old, model_gate.USER)
+    waiting = asyncio.create_task(gate.acquire(old, model_gate.USER))
+    await asyncio.sleep(0)
+    assert not waiting.done() and len(first.lane.waiting) == 1
+    ms.set_prefs(PLATFORM, {"max_inflight": 2})
+    second = await asyncio.wait_for(waiting, 1)
+    assert gate.lane(old) is second.lane is first.lane
+    assert gate.total() == gate.total_max() == 2
+    gate.release(old, first)
+    gate.release(old, second)
+    assert gate.total() == 0
+
+
+@pytest.mark.parametrize("same_alias", [True, False])
+async def test_device_capacity_follows_selected_platform_backend(mapp, server, same_alias):
+    from pam.conf.config import Provider
+    from pam.model import concurrency
+
+    primary = mapp.cfg.base_model_for("chat")
+    alias = primary if same_alias else "other"
+    first = Provider("p1", f"{server.url}/p1/v1", models=[primary], concurrency=4)
+    second = Provider("p2", f"{server.url}/p2/v1", models=[alias], concurrency=1)
+    mapp.cfg.providers = [first, second]
+    target = dict(provider_name="p2", endpoint=f"{server.url}/p2", alias=alias, wire_model=alias)
+    ms = mapp.model_sources
+    assert concurrency.model_capacity(mapp) == 4
+    async with _expect_source_updates(mapp, devices=1, models=1):
+        assert ms.platform_chat_target(save=target) == target
+    assert concurrency.main_backend(mapp) is second
+    await _assert_device_capacity(mapp, 1)
+    async with _expect_source_updates(mapp, devices=0):
+        assert ms.platform_chat_target(save=target) == target
+    assert (await mapp.llm.chat([{"role": "user", "content": "hi"}], role="chat")).provider == "p2"
+    sid = (await add(mapp, server, "own", KEY_A, concurrency=3))["id"]
+    assert concurrency.main_backend(mapp).name.endswith("#" + sid)
+    await _assert_device_capacity(mapp, 3)
+
+
+@pytest.mark.parametrize("manual,events", [(False, 1), (True, 0)])
+async def test_late_platform_probe_notifies_only_on_capacity_change(mapp, monkeypatch, manual, events):
+    from pam.conf.config import Provider
+    from pam.model import concurrency
+
+    ms = mapp.model_sources
+    p = Provider("local", "http://127.0.0.1:9/v1")
+    mapp.cfg.providers = [p]
+    ready, resume = asyncio.Event(), asyncio.Event()
+
+    async def facts(url, key):
+        ready.set()
+        await resume.wait()
+        return {"slots": 8, "gpus": "RTX 5090"}
+
+    monkeypatch.setattr(ms, "_facts", facts)
+    ms.set_prefs(PLATFORM, {"concurrency": 2})
+    await asyncio.wait_for(ready.wait(), 1)
+    if not manual:
+        ms.set_prefs(PLATFORM, {"concurrency": None})
+    assert concurrency.model_capacity(mapp) == 2
+    async with _expect_source_updates(mapp, devices=events, models=events):
+        resume.set()
+        await asyncio.gather(*ms._plat_tasks)
+    assert concurrency.model_capacity(mapp) == (2 if manual else 4)
+    async with _expect_source_updates(mapp, devices=0, models=0):
+        await ms._read_platform_slots(p.base_url, "")
+
+
+async def test_devices_ignore_limit_change_above_reduced_capacity(mapp):
+    ms = mapp.model_sources
+    ms.set_prefs(PLATFORM, {"concurrency": 8})
+    ms.set_prefs(PLATFORM, {"max_inflight": 7})
+    mapp.llm.gate.step_down(mapp.cfg.providers[0], "error")
+    await _assert_device_capacity(mapp, 4)
+    async with _expect_source_updates(mapp, devices=0, models=1):
+        ms.set_prefs(PLATFORM, {"max_inflight": 6})
+    await _assert_device_capacity(mapp, 4)
+
+
+async def test_devices_follow_recovered_source_once(mapp, server):
+    from test_model_recovery_unified import settle_recover
+
+    mapp.model_sources.set_prefs(PLATFORM, {"concurrency": 3})
+    sid = (await add(mapp, server, "a", KEY_A, concurrency=2))["id"]
+    view = await mapp.rpc_call("models.order", {"disabled": [sid]})
+    await _assert_device_capacity(mapp, 3)
+    async with _expect_source_updates(mapp, devices=1):
+        op = await mapp.rpc_call("models.recover", {"action": "verify_and_use", "source_id": sid, "rev": view["order_rev"]})
+        assert (await settle_recover(mapp, op))["ok"]
+    await _assert_device_capacity(mapp, 2)
 
 
 async def test_disable_removes_from_order_and_reenable_goes_last(mapp, server):
@@ -595,8 +923,8 @@ async def test_upstream_models_graceful_errors(mapp, server, monkeypatch):
     server.model_modes["a"] = {"status": 401, "json": {"error": {"message": f"Incorrect API key provided: {KEY_A}"}}}
     r = await _upstream(mapp, server)
     assert r["ok"] is False and r["models"] == [] and r["error_kind"] == "auth"
-    assert "key" in r["error"] and "401" in r["error_detail"] and KEY_A not in json.dumps(r)
-    assert "…1111" in r["error_detail"]  # 回显的 key 只留末四位
+    assert "key" in r["error"] and r["error_detail"] is None and KEY_A not in json.dumps(r)
+    assert "1111" not in json.dumps(r) and "HTTP 401" not in json.dumps(r)
 
     server.model_modes["a"] = {"status": 403, "json": {"error": "forbidden"}}
     r = await _upstream(mapp, server)
@@ -605,7 +933,7 @@ async def test_upstream_models_graceful_errors(mapp, server, monkeypatch):
     server.model_modes["a"] = {"status": 404, "json": {"error": "Not Found"}}
     r = await _upstream(mapp, server)
     assert r["ok"] is False and r["models"] == [] and r["error_kind"] == "address"
-    assert "/models" in r["error"] and "手动" in r["error"] and "404" in r["error_detail"]
+    assert "/models" not in r["error"] and "手动" in r["error"] and r["error_detail"] is None and "404" not in json.dumps(r)
 
     server.model_modes["a"] = {"status": 429, "json": {"error": {"message": "Rate limit reached"}}}
     r = await _upstream(mapp, server)
@@ -621,8 +949,8 @@ async def test_upstream_models_graceful_errors(mapp, server, monkeypatch):
 
     server.model_modes["a"] = {"raw": "<html>not json</html>", "content_type": "text/html"}
     r = await _upstream(mapp, server)
-    assert r["ok"] is False and r["error_kind"] == "upstream" and "JSON" in r["error"]
-    assert "JSONDecodeError" in r["error_detail"]
+    assert r["ok"] is False and r["error_kind"] == "upstream" and "无法读取模型列表" in r["error"]
+    assert r["error_detail"] is None and "JSON" not in json.dumps(r)
 
     server.model_modes["a"] = {"json": {"unexpected": []}}
     r = await _upstream(mapp, server)
@@ -672,3 +1000,46 @@ async def test_upstream_models_rejects_key_with_whitespace_and_non_owner(mapp, s
         await Rpc(mapp, background=lambda x: None).call("models.upstream_models", {"base_url": f"{server.url}/a/v1"}, c)
     assert e.value.code in ("forbidden", "denied")
     assert server.model_calls == []  # 非 owner 在发请求前就被拒
+
+async def test_legacy_check_is_clean_on_read_without_rewriting_source(mapp, server):
+    from pam.model.model_errors import message
+
+    saved = await add(mapp, server, "a", KEY_A)
+    data = mapp.model_sources._load()
+    data["items"][0]["checks"] = [{"id": "reply", "ok": False, "error_kind": "auth",
+        "error": "LLMError: HTTP 401: {}", "error_detail": "/Users/me/token_file", "detail": "Traceback"}]
+    mapp.model_sources._save(data)
+    before = mapp.db.kv_get("models.sources")
+    rows = (await mapp.rpc_call("models.list", {}))["sources"]
+    ck = next(r for r in rows if r["id"] == saved["id"])["checks"][0]
+    assert ck["error"] == message("auth") and ck["error_detail"] is None and ck["detail"] == ""
+    assert mapp.db.kv_get("models.sources") == before
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_model_failure_guidance_keeps_request_outcome_without_jargon(lang):
+    from pam.model.model_errors import message
+
+    for kind in ("credential_missing", "credential_unreadable", "resource_lease_unavailable", "resource_lease_unknown",
+                 "upstream_models_not_found", "upstream_models_no_list", "upstream_models_invalid_json", "upstream_models_empty"):
+        text = message(kind, lang)
+        for forbidden in ("租约", "协调器", "凭据文件", "credential file", "lease", "authority", "/models", "JSON"):
+            assert forbidden not in text
+    assert ("没有发出" if lang == "zh" else "not sent") in message("resource_lease_unavailable", lang)
+    assert ("先查看对话" if lang == "zh" else "Check the chat") in message("resource_lease_unknown", lang)
+
+async def test_english_source_validation_is_returned_without_exception_name(mapp):
+    from pam.model.model_errors import classify
+
+    mapp.cfg.language = "en"
+    for method, draft, text in (
+        ("models.test", {"base_url": "http://127.0.0.1", "model": ""}, "Enter a model name."),
+        ("models.upstream_models", {"base_url": "http://127.0.0.1", "key": "bad key"}, "Remove any spaces from the API key."),
+        ("models.test", {"base_url": "http://[", "key": KEY_B, "model": "one"}, "Check the host and port in the API address."),
+        ("models.upstream_models", {"base_url": "http://[", "key": KEY_B}, "Check the host and port in the API address."),
+        ("models.test", {"base_url": "invalid", "model": "one"}, "Start the API address with http:// or https://."),
+    ):
+        with pytest.raises(RpcError) as exc:
+            await mapp.rpc_call(method, draft)
+        assert exc.value.code == "bad_request" and str(exc.value) == text
+    assert classify(401, "Incorrect API key provided. See https://example.org/billing") == "auth"

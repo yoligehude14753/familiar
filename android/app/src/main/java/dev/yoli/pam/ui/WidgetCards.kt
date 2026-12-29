@@ -198,10 +198,9 @@ fun HtmlWidgetCard(p: Presentation, onOpenArtifact: (String) -> Unit) {
  * 年报卡的三个动作（纯逻辑，单测直接测，不碰 Activity / 资源）：
  * 复制链接 = Core 的 share_url 原样；复制全文 = 当前渠道文案 + 换行 + 完整链接；
  * 系统分享 = ACTION_SEND + 纯文本交给系统选择器，发不发、发给谁由用户在目标 App 里点（没有自动发、没有「已发送」）。
- * 中文文案与 web/lib/annualReportShare.ts 的中文版一字不差；英文由 global 渠道资源提供。
+ * 分享文案由当前渠道资源提供。
  */
 object AnnualReportShare {
-    const val MESSAGE = "Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧"
 
     // Intent.ACTION_SEND / "text/plain" / Intent.EXTRA_* 的字面值：纯逻辑不依赖 android.jar 的桩，单测里也不用造 Intent
     const val ACTION = "android.intent.action.SEND"
@@ -215,10 +214,10 @@ object AnnualReportShare {
     enum class LinkState { LOADING, READY, UNAVAILABLE, STALE, FAILED }
 
     /** 复制全文：版本文案 + 换行 + 完整链接（链接原样，不截断、不加参数） */
-    fun payload(url: String, message: String = MESSAGE): String = "$message\n$url"
+    fun payload(url: String, message: String): String = "$message\n$url"
 
     /** 两个复制动作各自给什么：「复制链接」只给链接，「复制全文」给文案 + 链接 */
-    fun copyTextFor(url: String, message: String = MESSAGE, link: Boolean): String = if (link) url else payload(url, message)
+    fun copyTextFor(url: String, message: String, link: Boolean): String = if (link) url else payload(url, message)
 
     /** 能分享的链接必须是绝对 http(s) 地址：没给、空串、只有 /v1/shared/<tok> 这种裸路径都不算 */
     fun usableUrl(url: String?): String? = url?.trim()?.takeIf { Regex("""^https?://\S+$""").matches(it) }
@@ -262,9 +261,9 @@ object AnnualReportShare {
     fun staleTitle(english: Boolean): String = if (english) "This report has been updated" else "这份年报已经更新"
 
     fun staleHint(english: Boolean): String = if (english) {
-        "Open the latest report before sharing. The previous version cannot be shared as the current report."
+        "Open the latest report to share it."
     } else {
-        "请打开最新报告后再分享，旧报告的内容不能当作当前版本发出。"
+        "请打开最新年报再分享。"
     }
 
     fun openLatestLabel(english: Boolean): String = if (english) "Open latest report" else "打开最新报告"
@@ -275,7 +274,7 @@ object AnnualReportShare {
      */
     data class SendSpec(val action: String, val type: String, val extras: Map<String, String>, val pkg: String? = null, val flags: Int = 0)
 
-    fun sendSpec(title: String, url: String, pkg: String? = null, message: String = MESSAGE): SendSpec =
+    fun sendSpec(title: String, url: String, pkg: String? = null, message: String): SendSpec =
         SendSpec(ACTION, TYPE, mapOf(EXTRA_SUBJECT to title, EXTRA_TEXT to payload(url, message)), pkg)
 
     fun intent(spec: SendSpec): Intent {
@@ -287,7 +286,7 @@ object AnnualReportShare {
     }
 
     /** 「系统分享」：交给系统选择器，用户自己选目标 App（这里不 setPackage） */
-    fun chooser(title: String, url: String, chooserTitle: String, message: String = MESSAGE): Intent =
+    fun chooser(title: String, url: String, chooserTitle: String, message: String): Intent =
         Intent.createChooser(intent(sendSpec(title, url, message = message)), chooserTitle)
 
     /** 平台快捷入口：包名只用来限定「打开哪个 App」，点开后在那个 App 里由用户自己粘贴 / 选会话 / 按发送 */

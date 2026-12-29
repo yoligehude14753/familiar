@@ -12,7 +12,7 @@ import { openViewer } from './Browser'
 import { Dialog, toast } from './ui'
 import { usePoll } from '../lib/poll'
 
-const EVENTS = ['agent.status', 'subagents.updated', 'workflow.updated', 'tasks.updated', 'delta.turn_done', 'delta.tool_started', 'delta.tool_completed']
+const EVENTS = ['agent.status', 'subagents.updated', 'workflows.updated', 'tasks.updated', 'delta.turn_done', 'delta.tool_started', 'delta.tool_completed']
 
 export function Delegated({ sessionId, onJump, onSupplement }: { sessionId: string | null; onJump: (mid: string) => void; onSupplement?: (item: DelegatedItem) => void }) {
   const c = useCore()
@@ -29,7 +29,12 @@ export function Delegated({ sessionId, onJump, onSupplement }: { sessionId: stri
   const stop = async (x: DelegatedItem) => {
     const id = x.kind + ':' + x.key
     setStopping((s) => new Set(s).add(id))
-    try { await c.request('runs.stop', { kind: x.kind, key: x.key }); q.setData((d) => d && { items: d.items.filter((y) => y.kind + ':' + y.key !== id) }) }
+    try {
+      const { status } = await c.request<{ status: string }>('runs.stop', { kind: x.kind, key: x.key })
+      if (status === 'stopping') {
+        q.setData((d) => d && { items: d.items.map((y) => y.kind === x.kind && y.key === x.key ? { ...y, state: status } : y) })
+      }
+    }
     catch (e) { toast(userMessage(e), { tone: 'bad' }) }
     finally { setStopping((s) => { const n = new Set(s); n.delete(id); return n }); void refetch() }
   }
@@ -58,11 +63,11 @@ export function Delegated({ sessionId, onJump, onSupplement }: { sessionId: stri
                 <span className="t-body dlg-name">{itemName(x)}
                   {canSupplement(x) && <span className="chip dlg-cap">{tr('可补充')}</span>}
                 </span>
-                <span className="t-caption dlg-sub">{[itemLine(x, now), progressLine(x)].filter(Boolean).join(' · ')}</span>
+                <span className="t-caption dlg-sub">{[itemLine(x, now), x.kind === 'subagent' && (x.state === 'queued' || x.progress === 'running') ? '' : progressLine(x)].filter(Boolean).join(' · ')}</span>
                 {x.asking && askingLine(x.asking) && <span className="t-caption dlg-ask" role="status">{askingLine(x.asking)}</span>}
               </button>
               {canSupplement(x) && <button className="btn sm" disabled={stopping.has(id)} onClick={() => supplement(x)}>{tr('补充')}</button>}
-              <button className="btn sm" disabled={stopping.has(id)} onClick={() => void stop(x)}>{stopping.has(id) ? tr('正在停…') : tr('停止')}</button>
+              <button className="btn sm" disabled={stopping.has(id) || x.state === 'stopping'} onClick={() => void stop(x)}>{stopping.has(id) ? tr('正在停…') : tr('停止')}</button>
             </li>
           )
         })}

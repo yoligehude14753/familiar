@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react'
 import { go, useCore } from '../lib/core'
 import { when } from '../lib/format'
-import { bgHeld, canResume, canRunNow, EVERY_PRESETS, everyText, finishedText, lastStepDoParams, lastStepExecutable, lastStepResult, lastStepRetry, loopLine, loopOn, loopProgress, loopTone, nextText, runErrorText, runResult, segmentList, tokens, triggerText, untilText, usageText, waitingConfirm, waitingYou, type GoalLoop, type LoopOp, type LoopRun } from '../lib/goalLoop'
+import { bgHeld, canResume, canRunNow, EVERY_PRESETS, everyText, finishedText, goalText, lastStepDoParams, lastStepExecutable, lastStepResult, lastStepRetry, loopLine, loopOn, loopProgress, loopTone, nextText, runErrorText, runResult, segmentList, tokens, triggerText, untilText, usageText, waitingConfirm, waitingYou, type GoalLoop, type LoopOp, type LoopRun } from '../lib/goalLoop'
 import { t as tr } from '../lib/i18n'
 import type { Goal } from '../lib/types'
 import { Icon } from './Icon'
@@ -60,7 +60,7 @@ export function LoopSection({ g, onChanged, onStart }: { g: Detail; onChanged: (
       <section className="gd-sec" aria-labelledby="gd-loop">
         {head}
         <p className="t-body muted gd-text">{finishedText(l)}</p>
-        {l.progress && <p className="t-body gd-text">{tr('做到哪：{0}', l.progress)}</p>}
+        {l.progress && <p className="t-body gd-text">{tr('做到哪：{0}', goalText(l.progress))}</p>}
         {g.status !== 'completed' && <div className="lp-actions">{l.reason === 'goal_done'
           // 目标完成时一起停的：重新打开后不自动续，点了按原来的设置接着推进（工作状态还在）
           ? <button className="btn primary sm" disabled={!!busy} onClick={async () => { const n = await act<Detail>(g.goal_id, 'start'); if (n) onChanged(n) }}>{tr('接着推进')}</button>
@@ -87,21 +87,23 @@ function LoopCard({ g, l, system, onChanged }: { g: Detail; l: GoalLoop; system:
   const next = nextText(l)
   const err = l.display?.state === 'failing' ? runErrorText(lr?.error) : ''
   const lrErr = lr?.status === 'failed' ? runErrorText(lr.error) : ''
+  // 同一句错误已在上面「最近一次出错」说过就不再在「上次运行」里重复
+  const lrNote = lr ? lr.note || (lrErr && lrErr !== err ? lrErr : '') : ''
   return (
     <div className="lp-card">
       <p className="lp-status"><span className={`chip ${tone}`}>{loopLine(l)}</span></p>
       {err && <p className="t-body lp-err">{tr('最近一次出错：{0}', err)}</p>}
       <dl className="lp-kv">
-        {!system && <><dt>{tr('结束条件')}</dt><dd>{l.done_when || tr('一直做，直到你叫停')}{l.until_at ? <span className="muted">{' · ' + tr('最晚 {0}', untilText(l.until_at))}</span> : null}</dd></>}
+        {!system && <><dt>{tr('结束条件')}</dt><dd>{goalText(l.done_when || '') || tr('一直做，直到你叫停')}{l.until_at ? <span className="muted">{' · ' + tr('最晚 {0}', untilText(l.until_at))}</span> : null}</dd></>}
         <dt>{tr('节奏')}</dt><dd>{everyText(l.every)}</dd>
-        {!system && <><dt>{tr('做到哪')}</dt><dd>{l.progress || <span className="muted">{tr('还没开始')}</span>}</dd></>}
-        {system && !segs.length && <><dt>{tr('做到哪')}</dt><dd>{loopProgress(l) || <span className="muted">{tr('还没开始')}</span>}</dd></>}
-        {l.next && <><dt>{tr('下一步')}</dt><dd>{l.next}</dd></>}
-        {!!l.tried?.length && <><dt>{tr('试过走不通的')}</dt><dd><ul className="lp-list">{l.tried.map((x, i) => <li key={i}>{x}</li>)}</ul></dd></>}
+        {!system && <><dt>{tr('做到哪')}</dt><dd>{goalText(l.progress || '') || <span className="muted">{tr('还没开始')}</span>}</dd></>}
+        {system && !segs.length && <><dt>{tr('做到哪')}</dt><dd>{goalText(loopProgress(l)) || <span className="muted">{tr('还没开始')}</span>}</dd></>}
+        {l.next && <><dt>{tr('下一步')}</dt><dd>{goalText(l.next)}</dd></>}
+        {!!l.tried?.length && <><dt>{tr('试过走不通的')}</dt><dd><ul className="lp-list">{l.tried.map((x, i) => <li key={i}>{goalText(x)}</li>)}</ul></dd></>}
         <dt>{tr('上次运行')}</dt>
         <dd>{lr ? <>
           <span>{when(lr.at)}</span> <span className={`chip ${lrTone}`}>{lrText}</span>
-          {(lr.note || lrErr) && <span className="lp-note muted">{lr.note || lrErr}</span>}
+          {lrNote && <span className="lp-note muted">{goalText(lrNote)}</span>}
         </> : <span className="muted">{tr('还没跑过')}</span>}</dd>
         <dt>{tr('下次运行')}</dt><dd>{next || <span className="muted">{bgHeld(l) ? tr('后台已暂停') : canResume(l) ? tr('停着，不会自动运行') : tr('还没定')}</span>}</dd>
         <dt>{tr('用量')}</dt><dd>{usageText(l)}</dd>
@@ -110,8 +112,8 @@ function LoopCard({ g, l, system, onChanged }: { g: Detail; l: GoalLoop; system:
       {segs.length > 0 && <ul className="goals-rows lp-segs">
         {segs.map((s) => <li key={s.key} className="lp-seg">
           <span className="t-card-title">{s.name}</span>
-          <span className="t-body">{s.progress || <span className="muted">{tr('还没开始')}</span>}</span>
-          {s.next && <span className="t-body muted">{tr('下一步：{0}', s.next)}</span>}
+          <span className="t-body">{goalText(s.progress || '') || <span className="muted">{tr('还没开始')}</span>}</span>
+          {s.next && <span className="t-body muted">{tr('下一步：{0}', goalText(s.next))}</span>}
           {s.updated_at ? <span className="t-caption muted">{tr('更新于 {0}', when(s.updated_at))}</span> : null}
         </li>)}
       </ul>}
@@ -216,13 +218,14 @@ function Runs({ goalId, stamp }: { goalId: string; stamp: string }) {
             const [txt, tone] = runResult(r.status, r.error, r.reason_code)
             const why = triggerText(r.trigger)
             const rErr = runErrorText(r.error)
+            const note = r.note || (rErr && rErr !== txt ? rErr : '')
             return <li key={r.run_id} className="lp-run">
               <span className="lp-run-head">
                 <span className="t-body">{when(r.started_at)}</span>
                 <span className={`chip ${tone}`}>{txt}</span>
                 {why && <span className="t-caption muted">{why}</span>}
               </span>
-              {(r.note || rErr) && <span className={`t-body ${r.status === 'failed' && !r.note ? 'lp-err' : 'muted'}`}>{r.note || rErr}</span>}
+              {note && <span className={`t-body ${r.status === 'failed' && !r.note ? 'lp-err' : 'muted'}`}>{goalText(note)}</span>}
               {!!r.tokens && <span className="t-caption muted">{tr('用量 {0}', tokens(r.tokens))}</span>}
             </li>
           })}
@@ -254,8 +257,8 @@ export function StartLoopDialog({ g, onClose, onChanged }: { g: Detail; onClose:
         </label>
         <div className="stack lp-field">
           <span className="t-card-title" id="lp-every">{tr('多久推进一次')}</span>
-          <div className="seg lp-seg-pick" role="radiogroup" aria-labelledby="lp-every">
-            {presets.map((p) => <button key={p.value} type="button" role="radio" aria-checked={every === p.value} onClick={() => setEvery(p.value)}>{p.label}</button>)}
+          <div className="seg lp-seg-pick" role="radiogroup" aria-labelledby="lp-every" style={{ flexWrap: 'nowrap', overflowX: 'auto', maxWidth: '100%' }}>
+            {presets.map((p) => <button key={p.value} type="button" role="radio" aria-checked={every === p.value} style={{ whiteSpace: 'nowrap', flex: 'none' }} onClick={() => setEvery(p.value)}>{p.label}</button>)}
           </div>
         </div>
         <div className="row" style={{ justifyContent: 'flex-end' }}>

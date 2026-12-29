@@ -21,7 +21,7 @@
     <string name="mili_wearing_fmt">Today · %1$s</string>
     <string name="mili_bare">No shell today</string>
     <string name="mili_hint_wardrobe">A fresh look every day to match my mood. Your pick stays on until tomorrow.</string>
-    <string name="mili_local_only">Saved only on this device</string>
+    <string name="mili_local_only">Your Agent Computer does not support outfit sync</string>
     <string name="mili_offline">Reconnect to change outfits.</string>
     <string name="mili_failed">Couldn’t save this outfit. Try again later.</string>
     <!-- Keep the order of MILI_OUTFITS and MOODS -->

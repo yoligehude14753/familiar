@@ -31,6 +31,7 @@ from ..base import oscompat
 
 SCHEMA_VERSION = 3  # 3：agent.* 观察 / 正文 / 来源与 agent_ingest_files 拆进 agent_sessions.db；messages.session_seq / sessions 序号列 / compactions 边界列 / memory_fts 五列
 PRE_UPGRADE_KEPT = 2
+PRE_UPGRADE_KEEP_DAYS = 7.0  # 升级前快照的保留期：7 天内不因为「只留最近 N 份」提前删还没到期的副本
 PRE_UPGRADE_MARGIN = 256 * 1024 * 1024  # 留升级前副本时在库大小之外还要剩的空间（自定）
 NO_PARAMS: tuple = ()
 """升级语句「不带参数」的显式写法（DB._run_optional 的默认值）。
@@ -40,9 +41,51 @@ NO_PARAMS: tuple = ()
 log = logging.getLogger("pam.db")
 _write_worker = threading.local()
 
+# 运行时双库单向锁序守卫（R7）：rank 1 = pam.db，rank 2 = agent_sessions.db。
+# 只允许先拿 rank 1 再拿 rank 2；同一线程持有 agent_sessions 的锁时任何再去拿 pam.db 锁的调用
+# 必须在等待锁之前立刻报错，避免 pam.db 与 agent_sessions.db 之间形成 ABBA 死锁。
+_DB_LOCK_RANK_PAM = 1
+_DB_LOCK_RANK_AGENT_SESSIONS = 2
+_DUAL_DB_LOCK_ORDER_ERROR = "dual-db lock order violation: agent_sessions -> pam"
+_dual_db_lock_state = threading.local()
+
+
+def _dual_db_held_ranks() -> list[int]:
+    ranks = getattr(_dual_db_lock_state, "ranks", None)
+    if ranks is None:
+        ranks = _dual_db_lock_state.ranks = []
+    return ranks
+
+
+def _dual_db_check_acquire(rank: int) -> None:
+    """获取排在前面的 pam.db 锁前检查：本线程若正持有 agent_sessions.db 的锁、且尚未持有 pam.db 锁，立即抛出。
+    已持有 pam.db 锁时的嵌套（pam -> agent -> pam）是可重入且不会等待的，放行；真正会等待的反序（agent -> pam）必拒。"""
+    ranks = getattr(_dual_db_lock_state, "ranks", None)
+    if (rank == _DB_LOCK_RANK_PAM and ranks and _DB_LOCK_RANK_AGENT_SESSIONS in ranks
+            and _DB_LOCK_RANK_PAM not in ranks):
+        raise RuntimeError(_DUAL_DB_LOCK_ORDER_ERROR)
+
+
+def _dual_db_mark_acquired(rank: int) -> None:
+    _dual_db_held_ranks().append(rank)
+
+
+def _dual_db_mark_released(rank: int) -> None:
+    ranks = getattr(_dual_db_lock_state, "ranks", None)
+    if not ranks:
+        return
+    for i in range(len(ranks) - 1, -1, -1):
+        if ranks[i] == rank:
+            del ranks[i]
+            return
+
 
 class ControlReadBusy(sqlite3.OperationalError):
     """The control operation could not read a committed value within its budget."""
+
+
+class _ControlReadCancelled(asyncio.CancelledError):
+    """只在同步读回调内传播，避免被业务的 SQLite / Exception 处理器当成一项数据读取失败。"""
 
 
 async def write_off_loop(write: Callable, /, *args, **kwargs):
@@ -65,9 +108,17 @@ class SchemaTooNew(RuntimeError):
     def __init__(self, path: Path, found: int):
         self.path, self.found = Path(path), found
         backups = sorted((self.path.parent / "backups").glob(f"pre-upgrade-v{SCHEMA_VERSION}-*.db"))
-        back = f"要退回这个版本，用升级前留的 {backups[-1]} 换回 {self.path.name}。" if backups else "要退回这个版本，从 设置 › 数据控制 的自动备份里恢复。"
-        super().__init__(f"这份数据是更新版本的 Familiar 写的（库版本 {found}，这个 Core 只认到 {SCHEMA_VERSION}），为了不丢新版本的数据，没有打开它。"
-                         f"请把 Familiar 升级到新版本；{back}")
+        # 打开数据库时实例还没完成装配，从同一数据目录读取语言设置。
+        from ..conf.config_check import read_section
+
+        if read_section(self.path.parent, "locale").get("language") == "en":
+            back = (f"To go back, replace {self.path.name} with the pre-upgrade copy {backups[-1]}." if backups
+                    else "To go back, restore a backup in Settings › Backup & reset › Automatic backups.")
+            super().__init__(f"A newer version of Familiar saved this data. Update Familiar to open it. {back}")
+        else:
+            back = (f"要退回这个版本，用升级前留的 {backups[-1]} 换回 {self.path.name}。" if backups
+                    else "要退回这个版本，请到设置 › 备份与重置 › 自动备份恢复数据。")
+            super().__init__(f"这份数据由更新版本的 Familiar 保存，请升级后再打开。{back}")
 
 
 class PreUpgradeBackupError(RuntimeError):
@@ -80,6 +131,7 @@ CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, origin_core TEXT NOT NULL DEFAULT 'local',
   type TEXT NOT NULL, payload TEXT NOT NULL, ts REAL NOT NULL, session_id TEXT);
 CREATE INDEX IF NOT EXISTS ix_events_type ON events(type);
+CREATE INDEX IF NOT EXISTS ix_events_session_type ON events(session_id, type);
 CREATE TABLE IF NOT EXISTS sessions (
   session_id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT, parent_id TEXT,
   context TEXT NOT NULL DEFAULT '{}', summary TEXT NOT NULL DEFAULT '',
@@ -159,6 +211,7 @@ CREATE TABLE IF NOT EXISTS task_runs (
   attempt INTEGER NOT NULL DEFAULT 1, scheduled_for REAL, started_at REAL, finished_at REAL,
   result TEXT, error TEXT, message_id TEXT, reason_code TEXT, continues_run_id TEXT, root_run_id TEXT, ready_at REAL, cancel_requested_at REAL);
 CREATE INDEX IF NOT EXISTS ix_runs_job ON task_runs(job_id, started_at);
+CREATE INDEX IF NOT EXISTS ix_runs_job_status ON task_runs(job_id, status);
 CREATE TABLE IF NOT EXISTS feed_mentions (
   mention_id TEXT PRIMARY KEY, message_id TEXT, quote TEXT NOT NULL DEFAULT '', kind TEXT NOT NULL, what TEXT NOT NULL,
   topic TEXT NOT NULL DEFAULT '', until REAL, confidence REAL, created_at REAL NOT NULL, deleted_at REAL);
@@ -688,7 +741,8 @@ class _LockStats:
 
 
 class _TimedLock:
-    """库锁（RLock）：拿锁统一从这里过；拿得到就直接走，要等才计时，等够 1 ms 记进 _LockStats。"""
+    """库锁（RLock）：拿锁统一从这里过；拿得到就直接走，要等才计时，等够 1 ms 记进 _LockStats。
+    同时登记线程本地双库锁层级（rank 1）：持有 agent_sessions.db 锁时再来拿 pam.db 锁，在等待之前立刻报错。"""
 
     __slots__ = ("_l", "_stats")
 
@@ -697,26 +751,30 @@ class _TimedLock:
         self._stats = stats
 
     def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+        _dual_db_check_acquire(_DB_LOCK_RANK_PAM)
         lock = self._l
         if lock.acquire(False):
+            _dual_db_mark_acquired(_DB_LOCK_RANK_PAM)
             return True
         if not blocking:
             return False
         t0 = time.perf_counter()
         got = lock.acquire(True, timeout)
         if got:
+            _dual_db_mark_acquired(_DB_LOCK_RANK_PAM)
             self._stats.waited(time.perf_counter() - t0)
         return got
 
     def release(self) -> None:
         self._l.release()
+        _dual_db_mark_released(_DB_LOCK_RANK_PAM)
 
     def __enter__(self) -> "_TimedLock":
         self.acquire()
         return self
 
     def __exit__(self, *exc) -> None:
-        self._l.release()
+        self.release()
 
 
 
@@ -772,9 +830,17 @@ def _trigger_targets(sql: str | None) -> set[str]:
 
 RESERVE_QUERY_SECONDS = 0.1
 CONTROL_READ_SECONDS = 2.0
-READ_POOL = 10  # 常规只读连接数，控制循环的保留连接另计
+READ_POOL = 10  # 常规只读连接数，受控工作线程和事件循环各自的保留连接另计
 
 WAL_AUTOCHECKPOINT_PAGES = 1000  # SQLite 默认的自动检查点阈值；冷初始化期间临时关掉（见 ColdInit），裸库用完恢复它
+
+
+class _ReaderReserve(queue.Queue):
+    """保留槽的查询预算随借出的槽走，换库清空 DB 上的引用后仍有效。"""
+
+    def __init__(self, owner: str):
+        super().__init__(maxsize=1)
+        self.owner = owner
 
 
 class _ColdAbort(BaseException):
@@ -796,6 +862,7 @@ class ColdInit:
     def __init__(self, db: "DB") -> None:
         self._db = db
         self._cm = None
+        self._rollback_only = False
 
     def begin(self) -> "ColdInit":
         db = self._db
@@ -806,6 +873,7 @@ class ColdInit:
         conn = cm.__enter__()
         conn.execute("PRAGMA wal_autocheckpoint=0")
         self._cm = cm
+        self._rollback_only = False
         db._cold_depth = 1
         db._cold = self
         return self
@@ -817,26 +885,31 @@ class ColdInit:
         db._cold_depth -= 1
         if db._cold_depth:
             return
-        cm, self._cm, db._cold = self._cm, None, None
-        if cm is None:
-            return
-        cm.__exit__(None, None, None)
-        if not db._checkpoint_delegated:  # 裸库：初始化完了恢复默认阈值（提交这一步不顺手 checkpoint：那会把整段 WAL 的合并压回冷启关键路径）
-            with db._lock:
-                db.conn.execute(f"PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT_PAGES}")
+        self._finish()
 
     def abort(self) -> None:
         db = self._db
         if not db._cold_depth:
             return
-        db._cold_depth = 0
-        cm, self._cm, db._cold = self._cm, None, None
-        if cm is None:
+        db._cold._rollback_only = True
+        if self is not db._cold:
+            db._cold_depth -= 1
             return
+        db._cold_depth = 0
+        self._finish()
+
+    def _finish(self) -> None:
+        db = self._db
+        cm, self._cm, db._cold = self._cm, None, None
         try:
-            cm.__exit__(_ColdAbort, _ColdAbort(), None)  # write() 的异常分支：ROLLBACK，不派发 after_commit
-        except _ColdAbort:
-            pass
+            if self._rollback_only:
+                cm.__exit__(_ColdAbort, _ColdAbort(), None)
+            else:
+                cm.__exit__(None, None, None)
+        finally:
+            if not db._checkpoint_delegated:
+                with db._lock:
+                    db.conn.execute(f"PRAGMA wal_autocheckpoint={WAL_AUTOCHECKPOINT_PAGES}")
 
     def __enter__(self) -> "ColdInit":
         return self.begin()
@@ -877,8 +950,6 @@ class DB(_DBShared):
     """1 个写连接（线程锁）+ READ_POOL 个只读连接：写走 write()，读走 all() / one()，读不等写事务提交（WAL 快照读）。
     网关和调度器的控制读取经 control_read 在登记线程执行，排队与查询共用一个截止时间。"""
 
-    _init_lock = threading.Lock()
-
     def __init__(self, path: Path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -904,7 +975,8 @@ class DB(_DBShared):
         self._checkpoint_delegated = False  # 服务启动检查点循环之后由它接管 WAL 检查点（delegate_checkpoints）
         self._tx_owner: int | None = None  # 正在最外层写事务里的线程；它自己的读要走写连接才读得到没提交的写
         self._readers: queue.Queue | None = None
-        self._loop_reader: queue.Queue | None = None
+        self._loop_reader: _ReaderReserve | None = None  # control_read / write_off_loop 可限时等待
+        self._sync_loop_reader: _ReaderReserve | None = None  # 循环线程的同步读不能等工作线程归还快照
         self.loop_reader_fallbacks = 0
         self._readers_n = 0
         self._tl = threading.local()  # snapshot() 里借走的读连接
@@ -914,19 +986,21 @@ class DB(_DBShared):
         self.loop_slow_reads = 0  # 其中超过 loop_warn_ms 的
         self._loop_sites: dict[str, float] = {}
         self._loop_warned_at: list[float] = []
-        with DB._init_lock:  # WAL 初始化加锁（retro G8 / commit 5c395f5）
+        from . import agent_sessions
+        with agent_sessions._opening_db(self):
             self.conn = self._open_write_conn()
             found = self.conn.execute("PRAGMA user_version").fetchone()[0]
             if found > SCHEMA_VERSION:
                 self.conn.close()
                 raise SchemaTooNew(self.path, found)
             pre = None
+            migration = None
             has_sessions = bool(self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sessions'").fetchone())
             has_tables = bool(self.conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' LIMIT 1").fetchone())
             fresh = found == 0 and not has_tables
             upgrading = found < SCHEMA_VERSION and has_sessions
             # W3-T1：既有 pam.db 每次重开（包括已是 v3 的重开）都要过 agent_sessions.migrate——收尾残留 journal、
-            # 复核外库还在且匹配，缺外库时恢复成对迁移快照或 fail closed 抛错，绝不静默造空 agent_sessions.db。
+            # 复核外库还在且匹配，已结束迁移的主库不能因外库异常退回迁移前。
             if not fresh and self.path.name == "pam.db":
                 try:
                     if upgrading and found < 2:  # v0/v1 沿用旧 pre-upgrade-v*.db（既有测试与旧流程），成对副本由 migrate 另外建立
@@ -934,8 +1008,7 @@ class DB(_DBShared):
                     # 迁移 / 回滚可能直接换库文件：先关写连接，避免在打开的连接上替换主库 / WAL
                     self.conn.close()
                     self.conn = None
-                    from . import agent_sessions
-                    agent_sessions.migrate(self.path.parent, legacy_pre=pre)
+                    migration = agent_sessions.migrate(self.path.parent, pre_upgrade=pre)
                     self.conn = self._open_write_conn()
                     if found < SCHEMA_VERSION:
                         found = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
@@ -950,41 +1023,43 @@ class DB(_DBShared):
             history: list[str] = []
             try:
                 history = self._create_schema(found, upgrading)
-            except Exception:
+            except BaseException as exc:
                 if upgrading:
                     log.exception("库从版本 %s 升到 %s 失败，换回升级前副本", found, SCHEMA_VERSION)
                     if self.conn is not None:
                         self.conn.close()
                         self.conn = None
-                    try:
-                        from . import agent_sessions
-                        agent_sessions.rollback(self.path.parent, mode="snapshot")
-                    except (RuntimeError, sqlite3.DatabaseError, OSError, ValueError, KeyError, TypeError):
-                        if pre is not None and pre.exists():
-                            try:
-                                from . import agent_sessions
-                                agent_sessions._sqlite_restore_file(pre, self.path)
-                            except (sqlite3.DatabaseError, OSError, RuntimeError, ValueError, TypeError):
-                                for suf in ("-wal", "-shm"):
-                                    Path(str(self.path) + suf).unlink(missing_ok=True)
-                                shutil.copy2(pre, self.path)
-                        else:
-                            raise
-                raise
-            if fresh and self.path.name == "pam.db":  # 真正新建的 pam.db 才配建空外库；既有 v3 缺外库由 migrate fail closed
-                try:
-                    from . import agent_sessions
-                    agent_path = self.path.parent / agent_sessions.AGENT_DB_NAME
-                    with agent_sessions.AgentSessionsDB._init_lock:
-                        if not agent_path.exists():
-                            agent_sessions.AgentSessionsDB(agent_path).close()
-                except BaseException:
+                    if migration and migration.get("pair"):
+                        try:
+                            agent_sessions._restore_pair_to_dir(Path(migration["pair"]), self.path.parent)
+                        except (OSError, sqlite3.DatabaseError, RuntimeError, ValueError) as restore_error:
+                            exc.add_note(f"未能恢复本次升级的成对快照：{restore_error}")
+                elif fresh and str(self.path) != ":memory:":
+                    # 第一步的新库没建成：删掉这次刚建出来的空壳（含旁路文件），下次打开仍按全新库重试。
                     if self.conn is not None:
                         try:
                             self.conn.close()
                         except (sqlite3.DatabaseError, OSError, AttributeError):
                             pass
                         self.conn = None
+                    for suf in ("", "-wal", "-shm", "-journal"):
+                        Path(str(self.path) + suf).unlink(missing_ok=True)
+                raise
+            if fresh and self.path.name == "pam.db":  # 真正新建的 pam.db 才配建空外库；既有 v3 缺外库由 migrate fail closed
+                agent_path = self.path.parent / "agent_sessions.db"
+                try:
+                    if agent_sessions._regular_size(agent_path) is None:
+                        agent_sessions.AgentSessionsDB(agent_path).close()
+                except BaseException:
+                    # 只撤掉本次新建的主库，不能误删先前留在外库路径的旁路文件。
+                    if self.conn is not None:
+                        try:
+                            self.conn.close()
+                        except (sqlite3.DatabaseError, OSError, AttributeError):
+                            pass
+                        self.conn = None
+                    for suf in ("", "-wal", "-shm", "-journal"):
+                        Path(str(self.path) + suf).unlink(missing_ok=True)
                     raise
         self._open_readers()
         if history:  # 这次才开 secure-delete 且索引里已有数据：记欠账、交后台重建（不在上面那笔事务里做，别拖长建库）
@@ -994,13 +1069,17 @@ class DB(_DBShared):
 
     def _open_write_conn(self) -> sqlite3.Connection:
         c = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30)
-        c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
-        c.execute(f"PRAGMA journal_size_limit={journal_size_limit()}")
-        c.execute("PRAGMA busy_timeout=30000")
-        c.execute("PRAGMA synchronous=NORMAL")
-        c.execute("PRAGMA secure_delete=ON")  # 删掉的行连同页里的字节清零：忘掉 / 删会话 / 重置之后，空闲页里不再留着原文
-        return c
+        try:
+            c.row_factory = sqlite3.Row
+            c.execute("PRAGMA journal_mode=WAL")
+            c.execute(f"PRAGMA journal_size_limit={journal_size_limit()}")
+            c.execute("PRAGMA busy_timeout=30000")
+            c.execute("PRAGMA synchronous=NORMAL")
+            c.execute("PRAGMA secure_delete=ON")
+            return c
+        except BaseException:
+            c.close()
+            raise
 
     def _create_schema(self, found: int, upgrading: bool) -> list[str]:
         """建表 + 迁移合成一笔：BEGIN IMMEDIATE → 逐条 SCHEMA → 迁移 → 写 user_version → 单次 COMMIT，异常整体 ROLLBACK。
@@ -1039,8 +1118,9 @@ class DB(_DBShared):
         if str(self.path) == ":memory:" or not self.path.exists():
             return
         pool: queue.Queue = queue.LifoQueue()
-        reserve: queue.Queue = queue.Queue(maxsize=1)
-        for target in [pool] * READ_POOL + [reserve]:
+        reserve = _ReaderReserve("工作线程")
+        sync_reserve = _ReaderReserve("事件循环")
+        for target in [pool] * READ_POOL + [reserve, sync_reserve]:
             c = sqlite3.connect(str(self.path), isolation_level=None, check_same_thread=False, timeout=30 if target is pool else 0)
             c.row_factory = sqlite3.Row
             c.execute("PRAGMA query_only=1")
@@ -1048,6 +1128,7 @@ class DB(_DBShared):
             c.execute("PRAGMA temp_store=MEMORY")
             target.put(c)
         self._loop_reader = reserve
+        self._sync_loop_reader = sync_reserve
         self._readers_n = READ_POOL
         self._readers = pool
 
@@ -1056,11 +1137,14 @@ class DB(_DBShared):
     def _close_readers(self) -> None:
         pool, self._readers = self._readers, None  # 新来的读先走写连接
         reserve, self._loop_reader = self._loop_reader, None
-        if reserve is not None:
+        sync_reserve, self._sync_loop_reader = self._sync_loop_reader, None
+        for slot in (reserve, sync_reserve):
+            if slot is None:
+                continue
             try:
-                reserve.get(timeout=self._reader_wait_s).close()
+                slot.get(timeout=self._reader_wait_s).close()
             except queue.Empty:
-                log.warning("事件循环读连接未归还")
+                log.warning("%s读连接未归还", slot.owner)
         if pool is None:
             return
         for _ in range(self._readers_n):  # 借出去的读完会还回来：等齐了再关；关停时不能无限等一条还在跑的长查询（进程退出时 SQLite 自己收尾）
@@ -1141,8 +1225,13 @@ class DB(_DBShared):
         except (OSError, sqlite3.Error) as e:
             tmp.unlink(missing_ok=True)
             raise PreUpgradeBackupError(f"库从版本 {found} 升到 {SCHEMA_VERSION}：升级前副本没写成，已中止升级（{e}）") from e
-        for old in sorted(d.glob("pre-upgrade-v*.db"), key=lambda x: x.stat().st_mtime)[:-PRE_UPGRADE_KEPT]:
-            old.unlink(missing_ok=True)
+        cutoff = time.time() - PRE_UPGRADE_KEEP_DAYS * 86400
+        for old in sorted(d.glob("pre-upgrade-v*.db"), key=lambda x: x.stat().st_mtime):
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink(missing_ok=True)
+            except OSError:
+                pass
         log.info("库从版本 %s 升到 %s，先留了一份 %s", found, SCHEMA_VERSION, dst.name)
         return dst
 
@@ -1243,7 +1332,7 @@ class DB(_DBShared):
                                       "task_runs": {"reason_code": "TEXT", "continues_run_id": "TEXT", "root_run_id": "TEXT", "ready_at": "REAL",
                                                     "cancel_requested_at": "REAL"},
                                       "browser_windows": {"started_by": "TEXT", "unattended": "INTEGER NOT NULL DEFAULT 0"},
-                                      # 整源删除的时间水位：比它早发生的条目再报上来不入库（ingest.forget_source 写、accept_observations 读）
+                                      # 整源删除的时间水位/代次（epoch）：比它早发生的条目再报上来不入库（ingest.forget_source 写、accept_observations 读）
                                       "ingest_sources": {"deleted_at": "REAL"},
                                       # uploads.scope：这次上传声明的归属（session = 聊天附件 / project = 项目工作区与交付物）。
                                       # 可空：老库与老端上传的行没有它，读的时候按 session（聊天附件）兜底，行为与之前一致。
@@ -1354,6 +1443,8 @@ class DB(_DBShared):
         for prefix in DEAD_KV_PREFIXES:
             self.conn.execute("DELETE FROM kv WHERE key >= ? AND key < ?", _prefix_range(prefix))
         self.conn.executemany("DELETE FROM kv WHERE key=?", [(k,) for k in DEAD_KV_KEYS])
+        # 新旧库都走这里。v2 升级先执行 SCHEMA，必须等上面补齐 ready_at 再建队列索引。
+        self.conn.execute("CREATE INDEX IF NOT EXISTS ix_runs_queued_ready ON task_runs(ready_at, started_at) WHERE status='queued'")
         # 用量按时间 / 来源汇总（后台付费上限每次后台调用都查一遍今天的）：索引不影响老版本 Core 读写
         self.conn.execute("CREATE INDEX IF NOT EXISTS ix_usage_ts ON usage(ts)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS ix_goals_active_loop ON goals(loop,created_at) WHERE status='active'")
@@ -1513,6 +1604,9 @@ class DB(_DBShared):
                 result = read(*args, **kwargs)
                 self._check_control()
                 return result
+            except _ControlReadCancelled as exc:
+                # 整次读取已失效。只在工作线程出口转换，调用方仍按 ControlReadBusy 处理。
+                raise ControlReadBusy("control read cancelled or expired") from exc
             finally:
                 del self._tl.control
 
@@ -1528,7 +1622,7 @@ class DB(_DBShared):
         until, stop = self._tl.control
         remaining = until - time.monotonic()
         if stop.is_set() or remaining <= 0:
-            raise ControlReadBusy("control read cancelled or expired")
+            raise _ControlReadCancelled
         return remaining
 
     def _acquire_control_lock(self) -> None:
@@ -1567,7 +1661,7 @@ class DB(_DBShared):
             try:
                 return pool, pool.get_nowait()
             except queue.Empty:
-                reserve = self._loop_reader
+                reserve = self._sync_loop_reader
                 if reserve is not None and self._readers is pool:
                     try:
                         reader = reserve.get_nowait()
@@ -1633,7 +1727,7 @@ class DB(_DBShared):
             pool, c = self._borrow()
             if c is not None:
                 try:
-                    if pool is self._loop_reader or getattr(self._tl, "control", None):
+                    if isinstance(pool, _ReaderReserve) or getattr(self._tl, "control", None):
                         return self._reserve_fetch(c, sql, args, one)
                     return self._fetch(c, sql, args, one)
                 finally:
@@ -1672,9 +1766,12 @@ class DB(_DBShared):
                 result = self._fetch(reader, sql, args, one)
             except sqlite3.OperationalError as exc:
                 code = getattr(exc, "sqlite_errorcode", None)
-                msg = str(exc).lower()
-                if control and (code in (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
-                                or "interrupted" in msg or "locked" in msg or "busy" in msg):
+                busy = ((code & 0xff) in (sqlite3.SQLITE_INTERRUPT, sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+                        if code is not None else str(exc).lower() in (
+                            "interrupted", "database is locked", "database is busy",
+                            "database table is locked", "database schema is locked"))
+                if control and busy:
+                    self._check_control()  # 查询期间收到的取消也要结束整次回调
                     raise ControlReadBusy("control read interrupted") from exc
                 raise
             if control:
@@ -1720,7 +1817,7 @@ class DB(_DBShared):
                 self._check_control()
             c.execute("BEGIN")
             self._tl.snap = c
-            self._tl.reserve_snapshot = pool is self._loop_reader
+            self._tl.reserve_snapshot = isinstance(pool, _ReaderReserve)
             try:
                 yield
             finally:
@@ -2260,6 +2357,8 @@ class DB(_DBShared):
             except sqlite3.Error as e:
                 log.warning("关库前 checkpoint 失败（%s）：%s", int((time.monotonic() - t0) * 1000), e)
             self.conn.close()
+            if self._lease is not None:
+                self._lease.close()
             self._close_done = True
         finally:
             self._lock.release()

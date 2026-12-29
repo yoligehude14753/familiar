@@ -233,7 +233,7 @@ test('setupErrorText：每种终态一句能照着做的话，不再让人「检
     assert.doesNotMatch(text, /检查那台机器能不能访问外网/, code)
   }
   // 真·瞬态还照旧给「再点重试」（ownMachineResume.test.ts 锁着这句）
-  assert.match(setupErrorText(new ClaimError('timeout')), /登录它没有成功（timeout）/)
+  assert.equal(setupErrorText(new ClaimError('timeout')), 'Agent Computer 已上线，但登录超时。请检查网络后重试。')
 })
 
 test('forgetDeviceId：清掉本机 node_id 并现生成一个（P0-3 换标识重试的前半截）', () => {

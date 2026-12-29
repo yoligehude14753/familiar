@@ -1,5 +1,5 @@
 # 模型调用失败的分类和给用户看的说明：连不上服务商 / 出口代理不通 / key 不对 / 额度用完 / 服务商限制地区 / 请求太频繁 / 模型名不对 / 超时 / 服务商出错。
-# 原始错误（HTTP 状态 + 上游回包前 500 字、异常类型）只进「详情」和日志，不直接给用户。设置 › 模型「测试」和聊天里的回合出错都用这里。
+# 原始错误（HTTP 状态 + 上游回包前 500 字、异常类型）只供内部分型和日志使用，不返回给客户端。设置 › 模型「测试」和聊天里的回合出错都用这里。
 # 用法：kind = classify(status, text)；info = explain(exc_or_text, lang) -> {kind, message, detail}
 from __future__ import annotations
 
@@ -106,13 +106,23 @@ MESSAGES: dict[str, dict[str, str]] = {
                        "Send /compact to condense earlier messages, split long content into several messages, or start a new chat."},
     "config": {"zh": "还没有可用的模型。到 设置 › 模型 › 添加模型来源：填模型来源的 API key，或输入朋友分享的算力链接。",
                "en": "No model is available yet. In Settings › Models › Add a model source, enter a provider's API key or a code a friend shared."},
-    "credential_missing": {"zh": "这个模型来源的凭据文件不存在或为空，请重新配置凭据。",
-                           "en": "The credential file for this model source is missing or empty. Configure its credentials again."},
-    "credential_unreadable": {"zh": "读不到这个模型来源的凭据，请检查文件权限或重新填写凭据。",
-                              "en": "The credential for this model source couldn't be read. Check its permissions or enter it again."},
+    "verify_failed": {"zh": "模型验证失败，请检查模型设置。", "en": "Model verification failed. Check the model settings."},
+    "verify_timeout": {"zh": "验证超时，请稍后重试。", "en": "Verification timed out. Try again later."},
+    "save_failed": {"zh": "无法保存模型设置，请检查 Agent Computer 的存储空间和写入权限。", "en": "Could not save model settings. Check free space and write access on the Agent Computer."},
+    "sync_failed": {"zh": "模型设置已保存，但尚未生效。请重新检查模型。", "en": "The settings were saved but have not taken effect. Check the model again."},
+    "start_failed": {"zh": "引擎启动失败，请检查 Agent Computer 上的引擎。", "en": "The engine failed to start. Check it on the Agent Computer."},
+    "startup": {"zh": "引擎没能启动。", "en": "The engine failed to start."},
+    "busy": {"zh": "已经有别的引擎在运行，等它停下来再试", "en": "Another engine is running. Wait for it to stop."},
+    "vram": {"zh": "显存不足，请换用较小的模型。", "en": "There is not enough GPU memory. Choose a smaller model."},
+    "no_chat_model": {"zh": "引擎没有可聊天的模型", "en": "The engine has no chat model."},
+    "ambiguous_target": {"zh": "请选择要接入的模型。", "en": "Choose a model to connect."},
+    "install_failed": {"zh": "引擎安装失败，请重新检查安装条件。", "en": "Installation failed. Check the installation requirements."},
+    "install_start_failed": {"zh": "无法开始安装，请检查 Agent Computer 的安装条件。", "en": "Could not start installation. Check the Agent Computer’s installation requirements."},
+    "credential_missing": {"zh": "还没填写这个来源的 API key，请先填写。", "en": "Enter the API key for this source."},
+    "credential_unreadable": {"zh": "无法读取已保存的 API key，请重新填写。", "en": "The saved API key could not be read. Enter it again."},
     "unknown": {"zh": "模型调用没有成功，请稍后再试。", "en": "The model call didn't succeed. Try again later."},
-    "resource_lease_unavailable": {"zh": "共享模型资源协调器暂时不可用，这次没有发送模型请求。", "en": "The shared model resource authority is unavailable. No model request was sent."},
-    "resource_lease_unknown": {"zh": "模型请求已经启动，但共享资源租约中断，结果未知。请查看会话状态，不要自动重试。", "en": "The model request started, but its shared resource lease was lost. The outcome is unknown. Check the session before retrying."},
+    "resource_lease_unavailable": {"zh": "共享模型暂时不可用，请稍后再试。这次请求没有发出。", "en": "The shared model is unavailable. Your request was not sent. Try again later."},
+    "resource_lease_unknown": {"zh": "请求已发出，但连接中断了。请先查看对话，确认是否已有回复。", "en": "The connection dropped after your request was sent. Check the chat for a reply before trying again."},
     "vision": {"zh": "模型服务的看图部分出错了（模型服务的图片编码器没起来），这一轮没做成。去掉这张图重试：再发一次就只送文字，这张图不会再带给它；"
                      "有别的模型来源时会自动改用，或等模型服务恢复（一般重启它就好）。",
                "en": "The model service's image reader failed (its image encoder didn't start), so this turn didn't go through. "
@@ -133,14 +143,14 @@ MESSAGES: dict[str, dict[str, str]] = {
     "plain_http": {"zh": "这个地址是 http://，key 和对话内容会明文经过公网，路上的人都能看到。能用 https:// 就换成 https://；确定要用这个地址，再确认一次。",
                    "en": "This address is http://, so your key and conversations cross the internet unencrypted and anyone along the way can read them. "
                          "Use https:// if you can; confirm again if you're sure about this address."},
-    "upstream_models_not_found": {"zh": "模型来源没有模型列表接口（/models 返回 404）。上游可能不支持自动获取模型列表，可以手动填写模型名。",
-                                  "en": "The provider has no models endpoint (/models returned 404). It may not support listing models automatically; enter the model name manually."},
-    "upstream_models_empty": {"zh": "上游没有返回可用的模型（/models 列表为空）。上游可能不支持 /models，或当前 key 看不到可用模型，可以手动填写模型名。",
-                              "en": "The provider returned no usable models (the /models list is empty). It may not support /models, or this key can't see any models; enter the model name manually."},
-    "upstream_models_invalid_json": {"zh": "模型来源返回的内容不是合法 JSON，可能这个地址不是模型 API。请检查 API 地址，或手动填写模型名。",
-                                     "en": "The provider didn't return valid JSON, so this address may not be a model API. Check the API address or enter the model name manually."},
-    "upstream_models_no_list": {"zh": "模型来源的返回里没有可用的模型列表（没有 data / models 字段）。上游可能不支持自动获取模型列表，可以手动填写模型名。",
-                                "en": "The provider's response has no model list (no data / models field). It may not support listing models automatically; enter the model name manually."},
+    "upstream_models_not_found": {"zh": "这个地址没有提供模型列表，请检查地址或手动填写模型名。",
+                                  "en": "No model list is available at this address. Check the address or enter a model name manually."},
+    "upstream_models_empty": {"zh": "这个来源没有返回可用模型，可以手动填写模型名。",
+                              "en": "This source returned no available models. Enter a model name manually."},
+    "upstream_models_invalid_json": {"zh": "无法读取模型列表，请检查 API 地址或手动填写模型名。",
+                                     "en": "Could not read the model list. Check the API address or enter a model name manually."},
+    "upstream_models_no_list": {"zh": "这个来源没有提供模型列表，可以手动填写模型名。",
+                                "en": "This source did not provide a model list. Enter a model name manually."},
     "paid_fallback_needs_ok": {"zh": "主力模型「{primary}」现在用不了：{reason}要改用你自己的付费来源「{source}」吗？会按你的 key 计费；选一次就记住。",
                                "en": "Your main model \"{primary}\" isn't working right now: {reason} Switch to your own paid source \"{source}\"? "
                                      "It's billed to your key; your choice is remembered."},
@@ -160,11 +170,13 @@ def classify(status: int | None, text: str = "") -> str:
             return "vision"
         if is_context_overflow(status, t):
             return "context"
+    if status == 401:
+        return "auth"
     if _REGION.search(t):
         return "region"
     if status == 402 or _QUOTA.search(t):
         return "quota"
-    if status == 401 or _AUTH.search(t):
+    if _AUTH.search(t):
         return "auth"
     if status == 403:
         return "forbidden"
@@ -230,9 +242,8 @@ MESSAGES.update({
                           + _GO["en"]},
     "share_owner_error": {"zh": "分享方那边出错了或没有回应，稍后再试，" + _GO["zh"],
                           "en": "The sharer's side had an error or didn't respond. Try again later, " + _GO["en"]},
-    "share_relay_down": {"zh": "通道暂时用不了（不是对方离线，是转发朋友算力的服务出了问题），稍后会自动再试，" + _GO["zh"],
-                         "en": "The share channel isn't working right now (your friend isn't offline; the service that forwards shared compute has a problem). It'll retry shortly, "
-                               + _GO["en"]},
+    "share_relay_down": {"zh": "共享通道暂时不可用，请稍后再试，" + _GO["zh"],
+                         "en": "The sharing service is unavailable. Try again later, " + _GO["en"]},
     "share_owner_no_model": {"zh": "分享方那台电脑现在没有能用的模型，对方的模型恢复前用不了这份共享，" + _GO["zh"],
                              "en": "The sharer's computer has no working model right now, so this share can't be used until theirs is back. Meanwhile, " + _GO["en"]},
     "share_too_large": {"zh": "这次的内容太大，朋友的共享收不下（上限 1 MB）。带了图的话，再发一次会去掉图、只送文字；也可以少带些附件再试。",
@@ -283,7 +294,7 @@ FALLBACK_REASONS = {
     "owner_error": {"zh": "那边出错了或没有回应", "en": "had an error or didn't respond"},
     "owner_timeout": {"zh": "那边没有回应", "en": "didn't respond"},
     "too_large": {"zh": "收不下这么大的请求", "en": "can't take a request this large"},
-    "relay_down": {"zh": "暂时用不了（通道出了问题，不是对方离线）", "en": "isn't reachable (the share channel has a problem; they aren't offline)"},
+    "relay_down": {"zh": "的共享通道暂时不可用", "en": "is unavailable because the sharing service is down"},
     None: {"zh": "暂时用不了", "en": "isn't available right now"},
 }
 FALLBACK_NOTE = {"zh": "共享来源「{name}」{reason}，这条改用「{used}」回答", "en": "Shared source “{name}” {reason}, so {used} answered this one"}
@@ -341,8 +352,44 @@ def message(kind: str, lang: str = "zh", host: str = "", foreign: bool = False, 
     return s.format(host=h)
 
 
+_MODEL_DIAGNOSTIC = re.compile(
+    r"[\r\n{}]|Traceback|\b\w+(?:Error|Exception)\b|Expecting value: line|\bHTTP\s+\d{3}\b|Incorrect API key provided|\bsk-[\w-]+|"
+    r"(^|[\s（：:\x22\x27])(?:[A-Z]:[\\/]|/(?:[^/\s]+/)+)|token_file|finish_reason|max_tokens|keep_alive|"
+    r"PAM_CONTEXT_TIER|first_token_timeout_s|config\.toml|familiar\.env|JSON Schema|资源租约|资源协调器|凭据文件|ambiguous_target", re.I)
+
+
+def public_model_result(result: dict, lang: str) -> dict:
+    """旧检查和恢复记录也可能来自旧版服务。保留结构化测量值，不转发诊断文本。"""
+    out = dict(result)
+    if "error_detail" in out:
+        out["error_detail"] = None
+    if out.get("id") in ("reply", "tools", "json_schema", "vision") and out.get("state") != "skipped" and "detail" in out:
+        out["detail"] = ""
+    for key in ("error", "detail"):
+        text = out.get(key)
+        if not isinstance(text, str) or not text:
+            continue
+        kind = out.get("error_kind") or out.get("reason_code")
+        if (kind in ("verify_failed", "save_failed", "sync_failed", "install_start_failed")
+                or _MODEL_DIAGNOSTIC.search(text) or (lang == "en" and re.search(r"[一-鿿]", text))):
+            if key == "detail":
+                out[key] = ""
+            elif kind == "tools_unsupported":
+                out[key] = "Choose a model that supports tool calls." if lang == "en" else "请换用支持工具调用的模型。"
+            elif kind in MESSAGES and kind != "paid_fallback_needs_ok":
+                out[key] = message(kind, lang)
+            else:
+                out[key] = message(classify(None, text), lang)
+    for key in ("test", "recovery"):
+        if isinstance(out.get(key), dict):
+            out[key] = public_model_result(out[key], lang)
+    if isinstance(out.get("checks"), list):
+        out["checks"] = [public_model_result(c, lang) for c in out["checks"] if isinstance(c, dict)]
+    return out
+
+
 def explain(err: BaseException | str | None, lang: str = "zh") -> dict:
-    """{kind, message, detail}：message 给用户看；detail 是原始错误（调用方负责先遮掉 key）。"""
+    """{kind, message, detail}：message 给用户看；detail 仅供内部诊断，不能作为 error_detail 返回。"""
     if err is None:
         return {"kind": "unknown", "message": message("unknown", lang), "detail": ""}
     detail = err if isinstance(err, str) else (f"{type(err).__name__}: {err}" if str(err) else type(err).__name__)
@@ -377,7 +424,11 @@ def explain(err: BaseException | str | None, lang: str = "zh") -> dict:
             if getattr(err, "blocked", False) or not any(u.get("attempted") for u in unavailable):
                 parts = []
                 for u in out["sources"]:
-                    noun = "已尝试" if u["attempted"] else "暂不可用（尚未重试）"
-                    parts.append(f"「{u['name']}」{noun}：{u['message']}")
+                    if lang == "en":
+                        status = "tried" if u["attempted"] else "not tried"
+                        parts.append(f"“{u['name']}” ({status}): {u['message']}")
+                    else:
+                        noun = "已尝试" if u["attempted"] else "暂不可用（尚未重试）"
+                        parts.append(f"「{u['name']}」{noun}：{u['message']}")
                 out["message"] = ("当前没有可直接使用的模型来源。" if lang != "en" else "No model source is available right now. ") + " ".join(parts)
     return out

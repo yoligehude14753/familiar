@@ -3,40 +3,74 @@
 请帮我在这台电脑上装好 Familiar，并用我手里的这个连上：{x}
 步骤在下面。
 ---
-最新版步骤在 {url} ，打得开就以它为准；打不开（不能联网或连不上）就照下面这份精简版做，它能独立走完。
+最新版步骤在 {url} ，需要查看安装细节时可以打开。下面的步骤也能单独使用。
 
-# 装好 Familiar 并连上（精简版）
+先帮我确认手里的链接能做什么，再安装。连接已有 Agent Computer 和添加别人分享的模型是两件事。选对入口后，我才会看到想加入的那台电脑，或用上朋友分享的模型。
 
-规则：只安装和设置 Familiar，不顺手做别的；不改系统安全设置、网络、代理，不关 Gatekeeper、SmartScreen、杀毒软件；不卸载、不删除任何东西；不向我要密码或 API Key；我给的算力链接、加入链接只交给 Familiar（经剪贴板），不发到别处、不写进别的文件；打开 App 后的选择、系统安全提示、Familiar 里的「添加」「连接」都由我自己点，你说清楚屏幕上会出现什么、点哪个，等我说好了再继续，不要用脚本模拟点击；命令失败把错误原文给我看。
-familiar.yoliyoli.uk 只是下载地址，不是谁的 Familiar：不要把它填进首屏的「粘贴加入链接」框里。要加入别人的 Familiar，用对方给的加入链接或 Familiar 地址。
+只安装和设置 Familiar。保留已有软件和数据，不更改系统安全设置、网络或代理。需要输入密码、确认系统提示或选择 Agent Computer 时，请说清楚屏幕上会出现什么，由我自己操作。我的链接只用来连接 Familiar，不要把它写入文件、命令历史或发到其他地方。需要粘贴时请让我复制原文。
 
-1. 我手里是什么（没给就问我）：
-   - 算力链接 FAMILIAR-XXXX-XXXX-XXXX-XXXX（或 https://familiar.yoliyoli.uk/s#FAMILIAR-… 链接）：朋友分给我的模型，走路线 A。
-   - 加入链接 familiar://join#…（默认 24 小时内有效、只能用一次）或 Familiar 地址 https://…/h/…：走路线 B。
-2. 能不能装：Mac 运行 uname -sm; sw_vers -productVersion ，要 arm64 且 14 以上；Windows（PowerShell）要 Windows 10 / 11、AMD64。Intel Mac、更老的系统、Linux 都装不了：告诉我，直接做第 5 步（手机）。
-3. 下载安装（装过就跳过：Mac ls -d /Applications/Familiar*.app；Windows 运行 $familiar = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Familiar' | Select-Object -First 1).DisplayIcon -replace ',\d+$',''; $familiar ，输出 Familiar.exe 的路径就是装过，装在哪个盘都行）：
-   Mac：
+1. 看我拿到了什么
+
+   - 以 familiar://join#… 开头的加入链接，或另一台设备上显示的加入二维码，用来连接已经在运行的 Agent Computer。请按第 4 步的「加入已有 Agent Computer」操作。链接默认 24 小时内有效，只能使用一次。
+   - 如果我拿到的是 Familiar 地址，例如带有 /h/ 的网址，请先确认是谁发给我的、要连接哪台 Agent Computer。第一次登录可能需要已登录的设备批准。若当前页面要求加入链接，请我从原来的设备生成一条。
+   - 形如 FAMILIAR-XXXX-XXXX-XXXX-XXXX 的口令或 https://familiar.yoliyoli.uk/s#FAMILIAR-… 算力链接，用来把朋友分享的模型添加到我的 Familiar。按第 4 步的「添加共享算力」操作。已有 Agent Computer 时可以直接在上面添加。
+   - 如果只有下载页，先问我有没有正在使用 Familiar 的设备。已经有的话，请我在那台设备上打开「设置 › 设备 › 添加手机或电脑」。如果是别人邀请我加入，请我向对方索取新链接。下载页地址不能用来加入 Agent Computer。
+
+2. 确认这台电脑能用哪个安装包
+
+   先检查 Familiar 是否已安装。Mac 在「应用程序」中查看，Windows 在开始菜单或「已安装的应用」里查找。已经能打开就直接做第 4 步。若 Familiar 已连上 Agent Computer，请我核对它的名称，避免切换到另一台设备。
+
+   需要安装时，确认操作系统、版本和处理器。Mac 可以分别运行 uname -sm 和 sw_vers -productVersion 查看芯片和系统版本。Windows 在「设置 › 系统 › 系统信息」查看系统类型。把结果与官方下载页的要求对照，选择匹配系统、处理器和界面语言的版本。如果没有匹配的安装包，告诉我哪一项不符。已有 Agent Computer 时也可以先做第 6 步连接手机。
+
+3. 下载安装并核对文件
+
+   手动安装时，请我用系统浏览器打开 https://familiar.yoliyoli.uk/download ，选择对应电脑的版本。如果下载页在聊天应用里打不开，先复制地址到浏览器。请等文件完整下载再打开。
+
+   自动下载时，请按系统选下面一组命令，读取中文版的官方发布信息。先检查下载地址和校验值是否都存在。用同一次查询的结果下载和核对，避免下载过程中发布了新版本，拿错校验值。
+
+   Mac 在终端读取安装包地址和预期的 SHA-256 校验值。
+
    M=$(curl -fsS 'https://familiar.yoliyoli.uk/v1/app/manifest?platform=macos&channel=zh')
    URL=https://familiar.yoliyoli.uk$(printf '%s' "$M" | python3 -c 'import json,sys; print(json.load(sys.stdin)["url"])')
    SHA=$(printf '%s' "$M" | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha256"])')
-   curl -fL -o ~/Downloads/Familiar.zip "$URL" && shasum -a 256 ~/Downloads/Familiar.zip | grep -q "$SHA" && echo sha-ok
-   ditto -x -k ~/Downloads/Familiar.zip /Applications/ && ls -d /Applications/Familiar*.app
-   Windows（PowerShell）：
+
+   从上面的 URL 下载压缩包。用 shasum -a 256 计算下载文件的校验值，与 SHA 逐字核对。完全一致后再解压，把 Familiar 拖到「应用程序」。如果系统提示已有同名应用，先问我是否要更新。
+
+   Windows 在 PowerShell 里读取安装信息。
+
    $m = Invoke-RestMethod 'https://familiar.yoliyoli.uk/v1/app/manifest?platform=windows&channel=zh'
-   $f = "$env:USERPROFILE\Downloads\Familiar-Setup.exe"
+
+   让我选择保存位置，把安装包的完整文件名赋给 $f，再执行下载和校验。
+
    Invoke-WebRequest -UseBasicParsing -OutFile $f ('https://familiar.yoliyoli.uk' + $m.url)
    if ((Get-FileHash $f -Algorithm SHA256).Hash -eq $m.sha256) { 'sha-ok' }
-   Start-Process -Wait $f
-   $familiar = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Familiar' | Select-Object -First 1).DisplayIcon -replace ',\d+$',''; $familiar
-   没出现 sha-ok：重新下载，还不对就停下告诉我。Windows 提示「Windows 已保护你的电脑」：请我点「更多信息」›「仍要运行」。安装程序是向导：请我选安装位置（默认就行，想装到别的盘点「浏览」）→「安装」→「完成」，不要替我选；Start-Process 等我点完才返回，很久没返回就请我看一眼桌面；你在 ssh 或后台会话里运行的话，结束它（Stop-Process -Name Familiar-Setup），请我自己双击 Downloads\Familiar-Setup.exe。提示「上一个 Familiar 安装程序还没有退出」：请我过一两分钟再装，一直这样就请我重启电脑后再装。下载不了：请我在浏览器打开 https://familiar.yoliyoli.uk/download 手动下载。
-4. 打开 Familiar 并连上。先把算力链接或加入链接放进剪贴板再打开 Familiar：
-   Mac：printf '%s' '<算力链接或加入链接>' | pbcopy; open -a Familiar
-   Windows：Set-Clipboard '<算力链接或加入链接>'; Start-Process $familiar
-   - 路线 A（算力链接）：请我在 Familiar 首屏点「安装并自动接上算力」（没有算力链接时按钮是「将这台电脑设为我的 Agent Computer」；找不到这个按钮说明 Familiar 太旧，重新做第 3 步；点了显示「这一步没成」就把原因和 %USERPROFILE%\.pam-solo\pam-core.log 最后几十行给我看，可以点「再试一次」，还不行请分享的人给一条加入链接、改走路线 B），第一次要下载几分钟。进到 Familiar 后它会问要不要添加这个算力链接，请我点「添加」；没问就请我打开 设置 › 模型 › 添加模型来源 › 共享算力 粘贴。成功：那里有这条共享算力、标着「正在用」，聊天发「你好」有回复。
-   - 路线 B（链接或 Familiar 地址）：请我点「连接我已有的 Agent Computer」→ 在粘贴框里粘贴加入链接 →「用这条链接」。「链接无效或已过期」：请我问对方要一条新的。出现「在你的其他设备上确认」：请我让那台服务器上已登录的设备点「允许」。成功：进到 Familiar，发「你好」有回复。
-   - Mac 提示「无法验证开发者」：macOS 15 请我到 系统设置 › 隐私与安全性 点「仍要打开」；macOS 14 在 Familiar 上右键 › 打开。
-5. 手机：Android 用手机浏览器打开 https://familiar.yoliyoli.uk/download 装 Familiar（在微信里先点右上角 ··· › 在浏览器打开）；iPhone 还没有 Familiar。
-   - 路线 A：请我在电脑的 Familiar 里打开 设置 › 设备 › 添加手机，手机上 Familiar 首屏点「扫码加入」扫那个二维码。
-   - 路线 B：一条加入链接只能给一台设备用，请我再问对方要一条，手机上 Familiar 首屏点「扫码加入」，再选「粘贴加入链接」把那行链接贴进来。
 
-最后给我一份小结：装好的版本和位置、走的哪条路线、连上的是什么、哪些是我确认过能聊天的、还有什么要我自己做。
+   只有出现 sha-ok 才可以运行安装向导。
+
+   Start-Process -Wait $f
+
+   请我选择安装位置，点「安装」，完成后点「完成」。命令会等向导关闭才返回。若桌面上有提示在等待，请我查看并处理。如果你在后台会话里无法显示向导，请让我在自己的桌面上打开核对过的安装包。
+
+   两个平台只要校验结果不一致就停止安装，告诉我发生在哪一步。遇到系统安全提示时，请让我核对来源并决定是否继续。
+
+4. 打开 Familiar，按链接类型连接
+
+   加入已有 Agent Computer
+
+   请我在首屏点「连接我已有的 Agent Computer」，粘贴完整的加入链接，点「用这条链接」。如果只收到二维码，请在显示二维码的设备上复制同一条加入链接。若提示需要确认，请我先核对申请加入的电脑名称，再在已登录的设备上点「允许」。链接无效或已过期时，请从原来的 Agent Computer 拿一条新的。
+
+   添加共享算力
+
+   首次安装时，请我先复制算力链接，再打开 Familiar。识别到链接后点「安装并自动接上算力」。首次下载可能需要几分钟。进入 Familiar 后，核对分享信息并点「添加」。如果没有识别到链接，又需要这台电脑作为 Agent Computer，请我选「将这台电脑设为我的 Agent Computer」，等设置完成再添加模型。
+
+   已经可以进入 Familiar 时，直接打开「设置 › 模型 › 添加模型来源 › 共享算力」，粘贴算力链接并确认。若链接已失效，请我联系分享人重新生成。添加成功后，在模型列表中确认这份共享算力是否可用。
+
+5. 验证连接和回复
+
+   请我在「设置 › 设备」核对当前 Agent Computer 和刚加入的电脑，在「设置 › 模型」查看正在使用的模型。打开聊天，发送「你好」，等到收到回复。若设备已经连上却没有回复，请核对模型连接测试的结果。若还停在加入页面，请先检查链接是否完整、是否已被使用，以及原来的设备上是否有待确认的请求。
+
+6. 连接 Android 手机
+
+   在手机浏览器打开 https://familiar.yoliyoli.uk/download 安装 Familiar。在已经登录的设备上打开「设置 › 设备 › 添加手机或电脑」，手机首屏点「扫码加入」并扫描二维码。如果不能使用相机，点「粘贴链接」并粘贴新的加入链接。每台设备需要单独的加入链接。请等手机出现在设备列表中，再从手机发一句「你好」确认收到回复。
+
+最后给我一份小结，写清安装的版本、连接的 Agent Computer、添加的模型、哪些设备已收到聊天回复，以及还需要我完成的操作。

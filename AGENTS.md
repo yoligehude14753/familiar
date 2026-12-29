@@ -18,6 +18,18 @@
    - **最小根治方案**：改哪几处、为何能断根；涉及行为变更、架构或跨端高风险修改时，先给用户确认再写代码。
    - 派发子 Agent / `dsh` / Codex 排障时，必须先把「只读查清两层根因、禁止先猜着改代码」写进任务指令。
 
+## [P0 产品红线与实测验收纪律]
+
+**硬门禁：以下红线跨机自包含，适用于本仓库所有 Agent（`agy` / Codex / `dsh` / Subagent），不依赖历史聊天上下文。**
+
+1. **零防御性设计、零研发黑话、零 `—` 敷衍计价（保留核心产品概念 `Agent Computer`）**：面向用户的 UI、卡片与文案严禁出现免责声明长文（如「部分分项未上报/不当作完整账单/不给默认价格」）、费用/核心指标用 `—` 敷衍（已知模型取参考价，新/未知模型按同族近亲估算，必须出数）、未经要求的隐私遮罩或锁来信（如「完整来信仅本地私密阅读」）、以及内部术语（`指纹`、`脱敏`、`Worker ID`、`物理资源 ID`、`SUBAGENT`、裸 sha256/hash、`主库 vN`、内部 RPC 名、`Puse`、`PAM`、`Core`）。**注意：`Agent Computer` 是 Familiar 核心面向用户的产品概念（1+N 架构中的那台电脑），不是内部黑话，严禁擅自改名成「主控主机」或「Host」。**
+2. **严禁暗中降级与反写 Spec**：不得借架构术语把明确需求降级为半成品或反改文档把降级写合法；做不到必须用「用户点 A 再点 B 屏幕上实际看到什么」当面报阻塞。
+3. **严禁绕开真实用户入口与测试洗绿**：必须用真实入口 + 真库/真模型实测——例如 AI 年报**必须**在冷扫描下从聊天框发送真实文本 `生成2026AI年报` 触发并点卡片进阅读器，**禁止**直调 RPC 捷径；严禁跳过 onboarding、拿离线 `gate.sh`/假 fixture 冒充 live 验收、往白名单塞失败测试或用 `non-blocking` 洗白真实缺陷；发版须覆盖四端真包（Mac/`k20`/`acos-windows`/Linux）与单机/多机/真库全组合。
+4. **固定 Depth≥2 逐页点击验收 + 人类产品常识审查（非 diff 驱动）**：不按 diff 挑页，每轮交付须按 [docs/qa/user_clickthrough_checklist.md](docs/qa/user_clickthrough_checklist.md) 点穿各一级页及其二级页/弹窗（`设备 → 切换设备/详情`、`聊天 → 邀请参与者弹窗 & 年报入口`、`模型 → 逐行模型与来源`、`目标 → 追踪 & 项目深层视图`、`记忆/数据控制 & 设置二级页`），并站在真实用户视角核对文案/数字/状态合理、无重复、无截断、可操作，且期间 Core 日志零 `stall_ge_1s`/`ERROR`/`Traceback`/`unknown_method`。
+5. **独立新鲜上下文交叉验收 + 尾修必重测**：写代码的 Agent 不得充当唯一验收者；**任何**临门修改（含 CI 棘轮修复、文案微调）落地后**必须重跑实测验收**，禁止沿用旧绿灯。
+6. **分工与并发纪律**：`codex` 专攻小切片设计、互审与交叉查漏（多开并发、启动验活、禁防御性设计）；`dsh` 专攻边界明确的细切片实现与实测；协调者先核覆盖完整性再做 Review（完整流程见 [docs/design/DEV_QA_WORKFLOW.md](docs/design/DEV_QA_WORKFLOW.md)）。
+7. **前端 UI 与交互设计硬参考（`frontend-unslop-craft`）**：凡涉及前端页面、组件、弹窗、导览 Spotlight、卡片/列表排版、文案精简或交互打磨（无论在 Codex、Antigravity 还是 `dsh` 执行），改动与视觉复核前**必须先读并套用** `~/.codex/skills/frontend-unslop-craft/SKILL.md`（同步镜像 `~/.agents/skills/frontend-unslop-craft/SKILL.md`），落实宽裕呼吸留白（桌面高光框/卡片 `18–24px`、移动 `12–16px`）、光学红线对齐、`@gkurttech` 10 条去 AI 味规范（禁彩色左边框、删多余解释字、不嵌套弹窗、徽章只标异常、零布局抖动、整行可点、单一骨架屏）以及无死控件/带重试的真实故障态检查。
+
 工作约定见公共规范 [PROJECT_WORK_SPEC.md](/Users/yoligehude/Desktop/all/_platforms/principles/PROJECT_WORK_SPEC.md)（先读「入口与版本」）。本文件只写本仓库的入口与差异。
 
 - 仓库：https://gitee.com/yoligehude/Familiar147（private），默认分支 `main`，唯一主仓。0.5.0 起从旧仓 `personal-ai-muse`（GitHub / gitee）与 `familiar123` 迁入，不带旧历史；旧仓只读存档，不再往里提交。发版入口与回执检查见 `ops/RELEASE_HOWTO.md`（iOS、`rel-one.sh` 已停用；`ops/release/README.md` 里的 0.3.9.x 流程只作历史参考）。

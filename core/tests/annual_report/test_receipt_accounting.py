@@ -126,21 +126,25 @@ def test_pricing_coverage_and_estimates():
     assert tokens["total"] == view["measured_tokens"] == 1000000
     assert view["estimated_tokens"] == 1000000 and view["cached_input_share"] == 0.953
     assert cost["usd"] == billing.build_cost([measured], book)["usd"] > 0
-    assert cost["priced_tokens"] == 1000 and cost["proxy_tokens"] == 995000
-    assert cost["unpriced_tokens"] == 999000 and not cost["available"]
-    assert cost["by_model"][0]["price_basis"] == "reference"
-    assert view["cost"]["priced_share"] == 0.001
-    assert view["cost"]["amount"] is None and "official" not in view["cost"]["label"]
+    # proxy 条目与 2026 新模型都有 4 维参考价：全部 token 直接算钱，不再归零。
+    assert cost["priced_tokens"] == 1_000_000 and cost["proxy_tokens"] == 0
+    assert cost["unpriced_tokens"] == 0 and cost["priced_subtotal"] == 0.79
+    assert cost["by_model"][0]["price_basis"] == "family-proxy"
+    assert cost["by_model"][1]["model"] == "gpt-6.3" and cost["by_model"][1]["usd"] > 0
+    assert view["cost"]["priced_share"] == 1.0
+    assert view["cost"]["known_subtotal"] == 0.79 and "official" not in view["cost"]["label"]
+    assert view["cost"]["note"] == ""
 
 
-def test_provided_rates_and_unpriced_only():
+def test_provided_rates_and_2026_model_prices_resolve_to_dollars():
     book = PriceBook.load(with_override=False)
     supplied = PriceBook({"models": {"fixture": book.models["gpt-5.6"]}})
     assert supplied.price_basis("fixture") == "provided"
     row = Session("codex", "codex", "unknown", "", 1, 2, usage=Usage(input=5000), model="gpt-6.3")
     tokens, cost = billing.build_billing([row], book)
-    assert cost["price_basis"] == "unpriced" and cost["priced_subtotal"] is None
-    assert billing.present(tokens, cost)["cost"]["known_subtotal"] is None
+    assert cost["price_basis"] == "reference" and cost["priced_subtotal"] is not None
+    assert cost["priced_subtotal"] > 0 and cost["by_model"][0]["name"] == "GPT-6.3"
+    assert billing.present(tokens, cost)["cost"]["known_subtotal"] > 0
 
 
 def test_partial_prices_and_mixed_evidence_conserve_measured_tokens():
@@ -152,8 +156,9 @@ def test_partial_prices_and_mixed_evidence_conserve_measured_tokens():
     row.push_slice(Usage(input=700, evidence=UsageEvidence(parser="legacy", unverified=True)))
     tokens, cost = billing.build_billing([row], book)
     assert tokens["total"] == tokens["dimensions"]["total"]["known_sum"] == row.measured_usage().total == 1000370
-    assert cost["priced_subtotal"] == 2 and cost["priced_tokens"] == 1000000
-    assert cost["unpriced_tokens"] == 370
+    # 缺 cached_input 原始字段时按生效价（input 价）计入缓存读，不再把缓存读 token 整块算成未计价。
+    assert cost["priced_subtotal"] == 2 and cost["priced_tokens"] == 1000050
+    assert cost["unpriced_tokens"] == 320
     assert billing.present(tokens, cost)["total"]["known_sum"] == tokens["total"]
 
 

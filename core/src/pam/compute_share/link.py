@@ -222,8 +222,11 @@ class ShareLink:
                 self.last_rx = time.monotonic()
                 tuned = tune_socket(ws)  # 同一条国内到 Cloudflare 的长线，和中继共用「无 ACK 就断」内核选项
                 log.info("共享算力 relay 已连上 %s（经 %s%s）", target, via, "，" + "、".join(tuned) if tuned else "")
-                await self.send(self.svc.sync_frame())  # sync 里已带各分享的用量
-                self._usage_sig, self._usage_at = self._usage_signature(), time.monotonic()
+                frame, sig = await self.svc.app.db.control_read(
+                    lambda: (self.svc.sync_frame(), self._usage_signature())
+                )
+                await self.send(frame)  # sync 里已带各分享的用量
+                self._usage_sig, self._usage_at = sig, time.monotonic()
                 self._usage_sent = self._usage_at
                 self._pending.clear()  # sync_frame 已覆盖全部活跃分享，丢掉重连窗口期的待发帧
                 await self._tell_state()  # 连上了（真翻转才发）：前端重拉 share.list，状态从 offline 翻 active

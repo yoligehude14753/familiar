@@ -11,10 +11,12 @@
 # 命中判断和按 rowid 分批扫描从原来的 forget_sweep 原样搬来。
 from __future__ import annotations
 
+import functools
 import hashlib
 import itertools
 import json
 import logging
+import math
 import re
 import sqlite3
 import threading
@@ -594,14 +596,18 @@ class ForgetScope:
             return []
         ex = [c for c in extra if c in have and c not in cs]
         sel = ", ".join([*cs, *ex])
-        where = prefilter(self, cs, where)
-        rids = big_hits(d, self, table, cs, where)  # 大表：先在子进程里扫出命中的行号，这里只按行号取回来
-        if rids is not None:
-            return [r for part in chunks(rids) for r in d.all(f'SELECT rowid AS _rid, {sel} FROM "{table}" WHERE rowid IN ({",".join("?" * len(part))})', part)]
         key = (table, tuple(cs), where)
-        if self.hit_cache is not None and key in self.hit_cache:
-            rids = self.hit_cache[key]
-            return [r for part in chunks(rids) for r in d.all(f'SELECT rowid AS _rid, {sel} FROM "{table}" WHERE rowid IN ({",".join("?" * len(part))})', part)]
+        rids = big_hits(d, self, table, cs, where)  # 大表：先在子进程里扫出命中的行号，这里只按行号取回来
+        if rids is None and self.hit_cache is not None:
+            rids = self.hit_cache.get(key)
+        if rids is not None:
+            # 分段查到行号与回取之间也可能发生替换。只处理仍满足原条件、文字仍命中的行。
+            extra_where = f" AND ({where})" if where else ""
+            return [r for part in chunks(rids)
+                    for r in d.all(f'SELECT rowid AS _rid, {sel} FROM "{table}" WHERE rowid IN ({",".join("?" * len(part))}){extra_where}', part)
+                    if self.hit(row_text(r, cs))]
+        # 大表和批量预扫都按原始条件建键，由同一个子进程判定。只有本地逐行读才用 SQL 缩小结果集。
+        where = prefilter(self, cs, where)
         out = []
         for r in (d.scan_where(sel, f'"{table}"', where) if where else d.scan(sel, f'"{table}"')):
             if self.hit(row_text(r, cs)):
@@ -1002,6 +1008,240 @@ class Near:
         return any(c / max(1, min(nx, self.sizes[i])) >= self.thr for i, c in cnt.items())
 
 
+# ---------- 高速预筛：先便宜地排除不可能命中的行，只有候选行才进精确 term_hit / Near ----------
+# 零漏删：预筛是精确判定的必要条件（Unicode / 大小写 / 标点归一化语义完全按 trigrams 的 lower + 去 [\s\W_]+）。
+# 大表（agent_sessions.db 8GB / 35 万行、每行上万字）逐行做 Python 正则归一分钟起；这里先用
+# 「去掉非字母数字后的三字组必含」做预筛：对足够多样的行（不同字符数 ≥ maxm + 2 ⇒ 不同三字组数 ≥ maxm），
+# 按 ceil(thr*m) 计数，命中必须至少有 cmin 个目标三字组在行里；按稀有度排序逐个搜，
+# 缺得超过 m-cmin 个立即排除。低多样性的短/重复行（不同字符数不够）才回退精确 Near。两字以下的短句按原文子串判。
+_ASCII_FREQ = dict(zip(
+    "abcdefghijklmnopqrstuvwxyz",
+    (8.17, 1.49, 2.78, 4.25, 12.7, 2.23, 2.02, 6.09, 6.97, 0.15, 0.77, 4.03, 2.41,
+     6.75, 7.51, 1.93, 0.10, 5.99, 6.33, 9.06, 2.76, 0.98, 2.36, 0.15, 1.97, 0.07),
+))
+# 单个数字本身常见，但具体「字母+数字」三字组在普通文本里远比常见字母三字组稀有（实测：带数字的排在前面先试，几行就能排除）。
+_ASCII_FREQ.update({ch: 0.3 for ch in "0123456789"})
+_COMMON_TRIGRAMS = frozenset({
+    "the", "and", "ing", "ent", "ion", "her", "for", "tha", "nth", "int", "ere", "tio", "ter", "est", "ers",
+    "ati", "hat", "ate", "all", "eth", "hes", "ver", "his", "oft", "ith", "fth", "oth", "res", "ont", "get",
+    "val", "org", "ame", "ine", "tin", "nti", "ets", "sen", "nel", "rge", "eva", "alf", "lfo", "mev",
+})
+_PREFILTER_MAX_GRAMS = 1024  # 目标文本三字组超过这个数就不建逐组预筛（退回精确比对，保住正确性）
+_PREFILTER_SEP = r"[\s\W_]*+"
+
+
+def _gram_rank(g: str) -> float:
+    """三字组稀有度排序（越小越可能不在无关行里出现）：非 ASCII 的具体字串在混合文本里通常更稀有；
+    ASCII 用字母频率和常见三字组惩罚项粗排。排序只影响速度，不影响正确性。"""
+    if any(ord(ch) > 127 for ch in g):
+        return -1000.0 + sum(ord(ch) % 97 for ch in g) * 0.01
+    score = sum(_ASCII_FREQ.get(ch, 30.0) for ch in g)
+    if g in _COMMON_TRIGRAMS:
+        score += 100.0
+    return score
+
+
+def _is_case_invariant_gram(g: str) -> bool:
+    """全部是 CJK 统一表意文字或 ASCII 数字的三字组：Unicode 规范中不存在任何字符 .lower() 后会落到该区间，
+    可以直接在原串 s 上做子串查找而不必先把几十 KB 整行 lower() 拷贝一遍，零漏判。"""
+    return all((0x4E00 <= ord(ch) <= 0x9FFF) or ("0" <= ch <= "9") for ch in g)
+
+
+def _term_anchors(terms: list[str]) -> list[Callable]:
+    """以不变大小写的字开头找必要子串，避免为无关的长正文整行 lower。命中仍由 term_hit 决定。"""
+    searches = []
+    for term in terms:
+        anchor = re.search(r"[一-鿿0-9]", term)
+        if not anchor or not all(ch.isascii() or _is_case_invariant_gram(ch) for ch in term):
+            return []
+        tail = re.escape(term[anchor.end():])
+        searches.append(re.compile(anchor[0] + f"(?i:{tail})").search)
+    return searches
+
+
+def _disjoint_prefix(grams: frozenset[str], misses: int) -> Callable[[str], bool] | None:
+    """两边各有超过 misses 个独有三字组时，连较短的一边也达不到重合阈值。"""
+    masks: dict[str, int] = {}
+    for i, gram in enumerate(sorted(grams)):
+        # 数字本身和相邻两字符在日志里都很常见，数字开头时可直接核对完整的三字组。
+        if gram.isascii() and gram[0].isdigit():
+            masks[gram] = 1 << i
+        for j, ch in enumerate(gram):
+            if _is_case_invariant_gram(ch):
+                masks[ch] = masks.get(ch, 0) | (1 << i)
+                if j < 2 and (gram[j + 1].isascii() or _is_case_invariant_gram(gram[j + 1])):
+                    pair = gram[j:j + 2]
+                    masks[pair] = masks.get(pair, 0) | (1 << i)
+    # 先试能排除最多三字组的汉字，再试数字。位图确保重叠的三字组只扣一次。
+    anchors = []
+    covered = 0
+    while masks and len(anchors) < _ANCHOR_MAX:
+        key = max(masks, key=lambda x: (not x[0].isascii(), len(x) == 3, (masks[x] & ~covered).bit_count(), len(x)))
+        bits = masks.pop(key)
+        pattern = _PREFILTER_SEP.join([key[0], *(f"(?i:{ch})" for ch in key[1:])])
+        anchors.append((key[0], bits, re.compile(pattern).search if len(key) > 1 else None))
+        covered |= bits
+    if covered.bit_count() <= misses:
+        return None
+
+    # 同批材料的 JSON 开头大量重复。只复用本次比对的前缀判定，整行命中不能复用。
+    @functools.lru_cache(maxsize=1024)
+    def enough(prefix: str) -> bool:
+        if "Σ" in prefix:  # Σ 的小写取决于后文
+            return False
+        norm = _NORM.sub("", prefix.lower())
+        unique = {norm[i:i + 3] for i in range(min(len(norm) - 2, misses + 6))}
+        return len(unique - grams) > misses
+
+    def reject(s: str) -> bool:
+        absent = 0
+        for ch, bits, search in anchors:
+            if absent & bits == bits:
+                continue
+            if ch not in s or (search and not search(s)):
+                absent |= bits
+                if absent.bit_count() > misses:
+                    return enough(s[:2 * misses + 24])
+        return False
+
+    return reject
+
+
+def _normalized_diversity_at_least(raw: str, need: int) -> bool:
+    r"""文字 lower 后去掉 [\s\W_]+ 后，不同三字组数是否至少 need（与 ideas.trigrams 同口径）。
+    分片早停：只在每个 256B 分片上做 lower + 去标点，长行前 256 字节即凑够，不必为几十 KB 整行分配 lower 拷贝；
+    短行 / 低多样性行扫完后回退精确 Near，保证零漏删。"""
+    if need <= 0:
+        return True
+    seen: set[str] = set()
+    prev = ""
+    n = len(raw)
+    pos = 0
+    step = 256
+    while pos < n:
+        piece = raw[pos : pos + step]
+        if "Σ" in piece:
+            return False  # 分片 lower 可能把 σ 变成词尾 ς，不能据此高估三字组数
+        chunk = _NORM.sub("", piece.lower())
+        pos += step
+        if step < 4096:
+            step *= 4
+        if not chunk:
+            continue
+        buf = prev + chunk
+        blen = len(buf)
+        if blen >= 3:
+            for i in range(blen - 2):
+                seen.add(buf[i : i + 3])
+                if len(seen) >= need:
+                    return True
+            prev = buf[-2:]
+        else:
+            prev = buf
+    return False
+
+
+def make_prefilter(terms: list[str], exclude, texts, thr: float) -> Callable[[str], bool] | None:
+    """给精确判定（term_hit / Near）造一个只放行候选行的必要条件预筛；筛不了（thr<=0 / 文本过长）返回 None。"""
+    term_list = [t for t in terms if isinstance(t, str) and t]
+    if any("\x00" in t for t in term_list):
+        return None
+    if exclude is not None and any(not isinstance(x, str) or not x for x in exclude):
+        return None  # 空串遮罩会改写整段文字，跳过预筛交给精确判定
+    texts = list(texts or ())
+    if not term_list and not texts:
+        return None
+    short_texts: list[str] = []
+    specs: list[tuple[list[tuple[str, re.Pattern[str] | None, bool]], int]] = []
+    reject = None
+    maxm = 0
+    try:
+        thr_v = float(thr)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(thr_v):
+        return None
+    for t in texts:
+        from ..feeds.ideas import trigrams
+
+        grams = trigrams(t)
+        first = next(iter(grams), "")
+        if len(first) < 3:  # 和 Near.short 同一口径：原文子串判
+            short_texts.append(t)
+            continue
+        m = len(grams)
+        maxm = max(maxm, m)
+        if thr_v <= 0:
+            return None  # 任意公共三字组都算命中：不预筛
+        if thr_v > 1 or m > _PREFILTER_MAX_GRAMS:
+            # thr > 1：非短句永远不可能命中，忽略这条文本；三字组太多：不预筛（保正确、不建巨量正则）
+            if thr_v > 1:
+                continue
+            return None
+        cmin = math.ceil(thr_v * m - 1e-9)
+        while cmin > 0 and (cmin - 1) / m >= thr_v:
+            cmin -= 1
+        while cmin <= m and cmin / m < thr_v:
+            cmin += 1
+        if cmin <= 0:
+            return None
+        if len(texts) == 1:
+            reject = _disjoint_prefix(grams, m - cmin)
+        ordered = sorted(grams, key=_gram_rank)
+        entries = []
+        for g in ordered:
+            # 非 ASCII 三字组（中文等）用有序字查找即可：不命中一定是没命中，命中多算几个只会多送候选，不漏删。
+            # ASCII 三字组必须再按「中间只允许非字母数字」核一次，免得常见字母组合把无关行都放进来。
+            regex = (re.compile(re.escape(g[0]) + _PREFILTER_SEP + re.escape(g[1]) + _PREFILTER_SEP + re.escape(g[2]))
+                     if all(ord(ch) < 128 for ch in g) else None)
+            entries.append((g, regex, _is_case_invariant_gram(g)))
+        specs.append((entries, m - cmin))
+    if not term_list and not short_texts and not specs:
+        return None
+    searches = _term_anchors(term_list)
+
+    def pre(s: str) -> bool:
+        if not s or not s.strip():
+            return False
+        low: str | None = None
+        if searches:
+            if any(search(s) for search in searches):
+                return True
+        elif term_list:
+            low = s.lower()
+            if any(t in low for t in term_list):
+                return True
+        # Near 还会比较规范化后不足三个字的整行，不能只查原文子串。
+        if short_texts and (any(t in s for t in short_texts) or len(_NORM.sub("", s[:16].lower())) < 3):
+            return True
+        if not specs:
+            return False
+        if reject is not None and reject(s):
+            return False
+        # 不同字符数不够（短行 / 重复行）时不同三字组数可能少于目标长度，计数不成立，交给精确 Near。
+        if not _normalized_diversity_at_least(low if low is not None else s, maxm):
+            return True
+        for entries, max_absent in specs:
+            absent = 0
+            for g, regex, ci in entries:
+                # 归一化后文字含这个三字组 ⇒ lower 后的原文里三个字按顺序出现（中间只夹非字母数字）。
+                # 纯 CJK / 数字三字组大小写不变，直接在原串 s 上找，避免为大行分配整串 lower()。
+                hay = s if (ci and low is None) else (low if low is not None else (low := s.lower()))
+                p = hay.find(g[0])
+                if p >= 0:
+                    p = hay.find(g[1], p + 1)
+                    if p >= 0 and hay.find(g[2], p + 1) >= 0 and (regex is None or regex.search(hay)):
+                        continue
+                absent += 1
+                if absent > max_absent:
+                    break
+            else:
+                return True  # 全部三字组都点完，缺的不超过上限 ⇒ 可能命中
+        return False
+
+    return pre
+
+
 def _forget(app: "App"):
     return app.forget
 
@@ -1014,19 +1254,33 @@ def spec(app: "App", terms: list[str], texts: list[str] | tuple = ()) -> tuple:
     return list(terms), tuple(getattr(_forget(app), "_exclude", ())), texts, float(pol("forget.sweep_overlap", 0.8))
 
 
-def make_hit(*spec) -> Callable[[str], bool]:
-    """spec 是 forget_run.spec 给的 (说法, 遮掉的名字, 原文句子, 阈值)。"""
-    return _make_hit(*spec)
+def make_hit(terms, exclude, texts, thr, page_cap: int = 0) -> Callable[[str], bool]:
+    """只有预览的单表分段探查设每进程上限。执行、独立核验和备份始终完整匹配。"""
+    hit = _make_hit(terms, exclude, texts, thr)
+    if not page_cap:
+        return hit
+
+    def limited(s: str) -> bool:
+        nonlocal page_cap
+        if page_cap and hit(s):
+            page_cap -= 1
+            return True
+        return False
+
+    return limited
 
 
 def _make_hit(terms: list[str], exclude: tuple, texts: list[str], thr: float) -> Callable[[str], bool]:
     from .forget import term_hit
 
     near = Near(texts, thr) if texts else None
+    pre = make_prefilter(terms, exclude, texts, thr)
 
     def hit(s: str) -> bool:
         s = s or ""
         if not s.strip():
+            return False
+        if pre is not None and not pre(s):
             return False
         if terms and term_hit(s, terms, exclude):
             return True
@@ -1042,10 +1296,13 @@ def matcher(app: "App", terms: list[str], texts: list[str] | tuple = ()) -> Call
     thr = float(pol("forget.sweep_overlap", 0.8))
     texts = [t for t in (x.strip() for x in texts) if len(t) >= 4]
     near = Near(texts, thr) if texts else None
+    pre = make_prefilter(terms, (), texts, thr)
 
     def hit(s: str) -> bool:
         s = s or ""
         if not s.strip():
+            return False
+        if pre is not None and not pre(s):
             return False
         if terms and f._hit(s, terms):
             return True
@@ -1058,6 +1315,9 @@ def make_scope(app: "App", terms=(), *, texts=(), chain=(), fence=(), **kw) -> F
     zh = app.memory.lang() != "en" if getattr(app, "memory", None) else True
     s = ForgetScope(terms=tuple(terms or ()), texts=tuple(texts or ()), chain=frozenset(chain or ()), fence=frozenset(fence or ()),
                     lang="zh" if zh else "en", **kw)
+    # 同一次遗忘里预查 / 钩子 / 兜底清扫 / 核验反复查同一张表同一组列：命中行号只比一次，后续按行号取回并复判。
+    if s.hit_cache is None:
+        s.hit_cache = {}
     s.hit = matcher(app, list(s.terms), s.texts)
     s.spec_fn = lambda: spec(app, list(s.terms), s.texts)
     return s
@@ -1184,17 +1444,26 @@ def _exec_content(d: Conn, scope: ForgetScope, name: str, t: tb.Table, rep: Forg
 
 def _exec_by_col(d: Conn, scope: ForgetScope, name: str, col: str, ids, how: str, where: str = "", sets: dict | None = None) -> int:
     """按某一列的取值清：delete 删行、null 把这一列置空、blank 把 sets 里的列清成给定值（行留着）。ids 分批进 IN。"""
+    return _exec_by_cols(d, scope, name, (col,), ids, how, where, sets)
+
+
+def _exec_by_cols(d: Conn, scope: ForgetScope, name: str, cols: tuple[str, ...], ids, how: str, where: str = "", sets: dict | None = None) -> int:
+    """按一组列的任一取值命中清行（同组 column 之间 OR；不同表仍各自清）。"""
     n = 0
-    for part in chunks(ids):
+    step = max(1, min(BATCH, 500 // max(1, len(cols))))
+    for part in chunks(ids, step):
         q = ",".join("?" * len(part))
         extra = f" AND ({where})" if where else ""
+        cond = " OR ".join(f'"{col}" IN ({q})' for col in cols)
+        args = tuple(part) * len(cols)
         with d.write(name) as c:
             if how == "delete":
-                n += c.execute(f'DELETE FROM "{name}" WHERE "{col}" IN ({q}){extra}', part).rowcount or 0
+                n += c.execute(f'DELETE FROM "{name}" WHERE ({cond}){extra}', args).rowcount or 0
             elif how == "blank":
-                n += _blank_write(c, name, sets or {}, f'"{col}" IN ({q}){extra}', part)
+                n += _blank_write(c, name, sets or {}, f'({cond}){extra}', args)
             else:
-                n += c.execute(f'UPDATE "{name}" SET "{col}"=NULL WHERE "{col}" IN ({q}){extra}', part).rowcount or 0
+                sets_null = {col: None for col in cols}
+                n += _blank_write(c, name, sets_null, f'({cond}){extra}', args)
         if scope.pause:
             time.sleep(scope.pause)
     return n
@@ -1288,8 +1557,7 @@ def deletions_occurred(reports: list[ForgetReport] | None = None, scope: ForgetS
 
 def drop_upgrade_copies(app: Any) -> list[str]:
     """升级前 / 迁移前整库快照里有全部原文：主库 + agent 库一起清；返回清理失败项（空 = 都清成了）。
-    同步调用两边 DB 自带的 drop_upgrade_copies()；旧版 DB 只认 backups/pre-upgrade-v*，
-    迁移配对快照 backups/migration-v2-v3-* 由这里补删（T1 合入后 DB 方法自己也会删，幂等）。"""
+    两库各自清理升级副本，再检查备份目录里是否还有 migration-v2-v3-* 配对快照。"""
     errors: list[str] = []
     callables: list[Any] = []
     for label, db in (("db", getattr(app, "db", None)), ("agent_db", getattr(app, "agent_db", None))):
@@ -1438,6 +1706,9 @@ def _snap_residue(d: "Conn", scope: ForgetScope, snap: dict | None, bad: list[st
                 bad.append("messages")
         for key, (table, pk) in (("goals", ("goals", "goal_id")), ("tasks", ("tasks", "job_id")),
                                  ("ideas", ("ideas", "idea_id")), ("sessions", ("sessions", "session_id"))):
+            spec = specs.get(table)
+            if spec is not None and spec.on_hit == "keep":
+                continue  # 后续事项表有意保留（清册 keep）：不是残留
             ids = snap.get(key) or []
             if not ids:
                 continue
@@ -1464,8 +1735,18 @@ def verify_scope(app: "App", scope: ForgetScope, snap: dict | None = None, audit
     bad: list[str] = []
     d = Conn(app)
     specs = _table_registry(app)
+    saved_cache = scope.hit_cache
+    scope.hit_cache = None  # 核验必须独立复扫，绝不复用首遍缓存行号（防并发新增/变更漏检）
+    try:
+        return _verify_scope_inner(app, scope, d, specs, snap, audit_id)
+    finally:
+        scope.hit_cache = saved_cache
+
+
+def _verify_scope_inner(app: "App", scope: ForgetScope, d: "Conn", specs: dict, snap: dict | None, audit_id: str | None) -> list[str]:
+    bad: list[str] = []
     for name, t in specs.items():
-        if not t.user_visible or not t.text_cols or t.data == "privacy":
+        if not t.user_visible or not t.text_cols or t.data == "privacy" or t.on_hit == "keep":
             continue
         if not d.has(name):
             continue
@@ -1555,11 +1836,92 @@ def run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
         return _run(app, scope, cx)
 
 
+def _prefetch_big_hits(app: Any, d: Conn, scope: ForgetScope) -> None:
+    """活库内容遗忘前，把全部大表（含主库与 agent_sessions.db）合并成一次 heavy_sync(scan_hits_batch) 并行预扫，
+    结果写入 scope.hit_cache；后续各属主钩子与通配表清理直接命中缓存，避免 17 次串行重活登记与库写竞争。
+    核验阶段（verify_scope）仍会临时清空 hit_cache 独立重扫，绝不降低核验严谨度。"""
+    if app is None or d.cx is not None or scope.hit_cache is None or scope.spec_fn is None or not scope.matching:
+        return
+    from . import heavy_workers
+
+    # 收集通用表 + 大表属主钩子的精确 (table, cols, where) 组合
+    specs = _table_registry(app)
+    wanted: list[tuple[str, str, tuple[str, ...], str]] = []
+    seen: set[tuple[str, tuple[str, ...], str]] = set()
+
+    def add_target(table: str, cols: tuple[str, ...], where: str = "") -> None:
+        if not cols or not d.has(table):
+            return
+        have = d.cols(table)
+        use = tuple(c for c in cols if c in have)
+        if not use:
+            return
+        k = (table, use, where)
+        if k in seen or k in scope.hit_cache:
+            return
+        db = d._db_for_table(table)
+        path = getattr(db, "path", None)
+        if not path:
+            return
+        try:
+            top = db.one(f'SELECT MAX(rowid) AS n FROM "{table}"')
+        except sqlite3.DatabaseError:
+            return
+        if not top or (top["n"] or 0) < heavy_workers.SCAN_MIN_ROWS:
+            return
+        seen.add(k)
+        wanted.append((str(path), table, use, where))
+
+    for name, t in specs.items():
+        if t.on_hit in ("none", "keep", "hook") or not t.text_cols or not d.has(name):
+            continue
+        have = d.cols(name)
+        cols = tuple(c for c in t.text_cols if c in have)
+        msgc = t.message_col if t.message_col in have else None
+        where = prefilter(scope, cols) if not (msgc and scope.fence) else ""
+        add_target(name, cols, where)
+    # 属主钩子扫描的大表（与 ingest / memory_source / sessions / history_loop 完全同口径）
+    add_target("observations", ("entities", "event", "raw_ref"))
+    add_target("observation_bodies", ("text",))
+    add_target("agent_observations", ("entities", "event", "raw_ref"))
+    add_target("agent_observation_bodies", ("text",))
+    add_target("agent_ingest_files", ("state",))
+    add_target("memory_claims", ("text", "quote"))
+    add_target("memory_claims", ("topic",), "status='forgotten' AND topic IS NOT NULL AND topic<>''")
+    add_target("memory_items", ("text",))
+    add_target("memory_corrections", ("text", "topic"))
+    add_target("sessions", ("title", "summary"))
+    add_target("messages", ("content",), "meta LIKE '%\"compaction\": true%'")
+    add_target("messages", ("content",), "COALESCE(meta, '') NOT LIKE '%\"compaction\": true%'")
+    add_target("messages", ("tool_calls",), "tool_calls IS NOT NULL")
+    add_target("messages", ("meta",))
+    add_target("history_projects", ("name", "goal", "progress", "blocker", "next", "open"))
+    if d.has("memory_fts"):
+        fts_have = d.cols("memory_fts")
+        add_target("memory_fts", ("text", "topic") if {"topic", "bigrams"} <= fts_have else ("text",))
+
+    if len(wanted) < 2:
+        return
+    sp = scope.spec_fn()
+    key = "batch:" + hashlib.sha1(json.dumps([[(t, c, w) for _, t, c, w in wanted], sp], ensure_ascii=False, default=str).encode()).hexdigest()[:12]
+    try:
+        res = heavy_workers.heavy_sync(app, "forget_scan", key, heavy_workers.scan_hits_batch, wanted, sp,
+                                       heavy_workers.scan_workers(), label=f"遗忘批量扫描 {len(wanted)} 表")
+    except (OSError, RuntimeError, ValueError, TypeError, sqlite3.DatabaseError):  # best-effort: 批量预扫异常时退回逐表扫描，不阻断遗忘
+        log.warning("遗忘批量预扫失败，退回逐表扫描", exc_info=True)
+        return
+    if isinstance(res, dict):
+        for k, rids in res.items():
+            scope.hit_cache[k] = list(rids)
+
+
 def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
     d = Conn(app, cx)
-    if cx is None:
+    archive = cx is not None and app is None
+    hook_cx = cx if archive else None
+    if not archive:
         ready(app.db)  # 墓碑 / 补偿队列 / 审计三张表先建好：这一次的每一步都要往里记
-    scope.archive = scope.archive or cx is not None
+    scope.archive = scope.archive or archive
     kinds = [k for k, on in (("content", scope.content), ("session", bool(scope.sessions)), ("message", bool(scope.messages or scope.files)),
                              ("device", bool(scope.device))) if on]
     reports: list[ForgetReport] = []
@@ -1574,7 +1936,7 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
         hooks_done.add(path)
         rep = ForgetReport(path)
         try:
-            out = _hook(path)(app, scope, cx) or {}
+            out = _hook(path)(app, scope, hook_cx) or {}
             rep.layers = dict(out) if isinstance(out, dict) else {}
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:  # 一个钩子失败不挡后面的：记下来，整次可以重跑
             log.exception("遗忘钩子 %s 失败", path)
@@ -1589,6 +1951,8 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
                 if not rep.error:
                     rep.error = f"{path}:after:{type(e).__name__}"
 
+    if not archive and "content" in kinds:
+        _prefetch_big_hits(app, d, scope)
     for kind in kinds:
         for name, t in sorted(_table_registry(app).items(), key=lambda kv: _order(*kv)):
             how = _rule(t, scope, kind)
@@ -1614,7 +1978,8 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
                     if col not in d.cols(name):
                         rep.skipped = f"没有列 {col}"
                     else:
-                        n = _exec_by_col(d, scope, name, col, scope.sessions, how, t.session_where)
+                        cols = tuple(c for c in (col, *t.related_cols) if c in d.cols(name))
+                        n = _exec_by_cols(d, scope, name, cols, scope.sessions, how, t.session_where)
                         rep.layers[_category(name)] = n
                 elif kind == "message":
                     col = t.message_col
@@ -1642,8 +2007,8 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
                     call_hook(kp.hook, prefix)
             for path in tb.STORE_HOOKS:
                 call_hook(path, path)
-            _sweep_agent_obs(app, scope, d, reports, cx)
-    if cx is None:
+            _sweep_agent_obs(app, scope, d, reports, hook_cx)
+    if not archive:
         if deletions_occurred(reports, scope):
             for err in drop_upgrade_copies(app):  # 升级前 / 迁移前快照里还有这些原文：主库 + agent 库一起清
                 reports.append(ForgetReport("migration_snapshots", error=err))
@@ -1654,13 +2019,13 @@ def _run(app: "App", scope: ForgetScope, cx=None) -> list[ForgetReport]:
         db = app.db
         if scope.content:
             replay(app)  # 按墓碑把刚被写回索引的行再清一遍（fts5 虚表上不能建触发器，回放只能在这里做）
-        did_delete = deletions_occurred(reports, scope)
-        db.scrub(vacuum=did_delete)
+        # 常规删除/遗忘只做增量删除 + WAL 落盘；不再传 vacuum=True 触发全表索引重建和整库 VACUUM。
+        db.scrub(vacuum=False)
         adb = getattr(app, "agent_db", None)
         if adb is not None:
-            adb.scrub(vacuum=did_delete)
+            adb.scrub(vacuum=False)
         tables = db.fts_tables_for({r.name for r in reports if r.total or r.error})
-        if tables:  # 只重建删过行的那几张索引：别让一次遗忘把几GB的聊天索引也重建一遍
+        if tables:  # 只重建删过行、且还没开 FTS5 secure-delete 的索引，交后台线程
             db.fts_owe(tables)
         audit_scope(db, scope, reports)  # 独立只追加的审计：时间 / 类别 / 条数 / 摘要哈希，不含原文
     return reports

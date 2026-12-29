@@ -6,6 +6,7 @@
     <string name="insp_recording_pending">An actual execution recording is not available yet</string>
     <string name="insp_unmet">Prerequisites not met yet</string>
     <string name="insp_status_fmt">Demo status: %1$s</string>
+    <string name="insp_status_pending">Not available yet</string>
     <string name="insp_st_queued">Queued</string>
     <string name="insp_st_running">Running</string>
     <string name="insp_st_needs_user">Needs your action</string>
@@ -18,7 +19,7 @@
     <string name="insp_new_run">Prepare a new demo run</string>
     <string name="insp_continue_chat">Continue in chat</string>
     <string name="insp_mat_title">Prepare my materials</string>
-    <string name="insp_mat_note">Your materials are kept separate from the public demo pack. Demo runs always use the pack\'s examples.</string>
+    <string name="insp_mat_note">The demo uses its own sample files.</string>
     <string name="insp_mat_format_fmt">Formats: %1$s</string>
     <string name="insp_up_done">Uploaded</string>
     <string name="insp_up_error">Upload failed</string>

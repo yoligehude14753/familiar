@@ -64,6 +64,8 @@ private class Approvals(private val allow: Boolean = true) {
 private fun loop(port: VisionPort, brain: VisionBrain, ap: Approvals = Approvals()) = VisionLoop(port, brain, ap.fn, pause = {})
 
 class VisionLoopTest {
+    @get:org.junit.Rule val strings = dev.yoli.pam.hands.PhoneTextRule()
+
     @Test fun staleOrWrongDisplayCaptureIsNeverSentToTheModel() = runBlocking {
         for (identity in listOf(CaptureIdentity(3, 1, 99), CaptureIdentity(0, 1, 101))) {
             val port = object : VisionPort by FakePort(listOf(shot(110))) {
@@ -327,14 +329,14 @@ class VisionLoopTest {
         assertEquals(listOf(RiskClass.OUTBOUND to "下一步"), ap.seen)
         assertEquals(1, port.acts.size)
         assertEquals("done", res.outcome)
-        assertTrue(res.notices.single().startsWith("用户批准了"))
+        assertEquals("已批准「下一步」。", res.notices.single())
     }
 
     @Test fun systemPermissionDialogIsHandedToUser() = runBlocking {
         val port = FakePort(listOf(shot(100)), snap("com.miui.securitycenter"))
         val res = loop(port, FakeBrain(r("""{"countdown":null,"action":"tap","x":700,"y":900,"label":"始终允许"}"""))).run(req(), StopSignal())
         assertEquals("needs_user", res.outcome)
-        assertTrue(res.question!!.contains("不替你点"))
+        assertEquals("请在手机上选择是否授权，完成后点「好了」。", res.question)
         assertTrue(port.acts.isEmpty())
     }
 
@@ -427,13 +429,14 @@ class VisionLoopTest {
         assertNull(VisionGate(true).why(30, true))
         assertTrue(VisionGate(true).why(29, true)!!.contains("Android 11"))
         assertTrue(VisionGate(true).why(34, false)!!.contains("无障碍"))
-        assertTrue(VisionGate(null).why(34, true)!!.contains("Core 版本旧"))
-        assertEquals("当前的模型来源里没有能看图的免费模型", VisionGate(false, "当前的模型来源里没有能看图的免费模型").why(34, true))
+        assertEquals("请更新 Agent Computer 上的 Familiar，再试一次。", VisionGate(null).why(34, true))
+        assertEquals("当前没有能看图的免费模型。", VisionGate(false, "vision_unavailable").why(34, true))
     }
 }
 
 /** Mika 节点树引擎在节点树不够用时交给截图模式。 */
 class MikaHandsToVisionTest {
+    @get:org.junit.Rule val strings = dev.yoli.pam.hands.PhoneTextRule()
     private class Port(private val s: ScreenSnapshot) : MikaPort {
         val acts = mutableListOf<MikaAction>()
         override suspend fun observe() = s
@@ -453,7 +456,7 @@ class MikaHandsToVisionTest {
         val r = MikaLoop(Port(launcher), Link(), canLook = true).run(req(), StopSignal())
         assertEquals(PhoneEngines.FALLBACK, r.outcome)
         assertEquals(NodeSparse.STEPS - 1, r.steps)
-        assertTrue(r.message!!.contains("节点树读不全"))
+        assertEquals("连续 ${NodeSparse.STEPS} 个页面只读到少量文字。", r.message)
 
         val r2 = MikaLoop(Port(launcher), Link(), canLook = false).run(req(max = 5), StopSignal())
         assertTrue(r2.outcome != PhoneEngines.FALLBACK)
@@ -483,7 +486,7 @@ class MikaHandsToVisionTest {
         val port = Port(empty)
         val r = MikaLoop(port, Link("""{"countdown":null,"action":"open_app","app":"拼多多"}"""), canLook = true, sleep = {}).run(req(), StopSignal())
         assertEquals(PhoneEngines.FALLBACK, r.outcome)
-        assertTrue(r.message!!.contains("一个字都读不到"))
+        assertEquals("打开应用后连续 ${NodeSparse.EMPTY_AFTER_OPEN} 次没读到文字。", r.message)
         assertEquals(MikaAction.OpenApp("拼多多"), port.acts.first())
         assertEquals(NodeSparse.EMPTY_AFTER_OPEN, r.steps)
 
@@ -504,7 +507,7 @@ class MikaHandsToVisionTest {
         val handover = """{"countdown":null,"action":"hand_to_user","reason":"读不到页面，请你来看"}"""
         val r = MikaLoop(Port(blank), Link(handover), canLook = true).run(req(), StopSignal())
         assertEquals(PhoneEngines.FALLBACK, r.outcome)
-        assertTrue(r.message!!.contains("交给用户之前先看截图"))
+        assertEquals("未读到页面内容，先查看截图。", r.message)
         // 屏上有字时照旧交给用户
         val page = snap(PDD, el("请完成安全验证"), el("向右滑动滑块"), el("刷新"))
         val r2 = MikaLoop(Port(page), Link(handover), canLook = true).run(req(), StopSignal())
@@ -516,8 +519,32 @@ class MikaHandsToVisionTest {
         val link = Link("""{"countdown":null,"action":"look","reason":"商品卡片是自绘的，元素表里没有"}""")
         val r = MikaLoop(Port(page), link, canLook = true).run(req(), StopSignal())
         assertEquals(PhoneEngines.FALLBACK, r.outcome)
-        assertTrue(r.message!!.contains("自绘"))
+        assertEquals("未找到要操作的位置，先查看截图。", r.message)
+        assertTrue(r.log.any { "自绘" in it })
         assertTrue(link.systems.first().contains("- look："))
         assertFalse(MikaPrompt.system(req()).contains("- look："))
+    }
+}
+
+class GlobalPhoneLoopTest {
+    @get:org.junit.Rule val strings = dev.yoli.pam.hands.PhoneTextRule("global")
+
+    @Test fun stepLimitIsLocalizedAndStillRecognizedByTheHost() = runBlocking {
+        val brain = FakeBrain(r("""{"action":"scroll","direction":"down"}"""), r("""{"action":"infeasible","reason":"Order not submitted"}"""))
+        val result = loop(FakePort(listOf(shot(80), shot(140))), brain).run(req(max = 1), StopSignal())
+        assertEquals("infeasible", result.outcome)
+        assertEquals("Order not submitted (Reached the step limit of 1)", result.message)
+        assertEquals("Reached the step limit of 1", brain.asks.last().wrapReason)
+    }
+
+    @Test fun failedActionDoesNotExposeTheException() = runBlocking {
+        val port = object : VisionPort by FakePort(listOf(shot(100))) {
+            override suspend fun act(a: MikaAction, s: ScreenSnapshot): ActResult = error("private-test-path")
+        }
+        val taps = (1..VisionLoop.MAX_FAILURES + 1).map { r("""{"action":"tap","x":$it,"y":500,"label":"Next"}""", risk = "none") }
+        val result = loop(port, FakeBrain(*taps.toTypedArray())).run(req(), StopSignal())
+        assertEquals("failed", result.outcome)
+        assertEquals("No progress after ${VisionLoop.MAX_FAILURES} attempts. Stopped at step ${VisionLoop.MAX_FAILURES}.", result.message)
+        assertTrue(result.log.any { "private-test-path" in it })
     }
 }

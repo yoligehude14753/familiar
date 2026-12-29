@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { haltKeeper, runKeeper } from '../dist/core-keeper.js'
+import { haltKeeper, keeperPipe, runKeeper } from '../dist/core-keeper.js'
 import { LocalCore, SOLO_NODE, realRunner, stopLeftoversScript } from '../dist/local-core.js'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -99,7 +99,7 @@ test('stopLeftoversScript $mine matches the app-dir core-keeper even without .pa
 
 test('a halt that arrives during a keeper tick stops the core before replying ok and does not wait another 10s tick', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'keeper-halt-tick-'))
-  const pipe = join(dir, 'k.sock')
+  const pipe = process.platform === 'win32' ? keeperPipe(`cutover-tick-${process.pid}`) : join(dir, 'k.sock')
   const events = []
   const core = {
     installed: true, starting: false, stale: false,

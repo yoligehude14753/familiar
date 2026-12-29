@@ -90,7 +90,20 @@ class OwnMachineInstallTest {
         val cn = strings("main")
         assertEquals(listOf("连接服务器", "检查系统", "下载 Familiar", "安装并启动", "连上 Familiar 通道", "检测模型引擎"), (0..5).map { cn["oms_step_$it"] })
         assertEquals(listOf("约 5 秒", "约 10 秒", "约 10 秒", "1–3 分钟", "约 5 秒", "约 10 秒"), (0..5).map { cn["oms_est_$it"] })
-        assertEquals("服务器身份变了，可能被冒充，已停止", cn["oms_err_fingerprint"])
+        assertEquals("服务器身份已变更。请核对后再继续。", cn["oms_err_fingerprint"])
+    }
+
+    @Test fun installCopyExcludesTechnicalDetails() {
+        for (lang in listOf("main", "global")) {
+            val copy = strings(lang)
+            for (key in listOf("oms_msg_core_down", "oms_msg_cmd", "oms_msg_script", "oms_msg_join_fail",
+                    "oms_msg_wait_fail", "oms_msg_failed", "oms_claim_unauthorized", "oms_err_fingerprint")) {
+                val text = copy.getValue(key)
+                assertTrue(key, text.isNotBlank())
+                for (fragment in listOf("%", "~/", "127.0.0.1", "HTTP", "退出码", "exit code", "冒充", "impostor"))
+                    assertFalse(key, text.contains(fragment))
+            }
+        }
     }
 
     @Test fun errorCodesMapToShortText() {
@@ -100,7 +113,7 @@ class OwnMachineInstallTest {
         assertEquals(R.string.oms_err_sudo, InstallSteps.errorTextRes("permissionDenied"))
         assertEquals(R.string.oms_err_pairing, InstallSteps.errorTextRes("pairingExpired"))
         assertEquals(R.string.oms_err_claim, InstallSteps.errorTextRes("claimFailed"))
-        assertNull(InstallSteps.errorTextRes("commandFailed")) // 显示脚本给的中文原因
+        assertNull(InstallSteps.errorTextRes("commandFailed")) // 安装器已生成本地化说明
         assertNull(InstallSteps.errorTextRes(null))
     }
 
@@ -113,11 +126,11 @@ class OwnMachineInstallTest {
         assertEquals("commandFailed", OwnMachineInstaller.code(InstallFailure.ScriptFailed(1, "x")))
         assertEquals("relayFailed", OwnMachineInstaller.code(InstallFailure.Timeout()))
         assertEquals("relayFailed", OwnMachineInstaller.code(InstallFailure.Relay("x")))
-        assertEquals(null, InstallSteps.errorTextRes("relayFailed")) // 页面显示 message 原文（真实原因）
+        assertEquals(null, InstallSteps.errorTextRes("relayFailed")) // 安装器区分具体失败原因
         assertEquals("claimFailed", OwnMachineInstaller.code(InstallFailure.Claim("x")))
         assertEquals("badInput", OwnMachineInstaller.code(InstallFailure.BadInput("x")))
         assertEquals("commandFailed", OwnMachineInstaller.code(IllegalStateException()))
-        // 脚本 / 编排给的原文原样显示
+        // 编排层明确生成的本地化文案可以带具体数值
         assertEquals("磁盘不足 5120 MB", OwnMachineInstaller.message(InstallFailure.Script("磁盘不足 5120 MB")))
     }
 
@@ -297,6 +310,7 @@ class OwnMachineInstallTest {
         assertEquals(2, progress.last().step)
         assertEquals("error", progress.last().state)
         assertEquals("commandFailed", progress.last().code)
+        assertFalse(progress.last().error.orEmpty().contains("退出码 22"))
         assertEquals("", s.stdins[s.commands.indexOfFirst { it.startsWith("bash ") }].first()) // root：sudo 行留空
     }
 
@@ -405,6 +419,7 @@ class OwnMachineInstallTest {
             pollMs = 1, inFlight = store)
         try { inst.run("h", 22, "root", "pw"); fail() } catch (_: InstallFailure.Script) {}
         assertEquals("commandFailed", progress.last().code)
+        assertFalse(progress.last().error.orEmpty().contains("退出码 22"))
         assertEquals(3, progress.last().step)
         assertNull(store.reuse("h", 22, "root", System.currentTimeMillis()))
     }
@@ -421,7 +436,10 @@ class OwnMachineInstallTest {
         val noStart = okScript.dropLast(1) // 没有 STEP:done:start：要从外面探 health
         val inst = OwnMachineInstaller({ FakeSession(noStart, healthy = false) }, FakeRelay(mutableListOf(RelayWait.Ready(hostId, pub))), { ByteArray(2) }, { fail() }, {},
             healthPollMs = 1)
-        try { inst.run("h", 22, "root", "pw"); fail() } catch (_: InstallFailure.Script) {}
+        try { inst.run("h", 22, "root", "pw"); fail() } catch (e: InstallFailure.Script) {
+            assertEquals(OwnMachineInstaller.CORE_PORT, e.port)
+            assertFalse(e.text.contains(OwnMachineInstaller.CORE_PORT.toString()))
+        }
     }
 
     @Test fun claimFailureReportedAtStepFive() = runBlocking {
@@ -452,7 +470,7 @@ class OwnMachineInstallTest {
     }
 
     @Test fun reinstalledServerTrustedAfterUserConfirms() {
-        // T-328：指纹变了先停、说明风险；用户点「这是我重装的，继续」后忘掉旧指纹，新指纹按新主机记下接着装
+        // T-328：指纹变了先停、说明风险；用户点「已核对，继续安装」后忘掉旧指纹，新指纹按新主机记下接着装
         val mem = mutableMapOf<String, String>()
         val store = object : KnownHosts {
             override fun get(id: String) = mem[id]
@@ -466,8 +484,8 @@ class OwnMachineInstallTest {
         store.remove(id)
         assertEquals(SshLogic.Check.NEW, SshLogic.check(store.get(id), "ssh-ed25519", fresh))
         val cn = strings("main"); val en = strings("global")
-        assertEquals("这是我重装的，继续", cn["oms_fp_continue"])
-        assertTrue(listOf("oms_fp_explain", "oms_fp_continue", "oms_fp_back").all { !en[it].isNullOrBlank() })
+        assertEquals("已核对，继续安装", cn["oms_fp_continue"])
+        assertTrue(listOf("oms_err_fingerprint", "oms_fp_continue", "oms_fp_back").all { !en[it].isNullOrBlank() })
     }
 
     @Test fun interruptedInstallRemembersWhereButNotThePassword() {
@@ -576,6 +594,7 @@ class OwnMachineInstallTest {
         ), ch.candidates)
         assertEquals("Ollama · 192.168.1.9", ch.candidates[0].label)
         assertEquals("Ollama", EngineChoice("Ollama", "", "u", null).label)
+        assertEquals("Ollama", EngineChoice("Ollama", "127.0.0.1", "http://127.0.0.1:11434/v1", null).label)
         // none / failed：原因原样；候选字段缺了也行
         val none = ReadyChecks.autosetup(obj("""{"status":"none","reason":" 本机和局域网里都没找到在跑的引擎 "}"""))!!
         assertEquals(AutoSetup("none", "本机和局域网里都没找到在跑的引擎", emptyList()), none)
@@ -594,10 +613,11 @@ class OwnMachineInstallTest {
 
     @Test fun readyBrowserRow() {
         assertEquals(ReadyLine.Ok, ReadyChecks.browser(200, """{"status":"ok"}""", "U", "F"))
-        assertEquals(ReadyLine.Failed("没有桌面"), ReadyChecks.browser(200, """{"status":"failed","reason":"没有桌面"}""", "U", "F"))
+        assertEquals(ReadyLine.Failed("F"), ReadyChecks.browser(200, """{"status":"failed","reason":"没有桌面"}""", "U", "F"))
         assertEquals(ReadyLine.Failed("F"), ReadyChecks.browser(200, """{"status":"failed"}""", "U", "F"))
         assertEquals(ReadyLine.Unverified("U"), ReadyChecks.browser(200, "x", "U", "F"))
-        assertEquals(ReadyLine.Unverified("HTTP 401"), ReadyChecks.browser(401, "", "U", "F"))
+        assertEquals(ReadyLine.Unverified("U"), ReadyChecks.browser(200, """{"status":"unverified","reason":"HTTP 500 /tmp/log"}""", "U", "F"))
+        assertEquals(ReadyLine.Unverified("U"), ReadyChecks.browser(401, "", "U", "F"))
     }
 
     // ---- 文案：cn / global 两套键名一致、占位符一致；整个目录里不重名（global 重复键会让 mergeGlobalDebugResources 失败） ----

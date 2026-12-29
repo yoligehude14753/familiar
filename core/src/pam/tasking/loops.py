@@ -26,6 +26,7 @@ from ..store import ledger
 from .. import prompts
 from ..conf import switches
 from ..mem import last_step
+from ..mem.history_loop import goal_text
 from ..model import model_gate
 from ..phone import phone_use
 from ..mem import work_graph
@@ -300,7 +301,11 @@ class Loops:
         return int(r["n"] or 0)
 
     def runs(self, goal_id: str, limit: int = 20) -> list[dict]:
-        return self.db.all("SELECT * FROM goal_loop_runs WHERE goal_id=? ORDER BY started_at DESC LIMIT ?", (goal_id, max(1, min(int(limit), 200))))
+        rows = self.db.all("SELECT * FROM goal_loop_runs WHERE goal_id=? ORDER BY started_at DESC LIMIT ?", (goal_id, max(1, min(int(limit), 200))))
+        lang = i18n.effective(self.app)
+        for row in rows:
+            row["note"] = goal_text(row["note"], lang)
+        return rows
 
     def billing(self) -> str:
         """loop 的一圈落在哪类算力上：own（本机 / 局域网 / 自己的服务器）/ cloud（用户自己配的、按量计费的云端 key）/ shared（朋友分享）/ none。
@@ -370,6 +375,9 @@ class Loops:
             "SELECT goal_id, run_id, trigger, status, reason_code, started_at, finished_at, note, error, tokens FROM ("
             " SELECT *, ROW_NUMBER() OVER (PARTITION BY goal_id ORDER BY started_at DESC) AS rn"
             f" FROM goal_loop_runs WHERE goal_id IN ({q})) WHERE rn=1", ids)}
+        lang = i18n.effective(self.app)
+        for run in last.values():
+            run["note"] = goal_text(run["note"], lang)
         held: list = []  # 用量上限和目标无关：有在跑的 loop 时算一次
         bg_paused = self.app.background.paused()
 
@@ -384,15 +392,17 @@ class Loops:
             waiting = None
             if g["loop"] == "active" and g.get("loop_next_at") is None and gid not in running_ids and not g.get("loop_wake_at"):
                 waiting = "new_data"  # 没有定时间：等来源有新东西 / 等的事件
-            segs = {n: {k: s.get(k) for k in ("progress", "next", "cursor", "updated_at") if s.get(k) is not None} for n, s in (st.get("segments") or {}).items()}
+            segs = {n: {k: goal_text(s[k], lang) if k in ("progress", "next") else s[k]
+                        for k in ("progress", "next", "cursor", "updated_at") if s.get(k) is not None} for n, s in (st.get("segments") or {}).items()}
             if g["loop"] == "active" and not held:
                 held.append(self.held(g))
             a = agg.get(gid) or {}
             return {"status": g["loop"], "reason": g.get("loop_reason"), "origin": cfg.get("origin"),
-                    "done_when": cfg.get("done_when") or "", "until_at": cfg.get("until_at"),
+                    "done_when": goal_text(cfg.get("done_when") or "", lang), "until_at": cfg.get("until_at"),
                     "expires_at": None, "renew_due": False,  # 旧端还读这两个字段：loop 不再有自带的寿命（G-04），一直是空
                     "every": cfg.get("every"), "on_new": self.sources(g), "continuous": bool(cfg.get("continuous")),
-                    "progress": st.get("progress") or "", "next": st.get("next") or "", "tried": list(st.get("tried") or []), "segments": segs,
+                    "progress": goal_text(st.get("progress") or "", lang), "next": goal_text(st.get("next") or "", lang),
+                    "tried": [goal_text(x, lang) for x in st.get("tried") or []], "segments": segs,
                     "rounds": int(a.get("n") or 0), "running": gid in running_ids, "next_run_at": g.get("loop_next_at") if g["loop"] == "active" else None,
                     "waiting_for": waiting, "last_run": last.get(gid), "tokens_today": int(a.get("today") or 0), "tokens_total": int(a.get("total") or 0),
                     "stall": int(g.get("loop_stall") or 0), "held": held[0] if g["loop"] == "active" else None,
@@ -432,8 +442,10 @@ class Loops:
         """合并写回工作状态。太长（loop.state_max_chars）抛 ValueError：状态是给下一圈接着做用的，不是日志。"""
         whole = self.state(goal_id)
         st = whole.setdefault("segments", {}).setdefault(segment, {}) if segment else whole
+        lang = i18n.effective(self.app)
         for k in ("progress", "next", "notes"):
             if patch.get(k) is not None:
+                # 原始进度参与连续无进展判断，展示和写运行备注时再转成用户文案。
                 st[k] = str(patch[k]).strip()
         if patch.get("blocked") is not None:  # 卡在哪：留到下一圈看；之后哪一圈存了新的「做到哪」而没再说卡住，就清掉
             st["blocked"] = str(patch["blocked"]).strip()
@@ -448,8 +460,8 @@ class Loops:
             st["cursor"] = {**(st.get("cursor") or {}), **cur}
         if patch.get("tried"):
             tried = patch["tried"] if isinstance(patch["tried"], list) else [patch["tried"]]
-            old = list(st.get("tried") or [])
-            st["tried"] = (old + [str(x).strip() for x in tried if str(x).strip() and str(x).strip() not in old])[-int(lpol("tried_max", 12)):]
+            attempts = [*(st.get("tried") or []), *tried]
+            st["tried"] = list(dict.fromkeys(goal_text(str(x).strip(), lang) for x in attempts if str(x).strip()))[-int(lpol("tried_max", 12)):]
         st["updated_at"] = now()
         body = dumps(whole)
         cap = int(lpol("state_max_chars", 6000))
@@ -1010,8 +1022,8 @@ class Loops:
         n, waiting = 0, False
         for f in self.refill:
             try:
-                f()
-            except Exception:  # 补开出错不挡这一拍
+                await write_off_loop(f)  # 补开接过来的目标 / 放回攒着的最后一步都要查库 / 写库，不能占事件循环
+            except Exception:  # best-effort: 补开出错不挡这一拍
                 log.exception("loop refill")
         await self._flush_wakes()
         try:
@@ -1162,13 +1174,27 @@ class Loops:
             return "wake", why or "new_data"
         return ("start" if not g.get("loop_state") else "schedule"), why
 
+    @staticmethod
+    def _stop_details(st: dict, lang: str, *, stalled: bool) -> str:
+        progress = [st.get("progress")]
+        if stalled:
+            progress.append(st.get("blocked"))
+        details = ""
+        for key, values, sep in (("progress", progress, ". " if lang == "en" else "。"),
+                                 ("tried", st.get("tried") or [] if stalled else [], ", " if lang == "en" else "、")):
+            parts = [x.strip().rstrip("。.") for x in values if x and x.strip() != "—"]
+            if text := sep.join(filter(None, parts)):
+                details += i18n.t(f"loop.msg.{key}", lang, text=text)
+        return details
+
     def _expired(self, g: dict, at: float) -> bool:
         """到了他定的截止时间：停下并告诉用户一次。没写截止时间的不按开了多久停：开了多久、他最近一次提到它写进每一圈的输入，还要不要接着做由那一圈判断。"""
         until = self.cfg(g).get("until_at")
         if not until or at < until:
             return False
         st = self.state(g["goal_id"])
-        text = i18n.t("loop.msg.deadline", i18n.effective(self.app), title=g["title"], progress=st.get("progress") or "—")
+        lang = i18n.effective(self.app)
+        text = i18n.t("loop.msg.deadline", lang, title=g["title"], details=self._stop_details(st, lang, stalled=False))
         self.await_confirm(g, "deadline", at, text)
         return True
 
@@ -1438,7 +1464,7 @@ class Loops:
             if not code and word in (vocab.R.FAILED, vocab.R.CANCELLED):
                 code = error or ("error" if word == vocab.R.FAILED else "cancelled")
             c.execute("UPDATE goal_loop_runs SET status=?, reason_code=?, note=?, error=?, tokens=tokens+?, finished_at=? WHERE run_id=?",
-                      (word, code or None, (note or "")[:2000], error, tokens, t, rnd.run_id))
+                      (word, code or None, goal_text(note or "", i18n.effective(self.app))[:2000], error, tokens, t, rnd.run_id))
         if not g:
             return
         self._prune(gid)
@@ -1522,9 +1548,9 @@ class Loops:
         if stall >= int(lpol("stall_stop", 20)):  # 防打转的保险：平时停不停由每一圈自己定
             f.update(loop="stalled", loop_reason="no_progress", loop_next_at=None)
             self._set(gid, emit=False, **f)
-            tried = "；".join(st.get("tried") or []) or "—"
-            where = "。".join(x.rstrip("。") for x in (st.get("progress"), st.get("blocked")) if x) or "—"
-            self._deliver(g, i18n.t("loop.msg.stalled", lang, title=g["title"], n=stall, progress=where, tried=tried), t, force=True, end="failed", state="stuck")
+            details = self._stop_details(st, lang, stalled=True)
+            self._deliver(g, goal_text(i18n.t("loop.msg.stalled", lang, title=g["title"], details=details), lang),
+                          t, force=True, end="failed", state="stuck")
             return
         quiet_n = int(st.get("quiet_n") or 0)  # 连着几圈「查过了没有新东西」：自己没定下次时间的，间隔越来越长，别每半小时空醒一次
         quiet_now = quiet_n + 1 if status == "quiet" else 0

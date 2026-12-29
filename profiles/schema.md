@@ -10,7 +10,7 @@
 | `official-cn` | 官方国内版（zh / cn） | 入口、口令、各端标识 |
 | `official-global` | 官方海外版（en / global） | 同上 |
 | `internal` | 内部治理版（原 gov）：行为开关保持原值 | 入口、口令、各端标识 |
-| `parallel` | 并行版：与已装的正式版同机共存、互不覆盖；标识全独立，版本号是正式版基础号加 `-par.N` 后缀 | **不允许有**（目前只有 Windows 段） |
+| `parallel` | 并行版：与已装的正式版同机共存、互不覆盖；标识全独立，版本号是正式版基础号加 `-par.N` 后缀 | **不允许有**（含 macOS / Windows 段） |
 
 ## 文件与产物
 
@@ -56,7 +56,7 @@
 ```
 
 - 顶层值按 `mac` → `windows` → `android` 取该档真实存在的端，该端取「代表变体」：多语言档优先 `zh`（`open` 的 zh / en 是同一产品的两种语言），没有 `zh` 取档里写的第一个变体（`official-global` 取 en，`internal` 取 gov）。
-- 某端不存在时对应字段是 `null`（`parallel` 只有 Windows 段：`bundle_id` / `launchd_label` / `support_dir` 为 `null`）。形状固定，消费者不用判键是否存在。
+- 某端不存在时对应字段是 `null`（例如 `parallel` 没有 Android 段，`android_app_id` 为 `null`）。形状固定，消费者不用判键是否存在。
 - `display_name` 就是顶层那端的 app 名，不另立字段：多一份手写副本就多一处会漂的第二真相。
 - `variants` 只列该档真实存在的变体（`android.base_app_id` 不是变体，不列）。
 - 未补全的 `@inject` 原样保留成 `"@inject:<键名>"`，同时由 `pending_inject` 列出，不猜值。

@@ -25,7 +25,7 @@ from ..identity.principal import principal_of_claims
 from ..team import participant
 from ..team.participant import ParticipantError
 from ..tools.web import steps as websteps
-from .http_common import disposition, json_body
+from .http_common import SANDBOX_HTML, disposition, json_body
 from .http_status import canonical_code, status_for
 
 if TYPE_CHECKING:
@@ -506,7 +506,7 @@ class ParticipantHttp:
             return None
         return {
             "file_id": file_id,
-            "name": str(stored.get("name") or "附件"),
+            "name": str(stored.get("name") or i18n.t("participant.attachment", i18n.effective(self.app))),
             "mime": str(stored.get("mime") or "application/octet-stream"),
             "size": int(stored.get("size") or 0),
             "kind": str(stored.get("kind") or "file"),
@@ -520,10 +520,10 @@ class ParticipantHttp:
             sender = {"display_name": "Familiar", "role": "agent"}
         else:
             if meta.get("identity") == "participant" or meta.get("origin") == "participant":
-                name = str(meta.get("display_name") or "").strip() or "Participant"
+                name = str(meta.get("display_name") or "").strip() or i18n.t("participant.guest", i18n.effective(self.app))
                 sender = {"display_name": name, "role": "participant"}
             else:
-                sender = {"display_name": "Owner", "role": "owner"}
+                sender = {"display_name": i18n.t("participant.owner", i18n.effective(self.app)), "role": "owner"}
         created_at = row.get("created_at")
         out = {
             "message_id": mid,
@@ -614,11 +614,13 @@ class ParticipantHttp:
         ctype = str(stored.get("mime") or "application/octet-stream")
         if is_text(str(stored.get("name") or "")) or ctype.startswith("text/"):
             ctype += "; charset=utf-8"
+        inline = req.query.get("inline") in ("1", "true")
         headers = {
             **NO_STORE,
             "Content-Type": ctype,
-            "Content-Disposition": disposition(str(stored.get("name") or "附件"), req.query.get("inline") in ("1", "true")),
+            "Content-Disposition": disposition(str(stored.get("name") or i18n.t("participant.attachment", i18n.effective(self.app))), inline),
             "X-Content-Type-Options": "nosniff",
+            **SANDBOX_HTML.get(ctype.split(";")[0], {}),
         }
         return web.FileResponse(path, headers=headers)
 
@@ -701,6 +703,8 @@ class ParticipantHttp:
                 self.app.bus.unsubscribe(wake_q)
 
     async def h_messages(self, req: web.Request) -> web.Response:
+        from ..hybrid.remote import RemoteError
+
         try:
             token = _bearer_only(req)
         except AuthError as e:
@@ -711,31 +715,42 @@ class ParticipantHttp:
             return _auth_error(e)
         owner_core = str(self.app.keys.host_id)
         try:
+            # 先只读校验凭据 / 会话 / 正文，再按混合模式做单写者 / owner 检查与转发（转发要 await，不能放在写事务里）。
+            row = participant.resolve(self.app.db, token, owner_core=owner_core)
+            if row is None:
+                return _error("token_invalid", "参与者凭据无效或已失效")
+            sid = str(row["session_id"])
+            if self._live_session(sid) is None:
+                return _error("not_found", "会话不存在或已归档")
+            client_id = _need_str(body, "client_message_id")
+            if not CLIENT_MESSAGE_ID.fullmatch(client_id):
+                raise AuthError("bad_request", "client_message_id 只能是 1–128 个字母、数字或 _ - . :")
+            text = _need_str(body, "text")
+            if text.lstrip().startswith("/"):
+                raise AuthError("bad_request", "参与者消息不能是斜杠命令")
+            meta = {
+                "origin": "participant",
+                "identity": "participant",
+                "participant_id": str(row["participant_id"]),
+                "display_name": str(row["display_name"]),
+            }
+            prepared = user_input.prepare(text, via=user_input.TYPED, origin=user_input.OUTSIDE, meta=meta)
+            mid = _message_id(owner_core, str(row["participant_id"]), client_id)
+            routed = await self._hybrid_route(sid, prepared, client_id, meta)
+            if routed is not None:
+                return _json({
+                    "message_id": str(routed.get("message_id") or mid),
+                    "session_id": str(routed.get("session_id") or sid),
+                    "queued": bool(routed.get("queued")),
+                    "duplicate": bool(routed.get("duplicate")),
+                })
             with self.app.db.write():
+                # 写事务内再次复核凭据与会话，防转发判定 / 读校验后被撤权或归档。
                 row = participant.resolve(self.app.db, token, owner_core=owner_core)
                 if row is None:
                     return _error("token_invalid", "参与者凭据无效或已失效")
-                sid = str(row["session_id"])
                 if self._live_session(sid) is None:
                     return _error("not_found", "会话不存在或已归档")
-                client_id = _need_str(body, "client_message_id")
-                if not CLIENT_MESSAGE_ID.fullmatch(client_id):
-                    raise AuthError("bad_request", "client_message_id 只能是 1–128 个字母、数字或 _ - . :")
-                text = _need_str(body, "text")
-                if text.lstrip().startswith("/"):
-                    raise AuthError("bad_request", "参与者消息不能是斜杠命令")
-                prepared = user_input.prepare(
-                    text,
-                    via=user_input.TYPED,
-                    origin=user_input.OUTSIDE,
-                    meta={
-                        "origin": "participant",
-                        "identity": "participant",
-                        "participant_id": str(row["participant_id"]),
-                        "display_name": str(row["display_name"]),
-                    },
-                )
-                mid = _message_id(owner_core, str(row["participant_id"]), client_id)
                 agent = self.app.agent
                 queued = bool(agent.busy(sid)) or bool(agent.queue.draining())
                 ack = {"delivery": "queue" if queued else "start", **({"queued": True} if queued else {})}
@@ -746,6 +761,8 @@ class ParticipantHttp:
                 if not duplicate:
                     self.app.db.after_commit(lambda _sid=sid: agent.queue.open(_sid))
                 queued_out = bool((snapshot or ack).get("queued"))
+        except RemoteError as e:
+            return _error(canonical_code(e.code) or "bad_request", str(e))
         except AuthError as e:
             return _auth_error(e)
         except RpcError as e:
@@ -760,6 +777,21 @@ class ParticipantHttp:
             "queued": queued_out,
             "duplicate": bool(duplicate),
         })
+
+    async def _hybrid_route(self, sid: str, prepared, client_id: str, meta: dict) -> dict | None:
+        """混合模式走与 chat.stream 同一处 handle_chat：本机可写会完成 claim（单写者）并返回 None，
+        会话归云端 / 另一台 Core 时转发过去并返回对方回执；转发失败映成对应错误码。"""
+        hybrid = getattr(self.app, "hybrid", None)
+        if hybrid is None or not getattr(hybrid, "enabled", False):
+            return None
+        params = {
+            "session_id": sid,
+            "text": prepared.text,
+            "client_message_id": client_id,
+            "side": False,
+        }
+        routed = await hybrid.handle_chat(params, None, None)
+        return routed if isinstance(routed, dict) else None
 
 
 def add_routes(router, app: "App") -> None:

@@ -424,3 +424,10 @@ async def test_participant_queue_reorder_and_delete_still_allowed(app, fake_llm)
     assert app.db.one("SELECT 1 AS x FROM hybrid_inputs WHERE message_id=?", (b,)) is None
     assert app.db.one("SELECT 1 AS x FROM messages WHERE message_id=?", (b,)) is None
     assert [x["message_id"] for x in app.agent.queue.queue_items("main")] == [a]
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

@@ -10,7 +10,7 @@
   "insertions": 484167,
   "deletions": 47459,
   "env_vars": 63,
-  "launchd_labels": 4,
+  "launchd_labels": 5,
   "scheme_registration_points": 6,
   "injects": {
     "internal": 21,
@@ -89,6 +89,7 @@
       "@inject:mac_gov_launchd_label",
       "app.familiar.core",
       "app.familiar.core.global",
+      "org.example.familiar.pam-par",
       "uk.yoliyoli.pam-solo"
     ],
     "scheme_registration": [

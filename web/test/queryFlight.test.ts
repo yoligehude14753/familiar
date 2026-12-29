@@ -91,11 +91,24 @@ test('预取（touch）记一次成功；请求失败不留在途、不记成功
 
 test('queryStatus：没数据在取 = loading；有数据在取 = refreshing（页面别再换骨架）；有数据空闲 = ready；没数据且失败 = error', () => {
   assert.equal(queryStatus(null, true, null), 'loading')
-  assert.equal(queryStatus(null, false, null), 'loading') // 还没发出去
+  assert.equal(queryStatus(null, false, null), 'error') // 不在取、没数据也没错误：不能永远 loading
   assert.equal(queryStatus({ a: 1 }, true, null), 'refreshing')
   assert.equal(queryStatus({ a: 1 }, false, null), 'ready')
   assert.equal(queryStatus(null, false, '出错了'), 'error')
   assert.equal(queryStatus({ a: 1 }, false, '出错了'), 'ready') // 有旧数据：保留显示，错误另行提示
+})
+
+test('在途请求被 forget / invalidate 取代后，下一次取数不复用旧请求，旧回包也不算当前', async () => {
+  const f = createQueryFlight()
+  let n = 0
+  const slow = () => new Promise<number>((r) => setTimeout(() => r(++n), 5))
+  const p1 = f.fetchResult('k', slow)
+  f.forget('k')
+  const p2 = f.fetchResult('k', slow, true)
+  const [r1, r2] = await Promise.all([p1, p2])
+  assert.equal(n, 2)
+  assert.equal(f.isCurrent('k', r1.token), false)
+  assert.equal(f.isCurrent('k', r2.token), true)
 })
 
 test('回前台：藏得不够久不刷新，藏够 RESUME_MS 才刷新，且只刷新一次（G9-09）', () => {

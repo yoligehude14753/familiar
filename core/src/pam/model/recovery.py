@@ -8,22 +8,63 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import secrets
 import sqlite3
 import time
 from typing import TYPE_CHECKING
 
+from ..base import locale
 from ..base.rpc_base import RpcError
 from ..conf.config import PLATFORM, SRC_PREFIX
+from . import model_errors
 from .model_sources import (SourceError, _UNSUPPORTED, _conflict, _merge_capability_checks, capability_checks_of)
 
 if TYPE_CHECKING:
     from ..app import App
 
+log = logging.getLogger("pam.recovery")
+
 RECOVER_ACTIONS = ("inspect", "start_and_use", "verify_and_use", "install_and_use")
 RECOVER_BUDGET_S = 300.0  # 对齐 DSH 300s 流空闲上限与本地冷加载（分钟级）；外层 models.recover 路由超时留到 360s
 OP_WAIT_POLL_S = 0.15  # 等待已有恢复操作终态的轮询间隔：别 50Hz 空转 315 秒
 _REQUEST_KEYS = ("engine_id", "source_id", "model", "plan_model", "port", "requested_model")
+
+# 稳定 reason_code → 给用户看的一句话。reason_code 只给程序分支用，不能原样当 error 文案漏到端上。
+_REASON_TEXT = {
+    "busy": "已经有别的引擎在运行，等它停下来再试",
+    "vram": "显存不够跑这个模型，换个小一点的",
+    "no_chat_model": "引擎没有可聊天的模型",
+    "model_not_found": "原来选择的模型已不在这个引擎中，请重新选择可用模型或修改来源",
+    "ambiguous_target": "这个引擎里有多个模型，请先选择一个具体模型再接入。",
+    "config_changed": "验证期间配置发生变化，原配置已保留",
+    "verify_failed": "验证没有通过，原配置已保留",
+    "verify_timeout": "验证超时，请稍后再试。",
+    "start_failed": "引擎启动失败",
+    "startup": "引擎启动失败",
+    "not_startable": "这个引擎现在无法启动",
+    "engine_not_found": "没有找到这个本机引擎实例，请重新查找",
+    "operation_changed": "已有新的恢复操作，请重新检查模型状态。",
+    "save_failed": "保存模型配置失败，请再试一次。",
+    "sync_failed": "模型配置已保存，但运行时同步失败，请重启 Familiar 后再试",
+    "install_start_failed": "没能开始安装",
+    "install_target_missing": "找不到安装目标，请重新检查安装",
+    "install_replaced": "已被新的安装任务替换",
+    "install_failed": "安装没有成功",
+    "external_in_progress": "已经有一个安装或启动任务在进行，等它结束再试",
+    "already_running": "已有安装任务在进行",
+    "marker_missing_or_invalid": "Familiar 安装记录不完整，请重新安装推理引擎",
+    "marker_preset_mismatch": "Familiar 安装记录与当前预设不一致，请重新安装推理引擎",
+    "marker_model_mismatch": "已安装的模型和安装计划不一致，请重新检查安装",
+    "marker_port_mismatch": "已安装引擎的端口和安装计划不一致，请重新检查安装",
+    "not_found": "目标不存在，请重新检查",
+    "cancelled": "操作已取消，没有改动模型配置。",
+}
+
+
+def reason_message(code) -> str:
+    """把内部 reason_code 转成可以直接展示给用户的原因；没有登记的不是文案，返回空串。"""
+    return _REASON_TEXT.get(str(code or "").strip(), "")
 
 
 class _OpBusy(Exception):
@@ -108,6 +149,10 @@ def _public_op(app: "App", op: dict) -> dict:
             out[k] = op[k]
     if op.get("error"): out["error"] = str(op["error"])
     if state == "failed":
+        if not out.get("error"):
+            msg = reason_message(op.get("reason_code"))
+            if msg:
+                out["error"] = msg
         detail = op_error_detail(op)
         if detail:
             out["error_detail"] = detail
@@ -127,7 +172,8 @@ def _emit(app: "App", op: dict) -> bool:
     if cur_id and not op_id and isinstance(cur, dict) and cur.get("state") == "running":
         return False
     st["recovery"] = dict(op)
-    app.bus.emit("models.updated", {"recovery": _public_op(app, op)})
+    public = model_errors.public_model_result(_public_op(app, op), locale.effective(app))
+    app.bus.emit("models.updated", {"recovery": public})
     return True
 
 
@@ -144,7 +190,7 @@ def begin_operation(app: "App", action: str, *, stage: str = "planning", rev: in
     """受理恢复操作：同步检查版本与当前活动操作；重复点击返回原 operation_id，竞争返回 _OpBusy。
     operation_id 统一由本函数生成，调用方不再传入或猜测。"""
     if "operation_id" in fields:
-        raise SourceError("operation_id 由 Core 统一生成，不能在请求字段里指定")
+        raise SourceError("operation_id 由 Familiar 统一生成，不能在请求字段里指定")
     current_rev = _revision(app)
     if rev is not None:
         _check_rev(app, rev)
@@ -193,8 +239,25 @@ def finish_operation(app: "App", operation_id: str, state: str, reason_code: str
 
 
 def _fail(app: "App", operation_id: str, stage: str, reason_code: str, **extra) -> dict:
+    extra = dict(extra)
+    if not extra.get("error"):
+        msg = reason_message(reason_code)
+        if msg:
+            extra["error"] = msg
     op = finish_operation(app, operation_id, "failed", reason_code=reason_code, stage=stage, **extra)
     return _result_from_op(app, op, ok=False, reason_code=reason_code, **extra)
+
+
+def _exception_message(app: "App", reason: str) -> str:
+    log.exception("Model recovery failed: %s", reason)
+    return model_errors.message(reason, locale.effective(app))
+
+
+def _verify_exception(app: "App", op_id: str, exc: Exception) -> dict:
+    reason = getattr(exc, "kind", None) or getattr(exc, "code", None)
+    if not isinstance(reason, str) or reason not in model_errors.MESSAGES or reason == "paid_fallback_needs_ok":
+        reason = "verify_failed"
+    return _fail(app, op_id, "verifying", reason, error=_exception_message(app, reason))
 
 
 def _result_from_op(app: "App", op: dict | None, **extra) -> dict:
@@ -204,6 +267,8 @@ def _result_from_op(app: "App", op: dict | None, **extra) -> dict:
             "engine_id": (op or {}).get("engine_id"), "source_id": (op or {}).get("source_id"),
             "revision": (op or {}).get("revision", cur), "order_rev": cur,
             "recovery": _public_op(app, op) if isinstance(op, dict) else None}
+    if isinstance(op, dict) and op.get("choices"):
+        base["choices"] = [dict(c) for c in op["choices"] if isinstance(c, dict)]
     base.update(extra)
     return base
 
@@ -393,11 +458,12 @@ def _commit_verified_target_tx(app: "App", operation_id: str, prepared: dict) ->
                 "operation_id": operation_id, "engine_id": (op or {}).get("engine_id"),
                 "source_id": (op or {}).get("source_id"),
                 "saved": False, "recovery": _public_op(app, op) if isinstance(op, dict) else None}
-    except (sqlite3.DatabaseError, AttributeError, KeyError, RuntimeError, TypeError, ValueError) as e:
-        op = finish_operation(app, operation_id, "failed", reason_code="save_failed", stage="saving")
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
+        error = _exception_message(app, "save_failed")
+        op = finish_operation(app, operation_id, "failed", reason_code="save_failed", stage="saving", error=error)
         raise _SaveFailed({
             "ok": False, "state": "failed", "stage": "saving", "reason_code": "save_failed",
-            "order_rev": _revision(app), "error": f"{type(e).__name__}: {e}", "saved": False,
+            "order_rev": _revision(app), "error": error, "saved": False,
             "operation_id": operation_id, "engine_id": (op or {}).get("engine_id"),
             "source_id": (op or {}).get("source_id"),
             "recovery": _public_op(app, op) if isinstance(op, dict) else None,
@@ -414,10 +480,11 @@ def _commit_verified_target_tx(app: "App", operation_id: str, prepared: dict) ->
         try:
             ms.sync(force=True)
             ms.bus.emit("models.updated", {"order": ms._load().get("order") or []})
-        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
-            op = finish_operation(app, operation_id, "failed", reason_code="sync_failed", stage="saving")
+        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+            error = _exception_message(app, "sync_failed")
+            op = finish_operation(app, operation_id, "failed", reason_code="sync_failed", stage="saving", error=error)
             return {"ok": False, "state": "failed", "stage": "saving", "reason_code": "sync_failed",
-                    "saved": True, "order_rev": _revision(app), "error": f"{type(e).__name__}: {e}",
+                    "saved": True, "order_rev": _revision(app), "error": error,
                     "operation_id": operation_id, "engine_id": (op or {}).get("engine_id"),
                     "source_id": (op or {}).get("source_id"),
                     "recovery": _public_op(app, op) if isinstance(op, dict) else None}
@@ -475,8 +542,7 @@ async def _run_verify(app: "App", op: dict, sid: str, *, target: dict | None = N
     except TimeoutError:
         return _fail(app, op_id, "verifying", "verify_timeout")
     except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
-        reason = str(getattr(e, "kind", None) or getattr(e, "code", None) or "verify_failed")
-        return _fail(app, op_id, "verifying", reason, error=str(e))
+        return _verify_exception(app, op_id, e)
     if res.get("stale"):
         return _fail(app, op_id, "verifying", "config_changed")
     if not res.get("ok"):
@@ -502,8 +568,8 @@ async def _run_verify(app: "App", op: dict, sid: str, *, target: dict | None = N
     except asyncio.CancelledError:
         finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="saving")
         raise
-    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as e:
-        return _fail(app, op_id, "saving", "save_failed", error=str(e))
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError):
+        return _fail(app, op_id, "saving", "save_failed", error=_exception_message(app, "save_failed"))
     result["test"] = res
     return result
 
@@ -566,7 +632,7 @@ async def _background_verify(app: "App", op_id: str, sid: str, target: dict | No
         finish_operation(app, op_id, "cancelled", stage="verifying", reason_code="cancelled")
         raise
     except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
-        finish_operation(app, op_id, "failed", stage="verifying", reason_code="verify_failed", error=str(exc))
+        _verify_exception(app, op_id, exc)
 
 
 async def _wait_for_op_result(app: "App", op_id: str) -> dict:
@@ -584,6 +650,8 @@ async def _wait_for_op_result(app: "App", op_id: str) -> dict:
                 extra["reason_code"] = op["reason_code"]
             if op.get("error"):
                 extra["error"] = op["error"]
+            elif not ready and reason_message(op.get("reason_code")):
+                extra["error"] = reason_message(op.get("reason_code"))
             if op.get("choices"):
                 extra["choices"] = op["choices"]
             if isinstance(op.get("test"), dict):
@@ -608,8 +676,17 @@ def engines_endpoint(base_url: str) -> str:
 def _engine_target_fields(app: "App", e: dict, model: str | None) -> dict:
     from . import engines
     eid = str(e.get("engine_id") or "").strip()
-    return {"engine_id": eid, "port": e.get("port"),
-            "target": {"engine_id": eid, "endpoint": engines.normalize_endpoint(e.get("base_url") or ""),
+    port = e.get("port") if isinstance(e.get("port"), int) and not isinstance(e.get("port"), bool) else None
+    if port is None:
+        port = engines._default_port_for_kind(str(e.get("kind") or ""), str(e.get("start_cmd") or ""))
+    endpoint = engines.normalize_endpoint(e.get("base_url") or "")
+    if not endpoint and port is not None:
+        host = str(e.get("host") or "127.0.0.1").lower()
+        if not host or engines._is_loopback_host(host):
+            host = "127.0.0.1"
+        endpoint = engines.normalize_endpoint(f"http://{host}:{port}/v1")
+    return {"engine_id": eid, "port": port,
+            "target": {"engine_id": eid, "endpoint": endpoint,
                        "service_kind": e.get("kind"), "installation": e.get("_installation") or "external",
                        "alias": model, "wire_model": model}}
 
@@ -625,6 +702,8 @@ def _result_from_current_op(app: "App", op_id: str, *, ok: bool) -> dict:
         extra["reason_code"] = op["reason_code"]
     if op.get("error"):
         extra["error"] = op["error"]
+    elif op.get("reason_code") and reason_message(op.get("reason_code")):
+        extra["error"] = reason_message(op.get("reason_code"))
     if op.get("state") == "failed":
         detail = op_error_detail(op)
         if detail:
@@ -726,7 +805,7 @@ async def connect_engine(app: "App", e: dict, model: str | None, *, rev: int | N
             finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
             raise
         except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
-            finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying", error=str(exc))
+            _verify_exception(app, op_id, exc)
             ok = False
         return _result_from_current_op(app, op_id, ok=ok)
     _spawn_recovery(app, _background_complete_engine(app, eid, e.get("port"), op_id, wire, e))
@@ -741,7 +820,47 @@ async def _background_complete_engine(app: "App", eid: str, port: int | None, op
         finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
         raise
     except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
-        finish_operation(app, op_id, "failed", reason_code="verify_failed", stage="verifying", error=str(exc))
+        _verify_exception(app, op_id, exc)
+
+
+def _match_started_engine(found: dict, *, expected_target: dict, port: int | None,
+                          model: str | None) -> dict | None:
+    """停着的实例 ID（systemd / 桌面引擎）启动后运行态 ID 会变成 e:<kind>:<host>:<port>：
+    在 kind / host / port / 端点唯一匹配时把操作关联到刚启动的运行实例，不再拿旧 ID 硬找而报 engine_not_found。"""
+    from . import engines
+    running = [e for e in (found.get("engines") or []) if e.get("where") == "local" and e.get("state") == "running"]
+    kind = str(expected_target.get("service_kind") or "").strip()
+    endpoint = str(expected_target.get("endpoint") or "").strip()
+    try:
+        e_host, e_port = engines._host_port(endpoint) if endpoint else ("", None)
+    except ValueError:
+        e_host, e_port = "", None
+    want_port = port if port is not None else e_port
+    want_host = e_host or "127.0.0.1"
+    cands = [x for x in running if not kind or str(x.get("kind") or "") == kind]
+    if endpoint:
+        by_ep = [x for x in cands if engines.normalize_endpoint(x.get("base_url") or "") == endpoint]
+        if len(by_ep) == 1:
+            return by_ep[0]
+        if by_ep:
+            cands = by_ep
+    if want_port is not None:
+        by_port = [x for x in cands if x.get("port") == int(want_port)]
+        if len(by_port) == 1:
+            return by_port[0]
+        if by_port:
+            cands = by_port
+    if len(cands) > 1:
+        by_host = [x for x in cands
+                   if str(x.get("host") or "127.0.0.1").lower() == want_host.lower()
+                   or (engines._is_loopback_host(str(x.get("host") or "")) and engines._is_loopback_host(want_host))]
+        if by_host:
+            cands = by_host
+    if len(cands) > 1 and model:
+        by_model = [x for x in cands if str(model) in (engines.candidates(x) or [])]
+        if len(by_model) == 1:
+            cands = by_model
+    return cands[0] if len(cands) == 1 else None
 
 
 async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, operation_id: str,
@@ -764,6 +883,7 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
     if (expected_eid and expected_eid != eid) or (op_eid and op_eid != eid):
         _fail(app, op_id, "verifying", "config_changed")
         return False
+    remapped = False
     if isinstance(engine, dict) and engine.get("where", "local") == "local" and engine.get("state") == "running" \
             and str(engine.get("engine_id") or "") == eid:
         e = dict(engine)
@@ -771,16 +891,19 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
         found = await engines.discover(app)
         cand = [e for e in found.get("engines") or [] if e.get("where") == "local" and e.get("state") == "running"]
         e = next((x for x in cand if x.get("engine_id") == eid), None)
+        if e is None and op.get("action") == "start_and_use":
+            e = _match_started_engine(found, expected_target=expected_target, port=port, model=model)
+            remapped = e is not None
     if e is None:
         _fail(app, op_id, "verifying", "engine_not_found")
         return False
     # 完成前最后一次核对同一个 engine_id / 端口 / 规范化端点 / 实际服务身份
-    if port is not None and e.get("port") is not None and int(e.get("port")) != int(port):
+    if not remapped and port is not None and e.get("port") is not None and int(e.get("port")) != int(port):
         _fail(app, op_id, "verifying", "config_changed")
         return False
     actual_endpoint = engines.normalize_endpoint(e.get("base_url") or "")
     if expected_target:
-        if expected_target.get("endpoint") and expected_target["endpoint"] != actual_endpoint:
+        if not remapped and expected_target.get("endpoint") and expected_target["endpoint"] != actual_endpoint:
             _fail(app, op_id, "verifying", "config_changed")
             return False
         if expected_target.get("service_kind") and expected_target["service_kind"] != e.get("kind"):
@@ -789,6 +912,15 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
         if expected_target.get("installation") and expected_target["installation"] != (e.get("_installation") or "external"):
             _fail(app, op_id, "verifying", "config_changed")
             return False
+    if eid != str(e.get("engine_id") or eid):
+        # 停着实例（如 systemd / 桌面引擎没有运行时地址）启动后 IDs 规则不同：关联成功后把操作目标切到运行实例，
+        # 后续提交快照与结果都指向真正在跑的实例。
+        new_target = {**expected_target, "engine_id": e.get("engine_id"), "endpoint": actual_endpoint,
+                      "service_kind": e.get("kind"), "installation": e.get("_installation") or "external"}
+        advance_operation(app, op_id, "verifying", engine_id=e.get("engine_id"), target=new_target)
+        eid = str(e.get("engine_id") or eid)
+        expected_target = new_target
+        op = _current_op(app) or op
     advance_operation(app, op_id, "verifying")
     chat_models = engines.candidates(e)
     if not chat_models:
@@ -845,7 +977,7 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
                 _fail(app, op_id, "verifying", "verify_timeout")
                 return False
             except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
-                _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
+                _verify_exception(app, op_id, exc)
                 return False
             if res.get("stale"):
                 _fail(app, op_id, "verifying", "config_changed")
@@ -893,7 +1025,7 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
             _fail(app, op_id, "verifying", "verify_timeout")
             return False
         except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError) as exc:
-            _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
+            _verify_exception(app, op_id, exc)
             return False
         if res.get("stale"):
             _fail(app, op_id, "verifying", "config_changed")
@@ -933,7 +1065,7 @@ async def complete_engine_use(app: "App", *, engine_id: str, port: int | None, o
         _fail(app, op_id, "verifying", "verify_timeout")
         return False
     except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
-        _fail(app, op_id, "verifying", str(getattr(exc, "kind", None) or "verify_failed"))
+        _verify_exception(app, op_id, exc)
         return False
     if not prep.get("saved"):
         _fail(app, op_id, "verifying", str(prep.get("error_kind") or "verify_failed"),
@@ -1015,6 +1147,56 @@ async def complete_install_use(app: "App", *, operation_id: str, port: int | Non
                                      operation_id=operation_id, model=actual, engine=e)
 
 
+async def _complete_existing_running_install(app: "App", row: dict, *, rev) -> dict:
+    """已有跑着的 Familiar 受管 Strata：直接核对标记、验证并接入，不再跑安装计划 / 安装器。"""
+    from . import engines
+    port = int(row.get("port") or 0)
+    if not port:
+        return {"ok": False, "saved": False, "state": "failed", "stage": "verifying",
+                "reason_code": "engine_not_found", "error": reason_message("engine_not_found"),
+                "order_rev": _revision(app)}
+    marker = next((r["marker"] for r in engines._managed_markers()
+                   if r.get("valid") and int((r.get("marker") or {}).get("port") or 0) == port), {})
+    model = str(marker.get("model") or row.get("model") or "").strip() or None
+    eid = str(row.get("engine_id") or "").strip() or None
+    endpoint = engines.normalize_endpoint(row.get("base_url") or f"http://127.0.0.1:{port}/v1")
+    fields = {"mode": "use", "model": model, "plan_model": model,
+              "strata_model": str(marker.get("model") or ""), "family": "", "port": port, "plan": None,
+              "engine_id": eid,
+              "target": {"engine_id": eid, "endpoint": endpoint, "service_kind": "strata",
+                         "installation": "managed", "wire_model": model}}
+    try:
+        op, existing = begin_operation(app, "install_and_use", stage="verifying", rev=rev, **fields)
+    except _OpBusy as exc:
+        return _busy_result(app, exc.op)
+    if existing:
+        return _running_result(app, op)
+    op_id = op["operation_id"]
+    try:
+        ok = await complete_install_use(app, operation_id=op_id, port=port)
+    except asyncio.CancelledError:
+        finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="verifying")
+        raise
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as exc:
+        _verify_exception(app, op_id, exc)
+        ok = False
+    cur = _current_op(app)
+    if isinstance(cur, dict) and cur.get("operation_id") == op_id and cur.get("state") == "running":
+        _fail(app, op_id, "verifying", "verify_failed")
+        cur = _current_op(app)
+    ready = bool(ok and isinstance(cur, dict) and cur.get("state") == "ready")
+    extra: dict = {"ok": ready, "saved": ready}
+    if isinstance(cur, dict):
+        if cur.get("source_id"):
+            extra["source_id"] = cur["source_id"]
+            extra["id"] = cur["source_id"]
+        if not ready and cur.get("reason_code"):
+            extra["reason_code"] = cur["reason_code"]
+        if not ready and cur.get("choices"):
+            extra["choices"] = cur["choices"]
+    return _result_from_op(app, cur, **extra)
+
+
 async def _inspect(app: "App") -> dict:
     from . import engines
     ms = app.model_sources
@@ -1051,22 +1233,28 @@ async def _inspect(app: "App") -> dict:
         if not any((c.get("action"), c.get("source_id"), c.get("engine_id"), c.get("model")) == key for c in choices):
             choices.append(ch)
 
-    # 运行中的本机引擎始终给出精确目标（engine_id + 发现认可的 chat model；已登记且唯一时附 source_id）
+    # 运行中的本机引擎始终给出精确目标（engine_id + 每个发现认可的 chat model；已登记且唯一时附 source_id）
     for e in found["engines"]:
         if e.get("state") != "running" or not e.get("chat_capable"):
             continue
         eid = str(e.get("engine_id") or "").strip()
-        mdl = str(e.get("model") or "").strip()
-        if not eid or not mdl:
+        chat_models = engines.candidates(e)
+        if not eid or not chat_models:
             continue
-        sids = [str(x) for x in (e.get("source_ids") or []) if x]
-        base = {"action": "verify_and_use", "engine_id": eid, "model": mdl, "revision": rev}
-        if sids:
-            # 已登记：明确列出来源选项；唯一来源时与 engine_id/model 同一个精确目标，不自动改其中一条
-            for sid in dict.fromkeys(sids):
-                _add_choice({**base, "source_id": sid})
-        else:
-            _add_choice(base)
+        for mdl in chat_models:
+            base = {"action": "verify_and_use", "engine_id": eid, "model": mdl, "revision": rev}
+            matches = _endpoint_matches(app, e.get("base_url") or "", mdl)
+            uniq: list[dict] = []
+            for ref in matches:
+                k = (ref.get("id"), ref.get("provider_name"), ref.get("alias"), ref.get("wire_model"))
+                if all((x.get("id"), x.get("provider_name"), x.get("alias"), x.get("wire_model")) != k for x in uniq):
+                    uniq.append(ref)
+            sids = list(dict.fromkeys(str(r.get("id")) for r in uniq if r.get("id")))
+            if len(uniq) == 1 and sids:
+                # 已登记且唯一：同一个精确目标附上 source_id，不自动改其中一条
+                _add_choice({**base, "source_id": sids[0]})
+            else:
+                _add_choice(base)
     engine_sids = {c.get("source_id") for c in choices if c.get("source_id")}
 
     def _source_choice(sid: str) -> None:
@@ -1089,7 +1277,8 @@ async def _inspect(app: "App") -> dict:
             if r.get("can_test") and (not r.get("enabled") or r.get("availability") in ("offline", "limited", "credential_error", _UNSUPPORTED)):
                 _source_choice(str(r["id"]))
         for e in found["engines"]:
-            if e.get("state") == "stopped" and e.get("_start_ok") and e.get("_managed"):
+            if e.get("state") == "stopped" and e.get("_start_ok") and (
+                    "start_and_use" in (e.get("actions") or []) or e.get("_managed") or engines.start_argv(e)[0] is not None):
                 _add_choice({"action": "start_and_use", "engine_id": e.get("engine_id"), "revision": rev})
         if not choices or not any(c["action"] in ("start_and_use", "verify_and_use") for c in choices):
             try:
@@ -1145,11 +1334,13 @@ async def recover(app: "App", params: dict) -> dict:
             elif len(models) == 1:
                 target_model = models[0]
             else:
+                amb_choices = [{"action": "verify_and_use", "engine_id": raw_eid, "model": m,
+                                "revision": _revision(app)} for m in models]
                 return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "ambiguous_target",
-                        "engine_id": raw_eid, "choices": [{"action": "verify_and_use", "engine_id": raw_eid, "model": m,
-                                                            "revision": _revision(app)} for m in models],
+                        "engine_id": raw_eid, "choices": amb_choices,
                         "recovery": _public_op(app, {"state": "failed", "stage": "verifying",
-                        "engine_id": raw_eid, "reason_code": "ambiguous_target", "revision": _revision(app)}),
+                        "engine_id": raw_eid, "reason_code": "ambiguous_target", "choices": amb_choices,
+                        "revision": _revision(app)}),
                         "order_rev": _revision(app)}
             if explicit_platform:
                 # 用户显式指定 platform：必须唯一匹配到该引擎端点的平台目标；绝不能悄悄丢掉 platform
@@ -1207,12 +1398,14 @@ async def recover(app: "App", params: dict) -> dict:
                 elif len(models) == 1:
                     target_model = models[0]
                 else:
+                    amb_choices = [{"action": "verify_and_use", "engine_id": raw_eid, "source_id": sid, "model": m,
+                                    "revision": _revision(app)} for m in models]
                     return {"ok": False, "state": "failed", "stage": "verifying", "reason_code": "ambiguous_target",
                             "engine_id": raw_eid, "source_id": sid,
-                            "choices": [{"action": "verify_and_use", "engine_id": raw_eid, "source_id": sid, "model": m,
-                                         "revision": _revision(app)} for m in models],
+                            "choices": amb_choices,
                             "recovery": _public_op(app, {"state": "failed", "stage": "verifying", "engine_id": raw_eid,
                                                          "source_id": sid, "reason_code": "ambiguous_target",
+                                                         "choices": amb_choices,
                                                          "revision": _revision(app)}),
                             "order_rev": _revision(app)}
             if target_model not in models:
@@ -1284,8 +1477,7 @@ async def recover(app: "App", params: dict) -> dict:
                 finish_operation(app, op["operation_id"], "cancelled", reason_code="cancelled", stage="verifying")
                 raise
             except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as e:
-                finish_operation(app, op["operation_id"], "failed", reason_code="verify_failed", stage="verifying")
-                return _result_from_op(app, _current_op(app), ok=False, reason_code="verify_failed", error=str(e))
+                return _verify_exception(app, op["operation_id"], e)
             cur_op = _current_op(app)
             res = _result_from_op(app, cur_op, ok=bool(ok),
                                   state="ready" if ok else "failed",
@@ -1335,15 +1527,18 @@ async def recover(app: "App", params: dict) -> dict:
         except asyncio.CancelledError:
             finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="starting")
             raise
-        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as e:
-            cur = finish_operation(app, op_id, "failed", reason_code="start_failed", stage="starting")
+        except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError):
+            err = _exception_message(app, "start_failed")
+            cur = finish_operation(app, op_id, "failed", reason_code="start_failed", stage="starting", error=err)
             return {"ok": False, "state": "failed", "stage": "starting", "reason_code": "start_failed",
-                    "operation_id": op_id, "engine_id": engine_id, "error": f"{type(e).__name__}: {e}",
+                    "operation_id": op_id, "engine_id": engine_id, "error": err,
                     "order_rev": _revision(app), "recovery": _public_op(app, cur) if isinstance(cur, dict) else None}
         if res.get("started"):
             return _running_result(app, _current_op(app) or op, started=True, starting=True, **{k: res.get(k) for k in ("auto_start_reason", "cmd") if res.get(k) is not None})
         why = str(res.get("reason") or res.get("fail_code") or "start_failed")
-        failed = _fail(app, op_id, "starting", why, reason=res.get("reason"), auto_start_reason=res.get("auto_start_reason"),
+        failed = _fail(app, op_id, "starting", why,
+                       **({"error": res["auto_start_reason"]} if res.get("auto_start_reason") else {}),
+                       reason=res.get("reason"), auto_start_reason=res.get("auto_start_reason"),
                        started=False, starting=False)
         return failed
     # install_and_use
@@ -1370,8 +1565,18 @@ async def recover(app: "App", params: dict) -> dict:
         return {"ok": False, "state": "awaiting_confirmation", "stage": "installing",
                 "reason_code": "external_in_progress", "recovery": _public_op(app, cur), "order_rev": _revision(app)}
     want_model = str(params.get("model") or "").strip()
-    plan = await _engines.install_plan(want_model or None)
+    allow_untested = bool(params.get("allow_untested"))
+    plan = await (_engines.install_plan(want_model or None, allow_untested=True) if allow_untested
+                  else _engines.install_plan(want_model or None))
     if not plan.get("ok"):
+        # 端口有响应不能证明跑的是指定安装目标。只有自动选择才可复用现有受管实例。
+        if not want_model and plan.get("already_running"):
+            found = await _engines.discover(app, lan=False)
+            rows = [x for x in found.get("engines") or []
+                    if x.get("where") == "local" and x.get("state") == "running"
+                    and x.get("kind") == "strata" and x.get("_installation") == "managed" and x.get("port")]
+            if len(rows) == 1:
+                return await _complete_existing_running_install(app, rows[0], rev=rev)
         try:
             op, _ = begin_operation(app, "install_and_use", stage="planning", rev=rev, model=want_model or None)
         except _OpBusy as exc:
@@ -1395,14 +1600,15 @@ async def recover(app: "App", params: dict) -> dict:
     op_id = op["operation_id"]
     try:
         _check_rev(app, rev)
-        res = await _engines.install_start(app, plan_model, recovery_op=op)
+        res = await _engines.install_start(app, plan_model, allow_untested=allow_untested, recovery_op=op)
     except asyncio.CancelledError:
         finish_operation(app, op_id, "cancelled", reason_code="cancelled", stage="installing")
         raise
-    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError) as e:
-        cur = finish_operation(app, op_id, "failed", reason_code="install_start_failed", stage="installing")
+    except (sqlite3.DatabaseError, AttributeError, KeyError, OSError, RpcError, RuntimeError, TypeError, ValueError):
+        err = _exception_message(app, "install_start_failed")
+        cur = finish_operation(app, op_id, "failed", reason_code="install_start_failed", stage="installing", error=err)
         return {"ok": False, "state": "failed", "stage": "installing", "reason_code": "install_start_failed",
-                "operation_id": op_id, "error": f"{type(e).__name__}: {e}",
+                "operation_id": op_id, "error": err,
                 "order_rev": _revision(app), "recovery": _public_op(app, cur) if isinstance(cur, dict) else None}
     if res.get("started"):
         return _running_result(app, _current_op(app) or op, started=True, starting=True, running=True)
@@ -1411,7 +1617,8 @@ async def recover(app: "App", params: dict) -> dict:
         finish_operation(app, op_id, "failed", reason_code="already_running", stage="installing")
         cur = {"version": 1, "state": "awaiting_confirmation", "stage": "installing", "recommended_action": "inspect",
                "revision": _revision(app), "reason_code": "external_in_progress"}
-        return {"ok": False, "state": "awaiting_confirmation", "stage": "installing", **res,
+        return {"ok": False, "state": "awaiting_confirmation", "stage": "installing",
+                "reason_code": "external_in_progress",
                 "recovery": _public_op(app, cur), "order_rev": _revision(app)}
     why = str(res.get("error") or res.get("reason") or "install_start_failed")
     _fail(app, op_id, "installing", why)

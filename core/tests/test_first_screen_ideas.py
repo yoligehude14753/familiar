@@ -80,24 +80,26 @@ async def test_queued_report_cannot_be_steered_until_user_changes_request(app, m
     onboarding.complete(app)
     item = app.first_screen.ideas()[0]
     client = rpc(app)
-    monkeypatch.setattr(app.agent, "busy", lambda sid: True)
-    monkeypatch.setattr(app.agent.queue, "steer_target", lambda sid: "current-turn")
-    ack = await client.call("chat.stream", {"text": item["prompt"], "first_screen_id": item["id"], "mode": "steer"})
-    assert ack["delivery"] == "queue"
-    mid = ack["message_id"]
-    await client.call("chat.queue.edit", {"message_id": mid, "text": item["prompt"]})
-    refused = await client.call("chat.queue.steer_now", {"message_id": mid})
-    assert refused["delivery"] == "queue" and refused["steer"] == {"state": "rejected"}
-    assert app.agent.queue.claim_steers("main") == []
-    assert json.loads(app.agent.queue.queued_row(mid)["run"])["annual_report_trigger"]
+    from conftest import hold_turn
+    holder = hold_turn(app.agent, "main", None, visible=True, run={"origin": "chat", "turn_id": "current-turn"})
+    try:
+        ack = await client.call("chat.stream", {"text": item["prompt"], "first_screen_id": item["id"], "mode": "steer"})
+        assert ack["delivery"] == "queue"
+        mid = ack["message_id"]
+        await client.call("chat.queue.edit", {"message_id": mid, "text": item["prompt"]})
+        refused = await client.call("chat.queue.steer_now", {"message_id": mid})
+        assert refused["delivery"] == "queue" and refused["steer"] == {"state": "rejected"}
+        assert app.agent.queue.claim_steers("main") == []
+        assert json.loads(app.agent.queue.queued_row(mid)["run"])["annual_report_trigger"]
 
-    await client.call("chat.queue.edit", {"message_id": mid, "text": "帮我看看日程"})
-    accepted = await client.call("chat.queue.steer_now", {"message_id": mid})
-    assert accepted["delivery"] == "steer"
-    [edited] = app.agent.queue.claim_steers("main")
-    assert edited["text"] == "帮我看看日程"
-    assert not {"annual_report_trigger", "annual_report_trigger_year"}.intersection(json.loads(edited["run"]))
-    assert not onboarding.first_screen_pending(app)
+        await client.call("chat.queue.edit", {"message_id": mid, "text": "帮我看看日程"})
+        accepted = await client.call("chat.queue.steer_now", {"message_id": mid})
+        assert accepted["delivery"] == "queue" and accepted["queued"] is True and accepted["preempted"] == holder.turn_id
+        row = json.loads(app.agent.queue.queued_row(mid)["run"])
+        assert not {"annual_report_trigger", "annual_report_trigger_year"}.intersection(row)
+        assert not onboarding.first_screen_pending(app)
+    finally:
+        app.agent.turns.finish(holder, "cancelled")
 
 
 def test_adding_an_attachment_cancels_first_screen_report_trigger(app, monkeypatch):
@@ -154,3 +156,10 @@ def test_old_policy_tables_are_no_longer_used_for_starters():
         assert fs_mod.pol(key, None) is None
     for key in ("generic", "generic_en", "ideas", "ideas_en", "ideas_max", "ideas_min"):
         assert fs_mod.pol(key, None) is None
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

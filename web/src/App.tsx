@@ -1,6 +1,6 @@
 // 外壳：桌面常驻侧栏（Sidebar，照 Muse 抽屉）/ 窄屏侧栏改为汉堡打开的抽屉 + 只有图标的底部 tab；顶层页顶上是 TopBar（A:shell），其下连接状态条；选项卡顺序本机保存，⌘1…、底栏、横扫同序
 import { createContext, Fragment, lazy, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { webUpdateStore, type CoreClient } from './lib/client'
+import { cloudReturnLeft, webUpdateStore, type CoreClient } from './lib/client'
 import { CONN_UI, connStuck } from './lib/net'
 import { ChatStore, DRAFT } from './lib/chat'
 import { CoreCtx, go, replaceRoute, useConn, useCore, useEvents, useQuery, useRoute } from './lib/core'
@@ -15,7 +15,7 @@ import { modKeys, useCanHover, useDesktop, useMedia } from './lib/hover'
 import { chromeOf, isSubPage, layoutOf } from './lib/layout'
 import { Sidebar } from './components/Sidebar'
 import { SettingsFrame, settingsSection } from './components/SettingsFrame'
-import { NAV_MODULE, SETTINGS_PAGE_KEY, mainBar, navCurrent, openNav, reorderPinned, savePinned, settingsOwned, useNavPinned, type NavItem } from './lib/tabOrder'
+import { NAV_MODULE, SETTINGS_PAGE_KEY, mainBar, navCurrent, openNav, reorderPinned, savePinned, settingsOwned, useNavPinned, visibleMainTabs, type NavItem } from './lib/tabOrder'
 import { Chat, openDraft } from './pages/Chat'
 import { openSearch, usePaletteOpen } from './lib/searchNav'
 import { restoreScroll, scrollKey, scrollMemory } from './lib/scrollMemory'
@@ -35,6 +35,8 @@ import { isEnterprise } from './config/edition'
 import { groupEnabled, isGroupPage } from './config/group'
 import { adminRouteOf } from '@enterprise-routes'
 import { ParticipantPage } from './pages/Participant'
+
+const DevicesPage = lazy(() => import('./pages/Devices').then((m) => ({ default: m.Devices })))
 
 // Familiar Group 的 7 个路由（Group 计划 §3.5）：/projects、/p/:pid、/p/:pid/i/:it、/p/:pid/i/:it/review、
 // /p/:pid/s/:sid、/p/:pid/members、/shared/:tok。地址是 #/ 后面的路径段（page 里带 /），集合见 config/group.ts 的 GROUP_ROUTES；
@@ -68,7 +70,8 @@ function useNavItems(): { nav: NavItem[]; on: (page: string) => boolean; reorder
   const mb = useMemo(() => mainBar(pinned, on), [pinned, on])
   // 只改主栏里看得见的入口的相对顺序，功能关着的保留在后面
   const reorder = (pages: string[]) => savePinned(reorderPinned(mb.pinned, pages))
-  return { nav: mb.bar, on, reorder }
+  const nav = useMemo(() => visibleMainTabs(mb), [mb])
+  return { nav, on, reorder }
 }
 
 export function App({ client, store: injected }: { client: CoreClient; /** main.tsx 建好的那一份 store：首次引导第 5 屏要用同一个实例发消息 */ store?: ChatStore }) {
@@ -120,7 +123,8 @@ function Shell() {
   const { page: rawPage } = useRoute()
   // 版本门控（WP-01）：enterprise 下 #/admin/* 归企业版管理页（见下面的 adminRoute）；
   // standard 下这些 page 一律不可达 —— 直接当默认页（聊天）处理，既不渲染 AdminConsole，也不给它们注册模块 id
-  const page0 = isEnterprise() ? rawPage : rawPage.startsWith('admin/') ? 'chat' : rawPage
+  const unavailable = (!isEnterprise() && rawPage.startsWith('admin/')) || (!groupEnabled && rawPage === NEW_GROUP)
+  const page0 = unavailable ? 'chat' : rawPage
   // 团队门控（变体契约）：无团队版（VITE_GROUP=0）下 Group 页面（config/group.ts 的 GROUP_ROUTES）同样一律不可达 ——
   // 深链落回聊天，不报错、不白屏；要渲染的那一类页面在下面用同一个常量收口
   const page = !groupEnabled && isGroupPage(page0) ? 'chat' : page0
@@ -188,7 +192,7 @@ function Shell() {
   const topLevel = chrome === 'chat'
   // 在旁聊 / 草稿页里点「主要聊天」（底栏、⌘1）也回主聊天（sidechat S-06）
   const groupsOn = useModule('groups')
-  const nav = (p: string) => { if (!navCurrent(p, page, route.q) || isSubPage(page, route.q) || p === 'chat') transition(() => openNav(p)) }
+  const nav = (p: string) => { if (!navCurrent(p, page, route.q) || isSubPage(page, route.q) || p === 'chat' || p === 'devices') transition(() => openNav(p)) }
   // 从设置里打开的功能页（日记、目标…）套设置分栏，点开详情也留在右栏；离开这一页就不再套
   const owned = settingsOwned(page)
   useEffect(() => { if (!owned) sessionStorage.removeItem(SETTINGS_PAGE_KEY) }, [owned])
@@ -274,6 +278,7 @@ function Shell() {
       case 'artifacts': return inSettings(<Lazy.Artifacts />)
       case 'diaries': return inSettings(<Lazy.Diaries />)
       case 'settings': return <Lazy.Settings />
+      case 'devices': return <DevicesPage id={route.q.get('d')} standalone />
       case 'memory': return settingsDir === 'memory'
         ? <SettingsFrame top={![...route.q.keys()].length}><Lazy.Memory /></SettingsFrame> : <Lazy.Memory />
       case 'admin': return <AdminMoved />
@@ -397,7 +402,7 @@ function DepsBar() {
 
 /** 顶部连接条（onboarding-empty §8.1/§8.2，A:chat-status S10）：横条居左，文字 span.grow 占满剩余宽度、「立即重试」在行尾，两者间距 ≥12；
  *  已连接不显示；5 s 内连上不显示；没联网单独说；连不上（30 s 或连续 5 次失败，lib/net.ts CONN_UI）才给重试。不出现 Core、地址、id、秒数、次数 */
-function ConnBar() {
+export function ConnBar() {
   const c = useCore()
   const info = useConn()
   const offline = useOffline()
@@ -407,12 +412,9 @@ function ConnBar() {
   // manual：点过「立即重试」，本轮不再给安静期，条立刻回到「正在连接…」作为反馈（不消失，免得像是已连上）
   const manual = useRef(false)
   useEffect(() => { if (up) { manual.current = false; return } const h = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(h) }, [up])
-  // S7 切回云端：同一页里从本机切回，或原生换页时带来的 back_on_cloud 时间戳（macOS），显示 8 s
-  const prev = useRef(info.state)
-  const [backAt, setBackAt] = useState<number>(() => Number((window as any).__PAM_NATIVE__?.back_on_cloud) || 0)
-  useEffect(() => { if (prev.current === 'local' && info.state === 'connected') setBackAt(Date.now()); prev.current = info.state }, [info.state])
-  const backLeft = backAt + 8000 - Date.now()
-  useEffect(() => { if (backLeft <= 0) return; const h = setTimeout(() => tick((n) => n + 1), backLeft + 50); return () => clearTimeout(h) }, [backAt])
+  // 只显示握手确认的回切。重放状态或换页都不重新计时。
+  const backLeft = cloudReturnLeft(info)
+  useEffect(() => { if (backLeft <= 0) return; const h = setTimeout(() => tick((n) => n + 1), backLeft); return () => clearTimeout(h) }, [backLeft])
   const restartBar = <div className="connbar t-caption" role="status"><span className="dot info" /><span className="grow">{t('服务即将重启，正在做的事会在重启后接着做。')}</span></div>
   if (info.state === 'connected' && info.restarting) return restartBar
   if (info.state === 'connected')

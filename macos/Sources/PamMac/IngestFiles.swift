@@ -174,9 +174,12 @@ final class FilesSource: SyncSource {
 
     /// 上次遍历有目录因为系统授权读不了（没开完全磁盘访问时的桌面 / 文稿 / 下载等）：运行时据此引导用户去开
     private(set) var permissionDenied = false
+    /// 测试挂点：每次调用 list(_:) 列目录前触发（生产默认 nil，零开销）
+    var onList: ((String) -> Void)?
 
     /// 目录项（按名字排序）。类型取 readdir 给的，不逐个 stat；符号链接、设备等既不是目录也不是普通文件，后面都不看
     func list(_ dir: String) -> [Entry]? {
+        onList?(dir)
         guard let d = opendir(dir) else {
             if errno == EPERM || errno == EACCES { permissionDenied = true }
             return nil
@@ -336,11 +339,23 @@ final class FilesSource: SyncSource {
             lock.lock(); plan = more ? rest : nil; lock.unlock()
             return IngestBatch(items: batch.map(obs), cursor: c, more: more)
         case .forward:
+            let day = Int(now.timeIntervalSince1970 / Ingest.day)
+            var sent = c["fw_d"] == String(day) ? Int(c["fw_n"] ?? "0") ?? 0 : 0
+            var maxID = UInt64(c["event_id"] ?? "0") ?? 0
+            if sent >= forwardCap {
+                // 当天已达增量上限：不再排序队列、不再调 opendir/readdir/lstat，直接把 event_id 推到队列最大 id 并返回 more=false；
+                // IngestRunner 落盘后调 committed() 一次性清掉积压（超出的改动由每周对账补，见文件头说明）
+                lock.lock()
+                if let top = pending.values.max() { maxID = max(maxID, top) }
+                lock.unlock()
+                c["fw_d"] = String(day); c["fw_n"] = String(sent)
+                c["event_id"] = String(maxID)
+                return IngestBatch(items: [], cursor: c, more: false)
+            }
             lock.lock()
-            let batch = pending.sorted { $0.value < $1.value }.prefix(limit)
+            let batch = pending.sorted { $0.value < $1.value }.prefix(max(0, limit))
             lock.unlock()
             var items: [Observation] = []
-            var maxID = UInt64(c["event_id"] ?? "0") ?? 0
             // 删除按目录折叠：整个目录没了（删掉的 worktree、CI 的检出——这时 .git 也没了，认不出是仓库）只记最上面那层一条；
             // 目录还在、一批删了多于 removedFold 个也只记一条。新增 / 改动的文档同一目录一批来了多于 mediaDirCap 个，按目录事件重看（走媒体 / 数量折叠）
             var gone: [String: Int] = [:], removed: [String: [String]] = [:], changed: [String: [Observation]] = [:]
@@ -368,7 +383,6 @@ final class FilesSource: SyncSource {
                     }
                 }
             }
-            let day = Int(now.timeIntervalSince1970 / Ingest.day)
             for d in changed.keys.sorted() {
                 let o = changed[d]!
                 if o.count > IngestFileRules.mediaDirCap, let kids = list(d) { items += docs(in: d, kids, minMtime: nil, blocked: bl).map(obs) } else { items += o }
@@ -384,13 +398,12 @@ final class FilesSource: SyncSource {
                 }
             }
             // 每天总量上限：删除排在最后，先被截掉
-            var sent = c["fw_d"] == String(day) ? Int(c["fw_n"] ?? "0") ?? 0 : 0
             items = Array(items.prefix(max(0, forwardCap - sent)))
             sent += items.count
             c["fw_d"] = String(day); c["fw_n"] = String(sent)
             c["event_id"] = String(maxID)
             lock.lock(); let left = pending.contains { $0.value > maxID }; lock.unlock()
-            return IngestBatch(items: items, cursor: c, more: left && batch.count >= limit)
+            return IngestBatch(items: items, cursor: c, more: !batch.isEmpty && left && batch.count >= limit)
         }
     }
 }

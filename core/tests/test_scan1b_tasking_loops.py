@@ -30,7 +30,9 @@ async def test_round_gives_up_slot_when_foreground_never_ends(idle, monkeypatch)
 
     async def stuck(g, rnd):
         monkeypatch.setattr(app.background, "user_busy", lambda: True)  # 开跑之后前台来了一轮，一直不结束
-        await app.background.step_yield(rnd.stop)
+        # 模型排队由模型门负责，step_yield 已不等待前台。模拟这一圈一直等到调度器通知让位。
+        await rnd.stop.wait()
+        assert rnd.gave_way
         return "", "quiet"
 
     monkeypatch.setattr(app.loops, "_execute", stuck)

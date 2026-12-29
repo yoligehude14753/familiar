@@ -6,6 +6,7 @@
     <string name="insp_recording_pending">实际运行录屏待补</string>
     <string name="insp_unmet">尚未满足的前置条件</string>
     <string name="insp_status_fmt">演示状态：%1$s</string>
+    <string name="insp_status_pending">暂时查不到</string>
     <string name="insp_st_queued">排队中</string>
     <string name="insp_st_running">运行中</string>
     <string name="insp_st_needs_user">需要你处理</string>
@@ -18,7 +19,7 @@
     <string name="insp_new_run">准备新的演示运行</string>
     <string name="insp_continue_chat">在聊天中继续</string>
     <string name="insp_mat_title">准备我的材料</string>
-    <string name="insp_mat_note">你的材料与公开演示包分开保存；演示运行始终使用包中的示例。</string>
+    <string name="insp_mat_note">演示使用自带的示例材料。</string>
     <string name="insp_mat_format_fmt">格式：%1$s</string>
     <string name="insp_up_done">已上传</string>
     <string name="insp_up_error">上传失败</string>

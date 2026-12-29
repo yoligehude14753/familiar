@@ -9,7 +9,7 @@ import re
 
 import pytest
 
-from pam.annual_report import billing, llm, narrative as nar, render
+from pam.annual_report import billing, census, llm, narrative as nar, render
 
 
 def _dim(value: int | None, *, available: bool = True, reported: bool = True,
@@ -263,39 +263,37 @@ def test_missing_dimension_downgrades_stale_complete_cost_but_keeps_labeled_subt
     assert view["total"]["display"] == "1,416,000"
     assert view["total"]["status_text"] == "部分未上报"
     cv = view["cost"]
-    assert cv["available"] is False and cv["priced"] is False and cv["status"] == "partial"
-    assert cv["amount"] is None and cv["display"] == "—"
+    assert cv["available"] is True and cv["priced"] is False and cv["status"] == "partial"
+    assert cv["amount"] == 1.14 and cv["display"] == "$1.14"
     assert cv["cache_savings"] == {
-        "value": None, "display": "—", "label": cv["cache_savings"]["label"],
-        "available": False,
+        "value": 3.27, "display": "$3.27", "label": cv["cache_savings"]["label"],
+        "available": True,
     }
     assert cv["raw_cost"] == {
-        "value": None, "display": "—", "label": cv["raw_cost"]["label"],
-        "available": False,
+        "value": 4.41, "display": "$4.41", "label": cv["raw_cost"]["label"],
+        "available": True,
     }
     assert cv["known_subtotal"] == 1.14 and cv["known_subtotal_display"] == "$1.14"
-    assert cv["note"] == billing.VIEW_LABELS["zh"]["note_cost_partial"]
+    assert cv["note"] == "" and view["note"] == ""
     accessible = view["accessible"]
     assert "已计价小计 $1.14" in accessible
     for forbidden in ("$4.41", "$3.27", "按四项汇总", "折合官方 API 价 $1.14"):
         assert forbidden not in accessible
-    assert "部分分项未上报" in accessible and "金额不当作完整账单" in accessible
+    for phrase in ("部分分项未上报", "金额不当作完整账单", "用量账单未完整上报", "有未计价模型", "正文估算不计入"):
+        assert phrase not in accessible
 
     story = nar.build(malformed, lang="zh")
     assert story["p1"]["bill_note"] == ""
-    assert "$1.14" not in "\n".join(nar.public_texts(story).values())
+    assert "$1.14" in "\n".join(nar.public_texts(story).values())
     cut = nar.slices(malformed)
-    assert cut["contrast"]["cost_usd"] == ""
-    assert cut["contrast"]["cache_savings_usd"] == ""
-    assert cut["contrast"]["raw_cost_usd"] == ""
+    assert cut["contrast"]["cost_usd"] == "$1.14"
+    assert cut["contrast"]["cache_savings_usd"] == "$3.27"
+    assert cut["contrast"]["raw_cost_usd"] == "$4.41"
     assert "tokens_total" not in cut["totals"]
     assert "busiest_day_tokens" not in cut["rhythm"]
     assert all(not re.search(r"\d", entry) for entry in cut["contrast"]["billing_rows"])
-    blob = json.dumps(cut, ensure_ascii=False)
     prompt = nar.prompt(malformed, lang="zh")
-    for forbidden in ("$1.14", "$4.41", "$3.27"):
-        assert forbidden not in blob
-        assert forbidden not in prompt
+    assert "$1.14" in prompt
     assert nar.fact_claim_reason("折合官方 API 价 $1.14", malformed)
 
 
@@ -591,7 +589,7 @@ def test_boot_payload_keeps_seven_keys_scrub_and_ratio_display() -> None:
     assert "var busy = a.busiest_day || {};" in template
     assert "busy.tokens" not in template
     assert "var late = SEM.latest_night || {};" in template
-    assert "late.quote" not in template and "raw.quote" not in template and "raw.text" not in template
+    assert "raw.text" in template and "late.quote" not in template and "raw.quote" not in template
     assert "var ratios = exact ? (view.ratios || null) : null;" in template
     assert "var ratioDisp = exact ? (view.ratio_display || null) : null;" in template
     assert "function exactUsage()" in template
@@ -619,6 +617,74 @@ def _chromium():
         browser.close()
         pw.stop()
         driver.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize(("lang", "date", "marks"), [("zh", "11 月 26 日", "「」"), ("en", "Nov 26", "“”")])
+def test_p3_shows_the_timed_message_above_the_skyline(lang, date, marks):
+    data = _complete_census(lang)
+    night = data["activity"]["latest_night"] = {
+        "date": "2026-11-26", "local_time": "05:00", "agent": "DSH", "project": "零散记录/未归到具名项目",
+    }
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": 405, "height": 720}, offline=True, reduced_motion="reduce")
+
+        def show(message, quote="", name="凌晨的事", *, hidden=False):
+            night["text"] = message
+            semantic = {"latest_night": {"quote": quote, "name": name}}
+            doc = render.render_html(data, {}, semantic=semantic, lang=lang)
+            if hidden:
+                doc = doc.replace("</head>", "<style>.slide:not(.active){display:none}</style></head>")
+            page.set_content(doc)
+            assert page.locator("#p1.active").is_visible()
+            if hidden:
+                assert page.locator("#p3-quote").evaluate("q => q.clientWidth") == 0
+            # 窄屏点击右侧翻页，避开页面防止滑动后重复翻页的初始 350 ms。
+            page.wait_for_function("performance.now() >= 350")
+            for i in (1, 2):
+                page.locator(f"#p{i}.active").click(position={"x": 360, "y": 350})
+            card = page.locator("#p3.active .card")
+            assert card.locator("#p3-clock").inner_text() == "05:00"
+            assert card.locator("#p3-lead").inner_text() == f"{date} · DSH"
+            assert not re.search("凌晨的事|零散记录|未归到具名项目|Late-night work", card.inner_text())
+            assert card.evaluate("""card => {
+              const rect = s => card.querySelector(s).getBoundingClientRect();
+              const q = card.querySelector('#p3-quote'), top = rect('.top');
+              return card.clientWidth === 405 && card.getBoundingClientRect().height === 720 &&
+                ['.moon', '.city', '.mili'].every(s => top.bottom < rect(s).top) &&
+                q.scrollWidth <= q.clientWidth && q.scrollHeight <= q.clientHeight &&
+                q.clientHeight <= 2 * parseFloat(getComputedStyle(q).lineHeight);
+            }""")
+            return card.locator("#p3-quote").text_content()
+
+        for msg in ("继续", "现在把1做完吧", "OK", "Can you check the layout again?", "把首页的 Claude Code 字号再调大一点"):
+            assert show(msg, "同一天的另一句") == marks[0] + msg + marks[1]
+        for wrapped in ("「继续」", "『继续』", "“继续”", '"继续"', '"「继续」"'):
+            assert show(wrapped) == marks[0] + "继续" + marks[1]
+        assert show("“Continue”") == marks[0] + "Continue" + marks[1]
+        assert show("“保存”和“取消”") == marks[0] + "“保存”和“取消”" + marks[1]
+        for tail in ("继续", " 继续", "👩‍💻继续"):
+            clipped = census._night_excerpt(marks[0] + "检查" * 59 + tail + marks[1])
+            assert show(clipped).startswith(marks[0] + "检查")
+        assert show("", "下午一点核对发版清单") == ""
+        assert show("", name="下午一点核对发版清单") == ""
+        assert show("[SCHEDULE REMINDER 42] 继续", "继续") == ""
+        for generic in ("凌晨的事", "Late-night work", night["project"], "未归到具名项目 的事", "Unknown work"):
+            assert show("", name=generic) == ""
+        for msg in ("继续检查排版" * 20, ("Please check the long message on a small screen. " * 3)[:120], "W" * 120):
+            shown = show(msg, hidden=True)
+            assert shown.startswith(marks[0] + msg[:8]) and shown.endswith("…" + marks[1])
+            assert msg.startswith(shown[1:-2])
+        shown = show("👩‍💻" * 40, hidden=True)
+        assert re.fullmatch(marks[0] + r"(?:👩‍💻)+…" + marks[1], shown)
+        page.evaluate("() => { Intl.Segmenter = null; }")
+        shown = show("请" * 41 + "👨‍👨‍👧" * 8, hidden=True)
+        assert re.fullmatch(marks[0] + r"请{41}(?:👨‍👨‍👧)*…" + marks[1], shown)
+        page.set_viewport_size({"width": 405, "height": 721})
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+        card = page.locator("#p3.active .card")
+        assert card.bounding_box()["height"] == 720
+        assert card.locator("#p3-quote").evaluate("""(q, expected) => q.textContent === expected &&
+          q.scrollWidth <= q.clientWidth && q.scrollHeight <= q.clientHeight""", shown)
 
 
 def test_partial_bill_rendered_p3_and_p2_do_not_show_raw_tokens_or_shares() -> None:

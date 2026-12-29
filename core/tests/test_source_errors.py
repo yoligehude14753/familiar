@@ -307,7 +307,8 @@ async def test_no_platform_row_without_platform_provider_and_no_internal_name(ap
     assert [s["id"] for s in v["sources"]] == ["a"]
     app.cfg.providers.append(type(app.cfg.providers[0])(name="internal-box", base_url=f"{server.url}/p/v1", models=["*"]))
     plat = row(app, PLATFORM)
-    assert plat["model"] == "" and "internal-box" not in json.dumps(plat)
+    assert plat["model"] == app.cfg.base_model_for("chat") and plat["model"]
+    assert plat["providers"] == ["p1"] and "internal-box" not in json.dumps(plat) and server.url not in json.dumps(plat)
 
 
 async def test_module_off_keeps_platform_disabled(app, server):

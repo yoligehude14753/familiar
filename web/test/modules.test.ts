@@ -15,13 +15,28 @@ test('表未知：默认关的模块当关、默认开的当开（冷启动不�
   for (const id of ['goals', 'soul', 'browser', 'feed', 'compute_share', 'share_receive', 'data_controls', 'permissions', 'phone', 'connectors', 'relationships', 'skills', 'search', 'computer_use', 'voice_input']) assert.equal(onOf({}, false, id), true, id)
 })
 
-test('表已知：按 enabled；表里没有的 id 当开（旧 Core 全开语义）', () => {
+test('表已知：按 enabled；非空表里没有的 id 当关（未下发 = 没有这个模块），空表才是旧 Core 全开', () => {
   const t: ModuleTable = { workflows: m(true), bots: m(false) }
   assert.equal(stateOf(t, true, 'workflows'), 'on')
   assert.equal(stateOf(t, true, 'bots'), 'off')
   assert.equal(onOf(t, true, 'bots'), false)
-  assert.equal(stateOf({}, true, 'groups'), 'on')
-  assert.equal(onOf({}, true, 'groups'), true)
+  assert.equal(stateOf(t, true, 'team'), 'off', '个人核 PAM_GROUP=0 不下发 team，不能被当成开着')
+  assert.equal(onOf(t, true, 'team'), false)
+  assert.equal(stateOf({}, true, 'groups', true), 'on')
+  assert.equal(onOf({}, true, 'groups', true), true)
+})
+
+test('个人版：未知表、旧服务端空表和显式开启都不能放出团队、Bot 或群聊', () => {
+  const ids = ['team', 'project', 'iteration', 'review', 'share_sync', 'bots', 'groups']
+  const enabled = Object.fromEntries(ids.map(id => [id, m(true)]))
+  for (const id of ids) {
+    assert.equal(stateOf({}, false, id, false), 'off', id)
+    assert.equal(onOf({}, true, id, false), false, id)
+    assert.equal(onOf(enabled, true, id, false), false, id)
+    assert.equal(onOf({ bots: true, groups: true } as any, true, id, false), false, id)
+    assert.equal(onOf(enabled, true, id, true), true, id)
+  }
+  assert.equal(onOf({}, true, 'goals', false), true)
 })
 
 test('DEFAULT_OFF 与 core 注册表 default=false 一致', () => {

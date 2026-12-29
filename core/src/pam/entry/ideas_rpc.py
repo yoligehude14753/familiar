@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from ..base import locale as i18n
+from ..jobs import bg
+from ..store.db import write_off_loop
 from ..store.events import IDEAS_UPDATED
 from ..feeds.ideas import SOURCES as IDEA_SOURCES, pick_icon
 from ..base.rpc_base import Route, RpcError, need
@@ -15,10 +18,14 @@ log = logging.getLogger("pam.ideas_rpc")
 MAX_IDEAS_RANGE = (1, 20)  # 与 conf/config_check.py 里 ideas.max_ideas 的范围一致
 
 
-def routes(app, bg) -> "list[Route]":
+def routes(app, background) -> "list[Route]":
     # ---------- ideas / goals / tasks ----------
     async def ideas_list(p: dict, conn) -> dict:
         """点子页列表（specs/ideas-cards.md K1）：只下发列表要显示的字段；数组顺序即显示顺序（hero → 各分区）。"""
+        return await bg.current().thread(read_ideas, kind="control_read", name="ideas.list")
+
+    def read_ideas() -> dict:
+        # brief 也会读取进行中点子的审批状态，整页一起离开事件循环。
         out = []
         for i in app.ideas.sectioned():
             # 只下发列表行要画的字段（K1）；状态、会话、赞踩、分类等详情字段走 ideas.get
@@ -33,7 +40,7 @@ def routes(app, bg) -> "list[Route]":
     async def ideas_get(p: dict, conn) -> dict:
         """点子详情（ideas-detail C01）：不按状态过滤；不下发 action、契约、signal、分数、lane。"""
         need(p, "idea_id")
-        return {"idea": app.ideas.detail(p["idea_id"])}
+        return {"idea": await bg.current().thread(app.ideas.detail, p["idea_id"], kind="control_read", name="ideas.get")}
 
     async def ideas_generate(p: dict, conn) -> dict:
         """手动生成点子：后台跑 ideas.generate（force，跳过"无新信号"短路），立即返回；完成由 ideas.generate 照常发 ideas.updated，失败补发 change=failed。"""
@@ -55,7 +62,7 @@ def routes(app, bg) -> "list[Route]":
                 app.bus.emit(IDEAS_UPDATED, {"change": "failed", "error": "generate_failed"})
                 raise
 
-        bg(run())
+        background(run())
         return {"job": "started"}
 
     async def ideas_execute(p: dict, conn) -> dict:
@@ -67,10 +74,19 @@ def routes(app, bg) -> "list[Route]":
                 not all(isinstance(k, str) and isinstance(v, str) for k, v in p["materials"].items())):
             raise RpcError("bad_request", "materials 必须是前置 ID 到 file_id 的对象")
         try:
-            idea = app.ideas.get(p["idea_id"])
+            idea = await bg.current().thread(app.ideas.get, p["idea_id"], kind="control_read", name="ideas.execute")
             if idea.get("catalog_id") and app.modules.enabled("inspiration") and idea["build_status"] not in ("in_progress", "complete"):
                 await app.inspiration.refresh_readiness(idea["catalog_id"], mode="user", materials=p.get("materials"))
-            status, sid, retry = app.ideas.claim(p["idea_id"], p.get("materials"))
+            loop = asyncio.get_running_loop()
+
+            def claim_and_start():
+                status, sid, retry = app.ideas.claim(p["idea_id"], p.get("materials"))
+                if status == "accepted":
+                    # 领取一旦提交，即使请求此时被取消，也必须把执行交回事件循环。
+                    loop.call_soon_threadsafe(background, app.ideas.do(p["idea_id"], session_id=sid, retry=retry))
+                return {"session_id": sid, "status": status}
+
+            return await write_off_loop(claim_and_start)
         except IdeaUnavailable as e:
             message = i18n.t("idea.unavailable", i18n.effective(app))
             if e.readiness and e.readiness.get("blockers"):
@@ -85,16 +101,13 @@ def routes(app, bg) -> "list[Route]":
                 if detail:
                     message += f"：{detail}"
             raise RpcError("idea_unavailable", message) from e
-        if status == "accepted":
-            bg(app.ideas.do(p["idea_id"], session_id=sid, retry=retry))
-        return {"session_id": sid, "status": status}
 
     async def ideas_feedback(p: dict, conn) -> dict:
         need(p, "idea_id", "kind")
         if p["kind"] == "dismiss":
-            app.ideas.dismiss(p["idea_id"])
+            await write_off_loop(app.ideas.dismiss, p["idea_id"])
         elif p["kind"] in ("like", "dislike", "none"):
-            app.ideas.feedback(p["idea_id"], p["kind"])
+            await write_off_loop(app.ideas.feedback, p["idea_id"], p["kind"])
         else:
             raise RpcError("bad_request", "kind 取 like / dislike / none / dismiss")
         return {}

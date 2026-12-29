@@ -19,7 +19,7 @@ import {
   buildStartPayload, emptySshForm, emptySshStatus, engineModelLabel, enginePlanButtonText, engineStateText,
   formFromPending, formReady, friendlySshError, mergeSshEvent, normalizeSshErrorCode, normalizeSshStatus,
   parseSshTarget, pendingServerText, redactSecrets, resolveSshTarget, SSH_MESSAGE_TYPES, SSH_STEP_COUNT,
-  sshCancel, sshEngineCancel, sshEngineInstall, sshEnginePlan, sshEngineSkip, sshEngineStart, sshFinish,
+  sshCancel, sshContinueWithoutModel, sshEngineCancel, sshEngineInstall, sshEnginePlan, sshEngineSkip, sshEngineStart, sshFinish,
   sshForgetPending, sshModelLink, sshModelTest, sshRetry, sshStart, sshStatus, sshSubmitPassword, sshTrustHostKey,
   subscribeOwnMachineSsh, type SshCandidate, type SshForm, type SshStatus,
 } from '../src/lib/ownMachineSsh'
@@ -356,7 +356,7 @@ test('引擎安装 / 计划 / 启动 / 跳过 / 测试模型 / 完成走对应�
     assert.equal(test.result.checks[0]?.name, 'reply')
     assert.equal(test.status?.phase, 'ready')
   }
-  assert.deepEqual(posted[0], { type: 'ownmachine.ssh.model_test', key: 'http://127.0.0.1:11434/v1', model: 'qwen3' })
+  assert.deepEqual(posted[0], { type: 'ownmachine.ssh.model_test', key: 'http://127.0.0.1:11434/v1', url: 'http://127.0.0.1:11434/v1', base_url: 'http://127.0.0.1:11434/v1', model: 'qwen3' })
 
   posted = []
   const retried = await sshRetry()
@@ -381,7 +381,7 @@ test('模型接入：优先 ownmachine.ssh.model_link；没有时指定候选回
   assert.equal(posted[0].model, 'qwen3')
   if (a.ok) assert.equal(a.status?.phase, 'ready')
 
-  // 2) 当前原生没有 model_link：候选回落 model_test（Mac 的 testModel 会 models.test → models.set）
+  // 2) 旧壳没有 model_link：候选回落 model_test（Mac 的 testModel 会 models.test → models.set）
   posted = []
   handler = (m) => {
     if (m.type === 'ownmachine.ssh.model_link') return { ok: false, error: { code: 'unsupported' } }
@@ -415,7 +415,107 @@ test('模型接入：优先 ownmachine.ssh.model_link；没有时指定候选回
     assert.equal(c.fallback, true)
     assert.equal(c.status?.phase, 'ready')
     assert.equal(c.status?.modelReady, false)
+    assert.equal(c.status?.modelLink.state, 'failed')
+    const html = renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(c.status!)))
+    assert.match(html, /role="alert".*请到 设置 › 模型 里添加模型来源/)
+    assert.doesNotMatch(html, /已就绪/)
   }
+})
+
+test('Mac 跳过引擎安装仍留在向导，候选接入失败推送到页面后可重新查找', async () => {
+  const candidate: SshCandidate = { name: 'Ollama', host: '192.168.1.9', base_url: 'http://192.168.1.9:11434/v1', model: 'qwen3' }
+  const reason = '请换用支持工具调用的模型。'
+  handler = (m) => {
+    if (m.type !== 'ownmachine.ssh.model_link') return { ok: false, error: { code: 'unsupported' } }
+    if (m.skip) return { ok: true, status: readySnapshot({ model_ready: null, can_auto_setup: false }) }
+    return { ok: true, status: readySnapshot({ model_ready: false, model_link: { state: 'linking' } }) }
+  }
+  const skip = await sshContinueWithoutModel()
+  assert.ok(skip?.ok)
+  assert.equal(skip.status.modelReady, null)
+  assert.deepEqual(posted, [{ type: 'ownmachine.ssh.model_link', skip: true }])
+  let status = skip.status
+  const render = () => renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(status)))
+  const off = subscribeOwnMachineSsh((event) => { status = mergeSshEvent(status, event) })
+  const push = (over: Record<string, unknown>) => g.pamNative.onOwnMachine({
+    event: 'ownmachine.ssh.event', ...readySnapshot({ model_ready: false, ...over }),
+  })
+  try {
+    push({ model_ready: null, can_auto_setup: false, model_link: { state: 'failed', reason: '请重新登录 Familiar。' } })
+    assert.match(render(), /未验证.*请重新登录 Familiar。.*再试一次/)
+    assert.doesNotMatch(render(), /还没有可用的模型/)
+    push({})
+    assert.match(render(), /让 Familiar 帮我配/)
+    await sshModelLink()
+    push({ model_link: { state: 'choose', candidates: [candidate] } })
+    assert.match(render(), /Ollama.*qwen3.*接上/)
+    const attach = await sshModelLink(status.modelLink.candidates?.[0])
+    assert.ok(attach.ok)
+    assert.equal(attach.status?.modelLink.state, 'linking')
+    assert.deepEqual(posted[2], { type: 'ownmachine.ssh.model_link', ...candidate })
+    push({ model_link: { state: 'failed', reason } })
+    assert.match(render(), /role="alert".*请换用支持工具调用的模型。.*再试一次/)
+    assert.doesNotMatch(render(), /安装失败，请重试|已就绪/)
+    await sshModelLink()
+    assert.deepEqual(posted[3], { type: 'ownmachine.ssh.model_link' })
+    assert.ok(posted.every((m) => m.type === 'ownmachine.ssh.model_link'))
+  } finally { off() }
+})
+
+test('旧 Mac 候选接入只回 checks，缺失或空的总错误不能盖过必过检查', async () => {
+  const candidate: SshCandidate = { name: 'Ollama', host: '192.168.1.9', base_url: 'http://192.168.1.9:11434/v1', model: 'qwen3' }
+  const reason = 'Choose a model that supports tool calls.'
+  const checks = [
+    { name: '图片识别', ok: false, detail: '不支持图片' },
+    { name: '普通回复', required: true, state: 'skipped', ok: false, detail: '已跳过' },
+    { name: '工具调用', ok: false, detail: reason },
+  ]
+  for (const summary of [{}, { error: '' }]) {
+    posted = []
+    handler = (m) => {
+      if (m.type === 'ownmachine.ssh.model_link') throw new Error('未知消息')
+      return { ...enginesSnapshot({ model_link: { state: 'idle' } }), ok: true, passed: false, ...summary,
+        checks, result: { ok: false, checks, ...summary } }
+    }
+    const r = await sshModelLink(candidate)
+    assert.equal(r.ok, false)
+    assert.deepEqual(posted.map((m) => m.type), ['ownmachine.ssh.model_link', 'ownmachine.ssh.model_test'])
+    assert.equal(r.error.message, reason)
+    assert.equal(r.result?.checks.length, 3)
+    assert.equal(r.result?.checks[0].required, false)
+    const actionError = friendlySshError(r.error)
+    assert.equal(actionError.line, reason)
+    const html = renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(r.status!, { actionError })))
+    assert.ok(html.includes(reason))
+    assert.match(html, /role="alert".*再试一次/)
+    assert.doesNotMatch(html, /安装失败，请重试|不支持图片|已跳过/)
+  }
+})
+
+test('模型失败合并两层检查，拒绝内部路径，区分真实失败与不支持消息', async () => {
+  const reason = '回复正文为空，请检查模型的思考模式。'
+  const optional = { id: 'vision', ok: false, required: false, detail: '看图失败' }
+  const reply = { id: 'reply', ok: false, required: true, error: 'HTTP 503 /internal', detail: reason }
+  handler = () => ({ ok: true, passed: false, error: '看图失败', checks: [optional],
+    result: { ok: false, checks: [], test: { checks: [reply] } }, status: enginesSnapshot() })
+  const manual = await sshModelTest('http://127.0.0.1:11434/v1', 'qwen3')
+  assert.ok(manual.ok)
+  assert.equal(manual.result.error, reason)
+  assert.equal(manual.result.checks.length, 2)
+  const html = renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(manual.status!, { modelTestResult: manual.result })))
+  assert.equal(html.split(reason).length, 2, '总错误和检查明细只显示一次')
+  assert.doesNotMatch(html, /HTTP 503|\/internal/)
+
+  posted = []
+  handler = () => ({ ok: false, error: { code: 'bad_request', message: '看图失败' }, checks: [optional], test: { checks: [reply] } })
+  const attach = await sshModelLink({ name: 'Ollama', host: 'lan', base_url: 'http://lan:11434/v1', model: 'qwen3' })
+  assert.equal(attach.ok, false)
+  assert.equal(attach.error.message, reason)
+  assert.deepEqual(posted.map((m) => m.type), ['ownmachine.ssh.model_link'])
+  const failed = normalizeSshStatus(readySnapshot({ model_ready: false, model_link: { state: 'failed', reason: 'HTTP 503 /internal' } }))
+  const failure = renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(failed)))
+  assert.match(failure, /模型还没接上.*再试一次/)
+  assert.doesNotMatch(failure, /HTTP 503|\/internal|安装失败，请重试/)
 })
 
 // ---- 错误文案 / 脱敏 ----
@@ -426,13 +526,13 @@ test('错误文案友好且不暴露原始密码 / claim / token；指纹变了�
     ['authFailed', '用户名或密码不对'],
     ['needPassword', '这台设备不能免密登录这台服务器，请输入密码。'],
     ['need_password', '这台设备不能免密登录这台服务器，请输入密码。'],
-    ['hostFingerprintMismatch', '服务器身份变了，可能被冒充，已停止'],
+    ['hostFingerprintMismatch', '服务器身份已变化，已停止连接。请先核对服务器身份。'],
     ['permissionDenied', '这个用户没有 sudo 权限，或 sudo 密码不对'],
     ['pairingExpired', '加入码过期了，点重试重新开始'],
     ['claimFailed', '首次登录没通过，点重试重新开始'],
     ['badInput', '服务器地址、端口或用户名不对'],
     ['busy', '已经在进行了，等这次完成再试'],
-    ['no_plan', '这台机器现在不能安装推理引擎'],
+    ['no_plan', 'Agent Computer 暂时无法安装推理引擎。'],
   ]
   for (const [code, line] of cases) {
     const f = friendlySshError({ code, message: 'PAM_CLAIM=super-secret-claim password=hunter2 token=abc1234567890abcdef' })
@@ -445,6 +545,7 @@ test('错误文案友好且不暴露原始密码 / claim / token；指纹变了�
 
   const raw = 'bash: PAM_CLAIM=AbCdEf0123456789_-AbCdEf0123456789_- password=sudo-pass token=0123456789abcdef0123456789abcdef'
   const clean = redactSecrets(raw)
+  assert.equal(redactSecrets('pam_claim = test-value'), 'PAM_CLAIM=***')
   assert.ok(!clean.includes('AbCdEf0123456789_-'))
   assert.ok(!clean.includes('sudo-pass'))
   assert.ok(!clean.includes('0123456789abcdef0123456789abcdef'))
@@ -492,12 +593,17 @@ test('SSR：表单字段 / 进度 / 密码挑战 / 引擎 / 就绪 / 错误都�
   assert.ok(htmlNeed.includes('这台设备不能免密登录这台服务器，请输入密码。'))
   assert.ok(htmlNeed.includes('用这个密码继续'))
   assert.ok(htmlNeed.includes('type="password"'))
+  for (const html of [htmlNeed, htmlForm]) {
+    assert.match(html, /placeholder="登录密码"/)
+    assert.equal(html.split('密码只用于这次安装，不会被保存。').length - 1, 1)
+  }
 
   // 指纹变了：解释 + 继续 / 回去改
   const fpStatus = normalizeSshStatus(installingSnapshot({ step: 0, error: { code: 'hostFingerprintMismatch', message: '指纹变了' } }))
   const htmlFp = renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(fpStatus) as any))
   assert.ok(htmlFp.includes('这是我重装的，继续') && htmlFp.includes('不是，回去改'))
-  assert.ok(htmlFp.includes('指纹变了是正常的'))
+  assert.ok(htmlFp.includes('如果没有重装系统，请先向服务商核对服务器身份。'))
+  assert.ok(!htmlFp.includes('指纹'))
 
   // 引擎页：机器信息 / 引擎运行中 / 安装计划 / 候选接入
   const engSnap = enginesSnapshot({
@@ -513,8 +619,11 @@ test('SSR：表单字段 / 进度 / 密码挑战 / 引擎 / 就绪 / 错误都�
   // 就绪页：模型未就绪给 API key / 让 Familiar 帮我配
   const rd = normalizeSshStatus(readySnapshot({ model_ready: false, share_available: true, can_auto_setup: true }))
   const htmlReady = renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(rd) as any))
-  assert.ok(htmlReady.includes('已就绪') && htmlReady.includes('让 Familiar 帮我配'))
+  assert.ok(htmlReady.includes('已连接') && htmlReady.includes('让 Familiar 帮我配'))
+  assert.doesNotMatch(htmlReady, /已就绪/)
   assert.ok(htmlReady.includes('填 API key 或输入共享算力链接'))
+  const configured = normalizeSshStatus(readySnapshot())
+  assert.match(renderToStaticMarkup(createElement(OwnMachineSshView, viewProps(configured))), /已就绪/)
 
   // 指纹错误在表单阶段：显示 need_password 友好提示
   const formNeed = normalizeSshStatus({
@@ -530,7 +639,7 @@ test('SSR：表单字段 / 进度 / 密码挑战 / 引擎 / 就绪 / 错误都�
 
 test('状态 / 引擎显示辅助纯函数', () => {
   assert.equal(engineModelLabel({ kind: 'ollama', key: 'k', base_url: '', models: [], state: 'stopped', model_hint: 'hint' }), 'hint')
-  assert.equal(engineModelLabel({ kind: 'ollama', key: 'k', base_url: '', models: [], state: 'stopped' }), '模型未知')
+  assert.equal(engineModelLabel({ kind: 'ollama', key: 'k', base_url: '', models: [], state: 'stopped' }), '未命名模型')
   assert.equal(engineStateText('running').kind, 'running')
   assert.equal(engineStateText('starting').text, '正在启动')
 })

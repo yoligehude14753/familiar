@@ -7,18 +7,18 @@ import { useEffect, useRef, useState } from 'react'
 import { useCore, useEvents, useQuery } from '../lib/core'
 import { Icon } from '../components/Icon'
 import { BrandMark } from '../components/BrandMark'
+import { useSourceSession } from '../components/FirstRunGuide'
 import { Dialog, ErrorState, toast } from '../components/ui'
 import { Switch } from '../components/ui'
 import { lang, num, t } from '../lib/i18n'
-import { when } from '../lib/format'
+import { toDate, when } from '../lib/format'
 import { userMessage } from '../lib/errors'
 import { LIST_PARAMS, SOURCES_UPDATED, createSourcesRefresh, deviceRows, groupSources, hasRead, imageSetting, sourceAgentBrand, sourceIcon, sourceStatus, type ImageSettings, type MediaTextSettings, type Source } from '../lib/sources'
 import { cacheKey } from '../lib/jobs'
 import { flight } from '../lib/queryFlight'
-// WP-3：3 步导览第 1 步（计划 §三 WP-3）。演示态只在前端内存里（lib/tourPreview.ts 纯只读），开关全部禁用、一个字节都不写 Core；
-// 如果 WP-1 的极速首拍已经扫到真实来源，就按「真实数据优先」渲染真实列表（同样只读），没有真实数据时无缝走预制态。
-import { demoAt, useTour } from '../lib/onboarding'
-import { TOUR_SAMPLE, TOUR_SOURCE_GROUP, TOUR_SOURCES, tourSource, tourUpdatedLine } from '../lib/tourPreview'
+// 导览第 1 步固定展示四行只读会话，不依赖后台扫描进度。
+import { demoAt, isTouring, useTour } from '../lib/onboarding'
+import { TOUR_SOURCE_GROUP, TOUR_SOURCES, tourSource, tourUpdatedLine } from '../lib/tourPreview'
 
 // 同一 AI 助手可能同时被 Mac 和 Windows 上报：Core 的 ingest_sources 只有一个 platform（最后同步的那台会改写它），
 // 但 devices 里每台设备各自的 platform 是稳定的。跨平台时固定归到「AI 工具会话」组，单平台时按设备平台归组，
@@ -94,6 +94,17 @@ export function agentIngestRow(s: IngestStatus | null | undefined, fmt: (n: numb
   return { on: true, text: n ? t('正在读 {0} 个 AI 助手的会话 · 已读到 {1} 条', on.length, fmt(n)) : t('正在读 {0} 个 AI 助手的会话', on.length) }
 }
 
+/** 整源删除会跨这个来源的全部设备；确认框先把实际范围说清楚。 */
+export function forgetScopeText(s: Pick<Source, 'observations' | 'items_count' | 'devices' | 'read_enabled'>, fmt: (n: number) => string = String): string {
+  const items = s.observations ?? s.items_count ?? 0
+  const devices = s.devices?.filter((d) => d.observations > 0).length ?? 0
+  const keepsReading = s.read_enabled && (!s.devices?.length || s.devices.some((d) => d.read_enabled))
+  const scope = devices
+    ? t('将删除这个来源在 {0} 台设备上读到的 {1} 条内容，以及只从这里得出的记忆。删了找不回来。', fmt(devices), fmt(items))
+    : t('将删除从这个来源读到的 {0} 条内容，以及只从这里得出的记忆。删了找不回来。', fmt(items))
+  return `${scope}${t('在别处也看到过的记忆会留着。')}${keepsReading ? t('删除后仍会继续读取新内容。') : ''}`
+}
+
 /** 常驻的一行：没有 agent.* 来源（新装默认关）也要在，才有地方打开；开 = agents.ingest.enable（只登记、不装 hook），关 = agents.ingest.set 把每个工具都关掉 */
 export function AgentIngestRow({ status, busy, onChange }: { status?: IngestStatus | null; busy?: boolean; onChange: (v: boolean) => void }) {
   const row = agentIngestRow(status, num)
@@ -114,28 +125,27 @@ export function AgentIngestRow({ status, busy, onChange }: { status?: IngestStat
 }
 
 export function DataSources() {
+  const session = useSourceSession(useCore())
+  const tour = useTour()
+  const demo = demoAt(tour, 'data_sources')
+  // 翻步先更新导览状态，再切路由。旧页面卸载前不能短暂挂载真实列表。
+  if (!demo && (isTouring(tour) || session === null)) return null
+  return <SourceList key={demo ? 'tour' : session} demo={demo} />
+}
+
+function SourceList({ demo }: { demo: boolean }) {
   const c = useCore()
   // 高频事件不再交给 useQuery 每次直接 run(true)：同一 key 的事件订阅改为尾部防抖 + 在途合并（createSourcesRefresh）。
   // 注意仍然用 flight.watch 登记事件让缓存过期，离开页面期间错过的事件下次进页会重拉。
-  const q = useQuery<SourcesPage>('sources.list', LIST_PARAMS, [])
+  const q = useQuery<SourcesPage>('sources.list', LIST_PARAMS, [], !demo)
   const [forget, setForget] = useState<Source | null>(null)
   const [busy, setBusy] = useState(false)
   const [ingestBusy, setIngestBusy] = useState(false)
   const list = q.data?.sources ?? []
-  const tour = useTour()
-  // 导览第 1 步：只认「AI 会话」这一组（platform='core'）。真实核里常见的 Arc / Chrome / 通讯录这些
-  // 本机来源不属于这一步要讲的东西；它们非空时若直接渲染真实列表，「这台电脑上的 Familiar」分组根本不存在 →
-  // 锚点挂不上、气泡被迫居中，而计划要展示的 4 行 AI 会话一条也看不到（真机 macOS 上 100% 命中）。
-  // 所以：**有 core 组的真实源**才走真实通路；没有 core 组（哪怕有一堆浏览器/通讯录源）仍然走预制行。
-  const demo = demoAt(tour, 'data_sources')
   const legacy = needsIngestStatus(q.data, demo)
   const oldStatus = useQuery<IngestStatus>('agents.ingest.status', {}, [], legacy)
   const ingest = legacy ? oldStatus.data : q.data?.agent_ingest
   const control = q.data?.agent_ingest === undefined ? {} : { control_only: true }
-  const hasCoreSources = list.some((s) => s.platform === 'core')
-  const preview = demo && !hasCoreSources
-  /** 导览的 Spotlight 锚点挂在「这台电脑上的 Familiar」分组上（真实列表和预制列表都挂） */
-  const anchor = (platform: string) => (demo && platform === 'core' ? 'ds-agents' : undefined)
   const latest = useRef({ q, oldStatus, legacy })
   latest.current = { q, oldStatus, legacy }
   const alive = useRef(false)
@@ -147,18 +157,19 @@ export function DataSources() {
   const getRefresh = () => refreshRef.current ?? (refreshRef.current = createSourcesRefresh(runRefresh))
   const refreshNow = () => (alive.current ? getRefresh().refresh() : Promise.resolve())
   useEffect(() => {
-    alive.current = true
-    getRefresh()
     flight.watch(cacheKey('sources.list', JSON.stringify(LIST_PARAMS)), SOURCES_UPDATED)
     flight.watch(cacheKey('agents.ingest.status', '{}'), SOURCES_UPDATED)
+    if (demo) return
+    alive.current = true
+    getRefresh()
     return () => {
       alive.current = false
       const s = refreshRef.current
       refreshRef.current = null
       s?.dispose()
     }
-  }, [])
-  useEvents(SOURCES_UPDATED, () => { if (alive.current) getRefresh().notify() })
+  }, [demo])
+  useEvents(SOURCES_UPDATED, () => { if (!demo && alive.current) getRefresh().notify() })
   /** 手动操作触发的刷新立即执行，不等尾部防抖 */
   const refreshImmediate = () => { void refreshNow() }
   const setRead = async (s: Source, v: boolean) => {
@@ -193,10 +204,16 @@ export function DataSources() {
   }
   return (
     <div className="stack ds">
-      {demo && <p className="t-caption tour-chip-row"><span className="tour-chip">{TOUR_SAMPLE}</span></p>}
-      <p className="t-caption ds-note">{t('关闭后停止读取新内容，已读取的数据会保留。')}</p>
-      {preview ? (
+      {demo ? (
         <section data-tour="ds-agents" aria-label={TOUR_SOURCE_GROUP}>
+          <style>{`
+            .ds [data-tour="ds-agents"] .ds-name { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 4px; }
+            .ds [data-tour="ds-agents"] .ds-name .ds-sub { font-weight: normal; }
+            @media (max-height: 740px) {
+              .ds [data-tour="ds-agents"] .set-group > .ds-row { padding: 6px 10px; gap: 6px; min-height: 0; }
+              .ds [data-tour="ds-agents"] .ds-main { gap: 1px; }
+            }
+          `}</style>
           <h2 className="t-section">{TOUR_SOURCE_GROUP}</h2>
           <div className="list-rows sq set-group">
             {TOUR_SOURCES.map((row) => (
@@ -205,23 +222,23 @@ export function DataSources() {
           </div>
         </section>
       ) : (<>
-        {!demo && <ImageRow images={q.data?.images} onDone={refreshImmediate} />}
-        {!demo && q.data?.media_text && <MediaTextRow on={q.data.media_text.on} onDone={refreshImmediate} />}
+        <ImageRow images={q.data?.images} onDone={refreshImmediate} />
+        {q.data?.media_text && <MediaTextRow on={q.data.media_text.on} onDone={refreshImmediate} />}
         {/* 常驻：sources.list 里还没有 agent.* 的行（新装默认关）时也在，用户才有地方打开 */}
-        {!demo && <AgentIngestRow status={ingest} busy={ingestBusy} onChange={(v) => void setIngest(v)} />}
+        <AgentIngestRow status={ingest} busy={ingestBusy} onChange={(v) => void setIngest(v)} />
         {!q.data && q.error ? <ErrorState compact text={t('没能读到数据源，稍后再试')} onRetry={refreshImmediate} />
-          : !q.data && !demo ? <div className="list-rows sq set-group" aria-hidden><div className="set-row"><i className="skel" style={{ width: '60%' }} /></div></div>
+          : !q.data ? <div className="list-rows sq set-group" aria-hidden><div className="set-row"><i className="skel" style={{ width: '60%' }} /></div></div>
           : !list.length ? <p className="t-body mem-muted">{t('还没有数据源。在手机或电脑上打开 Familiar 后，能读的内容会出现在这里。')}</p>
           : groupDataSourceRows(list).map((g) => (
-            <section key={g.key} aria-label={g.label === g.key ? t('其他设备') : g.label} data-tour={anchor(g.key)}>
+            <section key={g.key} aria-label={g.label === g.key ? t('其他设备') : g.label}>
               <h2 className="t-section">{g.label === g.key ? t('其他设备') : g.label}</h2>
-              <div className="list-rows sq set-group">{g.items.map((s) => <SourceRow key={s.source} s={s} locked={demo} onRead={setRead} onDeviceRead={setDeviceRead} onForget={setForget} />)}</div>
+              <div className="list-rows sq set-group">{g.items.map((s) => <SourceRow key={s.source} s={s} onRead={setRead} onDeviceRead={setDeviceRead} onForget={setForget} />)}</div>
             </section>
           ))}
       </>)}
       {forget && (
         <Dialog title={t('删除从「{0}」读到的内容？', sourceName(forget))} onClose={() => !busy && setForget(null)}>
-          <p className="t-body" style={{ margin: '0 0 16px' }}>{t('会删掉从这里读到的全部内容和只从这里得出的记忆，删了找不回来，以后也不会再读回来。在别处也看到过的记忆会留着。')}{forget.read_enabled ? t('读取还开着，之后新出现的内容照常会读；不想再读请先关掉「读取」。') : ''}</p>
+          <p className="t-body" style={{ margin: '0 0 16px' }}>{forgetScopeText(forget, num)}</p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn" onClick={() => setForget(null)} disabled={busy}>{t('取消')}</button>
             <button className="btn danger" onClick={runForget} disabled={busy}>{t('删除')}</button>
@@ -232,8 +249,14 @@ export function DataSources() {
   )
 }
 
+/** 旧版设备时间是秒，来源时间是毫秒。同步时间和各设备最后入库时间按同一单位比较。 */
+export function sourceUpdatedAt(s: Source) {
+  if (!s.last_synced_at) return null
+  return Math.max(toDate(s.last_synced_at)!.getTime(), ...(s.devices ?? []).map(d => toDate(d.last_at)?.getTime() ?? 0))
+}
+
 /** 一行：名字、状态与读了多少、最近更新时间、读取开关、「删除读到的内容」。
- *  locked（WP-3 导览演示态）：开关和删除都点不动——演示态一个字节都不写 Core。 */
+ *  locked（导览演示态）：禁用开关，隐藏删除操作。 */
 function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
   s: Source; onRead: (s: Source, v: boolean) => void; onDeviceRead: (s: Source, device: string, v: boolean) => void; onForget: (s: Source) => void
   /** 演示态：这半句由 lib/tourPreview.ts 直接给（真实行由 when(last_synced_at) 算） */
@@ -243,21 +266,40 @@ function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
   const shown = localizedSource(s)
   const name = sourceName(shown)
   const st = sourceStatus(shown, num)
-  const devicePlatform = new Map((shown.devices ?? []).map((d) => [d.device_id, d.platform]))
+  const updatedAt = sourceUpdatedAt(shown)
+  const devices = new Map(shown.devices?.map(d => [d.device_id, d]))
   const devs = deviceRows(shown, num).map(d => {
-    const platform = PLATFORM_TEXT[devicePlatform.get(d.id) ?? ''] ?? devicePlatform.get(d.id) ?? ''
-    return { ...d, name: d.name === d.id ? t('未命名设备') : d.name, platform }
+    const device = devices.get(d.id)
+    const platform = device?.platform ?? ''
+    return { ...d, name: d.name === d.id ? t('未命名设备') : d.name, platform: PLATFORM_TEXT[platform] ?? platform, updatedAt: device?.last_at }
   })
+  // 同一批会话能被多次登记的电脑读到，只有首次写入观察的设备有时间。各登记的开关仍独立。
+  if (s.source === 'agent.workbuddy' || s.source === 'agent.openclaw') {
+    const groups = new Map<string, typeof devs>()
+    for (const d of devs) {
+      if (d.updatedAt) continue
+      const key = `${d.name}\0${d.platform}`
+      if (!groups.has(key)) groups.set(key, [])
+      groups.get(key)!.push(d)
+    }
+    for (const group of groups.values()) {
+      if (group.length < 2) continue
+      const suffixes = new Set(group.map(d => d.id.slice(-4)))
+      group.sort((a, b) => a.id.localeCompare(b.id)).forEach((d, i) => {
+        const suffix = suffixes.size === group.length && d.id.length > 4 ? d.id.slice(-4) : String(i + 1)
+        d.name += ` · #${suffix}`
+      })
+    }
+  }
   const agentBrand = sourceAgentBrand(s)
   return (<>
     <div className="set-row ds-row">
       {agentBrand ? <BrandMark kind="agent" brandId={agentBrand} size={24} className="ds-brand" /> : <Icon name={sourceIcon(s)} size={20} />}
       <div className="grow ds-main">
-        <span className="t-body ds-name">{name}</span>
-        <span className={`t-caption ds-sub ${st.tone === 'warn' ? 'warn' : ''}`}>{st.text}{s.last_synced_at ? ` · ${t('更新于 {0}', when(s.last_synced_at))}` : ''}</span>
+        <span className="t-body ds-name">{name}{updatedText && <span className="t-caption ds-sub">{updatedText}</span>}</span>
+        <span className={`t-caption ds-sub ${st.tone === 'warn' ? 'warn' : ''}`}>{st.text}{updatedAt ? ` · ${t('更新于 {0}', when(updatedAt))}` : ''}</span>
         {(s.notes ?? []).map((n) => <span key={n} className="t-caption ds-sub warn">{n}</span>)}
-        {updatedText && <span className="t-caption ds-sub">{updatedText}</span>}
-        {(hasRead(s) || !!s.items_count || locked) && <button className="link-btn t-caption ds-danger" disabled={(!hasRead(s) && !s.items_count) || locked} onClick={() => onForget(s)}>{t('删除读到的内容')}</button>}
+        {!locked && (hasRead(s) || !!s.items_count) && <button className="link-btn t-caption ds-danger" disabled={locked} onClick={() => onForget(s)}>{t('删除读到的内容')}</button>}
       </div>
       <Switch on={s.read_enabled} label={t('读取：{0}@@source', name)} disabled={locked || s.state === 'unavailable'} onChange={(v) => onRead(s, v)} />
     </div>
@@ -265,10 +307,9 @@ function SourceRow({ s, onRead, onDeviceRead, onForget, updatedText, locked }: {
       <div key={d.id} className="set-row ds-row ds-device">
         <div className="grow ds-main">
           <span className="t-body">{`${d.name}${d.platform ? ` · ${d.platform}` : ''}`}</span>
-          <span className="t-caption ds-sub">{d.text}</span>
+          <span className="t-caption ds-sub">{d.text}{d.updatedAt ? ` · ${t('更新于 {0}', when(d.updatedAt))}` : ''}</span>
         </div>
-        {/* 设备行开关在演示态也要锁（审计必修 1）：遮罩只吃鼠标，Tab + Space 能绕过去，
-            一旦此时首拍已经扫到真实源、这个源又有 ≥2 台设备，一按就真发 sources.set → 演示态脏写 Core */}
+        {/* 设备行也要跟随来源锁定，防止键盘操作。 */}
         <Switch on={d.on} label={t('读取：{0} 上的{1}', d.name, name)} disabled={locked} onChange={(v) => onDeviceRead(s, d.id, v)} />
       </div>
     ))}

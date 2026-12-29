@@ -330,12 +330,14 @@ def test_template_prints_the_project_count_only_when_there_are_named_projects() 
         {"subagent_ratio": 0.5, "projects_count": 4, "agents_count": 3})
     assert ["多线推进项目", "4 个"] in named_facts
 
-    # P5 硬件卡：具名项目 0 个时导语不提项目；有具名项目才提「推进过 N 个项目」。
+    # P5 硬件卡：有具名项目时才显示项目数量。
     base = {"days_active": 10, "sessions_total": 5, "agents_count": 2}
     g2_body = hardware_v3._body_for_tier("multi", {**base, "projects_count": 0}, "zh")
     assert "推进过 0 个项目" not in g2_body and "项目" not in g2_body
     named_body = hardware_v3._body_for_tier("multi", {**base, "projects_count": 4}, "zh")
-    assert "推进过 4 个项目" in named_body
+    assert "推进了 4 个项目" in named_body
+    for body in (named_body, g2_body):
+        assert "活跃 10 天" in body and "2 款 Agent" in body and "5 场对话" in body
 
 
 # ---------------------------------------------------------------- 4. 唯一常量：全仓只此一份

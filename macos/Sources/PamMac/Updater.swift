@@ -106,12 +106,21 @@ final class Updater: ObservableObject {
     }
     private var staged: URL?        // 解压出来的新 .app
 
+    /// 中继入口是 `<relay>/h/<host_id>`：HTTP（manifest / 相对下载）只能打中继根，带 `/h/<host_id>` 会 404
+    nonisolated static func relayRoot(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix("/") { s.removeLast() }
+        if let r = s.range(of: #"/h/[a-z2-7]{16}$"#, options: .regularExpression) { s.removeSubrange(r) }
+        return s
+    }
+
     private var base: String {
-        if let u = AppState.shared.activeURL { return u.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
+        if Store.boundLocal { return Store.localURL }
+        if let u = AppState.shared.activeURL { return Self.relayRoot(u) }
         // activeURL 为 nil（断线中）：按名册优先级试云端 → 本地核；名册空时用第一条公网入口
         let roster = Store.roster.sorted { $0.priority < $1.priority }
-        if let cloud = roster.first(where: { !$0.isLocal }) { return cloud.url.trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
-        return (RosterEntry.publicDirect().first ?? Store.defaultCoreURL).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        if let cloud = roster.first(where: { !$0.isLocal }) { return Self.relayRoot(cloud.url) }
+        return Self.relayRoot(RosterEntry.publicDirect().first ?? Store.defaultCoreURL)
     }
     private var channel: String { AppVariant.current.otaChannel }
     private var current: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
@@ -247,7 +256,7 @@ final class Updater: ObservableObject {
         case .latest:
             let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
             a.messageText = L("已是最新版本")
-            a.informativeText = L("%1$@ %2$@ 是目前最新的版本。", appTitle, v)
+            a.informativeText = "\(appTitle) \(v)"
         case .downloading(let v):
             a.messageText = L("正在下载新版本 %@", v)
             a.informativeText = L("下载好以后会问你要不要安装。")
@@ -298,8 +307,23 @@ final class Updater: ObservableObject {
         try run("/usr/bin/ditto", ["-x", "-k", tmp.path, dir.path])
         guard let app = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil).first(where: { $0.pathExtension == "app" })
         else { throw err("zip 里没有 .app") }
+        // 解压出来的包必须是清单里的那一版：只信 zip 里的 Info.plist 会和磁盘上已有版本脱节（降级 / 同号循环更新）
+        guard stagedBuild(app) == build else { throw err("zip 里的 .app 版本与清单不一致（期望 \(build)）") }
         try sameIdentity(app, as: Bundle.main.bundleURL)
         return app
+    }
+
+    /// 解压后 `.app` 的 `Info.plist` `CFBundleVersion`（读不出 / 非数字返回 nil）
+    nonisolated static func stagedBuild(_ app: URL) -> Int? {
+        let plistURL = app.appendingPathComponent("Contents/Info.plist")
+        guard let data = try? Data(contentsOf: plistURL),
+              let plist = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any]
+        else { return nil }
+        if let raw = plist["CFBundleVersion"] as? String {
+            return Int(raw.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        if let raw = plist["CFBundleVersion"] as? NSNumber { return raw.intValue }
+        return nil
     }
 
     nonisolated static func verifiable(_ sha256: String) -> Bool {

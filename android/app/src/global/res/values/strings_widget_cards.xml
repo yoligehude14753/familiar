@@ -11,9 +11,9 @@
     <string name="wc_err_offline">Not connected to Familiar yet. Pick again once you\'re connected</string>
     <string name="wc_err_timeout">Connection is slow, couldn\'t confirm your pick. Check again shortly</string>
     <string name="annual_report_share">Share year in review</string>
-    <string name="annual_report_share_message">Hi, Familiar made a recap of my year using AI agents. Download Familiar to make your AI 2026 recap.</string>
+    <string name="annual_report_share_message">Familiar made this recap of my year with AI. Download Familiar to create your own 2026 AI recap.</string>
     <string name="annual_report_share_preparing">Preparing the share link…</string>
-    <string name="annual_report_share_unavailable">No shareable link from this computer yet</string>
+    <string name="annual_report_share_unavailable">No share link is available on this device yet</string>
     <string name="annual_report_share_failed">Couldn\'t get the share link</string>
     <string name="annual_report_share_retry">Retry</string>
     <string name="annual_report_share_system">Share with another app</string>

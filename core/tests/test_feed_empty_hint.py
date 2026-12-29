@@ -1,10 +1,10 @@
-# 0.3.8 B1：动态卡的黄色提醒框（verify_hint）里只有一个「无」。提示词改成没有就留空；入库、手工改帖、给端上时都把占位词归一成空串，旧卡同样过滤。
+# 期刊、搜集卡和旧卡都不把核验疑点当作操作提醒。
 import asyncio
 
 import pytest
 
 from conftest import finish, step_of
-from pam import prompts
+from pam.feeds import feed_card
 from pam.feeds.feed import clean_hint
 from pam.entry.rpc import Rpc
 
@@ -15,15 +15,29 @@ def test_placeholders_become_empty(v):
     assert clean_hint(v) == ""
 
 
-@pytest.mark.parametrize("v", ["需核实 MFlow 的具体技术细节与论文出处", "无法确认发布日期", "没有官方公告，价格待核实", "None of the benchmarks were reproduced", "- 数字来自二手转述"])
+HEDGE = "同号多端互踢的提示来自镜像页的旧文档，最新版本是否仍如此未核实。"
+
+
+@pytest.mark.parametrize("v", [HEDGE, "需核实 MFlow 的具体技术细节与论文出处", "无法确认发布日期", "没有官方公告，价格待核实",
+                               "None of the benchmarks were reproduced", "- 数字来自二手转述", "发布日期需核验", "截止时间尚未证实",
+                               "请先核实，消息仅供参考", "升级前备份。\n来源未经核实。", "Deadline not yet confirmed.",
+                               "这条还没核实过，看之前先对一下来源。", "报名截止时间还不确定。", "请先对照官方来源核实。"])
+def test_verification_notes_are_not_reminders(v):
+    assert clean_hint(v) == ""
+
+
+@pytest.mark.parametrize("v", ["购票前确认价格是否含税。", "报名周五截止。", "升级前请先备份。", "Back up your files before upgrading."])
 def test_real_hints_are_kept(v):
     assert clean_hint(f"  {v} ") == v
 
 
-def test_prompts_ask_for_blank_not_placeholder():
-    kw = dict(kind="morning", day="2026-11-10", prompt="p", taste="", context="", recent="", beats="", candidates="", max_units=4)
-    for text in (prompts.render("steps/feed_write", **kw), prompts.render("steps/harvest_lede", user_block="", items="")):
-        assert "留空" in text.split("verify_hint")[1][:40]  # 以前这里是「都确定写"无"」「没有写"无"」
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("name", ["steps/feed_write", "steps/harvest_lede", "steps/feed_repair"])
+def test_prompts_omit_unverified_claims(name, lang):
+    text = feed_card.write_prompt(name, lang, candidates="source", items="source")
+    assert "verify_hint" not in text
+    assert ("删去无法证实的说法" if lang == "zh" else "Omit unsupported claims") in text
+    assert "source" in text
 
 
 def _responder(hint: str):
@@ -32,6 +46,7 @@ def _responder(hint: str):
         if st == "feed/plan":
             return finish(beats=[{"beat": "AI", "query": "AI agent 新进展 本周"}])
         if st == "feed/write_edition":
+            assert "verify_hint" not in messages[0]["content"] and "verify_hint" not in str(tools)
             cid = next(t.split("]")[0][1:] for t in messages[0]["content"].split("\n") if t.startswith("[c"))
             return finish(title="今天", units=[{"beat": "AI", "kicker": "AI", "title": "主动提醒上线", "body_md": "个人助理 agent 发布了主动提醒功能。", "source_ids": [cid],
                                                 "why_did_i_see_this": "你关注个人助理", "verify_hint": hint, "stake_type": "work", "act_by": "", "category": "ai"}])
@@ -46,8 +61,9 @@ async def _list(app):
 
 
 @pytest.mark.cfg(modules={"feed": True})
-async def test_generated_placeholder_is_stored_empty(app, fake_llm):
-    fake_llm.responder = _responder("无。")
+@pytest.mark.parametrize("hint", ["无。", HEDGE])
+async def test_generated_placeholder_is_stored_empty(app, fake_llm, hint):
+    fake_llm.responder = _responder(hint)
     app.feed.set_prompt("AI agent")
     await app.feed.generate()
     assert app.db.one("SELECT verify_hint FROM units")["verify_hint"] == ""
@@ -56,13 +72,15 @@ async def test_generated_placeholder_is_stored_empty(app, fake_llm):
 
 @pytest.mark.cfg(modules={"feed": True})
 async def test_real_hint_survives_and_old_rows_are_filtered_on_read(app, fake_llm):
-    fake_llm.responder = _responder("发布日期需核验")
+    fake_llm.responder = _responder("升级前备份数据。")
     app.feed.set_prompt("AI agent")
     await app.feed.generate()
-    assert (await _list(app))[0]["verify_hint"] == "发布日期需核验"
-    with app.db.write() as c:  # 修复前入库的旧卡：库里就是「无」
-        c.execute("UPDATE units SET verify_hint='无'")
-    assert (await _list(app))[0]["verify_hint"] == ""
+    assert (await _list(app))[0]["verify_hint"] == "升级前备份数据。"
+    for old in ("无", HEDGE):
+        with app.db.write() as c:
+            c.execute("UPDATE units SET verify_hint=?", (old,))
+        assert (await _list(app))[0]["verify_hint"] == ""
+        assert app.db.one("SELECT verify_hint FROM units")["verify_hint"] == old
 
 
 @pytest.mark.cfg(modules={"feed": True})
@@ -70,4 +88,5 @@ async def test_manual_unit_placeholder_is_stored_empty(app):
     u = app.feed.add_unit("标题", "正文", verify_hint="N/A")
     assert u["verify_hint"] == ""
     assert app.feed.update_unit(u["unit_id"], verify_hint="暂无")["verify_hint"] == ""
-    assert app.feed.update_unit(u["unit_id"], verify_hint="数字待核实")["verify_hint"] == "数字待核实"
+    assert app.feed.update_unit(u["unit_id"], verify_hint="数字待核实")["verify_hint"] == ""
+    assert app.feed.update_unit(u["unit_id"], verify_hint="周五前完成报名")["verify_hint"] == "周五前完成报名"

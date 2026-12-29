@@ -7,7 +7,9 @@ import { Icon } from './Icon'
 import { AnnualReader } from './AnnualReader'
 import { Dialog, toast } from './ui'
 import { openArtifact } from '../lib/artifactNav'
-import { useCore, useEvents } from '../lib/core'
+import { fetchWidgetHtml } from '../lib/artifactText'
+import { isNativeTransportShell } from '../lib/bridge'
+import { useConn, useCore, useEvents } from '../lib/core'
 import { copyNow } from '../lib/clipboard'
 import { coreAsset } from '../lib/format'
 import { useTicketSrc } from '../lib/client'
@@ -23,6 +25,72 @@ import { WIDGET_SANDBOX, clientTz, pickCap, pickError, pickedOf, readHeightMsg, 
 import './widget-cards.css'
 
 export function HtmlWidgetCard({ p }: { p: Presentation }) {
+  const d = p.data || {}
+  if (typeof d.html === 'string' && d.html) return <WidgetContent p={p} html={d.html} />
+  if (!p.presentation_id || typeof d.widget_html_url !== 'string' || !d.widget_html_url) return null
+  return <LazyWidget key={`${p.presentation_id}:${d.widget_html_url}`} p={p} id={p.presentation_id} url={d.widget_html_url} />
+}
+
+function LazyWidget({ p, id, url }: { p: Presentation; id: string; url: string }) {
+  const c = useCore()
+  const { state } = useConn()
+  const online = state === 'connected' || state === 'local'
+  const paper = useRef<HTMLDivElement>(null)
+  const [html, setHtml] = useState('')
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    // 冷启动会先恢复上次的卡片，等本次连接就绪再向选定的主机取原文。
+    if (!online || html || failed) return
+    let active: AbortController | undefined
+    let observer: IntersectionObserver | undefined
+    function stop() {
+      active?.abort()
+      active = undefined
+    }
+    function load() {
+      if (active) return
+      const abort = new AbortController()
+      active = abort
+      fetchWidgetHtml(c, id, url, abort.signal, isNativeTransportShell()).then(
+        text => { if (!abort.signal.aborted) setHtml(text) },
+        () => { if (!abort.signal.aborted) setFailed(true) },
+      )
+    }
+    if (!paper.current || typeof IntersectionObserver === 'undefined') load()
+    else {
+      observer = new IntersectionObserver(entries => {
+        if (entries[entries.length - 1]?.isIntersecting) load()
+        else stop()
+      }, { root: paper.current.closest('.thread'), rootMargin: '480px 0px' })
+      observer.observe(paper.current)
+    }
+    return () => { observer?.disconnect(); stop() }
+  }, [c, id, url, online, html, failed])
+
+  if (html) return <WidgetContent p={p} html={html} />
+  const annual = annualReportShareVisible(p.data)
+  const title = p.data.title || (annual ? tr('年终总结') : tr('网页卡'))
+  return <div className={annual ? 'annual-reader' : 'pcard sq pc-widget'}>
+    {annual ? <div className="annual-head"><strong>{title}</strong></div>
+      : <div className="pc-widget-head"><span className="pc-title grow">{title}</span>
+        {p.data.artifact_id && <span className="icon-btn" aria-hidden="true" />}</div>}
+    <div ref={paper} className={annual ? 'annual-paper' : 'pc-widget-frame'} role="status" aria-busy={!failed}
+      aria-label={failed ? tr('没加载出来') : tr('正在加载')}
+      style={{ height: annual ? undefined : widgetHeight(p.data.height), display: 'grid', placeItems: 'center',
+        background: 'linear-gradient(155deg, #fff9eb, #f4e5cf)', color: '#69482d', overflow: 'clip' }}>
+      {failed ? <button type="button" className="btn sm" style={{ width: 'auto', padding: '0 20px', borderRadius: 24,
+        background: '#563a29', color: '#fff9eb', minHeight: 44, position: 'sticky', top: 68, bottom: 16 }} onClick={() => setFailed(false)}>
+        {tr('重试@@加载')}</button> :
+        <div aria-hidden="true" style={{ width: '65%', display: 'grid', gap: 10, position: 'sticky', top: 68, bottom: 16 }}>
+          {['42%', '100%', '80%'].map(width => <span key={width} className="skel"
+            style={{ width, height: 9, margin: 0, borderRadius: 6, backgroundColor: '#e4ceb1' }} />)}
+        </div>}
+    </div>
+    {annual && <div className="annual-strip" aria-hidden="true" />}
+  </div>
+}
+
+function WidgetContent({ p, html }: { p: Presentation; html: string }) {
   const c = useCore()
   const d = p.data || {}
   const frame = useRef<HTMLIFrameElement>(null)
@@ -42,7 +110,6 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
   }, [fixed, annualReport])
   useEvents(['artifacts.updated', 'network.updated'], (e) => { controller.current?.onEvent(e.event, e.payload) })
   useEffect(() => () => { controller.current?.dispose(); controller.current = null }, [c])
-  if (typeof d.html !== 'string' || !d.html) return null
   const title = annualReport ? d.title || tr('年终总结') : d.title || tr('网页卡')
   const platformShare = currentPlatformShareAvailable()
   // 打开面板即绑定这张卡可见版本；撤销 / 重做 / network.updated 由控制器作废旧 URL，动作前重新向 Core 复核。
@@ -88,14 +155,14 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
   }
   return (
     <>
-      {annualReport ? <AnnualReader key={p.presentation_id} html={d.html} title={title} share={() => void openShare(true)} /> :
+      {annualReport ? <AnnualReader key={p.presentation_id} html={html} title={title} share={() => void openShare(true)} /> :
       <div className="pcard sq pc-widget">
         <div className="pc-widget-head">
           <span className="pc-title grow">{title}</span>
           {d.artifact_id && <button type="button" className="icon-btn" onClick={() => openArtifact(d.artifact_id, { title, ext: 'html' })}
             aria-label={tr('全屏查看')} title={tr('全屏查看')}><Icon name="ext" size={16} /></button>}
         </div>
-        <iframe ref={frame} className="pc-widget-frame" title={title} sandbox={WIDGET_SANDBOX} srcDoc={widgetDoc(d.html, fixed)}
+        <iframe ref={frame} className="pc-widget-frame" title={title} sandbox={WIDGET_SANDBOX} srcDoc={widgetDoc(html, fixed)}
           referrerPolicy="no-referrer" loading="lazy" style={{ height: widgetHeight(d.height, reported) }} />
       </div>}
       {shareOpen && (
@@ -133,6 +200,7 @@ export function HtmlWidgetCard({ p }: { p: Presentation }) {
               <label className="annual-share-field">
                 <span className="t-caption">{tr('分享文案')}</span>
                 <textarea className="textarea sq t-body annual-share-copy" rows={link ? 5 : 3} readOnly
+                  style={{ wordBreak: 'normal', overflowWrap: 'break-word' }}
                   value={link ? annualReportShareContent(link) : ANNUAL_REPORT_SHARE_TEXT} aria-label={tr('分享文案')}
                   onFocus={(e) => e.currentTarget.select()} />
               </label>

@@ -5,21 +5,21 @@
 import { randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
-import { writePrivateJson } from '../private-json'
+import { readPrivateJson, writePrivateJson } from '../private-json'
 import {
   Codec, StoredSession, clearSessionFiles, readSession, writeDeviceSecret, readDeviceSecret,
   clearDeviceSecretFile, writeSession,
 } from '../session-store'
 import {
-  AUTH_CLOSE_CODES, AUTH_ERROR_CODES, BridgeReply, NativeSessionPayload, NodePlatform, TRANSPORT_PROTOCOL,
-  TransportClearAck, TransportError, TransportEventFrame, TransportHelloPayload, TransportHttpOpen, TransportHttpPush,
+  AUTH_CLOSE_CODES, BridgeReply, NativeSessionPayload, NodePlatform, TRANSPORT_PROTOCOL,
+  RpcResponseError, TransportClearAck, TransportError, TransportEventFrame, TransportHelloPayload, TransportHttpOpen, TransportHttpPush,
   TransportStatePayload, TransportStateName, TransportStatusPayload, TransportWsPush, decodeBase64, encodeBase64,
   errorEnvelope, isAuthErrorCode, isNativeSession, isRecord, isRelativeRequestPath, isTerminalLinkErrorCode, linkErrorForCode,
   mapHttpErrorCode, normalizeNativeSession, optionalElectron, toPublicSession,
 } from './contract'
 import { NoiseSocket, NoiseTunnel, PIN_MISMATCH, b64u } from './noise'
 import {
-  buildRequestHeaders, isConfiguredLocalCore, isLoopbackUrl, isRelayUrl, noiseUrlFor, relayCandidates, requestUrl,
+  buildRequestHeaders, coreBaseKey, isConfiguredLocalCore, isLoopbackUrl, isRelayUrl, noiseUrlFor, relayCandidates, requestUrl,
   routeOrder, routeTier, trimBase, wsUrlFor,
 } from './route'
 
@@ -29,6 +29,7 @@ type WebSocketFactory = new (url: string, protocols?: string | string[]) => any
 
 export interface NativeCoreTransportOptions {
   platform: NodePlatform
+  locale?: 'zh' | 'en'
   userData: string
   getWebContents: () => WebContentsLike | null
   onSession: (session: NativeSessionPayload | null, reason: 'refresh' | 'login' | 'join' | 'device') => void
@@ -50,13 +51,15 @@ export interface NativeCoreTransportOptions {
   now?: () => number
   connectTimeoutMs?: number
   requestTimeoutMs?: number
+  heartbeatIntervalMs?: number
+  pongTimeoutMs?: number
+  timezone?: () => string
 }
 
 interface PendingRpc {
   resolve: (v: unknown) => void
   reject: (e: Error) => void
   timer: NodeJS.Timeout
-  method: string
 }
 
 interface HttpStreamState {
@@ -95,8 +98,11 @@ interface InvokeHandler {
 const SESSION_FILE = 'native-session.json'
 const DEVICE_SECRET_FILE = 'device-secret.json'
 const NODE_FILE = 'node.json'
+const EVENT_CURSOR_FILE = 'event-cursor.json'
 const REPLAY_BUFFER = 1024
 const HTTP_CHUNK = 64 * 1024
+// Protocol-agnostic hello passthrough: only strip the transport envelope type and native-only credentials.
+const HELLO_REDACTED_FIELDS = new Set(['type', 'auth', 'refresh_token', 'device_secret', 'access_token'])
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -168,6 +174,7 @@ export class NativeCoreTransport {
   private stopped = true
   private startOpts: { lastSeq?: number; role?: 'control' | 'reader' } = {}
   private pending = new Map<string, PendingRpc>()
+  private connecting = new Map<any, () => void>()
   private httpStreams = new Map<string, HttpStreamState>()
   private wsStreams = new Map<string, WsStreamState>()
   private eventBuffer: TransportEventFrame[] = []
@@ -175,15 +182,21 @@ export class NativeCoreTransport {
   private seenSeqOrder: number[] = []
   private lastEventSeq = 0
   private eventCoreId = ''
+  private dataEpoch = ''
+  private sessionEpoch = 0
   private refreshing: Promise<NativeSessionPayload> | null = null
   private refreshAbort: AbortController | null = null
   private lastPersistOk = true
   private reconnectTimer: NodeJS.Timeout | null = null
   private heartbeatTimer: NodeJS.Timeout | null = null
+  private pongTimer: NodeJS.Timeout | null = null
+  private lastRxAt = 0
+  private lastPingAt = 0
+  private awaitingPong = false
+  private sawBye = false
   private invokeHandler: InvokeHandler = {}
   private stateListeners = new Set<(s: TransportStatePayload) => void>()
   private authAbort = new Map<string, AbortController>()
-  private refreshRetriedError = false
   private readonly fetchFn: FetchLike
   private readonly WebSocketCtor: WebSocketFactory | undefined
   private readonly now: () => number
@@ -270,7 +283,7 @@ export class NativeCoreTransport {
       const node = typeof rec.node_id === 'string' ? rec.node_id : ''
       const host = typeof rec.host_id === 'string' ? rec.host_id : ''
       if (expected) {
-        const baseOk = !base || base === trimBase(expected.base)
+        const baseOk = !base || coreBaseKey(base) === coreBaseKey(expected.base)
         const nodeOk = !node || node === expected.node_id || (!!host && host.toLowerCase() === (expected.host_id ?? '').toLowerCase())
         if (!baseOk || !nodeOk) return {}
       }
@@ -325,6 +338,51 @@ export class NativeCoreTransport {
     const id = `${prefix}-${randomBytes(6).toString('hex')}`
     try { writePrivateJson(this.userFile(NODE_FILE), { node_id: id }) } catch { /* best effort */ }
     return id
+  }
+
+  private loadEventCursor(): { coreId: string; hostId: string; epoch: string; lastSeq: number } | null {
+    try {
+      const raw = readPrivateJson(this.userFile(EVENT_CURSOR_FILE), (value) => {
+        if (!value || typeof value !== 'object') return undefined
+        const r = value as Record<string, unknown>
+        return {
+          coreId: typeof r.core_id === 'string' ? r.core_id : '',
+          hostId: typeof r.host_id === 'string' ? r.host_id : '',
+          epoch: typeof r.epoch === 'string' ? r.epoch : '',
+          lastSeq: typeof r.last_seq === 'number' && Number.isFinite(r.last_seq) && r.last_seq > 0 ? Math.floor(r.last_seq) : 0,
+        }
+      }, false)
+      return raw ?? null
+    } catch {
+      return null
+    }
+  }
+
+  private persistEventCursor(): void {
+    try {
+      writePrivateJson(this.userFile(EVENT_CURSOR_FILE), {
+        core_id: this.eventCoreId,
+        host_id: this.session?.host_id ?? '',
+        epoch: this.dataEpoch,
+        last_seq: this.lastEventSeq,
+      }, false)
+    } catch (e) {
+      console.warn('[pam-transport] persist event cursor failed:', e instanceof Error ? e.message : String(e))
+    }
+  }
+
+  private clearEventCursor(): void {
+    try { fs.rmSync(this.userFile(EVENT_CURSOR_FILE), { force: true }) } catch { /* best effort */ }
+  }
+
+  private timezone(): string {
+    try {
+      const custom = this.opts.timezone?.()
+      if (typeof custom === 'string' && custom.trim()) return custom.trim()
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || ''
+    } catch {
+      return ''
+    }
   }
 
   private displayName(): string {
@@ -399,21 +457,34 @@ export class NativeCoreTransport {
   async start(session: NativeSessionPayload, opts: { lastSeq?: number; role?: 'control' | 'reader' } = {}): Promise<{ generation: number; session: NativeSessionPayload; state: TransportStatePayload }> {
     if (!isNativeSession(session)) throw new TransportError('invalid_session', 'session must contain base, node_id and access_token')
     const generation = ++this.generation
-    this.teardown(false)
+    this.sessionEpoch++
+    this.teardown()
     this.stopped = false
-    this.refreshRetriedError = false
     this.startOpts = { ...(opts.lastSeq !== undefined ? { lastSeq: opts.lastSeq } : {}), ...(opts.role ? { role: opts.role } : {}) }
-    const previous = this.session
     const stored = this.loadPersisted()
     const incoming: Record<string, unknown> = { ...session }
     const refreshFromWire = typeof incoming.refresh_token === 'string' && incoming.refresh_token ? incoming.refresh_token : undefined
     const secretFromWire = typeof incoming.device_secret === 'string' && incoming.device_secret ? incoming.device_secret : undefined
-    const sameIdentity = !!previous && previous.node_id === session.node_id && trimBase(previous.base) === trimBase(session.base)
-    if (!sameIdentity && this.eventCoreId && (session.host_id || session.base) && this.eventCoreId !== (session.host_id || trimBase(session.base))) {
+    const cursor = this.loadEventCursor()
+    const cursorHost = cursor?.hostId ?? ''
+    const cursorOk = !!cursor && (!cursorHost || !session.host_id || cursorHost.toLowerCase() === session.host_id.toLowerCase())
+    if (cursorOk && cursor) {
+      this.eventCoreId = cursor.coreId || this.eventCoreId
+      this.dataEpoch = cursor.epoch
+      this.lastEventSeq = opts.lastSeq !== undefined ? (Number(opts.lastSeq) || 0) : cursor.lastSeq
+    } else {
       this.clearEventBuffer()
+      this.eventCoreId = ''
+      this.dataEpoch = ''
+      this.clearEventCursor()
+      if (opts.lastSeq !== undefined) this.lastEventSeq = Number(opts.lastSeq) || 0
     }
-    const inherited = stored.session && stored.session.node_id === session.node_id && (trimBase(stored.session.base) === trimBase(session.base) || stored.session.host_id === session.host_id)
-    const legacy = refreshFromWire && secretFromWire ? {} : this.legacyCredentials(session)
+    const inherited = stored.session && stored.session.node_id === session.node_id &&
+      (stored.session.host_id && session.host_id
+        ? stored.session.host_id.toLowerCase() === session.host_id.toLowerCase()
+        : coreBaseKey(stored.session.base) === coreBaseKey(session.base))
+    if (!inherited) this.internalSession = {}
+    const legacy = (refreshFromWire && secretFromWire) || (stored.session && !inherited) ? {} : this.legacyCredentials(session)
     const refresh = refreshFromWire ?? (inherited ? stored.refresh_token : undefined) ?? legacy.refresh_token
     const secret = secretFromWire ?? (inherited ? stored.device_secret : undefined) ?? legacy.device_secret
     this.setInternalSession(session, refresh, secret)
@@ -424,30 +495,12 @@ export class NativeCoreTransport {
     this.emitState({ state: 'connecting', via: this.via, http_base: this.via, error: undefined, fails: 0, retryIn: undefined })
 
     try {
-      await this.connectWithRoutes(generation, opts)
+      await this.connectWithRefresh(generation, opts)
     } catch (e) {
       if (generation !== this.generation || this.stopped) throw new TransportError('cancelled')
       const err = e instanceof TransportError ? e : new TransportError('offline', e instanceof Error ? e.message : String(e))
-      const linkErr = mapErrorState(err.code)
-      this.emitState({ state: 'reconnecting', error: linkErr })
-      // Auth failures on connect get one native refresh + reconnect attempt (native is the only refresher).
-      if (isAuthErrorCode(err.code) && !this.refreshRetriedError && this.internalSession.refresh_token) {
-        this.refreshRetriedError = true
-        try {
-          await this.refreshSession()
-          if (generation !== this.generation || this.stopped) throw new TransportError('cancelled')
-          await this.connectWithRoutes(generation, opts)
-        } catch (e2) {
-          if (generation !== this.generation || this.stopped) throw new TransportError('cancelled')
-          const err2 = e2 instanceof TransportError ? e2 : new TransportError('offline', e2 instanceof Error ? e2.message : String(e2))
-          this.emitState({ state: 'reconnecting', error: mapErrorState(err2.code) })
-          if (!isTerminalLinkErrorCode(err2.code)) this.scheduleReconnect(generation, 1000)
-          throw err2
-        }
-      } else {
-        if (!isTerminalLinkErrorCode(err.code)) this.scheduleReconnect(generation, 1000)
-        throw err
-      }
+      this.connectionFailed(generation, err, 1000)
+      throw err
     }
     if (generation !== this.generation || this.stopped) throw new TransportError('cancelled')
     return { generation, session: toPublicSession(this.session!), state: this.status() }
@@ -456,11 +509,15 @@ export class NativeCoreTransport {
   async stop(reason: 'logout' | 'rebind' | 'user' = 'user'): Promise<{ generation: number }> {
     const generation = ++this.generation
     void reason
-    this.teardown(true)
+    this.teardown()
     this.stopped = true
+    this.sessionEpoch++
+    this.session = null
+    this.internalSession = {}
     this.via = ''
     this.viaRelay = false
     this.usesRelayHttp = false
+    this.sawBye = false
     this.emitState({ state: 'idle', via_relay: false, uses_relay_http: false, http_base: '', error: undefined })
     return { generation }
   }
@@ -468,23 +525,34 @@ export class NativeCoreTransport {
   stopSync(reason: 'logout' | 'rebind' | 'user' = 'user'): number {
     const generation = ++this.generation
     void reason
-    this.teardown(true)
+    this.teardown()
     this.stopped = true
+    this.sessionEpoch++
+    this.session = null
+    this.internalSession = {}
     this.via = ''
     this.viaRelay = false
     this.usesRelayHttp = false
+    this.sawBye = false
     this.emitState({ state: 'idle', via_relay: false, uses_relay_http: false, http_base: '', error: undefined })
     return generation
   }
 
-  private teardown(failPending: boolean): void {
+  private teardown(): void {
     if (this.reconnectTimer) { clearTimeout(this.reconnectTimer); this.reconnectTimer = null }
     if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null }
+    if (this.pongTimer) { clearTimeout(this.pongTimer); this.pongTimer = null }
+    this.awaitingPong = false
+    this.clearHandshakeSnapshot(true)
     for (const [, p] of this.pending) {
       clearTimeout(p.timer)
-      if (failPending) p.reject(new TransportError('cancelled', p.method))
+      p.reject(new TransportError('cancelled'))
     }
     this.pending.clear()
+    for (const cancel of [...this.connecting.values()]) {
+      try { cancel() } catch { /* ignore */ }
+    }
+    this.connecting.clear()
     this.refreshing = null
     if (this.refreshAbort) {
       try { this.refreshAbort.abort() } catch { /* ignore */ }
@@ -518,11 +586,45 @@ export class NativeCoreTransport {
     this.authAbort.clear()
   }
 
+  /** Handshake-derived status snapshot: never outlive the connection that produced it. */
+  private clearHandshakeSnapshot(clearVia = false): void {
+    delete this.statusCurrent.coreId
+    delete this.statusCurrent.role
+    delete this.statusCurrent.restarting
+    delete this.statusCurrent.namingAsked
+    delete this.statusCurrent.credentialMasking
+    if (clearVia) delete this.statusCurrent.via
+  }
+
   private clearEventBuffer(): void {
     this.eventBuffer = []
     this.seenSeqs.clear()
     this.seenSeqOrder = []
     this.lastEventSeq = 0
+  }
+
+  // Initial and scheduled handshakes get the same single refresh opportunity.
+  // The second handshake goes directly to the routes so it cannot refresh again.
+  private async connectWithRefresh(generation: number, opts: { lastSeq?: number; role?: 'control' | 'reader' }): Promise<void> {
+    try {
+      await this.connectWithRoutes(generation, opts)
+    } catch (e) {
+      if (generation !== this.generation || this.stopped) throw new TransportError('cancelled')
+      if (!(e instanceof TransportError) || !isAuthErrorCode(e.code) ||
+          !(this.internalSession.refresh_token || this.internalSession.device_secret)) throw e
+      this.emitState({ state: 'reconnecting', error: 'auth' })
+      await this.refreshSession()
+      if (generation !== this.generation || this.stopped) throw new TransportError('cancelled')
+      await this.connectWithRoutes(generation, opts)
+    }
+  }
+
+  private connectionFailed(generation: number, err: TransportError, delay: number): void {
+    if (generation !== this.generation || this.stopped) return
+    const terminal = isTerminalLinkErrorCode(err.code)
+    const error = isAuthErrorCode(err.code) ? 'needs_join' : mapErrorState(err.code)
+    this.emitState({ state: terminal ? 'idle' : 'reconnecting', error, fails: (this.statusCurrent.fails ?? 0) + 1 })
+    if (!terminal) this.scheduleReconnect(generation, delay)
   }
 
   private async connectWithRoutes(generation: number, opts: { lastSeq?: number; role?: 'control' | 'reader' }): Promise<void> {
@@ -538,8 +640,9 @@ export class NativeCoreTransport {
         return
       } catch (e) {
         const err = e instanceof TransportError ? e : new TransportError('offline', e instanceof Error ? e.message : String(e))
-        if (err.code === 'cancelled') throw err
-        lastErr = err
+        if (err.code === 'cancelled' || (isTerminalLinkErrorCode(err.code) && !isAuthErrorCode(err.code))) throw err
+        // A later offline route cannot invalidate a rejection from a reachable host.
+        if (!isAuthErrorCode(lastErr?.code)) lastErr = err
       }
     }
     throw lastErr ?? new TransportError('offline', 'no reachable route')
@@ -552,7 +655,7 @@ export class NativeCoreTransport {
       const noise = new NoiseSocket(noiseUrlFor(url), b64u(pin), { WebSocket: this.WebSocketCtor })
       return { ws: noise, noise }
     }
-    if (isRelayUrl(url)) throw new TransportError('pin_mismatch', 'relay route requires core_pub')
+    if (isRelayUrl(url)) throw new TransportError('pin_mismatch', 'channel route requires core_pub')
     if (!this.WebSocketCtor) throw new TransportError('offline', 'WebSocket unavailable')
     return { ws: new this.WebSocketCtor(wsUrlFor(url, '/v1/ws')), noise: null }
   }
@@ -565,6 +668,7 @@ export class NativeCoreTransport {
       let done = false
       let helloTimer: NodeJS.Timeout | null = null
       const cleanupAttempt = () => {
+        this.connecting.delete(ws)
         if (helloTimer) { clearTimeout(helloTimer); helloTimer = null }
         if (done) return
         done = true
@@ -575,6 +679,7 @@ export class NativeCoreTransport {
         cleanupAttempt()
         reject(new TransportError(code, raw))
       }
+      this.connecting.set(ws, () => fail('cancelled'))
       helloTimer = setTimeout(() => fail('timeout', 'hello timeout'), connectTimeout)
       ws.onopen = () => {
         if (done || generation !== this.generation || this.stopped) { fail('cancelled'); return }
@@ -583,6 +688,7 @@ export class NativeCoreTransport {
             type: 'hello',
             stream_modes: ['v2'],
             connection_role: opts.role === 'control' ? 'control' : 'reader',
+            lazy_widget_html: true, // Replay can start before the renderer registers capabilities.
             access_token: session.access_token,
             node_id: session.node_id,
             platform: this.opts.platform,
@@ -592,7 +698,9 @@ export class NativeCoreTransport {
           }
           if (session.host_id) hello.bound = session.host_id
           if (this.opts.build) hello.build = this.opts.build
-          // epoch / last_seq are intentionally supported when the caller supplies them.
+          if (this.dataEpoch) hello.epoch = this.dataEpoch
+          const tz = this.timezone()
+          if (tz) hello.tz = tz
           ws.send(JSON.stringify(hello))
         } catch (e) {
           fail('offline', e instanceof Error ? e.message : String(e))
@@ -600,6 +708,7 @@ export class NativeCoreTransport {
       }
       ws.onmessage = (m: { data: unknown }) => {
         if (done) return
+        if (generation !== this.generation || this.stopped) { fail('cancelled'); return }
         let f: any
         try { f = JSON.parse(frameDataToString(m.data)) } catch { return }
         if (!f || typeof f !== 'object') return
@@ -618,6 +727,7 @@ export class NativeCoreTransport {
           }
           if (helloTimer) { clearTimeout(helloTimer); helloTimer = null }
           done = true
+          this.connecting.delete(ws)
           this.adoptConnectedSocket(generation, routeUrl, relay, ws, noise, f, opts)
           resolve()
           return
@@ -630,6 +740,7 @@ export class NativeCoreTransport {
       }
       ws.onclose = (ev: { code?: number }) => {
         if (done) return
+        if (generation !== this.generation || this.stopped) { fail('cancelled'); return }
         const code = Number(ev?.code ?? 0)
         if (code === 4401 || code === 4001 || code === 1008) fail('unauthorized', `closed ${code}`)
         else if (code === 4412) fail('wrong_core', `closed ${code}`)
@@ -638,19 +749,33 @@ export class NativeCoreTransport {
         else if (code === PIN_MISMATCH) fail('pin_mismatch', `closed ${code}`)
         else fail('offline', `closed ${code}`)
       }
-      ws.onerror = () => fail('offline', 'websocket error')
+      ws.onerror = () => {
+        if (done) return
+        if (generation !== this.generation || this.stopped) { fail('cancelled'); return }
+        fail('offline', 'websocket error')
+      }
     })
   }
 
   private adoptConnectedSocket(generation: number, routeUrl: string, relay: boolean, ws: any, noise: NoiseSocket | null, helloOk: any, opts: { lastSeq?: number; role?: 'control' | 'reader' }): void {
+    if (generation !== this.generation || this.stopped) {
+      try { ws.close?.(1000) } catch { /* ignore */ }
+      return
+    }
     this.ws = ws
     this.noise = noise
     this.tunnel = noise ? new NoiseTunnel(noise) : null
     this.via = trimBase(routeUrl)
     this.viaRelay = relay || isRelayUrl(routeUrl)
     this.usesRelayHttp = this.viaRelay
+    this.sawBye = false
     const coreId = String(helloOk.core_id ?? this.eventCoreId ?? this.session?.host_id ?? '')
-    if (coreId && this.eventCoreId && coreId !== this.eventCoreId) this.clearEventBuffer()
+    const coreChanged = !!coreId && !!this.eventCoreId && coreId !== this.eventCoreId
+    if (coreChanged) {
+      this.clearEventBuffer()
+      this.dataEpoch = ''
+      this.clearEventCursor()
+    }
     if (coreId) this.eventCoreId = coreId
     if (this.session && Array.isArray(helloOk.roster) && helloOk.roster.length) {
       const roster = helloOk.roster.filter(isRecord).map((r: any) => ({
@@ -662,12 +787,21 @@ export class NativeCoreTransport {
     }
     const role = typeof helloOk.role === 'string' ? helloOk.role : undefined
     const local = role === 'local' || helloOk.role === 'local'
+    const helloEpoch = typeof helloOk.epoch === 'string' ? helloOk.epoch : ''
+    const epochChanged = !!helloEpoch && !!this.dataEpoch && helloEpoch !== this.dataEpoch
+    const firstEpoch = !this.dataEpoch && !!helloEpoch
+    const resetFlag = helloOk.reset === true || helloOk.resync === true || epochChanged || coreChanged
     // Replay buffered events after the last delivered seq (gap → resync flag on hello).
     const explicitLastSeq = opts.lastSeq !== undefined && opts.lastSeq !== null
-    const lastSeqInput = explicitLastSeq ? Number(opts.lastSeq) : this.lastEventSeq
-    let resync = helloOk.reset === true || helloOk.resync === true
+    let lastSeqInput = explicitLastSeq ? Number(opts.lastSeq) : this.lastEventSeq
+    let resync = resetFlag
     const replay: TransportEventFrame[] = []
-    if (explicitLastSeq && lastSeqInput > 0) {
+    if (resetFlag) {
+      this.clearEventBuffer()
+      const seq = typeof helloOk.seq === 'number' && Number.isFinite(helloOk.seq) ? helloOk.seq : 0
+      lastSeqInput = seq
+      this.lastEventSeq = seq
+    } else if (explicitLastSeq && lastSeqInput > 0) {
       if (!this.eventBuffer.length) {
         resync = true
       } else {
@@ -675,14 +809,18 @@ export class NativeCoreTransport {
         if (firstAfter && firstAfter.seq > lastSeqInput + 1) resync = true
         for (const e of this.eventBuffer) if (e.seq > lastSeqInput) replay.push(e)
       }
+    } else if (!explicitLastSeq && (firstEpoch || (typeof helloOk.seq === 'number' && Number.isFinite(helloOk.seq) && helloOk.seq < this.lastEventSeq))) {
+      lastSeqInput = typeof helloOk.seq === 'number' && Number.isFinite(helloOk.seq) ? helloOk.seq : 0
+      this.lastEventSeq = lastSeqInput
     }
-    const helloPassthrough = [
-      'role', 'host_id', 'disk', 'deps', 'voice', 'soul', 'modules', 'status', 'active_streams', 'roster',
-      'proto', 'reset', 'epoch',
-    ] as const
-    const passthrough: Partial<TransportHelloPayload> = {}
-    for (const key of helloPassthrough) {
-      if (helloOk[key] !== undefined) (passthrough as Record<string, unknown>)[key] = helloOk[key]
+    if (helloEpoch) this.dataEpoch = helloEpoch
+    this.persistEventCursor()
+    const passthrough: Record<string, unknown> = {}
+    if (isRecord(helloOk)) {
+      for (const [key, value] of Object.entries(helloOk)) {
+        if (HELLO_REDACTED_FIELDS.has(key) || value === undefined) continue
+        passthrough[key] = value
+      }
     }
     const helloFrame: TransportHelloPayload = {
       ...passthrough,
@@ -690,13 +828,6 @@ export class NativeCoreTransport {
       seq: typeof helloOk.seq === 'number' ? helloOk.seq : this.lastEventSeq,
       last_seq: lastSeqInput,
       ...(resync ? { resync: true } : {}),
-      ...(isRecord(helloOk.client_config) ? { client_config: helloOk.client_config } : {}),
-      ...(typeof helloOk.naming_asked === 'boolean' ? { naming_asked: helloOk.naming_asked } : {}),
-      ...(typeof helloOk.credential_masking === 'boolean' ? { credential_masking: helloOk.credential_masking } : {}),
-      ...(helloOk.restarting === 'soon' || helloOk.restarting === 'now' ? { restarting: helloOk.restarting } : {}),
-      ...(typeof helloOk.now_ms === 'number' ? { now_ms: helloOk.now_ms } : {}),
-      ...(typeof helloOk.started_at === 'number' ? { started_at: helloOk.started_at } : {}),
-      ...(typeof helloOk.platform === 'string' ? { platform: helloOk.platform } : {}),
     }
     this.emitState({
       state: local ? 'local' : 'connected',
@@ -741,28 +872,81 @@ export class NativeCoreTransport {
 
   private startHeartbeat(generation: number): void {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer)
-    this.heartbeatTimer = setInterval(() => {
-      if (generation !== this.generation || !this.ws) return
-      try {
-        if (this.ws.readyState === 1) this.ws.send(JSON.stringify({ type: 'ping' }))
-      } catch { /* close handler handles it */ }
-    }, 20_000)
+    if (this.pongTimer) { clearTimeout(this.pongTimer); this.pongTimer = null }
+    const now = this.now()
+    this.lastRxAt = now
+    this.lastPingAt = now
+    this.awaitingPong = false
+    const interval = this.opts.heartbeatIntervalMs ?? 20_000
+    this.heartbeatTimer = setInterval(() => this.heartbeatTick(generation, interval), interval)
     if (typeof (this.heartbeatTimer as NodeJS.Timeout).unref === 'function') (this.heartbeatTimer as NodeJS.Timeout).unref()
   }
 
-  private handleSocketClosed(generation: number, code: number): void {
+  private noteInboundFrame(): void {
+    this.lastRxAt = this.now()
+    this.awaitingPong = false
+    if (this.pongTimer) { clearTimeout(this.pongTimer); this.pongTimer = null }
+  }
+
+  private heartbeatTick(generation: number, interval: number): void {
+    if (generation !== this.generation || this.stopped || !this.ws) return
+    if (this.awaitingPong) return
+    const now = this.now()
+    if (now - this.lastRxAt < interval) return
+    this.sendHeartbeatPing(generation, now)
+  }
+
+  private sendHeartbeatPing(generation: number, now: number): void {
+    const ws = this.ws
+    if (!ws || ws.readyState !== 1) return
+    this.lastPingAt = now
+    this.awaitingPong = true
+    try {
+      ws.send(JSON.stringify({ type: 'ping' }))
+    } catch {
+      this.dropDeadSocket(generation)
+      return
+    }
+    if (this.pongTimer) clearTimeout(this.pongTimer)
+    const timeout = this.opts.pongTimeoutMs ?? 10_000
+    this.pongTimer = setTimeout(() => {
+      this.pongTimer = null
+      if (generation !== this.generation || this.stopped || !this.ws || ws !== this.ws || !this.awaitingPong) return
+      this.dropDeadSocket(generation)
+    }, timeout)
+    if (typeof (this.pongTimer as NodeJS.Timeout).unref === 'function') (this.pongTimer as NodeJS.Timeout).unref()
+  }
+
+  private dropDeadSocket(generation: number): void {
     if (generation !== this.generation || this.stopped) return
+    const ws = this.ws
+    if (!ws) return
+    this.handleSocketClosed(generation, 1006)
+    try { ws.close?.(1000) } catch { /* already gone */ }
+  }
+
+  private handleSocketClosed(generation: number, code: number, forcedLinkError?: TransportStatePayload['error']): void {
+    if (generation !== this.generation || this.stopped) return
+    const restartRequested = this.statusCurrent.restarting || this.sawBye
     if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null }
+    if (this.pongTimer) { clearTimeout(this.pongTimer); this.pongTimer = null }
+    this.awaitingPong = false
     this.ws = null
     this.noise = null
     if (this.tunnel) { try { this.tunnel.fail() } catch { /* ignore */ } this.tunnel = null }
     for (const [, p] of this.pending) {
       clearTimeout(p.timer)
-      p.reject(new TransportError('disconnected', p.method))
+      p.reject(new TransportError('disconnected'))
     }
     this.pending.clear()
-    if (this.statusCurrent.restarting) {
+    this.clearHandshakeSnapshot()
+    if (forcedLinkError) {
+      this.emitState({ state: 'idle', error: forcedLinkError })
+      return
+    }
+    if (restartRequested) {
       // Core requested restart: reconnect promptly without marking auth failure.
+      this.sawBye = false
       this.emitState({ state: 'reconnecting', error: undefined })
       this.scheduleReconnect(generation, 500)
       return
@@ -794,9 +978,7 @@ export class NativeCoreTransport {
         } catch (e) {
           if (generation !== this.generation || this.stopped) return
           const err = e instanceof TransportError ? e : new TransportError('unauthorized')
-          this.emitState({ state: 'reconnecting', error: mapErrorState(err.code) })
-          // Retry later unless the device was removed / needs join / wrong core.
-          if (!isTerminalLinkErrorCode(err.code)) this.scheduleReconnect(generation, 2000)
+          this.connectionFailed(generation, err, 2000)
         }
       })()
       return
@@ -810,13 +992,10 @@ export class NativeCoreTransport {
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null
       if (generation !== this.generation || this.stopped || this.ws || !this.session) return
-      void this.connectWithRoutes(generation, this.reconnectOpts()).catch((e) => {
+      void this.connectWithRefresh(generation, this.reconnectOpts()).catch((e) => {
         if (generation !== this.generation || this.stopped) return
         const err = e instanceof TransportError ? e : new TransportError('offline')
-        this.emitState({ state: 'reconnecting', error: mapErrorState(err.code), fails: (this.statusCurrent.fails ?? 0) + 1 })
-        if (!isTerminalLinkErrorCode(err.code)) {
-          this.scheduleReconnect(generation, Math.min(30_000, delay * 2))
-        }
+        this.connectionFailed(generation, err, Math.min(30_000, delay * 2))
       })
     }, delay)
     if (typeof this.reconnectTimer.unref === 'function') this.reconnectTimer.unref()
@@ -828,7 +1007,25 @@ export class NativeCoreTransport {
 
   private onSocketFrame(generation: number, f: any): void {
     if (generation !== this.generation) return
+    this.noteInboundFrame()
     switch (f.type) {
+      case 'ping': {
+        const ws = this.ws
+        if (ws && ws.readyState === 1) {
+          const probe = typeof f.probe_id === 'number' && Number.isSafeInteger(f.probe_id) && f.probe_id >= 1 && f.probe_id <= 9007199254740991
+            ? { probe_id: f.probe_id }
+            : {}
+          try { ws.send(JSON.stringify({ type: 'pong', ...probe })) } catch { /* close handler handles it */ }
+        }
+        return
+      }
+      case 'pong':
+        return
+      case 'bye': {
+        this.sawBye = true
+        this.emitState({ state: this.statusCurrent.state, restarting: 'now' })
+        return
+      }
       case 'res': {
         const id = String(f.id ?? '')
         const p = this.pending.get(id)
@@ -843,7 +1040,7 @@ export class NativeCoreTransport {
           const data = isRecord(f.error) ? { ...f.error } : undefined
           if (data && data.code) delete data.code
           if (data && data.message) delete data.message
-          p.reject(new TransportError(code, msg, Object.keys(data ?? {}).length ? data : undefined))
+          p.reject(new RpcResponseError(code, msg, Object.keys(data ?? {}).length ? data : undefined))
         }
         return
       }
@@ -859,6 +1056,7 @@ export class NativeCoreTransport {
             if (old !== undefined) this.seenSeqs.delete(old)
           }
           if (frame.seq > this.lastEventSeq) this.lastEventSeq = frame.seq
+          if (frame.seq > 0) this.persistEventCursor()
         }
         this.eventBuffer.push(frame)
         if (this.eventBuffer.length > REPLAY_BUFFER) this.eventBuffer.splice(0, this.eventBuffer.length - REPLAY_BUFFER)
@@ -876,7 +1074,7 @@ export class NativeCoreTransport {
           params: isRecord(f.params) ? f.params : {},
           ...(typeof f.timeout_ms === 'number' ? { timeout_ms: f.timeout_ms } : {}),
         }
-        void this.handleInvoke(frame)
+        void this.handleInvoke(generation, frame)
         return
       }
       case 'invoke.cancel': {
@@ -888,8 +1086,28 @@ export class NativeCoreTransport {
         if (typeof f.core_id === 'string' && f.core_id) this.emitState({ state: this.statusCurrent.state, coreId: f.core_id })
         return
       }
-      default:
+      case 'error': {
+        const code = String(f.error?.code ?? f.code ?? '')
+        if (!code) return
+        const ws = this.ws
+        const closeAndHandle = (closeCode: number, forced?: TransportStatePayload['error']) => {
+          try { ws?.close?.(closeCode) } catch { /* ignore */ }
+          this.handleSocketClosed(generation, closeCode, forced)
+        }
+        if (isAuthErrorCode(code)) { closeAndHandle(4401); return }
+        if (code === 'wrong_core' || code === 'pin_mismatch') { closeAndHandle(4412); return }
+        if (code === 'client_too_old') { closeAndHandle(4426); return }
+        if (code === 'lan_only') { closeAndHandle(4403); return }
+        if (isTerminalLinkErrorCode(code)) { closeAndHandle(1000, mapErrorState(code)); return }
         return
+      }
+      default: {
+        if (typeof f.type === 'string' && f.type.length > 0) {
+          const frame: TransportEventFrame = { event: f.type, payload: f, seq: 0, ts_ms: this.now() }
+          try { this.opts.onEvent(frame) } catch { /* ignore */ }
+        }
+        return
+      }
     }
   }
 
@@ -897,7 +1115,7 @@ export class NativeCoreTransport {
     this.invokeHandler = handler
   }
 
-  private async handleInvoke(frame: InvokeFrame): Promise<void> {
+  private async handleInvoke(generation: number, frame: InvokeFrame): Promise<void> {
     let reply: { ok: boolean; result?: unknown; error?: { code: string; message?: string } }
     if (!this.invokeHandler.onInvoke) {
       reply = { ok: false, error: { code: 'not_supported', message: 'node command handler unavailable' } }
@@ -909,6 +1127,7 @@ export class NativeCoreTransport {
         reply = { ok: false, error: { code: typeof err?.code === 'string' ? err.code : 'unknown', message: typeof err?.message === 'string' ? err.message : String(e) } }
       }
     }
+    if (generation !== this.generation || this.stopped) return
     const id = `invres-${randomBytes(4).toString('hex')}`
     const params = reply.ok
       ? { invoke_id: frame.id, ok: true, result: reply.result ?? null }
@@ -927,24 +1146,28 @@ export class NativeCoreTransport {
   }
 
   // ------------------------------------------------------------------ RPC
+  canSendRpc(): boolean {
+    return this.ws?.readyState === 1
+  }
+
   async rpc(id: string, method: string, params: Record<string, unknown> = {}, timeoutMs?: number, _retried = false): Promise<unknown> {
-    if (!this.ws || this.ws.readyState !== 1) throw new TransportError('disconnected', method)
+    if (!this.canSendRpc()) throw new TransportError('disconnected')
     if (this.pending.has(id)) throw new TransportError('bad_request', `duplicate rpc id ${id}`)
     const timeout = timeoutMs && timeoutMs > 0 ? timeoutMs : (this.opts.requestTimeoutMs ?? 30_000)
     const result = await new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         this.sendRequestFrame(`cancel-${id}`, 'client.cancel', { id })
-        reject(new TransportError('timeout', method, undefined, true))
+        reject(new TransportError('timeout', undefined, undefined, true))
       }, timeout)
-      this.pending.set(id, { resolve, reject, timer, method })
+      this.pending.set(id, { resolve, reject, timer })
       if (!this.sendRequestFrame(id, method, params ?? {})) {
         clearTimeout(timer)
         this.pending.delete(id)
-        reject(new TransportError('disconnected', method))
+        reject(new TransportError('disconnected'))
       }
     }).catch(async (e) => {
-      if (!_retried && e instanceof TransportError && isAuthErrorCode(e.code) && this.internalSession.refresh_token) {
+      if (!_retried && e instanceof TransportError && isAuthErrorCode(e.code) && (this.internalSession.refresh_token || this.internalSession.device_secret)) {
         await this.refreshSession()
         return this.rpc(id, method, params, timeoutMs, true)
       }
@@ -958,7 +1181,7 @@ export class NativeCoreTransport {
     if (!p) return
     clearTimeout(p.timer)
     this.pending.delete(id)
-    p.reject(new TransportError('cancelled', p.method))
+    p.reject(new TransportError('cancelled'))
   }
 
   // ------------------------------------------------------------------ HTTP streams
@@ -1077,7 +1300,7 @@ export class NativeCoreTransport {
         }, timeout)
         try {
           if (this.usesRelayHttp) {
-            if (!this.tunnel) throw new TransportError('disconnected', 'relay tunnel not connected')
+            if (!this.tunnel) throw new TransportError('disconnected', 'channel tunnel not connected')
             let retryAfter401 = false
             let attemptStatus = 0
             let attemptHeaders: Record<string, string> = {}
@@ -1165,12 +1388,14 @@ export class NativeCoreTransport {
     } catch (e) {
       if (state.cancelled) return
       state.finished = true
-      const err = e as { code?: unknown; message?: unknown; name?: unknown }
-      const code = e instanceof TransportError ? e.code
-        : err?.name === 'AbortError' ? 'timeout'
-          : 'network'
-      const message = typeof err?.message === 'string' ? err.message : String(e)
-      this.pushHttp({ type: 'transport.http.error', id, code: code || 'network', message })
+      const code = e instanceof TransportError ? e.code : (e as Error)?.name === 'AbortError' ? 'timeout' : 'network'
+      const en = this.opts.locale === 'en'
+      const message = code === 'timeout'
+        ? (en ? 'The request timed out. Try again.' : '等待时间过长，请重试。')
+        : isAuthErrorCode(code) || code === 'device_removed'
+          ? (en ? 'Please reconnect this device to Familiar.' : '请将这台设备重新连接到 Familiar。')
+          : (en ? 'Connection interrupted. Check your network and try again.' : '连接中断了，请检查网络后重试。')
+      this.pushHttp({ type: 'transport.http.error', id, code, message })
     } finally {
       if (this.httpStreams.get(id) === state) this.httpStreams.delete(id)
     }
@@ -1347,18 +1572,30 @@ export class NativeCoreTransport {
     return { ctrl, key, cleanup: () => { if (this.authAbort.get(key) === ctrl) this.authAbort.delete(key) } }
   }
 
-  private adoptAuthResponse(data: any, base: string, fallbackNodeId: string, reason: 'login' | 'device' | 'join'): NativeSessionPayload {
-    if (!isRecord(data) || typeof data.access_token !== 'string' || !data.access_token) {
-      throw new TransportError('invalid_session', 'auth response missing tokens')
+  private adoptAuthResponse(data: any, base: string, fallbackNodeId: string, reason: 'login' | 'device' | 'join', expectedSessionEpoch?: number): NativeSessionPayload {
+    if (expectedSessionEpoch !== undefined && expectedSessionEpoch !== this.sessionEpoch) {
+      throw new TransportError('cancelled', 'auth response discarded after session clear/stop')
     }
-    if (data.host_id && this.session?.host_id && String(data.host_id).toLowerCase() !== String(this.session.host_id).toLowerCase()) {
-      throw new TransportError('wrong_core', 'host_id mismatch', { host_id: data.host_id })
+    if (!isRecord(data) || typeof data.access_token !== 'string' || !data.access_token) {
+      throw new TransportError('invalid_session', 'auth response missing credentials')
     }
     const nodeId = typeof data.node_id === 'string' && data.node_id ? data.node_id : fallbackNodeId
     const session = normalizeNativeSession({ ...data, base, node_id: nodeId }, { base, node_id: nodeId })
     if (!session) throw new TransportError('invalid_session', 'auth response missing base/node_id/access_token')
     const refresh = typeof data.refresh_token === 'string' ? data.refresh_token : undefined
     const secret = typeof data.device_secret === 'string' ? data.device_secret : undefined
+    const prev = this.session
+    const gotHost = typeof data.host_id === 'string' ? data.host_id.toLowerCase() : ''
+    const switching = !!prev && (
+      (!!prev.host_id && !!gotHost && prev.host_id.toLowerCase() !== gotHost)
+      || coreBaseKey(prev.base) !== coreBaseKey(base)
+    )
+    if (switching) {
+      this.clearEventBuffer()
+      this.clearEventCursor()
+      this.dataEpoch = ''
+      this.internalSession = {}
+    }
     this.eventCoreId = ''
     const pub = this.setInternalSession(session, refresh, secret)
     this.emitSession(pub, reason)
@@ -1372,6 +1609,7 @@ export class NativeCoreTransport {
   async authLogin(p: { base: string; node_id?: string; display_name?: string; device_family?: 'phone' | 'computer'; bound?: string; id?: string }): Promise<NativeSessionPayload> {
     const base = trimBase(p.base)
     if (!base) throw new TransportError('bad_request', 'auth.login requires base')
+    const sessionEpoch = this.sessionEpoch
     const { ctrl, cleanup } = this.controllerForAuth(p.id)
     const nodeId = p.node_id || this.resolveNodeId()
     const body: Record<string, unknown> = {
@@ -1384,7 +1622,7 @@ export class NativeCoreTransport {
     try {
       const { status, data } = await this.httpJson(`${base}/v1/auth/login`, body, { signal: ctrl.signal })
       if (status < 200 || status >= 300) throw this.errorFromHttp(status, data)
-      return this.adoptAuthResponse(data, base, nodeId, 'login')
+      return this.adoptAuthResponse(data, base, nodeId, 'login', sessionEpoch)
     } catch (e) {
       if (ctrl.signal.aborted) throw new TransportError('cancelled', 'auth login cancelled')
       throw e
@@ -1392,6 +1630,7 @@ export class NativeCoreTransport {
   }
 
   async authDevice(p: { secret: string; base?: string; node_id?: string; display_name?: string; bound?: string; id?: string }): Promise<NativeSessionPayload> {
+    const sessionEpoch = this.sessionEpoch
     const stored = this.loadPersisted()
     const legacy = this.legacyCredentials(this.session ?? stored.session ?? undefined)
     const base = trimBase(p.base || this.session?.base || stored.session?.base || '')
@@ -1415,7 +1654,7 @@ export class NativeCoreTransport {
     try {
       const { status, data } = await this.httpJson(`${base}/v1/auth/device`, body, { signal: ctrl.signal })
       if (status < 200 || status >= 300) throw this.errorFromHttp(status, data)
-      return this.adoptAuthResponse(data, base, nodeId, 'device')
+      return this.adoptAuthResponse(data, base, nodeId, 'device', sessionEpoch)
     } catch (e) {
       if (ctrl.signal.aborted) throw new TransportError('cancelled', 'auth device cancelled')
       throw e
@@ -1449,6 +1688,7 @@ export class NativeCoreTransport {
     const legacy = (this.internalSession.refresh_token && this.internalSession.device_secret) ? {} : this.legacyCredentials(session)
     const refreshToken = this.internalSession.refresh_token ?? stored.refresh_token ?? legacy.refresh_token ?? (session as { refresh_token?: string }).refresh_token
     const deviceSecret = this.internalSession.device_secret ?? stored.device_secret ?? legacy.device_secret ?? (session as { device_secret?: string }).device_secret
+    if (!refreshToken && !deviceSecret) throw new TransportError('unauthorized', 'no refresh credentials')
     const base = trimBase(session.base)
     if (!base) throw new TransportError('unauthorized', 'no base to refresh')
     const pin = session.core_pub
@@ -1466,7 +1706,8 @@ export class NativeCoreTransport {
         const err = this.errorFromHttp(status, data)
         lastErr = err
         // 403 authorization errors (device_removed / lan_only / wrong_core / device_limit) must not fall through to Noise.
-        if (status === 403 && !['unauthorized', 'token_invalid', 'token_expired'].includes(err.code)) throw err
+        if ((isTerminalLinkErrorCode(err.code) && !isAuthErrorCode(err.code)) ||
+            (status === 403 && !['unauthorized', 'token_invalid', 'token_expired'].includes(err.code))) throw err
       } catch (e) {
         if (signal.aborted || generation !== this.generation) throw new TransportError('cancelled')
         if (e instanceof TransportError && e.code === 'cancelled') throw e
@@ -1476,7 +1717,7 @@ export class NativeCoreTransport {
     }
     // Noise refresh fallback (relay-only route, or HTTP path unreachable / rejected): refresh_token then device_secret.
     const relayTargets = relayCandidates(session)
-    if (pin && (!isRelay || relayTargets.length)) {
+    if (pin) {
       const targets = isRelay ? [{ url: base }, ...relayTargets] : relayTargets.length ? [...relayTargets, { url: base }] : [{ url: base }]
       const seen = new Set<string>()
       let unreachable = true
@@ -1507,11 +1748,14 @@ export class NativeCoreTransport {
           break
         }
       }
-      if (rejected) throw new TransportError('unauthorized', 'refresh token rejected')
+      if (rejected) throw new TransportError('unauthorized', 'refresh rejected')
       if (!unreachable && lastErr) throw lastErr
     }
     // Plain HTTP refresh can still be attempted if base was relay? Relay has no HTTP refresh; fail offline.
-    if (lastErr) throw lastErr
+    if (lastErr) {
+      if (isAuthErrorCode(lastErr.code)) throw new TransportError('unauthorized', lastErr.raw ?? lastErr.message, lastErr.data)
+      throw lastErr
+    }
     throw new TransportError('offline', 'refresh unreachable')
     } finally {
       if (this.refreshAbort === abort) this.refreshAbort = null
@@ -1521,7 +1765,7 @@ export class NativeCoreTransport {
   private applyRefresh(data: any, base: string, existing: NativeSessionPayload, generation: number): NativeSessionPayload {
     if (generation !== this.generation) throw new TransportError('cancelled')
     if (!isRecord(data) || typeof data.access_token !== 'string' || !data.access_token) {
-      throw new TransportError('unauthorized', 'refresh response missing token')
+      throw new TransportError('unauthorized', 'refresh response missing credentials')
     }
     if (data.host_id && existing.host_id && String(data.host_id).toLowerCase() !== String(existing.host_id).toLowerCase()) {
       throw new TransportError('wrong_core', 'host_id mismatch', { host_id: data.host_id })
@@ -1544,7 +1788,7 @@ export class NativeCoreTransport {
   }
 
   private noiseRefreshAttempt(url: string, pin: string, cred: { refresh_token?: string; device_secret?: string }, session: NativeSessionPayload, signal?: AbortSignal): Promise<{ kind: 'ok'; data: any } | { kind: 'rejected' } | { kind: 'unreachable' }> {
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       if (signal?.aborted) { resolve({ kind: 'unreachable' }); return }
       if (!this.WebSocketCtor) { resolve({ kind: 'unreachable' }); return }
       let sock: NoiseSocket
@@ -1557,13 +1801,14 @@ export class NativeCoreTransport {
       let done = false
       let timer = setTimeout(() => finish({ kind: 'unreachable' }), 10_000)
       let onAbort: (() => void) | null = null
-      const finish = (r: { kind: 'ok'; data: any } | { kind: 'rejected' } | { kind: 'unreachable' }) => {
+      const finish = (r: { kind: 'ok'; data: any } | { kind: 'rejected' } | { kind: 'unreachable' } | TransportError) => {
         if (done) return
         done = true
         clearTimeout(timer)
         if (onAbort) signal?.removeEventListener('abort', onAbort)
         try { sock.close(1000) } catch { /* ignore */ }
-        resolve(r)
+        if (r instanceof TransportError) reject(r)
+        else resolve(r)
       }
       onAbort = () => finish({ kind: 'unreachable' })
       signal?.addEventListener('abort', onAbort, { once: true })
@@ -1595,12 +1840,15 @@ export class NativeCoreTransport {
         }
         if (f?.type === 'error') {
           const code = String(f.error?.code ?? f.code ?? '')
+          if (isTerminalLinkErrorCode(code) && !isAuthErrorCode(code)) { finish(new TransportError(code)); return }
           finish(isAuthErrorCode(code) || /unauthor|auth|token|secret/i.test(code) ? { kind: 'rejected' } : { kind: 'unreachable' })
         }
       }
       sock.onclose = (ev) => {
         const code = Number(ev?.code ?? 0)
         if (AUTH_CLOSE_CODES.has(code)) finish({ kind: 'rejected' })
+        else if (code === 4412 || code === PIN_MISMATCH) finish(new TransportError('wrong_core'))
+        else if (code === 4426) finish(new TransportError('client_too_old'))
         else finish({ kind: 'unreachable' })
       }
       sock.onerror = () => finish({ kind: 'unreachable' })
@@ -1611,6 +1859,7 @@ export class NativeCoreTransport {
     const parsed = parseJoinLink(p.link)
     if (!parsed) throw new TransportError('bad_request', 'invalid join link')
     if (!this.WebSocketCtor) throw new TransportError('offline', 'WebSocket unavailable')
+    const sessionEpoch = this.sessionEpoch
     const nodeId = p.node_id || this.resolveNodeId()
     const platform = p.platform || this.opts.platform
     const { ctrl, cleanup } = this.controllerForAuth(p.id)
@@ -1631,9 +1880,9 @@ export class NativeCoreTransport {
             throw new TransportError('wrong_core', 'join reply host/public key mismatch')
           }
           if (typeof auth?.access_token !== 'string' || !auth.access_token) {
-            throw new TransportError('invalid_session', 'join reply missing tokens')
+            throw new TransportError('invalid_session', 'join reply missing credentials')
           }
-          return this.adoptAuthResponse({ ...auth, base: route.url, node_id: nodeId }, route.url, nodeId, 'join')
+          return this.adoptAuthResponse({ ...auth, base: route.url, node_id: nodeId }, route.url, nodeId, 'join', sessionEpoch)
         }
         if (reply.kind === 'rejected') {
           lastErr = new TransportError(reply.code || 'unauthorized', reply.message)
@@ -1702,8 +1951,9 @@ export class NativeCoreTransport {
   // ------------------------------------------------------------------ logout purge
   async clearSession(): Promise<TransportClearAck | { ok: false; error: 'clear_failed'; retryable: true }> {
     this.generation++
+    this.sessionEpoch++
     try {
-      this.teardown(true)
+      this.teardown()
       this.stopped = true
       this.session = null
       this.internalSession = {}
@@ -1711,6 +1961,8 @@ export class NativeCoreTransport {
       this.viaRelay = false
       this.usesRelayHttp = false
       this.clearEventBuffer()
+      this.dataEpoch = ''
+      this.clearEventCursor()
       this.eventCoreId = ''
       const codec = this.dynamicCodec()
       clearSessionFiles(this.userFile(SESSION_FILE))

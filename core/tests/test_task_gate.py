@@ -1,5 +1,5 @@
 # 任务准入闸门（pam.task_gate，docs/design/task-system.md）：在办的后台任务总数不超过「最大并发的两倍」，超出的新任务排队不丢。
-# 公式（W2-T3）：best_own = max(1, 最佳并发 − 给朋友的名额)；最大并发 = best_own（不再乘 max_factor）；总任务数上限 = 最大并发 × 2。
+# 公式：best_own = max(1, 最佳并发 − 给朋友的名额)；最大并发 = best_own × model.max_factor；总任务数上限 = 最大并发 × total_factor。
 # 同时覆盖 R-07（朋友自报的档位压到第 3 档）、R-05（等算力计入、可见、可取消、不自动作废）、闸门出错放行、重启恢复、用户当面说话不受限。
 from __future__ import annotations
 
@@ -28,9 +28,9 @@ class Clock:
 
 @pytest.fixture
 def best4_friends2(app, monkeypatch):
-    """本文件多数用例用最佳并发 8、给朋友 4 → best_own 4 → 最大并发 4 → 总数上限 8（保持原满额 8 的测试形状）。"""
-    monkeypatch.setattr(concurrency, "n_of", lambda a: 8)
-    app.compute_share.shared_cap = 4
+    """本文件多数用例用最佳并发 4、给朋友 2 → best_own 2 → 最大并发 4 → 总数上限 8（保持原满额 8 的测试形状）。"""
+    monkeypatch.setattr(concurrency, "n_of", lambda a: 4)
+    app.compute_share.shared_cap = 2
     return app
 
 
@@ -53,13 +53,13 @@ def fill(g: Admission, n: int, kind: str = "loop", rank: str = "routine", prefix
 
 
 # ---------- 容量公式 ----------
-def test_capacity_formula_best4_friends2_total4(gate, monkeypatch):
-    """最佳并发 4、给朋友 2 → best_own 2 → 最大并发 2（不再 × max_factor）→ 总数上限 4。"""
+def test_capacity_formula_best4_friends2_total8(gate, monkeypatch):
+    """最佳并发 4、给朋友 2 → best_own 2 → 最大并发 2 × max_factor 2 = 4 → 总数上限 4 × total_factor 2 = 8。"""
     gate.app.compute_share.shared_cap = 2
     monkeypatch.setattr(concurrency, "n_of", lambda a: 4)
     cap = Admission(gate.app).capacity()
-    assert (cap.best, cap.friends, cap.best_own, cap.max_concurrency, cap.total_cap, cap.basis) == (4, 2, 2, 2, 4, "own")
-    assert gate.status()["total_cap"] == 4
+    assert (cap.best, cap.friends, cap.best_own, cap.max_concurrency, cap.total_cap, cap.basis) == (4, 2, 2, 4, 8, "own")
+    assert gate.status()["total_cap"] == 8
 
 
 def test_capacity_follows_the_same_sources_as_model_gate_and_share(app, monkeypatch):
@@ -69,14 +69,14 @@ def test_capacity_follows_the_same_sources_as_model_gate_and_share(app, monkeypa
     monkeypatch.setattr(concurrency, "main_backend", lambda a: object())
     monkeypatch.setattr(app.compute_share, "machine_slots", lambda: n["v"])
     app.compute_share.shared_cap = None  # 没单独设
-    assert g.capacity().as_dict() == {"best": 4, "friends": 2, "best_own": 2, "max_concurrency": 2, "total_cap": 4, "basis": "own"}
+    assert g.capacity().as_dict() == {"best": 4, "friends": 2, "best_own": 2, "max_concurrency": 4, "total_cap": 8, "basis": "own"}
     n["v"] = 6
-    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (3, 3, 6)  # 6 − 3 = 3 → 最大 3 → 总 6
+    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (3, 3, 12)  # 6 − 3 = 3 → 最大 6 → 总 12
     n["v"] = 1
-    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (0, 1, 2)  # 只有 1 个名额：不分，自己 1 → 最大 1 → 总 2
+    assert (g.capacity().friends, g.capacity().best_own, g.capacity().total_cap) == (0, 1, 4)  # 只有 1 个名额：不分，自己 1 → 最大 2 → 总 4
     app.compute_share.shared_cap = 1
     n["v"] = 6
-    assert g.capacity().total_cap == 10  # 设置里写了朋友 1：best_own 5 → 最大 5 → 总 10
+    assert g.capacity().total_cap == 20  # 设置里写了朋友 1：best_own 5 → 最大 10 → 总 20
 
 
 def test_best_own_is_at_least_one(app, monkeypatch):
@@ -84,7 +84,7 @@ def test_best_own_is_at_least_one(app, monkeypatch):
     monkeypatch.setattr(concurrency, "n_of", lambda a: 2)
     app.compute_share.shared_cap = 5  # 朋友名额比最佳并发还大
     cap = g.capacity()
-    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (1, 1, 2)
+    assert (cap.best_own, cap.max_concurrency, cap.total_cap) == (1, 2, 4)
     monkeypatch.setattr(concurrency, "n_of", lambda a: 1)
     app.compute_share.shared_cap = None
     assert g.capacity().best_own == 1
@@ -101,9 +101,9 @@ def test_friends_reserved_when_sharing_only(app, monkeypatch):
     app.compute_share.shared_cap = 2
     monkeypatch.setattr(app.compute_share, "on", lambda: False)
     g = Admission(app)
-    assert g.capacity().total_cap == 4  # 默认 always：没开分享也照扣（数稳定）
+    assert g.capacity().total_cap == 8  # 默认 always：没开分享也照扣（数稳定）
     monkeypatch.setattr(admission, "pol", lambda k, d: "when_sharing" if k == "friends_reserved" else design.policy("runs").get(f"admission.{k}", d))
-    assert g.capacity().total_cap == 8  # 只在开着分享时扣：没开 → 自己全用（best 4 → 最大 4 → 总 8）
+    assert g.capacity().total_cap == 16  # 只在开着分享时扣：没开 → 自己全用（best 4 → 最大 8 → 总 16）
 
 
 def test_factors_and_threshold_come_from_policy(gate, monkeypatch):
@@ -111,7 +111,7 @@ def test_factors_and_threshold_come_from_policy(gate, monkeypatch):
     monkeypatch.setattr(admission, "pol", lambda k, d: 3 if k == "total_factor" else design.policy("runs").get(f"admission.{k}", d))
     assert gate.capacity().total_cap == 12  # 最大并发 4 × 3
     monkeypatch.setattr(model_gate, "pol", lambda k, d: 3 if k == "max_factor" else real(f"model.{k}", d))
-    assert gate.capacity().max_concurrency == 4 and gate.capacity().total_cap == 12  # max_factor 只给设置页建议，不再二次乘进容量
+    assert gate.capacity().max_concurrency == 6 and gate.capacity().total_cap == 18  # best_own 2 × max_factor 3 = 6，再 × total_factor 3 = 18
 
 
 # ---------- 第 9 个排队、不丢 ----------
@@ -162,11 +162,14 @@ def test_dequeue_order_by_priority_then_fifo(gate):
     assert order == ["work1", "work2", "sched1", "goal1", "idle1", "idle2"]
 
 
-def test_user_delegated_goes_first_and_is_never_queued(gate):
+def test_user_delegated_goes_first_and_respects_total_cap(gate):
     fill(gate, 8)
-    assert gate.request("scheduled", "remind1", "到点提醒", rank="delegated") is True  # 用户交办的：计数、不排队
-    assert gate.in_flight() == 9
-    assert gate.waiting() == []
+    assert gate.request("scheduled", "remind1", "到点提醒", rank="delegated") is False  # 总在办已满：交办也不能绕过总上限
+    assert gate.in_flight() == 8 and gate.tickets["remind1"].state == admission.WAITING
+    assert gate.tickets["remind1"].reason == "full"
+    gate.release("t0")
+    assert gate.request("scheduled", "remind1", "到点提醒", rank="delegated") is True
+    assert gate.in_flight() == 8 and gate.waiting() == []
     assert gate.request("loop", "g", "目标", rank="routine") is False
 
 
@@ -304,14 +307,14 @@ async def test_user_chat_turn_is_not_limited_by_the_gate(gate, app, fake_llm):
 # ---------- 容量变小：已经在办的不杀，只拦新进来的 ----------
 def test_shrinking_capacity_never_kills_running_ones(gate, app, monkeypatch):
     keys = fill(gate, 8)
-    app.compute_share.shared_cap = 5  # 朋友从 4 加到 5：best_own 3 → 最大 3 → 总数 6
-    assert gate.capacity().total_cap == 6
+    app.compute_share.shared_cap = 3  # 朋友从 2 加到 3：best_own 1 → 最大 2 → 总数 4
+    assert gate.capacity().total_cap == 4
     assert gate.in_flight() == 8 and all(gate.tickets[k].state == admission.HELD for k in keys)  # 已经在办的 8 个一个不动
     assert gate.request("proactive_work", "new", "new", rank="proactive") is False  # 新来的排队
-    for k in keys[:2]:
+    for k in keys[:4]:
         gate.release(k)
-    assert gate.request("proactive_work", "new", "new", rank="proactive") is False  # 在办 6 个，等于新上限：还是满的
-    gate.release(keys[2])
+    assert gate.request("proactive_work", "new", "new", rank="proactive") is False  # 在办 4 个，等于新上限：还是满的
+    gate.release(keys[4])
     assert gate.request("proactive_work", "new", "new", rank="proactive") is True
 
 
@@ -479,7 +482,7 @@ async def test_scheduled_run_waits_for_gate(gate, app, monkeypatch):
     assert ran == [task["job_id"]] and f"sched:{task['job_id']}" not in gate.tickets
 
 
-async def test_reminders_are_not_queued(gate, app, monkeypatch):
+async def test_reminders_are_delegated_but_still_bounded_by_total_cap(gate, app, monkeypatch):
     from pam.tasking.tasks import Scheduler
 
     ran = []
@@ -489,15 +492,19 @@ async def test_reminders_are_not_queued(gate, app, monkeypatch):
         return "ok", None
 
     monkeypatch.setattr(app.tasks, "_execute", execute)
-    fill(gate, 8)
+    keys = fill(gate, 8)
     task = app.tasks.create("喝水", "提醒我喝水", "interval@1h", remind="check")
     rid = app.tasks.claim_run(task["job_id"], "scheduled", due_at=task["next_run_at"])
-    await asyncio.wait_for(mk(app, Scheduler)._run(rid), 5)
-    assert ran == [task["job_id"]]  # 到点的提醒按交办：照开
+    t = asyncio.create_task(mk(app, Scheduler)._run(rid))
+    await asyncio.sleep(0.1)
+    assert ran == [] and gate.waiting()[0].key == f"sched:{task['job_id']}" and gate.waiting()[0].reason == "full"  # 交办排在队头，但总在办硬上限满了也不能越界
+    gate.release(keys[0])
+    await asyncio.wait_for(t, 5)
+    assert ran == [task["job_id"]]
 
 
 # ---------- 摄入接入闸门 ----------
-async def test_ingest_batch_stays_unsummarized_when_full(gate, app):
+async def test_ingest_batch_stays_unsummarized_when_full(gate, app, monkeypatch):
     src, called = "android.sms", []
     app.ingest.register_source(src, platform="android", origin_kind="message")
     app.ingest.put_observations(src, [{"kind": "sms", "text": "快递已到楼下驿站", "dedup_key": "1"}])
@@ -507,6 +514,7 @@ async def test_ingest_batch_stays_unsummarized_when_full(gate, app):
         return [{"text": "用户的快递到了楼下驿站"}]
 
     app.ingest.register_summarizer(summarize, sources=[src])
+    monkeypatch.setattr(app.ingest_summarizer, "on_slot_free", lambda: None)  # 本用例直接调 observations_to_items，不让 on_free 再旁起一轮
     keys = fill(gate, 8)
     out = await app.ingest.observations_to_items()
     assert called == [] and out["items"] == 0  # 满了：这批留着不摘

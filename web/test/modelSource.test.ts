@@ -203,7 +203,7 @@ test('来源命名：单模型沿用原规则；多模型填名称拼「名称 �
   assert.equal(draftSourceName('n'.repeat(60), 'm', 1).length, 40)
 })
 
-test('ModelResource UI 辅助：可选 max_inflight 只收 1–64 整数，空 / 越界 / 小数按未填', () => {
+test('ModelResource UI 辅助：可选 max_inflight 收 1–4096 整数，空 / 越界 / 小数按未填', () => {
   assert.equal(parseMaxInflight(''), null)
   assert.equal(parseMaxInflight('   '), null)
   assert.equal(parseMaxInflight(null), null)
@@ -212,7 +212,9 @@ test('ModelResource UI 辅助：可选 max_inflight 只收 1–64 整数，空 /
   assert.equal(parseMaxInflight('64'), 64)
   assert.equal(parseMaxInflight(8), 8)
   assert.equal(parseMaxInflight('0'), null)
-  assert.equal(parseMaxInflight('65'), null)
+  assert.equal(parseMaxInflight('65'), 65)
+  assert.equal(parseMaxInflight('4096'), 4096)
+  assert.equal(parseMaxInflight('4097'), null)
   assert.equal(parseMaxInflight('2.5'), null)
   assert.equal(parseMaxInflight('abc'), null)
   assert.equal(parseMaxInflight(-3), null)

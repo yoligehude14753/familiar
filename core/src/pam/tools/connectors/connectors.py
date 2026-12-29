@@ -267,6 +267,8 @@ class Connectors:
                 "PAM_CONNECTORS_DISCONNECTED": ",".join(sorted(self.disconnected_ids()))}
 
     def _load(self, d: Path) -> dict | None:
+        from ..mcp import mcp_catalog
+
         y, md = d / "connector.yaml", d / "CONNECTOR.md"
         if not y.exists() or not md.exists():
             return None
@@ -282,7 +284,9 @@ class Connectors:
         keys = [str(k) for k in meta.get("config_keys") or []] or None
         configured = self.configured(cid, keys) or not require_auth
         en = self.cfg.language == "en"
-        title = str(meta.get("title") or cid)
+        visible = mcp_catalog.visible_text
+        title = visible(str(meta.get("title") or cid))
+        description = visible(str(meta.get("description") or ""))
         try:
             order = int(meta.get("order"))
         except (TypeError, ValueError):
@@ -293,14 +297,14 @@ class Connectors:
             state = "disconnected"
         else:
             state = "connected"
-        return {"id": cid, "dir": d.name, "title": title, "description": str(meta.get("description") or ""),
-                "name": str((meta.get("title_en") if en else None) or title),
-                "summary": str((meta.get("summary_en") if en else meta.get("summary")) or meta.get("description") or ""),
+        return {"id": cid, "dir": d.name, "title": title, "description": description,
+                "name": visible(str((meta.get("title_en") if en else None) or title)),
+                "summary": visible(str((meta.get("summary_en") if en else meta.get("summary")) or description)),
                 "icon": str(meta.get("icon") or "connector"), "order": order, "state": state,
-                "aliases": [str(a) for a in meta.get("aliases") or []], "include_in_prompt": bool(meta.get("include_in_prompt", False)),
+                "aliases": [visible(str(a)) for a in meta.get("aliases") or []], "include_in_prompt": bool(meta.get("include_in_prompt", False)),
                 "require_auth": require_auth, "learned": bool(si.get("managed")), "status": str(si.get("status") or "active"),
                 "read_commands": [str(x) for x in meta.get("read_commands") or []], "module": str(meta.get("module") or ""),
-                "setup": str((meta.get("setup_en") if en else meta.get("setup")) or ""),
+                "setup": visible(str((meta.get("setup_en") if en else meta.get("setup")) or "")),
                 "path": f"{self.DIR}/{d.name}/CONNECTOR.md", "bins": bins, "configured": configured, "revision": sha256(md),
                 "body": md.read_text(encoding="utf-8")}
 
@@ -343,9 +347,12 @@ class Connectors:
 
     def public(self, c: dict) -> dict:
         """给界面的形状：不含路径、命令行、给模型的 description。没设置好、模块开着且写了 setup 的带一句「在哪配置」。"""
-        out = {"id": c["id"], "name": c["name"], "summary": c["summary"], "icon": c["icon"], "status": c["state"], "aliases": c["aliases"]}
+        from ..mcp import mcp_catalog
+
+        out = {"id": c["id"], "name": mcp_catalog.visible_text(c["name"]), "summary": mcp_catalog.visible_text(c["summary"]),
+               "icon": c["icon"], "status": c["state"], "aliases": c["aliases"]}
         if c.get("setup") and c["state"] == "not_configured":
-            out["setup"] = c["setup"].replace("{config_path}", str(self.config_path))
+            out["setup"] = mcp_catalog.visible_text(c["setup"]).replace("{config_path}", str(self.config_path))
         return out
 
     def _need(self, cid: str) -> dict:
@@ -615,10 +622,12 @@ class Connectors:
             raise KeyError(cid)
         if e.get("kind") == "search_provider":
             if self._takeover(e):
-                raise ValueError("联网搜索已经换成你本机自己的脚本，这里改不了")
+                raise ValueError("Web search uses a custom script. Change it on the Agent Computer." if self._lang() == "en"
+                                 else "联网搜索使用自定义脚本，请在 Agent Computer 上修改。")
             return await self.configure_search(e, values or {}, test)
         if e.get("auth") != "api_key":
-            raise ValueError("这个服务不用填 Key，点「连接」就好")
+            raise ValueError("This service needs no API key. Select Connect." if self._lang() == "en"
+                             else "这个服务无需填写密钥，点「连接」即可。")
         return await self.configure_mcp_key(e, values or {})
 
     def mcp_servers(self) -> list[dict]:
@@ -660,8 +669,8 @@ class Connectors:
             if entry and entry.get("login"):
                 continue  # 内置连接器（飞书）：不是 MCP 服务，不要起进程，按登录状态在下面单列
             # 名字从配置读取，没有就用 server_id；从清单连上的按界面语言取清单里的叫法
-            name = mcp_catalog.pick(entry, "name", lang) if entry else config.get("name", server_id.replace("_", " ").title())
-            summary = mcp_catalog.pick(entry, "summary", lang) if entry else config.get("description", f"MCP server: {server_id}")
+            name = mcp_catalog.pick(entry, "name", lang) if entry else mcp_catalog.visible_text(str(config.get("name", server_id.replace("_", " ").title())))
+            summary = mcp_catalog.pick(entry, "summary", lang) if entry else mcp_catalog.visible_text(str(config.get("description", f"MCP server: {server_id}")))
             # 要 OAuth 登录的远程服务：登录过没登录过、这次是不是因为没登录才起不来，都在这里告诉界面
             auth = str(config.get("auth") or (entry or {}).get("auth") or "none")
             oauth = auth == "oauth" and str(config.get("transport") or "") in ("http", "sse")

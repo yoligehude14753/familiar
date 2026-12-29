@@ -1,4 +1,4 @@
-// macOS 作为 Agent Computer 的 DSH worker：认证和 Worker RPC 复用当前 CoreClient，
+// macOS 作为 Agent Computer 的 DSH / Codex worker：认证和 Worker RPC 复用当前 CoreClient，
 // 任务只在本机专用目录运行，项目目录缺少本机授权映射时由 Python adapter 拒绝。
 import CoreFoundation
 import Foundation
@@ -24,13 +24,41 @@ final class MacAgentWorker {
     private var shutdownTask: Task<Void, Never>?
     private let mappings = AgentProjectDirectoryMappings.shared
 
-    /// 执行设备上报的并发：环境变量显式指定优先，否则按本机 CPU 核数的一半派生；校验到 1..4096（真实 GPU 的 max_num_seqs 可更大）。
-    static func maxConcurrency() -> Int {
-        let raw = ProcessInfo.processInfo.environment["PAM_MAC_WORKER_MAX_CONCURRENCY"]?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let requested = raw.flatMap { Int($0) }
-            ?? max(1, ProcessInfo.processInfo.activeProcessorCount / 2)
-        return min(4096, max(1, requested))
+    /// Python 从 start 帧读取命令数组。未安装的执行器必须省略，不能发送空的 codex_command。
+    static func executors(
+        home: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
+    ) -> (commands: [String: [String]], path: String)? {
+        let pathDirs = (environment["PATH"] ?? "").split(separator: ":").map(String.init)
+        let systemDirs = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+        func find(_ name: String, override: String?, extra: [String]) -> URL? {
+            if let explicit = override?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
+                return isExecutable(explicit) ? URL(fileURLWithPath: explicit) : nil
+            }
+            let userDirs = ([".local/bin", "bin"] + extra).map { home.appendingPathComponent($0).path }
+            var seen = Set<String>()
+            for dir in pathDirs + userDirs + systemDirs where seen.insert(dir).inserted {
+                let file = URL(fileURLWithPath: dir).appendingPathComponent(name)
+                if isExecutable(file.path) { return file }
+            }
+            return nil
+        }
+
+        let dsh = find("dsh", override: environment["PAM_DSH_BIN"] ?? environment["DSH_BIN"],
+                       extra: [".dsh/bin"])
+        let codex = find("codex", override: environment["PAM_CODEX_BIN"] ?? environment["CODEX_BIN"],
+                         extra: [".npm-global/bin", ".npm/bin", ".volta/bin"])
+        guard dsh != nil || codex != nil else { return nil }
+        var commands: [String: [String]] = [:]
+        commands["dsh_command"] = dsh.map { [$0.path] }
+        commands["codex_command"] = codex.map { [$0.path] }
+        // npm 的 codex 通过 /usr/bin/env node 启动，Node 和命令可能分装在不同目录。
+        let node = codex == nil ? nil : find("node", override: nil, extra: [".volta/bin"])
+        let dirs = [dsh, codex, node].compactMap { $0?.deletingLastPathComponent().path }
+        var seen = Set<String>()
+        let path = (dirs + systemDirs).filter { seen.insert($0).inserted }.joined(separator: ":")
+        return (commands, path)
     }
 
     init(client: CoreClient, transport: ShellTransportBridge, onExit: @escaping () -> Void) {
@@ -42,13 +70,12 @@ final class MacAgentWorker {
     func start() throws {
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
-        let dsh = home.appendingPathComponent(".local/bin/dsh")
-        guard fm.isExecutableFile(atPath: dsh.path),
+        guard let executors = Self.executors(home: home),
               let runtime = IngestHub.agentWorkerRuntime(),
               fm.isReadableFile(atPath: runtime.coreSrc.appendingPathComponent(
                 "pam/tools/subagent/agent_worker_client.py"
               ).path) else {
-            throw CoreError.bad("DSH worker runtime unavailable")
+            throw CoreError.bad(L("这台 Mac 暂时无法执行任务。"))
         }
 
         let workspace = home.appendingPathComponent(
@@ -67,10 +94,7 @@ final class MacAgentWorker {
         child.currentDirectoryURL = workspace
         child.environment = [
             "HOME": home.path,
-            "PATH": [
-                dsh.deletingLastPathComponent().path,
-                "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin",
-            ].joined(separator: ":"),
+            "PATH": executors.path,
             "PYTHONPATH": runtime.coreSrc.path + ":" + runtime.diarySrc.path,
             "PYTHONDONTWRITEBYTECODE": "1",
             "PYTHONNOUSERSITE": "1",
@@ -78,6 +102,11 @@ final class MacAgentWorker {
             "LANG": "en_US.UTF-8",
             "LC_ALL": "en_US.UTF-8",
         ]
+        // 只转交显式设置，启动和设备页共用 Python 的解析规则。
+        for key in ["PAM_HOST_WORKER_MAX_CONCURRENCY", "PAM_MAC_WORKER_MAX_CONCURRENCY",
+                    "PAM_WORKER_MAX_CONCURRENCY", "PAM_DSH_WORKER_MAX_CONCURRENCY"] {
+            child.environment?[key] = ProcessInfo.processInfo.environment[key]
+        }
         child.standardInput = toChild
         child.standardOutput = fromChild
         child.standardError = FileHandle.nullDevice
@@ -104,14 +133,14 @@ final class MacAgentWorker {
             Task { @MainActor in self?.consume(data) }
         }
         do {
-            try write([
+            var start: [String: Any] = [
                 "type": "start",
                 "worker_id": Store.nodeID,
-                "dsh_command": [dsh.path],
                 "workspace": workspace.path,
                 "project_roots": projectRoots,
-                "max_concurrency": Self.maxConcurrency(),
-            ])
+            ]
+            for (key, command) in executors.commands { start[key] = command }
+            try write(start)
         } catch {
             stopping = true
             output?.readabilityHandler = nil
@@ -185,24 +214,22 @@ final class MacAgentWorker {
         } catch let error as CoreError {
             guard !stopping else { return }
             let code: String
-            let message: String
-            switch error {
-            case .remote(let c, let m): code = c; message = m
-            default: code = "offline"; message = error.localizedDescription
-            }
+            if case .remote(let c, _) = error { code = c } else { code = "offline" }
+            NSLog("Mac task request failed: %@", code)
             try? write(["type": "reply", "id": id, "ok": false,
-                        "error": ["code": code, "message": message]])
+                        "error": ["code": code, "message": error.localizedDescription]])
         } catch {
             guard !stopping else { return }
+            NSLog("Mac task connection failed: %@", String(describing: error))
             try? write(["type": "reply", "id": id, "ok": false,
-                        "error": ["code": "offline", "message": "主机连接已断开"]])
+                        "error": ["code": "offline", "message": L("连接已断开")]])
         }
     }
 
     private func write(_ frame: [String: Any]) throws {
-        guard let input else { throw CoreError.bad("DSH worker pipe closed") }
+        guard let input else { throw CoreError.bad(L("任务已中断。")) }
         let data = try JSONSerialization.data(withJSONObject: frame, options: [.sortedKeys])
-        guard data.count <= Self.maxFrameBytes else { throw CoreError.bad("DSH worker frame too large") }
+        guard data.count <= Self.maxFrameBytes else { throw CoreError.bad(L("数据量太大，请减少内容后重试。")) }
         var line = data
         line.append(0x0A)
         try input.write(contentsOf: line)

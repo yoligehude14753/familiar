@@ -11,14 +11,13 @@
 #
 # PAM_GROUP=0 时**装配四处硬门控**（与 pam.edition 的 WP-01 同一套做法，四处口径一致：不注册 = 调用回
 # unknown_method / HTTP 404，不是 403、也不是运行期的 module_disabled —— 那两种都等于承认「这里本来有东西」）：
-#   1) 模块清单  modules.load_registry()       → filter_specs()：5 个 id 整条不进清单（modules.list 里没有、enabled() 恒 false）
-#   2) RPC 域    entry.rpc.domains()           → closed_modules()：team.rpc / project.rpc / iteration.rpc / review.rpc /
-#                                                share_sync.rpc 一个都不登记，它们拥有的 45 个方法全是 unknown_method
+#   1) 模块清单  modules.load_registry()       → filter_specs()：整组不进清单（modules.list 里没有、enabled() 恒 false）
+#   2) RPC 域    entry.rpc.domains()           → closed_modules()：整组不登记，调用返回 unknown_method
 #   3) HTTP 路由 entry.gateway_edge.make_app() → enabled()：/v1/shared/{token}[/…]、/v1/artifacts/{id}/member、
 #                                                /v1/files/{id}/member 不挂，落到兜底静态路由的 404
-#   4) 事件      modules.Modules.event_ok()    → silent()：这 5 个模块 owns.events 里的事件不发（app.bus.gate 就是它）
+#   4) 事件      modules.Modules.event_ok()    → silent()：整组 owns.events 里的事件不发（app.bus.gate 就是它）
 # 同一个判定还被装配层用来少装两样：回合收尾的采集管线（iteration，app._ingestion_pipeline）与它的排空；
-# 以及那 5 个域带出来的后台作业 / 调度（域不注册就没有东西去创建它们）。
+# 以及这些域带出来的后台作业 / 调度（域不注册就没有东西去创建它们）。
 #
 # 端上：/v1/health 的 features.group 与 hello_ok.client_config.features.group 是同一个值。必须另有这个字段 ——
 # 模块表里没有的 id 端上按「开着」处理（没有模块表的旧 Core 也这么判），所以「这一份构建里根本没有 Group」只能靠它说清楚。
@@ -38,7 +37,7 @@ ON, OFF = "1", "0"
 VALUES = (ON, OFF)
 EXIT_INVALID = 2  # 环境变量写错时的退出码（与 pam.edition / 命令行参数错同一档）
 
-GROUP_MODULES: tuple[str, ...] = ("team", "project", "iteration", "review", "share_sync")
+GROUP_MODULES: tuple[str, ...] = ("team", "project", "iteration", "review", "share_sync", "bots", "groups")
 """整组 Group 功能的模块 id —— 唯一真源。别的文件不再列第二份名单（方法名 / 事件名 / HTTP 前缀都从 REGISTRY.toml 现读）。"""
 
 OWN_KEYS = ("rpc", "jobs", "job_ids", "http", "events")  # 需要按名字反查归属的五类（与 modules.OWN_KEYS 同口径的子集）
@@ -81,7 +80,7 @@ def summary() -> dict:
 
 
 def closed(module_id: str) -> bool:
-    """这个模块 id 在本次构建里是不是整组不存在（PAM_GROUP=0 的 5 个）。别处的 if 一律问这一句。"""
+    """这个模块 id 在本次构建里是否被裁掉。别处的 if 一律问这一句。"""
     return module_id in GROUP_MODULES and not current()
 
 
@@ -91,7 +90,7 @@ def closed_modules() -> tuple[str, ...]:
 
 
 def filter_specs(specs: list) -> list:
-    """模块清单的唯一过滤口（modules.load_registry 调）：PAM_GROUP=0 时这 5 条整条不进清单。"""
+    """模块清单的唯一过滤口（modules.load_registry 调）：PAM_GROUP=0 时整组不进清单。"""
     if current():
         return specs
     return [s for s in specs if s.id not in GROUP_MODULES]
@@ -106,7 +105,7 @@ _owns: dict[str, tuple[str, ...]] = {}
 
 
 def owns(key: str) -> tuple[str, ...]:
-    """这 5 个模块在注册表里登记的某一类名字（rpc / events / jobs / job_ids / http）—— 不管当前构建有没有剔掉它们。
+    """这组模块在注册表里登记的某一类名字（rpc / events / jobs / job_ids / http）—— 不管当前构建有没有剔掉它们。
 
     模块 id 由 GROUP_MODULES 定，名字从 modules/REGISTRY.toml 现读：不在这里手抄第二份方法名 / 事件名清单，
     登记表改了这里自动跟上（tests/test_group_variant.py 用 proto/methods.json 对账）。"""
@@ -122,7 +121,7 @@ def owns(key: str) -> tuple[str, ...]:
 
 
 def silent(name: str) -> bool:
-    """这条事件在本次构建里该不该发：PAM_GROUP=0 且它属于这 5 个模块的 owns.events → 不发。
+    """这条事件在本次构建里该不该发：PAM_GROUP=0 且它属于这组模块的 owns.events → 不发。
     （清单里已剔掉它们，Modules._owner 查不到归属，所以归属要在这里独立算。）"""
     return not current() and _match(owns("events"), name)
 

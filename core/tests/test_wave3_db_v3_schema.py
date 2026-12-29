@@ -204,6 +204,45 @@ def test_migration_backfills_session_seq_ties_and_compaction_bounds(tmp_path):
         db.close()
 
 
+def test_migration_bulk_session_seq_matches_window_with_update_trigger(tmp_path):
+    pam = build_v2_pam(tmp_path)
+    c = sqlite3.connect(pam)
+    c.row_factory = sqlite3.Row
+    try:
+        c.executemany("INSERT INTO sessions(session_id,kind,created_at,updated_at) VALUES(?,'chat',0,0)",
+                      [(f"bulk{i}",) for i in range(64)])
+        # 交错会话、乱序和同时间、已压缩消息、无父会话的消息、稀疏 rowid。
+        c.executemany("INSERT INTO messages(rowid,message_id,session_id,role,created_at,compacted) "
+                      "VALUES(?,?,?,'user',?,?)",
+                      ((10 + i * 3, f"b{i}", f"bulk{i % 65}", (i * 7) % 19, i % 2) for i in range(12000)))
+        expected = dict(c.execute("SELECT rowid, ROW_NUMBER() OVER "
+                                  "(PARTITION BY session_id ORDER BY created_at, rowid) FROM messages"))
+        # 还原旧库 AFTER UPDATE 触发器对执行计划的影响，同时统计重复写入。
+        c.execute("CREATE TEMP TABLE writes(rid INTEGER)")
+        c.execute("CREATE TEMP TRIGGER capture AFTER UPDATE ON messages BEGIN INSERT INTO writes VALUES(NEW.rowid); END")
+        c.commit()
+        c.execute("BEGIN IMMEDIATE")
+        steps = 0
+
+        def count_steps():
+            nonlocal steps
+            steps += 1
+            return steps > 2000  # 超过 2000 万条虚拟机指令即中断，避免退回逐行扫描全库排名
+
+        c.set_progress_handler(count_steps, 10000)
+        AS._apply_v3_schema(c)
+        c.set_progress_handler(None, 0)
+        assert dict(c.execute("SELECT rowid, session_seq FROM messages")) == expected
+        assert c.execute("SELECT count(*) FROM writes").fetchone()[0] == len(expected)
+        AS._apply_v3_schema(c)
+        assert c.execute("SELECT count(*) FROM writes").fetchone()[0] == len(expected)
+        assert c.in_transaction
+        c.rollback()
+        assert _version(pam) == 2 and "session_seq" not in _cols(pam, "messages")
+    finally:
+        c.close()
+
+
 def test_migration_paired_backup_manifest_verified(tmp_path):
     pam = build_v2_pam(tmp_path)
     DB(pam).close()
@@ -359,16 +398,25 @@ def test_drop_upgrade_copies_removes_pre_and_pair_trees(tmp_path):
 
 
 def test_v3_reopen_missing_agent_fails_closed_and_restores_pair(tmp_path):
-    """v3 重开时缺 agent_sessions.db：不能静默建空库，要恢复成对迁移快照并报错；再次打开从恢复出的 v2 无损迁移。"""
+    """v3 重开时缺 agent_sessions.db：无在途迁移日志时必须 fail closed 且保留较新的 v3 主库（绝不自动拿旧快照覆盖新增聊天）；
+    仅在存在未完成迁移日志时自动回滚成对快照并从 v2 无损重迁。"""
     pam = build_v2_pam(tmp_path)
     DB(pam).close()
     agent = tmp_path / "agent_sessions.db"
     assert agent.is_file() and _version(pam) == 3
     for p in (agent, Path(str(agent) + "-wal"), Path(str(agent) + "-shm")):
         p.unlink(missing_ok=True)
+    # 无在途迁移日志：fail closed，保留健康 v3 主库，不自动用旧快照销毁当前代（P0-02）
     with pytest.raises(AS.AgentMigrationError):
         DB(pam)
-    # 失败时已恢复成对迁移前快照：pam 回 v2、外库不留在数据目录、journal 清掉
+    assert _version(pam) == 3 and not agent.exists()
+    # 模拟迁移尚未完成时留下的迁移日志：此时允许自动恢复成对迁移前快照并从 v2 无损重迁
+    snap = next((tmp_path / "backups").glob("migration-v2-v3-*"))
+    (tmp_path / "agent_sessions.migration.json").write_text(
+        json.dumps({"phase": "switching", "snapshot": snap.name}), encoding="utf-8"
+    )
+    with pytest.raises(AS.AgentMigrationError):
+        DB(pam)
     assert _version(pam) == 2 and not agent.exists()
     assert not (tmp_path / "agent_sessions.migration.json").exists()
     # 再打开照常做 v2 -> v3，数据完整回来

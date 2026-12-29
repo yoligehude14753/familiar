@@ -8,6 +8,20 @@ import './dom-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { relayInputError } from '../src/components/ShareRelay'
+import { readFileSync } from 'node:fs'
+import { shareStateHint } from '../src/lib/shareCode'
+
+test('分享页只提示一次缺少通道，兑换页仍有指引，空地址不能标为正在用', () => {
+  const page = readFileSync('src/pages/ShareCompute.tsx', 'utf8')
+  const relay = readFileSync('src/components/ShareRelay.tsx', 'utf8')
+  assert.ok(page.includes('const hint = shareStateHint(st, t)'))
+  assert.ok(page.includes("st !== 'no_relay' && <span"))
+  assert.match(page, /<ShareRelayCard \/>/)
+  assert.ok(relay.includes("need && !d.current") && relay.includes("shareStateHint('no_relay', t)"))
+  assert.match(relay, /\{d\.current && <div[^\n]+t\('正在用'\)/)
+  assert.doesNotMatch(relay, /t\('还没设置'\)/)
+  assert.equal(shareStateHint('no_relay', (s) => s), '还没设置通道，算力链接兑换不了。填你自己的通道地址。')
+})
 
 /** 两句错话（和组件里 t() 的中文原文一致） */
 const NOT_A_CHANNEL = '这里填的是通道地址，不是算力链接。算力链接请填在上面的输入框。'

@@ -62,8 +62,9 @@ enum BulkRoute {
         }
         // 没有直连入口：Noise 连着就另开第二条加密连接传（BulkConn.swift），聊天那条隧道留给聊天；开不了时 TunnelURLProtocol 退回聊天隧道
         if size >= minBytes, tunnelUp, !out.contains(where: { $0.direct }) { out.append(Base(url: connBase, direct: false, conn: true)) }
-        // 隧道兜底：当前入口（中继路径 /h/<id> 不在隧道范围内，那种就只剩直连入口或原样）
-        out.append(Base(url: a, direct: false))
+        // 隧道兜底：当前入口。中继地址 <relay>/h/<id> 的 HTTP 在隧道里打到 Core 的 /v1/...，不剥 /h/<id> 会 404
+        let fallback = a.replacingOccurrences(of: #"/h/[a-z2-7]{16}$"#, with: "", options: .regularExpression)
+        out.append(Base(url: fallback, direct: false))
         return out
     }
 

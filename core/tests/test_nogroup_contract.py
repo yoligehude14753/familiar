@@ -49,8 +49,8 @@ def _side(label: str, extra: set[str], missing: set[str]) -> str:
 
 
 def _group_domains() -> set[str]:
-    """五个 Group 模块对应的 RPC 域（pam/entry/rpc.py 的 DOMAINS 里按「<模块>.rpc」登记的）。"""
-    return {f"{mid}.rpc" for mid in ng.GROUP_MODULES}
+    """无 Group 版移除的 RPC 域（团队模块登记为「<模块>.rpc」，bots/groups 在 entry/rpc.py 里直接按模块名登记）。"""
+    return {mid if mid in ("bots", "groups") else f"{mid}.rpc" for mid in ng.GROUP_MODULES}
 
 
 # ───────────── ① nogroup == 全集 − group ─────────────

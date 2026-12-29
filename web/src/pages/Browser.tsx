@@ -154,7 +154,12 @@ function Viewer({ id, takeover, back }: { id: string; takeover: boolean; back: (
   // tunnel=1：经中继连着时，vnc 页的两条 WebSocket（RPC、画面）交给本页走 Noise 隧道（中继不转普通 WS；HTTP 部分 Service Worker 本来就转进隧道）
   // B8：令牌走 `#fragment`（httpUrl 默认就是），不进查询串——noVNC 页自己 `location.hash` 取（browser/vnc.html 已是 hash 优先），
   // 片段不会被发给服务端，也不会进 Referer / 历史记录 / 代理日志。
-  const [src] = useState(() => c.httpUrl(`/v1/browser/vnc?task=${encodeURIComponent(id)}&embed=1&lang=${lang}${takeover ? '&takeover=1' : ''}${c.viaRelay() && hasWsTunnel() ? '&tunnel=1' : ''}&host=${encodeURIComponent(location.origin)}`))
+  const [src] = useState(() => {
+    const path = `/v1/browser/vnc?task=${encodeURIComponent(id)}&embed=1&lang=${lang}${takeover ? '&takeover=1' : ''}${c.viaRelay() && hasWsTunnel() ? '&tunnel=1' : ''}&host=${encodeURIComponent(location.origin)}`
+    const token = c.session?.access_token
+    // 原生壳的 httpUrl 不带长期令牌（不走浏览器同源 / 服务端注入）；noVNC 页自己从 #fragment 读令牌（LAN 直连鉴权用）
+    return c.httpUrl(token ? `${path}#access_token=${encodeURIComponent(token)}` : path)
+  })
   const origin = new URL(src).origin
 
   useEffect(() => {

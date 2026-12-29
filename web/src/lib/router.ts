@@ -137,6 +137,7 @@ export function defaultBack(loc: RouteLocation): RouteLocation {
     if (p === 'advanced') return { page: 'settings' }
     return { page: 'chat' } // 管理页本身是一级页
   }
+  if (page === 'devices' && loc.q?.d) return { page: 'devices' }
   if (page === 'workflow_run') return { page: 'workflows' } // 运行详情挂在工作流页下
   if (page === 'goals' && (loc.q?.v || loc.q?.grp || loc.q?.g)) return { page: 'goals' }
   if (page === 'diaries' && loc.q?.d) return { page: 'diaries' }

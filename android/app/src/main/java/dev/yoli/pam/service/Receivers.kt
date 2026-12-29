@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.RemoteInput
 import dev.yoli.pam.App
+import dev.yoli.pam.R
 import kotlinx.coroutines.launch
 
 class BootReceiver : BroadcastReceiver() {
@@ -44,7 +45,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         val locked = NotifyPrefs.appLocked(context)
         when (intent.action) {
             ACTION_HAND_BACK -> intent.getStringExtra(Notifier.EXTRA_RUN)?.let { dev.yoli.pam.hands.PhoneTaskRunner.handBack(it) }
-            ACTION_PHONE_STOP -> dev.yoli.pam.hands.PhoneTaskRunner.cancel(null, "你在手机通知上点了停止")
+            ACTION_PHONE_STOP -> dev.yoli.pam.hands.PhoneTaskRunner.cancel(null, context.getString(R.string.phone_step_stop_notification))
             ACTION_DISMISS -> intent.getStringExtra(Notifier.EXTRA_APPROVAL)?.let { n.approvalDismissed(it.ifEmpty { null }) }
                 ?: n.dismissed(intent.getIntExtra(Notifier.EXTRA_KIND, 0), intent.getStringExtra(Notifier.EXTRA_SESSION))
             ACTION_REPLY -> {

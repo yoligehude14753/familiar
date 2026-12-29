@@ -411,8 +411,12 @@ async def test_event_wakes_coalesce_and_spin_starts_one_round(idle, fake_llm):
 
 
 async def test_tick_keeps_reserved_slot_when_started_round_finishes_mid_tick(idle, monkeypatch):
+    from pam.model.concurrency import set_override
+
     app = idle
     loops = app.loops
+    set_override({"runs.background": 3})  # 两圈并发、另留一个工单位，不能依赖测试模型的默认容量。
+    assert app.background.free() == 3
     ids = [start(app, title=f"自己开的事 {i}") for i in range(3)]
     at = now() + 1
     loops._polled = loops._presets_at = loops._swept = loops._retire_checked = at
@@ -441,6 +445,7 @@ async def test_tick_keeps_reserved_slot_when_started_round_finishes_mid_tick(idl
     monkeypatch.setattr(loops, "_claim_round", claim)
     assert await loops.tick(at) == 2  # 这一拍仍只开两个：给排着的工单留一个位子
     await asyncio.gather(*loops.running, return_exceptions=True)
+    assert first_done.is_set() and [len(loops.runs(gid)) for gid in ids] == [1, 1, 0]
 
 
 # ---------- summarize：待摘要探测在登记线程 SELECT 1 LIMIT 1 ----------

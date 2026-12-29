@@ -516,6 +516,33 @@ def test_scan_usage_body_dedups_cross_device_active_aggregate_sessions(
     assert by_id["claude"]["tokens_total"] == FULL_TOTAL
 
 
+@pytest.mark.parametrize("disabled", ["mac-a", "mac-b"])
+@pytest.mark.parametrize("disabled_input", [400, 900])
+def test_disabled_device_cannot_displace_enabled_copy_before_dedup(tmp_path, monkeypatch, disabled, disabled_input):
+    home = tmp_path / "home"
+    monkeypatch.setenv("PAM_AGENT_HOME", str(home))
+    monkeypatch.setenv("PAM_HOME", str(home / ".pam"))
+    key = _session_key("shared-500")
+    usage = {"input": 400, "output": 100, "cached_input": 0, "cache_write": 0, "reasoning": 0}
+    db = _aggregate_db(home)
+    try:
+        for device in ("mac-a", "mac-b"):
+            # 禁用副本即便报告了更多用量，也不能胜出或给有效副本制造冲突。
+            amounts = usage | {"input": disabled_input} if device == disabled else usage
+            session = _agg_session(key, slices=[_agg_slice(key, usage=amounts)])
+            aggregate.apply(db, _agg_payload(device, generation=f"{device}-1", sessions=[session]),
+                            expected_device=device)
+        assert len(aggregate.active_sessions(db, year=YEAR, source="claude", device_id=None, dedup=False)) == 2
+    finally:
+        db.close()
+    ctx = FamiliarContext(sources_disabled_devices=(("claude", disabled),))
+    now = datetime(YEAR, 6, 1, tzinfo=TZ)
+    report = census.scan(home=home, year=YEAR, now=now, tz=TZ_NAME, ctx=ctx, workers=1, cache=False)
+    assert (report["sessions"]["total"], report["tokens"]["total"]) == (1, 500)
+    totals = census._scan_usage_body(ctx, home, TZ, TZ_NAME, now)
+    assert (totals["sessions"], totals["tokens_total"]) == (1, 500)
+
+
 def test_scan_usage_body_opaque_key_scopes_by_source_and_key_not_device(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

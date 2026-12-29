@@ -47,6 +47,22 @@ async def test_tier1_claim_without_tool_trace_warns(app, fake_llm):
     assert meta["unverified_completion_claim"]["family"] == "schedule" and meta["unverified_completion_claim"]["matched"] == ["设好", "提醒"]
 
 
+async def test_grounding_memory_claim_needs_successful_note(app, fake_llm):
+    fake_llm.push("好，我记住了。")
+    turn = await app.agent.run_turn("请记住我喜欢早上开会", session_id="main")
+    warning = last_meta(app, turn)[grounding.WARNING]
+    assert warning["family"] == "memory" and warning["expected"] == ["memory.note"]
+    assert warning["matched"] == ["记住了", "记住"] and turn["text"] == "好，我记住了。"
+    for text in ("已记住", "已经记住", "记住了"):
+        state = {"status": "done", "text": text, "tool_calls": []}
+        assert [w["family"] for w in grounding.check(state)] == ["memory"]
+        call = {"name": "memory.note", "status": "ok", "content": '{"stored": true}'}
+        assert not grounding.check({**state, "tool_calls": [call]})
+        assert grounding.check({**state, "tool_calls": [{**call, "content": '{"stored": false}'}]})
+    for text in ("还没记住了", "我并未记住", "请记住这条偏好", "我会记住"):
+        assert not grounding.claims(text)
+
+
 async def test_tier1_negated_claim_is_not_a_claim(app, fake_llm):
     """口头否定不算声称完成（「还没设好」）：告警不能拿否定句报人。"""
     fake_llm.push("这个提醒还没设好，我这就去建。")

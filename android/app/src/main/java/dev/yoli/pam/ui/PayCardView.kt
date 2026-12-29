@@ -21,7 +21,7 @@ data class Txt(val res: Int? = null, val args: List<String> = emptyList(), val r
 }
 
 data class PayRowView(val key: String, val label: Txt, val value: String, val warn: Boolean, val note: String?)
-data class PayCardModel(val cat: Txt, val head: Txt, val notice: Txt, val rows: List<PayRowView>, val lines: List<String>, val status: Txt?)
+data class PayCardModel(val cat: Txt, val head: Txt, val notice: Txt?, val rows: List<PayRowView>, val lines: List<String>, val status: Txt?)
 
 object PayCardView {
     /** 行标签按 key 换成界面语言；认不出的 key 照 Core 给的 label */
@@ -40,8 +40,8 @@ object PayCardView {
     /** 老 Core 没给 rows 时按原来的字段拼（商品 / 金额 / fields），不猜地址时效 */
     private fun legacy(c: ApprovalCard, sep: String): List<PayRow> {
         val out = mutableListOf<PayRow>()
-        if (c.items.isNotEmpty() && c.screenshotUrl == null) out += PayRow("items", "商品", c.items.joinToString(sep), note = if (c.itemsPartial) dev.yoli.pam.tr(R.string.apr_items_partial) else null)
-        money(c.amountMinor, c.currency, c.amount).takeIf { it.isNotBlank() }?.let { out += PayRow("amount", "金额", it) }
+        if (c.items.isNotEmpty() && c.screenshotUrl == null) out += PayRow("items", "", c.items.joinToString(sep), note = if (c.itemsPartial) dev.yoli.pam.tr(R.string.apr_items_partial) else null)
+        money(c.amountMinor, c.currency, c.amount).takeIf { it.isNotBlank() }?.let { out += PayRow("amount", "", it) }
         c.fields.forEach { (k, v) -> if (v.isNotBlank()) out += PayRow("field", k, v, warn = c.amountMissing && k == "金额") }
         return out
     }
@@ -52,8 +52,9 @@ object PayCardView {
         val s = PayStage.of(c.stage)
         val rows = (c.rows ?: legacy(c, dev.yoli.pam.tr(R.string.apr_sep))).map { PayRowView(it.key, label(it), it.value, it.warn, it.note) }
         val status = when (a.status) { "approved" -> Txt(s.allowed); "denied" -> Txt(s.denied); "timed_out" -> Txt(s.expired); else -> null }
+        val showPhoneNotice = c.reviewOn == "phone" && !(c.itemsPartial && rows.any { it.key == "items" })
         return PayCardModel(Txt(s.cat), if (m.isNotBlank()) Txt(s.head, listOf(name, m)) else Txt(s.headAny, listOf(name)),
-            Txt(if (c.reviewOn == "phone") R.string.apr_pay_note_phone else R.string.apr_pay_note), rows, c.lines.map { it.name }, status)
+            if (showPhoneNotice) Txt(R.string.apr_pay_note_phone) else null, rows, c.lines.map { it.name }, status)
     }
 
     fun rowsOf(c: JsonObject): List<PayRow>? = (c["rows"] as? kotlinx.serialization.json.JsonArray)?.mapNotNull { (it as? JsonObject)?.let(PayRow::parse) }

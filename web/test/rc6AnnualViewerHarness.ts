@@ -17,6 +17,12 @@ function fakeElement(id: string) {
   return {
     id,
     textContent: '',
+    style: {} as Record<string, string>,
+    children: [] as any[],
+    disabled: false,
+    append(...nodes: any[]) { this.children.push(...nodes) },
+    after(node: any) { this.children.push(node) },
+    replaceChildren(...nodes: any[]) { this.children = nodes },
     hidden: false,
     dataset: {} as Record<string, string>,
     href: '',
@@ -72,6 +78,7 @@ export function installAnnualViewerHarness(fragment: string = ''): ViewerHarness
   elements['report-frame'].contentWindow = { marker: 'report-frame-window' }
   const doc = {
     title: '',
+    createElement(tag: string) { return fakeElement(tag) },
     querySelector(selector: string) { return elements[selector.replace(/^#/, '')] ?? null },
     addEventListener() {},
     removeEventListener() {},

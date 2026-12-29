@@ -15,13 +15,13 @@ import { JoinError } from '../lib/join'
 import { parseEntryInput } from '../lib/engineSetup'
 import { Icon } from './Icon'
 import { t } from '../lib/i18n'
-import { readClipboardCode, savePendingCode, rememberFrom, shortCode } from '../lib/shareCode'
+import { findCode, isDismissed, readClipboardCode, savePendingCode, rememberFrom, shortCode } from '../lib/shareCode'
 import { holdForeground } from '../lib/onboarding'
 import { finishSetup, installCommand, join, resumeJoin, setupErrorText, forgetDeviceId, deviceIdOwnedByShell, ClaimError, type Join } from '../lib/ownMachine'
 import { copyNow } from '../lib/clipboard'
 // 扫码取景层按需加载：它带着 jsQR（≈46 KB gz，只给没有 BarcodeDetector 的浏览器用），不进首屏关键路径
 const QrLiveScan = lazy(() => import('./QrLiveScan').then((m) => ({ default: m.QrLiveScan })))
-import { hasLocalCore, isNative, nativeCall } from '../lib/bridge'
+import { hasLocalCore, isMacShell, isNative, isShellFirstOpen, nativeCall } from '../lib/bridge'
 import { localCoreOffer } from '../lib/noServer'
 import { downloadHref, joinLinkTtlText } from '../lib/installHint'
 import { LOCAL_STEPS, etaText, failDetail, failLine, resumeLine, stepMarks, type LocalProgress } from '../lib/localInstall'
@@ -279,9 +279,9 @@ export function OwnMachineSetup({ onDone, onBack }: { onDone: () => void; onBack
 // ---- RunHere：Windows 壳带本机核时「将这台电脑设为我的 Agent Computer」：分步进度和预计时间；装的时候可以离开这一页
 // （壳里接着装，装好自己换过去），回来时从壳读进度接着显示；没装成壳发系统通知，回到这一页还留着哪一步、什么原因（lib/localInstall）
 // autoStart：刚在本页粘了算力链接 / 点了「一键转本机装」——直接开始本机核安装/连接（对齐 macOS FirstOpenView 粘贴口令即装）。
-// computeCode：剪贴板里识别到的那条算力链接（D3）。安装按钮就写「安装并自动接上算力」；**点下去先把它写进壳那份暂存**
+// computeCode：用户确认的算力链接优先，其次才是剪贴板候选。只在开始安装时交给壳一次。
 // （share.pending.set，跨 origin 唯一通道）——装完壳把页面从 app://familiar 换到 Core 源，那个源的 localStorage 读不到这里的暂存。 ----
-function RunHere({ autoStart = false, computeCode = '' }: { autoStart?: boolean; computeCode?: string }) {
+function RunHere({ autoStart = 0, computeCode = '' }: { autoStart?: number; computeCode?: string }) {
   const [busy, setBusy] = useState(false)
   const [prog, setProg] = useState<LocalProgress | null>(null)
   const [resumed, setResumed] = useState(false) // 上次安装做到一半 Familiar 就没了：这次自动接着装，页面说一声
@@ -295,23 +295,29 @@ function RunHere({ autoStart = false, computeCode = '' }: { autoStart?: boolean;
       const r = await nativeCall<{ installing: boolean; progress: LocalProgress | null; interrupted?: boolean }>({ type: 'localcore.progress' })
       if (live && r) {
         setBusy(r.installing); setProg(r.progress)
-        if (r.interrupted && !resumeTried.current) { resumeTried.current = true; setResumed(true); void run() }
+        if (r.interrupted && !resumeTried.current) { resumeTried.current = true; setResumed(true); void install() }
       }
     }
     void read()
     const h = setInterval(() => void read(), 1000)
     return () => { live = false; clearInterval(h) }
   }, [])
-  const run = async () => {
-    stashForShell(computeCode) // P1-a：点安装这一刻就把算力链接交给壳，别等装完再找
+  // 续装沿用壳已经保存的选择，轮询闭包里的首帧剪贴板不能再写回去。
+  const install = async () => {
     setBusy(true); setProg({ step: 'prepare', state: 'running' })
     await nativeCall<{ ok: boolean }>({ type: 'localcore.install' }) // 成功时壳换到本机核的页面；失败原因从 localcore.progress 读
   }
+  const run = async () => {
+    stashForShell(computeCode)
+    resumeTried.current = true
+    await install()
+  }
   // 粘贴算力链接后不用再点一次按钮：直接开始装（以前只把那串口令存起来，页面上什么都不发生，看着像坏了）
-  const autoRan = useRef(false)
+  const autoRan = useRef(0)
   useEffect(() => {
-    if (!autoStart || autoRan.current) return
-    autoRan.current = true
+    if (!autoStart || autoRan.current === autoStart) return
+    autoRan.current = autoStart
+    if (busy) { stashForShell(computeCode); return }
     void run()
   }, [autoStart]) // eslint-disable-line react-hooks/exhaustive-deps
   const marks = stepMarks(prog)
@@ -484,6 +490,10 @@ export type ShareCheckReply =
 export type ClipState = 'online' | 'offline' | 'unknown' | 'unchecked' | 'invalid'
 export type ClipCompute = { code: string; label: string; state: ClipState }
 
+export function installComputeCode(chosenCode: string, clip: ClipCompute | null): string {
+  return chosenCode || (clip && clip.state !== 'invalid' ? clip.code : '')
+}
+
 /** ok:false 的 kind 里，只有这些是「这条码本身不行了」；network / clock / later 是「这次没验成」，留给 unchecked */
 const CLIP_DEAD_KINDS = new Set(['format', 'invalid', 'revoked', 'expired', 'kicked', 'full', 'used_up'])
 
@@ -527,6 +537,12 @@ export function finishShellFirstOpen(onFailure: () => void, timeoutMs = 3000): (
   return cancel
 }
 
+export function joinHelp(expanded: boolean) {
+  return expanded
+    ? t('已经有 Familiar 了？在它的 设置 › 设备 › 添加手机或电脑 里生成一条加入链接（有效期最长 {0}，只能用一次），粘贴到上面。', joinLinkTtlText())
+    : t('已经有 Familiar 了？在它的 设置 › 设备 › 添加手机或电脑 里生成一条加入链接（有效期最长 {0}，只能用一次），点「连接我已有的 Agent Computer」粘贴进来。', joinLinkTtlText())
+}
+
 export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览器里从加入页点进来时给：首屏的「← 返回」回到那一页（没有可回的页不给，不画返回） */ onExit?: () => void }) {
   const offer = localCoreOffer({ native: isNative(), localCore: hasLocalCore(), ua: navigator.userAgent })
   const phone = isPhoneOffer(offer)
@@ -543,12 +559,18 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
     wasServer.current = server
   }, [server])
   // 桌面上粘贴了算力链接 / 弹窗里点了「转本机装」：立刻走本机核安装/连接，不让用户以为「什么都没发生」
-  const [startHere, setStartHere] = useState(false)
+  const [startHere, setStartHere] = useState(0)
+  const [chosenCode, setChosenCode] = useState('')
   // 零常驻输入框：次按钮「连接我已有的 Agent Computer」点开才出那唯一一个粘贴框；手机上换成一行的「粘贴加入链接」
   const [joinOpen, setJoinOpen] = useState(false)
   const [pasteOpen, setPasteOpen] = useState(false)
   // 剪贴板识别到的算力链接（D3：llmini 复制算力链接冷启 Windows 壳时自动亮欢迎卡）
-  const [clip, setClip] = useState<ClipCompute | null>(null)
+  // Mac 在文档开始时已读过剪贴板，null 也是确定结果。首帧就用它，不在挂载后改按钮。
+  const initialCode = isMacShell() && isShellFirstOpen() ? (window as any).__PAM_NATIVE__?.first_open_clipboard_code : undefined
+  const [clip, setClip] = useState<ClipCompute | null>(() => {
+    const code = findCode(initialCode)
+    return code && !isDismissed(code) ? { code, label: '', state: 'unknown' } : null
+  })
   // 误粘算力链接 / API Key 的纠偏弹窗（D6）
   const [misuse, setMisuse] = useState<EntryMisuse | null>(null)
   /** 手机上误粘时只给一句提示（手机不消费、不暂存算力，docs/design/onboarding.md §手机只读） */
@@ -556,7 +578,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
   /** 复制失败时把算力链接原样摆出来给用户手动复制（D2 的兜底，同 site/public/s.html 的做法） */
   const [manual, setManual] = useState('')
 
-  // D3：挂载时读一次剪贴板。壳里走 nativeCall clipboard.share_code（windows/src/bridge.ts 早就有了，Mac 壳同一套），
+  // 未提供首屏快照的壳和浏览器在挂载时读一次剪贴板。
   // 读到再问一次分享通道（share.check）拿署名和分享人是否在线；壳没收这条能力 / 浏览器没授权都安静地什么都没有。
   // 回包三种形态要分开（P1 复审 3）：ok:false = 这条码不能用了（不能伪装成「分享人离线」）；null = 没这项能力 / 没问到；
   // ok:true 且 skipped = 通道没验——后两种都不显示在线状态。
@@ -564,7 +586,8 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
     if (phone) return
     let live = true
     void (async () => {
-      const code = await readClipboardCode()
+      const preset = initialCode !== undefined ? findCode(initialCode) : null
+      const code = initialCode !== undefined ? (preset && !isDismissed(preset) ? preset : null) : await readClipboardCode()
       if (!live || !code) return
       const ck = await nativeCall<ShareCheckReply>({ type: 'share.check', code })
       if (!live) return
@@ -579,7 +602,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
     if (phone) return // 手机不消费、不暂存（只提示回电脑）
     if (text) rememberFrom(text)
     savePendingCode(code)
-    stashForShell(text || code)
+    setChosenCode(code)
   }
   /** 复制算力链接给装好的 Familiar 用（D2）：成功说清「装好自动接上」；失败就把链接原样摆出来让用户手动复制，
    *  绝不能吞掉失败还报成功——剪贴板受限时那是唯一的跨域续接手段 */
@@ -592,7 +615,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
     setMisuse(null)
     if (phone) return // 兜底：手机这条路根本不该走到这里
     if (m.kind === 'share') keepCompute(m.code, m.text)
-    if (installsHere) { setStartHere(true); return }
+    if (installsHere) { setStartHere(n => n + 1); return }
     const text = m.kind === 'share' ? m.text : ''
     // 先发起复制（同步 execCommand 路径，还在这次点击的激活里），再开下载页；失败由 copyForApp 落到手动复制
     if (text) copyForApp(text, t('算力链接已复制到剪贴板，装好 Familiar 后会自动接上。'))
@@ -601,11 +624,12 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
   }
   /** 主按钮（浏览器）：这台电脑上还没有 Familiar —— 打开下载页；剪贴板有算力链接就顺手写进剪贴板让装好的 App 接上（D2） */
   const download = () => {
-    if (compute) copyForApp(compute.code, t('算力链接已复制到剪贴板，装好 Familiar 后会自动接上。'))
+    if (installCode) copyForApp(installCode, t('算力链接已复制到剪贴板，装好 Familiar 后会自动接上。'))
     window.open(downloadHref(), '_blank')
   }
   /** 无效的算力链接不进欢迎卡主路径：只说清它不能用了，主按钮回到普通安装（P1 复审 3） */
   const compute = clip && clip.state !== 'invalid' ? clip : null
+  const installCode = installComputeCode(chosenCode, clip)
   /** 手机上误粘算力链接 / API Key：只提示，不暂存、不复制、不触发安装（手机不消费算力） */
   const onMisuse = (m: EntryMisuse) => {
     if (!phone) { setNotice(''); setMisuse(m); return }
@@ -617,7 +641,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
   if (server) return <OwnMachineSetup onDone={onDone} onBack={() => setServer(false)} />
   const osName = offer.k === 'download' && offer.os === 'mac' ? t('Mac 版') : offer.k === 'download' && offer.os === 'windows' ? t('Windows 版') : ''
   /** 主按钮：剪贴板里已经有一条**能用**的算力链接就说清「装完自动接上」（D3）；知道是哪一档包就把版本写进按钮里 */
-  const setupLabel = compute ? t('在这台电脑上安装并自动接上算力')
+  const setupLabel = installCode ? t('在这台电脑上安装并自动接上算力')
     : osName ? `${t('将这台电脑设为我的 Agent Computer')}${t('（')}${osName}${t('）')}` : t('将这台电脑设为我的 Agent Computer')
   return (
     <main className="first-run entry-page">
@@ -629,9 +653,9 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
       <h1 className="t-page-title">{t('设置你的 Agent Computer')}</h1>
       <p className="t-body" style={{ color: 'var(--text-secondary)', marginBottom: 20 }}>
         {/* P1 定稿文案（三端统一，随统一 Web 首屏一次生效；中/英逐字见 lib 里那张表与 i18n/en.ts） */}
-        {t('Agent Computer 是 24 小时不间断为你服务的电脑，它帮你运行所有 Agent 服务，并且替你管理各端的设备。')}
+        {t('Agent Computer 是 24 小时不间断为你服务的电脑，它帮你运行所有助手服务，并且替你管理各端的设备。')}
       </p>
-      {!phone && compute && (
+      {!phone && !chosenCode && compute && (
         <div role="status" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 12px', marginBottom: 16,
           borderRadius: 10, background: 'var(--fill-secondary)', border: '1px solid var(--fill-divider)' }}>
           <Icon name="cpu" size={16} />
@@ -642,7 +666,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
         </div>
       )}
       {/* 通道明确说这条码不能用了：不亮欢迎卡、主按钮也不切「自动接上算力」（P1 复审 3） */}
-      {!phone && clip?.state === 'invalid' && (
+      {!phone && !chosenCode && clip?.state === 'invalid' && (
         <p className="t-caption" role="status" style={{ color: 'var(--text-secondary)', marginBottom: 16 }}>
           {computeWelcomeLine(clip)}
         </p>
@@ -651,7 +675,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
         {phone
           ? <ScanJoin onDone={onDone} onNeedPaste={() => setPasteOpen(true)} />
           : installsHere
-            ? <RunHere autoStart={startHere} computeCode={compute?.code ?? ''} />
+            ? <RunHere autoStart={startHere} computeCode={installCode} />
             : offer.k === 'none' ? null : offer.k === 'linux'
               ? (
                 <button ref={serverButton} className="btn block primary" onClick={() => setServer(true)}>
@@ -683,7 +707,7 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
       )}
       {!phone && !installsHere && offer.k === 'linux' && (
         <p className="t-caption" style={{ color: 'var(--text-secondary)', marginBottom: 12 }}>
-          {t('这台电脑只能当主机用：点上面的「部署到远程 / 云端主机」拿安装命令。')}
+          {t('这台电脑只能用作 Agent Computer：点上面的「部署到远程 / 云端主机」拿安装命令。')}
         </p>
       )}
       {/* 没有自己的机器、也不想租服务器：站点上的「买一台云主机」页（site/public/hosting.html，三端同一个地址） */}
@@ -691,11 +715,10 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
         <button ref={serverButton} className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setServer(true)}>{t('部署到远程 / 云端主机')} ›</button>
       )}
       <details className="entry-hint">
-        <summary>{phone && !pasteOpen ? t('在哪里找到二维码？') : t('在哪里找到加入链接？')}<Icon name="expand" size={16} /></summary>
+        <summary>{phone && !pasteOpen ? t('在哪里找到二维码？') : t('在哪里获取加入链接？')}<Icon name="expand" size={16} /></summary>
         <p className="t-caption">{phone && !pasteOpen
           ? t('在电脑的 Familiar 里打开 设置 › 设备 › 添加手机或电脑，屏幕上会出一个二维码。')
-          : t('已经有 Familiar 了？在它的 设置 › 设备 › 添加手机或电脑 里生成一条加入链接（有效期最长 {0}，只能用一次），点「连接我已有的 Agent Computer」粘贴进来。', joinLinkTtlText())}
-          {' '}{t('如果所有客户端都已移除、只剩无界面服务器，可登录服务器终端运行 pam pair 重新生成加入链接。')}</p>
+          : joinHelp(joinOpen || pasteOpen)}</p>
       </details>
       {misuse && (
         <Dialog title={misuse.kind === 'share' ? t('这是一条算力链接') : t('这是一个 API Key')} onClose={() => setMisuse(null)}>
@@ -704,9 +727,9 @@ export function FirstOpen({ onDone, onExit }: { onDone: () => void; /** 浏览�
               ? t('这个入口只能填加入链接。要使用算力链接，请先点击「将这台电脑设为我的 Agent Computer」完成本机配置，再使用这条算力链接。')
               : t('API Key 要等 Familiar 装好之后再填（设置 › 模型）。先把 Familiar 装到这台电脑上，再回来填它。')}
           </p>
-          <div className="row dev-actions">
+          <div className="row wrap dev-actions">
             <button className="btn" onClick={() => setMisuse(null)}>{t('取消')}</button>
-            <button className="btn primary" onClick={() => installWithCompute(misuse)}>
+            <button className="btn primary" style={{ whiteSpace: 'normal' }} onClick={() => installWithCompute(misuse)}>
               {misuse.kind === 'share' ? t('将这台电脑设为我的 Agent Computer') : t('在这台电脑上装 Familiar')}
             </button>
           </div>

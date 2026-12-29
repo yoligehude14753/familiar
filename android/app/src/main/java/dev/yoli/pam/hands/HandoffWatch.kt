@@ -104,7 +104,7 @@ object HandoffWatch {
         runCatching { App.graph.notifier.nodeNotify(ctx.getString(R.string.handoff_unfinished_title), ctx.getString(R.string.handoff_unfinished_body), "blocked") }
     }
 
-    const val UNFINISHED_STOP = "没检测到你做完，已停下"
+    val UNFINISHED_STOP get() = phoneText(R.string.phone_step_unfinished)
 
     /** 任务已经结束、App 已交给用户：副屏留着不关，三条之一发生后把 App 还回副屏、Familiar 回前台，再关屏 */
     fun keep(scope: CoroutineScope, ctx: Context, screen: AgentScreen, pkg: String) {

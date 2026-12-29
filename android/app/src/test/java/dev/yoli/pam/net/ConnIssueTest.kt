@@ -7,6 +7,7 @@ import dev.yoli.pam.R
 import dev.yoli.pam.ui.connIssueSkipped
 import dev.yoli.pam.ui.connIssueTried
 import dev.yoli.pam.ui.connRejected
+import dev.yoli.pam.ui.routeAddress
 import dev.yoli.pam.ui.routeKindRes
 import dev.yoli.pam.ui.routeReasonRes
 import kotlinx.coroutines.runBlocking
@@ -101,13 +102,20 @@ class ConnIssueTest {
         assertEquals("relay.example.net", RouteDiag.label("https://relay.example.net/h/abcdefghijklmnop"))
     }
 
+    @Test fun visibleRouteLabelsExcludePathsAndLoopbackAddresses() {
+        assertEquals("Familiar", routeAddress(dead))
+        assertEquals("Familiar", routeAddress("http://[::1]:18810/v1/health"))
+        assertEquals("relay.example.net", routeAddress("https://relay.example.net/h/abcdefghijklmnop"))
+        assertEquals("core.example.org:8443", routeAddress("$custom/path?query=value#part"))
+    }
+
     @Test fun reasonAndKindTexts() {
         assertEquals(R.string.ci_r_timeout, routeReasonRes(RouteDiag.TIMEOUT))
         assertEquals(R.string.ci_r_refused, routeReasonRes(RouteDiag.REFUSED))
         assertEquals(R.string.ci_r_dns, routeReasonRes(RouteDiag.DNS))
         assertEquals(R.string.ci_r_tls, routeReasonRes(RouteDiag.TLS))
         assertEquals(R.string.ci_r_standby, routeReasonRes(RouteDiag.STANDBY))
-        assertEquals(R.string.ci_r_http_fmt, routeReasonRes(RouteDiag.http(502)))
+        assertEquals(R.string.ci_r_http, routeReasonRes(RouteDiag.http(502)))
         assertEquals(R.string.ci_r_unreachable, routeReasonRes("something-new"))
         assertEquals(R.string.ci_kind_lan, routeKindRes("lan"))
         assertEquals(R.string.ci_kind_relay, routeKindRes("relay"))
@@ -155,6 +163,10 @@ class ConnIssueTest {
         val en = load("src/global/res/values/strings_conn_issue.xml")
         assertTrue("没有读到连接诊断文案", cn.isNotEmpty())
         assertEquals(cn.keys, en.keys)
+        for (copy in listOf(cn, en)) {
+            val reason = copy.getValue("ci_r_http")
+            assertFalse(reason.contains("HTTP") || reason.contains("%"))
+        }
         for ((k, v) in cn) { assertTrue(k, v.isNotBlank() && en[k]!!.isNotBlank()); assertEquals(k, ph(v), ph(en[k]!!)) }
     }
 }

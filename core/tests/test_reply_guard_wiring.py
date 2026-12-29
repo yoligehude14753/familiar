@@ -96,3 +96,44 @@ async def test_a_real_turn_logs_the_measurement(app, fake_llm, caplog):
     body = app.db.one("SELECT content FROM messages WHERE message_id=?", (turn["message_ids"][-1],))["content"]
     assert body == LONG  # 量表不改回复
     assert "reply_guard length_over=" in caplog.text and turn["status"] == "done"
+
+
+NOTE = ('— wait, "calm" isn\'t a valid emotion. Valid: happy, excited, surprised, concerned, sad, proud, playful. '
+        'No strong emotion here, so omit.')
+
+
+def test_emotion_note_across_every_stream_boundary():
+    from pam.chat.soul import SoulTagFilter
+    from pam.turn import reply
+
+    plain = "— wait, this is a regular sentence.\n\x60\x60\x60\n1\n\x60\x60\x60"
+    for text, want in (("已经清掉了。\n\n " + NOTE + "以后也不会再记。", "已经清掉了。\n\n 以后也不会再记。"),
+                       (plain, plain),
+                       ("— wait, this is a regular sentence.", "— wait, this is a regular sentence."),
+                       ("讲讲 calm 是什么情绪", "讲讲 calm 是什么情绪"),
+                       ("\x60\x60\x60\n" + NOTE + "\n\x60\x60\x60", "\x60\x60\x60\n" + NOTE + "\n\x60\x60\x60")):
+        assert reply.strip_emotion_notes(text) == want
+        filt = reply.EmotionFilter(SoulTagFilter())
+        assert "".join(filt.feed(char) for char in text) + filt.flush() == want
+        for i in range(len(text) + 1):
+            filt = reply.EmotionFilter(SoulTagFilter())
+            assert filt.feed(text[:i]) + filt.feed(text[i:]) + filt.flush() == want
+
+
+async def test_emotion_note_never_reaches_stream_or_history(app, fake_llm, monkeypatch):
+    from pam.turn.turn_stream import StreamEvents
+
+    chunks = []
+    emit = StreamEvents.emit
+
+    def watch(self, kind, payload, *args, **kwargs):
+        if kind == "delta.text_append":
+            chunks.append(payload["text"])
+        return emit(self, kind, payload, *args, **kwargs)
+
+    monkeypatch.setattr(StreamEvents, "emit", watch)
+    fake_llm.push("已经清掉了。\n\n" + NOTE + "以后也不会再记。")
+    result = await app.agent.run_turn("核对一下", session_id="main")
+    row = app.session_store.history("main", limit=1)[0]
+    assert row["content"] == "".join(chunks) == result["text"] == "已经清掉了。\n\n以后也不会再记。"
+    assert "valid emotion" not in str(row["meta"])

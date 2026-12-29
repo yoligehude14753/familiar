@@ -34,7 +34,7 @@ const shareName = (s: { label?: string; display_name?: string; created_at?: numb
 const amount = (n: number) => fmtAmount(n, t)
 const winMin = (r?: Recent) => Math.max(1, Math.round((r?.window_s ?? 300) / 60))
 const avgOf = (r?: Recent) => String(Math.round((r?.active_avg ?? 0) * 10) / 10)
-const noModel = () => t('这台电脑现在没有能分享出去的模型，朋友兑换了也用不了。等这台电脑的模型能用了再来分享。')
+const noModel = () => t('Agent Computer 还没有可分享的模型，请先连接模型。')
 const solo = () => t('你的模型同时只能处理 1 个请求，我先留给你自己用，朋友现在兑换了也用不上。到「设置 › 模型」把「同时能处理几个请求」调到 2 以上，我就分一半给朋友。')
 
 /** 这次会话里生成过的链接明文（share_id → https://…/s#…）：只在内存里，刷新就没了——不落 localStorage（那份本机缓存已物理删除） */
@@ -72,11 +72,20 @@ function SharePage() {
   )
 }
 
+function shareMode(s: Share) {
+  return s.mode ?? (s.limits?.total_tokens != null || s.limits?.daily_tokens != null ? 'quota' : null)
+}
+
+function expiry(s: Share) {
+  return s.limits?.expires_at ? t('{0} 到期', day(s.limits.expires_at))
+    : s.status === 'expired' ? t('已过期') : t('长期有效')
+}
+
 function Chips({ s }: { s: Share }) {
   return <>
-    {s.mode && <span className="chip">{modeLabel(s.mode, t)}</span>}
+    {shareMode(s) && <span className="chip">{modeLabel(shareMode(s), t)}</span>}
     {s.status === 'active' && (s.active_requests ?? 0) > 0 && <span className="chip ok">{t('正在用 {0} 个', s.active_requests)}</span>}
-    {s.status === 'expired' && <span className="chip warn">{t('已过期')}</span>}
+    {s.status === 'expired' && !!s.limits?.expires_at && <span className="chip warn">{t('已过期')}</span>}
     {s.status === 'revoked' && <span className="chip">{t('已停止')}</span>}
   </>
 }
@@ -85,9 +94,9 @@ function shareLine(s: Share): string {
   const tail = (s.code_hint || '').slice(-4)
   const lim = s.limits || {}
   const parts: string[] = [tail ? t('末四位 {0}', tail) : '']
-  if (s.status === 'expired') return [...parts, t('{0} 到期', day(lim.expires_at))].filter(Boolean).join(' · ')
-  parts.push(lim.expires_at ? t('{0} 到期', day(lim.expires_at)) : t('长期有效'))
-  if (s.mode === 'quota' && lim.total_tokens) parts.push(t('累计 {0} / {1}', tk(s.total_tokens), tkn(lim.total_tokens)))
+  if (s.status === 'expired') return [...parts, expiry(s)].filter(Boolean).join(' · ')
+  parts.push(expiry(s))
+  if (shareMode(s) === 'quota' && lim.total_tokens != null) parts.push(t('累计 {0} / {1}', tk(s.total_tokens), tkn(lim.total_tokens)))
   parts.push(t('今天 {0}', tkn(s.today_tokens)))
   return parts.filter(Boolean).join(' · ')
 }
@@ -112,7 +121,7 @@ function List({ v }: { v: Listing }) {
           <span className="t-caption">{cap === 0 ? t('不分') : cap ? t('{0} 个请求', cap) : t('不限')}</span></div>
         <div className="set-row dev-row"><span className="grow dev-text"><span className="t-body">{t('现在')}</span>
           <span className="t-caption dev-sub">{hostLine(v.host)}</span></span>
-          <span className={st === 'active' ? 'chip ok' : st === 'idle' ? 'chip' : 'chip warn'}>{shareStateText(st, t)}</span></div>
+          {st !== 'no_relay' && <span className={st === 'active' ? 'chip ok' : st === 'idle' ? 'chip' : 'chip warn'}>{shareStateText(st, t)}</span>}</div>
       </div>
       {cap === 0 && <p className="t-caption dev-muted mdl-hint">{solo()}</p>}
       {v.host?.model_ready === false && <p className="t-caption mdl-err-title mdl-hint" role="alert">{noModel()}</p>}
@@ -133,7 +142,7 @@ function List({ v }: { v: Listing }) {
         <button className="set-row" onClick={() => go('settings', { p: 'share', s: 'new' })}><Icon name="plus" size={24} /><span className="grow t-body mdl-add">{t('生成一条算力链接')}</span></button>
       </div>
       <p className="t-caption dev-muted mdl-hint">{t('算力链接让对方使用你的模型。添加自己的设备请到「设置 › 设备」。')}</p>
-      <ShareRelayCard need={v.relay ? !v.relay.configured : false} />
+      <ShareRelayCard />
     </>
   )
 }
@@ -216,7 +225,7 @@ function LinkBlock({ url }: { url: string }) {
       <div className="shr-actions">
         <button className="btn primary" onClick={() => void copy(url, t('已复制算力链接'))}><Icon name="copy" size={16} />{t('复制链接')}</button>
       </div>
-      <span className="t-caption dev-muted">{t('拿到链接的人都能兑换，请勿公开分享。')}</span>
+      <span className="t-caption dev-muted">{t('这条链接只能由一人兑换。')}</span>
     </div>
   )
 }
@@ -227,13 +236,19 @@ function Detail({ share: s }: { share: Share }) {
   const [ask, setAsk] = useState<{ kind: 'revoke' } | { kind: 'delete' } | { kind: 'kick'; m: Member } | null>(null)
   const [busy, setBusy] = useState(false)
   const [text, setText] = useState<string | null>(null)
-  const lim = s.limits || {}
-  const active = s.status === 'active'
+  const lim = { ...s.limits, ...u.data?.limits }
+  const now = { ...s, ...u.data, limits: lim }
+  const mode = shareMode(now)
+  const active = now.status === 'active'
   const url = FRESH_URLS.get(s.share_id) ?? null
   const members = (u.data?.member_usage ?? []).filter((m) => !m.kicked_at && !m.left_at)
-  const now = u.data ?? s
-  const leftN = s.mode === 'quota' && lim.total_tokens ? Math.max(0, lim.total_tokens - (now.total_tokens ?? 0)) : null
-  const third: [string, string] = active ? [t('剩余'), leftN != null ? tkn(leftN) : t('无限额度')] : [t('状态'), s.status === 'expired' ? t('已过期') : t('已停止')]
+  const daily = lim.total_tokens == null && lim.daily_tokens != null
+  const limit = lim.total_tokens ?? lim.daily_tokens
+  const used = daily ? now.today_tokens : now.total_tokens
+  const third: [string, string] = [daily ? t('今天剩余') : t('剩余'),
+    mode === 'seat' || mode === 'unlimited' ? t('无限额度')
+      : limit != null ? tkn(Math.max(0, limit - (used ?? 0))) : t('额度未提供')]
+  const stats: [string, string][] = [[t('今天'), tkn(now.today_tokens)], [t('累计'), tkn(now.total_tokens)], ...(active ? [third] : [])]
   const update = async (limits: Limits) => {
     try { await c.request('share.update', { share_id: s.share_id, limits }); toast(t('已修改'), { tone: 'ok' }) } catch (e) { toast(userMessage(e), { tone: 'bad' }) }
   }
@@ -252,16 +267,16 @@ function Detail({ share: s }: { share: Share }) {
       setAsk(null)
     } catch (e) { toast(userMessage(e), { tone: 'bad' }) } finally { setBusy(false) }
   }
-  const card = { kind: 'card' as const, mode: s.mode ?? null, who: s.from_name || s.display_name || '', total: lim.total_tokens || null, daily: lim.daily_tokens || null,
-    line: cardLine(s.mode ?? (lim.total_tokens ? 'quota' : null), { total: lim.total_tokens || null, daily: lim.daily_tokens || null, until: lim.expires_at ? day(lim.expires_at) : null, seats: lim.concurrency }), code: url ?? '' }
+  const card = { kind: 'card' as const, mode, who: s.from_name || s.display_name || '', total: lim.total_tokens ?? null, daily: lim.daily_tokens ?? null,
+    line: cardLine(mode, { total: lim.total_tokens ?? null, daily: lim.daily_tokens ?? null, until: lim.expires_at ? day(lim.expires_at) : null, seats: lim.concurrency }), code: url ?? '' }
   return (
     <div className="page-inner settings">
       <Head title={shareName(s)} back={() => go('settings', { p: 'share' })} />
       <div className="list-rows sq set-group">
-        <div className="set-row dev-row"><span className="grow dev-text"><span className="t-body mdl-title"><Chips s={s} /></span>
-          <span className="t-caption dev-sub">{[s.code_hint ? t('末四位 {0}', s.code_hint.slice(-4)) : '', lim.expires_at ? t('{0} 到期', day(lim.expires_at)) : t('长期有效')].filter(Boolean).join(' · ')}</span></span></div>
+        <div className="set-row dev-row"><span className="grow dev-text"><span className="t-body mdl-title"><Chips s={now} /></span>
+          <span className="t-caption dev-sub">{[s.code_hint ? t('末四位 {0}', s.code_hint.slice(-4)) : '', expiry(now)].filter(Boolean).join(' · ')}</span></span></div>
         <div className="set-row shr-stats">
-          {[[t('今天'), tkn(now.today_tokens)], [t('累计'), tkn(now.total_tokens)], third].map(([k, v]) => <span key={k} className="dev-text"><span className="t-caption dev-sub">{k}</span><span className="shr-stat">{v}</span></span>)}
+          {stats.map(([k, v]) => <span key={k} className="dev-text"><span className="t-caption dev-sub">{k}</span><span className="shr-stat">{v}</span></span>)}
         </div>
       </div>
       {active && url && <LinkBlock url={url} />}
@@ -272,9 +287,9 @@ function Detail({ share: s }: { share: Share }) {
       {active && url && <ShareCard {...card} />}
       <h2 className="t-section">{t('额度')}</h2>
       <div className="list-rows sq set-group">
-        <Row k={t('方式')} v={modeLabel(s.mode, t) || '—'} />
-        {s.mode === 'quota' && <Row k={t('总量')} v={lim.total_tokens ? amount(lim.total_tokens) : t('不限')} />}
-        <Row k={t('到期')} v={lim.expires_at ? t('到 {0}', fmtDate(lim.expires_at)) : t('长期有效')} />
+        <Row k={t('方式')} v={modeLabel(mode, t) || t('未设置')} />
+        {mode === 'quota' && <Row k={daily ? t('每日额度') : t('总量')} v={limit != null ? amount(limit) : t('额度未提供')} />}
+        <Row k={t('到期')} v={lim.expires_at ? t('到 {0}', fmtDate(lim.expires_at)) : expiry(now)} />
         <Row k={t('同时几个请求')} v={lim.concurrency ? String(lim.concurrency) : t('不限')} />
       </div>
       {active && (
@@ -298,7 +313,7 @@ function Detail({ share: s }: { share: Share }) {
       {active && (
         <div className="list-rows sq set-group">
           <button className="set-row dev-row" onClick={() => setAsk({ kind: 'revoke' })}><span className="grow dev-text"><span className="t-body mdl-remove">{t('停止分享')}</span>
-            <span className="t-caption dev-sub">{t('所有人立刻不能用，不能恢复。')}</span></span></button>
+            <span className="t-caption dev-sub">{t('停止后链接立即失效。')}</span></span></button>
         </div>
       )}
       {!active && (
@@ -315,7 +330,7 @@ function Detail({ share: s }: { share: Share }) {
       }} />}
       {ask && (
         <Dialog title={ask.kind === 'revoke' ? t('停止分享？') : ask.kind === 'delete' ? t('删除这份分享？') : t('移出{0}？', memberName(ask.m, t))} onClose={() => setAsk(null)}>
-          <p className="t-body">{ask.kind === 'revoke' ? t('所有人立刻不能用，不能恢复。想继续分享就再生成一条。') : ask.kind === 'delete' ? t('删除后列表里不再有这份分享，用量记录也一起删掉，不能恢复。') : t('「{0}」马上不能再用你的算力，也不能再用这条链接兑换。', memberName(ask.m, t))}</p>
+          <p className="t-body">{ask.kind === 'revoke' ? t('所有人将立即失去访问权限。要再次分享，请生成新链接。') : ask.kind === 'delete' ? t('删除后列表里不再有这份分享，用量记录也一起删掉，不能恢复。') : t('「{0}」马上不能再用你的算力，也不能再用这条链接兑换。', memberName(ask.m, t))}</p>
           <div className="row dev-actions">
             <button className="btn" onClick={() => setAsk(null)}>{t('取消')}</button>
             <button className="btn danger" disabled={busy} onClick={doIt}>{ask.kind === 'revoke' ? t('停止分享') : ask.kind === 'delete' ? t('删除') : t('移出')}</button>

@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
-from typing import Any, Callable
+from typing import Any, Awaitable, Callable
 
 from aiohttp import web
 
 from ..identity.auth import AuthError
+
+log = logging.getLogger(__name__)
 
 # 产物 HTML 由 agent 生成（内容可能来自网页）：同源直接打开时用 CSP sandbox 关进不透明源，脚本照跑但读不到本站 localStorage 里的令牌
 _CSP_SANDBOX = {"Content-Security-Policy": "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox"}
@@ -92,15 +95,28 @@ async def send_ranged(req: web.Request, headers: dict, size: int, open_at: Calla
     a, b = r or (0, size - 1)
     resp = web.StreamResponse(status=206 if r else 200, headers={**headers, "Accept-Ranges": "bytes", **({"Content-Range": f"bytes {a}-{b}/{size}"} if r else {})})
     resp.content_length = max(0, b - a + 1)
-    await resp.prepare(req)
+
+    async def send(part: Awaitable[Any]) -> bool:
+        # 只包响应写入。源流（包括 git 子进程）的打开、读取、关闭出错仍交给服务端处理。
+        try:
+            await part
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
+            resp.force_close()
+            log.debug("客户端已断开，停止发送文件")
+            return False
+        return True
+
+    if not await send(resp.prepare(req)):
+        return resp
     if req.method != "HEAD" and b >= a:
         src = await asyncio.to_thread(open_at, a)
         try:
             left = b - a + 1
             while left > 0 and (chunk := await asyncio.to_thread(src.read, min(1 << 16, left))):
-                await resp.write(chunk)
+                if not await send(resp.write(chunk)):
+                    return resp
                 left -= len(chunk)
         finally:
             await asyncio.to_thread(src.close)
-    await resp.write_eof()
+    await send(resp.write_eof())
     return resp

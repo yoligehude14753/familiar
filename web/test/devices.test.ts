@@ -12,8 +12,11 @@ import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CoreCtx } from '../src/lib/core'
-import { AddPhone, NetworkMode, RemoteAccess, RunnerCard, auxWebLink, fmtRemaining, lanChanged, noEntryAtAll, pairFailOf, pairLink, pairingRefreshNeeded, reachabilityOf, reachabilityText, relayControlsHere, relayNoticeOf } from '../src/pages/Devices'
+import { LoginEvents } from '../src/components/LoginSecurity'
+import { stamp } from '../src/lib/format'
+import { AddPhone, Devices, NetworkMode, RemoteAccess, RunnerCard, auxWebLink, fmtRemaining, lanChanged, noEntryAtAll, pairFailOf, pairLink, pairingRefreshNeeded, reachabilityOf, reachabilityText, relayControlsHere, relayNoticeOf } from '../src/pages/Devices'
 import { cacheKey, queryCache } from '../src/lib/jobs'
+import { router } from '../src/lib/router'
 import { t } from '../src/lib/i18n'
 
 const CORE = 'familiar://join#AAAA'
@@ -220,7 +223,7 @@ test('源码：加入码只有一个复制按钮（BUG-30/31），二维码仍�
   assert.ok(!src.includes("t('复制网页链接')"), '网页写法不再另占一个按钮')
   assert.ok(src.includes('text={pairLink(p)}'), '二维码保留短载荷')
   assert.ok(src.includes('keepAwakeGet()'), '按 hosting 判断这台电脑是不是运行主机')
-  assert.ok(src.includes('合上笔记本盖子或关机以后，手机这边会暂时离线'), '笔记本 solo 明示合盖离线预期')
+  assert.ok(src.includes('Agent Computer 合盖或关机时，手机会暂时离线。Agent Computer 恢复后会自动重连。'), '笔记本 solo 明示合盖离线预期')
 })
 
 
@@ -239,6 +242,183 @@ const renderCached = (entries: [string, unknown][], el: any) => {
     for (const [k] of entries) queryCache.delete(k)
   }
 }
+
+test('旧服务端没有 host 时两个设备入口都能切换设备，未加载或没有无限模式状态时不显示管理按钮', () => {
+  for (const standalone of [true, false]) {
+    const page = h(Devices, { standalone, id: null })
+    const loading = render(page)
+    assert.doesNotMatch(loading, /无限模式|切换设备/)
+    const old = renderCached([[cacheKey('devices.list', '{}'), { this_node_id: 'mac', devices: [] }]], page)
+    assert.match(old, /<button[^>]*>切换设备 ›<\/button>/)
+    assert.doesNotMatch(old, /无限模式|自动为设备和助手分配任务/)
+    const current = renderCached([[cacheKey('devices.list', '{}'), { devices: [], host: { name: 'Studio', online: true } }]], page)
+    assert.equal(current.match(/切换设备/g)?.length, 1)
+    assert.match(current, /Studio/)
+  }
+})
+
+test('设备一级页没有返回键，设置入口和详情保留返回键，中文无限模式使用全角冒号', () => {
+  const device = { node_id: 'mac', name: 'Mac', route: 'local', online: true }
+  const page = (standalone: boolean, enabled: boolean, id: string | null = null) => renderCached([
+    [cacheKey('devices.list', '{}'), { this_node_id: 'mac', devices: [device], orchestration_unlimited: enabled }],
+  ], h(Devices, { standalone, id }))
+  const top = page(true, true)
+  assert.doesNotMatch(top, /class="set-back"/)
+  assert.match(top, /<h1 class="t-page-title">设备<\/h1>/)
+  assert.match(top, /无限模式：开启/)
+  assert.doesNotMatch(top, /自动为设备和助手分配任务/)
+  assert.match(top, /电脑<i class="dev-dot online" aria-hidden="true"><\/i>在线 · 本机/)
+  const settings = page(false, false)
+  assert.match(settings, /class="set-back"/)
+  assert.match(settings, /无限模式：关闭/)
+  assert.match(page(true, true, 'mac'), /class="set-back"/)
+})
+
+test('详情只在有可展示的硬件时提到硬件，普通浏览器没有空的助手分组', () => {
+  for (const hardware of [undefined, {}, { gpus: [{ name: '  ' }] }, { ram_avail_gb: 4 }]) {
+    const devices = [{ node_id: 'web', name: 'Mac 浏览器', platform: 'web', build: '0.6.4.2', hardware }]
+    const html = renderCached([[cacheKey('devices.list', '{}'), { this_node_id: 'web', devices }]], h(Devices, { standalone: true, id: 'web' }))
+    assert.match(html, />设备状态<\/h2>/)
+    assert.match(textOf(html), /类型电脑状态在线版本0\.6\.4\.2/)
+    assert.doesNotMatch(html, /硬件配置|dev-detail-hardware|协作助手|协作 Agent/)
+  }
+})
+
+test('主机详情只取 host，配对电脑只取自己的助手，同名手机和本地浏览器均不借用主机助手', () => {
+  const running = { task_id: 'r', status: 'running', title: '核对清单' }
+  const queued = { task_id: 'q', status: 'queued', title: '整理周报' }
+  const host = { name: 'Studio', online: true, hardware: { chip: 'M4' }, agents: [
+    { id: 'local:subagent', name: '本机子任务', kind: 'subagent', status: 'busy', active: 1, max_concurrency: 6,
+      derived_from: 'model_concurrency', model_concurrency: 3, tasks: [running] },
+  ], active_tasks: [running, queued] }
+  const devices = [
+    { node_id: 'web', platform: 'web', route: 'local', name: 'Studio', agents: [], running_tasks_count: 0, queued_tasks_count: 0 },
+    { node_id: 'phone', platform: 'android', name: 'Studio', online: false, route: 'lan' },
+    { node_id: 'host', name: 'Studio', platform: 'mac', online: true, route: 'tailscale', agents: [
+      { id: 'host:codex', name: 'Codex', kind: 'codex', status: 'offline', max_concurrency: 5 },
+      { id: 'host:dsh', name: 'DSH', kind: 'dsh', status: 'ready', max_concurrency: 5 },
+    ], running_tasks_count: 0, queued_tasks_count: 2 },
+  ]
+  const page = (id: string | null, standalone: boolean) => renderCached([
+    [cacheKey('devices.list', '{}'), { this_node_id: 'web', host, devices }],
+  ], h(Devices, { standalone, id }))
+  const previous = router.getLocation()
+  try {
+    for (const standalone of [true, false]) {
+      const root = standalone ? 'devices' : 'settings'
+      const q = standalone ? {} : { p: 'devices' }
+      router.replace(root, { ...q, view: 'host' })
+      const home = page(null, standalone)
+      assert.match(home, /<h2[^>]*>协作助手<\/h2>/)
+      assert.match(textOf(home), /Agent Computer.*M4.*运行中 1 项 · 排队中 1 项.*本机子任务运行中 1核对清单/)
+      assert.equal(home.split('核对清单').length, 2)
+      assert.doesNotMatch(home, /Codex|DSH|重命名|移除此设备|删除这台设备/)
+      router.replace(root, q)
+      const overview = page(null, standalone)
+      assert.equal(overview.split('协作助手').length, 3)
+      assert.match(overview, /dev-host-title.*<button/)
+      assert.match(overview, /在线 · Tailscale/)
+      const mac = page('host', standalone)
+      assert.match(mac, /<h2[^>]*>协作助手<\/h2>/)
+      assert.match(textOf(mac), /在线 · Tailscale.*运行中 0 项 · 排队中 2 项.*Codex离线.*DSH空闲/)
+      assert.doesNotMatch(mac, /运行名额|上限|dev-agent-state ready/)
+      assert.doesNotMatch(mac, /本机子任务|核对清单|整理周报|M4/)
+      for (const id of ['web', 'phone']) {
+        const html = page(id, standalone)
+        assert.doesNotMatch(html, /协作助手|dev-agent|dev-task-counts|本机子任务|DSH|Codex|核对清单|M4/)
+        if (id === 'phone') {
+          assert.match(textOf(html), /类型手机状态离线/)
+          assert.doesNotMatch(html, /局域网/)
+        }
+      }
+    }
+  } finally { router.replace(previous.page, previous.q) }
+})
+
+test('主机与设备只显示助手状态，任务按 ID 只展示一次，排队不计为运行中', () => {
+  const task = { task_id: 't1', status: 'running', title: '检查测试结果' }
+  const queued = { task_id: 't2', status: 'queued', title: '整理本周计划', started_at: Date.now() }
+  const agents = [
+    { id: 'a', name: 'Codex', kind: 'codex', status: 'ready', active: 0, max_concurrency: 4, tasks: [] },
+    { id: 'b', name: 'DSH', kind: 'dsh', status: 'busy', active: 1, max_concurrency: 4, tasks: [task] },
+    { id: 'c', name: 'Claude Code', kind: 'claude', status: 'busy', active: 0, max_concurrency: 4, tasks: [queued] },
+    { id: 'd', name: '本机子任务', kind: 'subagent', status: 'ready', active: 0, max_concurrency: 64 },
+  ]
+  const activity = { agents, active_tasks: [task, queued, { task_id: 't3', status: 'running', title: '更新周报' }] }
+  const list = { this_node_id: 'mac', host: { name: '主机', ...activity }, devices: [{ node_id: 'mac', name: 'Mac', ...activity }] }
+  for (const id of [null, 'mac']) {
+    const html = renderCached([[cacheKey('devices.list', '{}'), list]], h(Devices, { standalone: true, id }))
+    assert.doesNotMatch(html, /当前没有运行中的任务|协作 Agent|这台设备上的 Agent/)
+    const text = textOf(html)
+    assert.match(text, /Codex空闲/)
+    assert.match(text, /本机子任务空闲/)
+    assert.match(text, /DSH运行中 1检查测试结果/)
+    assert.match(text, /Claude Code排队中 1整理本周计划排队中/)
+    assert.doesNotMatch(html, /上限|运行名额|dev-agent-state ready|dev-agent-capacity/)
+    for (const title of ['检查测试结果', '整理本周计划', '更新周报']) {
+      assert.equal(text.split(title).length - 1, id ? 1 : 2, title)
+    }
+  }
+})
+
+test('设备列表和详情兼容新旧并发字段，卡片与悬停提示不显示名额和公式', () => {
+  const name = 'Xiaomi Redmi K20 Pro Premium Edition'
+  const agent = { id: 'a', name: 'Codex', kind: 'codex', status: 'ready', active: 0 }
+  const page = (fields: object, id: string | null) => renderCached([[cacheKey('devices.list', '{}'), {
+    this_node_id: 'k20', devices: [{ node_id: 'k20', name, agents: [{ ...agent, ...fields }] }],
+  }]], h(Devices, { standalone: true, id }))
+  for (const id of [null, 'k20']) {
+    for (const fields of [
+      { max_concurrency: null, available: null },
+      { derived_from: 'model_concurrency', model_concurrency: 2, max_concurrency: 4, available: 0 },
+      { derived_from: 'cpu_half', max_concurrency: 5, available: 5 },
+      { derived_from: 'env', max_concurrency: 100 },
+      { derived_from: 'runs_override', max_concurrency: 6 },
+      { derived_from: 'policy_default', max_concurrency: 12 },
+    ]) {
+      const html = page(fields, id)
+      assert.match(textOf(html), /Codex空闲/)
+      assert.doesNotMatch(html, /线程数|模型并发|上限|运行名额|可用 \d|class="dev-agent" title=|×|null|undefined/)
+      if (id) assert.ok(html.includes(`class="t-card-title dev-title" title="${name}">${name}</h1>`))
+    }
+    const tasks = [{ task_id: 'wait', status: 'queued', title: '下一个任务' }]
+    assert.match(textOf(page({ active: 7, tasks }, id)), /Codex运行中 7 · 排队中 1/)
+    assert.match(textOf(page({ status: 'offline', tasks }, id)), /Codex离线 · 排队中 1/)
+    assert.match(textOf(page({ status: 'busy' }, id)), /Codex忙碌/)
+  }
+})
+
+test('重复登录只在同分钟补秒，同一秒内的两次登录保留毫秒', () => {
+  const start = new Date(2026, 11, 29, 1, 0).getTime()
+  const events = [61_000, 32_456, 32_024, 5_000].map((ms, id) => ({
+    id, at: start + ms, kind: 'device_joined', name: 'Mac', method: 'pairing', route: 'local',
+  }))
+  const html = renderCached([[cacheKey('auth.events.list', '{"limit":30}'), { events }]], h(LoginEvents))
+  const times = [...html.matchAll(/class="t-caption sec-event-time">([^<]+)</g)].map(m => m[1])
+  assert.deepEqual(times, [stamp(start + 61_000), stamp(start) + ':32.456', stamp(start) + ':32.024', stamp(start) + ':05'])
+})
+
+test('主机、设备和详情逐卡标明显存已用量，只有总量时不加标签，CPU 线程数与单位不分行', () => {
+  const hardware = {
+    chip: 'AMD EPYC 9355 32-Core Processor', cpu_cores: 128, ram_avail_gb: 10, ram_total_gb: 32,
+    gpus: [
+      { name: 'RTX', vram_used_gb: 30.2, vram_total_gb: 31.8 },
+      { name: 'GPU B', vram_used_gb: 0, vram_total_gb: 8 },
+      { name: 'GPU C', vram_total_gb: 2 },
+    ],
+  }
+  const list = { this_node_id: 'mac', host: { name: 'daheng', online: true, hardware }, devices: [{ node_id: 'mac', name: 'Mac', hardware }] }
+  for (const id of [null, 'mac']) {
+    const html = renderCached([[cacheKey('devices.list', '{}'), list]], h(Devices, { standalone: true, id }))
+    const copies = id ? 1 : 2
+    if (id) assert.match(html, />设备状态与硬件配置<\/h2>/)
+    for (const [model, usage] of [['RTX', '30.2 GB 已用 / 31.8 GB'], ['GPU B', '0 GB 已用 / 8 GB'], ['GPU C', '2 GB']]) {
+      assert.equal(html.split(`<dd><span>${model}</span><span>${usage}</span></dd>`).length - 1, copies)
+    }
+    assert.equal(html.split('128\u00a0线程').length - 1, copies)
+    assert.equal(html.split('10 GB 可用 / 32 GB').length - 1, copies)
+  }
+})
 
 test('RemoteAccess：改成「联网方式」单选组，选「局域网和公网」调 set(true)、选「只用局域网」调 set(false)，高级保留', () => {
   const html = renderCached([[cacheKey('relay.get', '{}'), relayData()]], h(RemoteAccess))

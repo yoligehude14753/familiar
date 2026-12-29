@@ -5,9 +5,23 @@ import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NEW_GROUP, chainText, groupKey, moveParams, sectionFor, splitByProject } from '../src/lib/goalGroups'
+import { projectCount } from '../src/lib/goalLoop'
 
 const A = { node_id: 'a', name: '记账应用' }, B = { node_id: 'b', name: '导出功能' }, C = { node_id: 'c', name: '搬家' }
 const g = (id: string, under?: { node_id: string; name: string }[] | null) => ({ goal_id: id, under })
+
+test('项目目录不报分页中的临时数字，取齐后只数可见的项目组', () => {
+  const rows = [5, 1, 2, 14, 7, 2, 4, 5, 1, 35, 18].flatMap((n, i) =>
+    Array.from({ length: n }, (_, j) => g(`${i}-${j}`, [{ node_id: String(i), name: `项目${i}` }])))
+  const rest = Array.from({ length: 396 }, (_, i) => g(`other-${i}`))
+  const all = [...rest, ...rows]
+  const first = all.slice(0, 400)
+  const page = { goals: first, total: all.length, next_cursor: '50' }
+  assert.equal(projectCount(page, splitByProject(first).sections), null)
+  assert.equal(rows.length, 94)
+  assert.equal(projectCount({ ...page, goals: all }, splitByProject(all).sections), 11)
+  assert.equal(projectCount({ goals: rest, total: rest.length }, splitByProject(rest).sections), 0)
+})
 
 test('归得出的按整条链分段，归不出的原样留着', () => {
   const { sections, rest } = splitByProject([g('1', [A, B]), g('2'), g('3', [C]), g('4', [A]), g('5', [A, B]), g('6', null), g('7', [])])

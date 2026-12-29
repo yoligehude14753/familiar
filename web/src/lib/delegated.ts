@@ -5,7 +5,7 @@ import { t } from './i18n'
 export type DelegatedKind = 'subagent' | 'command' | 'workflow' | 'browser' | 'phone' | 'annual_report'
 export interface DelegatedItem {
   kind: DelegatedKind | string; key: string; title: string; started_at?: number | null
-  state: 'running' | 'queued' | 'needs_user' | 'paused' | string
+  state: 'running' | 'queued' | 'stopping' | 'needs_user' | 'paused' | string
   view: { session_id?: string; proc_id?: string; run_id?: string; task_id?: string; message_id?: string; job_id?: string }
   /** W2-T1：这件在途的事当前能不能补充指示（和 task_steer.targets 一致） */
   steerable?: boolean
@@ -27,6 +27,7 @@ export const itemName = (x: Pick<DelegatedItem, 'kind' | 'title'>) => [KIND[x.ki
 /** 状态：排着的不写第几个（用户 11-12 定：「排着，前面的做完就开始」） */
 export function stateText(state: string): string {
   if (state === 'queued') return t('排着，前面的做完就开始')
+  if (state === 'stopping') return t('正在停止')
   if (state === 'needs_user') return t('等你处理')
   if (state === 'paused') return t('已暂停')
   return t('在做')

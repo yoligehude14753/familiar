@@ -7,6 +7,8 @@ import org.junit.Test
 
 /** 和用户同时用手机（T-030）：用户在不在用、主屏上做时要不要让、什么时候接着做。 */
 class MainShareTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     private val t = 1_000_000L
 
     @Test fun userTouchesCountOnlyOnTheMainScreenAndNotRightAfterFamiliarActs() {
@@ -25,10 +27,13 @@ class MainShareTest {
     }
 
     @Test fun consentIsTheButtonOrAPlainYes() {
-        assertTrue(Presence.consented(MainShare.CONSENT_YES))
+        assertTrue(Presence.consented(MainShare.consentOptions.first()))
+        assertFalse(Presence.consented("  "))
+        assertTrue(Presence.consented("Yes"))
+        assertFalse(Presence.consented("Later"))
         assertTrue(Presence.consented("可以"))
         assertTrue(Presence.consented("好的，现在做吧"))
-        assertFalse(Presence.consented(MainShare.CONSENT_LATER))
+        assertFalse(Presence.consented(MainShare.consentOptions.last()))
         assertFalse(Presence.consented("等一下"))
         assertFalse(Presence.consented("不行"))
         assertFalse(Presence.consented("待会再说"))

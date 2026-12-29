@@ -106,34 +106,34 @@ def test_fake_delivery_owner_hooks_drive_share_list_and_guest_html(app):
         artifacts.reset_delivery_owners()
 
 
-def test_annual_guest_html_uses_renderer_with_hidden_letter_and_no_raw_fallback(monkeypatch):
+def test_annual_guest_html_uses_renderer_with_full_letter_and_no_raw_fallback(monkeypatch):
     annual_plugin.register(None, None)
     hooks = artifacts.delivery_owner_hooks("annual_report")
     assert hooks is not None
     real_guest_html = render.guest_html
     body = ('<html><body>FULL-LETTER</body><script id="pam-wrapped-data" type="application/json">'
-            '{"census": {"year": 2026}}</script></html>').encode()
-    # 老路径：没有 render.guest_html 时调用 render_html(include_full_letter=False)
+            '{"census": {"year": 2026}, "angles": {"letter": "FULL-LETTER"}}</script></html>').encode()
+    # 老路径和当前路径都要保留原信，但不能直接返回未经渲染的源文件。
     monkeypatch.delattr(render, "guest_html", raising=False)
     seen = {}
 
-    def fake_render_html(**kwargs):
-        seen.update(kwargs)
-        return "<html>HIDDEN-LETTER</html>"
+    def fake_render_html(census, narrative, *, include_full_letter=True, **kwargs):
+        seen.update(census=census, narrative=narrative, include_full_letter=include_full_letter, **kwargs)
+        return "<html>" + ("FULL-LETTER" if include_full_letter else "EXCERPT-ONLY") + "</html>"
 
     monkeypatch.setattr(render, "render_html", fake_render_html)
-    assert hooks.guest_html(body) == b"<html>HIDDEN-LETTER</html>"
-    assert seen["include_full_letter"] is False
-    # 新路径：render.guest_html 优先
+    assert hooks.guest_html(body) == b"<html>EXCERPT-ONLY</html>"
+    assert seen["include_full_letter"] is False and seen["census"] == {"year": 2026} and seen["narrative"] == {}
+    # 新路径：render.guest_html 优先（默认访客不传全文，防止旧链接泄露来信）
     seen_guest = {}
 
-    def fake_guest_html(raw, **kwargs):
-        seen_guest.update(kwargs)
+    def fake_guest_html(raw, *, include_full_letter=False):
+        seen_guest.update(raw=raw, include_full_letter=include_full_letter)
         return b"<html>DELEGATED</html>"
 
     monkeypatch.setattr(render, "guest_html", fake_guest_html, raising=False)
     assert hooks.guest_html(body) == b"<html>DELEGATED</html>"
-    assert seen_guest["include_full_letter"] is False
+    assert seen_guest == {"raw": body, "include_full_letter": False}
     # 渲染失败不能回退到含完整长信的原始产物
     monkeypatch.setattr(
         render, "guest_html",

@@ -26,6 +26,12 @@
   .page-anim .cn-head .set-back { width: 44px; height: 44px; }
 }
 @media (min-width: 761px) {
+  .sidebar .sb-set-dir .sb-set-title { font-weight: 600; letter-spacing: .02em; }
+  .sidebar .sb-set-dir .sb-set-group + .sb-set-group {
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--fill-divider);
+  }
+  .sidebar .sb-set-dir button:focus-visible { outline-offset: -3px; }
+  .page-anim[data-layout] .art-head { margin-bottom: 16px; }
   .page-anim[data-layout] :is(.as-page, .idd-body, .idd-foot, .ap-body.col) {
     width: calc(100% - 2 * var(--ui-gutter)); max-width: var(--content-max); margin-inline: auto; padding-inline: 0;
   }
@@ -34,6 +40,8 @@
   }
   .page-anim[data-layout] :is(.idd-top-title, .ap-title) { flex: 1; min-width: 0; text-align: left; }
   .page-anim[data-layout] :is(.idd-top, .ap-top) :is(.set-back, .icon-btn.idd-round, .icon-btn.ap-round) { margin: 0; background: transparent; box-shadow: none; color: var(--text-secondary); }
+  .page-anim[data-layout] .ap-top .ap-round:hover { background: var(--fill-hover); color: var(--text-link); }
+  .page-anim[data-layout] .ap-top .ap-round:active { background: var(--fill-pressed); }
 }
 @media (hover: hover) and (pointer: fine) and (min-width: 761px) {
   /* 选择行为 */

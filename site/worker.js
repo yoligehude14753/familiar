@@ -19,8 +19,18 @@ const ANNUAL_VIEWER_PATH = '/annual-report-viewer.html'
 const ANNUAL_VIEWER_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src wss:; frame-src 'self'; base-uri 'none'; object-src 'none'; form-action 'none'; frame-ancestors 'none'"
 const CORE_EXACT = new Set(['/', '/index.html', '/sw.js', '/version.json', '/install', '/inspiration', ANNUAL_VIEWER_PATH])
 const CORE_PREFIX = ['/v1/', '/assets/', '/mili/', '/inspiration/']
-const SITE_EXACT = new Set(['/download', '/s', '/hosting', '/privacy', '/.well-known/assetlinks.json', '/404.html'])
-const SITE_PREFIX = ['/download/', '/s/', '/hosting/', '/_site/']
+const SITE_EXACT = new Set(['/download', '/s', '/hosting', '/privacy', '/site', '/.well-known/assetlinks.json', '/404.html'])
+const SITE_PREFIX = ['/download/', '/s/', '/hosting/', '/_site/', '/site/']
+const LEGACY_ENGLISH_SITE = new Set(['/site/en', '/site/en/', '/site/en/index.html'])
+
+/** 旧英文官网页改为新站的 ?lang=en，保留章节参数；#hash 由浏览器随重定向保留。 */
+function legacyEnglishSiteUrl(url) {
+  if (!LEGACY_ENGLISH_SITE.has(url.pathname)) return null
+  const target = new URL('/site/', url)
+  target.search = url.search
+  target.searchParams.set('lang', 'en')
+  return target.toString()
+}
 
 /** 这条路径归谁：core（转源站）/ app（网页版别名，跳根路径）/ site（静态页面）/ none（404） */
 export function routeOf(pathname) {
@@ -72,6 +82,8 @@ export default {
       case 'app':
         return Response.redirect(new URL('/' + url.search, url).toString(), 302)
       case 'site': {
+        const legacyEnglish = legacyEnglishSiteUrl(url)
+        if (legacyEnglish) return Response.redirect(legacyEnglish, 301)
         const r = await env.ASSETS.fetch(request)
         return r.status === 404 ? notFound(env, url) : r
       }

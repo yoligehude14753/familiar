@@ -5,7 +5,7 @@ export async function bestEffort(promise: Promise<unknown>, purpose: string): Pr
   try {
     await promise
   } catch (error) {
-    console.warn(`尽力而为的操作失败（${purpose}）`, error)
+    console.warn(`[pam] Best-effort operation failed (${purpose})`, error)
   }
   if (!purpose.trim()) throw new Error('bestEffort 必须说明失败为什么不影响后续')
 }

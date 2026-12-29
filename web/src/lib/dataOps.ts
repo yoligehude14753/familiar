@@ -17,7 +17,7 @@ const dataOpText = (): Record<string, string> => ({
   confirm_denied: t('另一台设备上拒绝了。'),
   confirm_wait: t('倒计时还没结束，再等几秒。'),
   confirm_mismatch: t('输入的名称不一致，再核对一下。'),
-  recovery_pending: t('上次换库还没定下来，先在上面选「保留现在的数据」或「用这份备份恢复」。'),
+  recovery_pending: t('请先选择保留现在的数据或用备份恢复。'),
 })
 
 /** 恢复 / 重置 / 导出失败时给用户的话 */
@@ -25,7 +25,7 @@ export function dataOpError(e: unknown, fallback: string): string {
   return errorText(e, fallback, dataOpText())
 }
 
-/** 重置 / 恢复前怎么验证身份（R3-37）：壳能弹系统验证（指纹、触控 ID、开机密码）用 device；否则 Core 设了登录口令（data.reset_info.verify = passphrase）先输口令；
+/** 重置 / 恢复前怎么验证身份（R3-37）：壳能弹系统验证（触控 ID、开机密码）用 device；否则 Core 设了登录口令（data.reset_info.verify = passphrase）先输口令；
  *  没设口令（confirm）走 data.confirm.*：有别的已登录设备在那台上允许，没有就输入「删除全部数据」等 10 秒；旧 Core 回 none 就不用 */
 export type VerifyMode = 'device' | 'passphrase' | 'confirm' | 'none'
 export const verifyMode = (device: boolean, core?: string): VerifyMode =>
@@ -108,19 +108,19 @@ export const recoveryChoiceLabel = (choice: RecoveryChoice): string =>
   choice === 'keep_current' ? t('保留现在的数据') : t('用这份备份恢复')
 
 /** 换库停在哪个阶段（Core 的 phase 词，端上不显示内部词） */
-const PHASE: Record<string, string> = { prepared: t('还没动数据'), applying: t('正在换库'), committed: t('换完了、还没收尾'), rolled_back: t('回退过、还没收尾') }
+const PHASE: Record<string, string> = { prepared: t('还没动数据'), applying: t('正在恢复数据'), committed: t('已恢复数据，尚未清理临时文件'), rolled_back: t('已恢复原有数据，尚未清理临时文件') }
 
 /** 这块面板顶上那句话：为什么会有它、Core 为什么不自己决定（旧记录证明不了当时有没有换过库） */
 export function recoveryWhat(pend: RecoveryPending): string {
   const phase = pend.phase ? PHASE[pend.phase] : ''
-  if (pend.legacy) return t('上次换库没做完，留下一条旧版本的记录。当时有没有换过库、有没有取消之后又收下的新内容，都没法确认，所以 Familiar 不会自己回退。')
-  if (pend.why === 'rollback_failed') return phase ? t('上次换库（{0}）失败，回退也没做成。现在的数据和开始前的备份都还在，要你选一条。', phase) : t('上次换库失败，回退也没做成。现在的数据和开始前的备份都还在，要你选一条。')
-  return phase ? t('上次换库停在「{0}」，没有得出结论。要你选一条。', phase) : t('上次换库没有得出结论。要你选一条。')
+  if (pend.legacy) return t('旧版记录无法确认恢复进度。请选择要保留的数据。')
+  if (pend.why === 'rollback_failed') return phase ? t('恢复在「{0}」时失败，也没能还原。请选择当前数据或之前的备份。', phase) : t('恢复失败，也没能还原。请选择当前数据或之前的备份。')
+  return phase ? t('上次恢复停在「{0}」。请选择要保留的数据。', phase) : t('请选择要保留的数据。')
 }
 
 /** 待决期间写入口关着：只说用户看得到的影响，不摆 Core 内部的资源名 */
 export function recoveryHeldLine(held: Record<string, string> | null | undefined): string | null {
-  return held && Object.keys(held).length > 0 ? t('在选好之前，写数据的入口是关着的：聊天、记忆、文件现在只能读。') : null
+  return held && Object.keys(held).length > 0 ? t('选择前，聊天、记忆和文件只能查看。') : null
 }
 
 /** 能选的那几条路：备份还在就有「用这份备份恢复」；没有备份时只能保留现在的数据 */
@@ -134,8 +134,8 @@ export function recoveryConfirm(st: RecoveryStatus, choice: RecoveryChoice): { t
   if (choice === 'keep_current') return {
     title: t('保留现在的数据？'),
     body: [
-      t('保留现在的数据，只做一致性收尾：数据库里的任何一行都不动，也不会动开始前的那份备份。'),
-      t('清掉上次留下的半截记录和临时文件，换一代重新载入。取消之后又收下的聊天和记录都会留着。'),
+      t('保留现有数据和恢复前的备份。'),
+      t('清理临时文件并重新载入，保留之后新增的聊天和记录。'),
     ],
     ok: t('保留现在的数据'),
   }
@@ -143,8 +143,8 @@ export function recoveryConfirm(st: RecoveryStatus, choice: RecoveryChoice): { t
   return {
     title: t('用这份备份恢复？'),
     body: [
-      when ? t('用 {0} 的这份备份覆盖现在的数据，备份之后的变化会丢掉。', when) : t('用残留里记下的那份旧备份覆盖现在的数据，备份之后的变化会丢掉。'),
-      t('覆盖前会先在这台电脑上自动备份当前状态。登录的设备、服务和权限设置不受影响。'),
+      when ? t('用 {0} 的这份备份覆盖现在的数据，备份之后的变化会丢掉。', when) : t('用之前的备份覆盖当前数据，备份之后的变化会丢失。'),
+      t('覆盖前会在这台电脑上自动备份当前数据。已登录的设备、服务和权限设置不受影响。'),
     ],
     ok: t('用这份备份恢复'),
   }
@@ -154,7 +154,7 @@ export function recoveryConfirm(st: RecoveryStatus, choice: RecoveryChoice): { t
 export const recoveryDecideParams = (choice: RecoveryChoice, verify: Record<string, unknown>): Record<string, unknown> =>
   ({ confirm: true, choice, verify })
 
-/** data.storage.versions（T1 契约）：主库 / Agent 会话库的表结构版本；旧 Core 没这个方法时返回 null 不显示 */
+/** data.storage.versions（T1 契约）：数据与会话记录的结构版本；旧 Core 没这个方法时返回 null 不显示 */
 export interface StorageVersions {
   pam?: number | null
   agent_sessions?: number | null
@@ -177,5 +177,5 @@ export function storageVersionItems(v: StorageVersions | null | undefined): { ke
 export function storageVersionsLine(v: StorageVersions | null | undefined): string | null {
   const items = storageVersionItems(v)
   if (!items.length) return null
-  return items.map((it) => it.key === 'main' ? t('主库 v{0}', it.version) : t('Agent 会话库 v{0}', it.version)).join(' · ')
+  return items.map((it) => it.key === 'main' ? `数据版本 ${it.version}` : `会话版本 ${it.version}`).join(' · ')
 }

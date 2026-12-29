@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 from dataclasses import dataclass, field, replace
 from enum import Enum
@@ -33,7 +34,9 @@ from ..store import ledger
 from ..store.db import write_off_loop
 from .. import prompts
 from . import context_fit, context_budget
-from .compute_kind import OWN, RANK, SHARE, PAID, background_chain, is_local_url, provider_kind, share_blocked_for_bg
+from .compute_kind import (OWN, RANK, SHARE, PAID, background_chain, is_local_url,
+                           is_verified_local_platform_provider, non_local_source_name, provider_kind, share_blocked_for_bg)
+from .inline_calls import _HEADER as _ATEM_HEADER
 from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, Config
 from .model_errors import classify, share_ahead, share_code
 from .runtime_health import RuntimeHealth, classify_failure, NETWORK_COOL_S, FailureEffect
@@ -68,6 +71,26 @@ SHARE_FIRST_TOKEN_S = 25.0
 SHARE_HEAD_S = 10.0
 SHARE_WARM_S = 15.0  # 兑换后预热连接最多等这么久（后台做，不挡兑换结果）
 SHARE_CANCEL_WAIT_S = 3.0
+# 冷启动 CPU 实测最慢一轮 60 秒处理 2048 token。按 32 token/s 估算，
+# 仅补足超过普通首块时限的工作量，最多按 15 分钟的冷输入计。
+LOCAL_PREFILL_TPS = 32
+LOCAL_PREFILL_CAP_S = 900
+
+
+def _prefill_extra_s(tokens: int, first_s: float) -> float:
+    return max(0.0, min(LOCAL_PREFILL_CAP_S, tokens / LOCAL_PREFILL_TPS) - first_s)
+
+
+async def _local_stream_lines(lines, first: asyncio.Timeout, read_s: float):
+    """HTTP 的读时限在请求发出时固定。预填结束后每次读下一行恢复普通空闲时限。"""
+    while True:
+        async with asyncio.timeout(read_s if first.when() is None else None):
+            line = await anext(lines, None)
+        if line is None:
+            return
+        yield line
+
+
 # 用户自己发起的聊天和任务按他在 设置 › 模型 排的顺序走（含朋友共享的来源）；后台回合（主动、定时任务、工作流、钩子 …）和管线角色
 # （记忆整理、动态、日记 …）按 compute_kind.background_chain：自己的 → 朋友的 → 付费的，有朋友的就不用付费的、只有自己的时付费照 D9 要同意（用户 11-11，取代 S8 的「后台不用共享」）。
 # 例外（用户 11-13）：闲时档（模型门 IDLE，SCHED-IDLE 第 6 档）一律不走朋友的——不花朋友额度、不占朋友那边的并发；只有朋友的算力时闲时的活先不做（IDLE_NO_SHARE）。
@@ -300,6 +323,8 @@ class LLMResult:
     tool_calls: list[ToolCall] = field(default_factory=list)
     model: str = ""
     usage: dict = field(default_factory=dict)
+    # 单次实际模型请求的上下文占用（续写时各次请求各自覆盖，不与 usage 的累计计费用量混在一起）
+    context_usage: dict = field(default_factory=dict)
     finish_reason: str | None = None
     provider: str = ""
     from_reasoning: bool = False  # content 为空、正文是拿 reasoning_content 顶上的（没关 thinking 的信号，models.test 用）
@@ -323,6 +348,7 @@ class StreamAccumulator:
         self.finish_reason: str | None = None
         self._calls: dict[int, dict] = {}
         self._id_to_index: dict[str, int] = {}
+        self._raw_index_of: dict[str, int | None] = {}
         self._alias: dict[int, int] = {}
         self._dup: set[int] = set()
         self._last_tool_idx: int | None = None
@@ -357,13 +383,25 @@ class StreamAccumulator:
         has_index = isinstance(raw_index, int) and not isinstance(raw_index, bool)
         fn = tc.get("function") or {}
         tid = tc.get("id")
-        if has_index:
+        routed_by_id = False
+        if tid and tid in self._id_to_index:
+            # 同一 index 交错/复用（并行调用都写 index=0，或多个调用 id 共用一个 index 轮换增量）：
+            # 带 call id 的增量永远优先按 id 路由，避免参数拼到别的工具调用上。
+            known_idx = self._id_to_index[tid]
+            original_raw = self._raw_index_of.get(tid)
+            if has_index and original_raw is not None and raw_index != original_raw:
+                if raw_index not in self._alias:
+                    self._alias[raw_index] = known_idx
+                self._dup.add(raw_index)
+                return
+            idx = known_idx
+            raw = raw_index if has_index else idx
+            routed_by_id = True
+        elif has_index:
             idx = raw = raw_index
         else:
             # 有的上游完全不发 index（或发 null）：按 id / 已有调用状态推断归属，绝不把 None 塞进 _calls 让 sorted() 崩掉
-            if tid and tid in self._id_to_index:
-                idx = self._id_to_index[tid]
-            elif tid:
+            if tid:
                 idx = len(self._calls)
             elif fn.get("name"):
                 last = self._last_tool_idx
@@ -377,13 +415,8 @@ class StreamAccumulator:
             else:
                 idx = self._last_tool_idx if self._last_tool_idx is not None else 0
             raw = idx
-        if idx in self._alias:
+        if not routed_by_id and idx in self._alias:
             idx = self._alias[idx]
-        elif tid and tid in self._id_to_index and self._id_to_index[tid] != idx:
-            # 同一 id 在另一个 index 重复出现：后续该 index 的增量视为重复
-            self._alias[idx] = self._id_to_index[tid]
-            self._dup.add(idx)
-            return
         if idx in self._dup:
             return
         held = self._calls.get(idx)
@@ -396,6 +429,7 @@ class StreamAccumulator:
         if tid:
             slot["id"] = tid
             self._id_to_index[tid] = idx
+            self._raw_index_of[tid] = raw_index if has_index else None
         if fn.get("name"):
             # 有的上游一次给全名，有的分段；全名重复出现时不重复拼
             if not slot["name"] or not slot["name"].endswith(fn["name"]):
@@ -477,10 +511,12 @@ class MetaFilter:
         return self._release(text)
 
     def _try(self) -> str:
+        # ATEM 通道头可能跨片。分句前检查完整开头，连同思考段原样交给 InlineCalls。
+        prefix = self.held + self.buf
+        if len(prefix) > self.LIMIT or _ATEM_HEADER.match(prefix):
+            self.buf = self.held = ""
+            return self._release(prefix)
         while True:
-            if len(self.held) + len(self.buf) > self.LIMIT:  # 一直没有中文正文：英文对话
-                text, self.buf, self.held = self.held + self.buf, "", ""
-                return self._release(text)
             m = _SEG.search(self.buf)
             head = self.buf.lstrip()
             if not m:
@@ -750,6 +786,12 @@ class LLMClient:
         self._call_seq = 0
         self._served_generation: dict[str, str] = {}
         self._ctx_learned: dict[str, int] = self._load_learned_ctx()  # 「后端名|模型」-> 撞过「上下文超长」后学到的上限（token，落在 LEARNED_CTX_FILE）
+        self._ctx_lock = threading.Lock()
+        self._caps_cache: dict[str, dict[str, bool]] = {}
+        self._caps_generation: str | None = None
+        self._caps_pref_sig: tuple | None = None
+        self._caps_fn_key: object | None = None
+        self._caps_source_raw: str | None = None
         self._pools: dict[str | None, tuple[Any, httpx.AsyncClient]] = {}  # 代理 URL（None = 直连）-> (事件循环, 连接池)
         self._rtt: dict[str, float] = {}  # provider -> 最近探测延迟（秒，inf = 探测失败）
         self._probed: dict[tuple, float] = {}  # provider 组 -> 上次探测时刻
@@ -766,12 +808,32 @@ class LLMClient:
 
     def _provider_caps(self, model: str) -> dict[str, bool]:
         """当前来源 / 模型的对话协议能力（与 Agent 同一口径）：读来源声明与配置偏好，不看 model_options。"""
+        pref = getattr(self.cfg, "system_fold_pref", None) or {}
+        try:
+            pref_sig = tuple(sorted((str(k), bool(v)) for k, v in pref.items())) if isinstance(pref, dict) else ()
+        except (AttributeError, TypeError, ValueError):
+            pref_sig = ()
+        generation = self._generation
         fn = getattr(self.sources, "chat_provider_caps", None)
+        fn_key = getattr(fn, "__func__", fn)
+        raw_source = getattr(self.sources, "_raw", None)
+        raw_changed = isinstance(raw_source, str) and raw_source != self._caps_source_raw
+        if generation != self._caps_generation or pref_sig != self._caps_pref_sig or fn_key is not self._caps_fn_key or raw_changed:
+            self._caps_cache.clear()
+            self._caps_generation = generation
+            self._caps_pref_sig = pref_sig
+            self._caps_fn_key = fn_key
+            self._caps_source_raw = raw_source if isinstance(raw_source, str) else None
+        cached = self._caps_cache.get(model)
+        if cached is not None:
+            return dict(cached)
         if callable(fn):
             try:
                 caps = fn(model)
                 if isinstance(caps, dict):
-                    return {"supports_system": True, "supports_consecutive_user": True, **caps}
+                    out = {"supports_system": True, "supports_consecutive_user": True, **caps}
+                    self._caps_cache[model] = dict(out)
+                    return out
             except (ImportError, AttributeError, TypeError, ValueError, KeyError, RuntimeError):
                 pass
         # 没有来源管理（测试 / 脚本）时按配置偏好判定；连续 user 能力只来自来源声明，默认支持。
@@ -781,7 +843,9 @@ class LLMClient:
             folded = bool(pref.get(key, pref.get(model))) if isinstance(pref, dict) else False
         except (AttributeError, TypeError, ValueError, KeyError, RuntimeError):
             folded = False
-        return {"supports_system": not folded, "supports_consecutive_user": True}
+        out = {"supports_system": not folded, "supports_consecutive_user": True}
+        self._caps_cache[model] = dict(out)
+        return out
 
     def _client(self, proxy: str | None = None) -> httpx.AsyncClient:
         """共享连接池（keep-alive）：agent 工具循环一轮多次调模型，复用连接省掉每次的 TCP（+SSH channel）建连。按事件循环、按出口代理缓存。"""
@@ -897,6 +961,8 @@ class LLMClient:
         """同步后检查配置代次；只按实际变化的来源 / Provider 路径失效对应冷却（重排不清，替换一条分享不清别的 LAN）。"""
         gen = self.config_generation()
         if gen and gen != self._generation:
+            self._caps_cache.clear()
+            self._caps_generation = None
             snap_fn = getattr(self.sources, "provider_identities", None)
             cur = None
             if callable(snap_fn):
@@ -1190,12 +1256,44 @@ class LLMClient:
         """记下「这个后端 × 这个模型」一次最多读多少 token：与已有值取小、落盘，返回生效值。不同后端互不影响。"""
         key = f"{provider_name}|{model}"
         limit_tokens = max(1, int(limit_tokens))
-        previous = self._ctx_learned.get(key)
-        learned = min(previous, limit_tokens) if previous else limit_tokens
-        if learned != previous:
-            self._ctx_learned[key] = learned
-            self._save_learned_ctx()
+        with self._ctx_lock:
+            previous = self._ctx_learned.get(key)
+            learned = min(previous, limit_tokens) if previous else limit_tokens
+            if learned != previous:
+                self._ctx_learned[key] = learned
+                self._save_learned_ctx()
         return learned
+
+    def observe_ctx(self, provider_name: str, model: str, prompt_tokens: int) -> int:
+        """真实请求用 prompt_tokens 成功跑通：实测值高于已学到的上限时向上学习，不能只降不升。"""
+        key = f"{provider_name}|{model}"
+        observed = max(1, int(prompt_tokens))
+        with self._ctx_lock:
+            previous = self._ctx_learned.get(key)
+            learned = max(previous or 0, observed)
+            if learned != previous:
+                self._ctx_learned[key] = learned
+                self._save_learned_ctx()
+        return learned
+
+    def _note_success_usage(self, prov, model: str, usage: dict | None) -> None:
+        """记录一次成功请求的实际 prompt_tokens：高于当前生效窗口时同时抬高学到的上限与偏小的引擎自报。"""
+        if not isinstance(usage, dict):
+            return
+        prompt_tokens = usage.get("prompt_tokens")
+        if not isinstance(prompt_tokens, int) or isinstance(prompt_tokens, bool) or prompt_tokens <= 0:
+            return
+        current = model_profile.context_window(self.cfg, model, self.learned_ctx(model))
+        if prompt_tokens <= current:
+            return
+        provider = next((p for p in self.cfg.providers_for(model) if p.name == prov.name), None)
+        if provider is None:
+            return
+        self.observe_ctx(prov.name, model, prompt_tokens)
+        for attr in ("engine_ctx", "context_window", "catalog_ctx", "max_context"):
+            value = getattr(provider, attr, None)
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 < int(value) < prompt_tokens:
+                setattr(provider, attr, prompt_tokens)
 
     def _learn_ctx(self, provider_name: str, model: str, messages: list[dict], tools: list[dict] | None) -> int:
         """撞了超长：按这次请求预算估算的六成记下上限。"""
@@ -1767,6 +1865,9 @@ class LLMClient:
         续写的字接着推给 on_text（去掉从头重写的部分）；续写失败、整段不接就保留原结果。只管对话类自由文本回复（bugs-0.3.9.2 K6）。
         每次续写是一次单独的上游请求：各自过一次模型门（已经吐过字，不可撤）、各记一行账（continues 指回被续写那次的 row）；
         续写被取消照常往上抛，已经发出去的这段按输入 + 已收到的字估一行 cancelled。返回的 usage 是这次调用合计的（给调用方看）。"""
+        if not res.context_usage:
+            res.context_usage = {k: res.usage[k] for k in ("prompt_tokens", "completion_tokens")
+                                 if isinstance((res.usage or {}).get(k), int) and not isinstance((res.usage or {}).get(k), bool)}
         pol = design.policy("reply")
         if (role not in CUT_CONTINUE_ROLES or response_format or not pol.get("cut_continue.enabled", True)):
             return res
@@ -1826,26 +1927,28 @@ class LLMClient:
                 log.warning("续写失败，保留半截的回复：%s", str(e)[:200])
                 return res
             silent = self._silent_overflow(nxt, mdl, more, tools)
-            truncated = nxt.finish_reason == "length"
-            if silent or truncated:
+            if silent:
                 # 续写这半次也是真实花掉的上游请求：按失败记账，再把上下文超长抛给 overflow_retry（不能当成功续写交回去）。
                 await self._account_off_loop(prov, mdl, role, bg, status="failed", usage=nxt.usage, sent=more, tools=tools, out=_result_text(nxt),
                                              prio=prio, continues=row, **_timing(att))
-                reason = ("续写时输入接近上下文窗口、没有输出（finish_reason=length）" if silent
-                          else f"续写被截断（finish_reason={nxt.finish_reason}）")
-                raise LLMError(f"{reason}，按上下文超长处理", None, "context")
+                raise LLMError("续写时输入接近上下文窗口、没有输出（finish_reason=length），按上下文超长处理", None, "context")
+            if identity is None or self._identity_current(identity) is not None:
+                self._note_success_usage(prov, mdl, nxt.usage)
             await self._account_off_loop(prov, mdl, role, bg, status="ok", usage=nxt.usage, sent=more, tools=tools, out=_result_text(nxt), prio=prio,
                           continues=row, **_timing(att))
             tail, dropped = join.finish()
             if tail:
                 await cb(tail)
             usage = {k: (res.usage or {}).get(k, 0) + v for k, v in (nxt.usage or {}).items() if isinstance(v, int)}
+            single_context = {k: nxt.usage[k] for k in ("prompt_tokens", "completion_tokens")
+                              if isinstance((nxt.usage or {}).get(k), int) and not isinstance((nxt.usage or {}).get(k), bool)}
             if dropped and not nxt.tool_calls:
                 log.warning("续写是从头重写或没写出东西，不接（续写 %d 字）", len(nxt.text))
                 if res.usage and usage:
                     res.usage = usage  # 续写的 token 已经花了，照样算在这次调用上
                 return res
             res = LLMResult(text=res.text + join.out, tool_calls=nxt.tool_calls, model=nxt.model or res.model, usage=usage or res.usage,
+                            context_usage=single_context or res.context_usage,
                             finish_reason=nxt.finish_reason, from_reasoning=res.from_reasoning, reasoning=res.reasoning,
                             request_id=nxt.request_id)
         return res
@@ -2155,13 +2258,17 @@ class LLMClient:
                             # 请求已经发出后，结果只属于实际使用的凭据版本；之后换 key 不得重绑旧结果。
                             _call["result_identity"] = {**actual_identity, "_frozen": True}
                             try:
-                                async with asyncio.timeout(min(self.cfg.total_timeout_s, timeout_s) if timeout_s else self.cfg.total_timeout_s):
+                                async with asyncio.timeout(min(self.cfg.total_timeout_s, timeout_s) if timeout_s else self.cfg.total_timeout_s) as total:
                                     first_s = (min(self.cfg.first_token_timeout_s, SHARE_FIRST_TOKEN_S) if prov.sign else self.cfg.first_token_timeout_s) if has_alt else solo_left
+                                    local_chat = (role == "chat" and prio <= model_gate.USER and not prov.sign
+                                                  and getattr(prov, "engine_confirmed", False) and is_local_url(prov.base_url)
+                                                  and not self.proxy_of(prov))
                                     res = await self._once(prov.base_url, token, mdl, sent, c_tools, _cb, temperature, max_tokens, c_choice, eff,
                                                            rf, meta_filter=role in ("chat", "subagent"), wire_model=prov.upstream_model(mdl), prov=prov,
                                                            first_token_s=first_s, headers_extra={"X-Familiar-Queue": queue["ticket"]} if queue else None,
                                                            think=think, echo=echo, rcb=_rcb if on_reasoning else None,
-                                                           may_send=lambda: can_send_to(prov))
+                                                           may_send=lambda: can_send_to(prov),
+                                                           local_limits=(total, timeout_s) if local_chat else None)
                             except asyncio.CancelledError:
                                 # 被当面说话撤下（模型门排回去重做）或调用方取消（用户停了、这一圈被叫停）：请求已经发出去，上游多半已经按输入计了费，
                                 # 已经流出来的字也算输出——按实际消耗记一笔（没有上游用量，估算，estimated=1）；被撤下的记 preempted，重做那次的 redo_of 指回它
@@ -2190,6 +2297,8 @@ class LLMClient:
                                                None, "context", egress.host_of(prov.base_url), bool(self.proxy_of(prov)))
                             done_identity = call.get("result_identity") or call["identity"]
                             ok_mark = self._mark_success(prov, mdl, role, identity=done_identity, leases=call["leases"])
+                            if ok_mark:
+                                self._note_success_usage(prov, mdl, res.usage)
                             # 半截续写在门外：每次续写各占一次名额、各记一行（continues 指回上面这行）
                             res = await self._continue_cut(role, prov, has_alt, mdl, messages, c_tools, _cb, temperature, max_tokens, c_choice,
                                                            eff, rf, res, tpatch, echo, bg=bg, prio=prio, row=row,
@@ -2429,7 +2538,8 @@ class LLMClient:
 
     async def _account_off_loop(self, *args, **kwargs) -> int | None:
         """取消也要等本次记账结束，避免重试或结算越过这笔用量。"""
-        worker = asyncio.create_task(write_off_loop(self._account, *args, **kwargs))
+        at = time.time()
+        worker = asyncio.create_task(write_off_loop(self._account, *args, at=at, **kwargs))
         cancelled = None
         while not worker.done():
             try:
@@ -2442,7 +2552,8 @@ class LLMClient:
 
     def _account(self, prov, mdl: str, role: str | None, bg: bool, *, status: str = "ok", usage: dict | None = None, sent: list[dict] | None = None,
                  tools: list[dict] | None = None, out: str = "", redo_of: int | None = None, prio: int | None = None,
-                 ttft_ms: int | None = None, dur_ms: int | None = None, continues: int | None = None) -> int | None:
+                 ttft_ms: int | None = None, dur_ms: int | None = None, continues: int | None = None,
+                 at: float | None = None) -> int | None:
         """记账的唯一出口（ledger.py）：一次上游尝试实际消耗的 token，按来源（来源 id、自己的 / 朋友的 / 付费的）、前台 / 后台。
         上游给了用量（朋友分享的是分享方结算的那份）就用它；没有就按发出去的消息 + 工具估输入、按已收到的字估输出，estimated=1。返回 usage 行号。"""
         if (ledger.CTX.get() or {}).get("settled_elsewhere"):  # 朋友代跑的由分享方结算那一步记（compute_share.store.add_usage）
@@ -2456,13 +2567,23 @@ class LLMClient:
             elif out and not int(u.get("completion_tokens") or 0):
                 u["completion_tokens"] = estimate(out)  # 上游只给了输入用量、没给输出：已经收到的字不能记成 0
                 est = True
-            if prov.name.startswith("test#"):
+            name = (prov.name or "").strip()
+            if name.startswith("test#"):
                 sid = "diagnostic"
+            elif name.startswith(("user:", "share:")) and "#" in name:
+                sid = name.rsplit("#", 1)[-1]
+            elif is_verified_local_platform_provider(prov):
+                sid = f"platform:{name}" if name else "platform"
             else:
-                sid = prov.name.rsplit("#", 1)[-1] if prov.name.startswith(("user:", "share:")) and "#" in prov.name else "platform"
+                sid = f"platform:{name or 'remote'}"
+                # tunnel 等名称本身永久排除。仅中性名称可能被本机引擎复用，需另存本次归属。
+                if name and not non_local_source_name(name):
+                    details = json.loads(cache_meta["usage_details_json"] or "{}")
+                    details.update(schema=_USAGE_DETAILS_SCHEMA, platform_local=False)
+                    cache_meta["usage_details_json"] = json.dumps(details, separators=(",", ":"))
             return self.usage.record(sid, provider_kind(prov), mdl, u, bg, status == "preempted", status=status, estimated=est, redo_of=redo_of,
                                      role=role, tier=prio, ttft_ms=ttft_ms, dur_ms=dur_ms,
-                                     continues=continues, **cache_meta)
+                                     continues=continues, at=at, **cache_meta)
         except Exception:  # 记不下用量不影响这次调用
             log.exception("source usage")
             return None
@@ -2509,7 +2630,8 @@ class LLMClient:
                     response_format=None, meta_filter: bool = True, wire_model: str | None = None, prov=None,
                     first_token_s: float | None = None, headers_extra: dict | None = None, think: dict | None = None, echo: bool = False,
                     rcb: Callable[[str | None], Awaitable[None]] | None = None,
-                    may_send: Callable[[], bool] | None = None) -> LLMResult:
+                    may_send: Callable[[], bool] | None = None,
+                    local_limits: tuple[asyncio.Timeout, float | None] | None = None) -> LLMResult:
         # first_token_s：到第一块数据（响应头 + 第一条 SSE data）为止的时限，超时抛 TimeoutError 由 chat 换路；收到后不再限（总时长归 total_timeout_s）。
         # 思考增量也算数据：开着思考时首字晚，不会因此被当成连不上
         share = prov is not None and prov.sign is not None
@@ -2535,7 +2657,7 @@ class LLMClient:
                 try:
                     async with asyncio.timeout(limit) as first:
                         return await self._once_body(base, token, model, messages, tools, send_cb, temperature, max_tokens, tool_choice, effort,
-                                                     response_format, meta_filter, wire_model, prov, first, hx, think, echo, rcb, may_send)
+                                                     response_format, meta_filter, wire_model, prov, first, hx, think, echo, rcb, may_send, local_limits)
                 except (asyncio.CancelledError, TimeoutError, httpx.TransportError) as e:
                     gone = self._share_cancel(base, token, prov, rid) if rid is not None else None
                     if n + 1 >= tries or not isinstance(e, TimeoutError) or not first.expired():
@@ -2596,13 +2718,14 @@ class LLMClient:
 
     async def _once_body(self, base, token, model, messages, tools, cb, temperature, max_tokens, tool_choice, effort,
                          response_format, meta_filter, wire_model, prov, first, headers_extra=None, think=None, echo=False, rcb=None,
-                         may_send: Callable[[], bool] | None = None) -> LLMResult:
+                         may_send: Callable[[], bool] | None = None,
+                         local_limits: tuple[asyncio.Timeout, float | None] | None = None) -> LLMResult:
         from .model_sources import scrub
 
         # model 是配置里的名字（model_options 按它查）；wire_model 是发给上游的真实模型名（用户来源的别名 src:<id> -> 上游模型）
         if image_fit.has_images(messages):  # 图片规整到这个模型安全的尺寸（policies/vision.toml / [image_limits]）
             messages = await asyncio.to_thread(image_fit.fit_messages, messages, image_fit.limits_for(self.cfg, model, wire_model))
-        if self.cfg.system_fold_pref.get(thinking.pref_key(model)):  # 这个来源会丢掉 role=system：系统提示并入第一条用户消息（设置 › 模型 手动开，默认关）
+        if self._provider_caps(model).get("supports_system") is False:  # 这个来源会丢掉 role=system：系统提示并入第一条用户消息（来源能力或设置 › 模型 手动开）
             messages = system_fold.fold(messages)
         messages = thinking.echo_messages(messages, echo)  # 本轮工具往来那几步的思考：要交回的服务商改名 reasoning_content，其余去掉
         body: dict[str, Any] = {"model": wire_model or model, "messages": messages, "stream": True}
@@ -2731,6 +2854,20 @@ class LLMClient:
         # 共享连接池；SSE 每到一行就解析转发（aiter_lines 按到达的网络块切行，不攒缓冲），首块不等
         url = f"{base}/chat/completions"
         send: dict[str, Any] = {"json": body}
+        prefill = 0.0
+        if local_limits:
+            # 按裁剪后的真实输入计，含系统文本和工具定义。首块、HTTP 读和整次请求
+            # 三处都要容纳同一段预填；不改共享连接池、连接超时或调用方给定的上限。
+            total, caller_limit = local_limits
+            tokens = estimate_budget(body["messages"], body.get("tools"), request_fields=fields)
+            prefill = _prefill_extra_s(tokens, self.cfg.first_token_timeout_s)
+            if prefill:
+                if not caller_limit:
+                    total.reschedule(total.when() + prefill)
+                # solo=0 不另设首块上限，仍要让 HTTP 读覆盖长输入。
+                first.reschedule(first.when() + prefill if first.when() is not None else total.when())
+                read_s = max(self.cfg.read_timeout_s, min(total.when(), first.when()) - asyncio.get_running_loop().time())
+                send["timeout"] = httpx.Timeout(self.cfg.read_timeout_s, connect=self.cfg.connect_timeout_s, read=read_s)
         if prov is not None and prov.sign:  # 共享算力：签名要覆盖请求体原样字节，自己序列化
             raw_body = json.dumps(body, ensure_ascii=False).encode()
             headers.update(prov.sign("POST", url, raw_body))
@@ -2769,6 +2906,8 @@ class LLMClient:
                 await fed(data)
                 return await finish()
             lines = resp.aiter_lines()
+            if prefill:
+                lines = _local_stream_lines(lines, first, self.cfg.read_timeout_s)
             noticed = None
             saw_done = False
             try:
@@ -2777,6 +2916,9 @@ class LLMClient:
                     if not line.startswith("data:"):
                         continue  # 注释行 ": ping" 等
                     data = line[5:].strip()
+                    if prefill and first.when() is not None:
+                        # 热缓存命中时不把未用掉的预填额度留给生成。
+                        total.reschedule(min(total.when(), asyncio.get_running_loop().time() + self.cfg.total_timeout_s))
                     first.reschedule(None)  # 上游开始回了：之后只受 total_timeout_s / read_timeout_s 限制
                     model_gate.first_token()  # 活跃并发：从预填充转成流式生成（只第一次有效）
                     if data == "[DONE]":

@@ -38,6 +38,9 @@ class FakeOpenAI:
     async def notfound(self, req: web.Request) -> web.Response:
         return web.Response(status=404)
 
+    async def metrics(self, req: web.Request) -> web.Response:
+        return web.Response(text='vllm:num_requests_running{model="m-a"} 0.0\n', content_type="text/plain")
+
     async def handle(self, req: web.Request) -> web.Response:
         body = await req.json()
         self.calls.append((req.match_info["path"], body))
@@ -61,6 +64,7 @@ async def server():
     wa = web.Application()
     wa.router.add_get("/{path}/v1/models", fake.models)
     wa.router.add_post("/{path}/v1/chat/completions", fake.handle)
+    wa.router.add_get("/{path}/metrics", fake.metrics)
     wa.router.add_route("*", "/{tail:.*}", fake.notfound)
     runner = web.AppRunner(wa)
     await runner.setup()

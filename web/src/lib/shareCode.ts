@@ -6,6 +6,7 @@
 // 「接受算力分享」确认框同一个口令只问一次：stashPendingCode / pendingToAsk / markAsked / askPendingOnce（main.tsx 用）。
 // 用法：findCode('用 Familiar 打开 FAMILIAR-7KQ2-…') → 'FAMILIAR-7KQ2-…' | null；await readClipboardCode()；dismissCode(code)
 import { isIosShell, isMacShell, isWindowsShell, nativeCall, nativePost } from './bridge'
+import { t as tr } from './i18n'
 import { siteUrl } from './endpoints'
 import { GROUP, LEGACY_PREFIXES, PREFIX, findCode, formatCode, normalizeCode } from './codes.generated'
 
@@ -117,7 +118,12 @@ const PREFIX_GROUP = '(?:' + PREFIX_ALT + ')'
 const SHORT_RE = new RegExp('^(' + PREFIX_GROUP + '-\\w{' + GROUP + '})(?:-\\w{' + GROUP + '})+-(\\w{' + GROUP + '})$', 'i')
 export function shortCode(code: string) { return code.replace(SHORT_RE, '$1-…-$2') }
 
-function seen(): string[] { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') } catch { return [] } }
+function seen(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch { return [] }
+}
 export const HANDLED_EVENT = 'pam:share-code-handled'
 export function dismissCode(code: string) {
   try { localStorage.setItem(SEEN_KEY, JSON.stringify([code, ...seen().filter((x) => x !== code)].slice(0, 50))) } catch { /* 存不上就算了 */ }
@@ -166,7 +172,7 @@ export async function pasteCode(): Promise<string | null> {
 
 /** token 数显示：两种语言都写「200K」「10M」「10B」（用户 11-12：额度一律写 token 数，不写「万 / 亿」）；en 参数留着给老调用 */
 export function fmtTokens(n: number | null | undefined, _en?: boolean): string {
-  if (n == null) return '—'
+  if (n == null) return tr('未提供')
   return n >= 1e9 ? `${+(n / 1e9).toFixed(2)}B` : n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}K` : String(n)
 }
 
@@ -285,7 +291,7 @@ export function shareStateText(st: ShareStatus['state'], t: T): string {
 }
 /** 四态下面那句解释：现在什么情况、用户该做什么（offline 明说会自动恢复，别让人以为要手动重开；active 不用解释） */
 export function shareStateHint(st: ShareStatus['state'], t: T): string {
-  if (st === 'no_relay') return t('这台电脑还没设置通道，朋友兑换不了。在下面「Familiar 通道」里填通道地址。')
+  if (st === 'no_relay') return t('还没设置通道，算力链接兑换不了。填你自己的通道地址。')
   if (st === 'idle') return t('现在没有进行中的分享，所以不用连通道。新建一份分享后会自动连上。')
   if (st === 'active') return ''
   return t('通道断开，正在自动重连；已有分享暂停，连上后自动恢复。')

@@ -57,8 +57,8 @@ test('接线真生效：main.tsx 按当前路由算 hostRoute，FirstRunGuide �
   const guard = guide.indexOf("if (hostRoute === 'guest') return null")
   assert.ok(guard > 0, 'FirstRunGuide 有 guest 早返回')
   assert.ok(guard < guide.indexOf('className="tour-scrim"'), 'guest 早返回必须在渲染遮罩之前（DOM 里连 scrim 都不该有）')
-  // 错误分类仍在 lib/onboarding 的 watchGuideState（readOutcome → onOff / onFail），宿主管线只是「不干活」
-  assert.ok(guide.includes('watchGuideState') && guide.includes('setBad(true)'), '读失败的分类与重试一条没少')
+  assert.ok(guide.includes('watchGuideState') && guide.includes("useModule('onboarding')"), '读失败分类与模块门控一条没少')
+  assert.ok(guide.includes('setBad(true)') && guide.indexOf('frg-retry') > guard, '主人首读失败可见，访客不会看到报错条')
   assert.ok(!/try\s*\{[^}]*hostRouteOf/.test(guide) && !/try\s*\{[^}]*hostRouteOf/.test(main), '不许用宽泛 try/catch 包住路由判定')
 })
 

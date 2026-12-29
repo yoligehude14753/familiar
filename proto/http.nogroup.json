@@ -54,6 +54,7 @@
   {"method": "POST", "path": "/v1/participant/redeem"},
   {"method": "POST", "path": "/v1/participant/revoke"},
   {"method": "GET", "path": "/v1/participant/session"},
+  {"method": "GET", "path": "/v1/presentations/{presentation_id}/html"},
   {"method": "GET", "path": "/v1/shared/{token}"},
   {"method": "GET", "path": "/v1/shared/{token}/"},
   {"method": "GET", "path": "/v1/shared/{token}/{tail}"},

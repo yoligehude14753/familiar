@@ -6,7 +6,7 @@ import { useCore, useQuery } from '../lib/core'
 import { toast } from './ui'
 import { errorText, userMessage } from '../lib/errors'
 import { siteUrl } from '../lib/endpoints'
-import { findCode } from '../lib/shareCode'
+import { findCode, shareStateHint } from '../lib/shareCode'
 import { t } from '../lib/i18n'
 
 export type RelayView = { current: string; relays: string[]; source: 'file' | 'default'; user: string; recommended?: { url: string; name: string } | null; disabled?: boolean }
@@ -68,10 +68,10 @@ export function ShareRelayCard({ need }: { need?: boolean }) {
   return (
     <>
       <h2 className="t-section">{t('Familiar 通道')}</h2>
-      {need && !d.current && <p className="t-caption mdl-err-title mdl-hint">{t('还没设置通道，算力链接兑换不了。填你自己的通道地址。')}</p>}
+      {need && !d.current && <p className="t-caption mdl-err-title mdl-hint">{shareStateHint('no_relay', t)}</p>}
       <div className="list-rows sq set-group">
-        <div className="set-row dev-row"><span className="grow dev-text"><span className="t-body">{t('正在用')}</span>
-          <span className="t-caption dev-sub">{d.current ? host(d.current) : t('还没设置')}{d.source === 'default' && d.current ? ` · ${t('默认通道')}` : ''}</span></span></div>
+        {d.current && <div className="set-row dev-row"><span className="grow dev-text"><span className="t-body">{t('正在用')}</span>
+          <span className="t-caption dev-sub">{host(d.current)}{d.source === 'default' ? ` · ${t('默认通道')}` : ''}</span></span></div>}
         <label className="set-row dev-row shr-channel-field"><span className="grow dev-text"><span className="t-caption dev-sub">{t('自己填通道地址（可空格分隔写多个备用）')}</span>
           <input className="input sq" value={url} inputMode="url" spellCheck={false} placeholder="https://share.example.com" onChange={(e) => setUrl(e.target.value)} /></span></label>
       </div>

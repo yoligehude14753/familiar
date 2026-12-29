@@ -216,6 +216,12 @@ class Rpc:
         from ..base.diskspace import DiskLow
         if conn is not None and trust.allows(trust.who_of(conn), "core_peer") and method not in CORE_METHODS:
             raise RpcError("denied", "Familiar 身份不可调用此方法")
+        # 连接控制消息只作用于发送方的 WS，不进入可转发、可重放的业务方法表。
+        if method == "client.cancel":
+            rid = params.get("id") if isinstance(params, dict) else None
+            if type(rid) not in (str, int) or rid == "":
+                raise RpcError("bad_request", param="id")
+            return {"ok": True, "cancelled": conn is not None and conn.cancel_rpc(rid)}, None
         fn = self._table.handler(method)
         if not fn:
             raise RpcError("unknown_method", f"没有方法 {method}")

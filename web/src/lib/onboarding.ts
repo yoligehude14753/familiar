@@ -15,8 +15,10 @@
 // 预制演示数据一律在 lib/tourPreview.ts（纯只读），这一层**不写任何演示记录**；写 Core 的只有 onboarding.complete / onboarding.reopen。
 // 测试：web/test/onboarding.test.ts（判定表 + 状态机）、web/test/firstRunGuide.test.ts（门禁矩阵 / 三步 / 收尾）、web/test/tourPreview.test.ts（零写入）。
 import { useSyncExternalStore } from 'react'
+import '../components/first-run-guide.css'
 import { INSTALL_POLL_MS, installPollMs, normalizeProgress, type InstallProgress } from './engineSetup'
 import { t } from './i18n'
+import { moduleOn, moduleState } from './modules'
 import { startPoll } from './poll'
 
 /** onboarding.* 的契约版本（CONTRACT §3.2：VERSION = 2，严格 3 步） */
@@ -61,10 +63,9 @@ export type TourButton = 'back' | 'skip' | 'next' | 'start'
 
 /** 卡片顶部的小图标（components/Icon.tsx 的名字，只允许这三颗：数据源 / 目标 / 聊天） */
 export type TourIcon = 'feed' | 'goal' | 'chat'
-/** P13 的字数上限（卡片化少字）：标题 ≤8 字、说明 ≤25 字、预览要点 ≤2 条 */
+/** P13 的字数上限（卡片化少字）：标题 ≤8 字、说明 ≤25 字 */
 export const TOUR_TITLE_MAX = 8
 export const TOUR_BODY_MAX = 25
-export const TOUR_POINTS_MAX = 2
 
 export type TourStep = {
   id: GuideStep
@@ -86,8 +87,6 @@ export type TourStep = {
   title: string
   /** ≤25 字的一句说明（P13 字数砍半；旧的长段落正文已删） */
   body: string
-  /** 轻量预览块：≤2 条短要点，给人「进去会看到什么」的抓手 */
-  points: readonly string[]
   buttons: readonly TourButton[]
 }
 
@@ -97,9 +96,8 @@ export const TOUR_STEPS: readonly TourStep[] = [
     page: 'settings', q: { p: 'data-sources' }, route: '#/settings?p=data-sources',
     anchor: 'ds-agents', progress: '1/3',
     icon: 'feed',
-    title: t('对话汇总在这'),
-    body: t('已经连上，Claude Code 的对话都在这'),
-    points: [t('按工具、按天分组'), t('想看原文点一下就开')],
+    title: t('AI 工具会话'),
+    body: t('常用 AI 工具的对话自动汇总'),
     buttons: ['skip', 'next'],
   },
   {
@@ -108,8 +106,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     anchor: 'goals-handoff', progress: '2/3',
     icon: 'goal',
     title: t('没做完接着做'),
-    body: t('上次没做完的，会自动接着做'),
-    points: [t('要你拿主意时标「等你定」')],
+    body: t('上次停下的事会自动继续，需要确认时标「等你定」'),
     buttons: ['back', 'skip', 'next'],
   },
   {
@@ -118,8 +115,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     anchor: 'chat-aha', progress: '3/3',
     icon: 'chat',
     title: t('直接说就行'),
-    body: t('想做什么，就在这说一句'),
-    points: [t('说一句就开始，剩下的我来')],
+    body: t('想查进度、改方向或派新任务，直接发消息'),
     buttons: ['back', 'skip', 'start'],
   },
 ]
@@ -459,7 +455,7 @@ export function recordStep(client: RequestLike, id: GuideStep): Promise<boolean>
     .catch((e: unknown) => {
       if (!answeredWarned.has(key)) {
         answeredWarned.add(key)
-        console.warn('[pam] 导览进度没记上（不影响继续）：', (e as { code?: string } | null)?.code ?? e)
+        console.warn('[pam] Could not save onboarding progress:', (e as { code?: string } | null)?.code ?? e)
       }
       return false
     })
@@ -486,7 +482,12 @@ export const noOnboarding = (e: unknown) => NO_METHOD.has((e as { code?: string 
 
 /** 首读失败的分类：'off' = 旧 Core 没有这个方法 / 版本不认识 v2（安静收起）；'retry' = 其余一切（必须看得见、能自愈） */
 export type ReadOutcome = 'off' | 'retry'
-export const readOutcome = (e: unknown): ReadOutcome => (SILENT_READ.has((e as { code?: string } | null)?.code ?? '') ? 'off' : 'retry')
+export function readOutcome(e: unknown): ReadOutcome {
+  const code = (e as { code?: string } | null)?.code ?? ''
+  // 模块表明确允许引导时，读请求却被拒绝，必须让用户看到失败。
+  if (code === 'module_disabled' && moduleState('onboarding') !== 'on') return 'off'
+  return SILENT_READ.has(code) ? 'off' : 'retry'
+}
 
 /**
  * Core 回的投影是不是 v2（合流前的过渡保护）：Core 还是 v1 时可能回 `{version: 1, …}` 或干脆回 bad_request，
@@ -513,7 +514,7 @@ export const completeOnboarding = (client: RequestLike): Promise<OnboardingState
  * 首读 + 分类 + 重连后自动重试一次。返回取消函数。
  * - 成功：onState(投影)
  * - unknown_method 一族（旧 Core）：onOff()，安静退出，不上屏、不重试
- * - 其余（module_disabled / offline / timeout / 5xx …）：onFail(e)，并在连接重新变成 connected/local 时自己再读一次；
+ * - 其余（offline / timeout / 5xx …）：onFail(e)，并在连接重新变成 connected/local 时自己再读一次；
  *   一次会话最多重试一次，免得读失败变成轮询。
  */
 export function watchGuideState(client: RequestLike & ConnLike, hooks: {
@@ -571,7 +572,7 @@ export function resetGuideReopen(): void {
 
 /**
  * 让 Core 把 completed 置回 false（真契约 onboarding.reopen）。返回 Core 的投影；
- * 旧 Core 没有这个方法、或这次实在连不上时返回 null（调用方走本地降级，用户点了按钮不能没反应）。
+ * 只有旧 Core 没有这个方法时允许本地重播。其余失败交给设置页提示。
  * 幂等合并：同一时刻只有一个请求在飞，1 s 内的重复点击直接复用 / 丢弃。
  */
 export function reopenGuide(client: RequestLike): Promise<OnboardingState | null> {
@@ -586,10 +587,11 @@ export function reopenGuide(client: RequestLike): Promise<OnboardingState | null
       if (noOnboarding(e)) {
         if (!oldCoreWarned) {
           oldCoreWarned = true
-          console.warn('[pam] 这台 Core 没有 onboarding.reopen（' + (code || 'unknown') + '）：改用端上本地重播（旧 Core 兼容）')
+          console.warn('[pam] onboarding.reopen unavailable, replaying locally:', code || 'unknown')
         }
       } else {
-        console.warn('[pam] onboarding.reopen 没成功（' + (code || String(e)) + '）：这次按端上本地重播', e)
+        reopenAt = 0
+        throw e
       }
       return null
     })
@@ -609,7 +611,9 @@ function openReplayLocally(): void {
  * 旧 Core 回 unknown_method 时保留本地降级并 warn 一次。返回 true = 这次是 Core 把 completed 置回 false 的。
  */
 export async function requestGuideReplay(client?: RequestLike | null): Promise<boolean> {
+  if (!moduleOn('onboarding')) return false
   const viaCore = client ? (await reopenGuide(client)) !== null : false
+  if (!moduleOn('onboarding')) return false
   openReplayLocally()
   return viaCore
 }
@@ -621,6 +625,7 @@ export function guideReplayPending(): boolean {
 
 /** 重看已经生效、或者用户又走完了一遍：清掉请求，别让它无限重放 */
 export function clearGuideReplay(): void {
+  reopenAt = 0 // 本轮已结束，下一次主动重播不属于上次连点。
   try { localStorage.removeItem(REPLAY_KEY) } catch { /* 无痕模式 */ }
   announceReplay()
 }

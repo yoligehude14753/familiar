@@ -25,16 +25,43 @@ private final class PendingHTTP {
     }
 }
 
-private final class PendingWS {
+@MainActor
+private final class PendingWS: NSObject, URLSessionWebSocketDelegate {
     let id: String
     let path: String
     var protocols: [String] = []
     var handle: Tunnel.Handle?
+    var direct: URLSessionWebSocketTask?
+    // 握手完成前由 delegate 区分失败（nil）和未协商子协议（空串）。打开后由 FramePump 接管。
+    var handshake: ((String?) -> Void)?
     var parts: [Data] = []
     var kind: UInt8 = 0
     var closed = false
     var retried = false
     init(id: String, path: String) { self.id = id; self.path = path }
+
+    nonisolated func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol selected: String?) {
+        Task { @MainActor in self.resolveHandshake(selected ?? "") }
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        Task { @MainActor in self.resolveHandshake(nil) }
+    }
+
+    private func resolveHandshake(_ selected: String?) {
+        let callback = handshake
+        handshake = nil
+        callback?(selected)
+    }
+}
+
+private final class AuthJoinAttempt {
+    let id: String?
+    var cancelled = false
+    var finished = false
+    var resume: (([String: Any]) -> Void)?
+    var task: Task<Void, Never>?
+    init(id: String?) { self.id = id }
 }
 
 private enum ShellHTTPFailure: Error {
@@ -53,6 +80,7 @@ final class ShellTransportBridge {
     private var bufferedEvents: [[String: Any]] = []
     private var httpStreams: [String: PendingHTTP] = [:]
     private var pendingWS: [String: PendingWS] = [:]
+    private var authJoins: [AuthJoinAttempt] = []
     private var lastHello: [String: Any]?
     /// 候选登录（换主机 / 选择新 Core）先暂存完整会话：只有页面用 session.save 确认后才切换当前绑定，
     /// 试连失败不覆盖当前设备凭据。
@@ -86,7 +114,7 @@ final class ShellTransportBridge {
         let type = body["type"] as? String ?? ""
         switch type {
         case "transport.start":
-            guard let s = body["session"] as? [String: Any] else { return (Self.errorReply("bad_request", "缺少会话"), nil) }
+            guard let s = body["session"] as? [String: Any] else { return (Self.errorReply("bad_request", L("缺少登录信息，请重新登录。")), nil) }
             let lastSeq = (body["last_seq"] as? NSNumber)?.intValue
             return (start(session: s, lastSeq: lastSeq, role: body["role"] as? String), nil)
         case "transport.stop":
@@ -116,12 +144,12 @@ final class ShellTransportBridge {
                              totalBytes: total, timeout: timeout), nil)
         case "transport.http.chunk":
             guard let id = body["id"] as? String, let b64 = body["data_base64"] as? String, let d = Data(base64Encoded: b64) else {
-                return (Self.errorReply("bad_request", "分块无效"), nil)
+                return (Self.errorReply("bad_request", L("无法读取上传内容，请重新上传。")), nil)
             }
             let seq = (body["seq"] as? NSNumber)?.intValue ?? 0
             return (httpChunk(id: id, seq: seq, data: d), nil)
         case "transport.http.end":
-            guard let id = body["id"] as? String else { return (Self.errorReply("bad_request", "缺少 id"), nil) }
+            guard let id = body["id"] as? String else { return (Self.errorReply("bad_request", L("上传信息不完整，请重新上传。")), nil) }
             return (httpEnd(id: id), nil)
         case "transport.http.ack":
             if let id = body["id"] as? String { httpAck(id: id, bytes: (body["bytes"] as? NSNumber)?.intValue ?? 0) }
@@ -131,7 +159,7 @@ final class ShellTransportBridge {
             return (["ok": true], nil)
         case "transport.binary":
             guard let b64 = body["data_base64"] as? String, let d = Data(base64Encoded: b64) else {
-                return (Self.errorReply("bad_request", "二进制帧无效"), nil)
+                return (Self.errorReply("bad_request", L("无法读取要发送的内容。")), nil)
             }
             return (sendBinary(d), nil)
         case "transport.ws.open":
@@ -142,7 +170,7 @@ final class ShellTransportBridge {
             return (wsOpen(id: id, path: path, protocols: protocols), nil)
         case "transport.ws.send":
             guard let id = body["id"] as? String, let b64 = body["data_base64"] as? String, let d = Data(base64Encoded: b64) else {
-                return (Self.errorReply("bad_request", "WS 帧无效"), nil)
+                return (Self.errorReply("bad_request", L("无法读取要发送的内容。")), nil)
             }
             return (wsSend(id: id, data: d, text: body["text"] as? Bool ?? false), nil)
         case "transport.ws.close":
@@ -151,7 +179,7 @@ final class ShellTransportBridge {
             }
             return (["ok": true], nil)
         case "transport.auth.login":
-            guard let base = body["base"] as? String else { return (Self.errorReply("bad_request", "缺少入口地址"), nil) }
+            guard let base = body["base"] as? String else { return (Self.errorReply("bad_request", L("请输入 Agent Computer 的地址。")), nil) }
             return (await authLogin(base: base, nodeID: body["node_id"] as? String, displayName: body["display_name"] as? String,
                                     deviceFamily: body["device_family"] as? String, bound: body["bound"] as? String), nil)
         case "transport.auth.device":
@@ -161,18 +189,18 @@ final class ShellTransportBridge {
         case "transport.auth.refresh":
             return (await authRefresh(), nil)
         case "transport.auth.join":
-            guard let link = body["link"] as? String else { return (Self.errorReply("bad_request", "缺少加入链接"), nil) }
+            guard let link = body["link"] as? String else { return (Self.errorReply("bad_request", L("请粘贴加入链接。")), nil) }
             return (await authJoin(link: link, nodeID: body["node_id"] as? String, displayName: body["display_name"] as? String,
-                                   platform: body["platform"] as? String), nil)
+                                   platform: body["platform"] as? String, id: body["id"] as? String), nil)
         case "transport.auth.cancel":
             authCancel(id: body["id"] as? String)
             return (["ok": true], nil)
         case "session.save":
-            guard let s = body["session"] as? [String: Any] else { return (Self.errorReply("bad_request", "缺少会话"), nil) }
+            guard let s = body["session"] as? [String: Any] else { return (Self.errorReply("bad_request", L("缺少登录信息，请重新登录。")), nil) }
             return (sessionSave(s, customEntry: body["custom_entry"]), nil)
         case "session.clear":
             let scope = body["scope"] as? String ?? "local"
-            guard scope == "local" else { return (Self.errorReply("bad_request", "session.clear 只支持 scope=local"), nil) }
+            guard scope == "local" else { return (Self.errorReply("bad_request", L("只能退出这台 Mac 上的登录。")), nil) }
             let clearBoot = (body["clear_boot_cache"] as? Bool) ?? true
             let page = await clearWebStorage(web, clearBootCache: clearBoot)
             let reply = sessionClear(bootCacheCleared: page.boot)
@@ -184,9 +212,9 @@ final class ShellTransportBridge {
         case "node.projects.add":
             return (AgentProjectDirectoryMappings.shared.addProject(path: body["path"] as? String), nil)
         case "node.projects.remove":
-            guard let id = body["project_id"] as? String else { return (Self.errorReply("bad_request", "缺少 project_id"), nil) }
+            guard let id = body["project_id"] as? String else { return (Self.errorReply("bad_request", L("请选择项目。")), nil) }
             let ok = AgentProjectDirectoryMappings.shared.removeProject(projectID: id)
-            return (ok ? (["ok": true] as [String: Any]) : Self.errorReply("not_found", "没有这个项目"), nil)
+            return (ok ? (["ok": true] as [String: Any]) : Self.errorReply("not_found", L("找不到这个项目。")), nil)
         default:
             return (nil, L("未知消息"))
         }
@@ -237,12 +265,12 @@ final class ShellTransportBridge {
         guard let cl = state.client, cl.isOpen else {
             return Self.errorReply("disconnected", CoreClient.disconnectedReason)
         }
-        guard !method.isEmpty else { return Self.errorReply("bad_request", "缺少方法名") }
+        guard !method.isEmpty else { return Self.errorReply("bad_request", L("没有指定要执行的操作。")) }
         return ["ok": true, "accepted": true, "id": id]
     }
 
     private func rpcReply(id: String, method: String, params: [String: Any], timeout: TimeInterval?) async -> [String: Any] {
-        guard !method.isEmpty else { return Self.errorReply("bad_request", "缺少方法名") }
+        guard !method.isEmpty else { return Self.errorReply("bad_request", L("没有指定要执行的操作。")) }
         for attempt in 0..<2 {
             guard let cl = state.client, cl.isOpen else {
                 return Self.errorReply("disconnected", CoreClient.disconnectedReason)
@@ -253,20 +281,20 @@ final class ShellTransportBridge {
             } catch {
                 if attempt == 0, Self.isUnauthorized(error) {
                     if let code = await refreshUnauthorizedCode() {
-                        return Self.errorReply(code, "登录已失效")
+                        return Self.errorReply(code, Self.authMessage(code))
                     }
                     continue
                 }
                 return ["ok": false, "error": Self.errorObject(error)]
             }
         }
-        return Self.errorReply("unauthorized", "登录已失效")
+        return Self.errorReply("unauthorized", L("请重新登录 Familiar。"))
     }
 
     func cancel(id: String) {
         state.client?.cancel("web:" + id)
         if let p = httpStreams.removeValue(forKey: id) { p.cancelled = true; p.task?.cancel() }
-        if let p = pendingWS[id] { finishWS(p, code: 1000, reason: "cancelled") }
+        if let p = pendingWS[id] { finishWS(p, code: 1000, reason: L("请求已取消")) }
     }
 
     /// MacAgentWorker / 原生内部走同一条已鉴权会话（不再是另一套连接）。
@@ -285,7 +313,7 @@ final class ShellTransportBridge {
         let m = method.uppercased()
         guard !id.isEmpty, ["GET", "POST", "PUT", "DELETE", "HEAD"].contains(m), !path.isEmpty,
               !ControlCharGuard.hasCRorLFOrNul(path) else {
-            return Self.errorReply("bad_request", "HTTP 请求无效")
+            return Self.errorReply("bad_request", L("请求无效，请重试。"))
         }
         if let old = httpStreams.removeValue(forKey: id) { old.cancelled = true; old.task?.cancel() }
         let mode = bodyMode == "chunks" ? "chunks" : "none"
@@ -299,14 +327,14 @@ final class ShellTransportBridge {
     func httpChunk(id: String, seq: Int, data: Data) -> [String: Any] {
         _ = seq
         guard let p = httpStreams[id], p.bodyMode == "chunks", !p.cancelled else {
-            return Self.errorReply("not_found", "没有这条上传流")
+            return Self.errorReply("not_found", L("上传已结束，请重新上传。"))
         }
         p.body.append(data)
         return ["ok": true]
     }
 
     func httpEnd(id: String) -> [String: Any] {
-        guard let p = httpStreams[id], !p.cancelled else { return Self.errorReply("not_found", "没有这条上传流") }
+        guard let p = httpStreams[id], !p.cancelled else { return Self.errorReply("not_found", L("上传已结束，请重新上传。")) }
         if p.bodyMode == "chunks", p.task == nil { startHTTP(p) }
         return ["ok": true]
     }
@@ -352,19 +380,19 @@ final class ShellTransportBridge {
             guard !p.cancelled else { return }
             switch f {
             case .auth(let code):
-                emit(["type": "transport.http.error", "id": p.id, "code": code, "message": "登录已失效"])
+                emit(["type": "transport.http.error", "id": p.id, "code": code, "message": Self.authMessage(code)])
             case .offline:
                 emit(["type": "transport.http.error", "id": p.id, "code": "offline", "message": CoreClient.disconnectedReason])
             case .http(let e):
                 let obj = Self.errorObject(e)
                 emit(["type": "transport.http.error", "id": p.id, "code": obj["code"] as? String ?? "network",
-                      "message": obj["message"] as? String ?? "HTTP 请求失败"])
+                      "message": obj["message"] as? String ?? L("网络请求失败")])
             }
         } catch {
             guard !p.cancelled else { return }
             let e = Self.errorObject(error)
             emit(["type": "transport.http.error", "id": p.id, "code": e["code"] as? String ?? "network",
-                  "message": e["message"] as? String ?? "HTTP 请求失败"])
+                  "message": e["message"] as? String ?? L("网络请求失败")])
         }
     }
 
@@ -412,6 +440,18 @@ final class ShellTransportBridge {
         return "unauthorized"
     }
 
+    nonisolated private static func authMessage(_ code: String) -> String {
+        switch code {
+        case "device_removed": return CoreError.deviceRemoved.localizedDescription
+        case "wrong_core": return L("连接的 Agent Computer 与预期不符，请核对后重试。")
+        case "lan_only": return CoreError.lanOnly.localizedDescription
+        case "too_many": return CoreError.tooMany.localizedDescription
+        case "needs_join": return L("这台 Mac 需要重新加入")
+        case "offline": return CoreClient.disconnectedReason
+        default: return L("请重新登录 Familiar。")
+        }
+    }
+
     nonisolated private static func isUnauthorized(_ error: Error) -> Bool {
         if let e = error as? CoreError {
             switch e {
@@ -436,29 +476,91 @@ final class ShellTransportBridge {
 
     func wsOpen(id: String, path: String, protocols: [String]) -> [String: Any] {
         guard !id.isEmpty, path.hasPrefix("/v1/"), !ControlCharGuard.hasCRorLFOrNul(path) else {
-            return Self.errorReply("bad_request", "地址无效")
+            return Self.errorReply("bad_request", L("地址不对"))
         }
         let route = path.split(separator: "?", maxSplits: 1).first.map(String.init) ?? path
         guard ["/v1/ws", "/v1/browser/websockify", "/v1/browser/screencast"].contains(route) else {
-            return Self.errorReply("refused", "这个地址不能走 WebSocket 隧道")
+            return Self.errorReply("refused", L("此地址不支持这种连接方式。"))
         }
-        guard let tunnel = Tunnel.current else { return Self.errorReply("offline", "没有可用的加密通道") }
-        if let old = pendingWS.removeValue(forKey: id) { old.closed = true; old.handle?.cancel() }
-        guard URL(string: "http://pam.tunnel.invalid" + path) != nil else { return Self.errorReply("bad_request", "地址无效") }
+        if let old = pendingWS.removeValue(forKey: id) { old.closed = true; cancelWS(old) }
+        guard URL(string: "http://pam.tunnel.invalid" + path) != nil else { return Self.errorReply("bad_request", L("地址不对")) }
         let p = PendingWS(id: id, path: path)
         p.protocols = protocols
         pendingWS[id] = p
-        startTunnelWS(p, tunnel: tunnel)
+        if let tunnel = Tunnel.current {
+            startTunnelWS(p, tunnel: tunnel)
+            return ["ok": true]
+        }
+        // 明文 LAN / 旧 Core 没有 Noise 隧道：直接连当前 Core 的 WebSocket，鉴权走 Authorization 头
+        let rawBase = state.activeURL ?? state.client?.entry.url ?? state.pendingCoreBase ?? Store.defaultCoreURL
+        var base = rawBase.trimmingCharacters(in: .whitespacesAndNewlines)
+        while base.hasSuffix("/") { base.removeLast() }
+        if base.hasPrefix("https://") { base = "wss://" + base.dropFirst(8) }
+        else if base.hasPrefix("http://") { base = "ws://" + base.dropFirst(7) }
+        guard (base.hasPrefix("ws://") || base.hasPrefix("wss://")), let url = URL(string: base + path) else {
+            pendingWS.removeValue(forKey: id)
+            return Self.errorReply("bad_request", L("地址不对"))
+        }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        if let tok = state.client?.currentAccessToken ?? state.accessToken {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
+        LocalAuth.apply(&req, base: rawBase)
+        if !protocols.isEmpty {
+            req.setValue(protocols.prefix(4).joined(separator: ","), forHTTPHeaderField: "Sec-WebSocket-Protocol")
+        }
+        let task = SslipHost.webSocketTask(req, base: rawBase)
+        p.direct = task
+        p.handshake = { [weak self, weak p] selected in
+            guard let self, let p, self.pendingWS[id] === p, !p.closed, let task = p.direct else { return }
+            guard let selected else {
+                self.finishWS(p, code: 1006, reason: L("网络请求失败"))
+                return
+            }
+            self.emit(["type": "transport.ws.open", "id": id, "protocol": selected])
+            self.receiveDirectWS(p, task)
+        }
+        task.delegate = p
+        task.resume()
         return ["ok": true]
+    }
+
+    private func receiveDirectWS(_ p: PendingWS, _ task: URLSessionWebSocketTask) {
+        Task { @MainActor [weak self, weak p] in
+            for await frame in FramePump.frames(task) {
+                guard let self, let p, self.pendingWS[p.id] === p, !p.closed else { return }
+                switch frame {
+                case .success(let msg):
+                    switch msg {
+                    case .string(let s):
+                        let d = Data(s.utf8)
+                        self.emit(["type": "transport.ws.message", "id": p.id, "data_base64": d.base64EncodedString(), "text": true])
+                    case .data(let d):
+                        self.emit(["type": "transport.ws.message", "id": p.id, "data_base64": d.base64EncodedString(), "text": false])
+                    @unknown default: break
+                    }
+                case .failure:
+                    let code = task.closeCode.rawValue
+                    self.finishWS(p, code: code == 0 ? 1006 : code, reason: "")
+                    return
+                }
+            }
+        }
     }
 
     private func startTunnelWS(_ p: PendingWS, tunnel: Tunnel) {
         guard let url = URL(string: "http://pam.tunnel.invalid" + p.path) else {
-            wsError(p, code: "bad_request", message: "地址无效")
+            wsError(p, code: "bad_request", message: L("地址不对"))
             return
         }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
+        if let tok = state.client?.currentAccessToken ?? state.accessToken {
+            req.setValue("Bearer \(tok)", forHTTPHeaderField: "Authorization")
+        }
+        let base = state.activeURL ?? state.client?.entry.url ?? state.pendingCoreBase ?? Store.defaultCoreURL
+        LocalAuth.apply(&req, base: base)
         let handle = tunnel.openHandle(req, body: nil, ws: true, protocols: p.protocols, sink: .init(
             head: { [weak self, weak p] status, headers in
                 Task { @MainActor in
@@ -473,18 +575,21 @@ final class ShellTransportBridge {
                         Task { @MainActor [weak self, weak p] in
                             guard let self, let p, !p.closed, self.pendingWS[p.id] === p else { return }
                             if let code = await self.refreshUnauthorizedCode() {
-                                self.finishWS(p, code: 4401, reason: "HTTP 401 (\(code))")
+                                NSLog("WS upgrade HTTP 401: %@", code)
+                                self.finishWS(p, code: 4401, reason: Self.authMessage(code))
                                 return
                             }
                             guard let tunnel = Tunnel.current else {
-                                self.finishWS(p, code: 4401, reason: "HTTP 401")
+                                NSLog("WS upgrade HTTP 401: tunnel closed after refresh")
+                                self.finishWS(p, code: 4401, reason: CoreClient.disconnectedReason)
                                 return
                             }
                             self.startTunnelWS(p, tunnel: tunnel)
                         }
                     } else {
                         let code = status == 401 ? 4401 : status == 403 ? 4403 : 1006
-                        self.finishWS(p, code: code, reason: "HTTP \(status)")
+                        NSLog("WS upgrade HTTP %d", status)
+                        self.finishWS(p, code: code, reason: CoreError.http(status, "").localizedDescription)
                     }
                 }
             },
@@ -503,37 +608,57 @@ final class ShellTransportBridge {
             error: { [weak self, weak p] why in
                 Task { @MainActor in
                     guard let self, let p, self.pendingWS[p.id] === p else { return }
-                    self.wsError(p, code: "network", message: why)
+                    NSLog("WS tunnel failed: %@", why)
+                    self.wsError(p, code: "network", message: L("网络请求失败"))
                 }
             }))
         p.handle = handle
     }
 
     func wsSend(id: String, data: Data, text: Bool) -> [String: Any] {
-        guard let p = pendingWS[id], !p.closed, let handle = p.handle else {
-            return Self.errorReply("not_found", "没有这条 WebSocket")
+        guard let p = pendingWS[id], !p.closed else {
+            return Self.errorReply("not_found", L("连接已断开"))
         }
-        let kind: UInt8 = text ? 0x01 : 0x02
-        let maxChunk = max(1, NoiseXX.chunk - 6)
-        if data.isEmpty {
-            handle.sendBody(Data([kind | 0x80]))
-        } else {
-            var i = 0
-            while i < data.count {
-                let end = min(i + maxChunk, data.count)
-                var frame = Data([kind | (end >= data.count ? 0x80 : 0)])
-                frame.append(data.subdata(in: i..<end))
-                handle.sendBody(frame)
-                i = end
+        if let handle = p.handle {
+            let kind: UInt8 = text ? 0x01 : 0x02
+            let maxChunk = max(1, NoiseXX.chunk - 6)
+            if data.isEmpty {
+                handle.sendBody(Data([kind | 0x80]))
+            } else {
+                var i = 0
+                while i < data.count {
+                    let end = min(i + maxChunk, data.count)
+                    var frame = Data([kind | (end >= data.count ? 0x80 : 0)])
+                    frame.append(data.subdata(in: i..<end))
+                    handle.sendBody(frame)
+                    i = end
+                }
             }
+            return ["ok": true]
         }
-        return ["ok": true]
+        if let direct = p.direct {
+            let msg: URLSessionWebSocketTask.Message = text
+                ? .string(String(decoding: data, as: UTF8.self))
+                : .data(data)
+            direct.send(msg) { [weak self, weak p] err in
+                guard let err else { return }
+                Task { @MainActor in
+                    guard let self, let p, self.pendingWS[p.id] === p else { return }
+                    NSLog("WS send failed: %@", String(describing: err))
+                    self.wsError(p, code: "network", message: L("发送失败"))
+                }
+            }
+            return ["ok": true]
+        }
+        return Self.errorReply("not_found", L("连接已断开"))
     }
 
     func wsClose(id: String, code: Int?, reason: String?) {
         guard let p = pendingWS[id] else { return }
         p.handle?.close()
-        finishWS(p, code: code ?? 1000, reason: reason ?? "")
+        let closeCode = code ?? 1000
+        if let reason, !reason.isEmpty { NSLog("WS closed by page (%d): %@", closeCode, reason) }
+        finishWS(p, code: closeCode, reason: closeCode == 1000 ? "" : L("连接已关闭"))
     }
 
     private func wsData(_ p: PendingWS, _ d: Data) {
@@ -551,7 +676,7 @@ final class ShellTransportBridge {
         guard !p.closed else { return }
         p.closed = true
         if pendingWS[p.id] === p { pendingWS.removeValue(forKey: p.id) }
-        p.handle?.cancel()
+        cancelWS(p)
         p.parts.removeAll()
         emit(["type": "transport.ws.close", "id": p.id, "code": code, "reason": reason])
     }
@@ -560,15 +685,22 @@ final class ShellTransportBridge {
         guard !p.closed else { return }
         p.closed = true
         if pendingWS[p.id] === p { pendingWS.removeValue(forKey: p.id) }
-        p.handle?.cancel()
+        cancelWS(p)
         p.parts.removeAll()
         emit(["type": "transport.ws.error", "id": p.id, "code": code, "message": message])
+    }
+
+    private func cancelWS(_ p: PendingWS) {
+        p.handle?.cancel()
+        p.handle = nil
+        p.direct?.cancel(with: .goingAway, reason: nil)
+        p.direct = nil
     }
 
     // MARK: - 原生鉴权（首次 / 设备凭据 / 刷新 / 加入链接；之后原生独占刷新）
 
     func authLogin(base: String, nodeID: String?, displayName: String?, deviceFamily: String?, bound: String?) async -> [String: Any] {
-        guard ShellBinding.usable(base) else { return Self.errorReply("bad_request", "入口地址无效") }
+        guard ShellBinding.usable(base) else { return Self.errorReply("bad_request", L("请检查 Agent Computer 的地址。")) }
         var body: [String: Any] = [
             "node_id": nodeID ?? Store.nodeID, "platform": "macos",
             "display_name": displayName ?? Store.displayName, "device_family": deviceFamily ?? "computer",
@@ -585,9 +717,9 @@ final class ShellTransportBridge {
     func authDevice(secret: String, base: String?, nodeID: String?, displayName: String?, bound: String?) async -> [String: Any] {
         var secretValue = secret
         if secretValue.isEmpty { secretValue = (await Keychain.deviceSecret()) ?? "" }
-        guard !secretValue.isEmpty else { return Self.errorReply("unauthorized", "缺少设备凭据") }
+        guard !secretValue.isEmpty else { return Self.errorReply("unauthorized", L("这台 Mac 需要重新加入")) }
         let b = base ?? state.activeURL ?? state.pendingCoreBase ?? Store.defaultCoreURL
-        guard ShellBinding.usable(b) else { return Self.errorReply("bad_request", "入口地址无效") }
+        guard ShellBinding.usable(b) else { return Self.errorReply("bad_request", L("请检查 Agent Computer 的地址。")) }
         var body: [String: Any] = ["secret": secretValue, "node_id": nodeID ?? Store.nodeID, "platform": "macos",
                                    "display_name": displayName ?? Store.displayName, "device_family": "computer"]
         if let bd = bound, !bd.isEmpty { body["bound"] = bd }
@@ -613,32 +745,66 @@ final class ShellTransportBridge {
         else if state.loginIssue == "lan_only" { code = "lan_only" }
         else if state.loginIssue == "too_many" { code = "too_many" }
         else if state.reverify || state.loginIssue == "save_failed" { code = "needs_join" }
-        return Self.errorReply(code, "刷新登录失败")
+        return Self.errorReply(code, Self.authMessage(code))
     }
 
-    func authJoin(link: String, nodeID: String?, displayName: String?, platform: String?) async -> [String: Any] {
+    func authJoin(link: String, nodeID: String?, displayName: String?, platform: String?, id: String? = nil) async -> [String: Any] {
+        let attempt = AuthJoinAttempt(id: id)
+        authJoins.append(attempt)
+        defer { authJoins.removeAll { $0 === attempt } }
+        return await withCheckedContinuation { (cont: CheckedContinuation<[String: Any], Never>) in
+            if attempt.cancelled {
+                cont.resume(returning: Self.errorReply("cancelled", L("已取消加入")))
+                return
+            }
+            attempt.resume = { cont.resume(returning: $0) }
+            attempt.task = Task { @MainActor in
+                let result = await self.performAuthJoin(link: link, nodeID: nodeID, displayName: displayName,
+                                                        platform: platform, attempt: attempt)
+                self.finishAuthJoin(attempt, result)
+            }
+        }
+    }
+
+    private func finishAuthJoin(_ attempt: AuthJoinAttempt, _ result: [String: Any]) {
+        guard !attempt.finished else { return }
+        attempt.finished = true
+        let resume = attempt.resume
+        attempt.resume = nil
+        resume?(result)
+    }
+
+    private func performAuthJoin(link: String, nodeID: String?, displayName: String?, platform: String?,
+                                 attempt: AuthJoinAttempt) async -> [String: Any] {
         _ = platform
-        guard let j = FirstOpen.parseJoin(link) else { return Self.errorReply("bad_url", "加入链接无效") }
+        guard !attempt.cancelled else { return Self.errorReply("cancelled", L("已取消加入")) }
+        guard let j = FirstOpen.parseJoin(link) else { return Self.errorReply("bad_url", L("加入链接无效，请检查后重试。")) }
         let probes = await FirstOpen.probeRoster(j.roster) { await CoreHTTP.healthy($0) }
+        guard !attempt.cancelled else { return Self.errorReply("cancelled", L("已取消加入")) }
         let ranked = FirstOpen.rankedLines(probes)
-        guard !ranked.isEmpty else { return Self.errorReply("network", "这些入口都连不上") }
+        guard !ranked.isEmpty else { return Self.errorReply("network", L("无法连接到 Agent Computer，请检查网络后重试。")) }
         var raw: [String: Any]?
         var worked = 0
-        var lastError: Error = CoreError.bad("没有可用入口")
-        for (attempt, idx) in ranked.enumerated() {
+        var lastError: Error = CoreError.bad(L("无法连接到 Agent Computer，请检查网络后重试。"))
+        for (step, idx) in ranked.enumerated() {
+            guard !attempt.cancelled, !Task.isCancelled else { return Self.errorReply("cancelled", L("已取消加入")) }
             do {
                 raw = try await ClaimLogin.join(base: j.roster[idx].url, corePub: j.corePub, token: j.token,
                                                 nodeId: nodeID ?? Store.nodeID, displayName: displayName ?? Store.displayName)
+                guard !attempt.cancelled else { return Self.errorReply("cancelled", L("已取消加入")) }
                 worked = idx
                 break
             } catch let e as ClaimLoginError {
+                if attempt.cancelled { return Self.errorReply("cancelled", L("已取消加入")) }
                 lastError = e
-                if attempt >= 1 || !FirstOpen.retryableHandshake(e.code, terminal: e.isTerminal) { return Self.errorReply(e.code, e.localizedDescription) }
+                if step >= 1 || !FirstOpen.retryableHandshake(e.code, terminal: e.isTerminal) { return Self.errorReply(Self.errorObject(e)) }
             } catch {
+                if attempt.cancelled || error is CancellationError { return Self.errorReply("cancelled", L("已取消加入")) }
                 lastError = error
                 break
             }
         }
+        guard !attempt.cancelled else { return Self.errorReply("cancelled", L("已取消加入")) }
         guard let auth = raw else { return Self.errorReply(Self.errorObject(lastError)) }
         var session = FirstOpen.joinSession(auth: auth, join: j, worked: worked)
         session["base"] = j.roster[worked].url
@@ -646,11 +812,31 @@ final class ShellTransportBridge {
         if (session["host_id"] as? String ?? "").isEmpty { session["host_id"] = j.hostId }
         if (session["core_pub"] as? String ?? "").isEmpty { session["core_pub"] = j.corePub }
         session["saved_at"] = Int(Date().timeIntervalSince1970 * 1000)
+        guard !attempt.cancelled else { return Self.errorReply("cancelled", L("已取消加入")) }
         return acceptAuthSession(session, reason: "join")
     }
 
     func authCancel(id: String?) {
-        _ = id
+        let matched: [AuthJoinAttempt]
+        if let id {
+            let exact = authJoins.filter { $0.id == id }
+            matched = exact.isEmpty ? authJoins.filter { $0.id == nil } : exact
+        } else {
+            matched = authJoins
+        }
+        for attempt in matched { cancelAuthJoin(attempt) }
+        pendingAuth = nil
+    }
+
+    private func cancelAuthJoin(_ attempt: AuthJoinAttempt) {
+        guard !attempt.cancelled else { return }
+        attempt.cancelled = true
+        attempt.task?.cancel()
+        guard !attempt.finished else { return }
+        attempt.finished = true
+        let resume = attempt.resume
+        attempt.resume = nil
+        resume?(Self.errorReply("cancelled", L("已取消加入")))
     }
 
     private func authSessionDict(_ a: AuthResult, base: String, nodeID: String?) -> [String: Any] {
@@ -681,7 +867,7 @@ final class ShellTransportBridge {
         let pub = publicSession(full)
         if bound.isEmpty || host.isEmpty || host == bound {
             guard state.saveNativeSession(full, customEntry: nil) else {
-                return Self.errorReply("session_save_failed", "没能在这台设备上保存连接设置，请检查存储空间和写入权限。")
+                return Self.errorReply("session_save_failed", L("没能在这台设备上保存连接设置，请检查存储空间和写入权限。"))
             }
             pendingAuth = nil
             bufferedEvents.removeAll()
@@ -710,7 +896,7 @@ final class ShellTransportBridge {
             }
             if let ce { full["custom_entry"] = ce }
             guard state.saveNativeSession(full, customEntry: ce) else {
-                return Self.errorReply("session_save_failed", "没能在这台设备上保存连接设置，请检查存储空间和写入权限。")
+                return Self.errorReply("session_save_failed", L("没能在这台设备上保存连接设置，请检查存储空间和写入权限。"))
             }
             pendingAuth = nil
             generation += 1
@@ -724,7 +910,7 @@ final class ShellTransportBridge {
         let prevPub = Store.corePub
         let prevBase = state.activeURL ?? state.pendingCoreBase ?? ""
         guard state.saveNativeSession(merged, customEntry: ce) else {
-            return Self.errorReply("session_save_failed", "没能在这台设备上保存连接设置，请检查存储空间和写入权限。")
+            return Self.errorReply("session_save_failed", L("没能在这台设备上保存连接设置，请检查存储空间和写入权限。"))
         }
         if let pending = pendingAuth, Self.pendingMatches(pending, merged) { pendingAuth = nil }
         generation += 1
@@ -786,7 +972,7 @@ final class ShellTransportBridge {
             var fixed = ['pam.boot.v1','pam.session','pam.device_secret','pam.main_session',
               'pam.first_send','pam.memory.from','pam.memory.search_q','pam.search_back','pam.settings.page',
               'pam.open_agent_panel','pam.newside.prefill','pam.newgroup','pam.router.session'];
-            var prefixes = ['pam.draft.','pam.memory.draft.'];
+            var prefixes = ['pam.draft.','pam.memory.draft.','pam.carry.'];
             function drop(storage, key) { if (!key || key === participant) return; try { storage.removeItem(key); } catch (e) {} }
             function purge(storage) {
               for (var i = 0; i < fixed.length; i++) {
@@ -816,7 +1002,7 @@ final class ShellTransportBridge {
             }
             let r = try await web.evaluateJavaScript(js)
             let ok = (r as? Bool) ?? false
-            return (ok: true, boot: clearBootCache && ok)
+            return (ok: ok, boot: clearBootCache && ok)
         } catch { return (ok: false, boot: false) }
     }
 
@@ -868,13 +1054,30 @@ final class ShellTransportBridge {
     }
 
     func pushState(_ state: [String: Any]) {
+        let phase = state["state"] as? String ?? ""
+        if phase != "connected" && phase != "local" { lastHello = nil }
         emit(message("transport.state", state))
+    }
+
+    /// 离开已连接态（断线 / 重连 / 切核 / 登出）时原子清掉旧的 hello：
+    /// transport.start 不得重放上一轮的 hello 让网页误以为已连接。
+    func clearHello() {
+        lastHello = nil
     }
 
     func pushHello(_ hello: [String: Any]) {
         if hello["resync"] as? Bool == true { bufferedEvents.removeAll() }
         lastHello = hello
         emit(message("transport.hello", hello))
+    }
+
+    /// Core 顶层业务推送帧（stream.frame / stream.snapshot / voice.transcript / voice.error 及未来新增 type）→ transport.event；
+    /// 没有 seq、不进补推缓冲（断线靠重订阅快照 / 历史校正），固定 seq=0，不推进持久事件游标。
+    func pushTemporaryFrame(_ frame: [String: Any]) {
+        guard let type = frame["type"] as? String,
+              !type.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        emit(["type": "transport.event", "event": type, "payload": frame, "seq": 0,
+              "ts_ms": Int(Date().timeIntervalSince1970 * 1000)])
     }
 
     /// Core 报 reset / 换纪元时清掉旧 Core 的事件缓冲（AppState.forwardTransportHello 调用）。
@@ -914,8 +1117,9 @@ final class ShellTransportBridge {
     private func closeAllPending() {
         for (_, p) in httpStreams { p.cancelled = true; p.task?.cancel() }
         httpStreams.removeAll()
-        for (_, p) in pendingWS { p.handle?.cancel(); p.closed = true }
+        for (_, p) in pendingWS { p.closed = true; cancelWS(p) }
         pendingWS.removeAll()
+        for a in authJoins { cancelAuthJoin(a) }
     }
 
     nonisolated static func sanitizedHeaders(_ headers: [String: String]?) -> [String: String] {
@@ -933,37 +1137,54 @@ final class ShellTransportBridge {
             }
         }
         if let e = error as? ClaimLoginError {
-            return ["code": e.code, "message": e.localizedDescription]
+            let message: String
+            switch e {
+            case .unauthorized: message = L("加入链接已失效，请在已登录的设备上复制新链接。")
+            case .nodeTaken: message = CoreError.nodeTaken.localizedDescription
+            case .deviceRemoved, .wrongCore, .refused("too_many"), .refused("lan_only"): message = authMessage(e.code)
+            case .clientTooOld: message = L("请先更新这台 Mac 上的 Familiar 再登录")
+            case .timeout: message = L("登录超时，请稍后重试")
+            case .network(let error):
+                NSLog("Join failed: %@", String(describing: error))
+                message = L("无法连接到 Agent Computer，请检查网络后重试。")
+            case .badResponse: message = L("无法确认登录结果，请检查 Agent Computer 上的 Familiar 版本")
+            case .refused: message = L("Agent Computer 拒绝了这次加入请求。")
+            }
+            return ["code": e.code, "message": message]
         }
         if let e = error as? CoreError {
             switch e {
-            case .remote(let code, let message):
-                return ["code": code, "message": message]
-            case .bad(let message):
-                if message == CoreClient.requestTimeoutReason { return ["code": "timeout", "message": message] }
-                if message == CoreClient.disconnectedReason { return ["code": "disconnected", "message": message] }
-                if message == "cancelled" { return ["code": "cancelled", "message": "请求已取消"] }
-                return ["code": "offline", "message": message]
-            case .http(let code, let message):
+            case .remote(let code, _):
+                return ["code": code, "message": e.localizedDescription]
+            case .bad(let detail):
+                let code: String
+                switch detail {
+                case CoreClient.requestTimeoutReason: code = "timeout"
+                case CoreClient.disconnectedReason: code = "disconnected"
+                case "cancelled": code = "cancelled"
+                default: code = "offline"
+                }
+                return ["code": code, "message": e.localizedDescription]
+            case .http(let code, _):
+                NSLog("Bridge request failed: HTTP %d", code)
                 let c: String = code == 401 ? "unauthorized" : code == 403 ? "forbidden" : code == 429 ? "too_many" : "http_\(code)"
-                return ["code": c, "message": message, "raw": message]
-            case .deviceRemoved: return ["code": "device_removed", "message": "device_removed"]
-            case .lanOnly: return ["code": "lan_only", "message": "lan_only"]
-            case .tooMany: return ["code": "too_many", "message": "too_many"]
-            case .wrongCore(_): return ["code": "wrong_core", "message": "wrong_core"]
-            case .notPrimary(_): return ["code": "not_primary", "message": "not_primary"]
-            case .nodeTaken: return ["code": "node_taken", "message": "node_taken"]
-            case .deviceLimit: return ["code": "device_limit", "message": "device_limit"]
+                return ["code": c, "message": e.localizedDescription]
+            case .deviceRemoved: return ["code": "device_removed", "message": e.localizedDescription]
+            case .lanOnly: return ["code": "lan_only", "message": e.localizedDescription]
+            case .tooMany: return ["code": "too_many", "message": e.localizedDescription]
+            case .wrongCore(_): return ["code": "wrong_core", "message": e.localizedDescription]
+            case .notPrimary(_): return ["code": "not_primary", "message": e.localizedDescription]
+            case .nodeTaken: return ["code": "node_taken", "message": e.localizedDescription]
+            case .deviceLimit: return ["code": "device_limit", "message": e.localizedDescription]
             }
         }
-        if error is URLError { return ["code": "network", "message": "网络请求失败"] }
-        return ["code": "error", "message": error.localizedDescription]
+        if error is URLError { return ["code": "network", "message": L("网络请求失败")] }
+        return ["code": "error", "message": L("请求未完成，请重试。")]
     }
 
-    nonisolated static func errorReply(_ code: String, _ message: String? = nil, raw: String? = nil, data: [String: Any]? = nil) -> [String: Any] {
+    nonisolated static func errorReply(_ code: String, _ message: String? = nil, data: [String: Any]? = nil) -> [String: Any] {
         var e: [String: Any] = ["code": code]
         if let message { e["message"] = message }
-        if let raw { e["raw"] = raw }
         if let data { e["data"] = data }
         return ["ok": false, "error": e]
     }

@@ -101,6 +101,8 @@ object Proto {
 
 object FrameCodec {
     val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; explicitNulls = false }
+    /** 显式控制帧；其余任意带非空 type 字符串的顶层服务端帧都按透明业务推送交给页面。 */
+    val CONTROL_TYPES: Set<String> = setOf("hello_ok", "res", "event", "invoke", "invoke.cancel", "error", "ping", "pong", "bye")
 
     fun decode(text: String): Frame {
         val obj = try {
@@ -108,7 +110,8 @@ object FrameCodec {
         } catch (_: Exception) {
             null
         } ?: return Frame.Unknown(text)
-        return when (obj.str("type")) {
+        val type = (obj["type"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return when (type) {
             "hello_ok" -> Frame.HelloOk(obj.str("core_id") ?: "", obj.long("seq") ?: 0,
                 (obj["soul"] as? JsonObject)?.long("typing_ping_ms")?.takeIf { it > 0 } ?: 3000,
                 if (obj["status"] == null) null else obj.objs("status").mapNotNull { AgentStatus.of(it) }.associateBy { it.sessionId },
@@ -140,14 +143,12 @@ object FrameCodec {
                 obj.long("seq"),
                 obj.long("ts_ms"),
             )
-            "stream.frame", "stream.snapshot" -> Frame.Event(obj.str("type")!!, obj, null, null)
             "invoke" -> {
                 val id = obj.str("id") ?: return Frame.Unknown(text)
                 Frame.Invoke(id, obj.str("command") ?: "", obj.obj("params") ?: JsonObject(emptyMap()), obj.long("timeout_ms"))
             }
             "invoke.cancel" -> Frame.InvokeCancel(obj.str("id") ?: return Frame.Unknown(text))
             "error" -> Frame.Error(parseError(obj["error"]) ?: RpcError(obj.str("code") ?: "error", obj.str("message") ?: ""))
-            "voice.transcript", "voice.error" -> Frame.Voice(obj.str("type")!!, obj.str("id") ?: return Frame.Unknown(text), obj)
             "pong" -> {
                 val raw = obj["probe_id"] as? JsonPrimitive
                 val id = raw?.takeIf { !it.isString }?.longOrNull?.takeIf { it > 0 && it <= MAX_PROBE_ID }
@@ -155,7 +156,11 @@ object FrameCodec {
             }
             "ping" -> Frame.Ping
             "bye" -> Frame.Bye
-            else -> Frame.Unknown(text)
+            else -> if (type != null && type.isNotBlank()) {
+                // 协议无关透传：stream.frame / stream.snapshot / voice.* / future.push 等所有非控制顶层帧
+                // 原样作为 payload，seq 固定为空（不推进持久游标 lastSeq），由传输桥统一以 {event, payload, seq:0} 交给页面。
+                Frame.Event(type, obj, null, null)
+            } else Frame.Unknown(text)
         }
     }
 

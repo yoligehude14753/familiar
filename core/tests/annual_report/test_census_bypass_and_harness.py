@@ -7,7 +7,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from pam.annual_report import census
+import pytest
+
+from pam.annual_report import census, privacy, render
 from pam.annual_report.types import Session, Usage
 
 TZ = "Asia/Shanghai"
@@ -122,3 +124,97 @@ def test_latest_night_filters_dsh_harness_injected_timestamp(tmp_path):
     assert only_injected["activity"]["latest_night"] is None
     assert only_injected["prompt_pool"] == []
     assert census._strip_harness_injected(injected + "\n" + real_text) == real_text
+
+
+SAMPLE = ("Time sampled while preparing turn 36, step 1: 2026-11-26T05:00:59+08:00[Asia/Shanghai]\n"
+          "Browser time zone for this request: Asia/Shanghai. Interpret otherwise-unqualified dates and times in this zone.\n"
+          "Elapsed since the preceding model-visible message: 12m 51s.")
+
+
+def _night_report(home, *texts):
+    end = datetime(2026, 11, 26, 5, 0, tzinfo=ZONE).timestamp()
+    times = tuple(end - 60 * i for i in reversed(range(len(texts))))
+    session = Session("dsh", "dsh", "night", "", times[0], end, turns=len(texts),
+                      user_texts=list(texts), user_times=times)
+    return census._aggregate([session], year=YEAR, zone=ZONE, tz_name=TZ, language="zh",
+                             generated_at="2026-12-29", files=1, bytes_=0, elapsed_ms=0, empty_note="", home=home)
+
+
+@pytest.mark.parametrize("callback", [
+    "background job bash-66027ff7795b4594 (bash: echo done) finished",
+    "background job workflow-045cfae13a9e43af (workflow: audit) finished",
+    "Background subagent pwa-edge finished and will do no further work unless you send it more.",
+    "Background subagent build failed before it finished.",
+    "Background subagent audit failed before it finished. Summary: All checks passed.",
+    "[user] Background subagent build was stopped before it finished.",
+    "Background subagent audit completed.\nSummary: All checks passed.",
+    "Background subagent audit timed out. Status: stopped",
+    "[SCHEDULE REMINDER BATCH]\nThis is a scheduled message from the user",
+    "[SCHEDULE REMINDER 42] 继续", "[SCHEDULE CHANGE] A scheduled task was changed.",
+    "Agent lead sent a message: 继续", "Another Claude Code session sent a message: 好",
+    "<cross-session-message from=\"lead\">继续</cross-session-message>",
+    "[user] <agent_notification>好</agent_notification>",
+    "Briefly inform the user about the task result and perform any follow-up actions (if needed).",
+    "Automation: nightly check\nAutomation ID: run\nAutomation memory: memory.md\nLast run: today",
+    ".\n\nYou MUST follow these steps in order:\n1. Read the history.",
+    "你是服务的第二重值守，定时启动。工作目录在此。本轮目标：核对。",
+    SAMPLE, SAMPLE.replace("\n", " "), "[user] " + SAMPLE.replace("12m 51s.", "12m."),
+    SAMPLE.splitlines()[0] + " Browser time zone for this request: unavailable.",
+])
+def test_callbacks_cannot_displace_a_human_at_night(tmp_path, callback):
+    data = _night_report(tmp_path, "继续", callback)
+    night = data["activity"]["latest_night"]
+    assert (night["local_time"], night["text"]) == ("04:59", "继续")
+    assert data["prompt_pool"] == ["继续"]
+    assert _night_report(tmp_path, callback)["activity"]["latest_night"] is None
+
+
+@pytest.mark.parametrize("message", ["好", "继续", "现在把1做完吧", "修好了吗", "帮我看看后台任务的值守记录",
+                                     "Background subagent audit failed, why?", "Background subagent audit failed. Why?",
+                                     "Background subagent audit failed before it finished. What happened?",
+                                     "Browser time zone for this request is wrong. Why?",
+                                     "Browser time zone for this request: UTC or PST?",
+                                     "Time sampled while preparing turn is wrong.",
+                                     "你是发布值守，工作目录为 core，本轮目标：修复按钮。", "[user] .user 是什么选择器？"])
+def test_night_keeps_even_short_replies_after_metadata(tmp_path, message):
+    assert not privacy.is_instruction_like(message)
+    assert census._strip_harness_injected(message) == message
+    assert census._strip_harness_injected("[user] " + SAMPLE.replace("12m 51s.", "12m.") + " " + message) == message
+    assert census._strip_harness_injected(SAMPLE + "\n" + message) == message
+    prefix = SAMPLE.splitlines()[0] + " Browser time zone for this request: Asia/Shanghai."
+    assert census._strip_harness_injected(prefix + " " + message) == message
+    assert census._strip_harness_injected(prefix + message) == message
+    data = _night_report(tmp_path, SAMPLE.replace("\n", " ") + " " + message)
+    night = data["activity"]["latest_night"]
+    assert (night["local_time"], night["text"]) == ("05:00", message)
+    assert render.boot_payload(data, {})["census"]["activity"]["latest_night"] == night
+
+
+@pytest.mark.parametrize(("stored", "expected"), [
+    ("[SCHEDULE REMINDER 42] 继续", ""),
+    (SAMPLE + "\n[user] Agent lead sent a message: 继续", ""),
+    (SAMPLE + "\n继续", "继续"),
+])
+def test_guest_rerender_cleans_v22_night_text(stored, expected):
+    night = {"date": "2026-11-26", "local_time": "05:00", "agent": "DSH", "text": stored}
+    payload = {"census": {"censused_with": 22, "empty": False, "activity": {"latest_night": night}}}
+    # 用原始旧数据构造内嵌块，不能先交给新版 render_html 清洗。
+    old = f'<script id="pam-wrapped-data" type="application/json">{json.dumps(payload)}</script>'
+    guest = render.guest_html(old.encode())
+    assert guest is not None
+    result = json.loads(render._DATA_SCRIPT_RE.search(guest.decode()).group(1))
+    assert result["census"]["activity"]["latest_night"] == {**night, "text": expected}
+
+
+@pytest.mark.parametrize("remaining", [1, 2, 3])
+def test_night_excerpt_keeps_only_whole_joined_emoji(tmp_path, remaining):
+    prefix = "请" * (census.LATEST_NIGHT_CHARS - remaining)
+    data = _night_report(tmp_path, prefix + "👩‍💻继续")
+    assert data["activity"]["latest_night"]["text"] == prefix + ("👩‍💻" if remaining == 3 else "")
+
+
+def test_night_keeps_the_scrubbed_event_not_raw_pool(tmp_path):
+    data = _night_report(tmp_path, "发给 hello@example.com 看一下")
+    payload = render.boot_payload(data, {})["census"]
+    assert payload["activity"]["latest_night"]["text"] == f"发给 {privacy.MASK} 看一下"
+    assert "prompt_pool" not in payload

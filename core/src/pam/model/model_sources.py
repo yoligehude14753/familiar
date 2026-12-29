@@ -24,6 +24,7 @@ import re
 import secrets
 import sqlite3
 import time
+from functools import wraps
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
@@ -31,15 +32,19 @@ import httpx
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 
+from ..base import locale
 from ..conf import config_check
 from ..store import ledger
+from ..store.events import DEVICES_UPDATED
 from . import llm_json, model_config, model_gate, thinking
 from ..jobs import bg
 from ..conf.config import NO_SOURCE, PLATFORM, SRC_PREFIX, ModelResource, Provider
 from ..base.model_ports import probe_messages, probe_schema_messages
-from .compute_kind import is_local_url
-from .share_receive import DEAD, INTERACTIVE_S, ShareError, ShareRelay, cool_seconds, norm_code, parse_error, refine, state_code, until_tomorrow
-from ..base.rpc_base import Field, Route, Schema
+from .compute_kind import is_local_url, non_local_source_name
+from .inline_calls import InlineCalls
+from .model_errors import public_model_result
+from .share_receive import DEAD, INTERACTIVE_S, ShareError, ShareRelay, cool_seconds, norm_code, parse_error, refine, share_error_text, state_code, until_tomorrow
+from ..base.rpc_base import Field, Route, RpcError, Schema, param_guess
 
 if TYPE_CHECKING:
     from ..app import App
@@ -61,14 +66,18 @@ THINKING_OFF = ({"chat_template_kwargs": {"enable_thinking": False}}, {"enable_t
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", re.S | re.I)
 
 
-def _visible_reply_text(r: Any) -> str:
-    """回复里的可见正文：去掉 `<think>…</think>` 思考块（部分 Qwen/本地服务把思考塞在 content 里）。"""
+def _parse_reply(r: Any) -> InlineCalls:
+    """与聊天共用通道和内联调用解析，探测时另去掉 content 内的思考块。"""
     text = str(getattr(r, "text", "") or "")
     text = _THINK_BLOCK.sub("", text)
     low = text.lower()
     if "<think>" in low and "</think>" not in low:
         text = text[: low.find("<think>")]
-    return text.strip()
+    return InlineCalls.parse(text)
+
+
+def _visible_reply_text(r: Any) -> str:
+    return _parse_reply(r).head.strip()
 
 
 def _reply_reasoning_only(r: Any) -> bool:
@@ -77,6 +86,15 @@ def _reply_reasoning_only(r: Any) -> bool:
 
 TEST_TOOL = {"type": "function", "function": {"name": "get_weather", "description": "查询某个城市今天的天气",
                                               "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}
+_TOOL_FLAG = r"(?:enable-auto-tool-choice|tool-call-parser)"
+_TOOLS_UNSUPPORTED = re.compile(
+    r"\brequires?\s+--jinja\b|"
+    rf"\b(?:requires?|missing|without|(?:please|must) (?:set|specify))\s+(?:--)?{_TOOL_FLAG}\b|"
+    rf"\b{_TOOL_FLAG} (?:must be set|(?:is )?(?:required|missing|disabled|not (?:set|enabled|configured)))\b|"
+    r"\bnot support (?:the use of |using |calling |the )?\W*(?:tools?|functions?)\b|"
+    r"\b(?:tools?|functions?)(?: calling)?\s+(?:is|are)\s+disabled\b|"
+    r"\b(?:tools?|functions?)\b\W+(?:(?:is|are) )?not (?:supported|enabled)\b|"
+    r"\b(?:tool|function) calling\b[^.,;:{}\n]*\bnot (?:supported|enabled)\b", re.I)
 TEST_SCHEMA = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": {
     "type": "object", "properties": {"answer": {"type": "integer"}, "unit": {"type": "string"}}, "required": ["answer", "unit"], "additionalProperties": False}}}
 ERR_MAX = 600
@@ -182,6 +200,34 @@ def _user_structure(it: dict | None) -> str:
         return ""
     return _digest({"kind": "user", "sid": it.get("id"), "endpoint": _norm_endpoint(str(it.get("base_url") or "")),
                     "model": str(it.get("model") or ""), "paid": is_paid(str(it.get("base_url") or ""))}, 16)
+
+
+def _preserve_attribution(cur: dict, item: dict) -> None:
+    """复测或编辑覆盖 tested_at 前，固定旧版来源仍能核实的历史起点。"""
+    if "attribution_changed_at" in cur:
+        item["attribution_changed_at"] = cur["attribution_changed_at"]
+    elif int(cur.get("rev") or 0) <= 1:
+        item["attribution_changed_at"] = 0
+    elif (cur.get("tested_at") or 0) > 0:
+        item["attribution_changed_at"] = cur["tested_at"]
+
+
+def _record_attribution_change(cur: dict, item: dict) -> None:
+    """同一来源 ID 只有执行归属变化才截断历史。复测时间只反映健康状态。"""
+    previous = str(cur.get("engine_kind") or cur.get("engine") or cur.get("attribution_engine") or "").strip().lower()
+    engine = str(item.get("engine_kind") or item.get("engine") or "").strip().lower()
+    item.pop("attribution_engine", None)
+    if (_norm_endpoint(cur.get("base_url")) != _norm_endpoint(item.get("base_url"))
+            or non_local_source_name(cur.get("name")) != non_local_source_name(item.get("name"))
+            or bool(cur.get("key")) != bool(item.get("key"))
+            or (cur.get("type") or "user") != (item.get("type") or "user")
+            or (engine and engine != previous)):
+        item["attribution_changed_at"] = int(time.time() * 1000)
+        return
+    if previous and not engine:
+        # 探测无结果不能证明换了引擎。仅留作下次比较，不作为当前引擎或本机执行证据。
+        item["attribution_engine"] = previous
+    _preserve_attribution(cur, item)
 
 
 def _platform_identity(p: Any, model: str | None) -> str:
@@ -368,7 +414,7 @@ def render_check_summary(checks: list[dict], lang: str = "zh") -> str:
     label = {
         "reply": "普通回复" if lang != "en" else "normal reply",
         "tools": "工具调用" if lang != "en" else "tool calling",
-        "json_schema": "JSON Schema" if lang != "en" else "JSON Schema",
+        "json_schema": "按格式输出" if lang != "en" else "formatted output",
         "vision": "识图" if lang != "en" else "vision",
         "output_limit": "输出上限" if lang != "en" else "output limit",
         "context": "上下文" if lang != "en" else "context",
@@ -377,7 +423,7 @@ def render_check_summary(checks: list[dict], lang: str = "zh") -> str:
         "early_stop": "提前停止" if lang != "en" else "early stop",
     }
     def name(c: dict) -> str:
-        return label.get(c.get("id"), str(c.get("id") or "检查"))
+        return label.get(c.get("id"), "check" if lang == "en" else "检查")
     req = [c for c in checks if c.get("required", True)]
     opt = [c for c in checks if not c.get("required", True)]
     passed_req = [c for c in req if c.get("state", "pass" if c.get("ok") else "fail") == "pass"]
@@ -399,7 +445,7 @@ def render_check_summary(checks: list[dict], lang: str = "zh") -> str:
             if st == "fail":
                 parts.append(f"{name(c)} failed.")
             elif st in ("unknown", "skipped", "blocked"):
-                parts.append(f"{name(c)} did not run ({st}).")
+                parts.append(f"{name(c)} did not complete.")
             elif st == "na":
                 parts.append(f"{name(c)} is not applicable.")
             else:
@@ -420,7 +466,7 @@ def render_check_summary(checks: list[dict], lang: str = "zh") -> str:
         if st == "fail":
             parts.append(f"{name(c)}未通过。")
         elif st in ("unknown", "skipped", "blocked"):
-            parts.append(f"{name(c)}未完成（{st}）。")
+            parts.append(f"{name(c)}未完成。")
         elif st == "na":
             parts.append(f"{name(c)}不适用。")
         else:
@@ -538,6 +584,9 @@ class ModelSources:
         self.sync(force=True)
         self._generation = self._compute_generation()
 
+    def _source_copy(self, zh: str, en: str) -> str:
+        return en if locale.effective(self.app) == "en" else zh
+
     # ---------- 存取 ----------
     def _load(self) -> dict:
         try:
@@ -583,7 +632,7 @@ class ModelSources:
             _write_private(f, secrets.token_bytes(32), exclusive=True)
         k = f.read_bytes()
         if len(k) != 32:
-            raise SourceError(f"{f} 不是 32 字节密钥")
+            raise SourceError(self._source_copy("Agent Computer 无法保存 API key，请检查密钥设置。", "The Agent Computer cannot save the API key. Check the key settings."))
         return k
 
     def _seal(self, sid: str, key: str) -> dict:
@@ -647,7 +696,20 @@ class ModelSources:
         if not force and raw == self._raw and (on, share_on) == self._enabled:
             self._generation = self._compute_generation()
             return
+        # 偏好、增删、排序和恢复置首都在提交后强制同步。设备页按首个自有后端的有效容量推导子任务上限。
+        from . import concurrency
+
+        notify_devices = force and self._raw is not None
+        previous_capacity = concurrency.model_capacity(self.app) if notify_devices else None
         self._raw, self._enabled = raw, (on, share_on)
+        self._apply_sources(on, share_on)
+        gate = getattr(self.app.llm, "gate", None)
+        if gate is not None:
+            gate.bind_providers(self.cfg.providers)
+        if notify_devices and concurrency.model_capacity(self.app) != previous_capacity:
+            self.bus.emit(DEVICES_UPDATED, {"change": "model_concurrency"})
+
+    def _apply_sources(self, on: bool, share_on: bool) -> None:
         d = self._load()
         cfg = self.cfg
         cfg.thinking_pref, cfg.vision_pref, cfg.system_fold_pref, cfg.schema_degrade_pref, cfg.bg_first_pref, cfg.bg_share_pref = {}, {}, {}, {}, {}, {}
@@ -665,19 +727,24 @@ class ModelSources:
                 cfg.bg_first_pref[key] = v["bg_first"]
             if isinstance(v, dict) and isinstance(v.get("bg_share"), bool):
                 cfg.bg_share_pref[key] = v["bg_share"]
-        plat_n = ((d.get("prefs") or {}).get(PLATFORM) or {}).get("concurrency")
-        plat_mif = ((d.get("prefs") or {}).get(PLATFORM) or {}).get("max_inflight")
-        for p in cfg.providers:
+        plat_prefs = (d.get("prefs") or {}).get(PLATFORM) or {}
+        # 写库之后才 sync，比较前后容量时旧配置必须仍能读到上次应用的首选目标。
+        self.applied_chat_target = self._valid_platform_target(plat_prefs.get("chat_target"))
+        plat_n = plat_prefs.get("concurrency")
+        plat_mif = plat_prefs.get("max_inflight")
+        for i, p in enumerate(cfg.providers):
             if not p.user:  # 平台组那一行设的「同时能处理几个请求」：组里每条路都按它（比 config.toml 的 concurrency 优先）
-                p.pref_concurrency = plat_n if isinstance(plat_n, int) else None
+                base = getattr(p, "_base_resource", p.resource)
+                resource = base
                 if _valid_max_inflight(plat_mif):
-                    if not hasattr(p, "_base_resource"):
-                        p._base_resource = p.resource
-                    base = getattr(p, "_base_resource", None)
                     rid = base.resource_id if isinstance(base, ModelResource) else f"engine:{p.name}"
-                    p.resource = ModelResource(rid, plat_mif)
-                elif hasattr(p, "_base_resource"):
-                    p.resource = p._base_resource
+                    resource = ModelResource(rid, plat_mif)
+                if resource != p.resource:
+                    # 保留原始资源，清除用户上限时恢复 config.toml 的设置。
+                    p = cfg.providers[i] = copy.copy(p)
+                    p._base_resource = base
+                    p.resource = resource
+                p.pref_concurrency = plat_n if isinstance(plat_n, int) else None
         old = {p.name for p in cfg.providers if p.user}
         cfg.providers = [p for p in cfg.providers if not p.user]
         for a in [m for m in cfg.model_options if m.startswith(SRC_PREFIX)]:
@@ -723,6 +790,7 @@ class ModelSources:
                             resource=resource,
                             **dict(zip(("rpm", "tpm"), config_check.rate_limits(sid) if is_paid(it["base_url"]) else (0, 0))))  # 本机 / 局域网来源不限
             prov.engine_kind = it.get("engine") or None  # 引擎探测确认的本地推理引擎（可信本地免费资格证据）
+            prov.engine_confirmed = bool(it.get("engine_confirmed"))  # 由引擎特征接口确认（不是 /v1/models 自报 owned_by）
             cfg.providers.append(prov)
             cfg.model_options[alias] = dict(it.get("model_options") or {})  # 登记了就不再发 reasoning_effort（不是每家都认）
             cfg.structured_output[alias] = it.get("structured") or "tool"
@@ -822,7 +890,7 @@ class ModelSources:
     def _cooler(self, sid: str, session_identity: str | None):
         def cool(status: int, text: str) -> float | None:
             code, msg, reason = parse_error(status, text)
-            code, msg = refine(status, code, msg, reason)
+            code, msg = refine(status, code, msg, reason, lang=locale.effective(self.app))
             sec = cool_seconds(code)
             if sec is None:
                 return None
@@ -873,7 +941,7 @@ class ModelSources:
                 "mode": it.get("mode") or share_mode(None, lim), "limits": lim, "usage": usage, "device_usage": dev, "today_left": left,
                 "total_left": total_left, "left": min(rest) if rest else None,  # left：今天还能用多少 = 每天剩余和总量剩余取小（给对话留额度按它算）
                 "today_cap": min(c for c, _ in caps) if caps else None, "expires_at": lim.get("expires_at"),
-                "owner_online": q.get("owner_online"), "state": state, "state_code": state_code(state, it.get("state_reason")), "state_msg": it.get("state_msg", "") if state else "",
+                "owner_online": q.get("owner_online"), "state": state, "state_code": state_code(state, it.get("state_reason")), "state_msg": share_error_text(state, locale.effective(self.app), it.get("state_reason")) if state else "",
                 "unreadable": it["id"] in self._unreadable, "redeemed_at": it.get("redeemed_at"), "official": bool(it.get("official"))}
 
     def _maybe_refresh(self, it: dict) -> None:
@@ -900,13 +968,13 @@ class ModelSources:
         d = self._load()
         it = next((x for x in d["items"] if x["id"] == sid and x.get("type") == "share"), None)
         if it is None:
-            raise KeyError(f"没有共享来源 {sid}")
+            raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
         session_key = json.dumps(it.get("key"), sort_keys=True, ensure_ascii=False)
         redeemed_at = it.get("redeemed_at")
         session_identity = _share_session_identity(it)
         token = self._open(sid, it.get("key"))
         if not token:
-            raise SourceError(it.get("state_msg") or "共享已失效，请重新输入口令")
+            raise SourceError(self._source_copy("共享已失效，请重新输入算力链接。", "This share is no longer valid. Enter the compute link again."))
         self._quota_at[sid] = time.time()
         try:
             q = await self.share.quota(it["relay"], token)
@@ -946,7 +1014,7 @@ class ModelSources:
                 if q.get("owner_online") is False and x.get("state") in (None, "owner_offline"):
                     # 中继说分享方不在线：不等下一次聊天撞上 503 才知道——同一份分享在每个接收方这里都标成不在线、一样冷却
                     was = x.get("state")
-                    x["state"], x["state_msg"], x["state_at"], x["state_reason"] = "owner_offline", "分享方现在不在线", int(time.time()), None
+                    x["state"], x["state_msg"], x["state_at"], x["state_reason"] = "owner_offline", share_error_text("owner_offline", locale.effective(self.app)), int(time.time()), None
                     self._cool_share(sid, cool_seconds("owner_offline") or 60.0, reason="owner_offline")
                     changed = changed or was != "owner_offline"
                 after = (x.get("state"), x.get("state_msg"), x.get("state_reason"), x.get("name"), x.get("mode"))
@@ -969,7 +1037,7 @@ class ModelSources:
         中继还没有预览接口（较早版本）时沿用原有做法：预览即兑换。add=True 兑换成功直接加进使用顺序第一位（PRD J11：「算力已到账」），结果多 id。
         relay / official：官方免费算力（pam.free_compute）走同一条路，用官方中继，来源记 official 并用这个名字。"""
         if not official and not self._share_on():
-            raise SourceError("共享算力没有打开")
+            raise SourceError(self._source_copy("共享算力没有打开。", "Shared compute is off."))
         dl = asyncio.get_running_loop().time() + INTERACTIVE_S  # 预览不支持时退回兑换，两步合计也不超过端上的等待
         try:
             if add:
@@ -985,8 +1053,8 @@ class ModelSources:
             if e.code == "pending":
                 self._wait_approval(code, name, e.expires_at, relay, official)
                 return {"ok": False, "code": "pending", "error": str(e), "expires_at": e.expires_at}
-            code_, msg = refine(e.status or 0, e.code, str(e), e.reason)
-            log.info("共享算力：兑换没成功（%s）：%s", code_, msg[:120])  # 只记错误码和中继原话，不记口令
+            code_, msg = refine(e.status or 0, e.code, str(e), e.reason, lang=locale.effective(self.app))
+            log.info("共享算力：兑换没成功（%s）：%s", code_, msg[:120])  # 只记错误码和本地说明，不记口令
             return {"ok": False, "code": code_, "error": msg}
         d = self._load()
         dup = next((x for x in d["items"] if x.get("type") == "share" and x.get("share_id") == res.get("share_id")), None)
@@ -1046,19 +1114,19 @@ class ModelSources:
         got = self._pending.get(pending_id)
         if got is None or time.time() - got[0] > PENDING_TTL:
             self._pending.pop(pending_id, None)
-            raise ShareAddError("兑换结果已过期，请重新兑换", "preview_expired")
+            raise ShareAddError(self._source_copy("预览已过期，请重新输入算力链接。", "The preview expired. Enter the compute link again."), "preview_expired")
         res = got[1]
         ask = res.get("_ask")
         if ask:
             official = res.get("official")
             if not official and not self._share_on():
                 self._pending.pop(pending_id, None)
-                raise ShareAddError("共享算力没有打开")
+                raise ShareAddError(self._source_copy("共享算力没有打开。", "Shared compute is off."))
             try:
                 got_res = await self.share.redeem(ask["code"], ask["name"], relay=res["relay"], user=None if official else self._user_name(),
                                                   deadline=asyncio.get_running_loop().time() + INTERACTIVE_S)
             except ShareError as e:
-                code_, msg = refine(e.status or 0, e.code, str(e), e.reason)
+                code_, msg = refine(e.status or 0, e.code, str(e), e.reason, lang=locale.effective(self.app))
                 log.info("共享算力：确认加入时兑换没成功（%s）：%s", code_, msg[:120])
                 keep = code_ in RETRY_CODES
                 if keep:
@@ -1083,7 +1151,7 @@ class ModelSources:
                 "code_hash": res.get("code_hash"), **({"official": True} if res.get("official") else {})}
         if res.get("owner_online") is False:
             # 首次兑换响应已经明确离线：直接形成带时间的离线证据，不再等第一次聊天撞 503。
-            item.update(state="owner_offline", state_msg="分享方现在不在线", state_at=int(time.time()), state_reason=None)
+            item.update(state="owner_offline", state_msg=share_error_text("owner_offline", locale.effective(self.app)), state_at=int(time.time()), state_reason=None)
         if old:  # 同一个分享重新兑换（被踢前的 token 失效 / 换了口令密码）：原位替换，顺序不变
             d["items"] = [item if x["id"] == sid else x for x in d["items"]]
         else:
@@ -1173,20 +1241,20 @@ class ModelSources:
         from .llm import LLMError, _transport_err
         from .model_errors import explain, message
 
-        lang = getattr(self.cfg, "language", "zh")
-        base_url = _check_url(str(base_url or ""))
+        lang = locale.effective(self.app)
+        base_url = _check_url(str(base_url or ""), locale.effective(self.app))
         if id and not str(key or "").strip():
             d = self._load()
             it = next((x for x in d["items"] if x["id"] == id), None)
             if it is None:
-                raise KeyError(f"没有模型来源 {id}")
+                raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
             key = self.stored_key(it, base_url)
             reused = True
             if not preset:
                 preset = str(it.get("preset") or "")
         key = str(key or "").strip()
         if re.search(r"\s", key):
-            raise SourceError("key 里不能有空白字符")
+            raise SourceError(self._source_copy("API key 里不能有空白字符。", "Remove any spaces from the API key."))
         if key and plain_public(base_url) and not (plain_ok or reused):
             return {"ok": False, "models": [], "needs_confirm": "plain_http",
                     "error": message("plain_http", lang), "error_kind": "plain_http"}
@@ -1209,7 +1277,7 @@ class ModelSources:
         except (httpx.HTTPError, httpx.InvalidURL, OSError, ValueError) as e:
             info = explain(_transport_err(prov, e, proxy), lang)
             return {"ok": False, "models": [], "error": info["message"], "error_kind": info["kind"],
-                    "error_detail": scrub(str(info["detail"] or ""), key)[:ERR_MAX]}
+                    "error_detail": None}
         try:
             raw = resp.text
         except (httpx.ResponseNotRead, UnicodeError, LookupError, AttributeError):
@@ -1228,11 +1296,11 @@ class ModelSources:
                         raw = ""
             if status == 404:
                 return {"ok": False, "models": [], "error": message("upstream_models_not_found", lang), "error_kind": "address",
-                        "error_detail": scrub(f"HTTP {status}: {raw}", key)[:ERR_MAX]}
+                        "error_detail": None}
             err = LLMError(f"HTTP {status}: {raw}", status, host=host, proxied=bool(proxy))
             info = explain(err, lang)
             return {"ok": False, "models": [], "error": info["message"], "error_kind": info["kind"],
-                    "error_detail": scrub(str(info["detail"] or ""), key)[:ERR_MAX]}
+                    "error_detail": None}
         payload = None
         parsed_body = False
         if raw:
@@ -1250,19 +1318,19 @@ class ModelSources:
                         payload = await payload
                     raw = json.dumps(payload, ensure_ascii=False)
                     parsed_body = True
-                except (ValueError, TypeError, RuntimeError, AttributeError, OSError) as je:
+                except (ValueError, TypeError, RuntimeError, AttributeError, OSError):
                     return {"ok": False, "models": [], "error": message("upstream_models_invalid_json", lang), "error_kind": "upstream",
-                            "error_detail": scrub(f"{type(je).__name__}: {je}; {raw[:400]}", key)[:ERR_MAX]}
+                            "error_detail": None}
         if not parsed_body:
             return {"ok": False, "models": [], "error": message("upstream_models_invalid_json", lang), "error_kind": "upstream",
-                    "error_detail": scrub(f"响应不是合法 JSON：{raw[:400]}", key)[:ERR_MAX]}
+                    "error_detail": None}
         parsed = _parse_upstream_models(payload)
         if parsed is None:
             return {"ok": False, "models": [], "error": message("upstream_models_no_list", lang), "error_kind": "upstream",
-                    "error_detail": scrub(raw[:400] or "响应里没有可解析的模型列表", key)[:ERR_MAX]}
+                    "error_detail": None}
         if not parsed:
             return {"ok": False, "models": [], "error": message("upstream_models_empty", lang), "error_kind": "upstream",
-                    "error_detail": scrub(raw[:400] or "模型列表为空", key)[:ERR_MAX]}
+                    "error_detail": None}
         truncated = len(parsed) > UPSTREAM_MODELS_MAX
         models = parsed[:UPSTREAM_MODELS_MAX]
         return {"ok": True, "models": models, "count": len(models), "truncated": truncated}
@@ -1278,13 +1346,13 @@ class ModelSources:
         from .llm_kinds import kind_cfg
         from .model_errors import explain, message
 
-        lang = getattr(self.cfg, "language", "zh")
+        lang = locale.effective(self.app)
         fixed = fixed_provider is not None
         if fixed:
             alias = (fixed_model or model or "").strip()
             if not alias:
-                raise SourceError("缺少模型名")
-            base_url = _check_url(fixed_provider.base_url)
+                raise SourceError(self._source_copy("请填写模型名。", "Enter a model name."))
+            base_url = _check_url(fixed_provider.base_url, locale.effective(self.app))
             target_prov = dataclasses.replace(fixed_provider)
             wire_model = target_prov.upstream_model(alias)
             if target_prov.token_file is not None:
@@ -1297,7 +1365,7 @@ class ModelSources:
                     why = message("credential_missing" if not token_exists else "credential_unreadable", lang)
                     ck = {"id": "reply", "ok": False, "state": "fail", "required": True, "ms": 0, "detail": "",
                           "error": why, "error_kind": "credential_missing" if not token_exists else "credential_unreadable",
-                          "error_detail": "token_file 不存在或为空" if not token_exists else "token_file 不可读"}
+                          "error_detail": None}
                     out = {"ok": False, "checks": [ck], "model_options": {}, "structured": "tool", "level": level,
                            "error": why, "error_kind": ck["error_kind"], "error_detail": ck["error_detail"],
                            "scope": "model", "overall": "fail", "summary": render_check_summary([ck], lang)}
@@ -1308,10 +1376,10 @@ class ModelSources:
             else:
                 token_value, key_display = None, ""
         else:
-            base_url = _check_url(base_url)
+            base_url = _check_url(base_url, locale.effective(self.app))
             model = (model or "").strip()
             if not model:
-                raise SourceError("缺少模型名")
+                raise SourceError(self._source_copy("请填写模型名。", "Enter a model name."))
             if key and plain_public(base_url) and not plain_ok:  # 端上确认过（plain_ok）才把 key 明文发到公网地址
                 msg = message("plain_http", lang)
                 return {"ok": False, "saved": False, "checks": [], "needs_confirm": "plain_http", "error": msg,
@@ -1321,7 +1389,7 @@ class ModelSources:
             key_display = key
             token_value = key or None
         if level not in LEVELS:
-            raise SourceError(f"level 只能是 {' / '.join(LEVELS)}")
+            raise SourceError(self._source_copy("请重新选择测试方式。", "Choose a test mode again."))
         kt = kind_cfg(self.app, "source.test")
         tok = kt.params.max_tokens
         total = kt.params.timeout_s if kt.params.timeout_s is not None else test_timeout_s(self.cfg, full=level == "full", base_url=base_url)
@@ -1348,7 +1416,6 @@ class ModelSources:
         client._save_learned_ctx = lambda: None
         checks: list[dict] = []
         opts: dict = {}
-        infos: dict[str, dict] = {}
         err_meta: dict[str, dict] = {}
 
         async def run(name: str, **kw) -> tuple[Any, str | None, float]:
@@ -1359,23 +1426,19 @@ class ModelSources:
                     if tok is not None:
                         kw.setdefault("max_tokens", tok)
                     r = await client.chat(msgs_, role="diagnostic", model=alias, fallback=False, **kw)
-                infos.pop(name, None)
+                err_meta.pop(name, None)
                 return r, None, time.monotonic() - t0
             except (LLMError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.DatabaseError) as e:
                 info = explain(e, lang)
-                info["detail"] = scrub(info["detail"], key_display)[:ERR_MAX]
-                infos[name] = info
-                err_meta[name] = {"status": getattr(e, "status", None), "raw": f"{type(e).__name__}: {e}"}
+                # 原始响应只用于识别工具支持和上下文超限，不进入检查结果或保存的来源。
+                err_meta[name] = {"status": getattr(e, "status", None), "raw": scrub(info["detail"], key_display)[:ERR_MAX], "kind": info["kind"]}
                 return None, info["message"], time.monotonic() - t0
 
-        def check(cid: str, ok: bool, ms: int, detail: str, err: str | None, fallback_detail: str = "", *,
-                  required: bool = True, state: str | None = None, **extra) -> dict:
-            info = infos.get(cid) if err else None
-            if err and info is None:
-                info = {"kind": "unsupported", "message": err, "detail": scrub(fallback_detail, key_display)[:ERR_MAX]}
+        def check(cid: str, ok: bool, ms: int, detail: str, err: str | None, *,
+                  required: bool = True, state: str | None = None) -> dict:
+            kind = err_meta.get(cid, {}).get("kind", "unsupported") if err else None
             return {"id": cid, "ok": ok, "state": state or ("pass" if ok else "fail"), "required": required,
-                    "ms": ms, "detail": detail, "error": err, "error_kind": info["kind"] if info else None,
-                    "error_detail": info["detail"] if info else None, **extra}
+                    "ms": ms, "detail": detail, "error": err, "error_kind": kind, "error_detail": None}
 
         def fail(checks: list[dict]) -> dict:
             first = next((c for c in checks if not c["ok"] and c.get("required", True)), None)
@@ -1416,7 +1479,11 @@ class ModelSources:
                     continue
                 if isinstance(args, dict) and isinstance(args.get("city"), str) and args["city"].strip():
                     return True
-            return False
+            if getattr(r, "from_reasoning", False):
+                return False
+            return any(name in ("get_weather", "get_weather.get_weather")
+                       and isinstance(args.get("city"), str) and args["city"].strip()
+                       for name, args in _parse_reply(r).atem_calls)
 
         start_identity = None
         if fixed:
@@ -1440,6 +1507,7 @@ class ModelSources:
 
         # 内部接入（checks=("reply","tools")）只跑必需项；工具失败立刻结束，Schema / 看图留给后台补测。
         want = tuple(c for c in ("reply", "tools", "json_schema", "vision") if only_checks is None or c in only_checks)
+        en = lang == "en"
         first_ms = 0
         structured = "tool"
         pref = {"thinking_off": False}
@@ -1472,59 +1540,52 @@ class ModelSources:
                 # 只认真正可见的正文：思考内容（reasoning_content / <think> 块，或 LLMResult 用 reasoning 顶上正文）
                 # 不能回填成 reply 通过，否则关不掉 thinking 的推理模型会假通过。
                 ok = r is not None and bool(visible) and not bool(getattr(r, "from_reasoning", False))
-                checks.append(check("reply", ok, int(dt * 1000), (visible[:80] if r is not None else ""),
-                                    err or (None if ok else "回复正文为空（只有思考内容）"),
-                                    (_visible_reply_text(r) if r is not None else ""), required=True))
+                empty = "The model returned no visible reply." if en else "回复正文为空，请检查模型的思考模式。"
+                checks.append(check("reply", ok, int(dt * 1000), "", err or (None if ok else empty)))
                 if r is None or not ok:
                     for cid in ("tools", "json_schema", "vision"):
                         if cid in want:
-                            checks.append(check(cid, False, 0, "普通回复未通过，未执行", None, required=cid == "tools", state="skipped"))
+                            checks.append(check(cid, False, 0, "Skipped because the reply check failed." if en else "普通回复未通过，已跳过。", None, required=cid == "tools", state="skipped"))
                     return finish(checks, "tool")
             if "tools" in want:
-                # 2 工具调用：必须走真实 tool_calls、正确名称、合法 JSON 对象与必填 city。
+                # 2 工具调用：原生 tool_calls 或完整 ATEM 调用，必须有正确名称与非空 city。
                 r, err, dt = await run("tools", messages=[{"role": "user", "content": "上海今天天气怎么样？请调用工具查询。"}], tools=[TEST_TOOL])
                 ok = valid_tool_call(r)
-                shown_args = next((tc.arguments[:80] for tc in (r.tool_calls if r is not None else []) if tc.name == "get_weather"), "")
-                tc = check("tools", ok, int(dt * 1000), shown_args,
-                           err or (None if ok else "这个模型没有按要求调用工具，Familiar 的很多功能用不了"),
-                           (_visible_reply_text(r)[:200] if r is not None else ""), required=True)
+                tools_error = ("The model did not call the requested tool. Choose a model that supports tool calls." if en else
+                               "这个模型没有按要求调用工具，请换用支持工具调用的模型。")
+                tc = check("tools", ok, int(dt * 1000), "", err or (None if ok else tools_error))
                 if not ok:
                     meta = err_meta.get("tools") or {}
                     status = meta.get("status")
-                    raw_err = f"{meta.get('raw') or ''} {err or ''}"
-                    # 只有「有效模型回包但没按要求调工具」或上游明确 400/422 拒绝工具调用才算 tools_unsupported；
-                    # HTTP 5xx / 超时 / 连接错误必须保留原始分类与文案。
-                    explicitly_unsupported = status in (400, 422) and bool(re.search(r"tool|function", raw_err, re.I))
+                    # llama.cpp 未开 Jinja 时也会返回 500。只认明确的能力拒绝，保留其他请求和网络错误。
+                    explicitly_unsupported = status in (400, 422, 500) and _TOOLS_UNSUPPORTED.search(meta.get("raw") or "")
                     if r is not None or explicitly_unsupported:
                         tc["error_kind"] = "tools_unsupported"
-                        tc["error"] = ("这个模型没有按要求调用工具（不支持原生 tools）：Familiar 的很多功能用不了，"
-                                       "不能作为主力模型；请换一个支持工具调用的模型。")
+                        tc["error"] = tools_error
                 checks.append(tc)
                 if not ok:
                     # 锁定策略：工具调用失败立刻停，不再等 json_schema / vision（也不接受无工具模型当主力）
                     for cid in ("json_schema", "vision"):
                         if cid in want:
-                            checks.append(check(cid, False, 0, "工具调用未通过，未执行", None, required=False, state="skipped"))
+                            checks.append(check(cid, False, 0, "Skipped because the tool check failed." if en else "工具调用未通过，已跳过。", None, required=False, state="skipped"))
                     return finish(checks, "tool")
             # 3 json_schema：可选；完整校验实际 Schema。
             if "json_schema" in want:
                 r, err, dt = await run("json_schema", messages=probe_schema_messages(), response_format=TEST_SCHEMA)
                 data = llm_json.extract(r.text) if r is not None else None
                 schema_ok = isinstance(data, dict) and not _schema_errors(data, ((TEST_SCHEMA.get("json_schema") or {}).get("schema") or {}))
-                checks.append(check("json_schema", bool(schema_ok), int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
-                                    err or (None if schema_ok else "输出不符合要求的 JSON Schema"), (r.text.strip()[:200] if r is not None else ""),
-                                    required=False))
+                bad_format = "The reply did not match the requested format." if en else "回复没有按指定格式输出。"
+                checks.append(check("json_schema", bool(schema_ok), int(dt * 1000), "", err or (None if schema_ok else bad_format), required=False))
                 structured = "json_schema" if checks[-1]["ok"] else "tool"
             # 4 看图：不是必过项；聊天带图时据此决定直接送图，还是先交给能看图的来源转成文字。
             if "vision" in want:
                 r, err, dt = await run("vision", messages=[{"role": "user", "content": [
                     {"type": "text", "text": "这张图是什么颜色？只回答颜色。"}, {"type": "image_url", "image_url": {"url": test_image()}}]}])
                 ok = r is not None and bool(TEST_IMAGE_COLOR.search(r.text or ""))
-                if err and (infos.get("vision") or {}).get("kind") == "image":
-                    err = "这个模型看不了图：聊天里带的图会先交给能看图的来源转成文字，没有就只送文字"
-                checks.append(check("vision", ok, int(dt * 1000), (r.text.strip()[:80] if r is not None else ""),
-                                    err or (None if ok else "没认出图里的颜色，按看不了图处理"), (r.text.strip()[:200] if r is not None else ""),
-                                    required=False))
+                if err and (err_meta.get("vision") or {}).get("kind") == "image":
+                    err = "This model cannot read images." if en else "这个模型看不了图片。"
+                wrong_color = "The model did not recognize the image color." if en else "模型没有认出图片的颜色。"
+                checks.append(check("vision", ok, int(dt * 1000), "", err or (None if ok else wrong_color), required=False))
             if level != "basic" and only_checks is None:
                 from . import context_budget
                 timed = [c["ms"] for c in checks[1:] if c["ok"]] or [checks[0]["ms"]]
@@ -1535,8 +1596,8 @@ class ModelSources:
                     wire_model=wire_model, opts=dict(opts), level=level, local=_is_local_control(base_url) and not is_paid(base_url), paid=is_paid(base_url),
                     first_ms=first_ms, warm_ms=min(timed), first_token_s=self.cfg.first_token_timeout_s,
                     budget_tokens=context_budget.budget_for(cfg, alias).hard,
-                    max_tokens=max_tokens, raw_error=lambda cid: str((infos.get(cid) or {}).get("detail") or ""),
-                    error_kind=lambda cid: str((infos.get(cid) or {}).get("kind") or ""),
+                    max_tokens=max_tokens, lang=lang, raw_error=lambda cid: str(err_meta.get(cid, {}).get("raw") or ""),
+                    error_kind=lambda cid: str(err_meta.get(cid, {}).get("kind") or ""),
                     chat_opts=chat_opts, set_opts=lambda o: cfg.model_options.__setitem__(alias, o),
                     gate_run=lambda call: self.app.llm.gate.run(prov, call, prio=model_gate.DELEGATED, preemptible=lambda: False),
                     timeout_s=kind_cfg(self.app, "engine.probe").params.timeout_s,
@@ -1895,23 +1956,10 @@ class ModelSources:
         op = st.get("recovery") if isinstance(st, dict) else None
         base = {"version": 2, "single_commit": True, "precise_targets": True}
         if isinstance(op, dict) and op.get("state") in ("running", "failed", "cancelled", "awaiting_confirmation", "ready", "blocked"):
-            state = op.get("state")
-            out = {**base, "state": state,
-                   "recommended_action": "wait" if state == "running" else "retry" if state in ("failed", "cancelled") else
-                   "none" if state == "ready" else "inspect",
-                   "revision": op.get("revision", revision)}
-            for k in ("operation_id", "stage", "engine_id", "source_id", "reason_code", "action"):
-                if op.get(k) is not None:
-                    out[k] = op[k]
-            if op.get("error"):
-                out["error"] = str(op["error"])
-            if state == "failed":
-                from . import recovery
+            from . import recovery
 
-                detail = recovery.op_error_detail(op)
-                if detail:
-                    out["error_detail"] = detail
-            return out
+            # 列表和恢复事件使用同一份公开状态，保留多模型选项和失败原因。
+            return public_model_result(recovery._public_op(self.app, op), locale.effective(self.app))
         if chat_state == "ready":
             state, act = "ready", "none"
         elif chat_reason == "no_source":
@@ -1923,6 +1971,17 @@ class ModelSources:
         return {**base, "state": state, "recommended_action": act, "revision": revision,
                 **({"reason_code": chat_reason} if chat_reason else {})}
 
+    def _clear_stale_recovery(self) -> None:
+        """用户手动改了来源（set / remove / order）：清掉已经结束的旧恢复记录，避免列表继续显示过期失败 / 重试态。
+        仍在 running 的操作保留给它的 watcher 按版本校验收口（config_changed / cancelled 等正式终态）。"""
+        st = getattr(self.app, "_engines_state", None)
+        if not isinstance(st, dict):
+            return
+        op = st.get("recovery")
+        if isinstance(op, dict) and op.get("state") == "running":
+            return
+        st.pop("recovery", None)
+
     def view(self, refresh: bool = True) -> dict:
         self.sync()
         d = self._load()
@@ -1933,7 +1992,6 @@ class ModelSources:
                 maybe_gen()
             except (AttributeError, TypeError, ValueError, KeyError, OSError, RuntimeError):  # 测试替身没有完整配置时不影响视图
                 pass
-        enabled = [x for x in d["order"] if x not in set(d["disabled"])]
         served_fn = getattr(llm, "served_chat", None)
         served = served_fn() if callable(served_fn) else getattr(llm, "served", {}).get("chat")
         now_m = time.monotonic()
@@ -1975,14 +2033,27 @@ class ModelSources:
             if getattr(self, "_served_generation", None) == generation and (cand == PLATFORM or cand in by_id):
                 served_id = cand
         rows: list[dict] = []
+        platform_model = ""
         for x in [*d["order"], *[x for x in d["disabled"] if x not in d["order"]]] or [PLATFORM]:  # 关着的排在开着的后面（它们不在使用顺序里）
             if x == PLATFORM:
                 plat = [p for p in cfg.providers if not p.user]
                 if not plat:  # 这台 Core 没有平台模型（自己的服务器、只填了 key 的）：不出平台这一行
                     continue
-                # 副标题不露内部模型名和机器名（N14）：model 留空，providers 只给条数用的占位
+                # 设置页只显示实际模型名，服务数量仍用占位符，不下发机器名和地址。
+                plat_prefs = (d.get("prefs") or {}).get(PLATFORM) or {}
+                selected = self._valid_platform_target(plat_prefs.get("chat_target"))
+                primary, alias = self._platform_target()
                 row_enabled = PLATFORM not in d["disabled"]
                 ov = self._platform_overview(plat)
+                # 组内有服务不可用时，显示仍能接手聊天的模型。手动选中的模型可能在默认链之外。
+                blocked = {(path["provider"].name, path["alias"]) for path in ov["paths"]
+                           if not path["executable"] or path["health"].get("state") in ("cooling", "probing")}
+                if selected and (selected["provider_name"], selected["alias"]) not in blocked:
+                    platform_model = selected["wire_model"]
+                elif blocked:
+                    platform_model = next((path["wire_model"] for a in self._platform_aliases()
+                                           for path in ov["paths"] if path["alias"] == a
+                                           and (path["provider"].name, a) not in blocked), "")
                 cred = ov["credential_state"]
                 if not row_enabled:
                     availability, reason_code = "disabled", "disabled"
@@ -1993,7 +2064,8 @@ class ModelSources:
                 retry_at = int((now_wall + max(0.0, retry_m - now_m)) * 1000) if retry_m else None
                 can_test = bool(plat) and ov["can_test"]
                 plat_elig, plat_cc = self._eligibility(PLATFORM, "platform")
-                row = {"id": PLATFORM, "kind": "platform", "name": "平台模型", "model": "",
+                row = {"id": PLATFORM, "kind": "platform", "name": "平台模型",
+                       "model": primary.upstream_model(alias) if primary else "",
                        "providers": [f"p{i + 1}" for i in range(len(plat))], "reachable": bool(ov["reachable"]),
                        "enabled": row_enabled, "cooling": bool(ov["cooling"]),
                        "cool_why": ov.get("cool_why"),
@@ -2003,9 +2075,8 @@ class ModelSources:
                        "can_test": can_test, "can_tune": False,
                        "resource": self._resource_of_providers(plat), "unlimited_eligible": plat_elig, "cost_class": plat_cc,
                        "actions": self._row_actions("platform", row_enabled, availability, can_test),
-                       "capability_checks": self.platform_capability_checks(
-                           ((d.get("prefs") or {}).get(PLATFORM) or {}).get("chat_target")),
-                       **self._conc_row(plat, ((d.get("prefs") or {}).get(PLATFORM) or {}).get("concurrency"),
+                       "capability_checks": [public_model_result(c, locale.effective(self.app)) for c in self.platform_capability_checks(plat_prefs.get("chat_target"))],
+                       **self._conc_row(plat, plat_prefs.get("concurrency"),
                                         next((p.auto_concurrency for p in plat if p.auto_concurrency), None))}
                 rows.append(row)
                 continue
@@ -2086,7 +2157,8 @@ class ModelSources:
             uni_elig, cc = self._eligibility(x, "user", it)
             row = {"id": x, "kind": "user", "name": it["name"], "preset": it.get("preset", "custom"), "base_url": it["base_url"], "model": it["model"],
                    "key_hint": it.get("key_hint", ""), "has_key": bool(it.get("key")), "enabled": row_enabled,
-                   "unreadable": unreadable, "checks": it.get("checks", []), "tested_at": it.get("tested_at"),
+                   "unreadable": unreadable, "checks": [public_model_result(c, locale.effective(self.app)) for c in it.get("checks") or [] if isinstance(c, dict)],
+                   "tested_at": it.get("tested_at"),
                    "structured": it.get("structured", "tool"), "model_options": it.get("model_options", {}),
                    "cooling": cooling([pname, f"{pname}|{SRC_PREFIX + x}"], need_all=False),
                    "cool_why": why([pname, f"{pname}|{SRC_PREFIX + x}"], need_all=False),
@@ -2118,25 +2190,11 @@ class ModelSources:
             for window_key in ("context_tier", "context_window", "engine_ctx", "learned_ctx"):
                 r[window_key] = window_profile[window_key]
             r["bg_share"] = bool(cfg.bg_share_pref.get(alias))
-        in_use = None
-        if served:
-            in_use = served_id
-            if in_use not in enabled or (by_id.get(in_use) or {}).get("state") in DEAD:  # 被踢 / 撤销的共享不再标「正在使用」
-                in_use = None
-        active_id = None
         last_served_id = None
         if served_id:
             srow = next((r for r in rows if r["id"] == served_id), None)
             if srow and srow.get("state") not in DEAD_STATES and not srow.get("unreadable"):
                 last_served_id = served_id
-                if srow["enabled"] and srow["availability"] == "ready" and srow["health"] != "cooling":
-                    active_id = served_id
-        if in_use is None:
-            in_use = next((r["id"] for r in rows if r["enabled"] and r["availability"] in ("ready", "unverified")
-                           and not r["cooling"] and not r.get("unreadable") and not r.get("state")
-                           and (r["kind"] != "platform" or (r.get("providers") and r.get("reachable", True)))), None)
-        for r in rows:
-            r["in_use"] = r["id"] == in_use
 
         # ---- 顶层聊天资格：先按原始授权顺序判定 paid 闸门，再叠加运行健康，不能用健康过滤把付费备用抬成主力 ----
         ordered_enabled = [r for r in rows if r["enabled"]]
@@ -2147,7 +2205,20 @@ class ModelSources:
             paid = bool(r.get("paid"))
             held_paid = paid and self.paid_backup(r["id"]) and policy != "allow"
             effective.append((r, held_paid))
+        # 与 LLM request_plan 同口径：unverified 仍会正式尝试；platform 的 /models 探测失败只降排序，
+        # 过期的共享临时状态也允许复探。凭据/业务终态/仍在冷却的来源已经由 availability 排除。
         tryable = [(r, held) for r, held in effective if not held and r["availability"] in ("ready", "unverified")]
+        # active_id 是下一轮实际首选候选已被验证时的来源；不能越过前面的 unverified 去标后面的 ready。
+        # last_served_id 单独保留上次真实聊天历史，重排/恢复置首后不再把旧 served 冒充“正在使用”。
+        next_route = tryable[0][0] if tryable else None
+        active_id = next_route["id"] if next_route is not None and next_route["availability"] == "ready" else None
+        # 旧客户端仍读 in_use：首选候选未验证时保留原先的候选展示。
+        in_use = next_route["id"] if next_route is not None else None
+        for r in rows:
+            r["in_use"] = r["id"] == in_use
+            if r["in_use"] and r["id"] == PLATFORM and platform_model and platform_model != r["model"]:
+                r["default_model"] = r["model"]
+                r["model"] = platform_model
         # 只有除付费确认外已经满足执行条件的付费来源才弹确认；缺凭据 / 冷却 / 失效的不弹。
         held_rows = [r for r, held in effective if held and r["availability"] in ("ready", "unverified")
                      and not r.get("unreadable") and not r.get("state")]
@@ -2416,6 +2487,7 @@ class ModelSources:
             if got is not None and got[1] is not None:
                 p.auto_concurrency, p.engine_gpus, p.engine_ctx = got[1].get("slots"), got[1].get("gpus"), got[1].get("ctx")
                 p.engine_kind = got[1].get("kind") or getattr(p, "engine_kind", None)
+                p.engine_confirmed = bool(got[1].get("confirmed"))
                 continue
             if got is not None and now - got[0] < PLAT_RETRY_S:
                 continue
@@ -2457,10 +2529,17 @@ class ModelSources:
         self._plat_slots[base_url] = (time.monotonic(), got)
         if got is None:
             return
+        from . import concurrency
+
+        previous_capacity = concurrency.model_capacity(self.app)
         for p in self.cfg.providers:
             if not p.user and p.base_url == base_url:
                 p.auto_concurrency, p.engine_gpus, p.engine_ctx = got.get("slots"), got.get("gpus"), got.get("ctx")
                 p.engine_kind = got.get("kind") or getattr(p, "engine_kind", None)
+                p.engine_confirmed = bool(got.get("confirmed"))
+        if concurrency.model_capacity(self.app) != previous_capacity:
+            self.bus.emit(DEVICES_UPDATED, {"change": "model_concurrency"})
+            self.bus.emit(EVENT, {"id": PLATFORM})
         log.info("模型来源：%s 引擎开了 %s 路，显卡 %s（没手动设数时按估出来的最佳并发排）", base_url, got.get("slots"), got.get("gpus"))
 
     async def _facts(self, base_url: str, key: str, wire_model: str | None = None) -> dict:  # default-ok: None = 同步来源时还没锁定 wire 模型名
@@ -2488,7 +2567,7 @@ class ModelSources:
                     kind = raw_kind
             except (AttributeError, KeyError, OSError, RuntimeError, TypeError, ValueError, httpx.HTTPError):
                 kind = None
-            return {**facts, "kind": kind}
+            return {**facts, "kind": kind, "confirmed": bool(kind)}
 
     # ---------- 每个模型的「思考模式」「识图」开关 ----------
     def _vision_view(self, alias: str) -> dict:
@@ -2509,14 +2588,14 @@ class ModelSources:
         显式设过的固定不变；只有本地自有来源（不是共享 / 付费）能设。"""
         d = self._load()
         if sid != PLATFORM and not any(it["id"] == sid for it in d["items"]):
-            raise SourceError("没有这个来源")
+            raise SourceError(self._source_copy("没有这个来源，请重新选择。", "This source is unavailable. Choose another one."))
         cur = dict((d.get("prefs") or {}).get(sid) or {})
         if "thinking" in p:
             if not isinstance(p["thinking"], bool):
-                raise SourceError("thinking 只能是 true / false")
+                raise SourceError(self._source_copy("请重新设置思考模式。", "Check the setting for reasoning."))
             alias = self.cfg.base_model_for("chat") if sid == PLATFORM else SRC_PREFIX + sid
             if not thinking.view(self.cfg, alias)["available"]:
-                raise SourceError("这个模型的思考模式开关不可用")
+                raise SourceError(self._source_copy("这个模型不能切换思考模式。", "This model does not support switching reasoning on or off."))
             cur["thinking"] = p["thinking"]
         if "vision" in p:
             if p["vision"] is None:
@@ -2524,39 +2603,39 @@ class ModelSources:
             elif isinstance(p["vision"], bool):
                 cur["vision"] = p["vision"]
             else:
-                raise SourceError("vision 只能是 true / false / null")
+                raise SourceError(self._source_copy("请重新设置看图。", "Check the setting for image support."))
         if "bg_first" in p:
             if p["bg_first"] is None:
                 cur.pop("bg_first", None)
             elif isinstance(p["bg_first"], bool):
                 cur["bg_first"] = p["bg_first"]
             else:
-                raise SourceError("bg_first 只能是 true / false / null")
+                raise SourceError(self._source_copy("请重新设置后台任务的优先来源。", "Check the setting for the preferred background source."))
         if "bg_share" in p:  # 朋友分享的来源：后台（主动、定时…）也用它（默认不用）；官方免费算力不受这项管
             if p["bg_share"] is None:
                 cur.pop("bg_share", None)
             elif isinstance(p["bg_share"], bool):
                 cur["bg_share"] = p["bg_share"]
             else:
-                raise SourceError("bg_share 只能是 true / false / null")
+                raise SourceError(self._source_copy("请重新设置后台使用共享算力。", "Check the setting for background use of shared compute."))
         if "schema_degrade" in p:
             if p["schema_degrade"] is None:
                 cur.pop("schema_degrade", None)
             elif isinstance(p["schema_degrade"], bool):
                 cur["schema_degrade"] = p["schema_degrade"]
             else:
-                raise SourceError("schema_degrade 只能是 true / false / null")
+                raise SourceError(self._source_copy("请重新设置按格式输出。", "Check the setting for formatted output."))
         if "system_fold" in p:
             if p["system_fold"] is None:
                 cur.pop("system_fold", None)
             elif isinstance(p["system_fold"], bool):
                 cur["system_fold"] = p["system_fold"]
             else:
-                raise SourceError("system_fold 只能是 true / false / null")
+                raise SourceError(self._source_copy("请重新设置系统提示。", "Check the setting for system instructions."))
         if "concurrency" in p:  # 同时能处理几个请求：null = 回到默认（按估出来的最佳并发，读不到按 runs.toml own_default）；不设上限，可以超过建议的「最多」
             v = p["concurrency"]
             if v is not None and (not isinstance(v, int) or isinstance(v, bool) or v < 1):
-                raise SourceError("同时能处理几个请求至少是 1")
+                raise SourceError(self._source_copy("并发数至少为 1。", "Allow at least one request at a time."))
             if sid == PLATFORM:
                 if v is None:
                     cur.pop("concurrency", None)
@@ -2565,7 +2644,7 @@ class ModelSources:
             else:
                 it = next(x for x in d["items"] if x["id"] == sid)
                 if it.get("type") == "share" or is_paid(it.get("base_url", "")):
-                    raise SourceError("只有你自己的模型（本机或自己的服务器）能设同时处理几个请求")
+                    raise SourceError(self._source_copy("只能为自己的模型设置并发数。", "You can change concurrency only for models you host."))
                 if v is None:
                     it.pop("concurrency", None)
                 else:
@@ -2584,15 +2663,15 @@ class ModelSources:
                     cur.pop("max_inflight", None)
                 else:
                     if not _valid_max_inflight(v):
-                        raise SourceError(f"物理并发上限应为 1–{RANGE_MAX_INFLIGHT[1]} 之间的整数")
+                        raise SourceError(self._source_copy(f"并发上限应为 1 到 {RANGE_MAX_INFLIGHT[1]} 的整数。", f"Enter a whole number from 1 to {RANGE_MAX_INFLIGHT[1]} for the request limit."))
                     plat = [x for x in self.cfg.providers if not x.user]
                     if not plat or any(is_paid(x.base_url) for x in plat):
-                        raise SourceError("只有本机自己的模型能设物理并发上限")
+                        raise SourceError(self._source_copy("只能为 Agent Computer 上的自有模型设置并发上限。", "Only models on your Agent Computer support a request limit."))
                     cur["max_inflight"] = v
             else:
                 it = next(x for x in d["items"] if x["id"] == sid)
                 if it.get("type") == "share" or is_paid(it.get("base_url", "")):
-                    raise SourceError("只有你自己的模型（本机或自己的服务器）能设物理并发上限")
+                    raise SourceError(self._source_copy("只能为自己的模型设置并发上限。", "Only models you host support a request limit."))
                 res = _item_resource(it) or {}
                 it["resource_id"] = str(it.get("resource_id") or res.get("resource_id") or f"engine:{sid}").strip() or f"engine:{sid}"
                 if v is None:
@@ -2600,7 +2679,7 @@ class ModelSources:
                     it["max_inflight"] = _auto_resource_mif(it, concurrency=it.get("concurrency"), slots=it.get("slots"))
                 else:
                     if not _valid_max_inflight(v):
-                        raise SourceError(f"物理并发上限应为 1–{RANGE_MAX_INFLIGHT[1]} 之间的整数")
+                        raise SourceError(self._source_copy(f"并发上限应为 1 到 {RANGE_MAX_INFLIGHT[1]} 的整数。", f"Enter a whole number from 1 to {RANGE_MAX_INFLIGHT[1]} for the request limit."))
                     it["max_inflight"] = v
                     it["resource_auto"] = False
         self._set_derived(p)
@@ -2619,15 +2698,15 @@ class ModelSources:
                 continue
             v = p[k]
             if v is not None and (not isinstance(v, int) or isinstance(v, bool) or v < 1):
-                raise SourceError(f"{'后台同时做几件事' if k == 'background' else '分给朋友几个'}至少是 1")
+                raise SourceError(self._source_copy("并发数至少为 1。", "Allow at least one request at a time."))
             if k == "friends" and getattr(getattr(self.app, "compute_share", None), "shared_cap", None) is not None:
-                raise SourceError("分给朋友几个写在这台电脑的配置文件里（compute_share.max_shared_concurrency），要在那里改")
+                raise SourceError(self._source_copy("请在 Agent Computer 上调整共享并发数。", "Change the shared request limit on the Agent Computer."))
             changes[key] = v
         if changes:
             try:
                 concurrency.set_override(changes)
             except (ValueError, OSError) as e:
-                raise SourceError(f"写不进去：{e}") from e
+                raise SourceError(self._source_copy("保存并发设置失败，请检查 Agent Computer 的写入权限。", "Could not save concurrency settings. Check write access on the Agent Computer.")) from e
 
     # ---------- 实际来源与付费来源闸门 ----------
     def _info(self, sid: str) -> dict:
@@ -2745,7 +2824,8 @@ class ModelSources:
         if not provider:
             return None
         if provider.startswith(("user:", "share:")) and "#" in provider:
-            return self._info(provider.rsplit("#", 1)[-1])
+            info = self._info(provider.rsplit("#", 1)[-1])
+            return {k: info[k] for k in ("id", "kind", "name", "paid", "official") if k in info}
         return {"id": PLATFORM, "kind": "platform", "name": "平台模型", "paid": False}
 
     def mark_served(self, sid: str, *, identity: dict | None = None) -> None:
@@ -2930,7 +3010,6 @@ class ModelSources:
         it["bg_lost_noted"] = lost.get("state")  # 只是个「说过了」的标记：直接写回，不重建候选
         self.db.kv_set(KV, json.dumps(d, ensure_ascii=False, sort_keys=True))
         self._raw = self.db.kv_get(KV) or ""
-        from ..base import locale
         from .llm import LLMError
         from .model_errors import explain
 
@@ -2955,7 +3034,7 @@ class ModelSources:
     def set_paid_policy(self, v: str) -> str:
         """用户答了「换 / 不换」（或在设置里改回每次问）：记住；之后前台后台都按它走。"""
         if v not in PAID_POLICIES:
-            raise SourceError("policy 只能是 ask / allow / never")
+            raise SourceError(self._source_copy("请选择何时使用付费来源。", "Choose when to use paid sources."))
         self.db.kv_set(PAID_KV, None if v == "ask" else v)
         self.db.kv_set(PAID_NOTICE_KV, None)
         self.bus.emit(EVENT, {"paid_fallback": self.paid_policy()})
@@ -2972,7 +3051,6 @@ class ModelSources:
         agent = getattr(self.app, "agent", None)
         if agent is None:
             return
-        from ..base import locale
 
         lang = locale.effective(self.app)
         info = explain(err, lang)
@@ -2988,19 +3066,19 @@ class ModelSources:
         sid = str(p.get("id") or "")
         cur = next((it for it in d["items"] if it["id"] == sid), None) if sid else None
         if sid and cur is None:
-            raise KeyError(f"没有模型来源 {sid}")
+            raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
         if cur and cur.get("type") == "share":
-            raise SourceError("共享算力来源不能改地址和 key，重新输入口令即可")
+            raise SourceError(self._source_copy("请重新输入算力链接来更新共享来源。", "Enter the compute link again to update this shared source."))
         rev = p.get("rev")
         if cur and rev is not None and int(rev) != int(cur.get("rev") or 0):
-            raise _conflict()
+            raise _conflict(locale.effective(self.app))
         preset = str(p.get("preset") or (cur or {}).get("preset") or "custom")
         if preset not in PRESET_IDS:
-            raise SourceError(f"未知模型来源 {preset}")
-        base_url = _check_url(str(p.get("base_url") or (cur or {}).get("base_url") or ""))
+            raise SourceError(self._source_copy("请选择有效的模型来源。", "Choose a valid model source."))
+        base_url = _check_url(str(p.get("base_url") or (cur or {}).get("base_url") or ""), locale.effective(self.app))
         model = str(p.get("model") or (cur or {}).get("model") or "").strip()
         if not model:
-            raise SourceError("缺少模型名")
+            raise SourceError(self._source_copy("请填写模型名。", "Enter a model name."))
         key = p.get("key")
         if key is not None:
             key = str(key).strip()
@@ -3009,7 +3087,7 @@ class ModelSources:
             key = self.stored_key(cur, base_url)
         key = key or ""
         if re.search(r"\s", key):
-            raise SourceError("key 里不能有空白字符")
+            raise SourceError(self._source_copy("API key 里不能有空白字符。", "Remove any spaces from the API key."))
         name = str(p.get("name") or (cur or {}).get("name") or (_preset_name(preset) if preset != "custom" else "") or model).strip()[:40]
         # 先读引擎元数据（/health /props 等，只读短超时），再做推理自检；接入只跑 reply → tools。
         facts = await self._facts(base_url, key, model)
@@ -3019,13 +3097,14 @@ class ModelSources:
         if not res["ok"]:
             return {"saved": False, **res}
         slots, gpus, engine_ctx, engine_kind = facts.get("slots"), facts.get("gpus"), facts.get("ctx"), facts.get("kind")
+        engine_confirmed = bool(facts.get("confirmed"))
         d = self._load()  # 测试期间可能有别的改动
         was = cur
         cur = next((it for it in d["items"] if it["id"] == sid), None) if sid else None
         if sid and cur is None:  # 测试期间这条在别处被删了：不当成新的加回来
-            raise KeyError("这个模型来源刚在别处删掉了，没有保存")
+            raise KeyError(self._source_copy("这个模型来源已删除，未保存更改。", "This source was removed. Your changes were not saved."))
         if cur and was and int(cur.get("rev") or 0) != int(was.get("rev") or 0):  # 测试期间别处改过这条
-            raise _conflict()
+            raise _conflict(locale.effective(self.app))
         sid = sid or ("s" + secrets.token_hex(4))
         item = {"id": sid, "name": name, "preset": preset, "base_url": base_url, "model": model,
                 "key": self._seal(sid, key) if key else None, "key_hint": _hint(key) if key else "",
@@ -3034,12 +3113,13 @@ class ModelSources:
                 "tested_at": int(time.time() * 1000), "model_options": res["model_options"], "structured": res["structured"],
                 **({"slots": slots} if slots else {}), **({"gpus": gpus} if gpus else {}), **({"ctx": engine_ctx} if engine_ctx else {}),
                 **({"engine": engine_kind} if engine_kind else {}),
+                **({"engine_confirmed": True} if engine_confirmed else {}),
                 "rev": int((cur or {}).get("rev") or 0) + 1}
         if not is_paid(base_url):
             if "concurrency" in p:
                 cval = p.get("concurrency")
                 if cval is not None and (not isinstance(cval, int) or isinstance(cval, bool) or cval < 1):
-                    raise SourceError("同时能处理几个请求至少是 1")
+                    raise SourceError(self._source_copy("并发数至少为 1。", "Allow at least one request at a time."))
                 if cval is not None:
                     item["concurrency"] = cval
             elif cur and cur.get("concurrency"):  # 改地址、key、模型时他设的「同时能处理几个请求」留着
@@ -3048,7 +3128,7 @@ class ModelSources:
             req_rid = p.get("resource_id")
             if req_rid is not None:
                 if not isinstance(req_rid, str) or not req_rid or req_rid != req_rid.strip():
-                    raise SourceError("resource_id 应为非空且无前后空格的字符串")
+                    raise SourceError(self._source_copy("请重新选择要设置的模型。", "Choose the model to configure again."))
                 rid = req_rid
             else:
                 existing = _item_resource(cur) if cur else None
@@ -3062,7 +3142,7 @@ class ModelSources:
                     mif, auto = _auto_resource_mif(cur, concurrency=latest_conc, slots=slots), True
                 else:
                     if not _valid_max_inflight(req_mif):
-                        raise SourceError(f"物理并发上限应为 1–{RANGE_MAX_INFLIGHT[1]} 之间的整数")
+                        raise SourceError(self._source_copy(f"并发上限应为 1 到 {RANGE_MAX_INFLIGHT[1]} 的整数。", f"Enter a whole number from 1 to {RANGE_MAX_INFLIGHT[1]} for the request limit."))
                     mif, auto = req_mif, False
             elif pinned:  # 只有显式钉住（resource_auto=False）才保留旧上限；自动的重新按最新并发/槽位算
                 mif, auto = int(cur["max_inflight"]), False
@@ -3083,11 +3163,11 @@ class ModelSources:
             cur = next((it for it in d["items"] if it["id"] == sid), None)
             if prepared.get("existing"):
                 if cur is None:
-                    raise KeyError("这个模型来源刚在别处删掉了，没有保存")
+                    raise KeyError(self._source_copy("这个模型来源已删除，未保存更改。", "This source was removed. Your changes were not saved."))
                 if int(cur.get("rev") or 0) + 1 != int(item.get("rev") or 0):
-                    raise _conflict()
+                    raise _conflict(locale.effective(self.app))
             elif cur is not None:
-                raise _conflict()
+                raise _conflict(locale.effective(self.app))
             else:
                 # 提交路径按规范化 (base_url, model) 去重：并发 LAN adopt / models.set 各自完成网络验证后，
                 # 后到的一笔不能插入重复来源（不在网络探测期间持长锁）。
@@ -3107,7 +3187,7 @@ class ModelSources:
                               "model_options": dict(item.get("model_options") or dup.get("model_options") or {}),
                               "structured": item.get("structured") or dup.get("structured") or "tool",
                               "rev": int(dup.get("rev") or 0) + 1}
-                    for k in ("slots", "gpus", "ctx", "engine"):
+                    for k in ("slots", "gpus", "ctx", "engine", "engine_confirmed"):
                         if item.get(k):
                             merged[k] = item[k]
                     for k in ("resource_id", "max_inflight", "resource_auto"):
@@ -3120,8 +3200,10 @@ class ModelSources:
                     sid, item, cur = old_id, merged, dup
             old = copy.deepcopy(d)
             if cur:
+                _record_attribution_change(cur, item)
                 d["items"] = [item if it["id"] == sid else it for it in d["items"]]
             else:
+                item["attribution_changed_at"] = 0
                 d["items"].append(item)
                 d["order"] = place_new(d["order"], d["items"], item)
             if prepared.get("thinking_off_required"):
@@ -3142,6 +3224,7 @@ class ModelSources:
             llm.uncool(f"user:{old_name}#{sid}")
             llm.uncool(f"user:{item['name']}#{sid}")
         self._mark_source_healthy(sid, model=None)  # 用户来源健康按固定的 src:<sid> 路由别名记录
+        self._clear_stale_recovery()
         # CONTRACT.md:568：models.set / 恢复操作共用的保存口，写完立刻通知各端刷新（不等手动刷新）
         self.bus.emit(EVENT, {"order": self._load().get("order") or []})
         out = {"saved": True, "id": sid, **res, **self.view()}
@@ -3161,11 +3244,11 @@ class ModelSources:
         """已存的 key，只给存它时的那个地址用：地址改了要重新填（不然改个地址就能把 key 发到别处）。"""
         if not it.get("key"):
             return ""
-        if _check_url(base_url) != _check_url(it.get("base_url") or ""):
-            raise SourceError("改了 API 地址要重新填 key：已存的 key 只发往原来的地址")
+        if _check_url(base_url, locale.effective(self.app)) != _check_url(it.get("base_url") or "", locale.effective(self.app)):
+            raise SourceError(self._source_copy("API 地址已更改，请重新填 key。", "The API address changed. Enter the API key again."))
         key = self._open(it["id"], it.get("key")) or ""
         if not key:
-            raise SourceError("这台服务器解不开已存的 key，请重新填写")
+            raise SourceError(self._source_copy("无法读取已保存的 API key，请重新填写。", "The saved API key could not be read. Enter it again."))
         return key
 
     def resolve_source_id(self, source_id: str | None) -> str:
@@ -3175,18 +3258,18 @@ class ModelSources:
             raw = raw[len(SRC_PREFIX):]
         if raw == PLATFORM:
             if not any(not getattr(p, "user", False) for p in self.cfg.providers):
-                raise KeyError("没有可测试的平台模型来源（config.toml 没有配置 Provider）")
+                raise KeyError(self._source_copy("没有可测试的平台模型来源。", "No platform model source is available to test."))
             return PLATFORM
         d = self._load()
         if raw and any(it.get("id") == raw for it in d["items"]):
             return raw
-        raise KeyError(f"没有这个模型来源{'：' + raw if raw else ''}")
+        raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
 
     def resolve_source(self, source_id: str | None, *, operation: str = "read") -> dict:
         sid = self.resolve_source_id(source_id)
         row = next((r for r in self.view(refresh=False)["sources"] if r["id"] == sid), None)
         if row is None:
-            raise KeyError(f"没有这个模型来源{'：' + str(source_id) if source_id else ''}")
+            raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
         return {"id": sid, "kind": row.get("kind"), "row": row, "operation": operation}
 
     def resolve_test_target(self, source_id: str | None) -> dict:
@@ -3215,21 +3298,21 @@ class ModelSources:
             return {"id": r["id"], "kind": r.get("kind"), "row": r, "operation": "test"}
         if len(cands) > 1:
             ids = [r["id"] for r in cands]
-            raise SourceError(f"有多个模型来源，请指定测试目标：{', '.join(ids)}", choices=ids)
-        raise KeyError("没有这个模型来源；setup.status 看有哪些，setup.connect 登记新的")
+            raise SourceError(self._source_copy("有多个模型来源，请选择要测试的来源。", "Choose which model source to test."), choices=ids)
+        raise KeyError(self._source_copy("没有这个模型来源，请在 设置 › 模型 中添加。", "Add a source in Settings › Models."))
 
-    def _platform_target(self, target: dict | None = None) -> tuple[Provider | None, str]:
+    def _platform_target(self, target: dict | None = None, *, for_test: bool = False) -> tuple[Provider | None, str]:
         """为 platform 解析并锁定一个具体 Provider + 配置别名 + 真实 wire model，不创建临时 user 来源。
         指定 base_url/alias/model 时按规范化端点、Provider.serves(alias) 与 upstream_model(alias) 精确匹配；
         多个目标仍无法唯一判定时不默认第一条（由调用方报 ambiguous_target）。"""
         plat = [p for p in self.cfg.providers if not getattr(p, "user", False)]
         if not plat:
             return None, ""
-        chain: list[str] = []
-        for m in (self.cfg.base_model_for("chat"), *self.cfg.role_fallback.get("chat", []), *self.cfg.fallback):
-            if m and m not in chain:
-                chain.append(m)
+        chain = self._platform_aliases()
         self._platform_target_error = None
+        # 选择整个平台时按聊天配置顺序验证主服务。只有独立自检才追踪上次实聊。
+        if not target and not for_test:
+            return next(((p, alias) for alias in chain for p in plat if p.serves(alias)), (None, ""))
 
         def candidates_for(target_d: dict) -> list[tuple[Provider, str, str]]:
             want_ep = _norm_endpoint(str(target_d.get("endpoint") or target_d.get("base_url") or ""))
@@ -3321,14 +3404,14 @@ class ModelSources:
                      only_checks: tuple[str, ...] | None = None) -> dict:
         sid = self.resolve_source_id(sid)
         if level not in LEVELS:
-            raise SourceError(f"level 只能是 {' / '.join(LEVELS)}")
+            raise SourceError(self._source_copy("请重新选择测试方式。", "Choose a test mode again."))
         self.sync()
         if sid == PLATFORM:
-            prov, alias = self._platform_target(target)
+            prov, alias = self._platform_target(target, for_test=True)
             if prov is None:
                 if getattr(self, "_platform_target_error", None) == "ambiguous_target":
-                    raise SourceError("ambiguous_target：平台里有多个目标都匹配这个引擎，请重新选择具体目标")
-                raise SourceError("平台模型没有可测试的 Provider（config.toml 未配置对应平台目标）")
+                    raise SourceError(self._source_copy("有多个平台模型匹配这个引擎，请选择要测试的模型。", "Several platform models match this engine. Choose one to test."))
+                raise SourceError(self._source_copy("没有匹配的平台模型可供测试。", "No matching platform model is available to test."))
             res = await self.test(prov.base_url, "", alias, level=level,
                                   max_tokens=(self.cfg.model_options.get(alias) or {}).get("max_tokens"), plain_ok=True,
                                   fixed_provider=prov, fixed_model=alias, source_id=PLATFORM, source_kind="platform",
@@ -3340,7 +3423,7 @@ class ModelSources:
         d = self._load()
         it = next((x for x in d["items"] if x["id"] == sid), None)
         if it is None:
-            raise KeyError(f"没有模型来源 {sid}")
+            raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
         if it.get("type") == "share":
             before = _share_session_identity(it)
             res = await self._share_test(it)
@@ -3362,7 +3445,7 @@ class ModelSources:
             return res
         key = self._open(sid, it.get("key")) or ""
         if it.get("key") and not key:
-            raise SourceError("这台服务器解不开已存的 key，请重新填写")
+            raise SourceError(self._source_copy("无法读取已保存的 API key，请重新填写。", "The saved API key could not be read. Enter it again."))
         rev = int(it.get("rev") or 0)
         ident = (it.get("base_url"), it.get("model"))
         provs = self._providers_for_sid(sid)
@@ -3391,6 +3474,7 @@ class ModelSources:
             cur["checks"] = new_checks
             cur["last_checks"] = new_checks
             cur["capability_checks"] = _merge_capability_checks(capability_checks_of(cur), new_checks)
+            _preserve_attribution(cur, cur)
             cur["tested_at"] = int(time.time() * 1000)
             if need_think_off:
                 prefs = dict(d2.get("prefs") or {})
@@ -3409,7 +3493,7 @@ class ModelSources:
     def remove(self, sid: str) -> dict:
         d = self._load()
         if not any(it["id"] == sid for it in d["items"]):
-            raise KeyError(f"没有模型来源 {sid}")
+            raise KeyError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
         it = next(x for x in d["items"] if x["id"] == sid)
         if it.get("type") == "share":  # 告诉中继退出（分享方列表里少一个人），失败不影响本地删除
             token = self._open(sid, it.get("key"))
@@ -3421,6 +3505,7 @@ class ModelSources:
         if not d["items"]:
             d["disabled"] = [x for x in d["disabled"] if x != PLATFORM]  # 自己的来源删光了：平台组回来
         self._save(d)
+        self._clear_stale_recovery()
         try:
             self.key_file(sid).unlink()
         except OSError:
@@ -3554,6 +3639,7 @@ class ModelSources:
                 cur["structured"] = "json_schema"
             elif state == "fail" and _capability_result(schema):
                 cur["structured"] = "tool"
+        _preserve_attribution(cur, cur)
         cur["tested_at"] = int(time.time() * 1000)
         self.db.kv_set(KV, json.dumps(d, ensure_ascii=False, sort_keys=True))
         self._raw = self.db.kv_get(KV) or ""
@@ -3574,23 +3660,25 @@ class ModelSources:
         from .llm_kinds import kind_cfg
         from .model_errors import explain
 
-        self.sync()
         alias = SRC_PREFIX + it["id"]
         t0 = time.monotonic()
         try:
+            self.sync()
             with model_gate.level(model_gate.USER), ledger.scope(kind="source.test"):  # 用户点了「测试」在等
                 r = await kind_call.chat(self.app.llm, kind_cfg(self.app, "source.test"), probe_messages(), role="test",
                                          role_override="diagnostic", model=alias, fallback=False)
-            ok, err, detail = bool(r.text.strip()), None, r.text.strip()[:80]
-        except LLMError as e:
-            ok, detail, info = False, "", explain(e, getattr(self.cfg, "language", "zh"))
-            err, info["detail"] = info["message"], info["detail"][:ERR_MAX]
+            ok, detail = bool(r.text.strip()), ""
+        except (LLMError, httpx.HTTPError, sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError,
+                RuntimeError, AttributeError, InvalidTag) as e:
+            ok, detail, info = False, "", explain(e, locale.effective(self.app))
+            err = info["message"]
         else:
-            info = None
+            info = None if ok else explain(LLMError("", None, "empty_reply"), locale.effective(self.app))
+            err = info["message"] if info else None
         check = {"id": "reply", "ok": ok, "state": "pass" if ok else "fail", "required": True,
                  "ms": int((time.monotonic() - t0) * 1000), "detail": detail, "error": err,
-                 "error_kind": info["kind"] if info else None, "error_detail": info["detail"] if info else None}
-        lang = getattr(self.cfg, "language", "zh")
+                 "error_kind": info["kind"] if info else None, "error_detail": None}
+        lang = locale.effective(self.app)
         return {"ok": ok, "checks": [check], "error": err, "error_kind": check["error_kind"], "error_detail": check["error_detail"],
                 "scope": "model", "overall": "ok" if ok else "fail", "summary": render_check_summary([check], lang),
                 "source_id": it["id"], "source_kind": "share", "level": "basic"}
@@ -3598,28 +3686,29 @@ class ModelSources:
     def order(self, order: list | None, disabled: list | None, rev: int | None = None) -> dict:
         d = self._load()
         if rev is not None and int(rev) != int(d.get("order_rev") or 0):  # 端上拿到的列表之后别处改过顺序 / 开关
-            raise _conflict()
+            raise _conflict(locale.effective(self.app))
         known = [it["id"] for it in d["items"]] + [PLATFORM]
         if order is not None:
             order = [str(x) for x in order]
             bad = [x for x in order if x not in known]
             if bad:
-                raise SourceError(f"未知来源 {bad}")
+                raise SourceError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
             d["order"] = list(dict.fromkeys(order))
         if disabled is not None:
             disabled = [str(x) for x in disabled]
             bad = [x for x in disabled if x not in known]
             if bad:
-                raise SourceError(f"未知来源 {bad}")
+                raise SourceError(self._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
             # 没有平台模型的 Core 上平台那一行不显示，不能靠它算「还开着一个」
             shown = [x for x in known if x != PLATFORM or any(not p.user for p in self.cfg.providers)]
             if all(x in disabled for x in shown):
-                raise SourceError("至少留一个来源开着")
+                raise SourceError(self._source_copy("请至少启用一个模型来源。", "Keep at least one model source enabled."))
             reopened = [x for x in d["disabled"] if x not in disabled]
             d["disabled"] = list(dict.fromkeys(disabled))
             # 重新打开的来源放到使用顺序最后，不回到原来的位置（付费 key 因此不会一打开就顶到免费来源前面；排到免费来源后面时由付费来源闸门按 models.paid_fallback 问用户）
             d["order"] = [*[x for x in d["order"] if x not in reopened], *reopened]
         self._save(d, "models.order")
+        self._clear_stale_recovery()
         return self.view()
 
 
@@ -3630,10 +3719,8 @@ def _left(q: dict) -> int | None:
     return max(0, min(xs)) if xs else None
 
 
-def _conflict():
-    from ..base.rpc_base import RpcError
-
-    return RpcError("conflict", "这个模型来源刚在别处改过，已刷新成最新的，请再改一次")
+def _conflict(lang: str = "zh"):
+    return RpcError("conflict", "This source changed elsewhere. Review it and try again." if lang == "en" else "这个模型来源刚在别处改过，请刷新后再试。")
 
 
 def ctx_chars(checks: list | None) -> int:
@@ -3881,10 +3968,19 @@ def _parse_upstream_models(payload: Any) -> list[dict] | None:
     return out
 
 
-def _check_url(u: str) -> str:
+def _check_url(u: str, lang: str = "zh") -> str:
+    from urllib.parse import urlsplit
+
     u = (u or "").strip().rstrip("/")
     if not re.match(r"^https?://[^\s/]+", u):
-        raise SourceError("API 地址要以 http:// 或 https:// 开头")
+        raise SourceError("Start the API address with http:// or https://." if lang == "en" else "API 地址要以 http:// 或 https:// 开头")
+    try:
+        address = urlsplit(u)
+        valid = bool(address.hostname) and address.port != 0
+    except ValueError:
+        valid = False
+    if not valid:
+        raise SourceError("Check the host and port in the API address." if lang == "en" else "请检查 API 地址中的主机名和端口。")
     if u.endswith("/chat/completions"):
         u = u[: -len("/chat/completions")]
     return u
@@ -3914,6 +4010,18 @@ def _write_private(f: Path, data: bytes, *, exclusive: bool = False) -> bool:
         tmp.unlink(missing_ok=True)
 
 
+def _source_rpc_errors(handler):
+    """模型校验的提示已按实例语言生成。英文不能再经过通用 ValueError 的异常名拼接。"""
+    @wraps(handler)
+    async def source_request(p, conn):
+        try:
+            return await handler(p, conn)
+        except SourceError as exc:
+            param = param_guess(exc, p)
+            raise RpcError("bad_request", str(exc), **({"param": param} if param else {})) from exc
+    return source_request
+
+
 def routes(app) -> "list[Route]":
     ms: ModelSources = app.model_sources
 
@@ -3931,6 +4039,7 @@ def routes(app) -> "list[Route]":
 
         trust.require_owner(conn, "只有你自己登录的设备能测试、改动模型来源")
 
+    @_source_rpc_errors
     async def test(p, conn):
         _own(conn)  # 测试会让 Core 向任意地址发请求（含内网）
         if p.get("id") and not p.get("base_url"):
@@ -3939,7 +4048,7 @@ def routes(app) -> "list[Route]":
             d = ms._load()
             it = next((x for x in d["items"] if x["id"] == p["id"]), None)
             if it is None:
-                raise KeyError(f"没有模型来源 {p['id']}")
+                raise KeyError(ms._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
             key, reused = ms.stored_key(it, str(p.get("base_url") or "")), True
         else:
             key, reused = str(p.get("key") or "").strip(), False
@@ -3951,6 +4060,7 @@ def routes(app) -> "list[Route]":
         out.pop("thinking_off_required", None)
         return out
 
+    @_source_rpc_errors
     async def upstream_models(p, conn):
         _own(conn)  # 同 models.test：会让 Core 向任意地址发请求（含内网），只给 owner 设备
         preset = str(p.get("preset") or "")
@@ -3958,7 +4068,7 @@ def routes(app) -> "list[Route]":
             d = ms._load()
             it = next((x for x in d["items"] if x["id"] == p["id"]), None)
             if it is None:
-                raise KeyError(f"没有模型来源 {p['id']}")
+                raise KeyError(ms._source_copy("没有这个模型来源，请重新选择。", "This source is unavailable. Choose another one."))
             if not preset:
                 preset = str(it.get("preset") or "")
             key, reused = ms.stored_key(it, str(p.get("base_url") or "")), True
@@ -3972,16 +4082,19 @@ def routes(app) -> "list[Route]":
         return await ms.upstream_models(str(p.get("base_url") or ""), key, plain_ok=bool(p.get("plain_ok")) or reused,
                                         reused=reused, preset=preset, id=str(p["id"]) if p.get("id") else None)
 
+    @_source_rpc_errors
     async def set_(p, conn):
         _own(conn)
         return await ms.set(p)
 
+    @_source_rpc_errors
     async def remove(p, conn):
         _own(conn)
         if not p.get("id"):
-            raise SourceError("缺少参数：id")
+            raise SourceError(ms._source_copy("请选择模型来源。", "Choose a model source."))
         return ms.remove(str(p["id"]))
 
+    @_source_rpc_errors
     async def order(p, conn):
         _own(conn)
         rev = p.get("rev")
@@ -3989,42 +4102,43 @@ def routes(app) -> "list[Route]":
 
     def share_gate() -> None:
         if not ms._share_on():
-            from ..base.rpc_base import RpcError
+            raise RpcError("module_disabled", ms._source_copy("请先开启共享算力。", "Turn on shared compute first."))
 
-            raise RpcError("module_disabled", "共享算力没有打开（设置 › 开发者选项 › 功能模块）")
-
+    @_source_rpc_errors
     async def share_redeem(p, conn):
         _own(conn)
         share_gate()
         if not p.get("code"):
-            raise SourceError("缺少参数：code")
+            raise SourceError(ms._source_copy("请输入算力链接。", "Enter a compute link."))
         return await ms.share_redeem(str(p["code"]), str(p.get("name") or "")[:40] or None, add=bool(p.get("add")))
 
+    @_source_rpc_errors
     async def share_add(p, conn):
         _own(conn)
         share_gate()
         if not p.get("pending_id"):
-            raise SourceError("缺少参数：pending_id")
+            raise SourceError(ms._source_copy("请重新预览算力链接。", "Preview the compute link again."))
         try:
             return await ms.share_add(str(p["pending_id"]))
         except ShareAddError as e:  # 带原因码上去（timeout / unreachable / clock / revoked …），端上按码说话；message 仍是 Core 的原话
-            from ..base.rpc_base import RpcError
             raise RpcError(e.code, str(e)) from e
 
     async def share_known(p, conn):
         return {"known": ms.share_known(str(p.get("code") or ""))}
 
+    @_source_rpc_errors
     async def share_quota(p, conn):
         _own(conn)
         share_gate()
         if not p.get("id"):
-            raise SourceError("缺少参数：id")
+            raise SourceError(ms._source_copy("请选择模型来源。", "Choose a model source."))
         return await ms.share_quota(str(p["id"]))
 
+    @_source_rpc_errors
     async def prefs_set(p, conn):
         _own(conn)
         if not p.get("id"):
-            raise SourceError("缺少参数：id")
+            raise SourceError(ms._source_copy("请选择模型来源。", "Choose a model source."))
         return ms.set_prefs(str(p["id"]), p)
 
     async def vision(p, conn):
@@ -4034,6 +4148,7 @@ def routes(app) -> "list[Route]":
     async def paid_get(p, conn):
         return {"policy": ms.paid_policy()}
 
+    @_source_rpc_errors
     async def paid_set(p, conn):
         _own(conn)
         return {"policy": ms.set_paid_policy(str(p.get("policy") or ""))}
@@ -4043,8 +4158,6 @@ def routes(app) -> "list[Route]":
 
     async def bg_paid_set(p, conn):
         from ..identity import trust
-        from ..base.rpc_base import RpcError
-
         trust.require(trust.who_of(conn), "owner_device", msg="只有已登录的设备能改后台付费")
         on = p.get("on")
         if on is not None and not isinstance(on, bool):

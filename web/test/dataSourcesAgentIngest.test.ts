@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { AgentIngestRow, DataSources, agentIngestRow, groupDataSourceRows, localizeProgressText, localizedSource, needsIngestStatus, sourceGroupKey, type IngestStatus } from '../src/pages/DataSources'
+import { AgentIngestRow, DataSources, agentIngestRow, forgetScopeText, groupDataSourceRows, localizeProgressText, localizedSource, needsIngestStatus, sourceGroupKey, type IngestStatus } from '../src/pages/DataSources'
 import type { Source } from '../src/lib/sources'
 import { CoreCtx } from '../src/lib/core'
 import type { CoreClient } from '../src/lib/client'
@@ -58,7 +58,7 @@ test('仅旧列表缺字段时请求完整状态，初次加载、导览和明�
 test('新 Core 单次请求带摘要；旧 Core 宽松接受参数后按缺字段补拉状态，不做拒参重试', () => {
   const ds = src('pages/DataSources.tsx')
   assert.ok(src('lib/sources.ts').includes('const LIST_PARAMS = { include_agent_ingest: true }'))
-  assert.match(ds, /useQuery<SourcesPage>\('sources\.list', LIST_PARAMS, \[\]\)/)
+  assert.match(ds, /useQuery<SourcesPage>\('sources\.list', LIST_PARAMS, \[\], !demo\)/)
   assert.match(ds, /useEvents\(SOURCES_UPDATED, .*getRefresh\(\)\.notify\(\)/)
   assert.ok(ds.includes('createSourcesRefresh'))
   assert.ok(!ds.includes('fetchSourcesPage'))
@@ -163,6 +163,72 @@ test('数据源页渲染：跨端 WorkBuddy 只在 AI 工具会话组，设备�
   } finally {
     queryCache.delete(list)
   }
+})
+
+test('WorkBuddy 和 OpenClaw 同名无时间的登记保留独立开关，短标识不受顺序影响', () => {
+  const core = { info: { state: 'connected' } } as unknown as CoreClient
+  const list = cacheKey('sources.list', '{"include_agent_ingest":true}')
+  const devices = ['win-alpha-1abc', 'win-bravo-2abc', 'win-charlie-3abc'].map((device_id, i) => ({
+    device_id, name: 'LL', platform: 'windows', observations: 0, last_at: null, read_enabled: i !== 1,
+  }))
+  function render(source: string, rows = devices) {
+    queryCache.set(list, { sources: [{ source, label: '会话', platform: 'windows', state: 'idle', read_enabled: true,
+      devices: rows.map(d => ({ ...d, progress_text: source === 'agent.workbuddy' ? '已读 89 个会话' : '已读 5 个会话' })) }], agent_ingest: null })
+    return renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(DataSources)))
+  }
+  try {
+    for (const source of ['agent.workbuddy', 'agent.openclaw']) {
+      for (const rows of [devices, [...devices].reverse()]) {
+        const html = render(source, rows)
+        assert.equal((html.match(/class="set-row ds-row ds-device"/g) ?? []).length, 3)
+        for (const d of rows) {
+          const label = 'LL · #' + d.device_id.slice(-4)
+          assert.ok(html.includes(label + ' · Windows 电脑'))
+          assert.ok(html.includes('aria-label="读取：' + label + ' 上的会话"'))
+          assert.ok(!html.includes(d.device_id))
+        }
+        assert.doesNotMatch(html, /更新于/)
+      }
+      const unnamed = devices.map(d => ({ ...d, name: '', device_id: d.device_id + 'same' }))
+      const collisions = render(source, unnamed)
+      assert.deepEqual([...collisions.matchAll(/未命名设备 · #(\d+) · Windows 电脑/g)].map(m => m[1]), ['1', '2', '3'])
+    }
+    assert.doesNotMatch(render('agent.codex'), /LL · #/)
+  } finally {
+    queryCache.delete(list)
+  }
+})
+
+test('同名设备行显示各自更新时间，整源删除确认明确设备数和内容总数', () => {
+  const core = { info: { state: 'connected' } } as unknown as CoreClient
+  const list = cacheKey('sources.list', '{"include_agent_ingest":true}')
+  const devices = [
+    { device_id: 'phone-new', name: 'Xiaomi 2312DRA50C', platform: 'android', observations: 14, last_at: 1_767_225_600, read_enabled: true },
+    { device_id: 'phone-old-1', name: 'Xiaomi 2312DRA50C', platform: 'android', observations: 103, last_at: 1_764_633_600, read_enabled: true },
+    { device_id: 'phone-old-2', name: 'Xiaomi 2312DRA50C', platform: 'android', observations: 92, last_at: 1_762_041_600, read_enabled: true },
+    { device_id: 'phone-hook-only', name: '旧设备', platform: 'android', observations: 0, last_at: null, read_enabled: false },
+  ]
+  const source: Source = {
+    source: 'android.notifications', platform: 'android', origin: 'device:android.notifications', label: '手机通知',
+    state: 'idle', permission: 'granted', read_enabled: true, last_synced_at: null,
+    items_count: 209, observations: 209, pending: 0, error: null, progress: null, devices,
+  }
+  const render = () => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(DataSources)))
+  try {
+    queryCache.set(list, { sources: [source], agent_ingest: null })
+    const html = render()
+    assert.equal((html.match(/Xiaomi 2312DRA50C · 手机/g) ?? []).length, 3)
+    assert.equal((html.match(/更新于/g) ?? []).length, 3)
+  } finally {
+    queryCache.delete(list)
+  }
+
+  const scope = forgetScopeText(source, String)
+  assert.equal(scope, '将删除这个来源在 3 台设备上读到的 209 条内容，以及只从这里得出的记忆。删了找不回来。在别处也看到过的记忆会留着。删除后仍会继续读取新内容。')
+  assert.doesNotMatch(scope, /请先关掉|「读取」/)
+  assert.equal(forgetScopeText({ ...source, devices: [], read_enabled: false }, String),
+    '将删除从这个来源读到的 209 条内容，以及只从这里得出的记忆。删了找不回来。在别处也看到过的记忆会留着。')
+  assert.doesNotMatch(forgetScopeText({ ...source, devices: devices.map((d) => ({ ...d, read_enabled: false })) }, String), /继续读取新内容/)
 })
 
 test('英文 locale：分组 / 平台标签 / 删除提示都有英文资源，英文标点不泄露全角', () => {

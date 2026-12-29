@@ -17,7 +17,6 @@ from ..base import tail as tailshape
 from ..identity import trust
 from ..store.db import dumps, new_id, now
 from ..jobs import bg
-from ..base.textclip import preview_args_clipped
 from ..base.tool_api import ALLOW_ALL, ToolContext
 from ..base.turn_context import REMOTE
 from ..store.session_tags import is_tagged_session
@@ -54,6 +53,7 @@ class DesktopHybrid:
         self.watchers = {}
         self.last_activity = {}
         self.receive_locks = {}
+        self._started_at = now()
         self.session_locks = {}
         self.sync_lock = asyncio.Lock()
         self.approve_lock = asyncio.Lock()
@@ -263,9 +263,6 @@ class DesktopHybrid:
 
     def _handoff_cancel(self, sid):
         self.app.agent.cancel(sid, how="handoff")
-
-    def _preview(self, args):
-        return preview_args_clipped(self.app.redactor.redact_obj(args, self.cfg.language))
 
     async def forget_pull(self, p, conn):
         """云端：给 Mac 禁用表 forget_block 里新写进的说法（核对身份同 rpc）。"""
@@ -493,14 +490,7 @@ class DesktopHybrid:
                 c.execute("UPDATE pending_remote_calls SET tool_call_id=?,result_message_id=?,state=? WHERE rc_id=? AND state IN ('parked','parked_done')",
                           (call_id, mid, "done" if parked["state"] == "parked_done" else "sent", rc))
             if parked["state"] == "parked_done":
-                result = json.loads(parked["result_json"])
-                self.bus.emit("delta.tool_started", {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": tool.name,
-                                                         "args": self._preview(args)})
-                self.bus.emit("delta.tool_completed", {"session_id": ctx.session_id, "tool_call_id": call_id, "name": tool.name, "status": result.get("status", "error"),
-                                                           "summary": str(result.get("content", ""))[:300]})
-                return result
-            self.bus.emit("delta.tool_started", {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": tool.name,
-                                                     "args": self._preview(args)})
+                return json.loads(parked["result_json"])
             await self._send_approvals()  # 本机攒着没发的「批准」现在可以放行了
         elif parked:
             await self._abandon_parked(parked)
@@ -509,8 +499,6 @@ class DesktopHybrid:
             with self.db.write() as c:
                 c.execute("INSERT INTO pending_remote_calls(rc_id,tool_call_id,session_id,owner_epoch,name,args,state,result_message_id,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
                           (rc, call_id, ctx.session_id, owner["epoch"], tool.name, dumps(args), "sent", mid, now()))
-            self.bus.emit("delta.tool_started", {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": tool.name,
-                                                     "args": self._preview(args)})
             try:
                 # 触发这一轮的用户消息要先到云端：云端工具的「要用户本人这一轮发的消息」检查（tools.source_error）按 input_id 去父会话里查（N07）。
                 if ctx.turn.get("input_id") or ctx.turn.get("steered_ids"):
@@ -600,7 +588,7 @@ class DesktopHybrid:
     def _tool_message(self, row, result, c=None):
         def write(cx):
             self.app.session_store.add_message(row["session_id"], "tool", str(result.get("content", "")), tool_call_id=row["tool_call_id"], name=row["name"],
-                                               meta={"remote_call": row["rc_id"]}, message_id=row["result_message_id"], on_conflict="update", c=cx)
+                                               meta={"remote_call": row["rc_id"], "status": result.get("status", "error")}, message_id=row["result_message_id"], on_conflict="update", c=cx)
         if c is None:
             with self.db.write() as cx:
                 write(cx)
@@ -621,7 +609,15 @@ class DesktopHybrid:
         with self.db.write() as c:
             self._tool_message(row, result, c)
             c.execute("UPDATE pending_remote_calls SET state='done',result_json=?,after_seq=COALESCE(?,after_seq),accepted_term=COALESCE(?,accepted_term) WHERE rc_id=?", (dumps(result), seq, term, rc))
-        self.bus.emit("delta.tool_completed", {"session_id": row["session_id"], "tool_call_id": row["tool_call_id"], "name": row["name"], "status": result.get("status", "error"), "summary": str(result.get("content", ""))[:300]})
+
+            # 重启续收时原执行器已不存在。只为仍在等待结果的开始事件补写一次终态。
+            if row["created_at"] < self._started_at:
+                key = (row["session_id"], row["tool_call_id"])
+                last = c.execute("SELECT type FROM events WHERE session_id=? AND type IN ('delta.tool_started','delta.tool_completed')"
+                                 " AND json_extract(payload,'$.tool_call_id')=? ORDER BY seq DESC LIMIT 1", key).fetchone()
+                if last and last[0] == "delta.tool_started":
+                    self.bus.emit("delta.tool_completed", {"session_id": key[0], "tool_call_id": key[1], "name": row["name"],
+                                                           "status": result.get("status", "error"), "summary": str(result.get("content", ""))[:300]})
 
     async def receive(self, frame):
         kind = frame.get("type", "")

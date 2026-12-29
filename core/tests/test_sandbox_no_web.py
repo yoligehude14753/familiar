@@ -39,6 +39,19 @@ def web_dir(tmp_path: Path) -> Path:
     return root
 
 
+@pytest.mark.parametrize("lang,html_lang,action", [("zh", "zh-CN", "刷新页面"), ("en", "en", "Refresh this page")])
+async def test_missing_web_build_has_localized_recovery_without_paths(app, tmp_path, lang, html_lang, action):
+    app.cfg.language = lang
+    root = tmp_path / "missing-web-root"
+    gateway = _Gw(root)
+    gateway.app = app
+    for tail in ("", "chat"):
+        response = await gateway.h_static(_Req(tail))
+        assert f'lang="{html_lang}"' in response.text and "<title>Familiar</title>" in response.text
+        assert action in response.text and str(root) not in response.text and "/v1/ws" not in response.text
+        root.mkdir(exist_ok=True)
+
+
 # ── ③ 非测试模式：行为一字不变 ───────────────────────────────────────────
 async def test_non_test_mode_serves_index_like_before(web_dir: Path, monkeypatch) -> None:
     monkeypatch.delenv("PAM_TEST_MODE", raising=False)

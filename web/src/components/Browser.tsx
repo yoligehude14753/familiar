@@ -146,7 +146,7 @@ export function useComputer() {
     const request = ++revision.current
     setFailed(false)
     // 订阅失败不挡界面（下面照常轮询状态），但留一行 warn 以便排障：以前这里是空 catch，吞错棘轮计数只增不减
-    c.request('computer.subscribe').catch((e) => console.warn('[pam] computer.subscribe 失败，改用轮询:', e))
+    c.request('computer.subscribe').catch((e) => console.warn('[pam] computer.subscribe failed, switching to polling:', e))
     c.request<{ tasks: BrowserTaskRecord[]; vnc_available?: boolean }>('computer.context').then((r) => {
       if (request !== revision.current) return
       setTasks(sort(r.tasks || [])); setVnc(r.vnc_available !== false)

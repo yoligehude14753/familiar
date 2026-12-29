@@ -10,11 +10,11 @@
     <string name="mg_appearance">Appearance and personality</string>
     <!-- 功能开关的用途组与实验组（T-524，ui/Modules.kt） -->
     <string name="mg_experiment">Experimental</string>
-    <string name="mg_experiment_note">These aren\'t supported and may be incomplete.</string>
-    <string name="mg_experiment_page_note">These aren\'t supported and may be incomplete. All are off by default.</string>
+    <string name="mg_experiment_note">New features still being polished.</string>
+    <string name="mg_experiment_page_note">New features still being polished. All are off by default.</string>
     <string name="mg_ask_title_fmt">Turn on \"%1$s\"?</string>
     <string name="mg_ask_also_fmt">Also turns on: %1$s</string>
-    <string name="mg_ask_note">This feature isn\'t supported and may be incomplete.</string>
+    <string name="mg_ask_note">This feature is still being polished.</string>
     <string name="mg_ask_scope_fmt">Turns on %1$s only, and no other experiments.</string>
     <string name="mg_ask_scope_deps_fmt">Turns on %1$s and the %2$s it needs, and no other experiments.</string>
     <string name="mg_ask_open">Turn on</string>

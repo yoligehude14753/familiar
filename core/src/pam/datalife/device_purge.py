@@ -56,11 +56,11 @@ def plan(app: "App", node: str) -> dict:
     from ..mem import history_loop as hl
 
     p: dict[str, Any] = {"node_id": node}
-    obs = list(app.db.all("SELECT o.id, o.source, o.kind, o.raw_ref, substr(b.text, 1, 80) AS t FROM observations o JOIN observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,)))
+    obs = list(app.db.all("SELECT o.id, o.source, o.kind, o.raw_ref, COALESCE(substr(b.text, 1, 80), '') AS t FROM observations o LEFT JOIN observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,)))
     adb = _adb(app)
     if adb is not None:
         try:
-            obs += list(adb.all("SELECT o.id, o.source, o.kind, o.raw_ref, substr(b.text, 1, 80) AS t FROM agent_observations o JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,)))
+            obs += list(adb.all("SELECT o.id, o.source, o.kind, o.raw_ref, COALESCE(substr(b.text, 1, 80), '') AS t FROM agent_observations o LEFT JOIN agent_observation_bodies b ON b.obs_id=o.id WHERE o.device_id=?", (node,)))
         except sqlite3.OperationalError as e:
             from ..store.db import missing_table
             if not missing_table(e):
@@ -90,6 +90,10 @@ def plan(app: "App", node: str) -> dict:
     prefix = f"node:{node}:"
     files = [r["path"] for r in (_adb(app) or app.db).all("SELECT path FROM agent_ingest_files WHERE path LIKE ?", (prefix + "%",))] if _has_table(app, "agent_ingest_files") else []
     p["agent_ingest_files"] = files
+    from ..agent_ingest import aggregate
+    agg_keys = aggregate.device_keys(app.db, node)
+    p["agent_aggregate"] = [{"key": k, "title": "年度用量统计"} for k in agg_keys]
+    p["_agent_aggregate_keys"] = agg_keys
     mine = _cwds(app, "path LIKE ?", (prefix + "%",)) if files else set()
     theirs = _cwds(app, "path NOT LIKE ?", (prefix + "%",)) if files else set()
     only = mine - theirs  # 只在这台设备的会话里出现过的项目目录：老数据没记设备时靠它认
@@ -150,7 +154,7 @@ def plan(app: "App", node: str) -> dict:
     return p
 
 
-DELETES = ("observations", "raw_files", "agent_ingest_files", "memory_items", "history_projects", "history_candidates", "goals")
+DELETES = ("observations", "raw_files", "agent_ingest_files", "agent_aggregate", "memory_items", "history_projects", "history_candidates", "goals")
 LISTED = ("memory_items_mixed", "memory_items_merged", "memory_claims_listed", "goals_kept")
 
 
@@ -207,6 +211,13 @@ def execute(app: "App", p: dict, pause: float = 0.0, goals: bool = True) -> dict
     done["memory_items"] = scope.result.get("items", 0)
     for name in ("agent_ingest_files", "history_projects", "history_candidates"):
         done[name] = by.get(name, 0)
+    agg_keys = list(p.get("_agent_aggregate_keys") or [])
+    if not agg_keys and isinstance(p.get("agent_aggregate"), list):
+        agg_keys = [k if isinstance(k, str) else k.get("key") for k in p["agent_aggregate"] if isinstance(k, (str, dict))]
+        agg_keys = [k for k in agg_keys if isinstance(k, str)]
+    if agg_keys:
+        from ..agent_ingest import aggregate
+        done["agent_aggregate"] = aggregate.purge_device_keys(app.db, agg_keys)
     if done["memory_items"]:
         try:
             app.memory.reindex()
@@ -282,7 +293,9 @@ def routes(app) -> "list[Route]":
             except (OSError, dc.NoSpace) as e:  # make_backup 的空间不够抛 NoSpace（不是 OSError）：一样按「空间不够」回，数据没动
                 raise RpcError("no_space", str(e)) from e
             except dc.BackupBad as e:
-                raise RpcError("backup_failed", f"删之前的自动备份没做好（{e}），为了保住你的数据，没有删。再试一次") from e
+                log.exception("Automatic backup failed before device data removal")
+                raise RpcError("backup_failed", "Automatic backup failed. No data was deleted." if app.cfg.language == "en"
+                               else "自动备份失败，未删除任何数据。") from e
             out = await app.job_manager.thread(execute, app, pl, 0.01, False, kind="device_purge")
             out["deleted"]["goals"] = drop_goals(app, pl)
         app.bus.emit(DEVICES_UPDATED, {"change": "purged", "node_id": node})

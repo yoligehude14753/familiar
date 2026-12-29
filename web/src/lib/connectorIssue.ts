@@ -6,11 +6,11 @@ export interface ConnectorIssue { code: string; reason?: string; tool?: string; 
 
 const REASON: Record<string, string> = {
   sdk_missing: t('缺少依赖，请升级 Familiar'),
-  config: t('配置里缺少启动命令或地址'),
-  secret_file: t('读不到配置里的密钥文件'),
-  command_not_found: t('找不到启动命令'),
+  config: t('请补全服务的启动信息或地址'),
+  secret_file: t('无法读取服务密钥'),
+  command_not_found: t('找不到服务程序'),
   // 这台电脑上没有拉这个服务要的运行组件（uvx / uv）：不是配置错，是还没装；指路到设置里的开发者选项
-  runtime_missing: t('这台电脑还没装运行组件，去设置 › 关于 › 开发者选项 里看怎么装'),
+  runtime_missing: t('Agent Computer 缺少运行组件，请查看设置 › 关于 › 开发者选项'),
   timeout: t('启动超时'),
   unreachable: t('连不上服务地址'),
   handshake: t('服务没有正常响应'),

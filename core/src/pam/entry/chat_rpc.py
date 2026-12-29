@@ -13,12 +13,13 @@ import time
 
 from ..chat import card_menu, chat_clear, msg_label, sidechat, user_input
 from ..chat.first_screen import starter_expired_error
+from ..chat.presentations import lazy_widget_card, widget_page_start
 from ..chat.sessions import meta_of
 from ..conf import group_variant
 from ..guard import credentials, safety
-from ..base import locale as i18n, steplabel, tail as tailshape
+from ..base import jsonx, locale as i18n, steplabel, tail as tailshape
 from ..phone import phone_card
-from ..turn import fact_targets, reactions as rx
+from ..turn import brief, fact_targets, reactions as rx
 from ..turn.turn_queue import participant_sender
 from ..turn.context_assembler import canonical_manifest_sha256
 from ..model import reasoning as thinkflow
@@ -193,6 +194,29 @@ def _require_session_owner(app, p: dict, conn, sid: str, msg: str) -> None:
             raise RpcError("owner_changed", msg)
 
 
+def _history_stops(db, sid: str, messages: list[dict]) -> None:
+    # 转向也会给输入打 stopped，和实时 turn_done 一样，不为它另起一行停止提示。
+    stopped = {m["message_id"]: m for m in messages if m.get("stopped")}
+    if stopped:
+        rows = db.all(f"SELECT input_message_id, stop_how FROM turns WHERE session_id=? "
+                      f"AND input_message_id IN ({','.join('?' * len(stopped))}) ORDER BY created_at, rowid",
+                      (sid, *stopped))
+        for mid, how in {r["input_message_id"]: r["stop_how"] for r in rows}.items():
+            if how in ("follow_up", "interrupt"):
+                del stopped[mid]["stopped"]
+
+    # 保存半截回复时可能没有写 messages.reply_to。按这页的消息 ID 一次取回流开始时的输入 ID。
+    missing = {m["message_id"]: m for m in messages if m.get("status") == "interrupted" and not m.get("reply_to_message_id")}
+    if missing:
+        rows = db.all(f"SELECT payload FROM events WHERE session_id=? AND type=? "
+                      f"AND {jsonx.sql_meta('payload', '$.message_id')} IN ({','.join('?' * len(missing))}) ORDER BY seq",
+                      (sid, DELTA_MESSAGE_START, *missing))
+        for row in rows:
+            start = _json_obj(row["payload"])
+            if uid := start.get("reply_to_message_id") or start.get("turn_id"):
+                missing[start["message_id"]]["reply_to_message_id"] = uid
+
+
 def _tool_stamp(*values: Any) -> int | float | None:
     for value in values:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
@@ -278,8 +302,8 @@ def routes(app, bg, rpc) -> "list[Route]":
         stream_schema = None
 
     # ---------- chat ----------
-    async def chat_stream(p: dict, conn) -> dict:
-        return await take_chat(p, conn)
+    async def chat_stream(p: dict, conn, *, revision: tuple | None = None) -> dict:
+        return await take_chat(p, conn, revision=revision)
 
     async def stream_snapshot(p, conn):
         snap = app.agent.streams.snapshot(conn, {"session_id": p.get("session_id"), "message_id": p.get("message_id"), "request_id": p.get("request_id")})
@@ -291,7 +315,7 @@ def routes(app, bg, rpc) -> "list[Route]":
                 "message_id": snap["message_id"], "generation": snap["generation"], "request_id": snap["request_id"],
                 "state": snap["state"], "channels": snap["channels"]}
 
-    async def take_chat(p: dict, conn) -> dict:
+    async def take_chat(p: dict, conn, *, revision: tuple | None) -> dict:
         """text 或 items[{type:"text", text} | {type:"file", file_id}]（有 items 以它为准）；文字和附件不能都没有。斜杠命令只看文字。"""
         if app.freeze.on():  # 数据正在恢复 / 重置：先排着，换完照常送进来（freeze.py）
             return app.freeze.queue_chat(p, conn, rpc)
@@ -509,6 +533,8 @@ def routes(app, bg, rpc) -> "list[Route]":
             if reference_masked:
                 masked = list(dict.fromkeys([*masked, *reference_masked]))
                 meta["credential_masked"] = masked
+        if revision is not None:  # brief.revise：沿用聊天校验，修订与新输入一同入库
+            return await app.briefs.restart(sid, cmid, text, meta, *revision)
         ack = user_input.take(app, sid, text, via=user_input.TYPED, meta=meta, quote=str(quote) if quote else None, cmid=cmid,
                               title=title, run=run, has_attachments=bool(atts), spawn=bg, busy_mode=mode)
         # 打过码：ack 带打码后的正文（user_text），端上用它换掉乐观气泡里的原文，本机首屏缓存也就存不到原文（同 brief.revise）
@@ -584,62 +610,112 @@ def routes(app, bg, rpc) -> "list[Route]":
         return {"session_id": sid, "items": ag.queue.queue_items(sid), "text": transformed_text}
 
     async def chat_queue_send_now(p: dict, conn) -> dict:
-        """立即发送 = 停掉这一轮、马上发这一条（照 Cursor Send Now；不单做插队）：排到最前，有一轮在跑就停它，收尾时先接这条。"""
+        """立即发送（Steer 新语义）：并发未满时直接入槽执行；并发已满时把这条置为高优先级待入槽队列，
+        并定向 cancel 最后一个可抢占的活动用户 turn handle；待该 handle 真正收尾释放槽位后优先启动这条插入请求。
+        绝不在槽位没释放时先清 slot 再开新轮（不突破物理并发上限）。"""
         mid, sid = _queued(app, p)
         ag = app.agent
+        ag.queue.mark_priority(mid, "interrupt")
         ag.queue.queue_front(mid)
         ag.queue.emit_queue(sid)
-        if ag.busy(sid):
-            from ..hybrid.remote import RemoteError
-            try:
-                if not await app.hybrid.cancel_chat(sid, conn, how="follow_up"):
-                    ag.cancel(sid, how="follow_up")
-            except RemoteError as e:
-                raise RpcError(e.code, str(e)) from e
-        else:
+        if ag.queue.draining() or ag.queue.store.archived(sid):
+            return {"session_id": sid, "message_id": mid}
+        limit = max(1, int(ag.turns.limit(sid)))
+        if ag.turns.active_count(sid) < limit:
             ag.queue.open(sid)
+            return {"session_id": sid, "message_id": mid}
+        ag.queue.preempt_last(sid, how="follow_up")
         return {"session_id": sid, "message_id": mid}
 
     async def chat_queue_steer_now(p: dict, conn) -> dict:
-        """把排着的一条标成待并入正在跑的这一轮（下一个模型步之前交给它）；这个会话没在回复就等同马上发出；
-        正在跑的并入不了（不是可见回合、准备重启、会话不归本机）时它照旧排着，回 steer.state=rejected。"""
+        """Steer / 立即发送（新语义）：并发未满时把这条排到最前直接入槽执行；并发已满时置为高优先级待入槽队列，
+        并定向 cancel 最后一个可抢占的活动用户 turn handle，等它真正收尾释放槽位后优先启动这条插入请求。
+        专用触发 / 主动卡 / Participant 仍拒绝并入：照旧排着并回 steer.state=rejected。"""
         need(p, "message_id")
         _forbid_participant_message(app, str(p["message_id"]), "参与者消息不能插入当前回合")
         mid, sid = _queued(app, p)
         ag = app.agent
-        if not ag.busy(sid):
-            started = ag.queue.open(sid)  # delivery 取 open() 的实际结果（块2，C2-15）：会话刚被别的运行占住 / 已归档时它开不起来，就不能回 start
-            if started is not None:
-                return {"session_id": sid, "message_id": mid, "delivery": "start"}
-            return {"session_id": sid, "message_id": mid, "delivery": "queue", "queued": True}
-        turn_id = ag.queue.steer_target(sid)
-        # 直接动作资格和排队状态在同一事务检查，拒绝时不能回插入成功。
-        if not turn_id or user_input.own_turn(ag.queue.pending_meta(mid)) or not ag.queue.mark_steer(mid, turn_id):
+        meta = ag.queue.pending_meta(mid)
+        direct = user_input.own_turn(meta) or app.first_screen.direct_action_of(None, meta) is not None
+        if direct:
             return {"session_id": sid, "message_id": mid, "delivery": "queue", "steer": {"state": "rejected"}}
+        if ag.queue.draining() or ag.queue.store.archived(sid):
+            return {"session_id": sid, "message_id": mid, "delivery": "queue", "queued": True}
+        ag.queue.mark_priority(mid, "steer")
+        ag.queue.queue_front(mid)
+        limit = max(1, int(ag.turns.limit(sid)))
+        if ag.turns.active_count(sid) < limit:
+            started = ag.queue.open(sid)
+            if started is not None:
+                ag.queue.emit_queue(sid)
+                return {"session_id": sid, "message_id": mid, "delivery": "start", "admission": "start"}
+            return {"session_id": sid, "message_id": mid, "delivery": "queue", "queued": True}
+        target = ag.queue.preempt_last(sid, how="follow_up")
         ag.queue.emit_queue(sid)
-        return {"session_id": sid, "message_id": mid, "delivery": "steer", "steer": {"target": {"kind": "turn", "id": turn_id}, "state": "queued"}}
+        if target is not None:
+            return {"session_id": sid, "message_id": mid, "delivery": "queue", "queued": True, "admission": "preempt",
+                    "steer": {"state": "queued", "target": {"kind": "turn", "id": target.turn_id}},
+                    "preempted": target.turn_id}
+        return {"session_id": sid, "message_id": mid, "delivery": "queue", "queued": True, "admission": "queued",
+                "steer": {"state": "rejected"}}
 
     async def chat_queue_to_side(p: dict, conn) -> dict:
-        """移到新旁聊：这条（文字和附件）作为新旁聊的第一条发出，排队里删掉。回包同 chat.stream side:true。"""
+        """移到新旁聊：这条（文字和附件）作为新旁聊的第一条发出，排队里删掉。回包同 chat.stream side:true。
+        在 await 发旁聊之前先在 DB 事务内原子认领并摘除这条 queued 行：并发领取（open / send_now / 另一路 to_side）
+        只有一方拿得到，绝不双执行；旁聊没建成时把排队行原样放回。"""
         from ..chat.sessions import delete_message
 
         need(p, "message_id")
         _forbid_participant_message(app, str(p["message_id"]), "参与者消息不能移到旁聊")
         mid, sid = _queued(app, p)
-        qrow = app.db.one("SELECT run FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,))
-        direct = app.first_screen.direct_action_of(_json_obj(qrow["run"] if qrow else None))
-        if direct is not None:
-            provider = app.first_screen.direct_action_provider(direct.get("owner"))
-            fn = getattr(provider, "side_chat_blocked_message", None)
-            msg_ = fn(app.cfg.language) if callable(fn) else "这条消息只能留在主聊；如需移到旁聊，请先编辑内容。"
-            rfn = getattr(provider, "side_chat_blocked_reason", None)
-            reason = rfn() if callable(rfn) else "direct_action"
-            raise RpcError("not_supported", msg_, reason=reason)
-        row = app.db.one("SELECT content, meta FROM messages WHERE message_id=?", (mid,))
-        atts = json.loads(row["meta"] or "{}").get("attachments") or []
-        items = ([{"type": "text", "text": row["content"]}] if (row["content"] or "").strip() else []) + [{"type": "file", "file_id": a["file_id"]} for a in atts]
-        r = await chat_stream({"items": items, "side": True, **({"client_tz": p["client_tz"]} if p.get("client_tz") else {})}, conn)
-        delete_message(app, mid)
+        gated: list[str] = []
+        with app.db.write() as cx:
+            # 同一写事务里重读并原子摘除：和 open 的 _take_input / 另一路 to_side 竞争只有一方成功。
+            qfull = cx.execute("SELECT * FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).fetchone()
+            if qfull is None:
+                raise RpcError("not_found", "排队里没有这条（可能已经发出或删掉了）")
+            qfull = dict(qfull)
+            direct = app.first_screen.direct_action_of(_json_obj(qfull.get("run")))
+            if direct is not None:
+                provider = app.first_screen.direct_action_provider(direct.get("owner"))
+                fn = getattr(provider, "side_chat_blocked_message", None)
+                msg_ = fn(app.cfg.language) if callable(fn) else "这条消息只能留在主聊；如需移到旁聊，请先编辑内容。"
+                rfn = getattr(provider, "side_chat_blocked_reason", None)
+                reason = rfn() if callable(rfn) else "direct_action"
+                raise RpcError("not_supported", msg_, reason=reason)
+            if cx.execute("DELETE FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).rowcount != 1:
+                raise RpcError("not_found", "排队里没有这条（可能已经发出或删掉了）")
+            row = cx.execute("SELECT content, meta FROM messages WHERE message_id=?", (mid,)).fetchone()
+            if row is None:
+                cx.execute("INSERT INTO hybrid_inputs(message_id,session_id,text,meta,reply_target,status,created_at,reason_code,run,sort_order,was_queued,ack) "
+                           "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (mid, qfull["session_id"], qfull["text"], qfull["meta"], qfull["reply_target"], qfull["status"], qfull["created_at"],
+                            qfull["reason_code"], qfull["run"], qfull["sort_order"], qfull["was_queued"], qfull["ack"]))
+                raise RpcError("not_found", "这条消息已经不在了")
+            content, meta_raw = row[0], row[1]
+        atts = json.loads(meta_raw or "{}").get("attachments") or []
+        items = ([{"type": "text", "text": content}] if (content or "").strip() else []) + [{"type": "file", "file_id": a["file_id"]} for a in atts]
+
+        def restore() -> None:
+            try:
+                with app.db.write() as cx:
+                    cx.execute("INSERT OR IGNORE INTO hybrid_inputs(message_id,session_id,text,meta,reply_target,status,created_at,reason_code,run,sort_order,was_queued,ack) "
+                               "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                               (mid, qfull["session_id"], qfull["text"], qfull["meta"], qfull["reply_target"], "queued", qfull["created_at"],
+                                None, qfull["run"], qfull["sort_order"], qfull["was_queued"], qfull["ack"]))
+                app.agent.queue.emit_queue(sid)
+            except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError) as exc:  # best-effort: 恢复排队行失败只记日志，不覆盖原始异常
+                log.exception("chat.queue.to_side 恢复排队行失败 mid=%s", mid)
+        try:
+            r = await chat_stream({"items": items, "side": True, **({"client_tz": p["client_tz"]} if p.get("client_tz") else {})}, conn)
+        except BaseException:
+            restore()
+            raise
+        with app.db.write():
+            brief.discard_queued(app.db, [(sid, mid)])
+            delete_message(app, mid)
+        # 原排队行已在发送前原子摘除（delete_message 不会再删一次队列行），这里补发队列整份更新。
+        app.agent.queue.emit_queue(sid)
         return {**r, "from_session_id": sid}
 
     async def chat_cancel(p: dict, conn, how: str = "user") -> dict:
@@ -793,252 +869,288 @@ def routes(app, bg, rpc) -> "list[Route]":
         before = p.get("before")
         if isinstance(before, str) and before.endswith(":tools"):  # 合成的工具气泡（见下）排在那条用户消息前、同一时刻：按那条用户消息往前翻
             before = before[:-len(":tools")]
-        # 清空对话（chat_clear）：默认只读分界点之后，到分界点为止（has_more=false），清空前的一条不带；
-        # cleared:true 或从分界点之前的一条往前翻（搜索结果跳过去）时读全部，分界点之前的标 cleared
-        with app.db.snapshot():
-            ag.app.session_store.session(sid)
-            clr = chat_clear.state(app.db, sid)
-            cut_at = float(clr["at"]) if clr else 0.0
-            bt = app.db.one("SELECT created_at FROM messages WHERE message_id=?", (before,)) if before and cut_at else None
-            whole = not cut_at or p.get("cleared") is True or (bt is not None and bt["created_at"] <= cut_at)
-            metas: dict[str, dict] = {}
-
-            def _meta(r: dict) -> dict:
-                mid = r["message_id"]
-                m = metas.get(mid)
-                if m is None:
-                    m = meta_of(r)
-                    metas[mid] = m
-                return m
-
-            window = min(max(limit * 2 + 64, limit + 16), 4000)
-            while True:  # 窗口里可见的不够一页（一轮里工具步很多）就放大窗口再取，免得一页只有一两条、甚至一条都没有、端上没了往前翻的游标
-                rows = ag.app.session_store.history(sid, limit=window, include_compacted=True, before=before, since=None if whole else cut_at)
-                shown = sum(1 for r in rows if r["role"] in ("user", "assistant") and (r["content"] or "").strip() and not _meta(r).get("hidden"))
-                if shown > limit or len(rows) < window or window >= 4000:
-                    break
-                window = min(window * 2, 4000)
-        full = len(rows) >= window
-        pre = {r["message_id"] for r in rows if cut_at and r["created_at"] <= cut_at}
-        boundary = next((r["message_id"] for r in rows if r["message_id"] not in pre), None) if pre else None
-        results = {r["tool_call_id"]: r for r in rows if r["role"] == "tool"}
-        tool_ids = {str(r["tool_call_id"]) for r in rows if r.get("tool_call_id")}
-        for r in rows:
-            if r["role"] == "assistant" and r.get("tool_calls"):
-                try:
-                    for tc in json.loads(r["tool_calls"]):
-                        if isinstance(tc, dict) and isinstance(tc.get("id"), str):
-                            tool_ids.add(tc["id"])
-                except (TypeError, ValueError):
-                    pass
-        tool_times = _tool_times(app, sid, tool_ids)
-        wg: dict = {}  # 这一次 chat.history 里各目标的归属（_under 用到才读）
-        labc: dict = {}  # 同上，标签（msg_label）算整条链用
-        live_turn = ag.turns.running_input(sid)
-        stopped = i18n.t("tool.cancelled", i18n.effective(app))
-        waiting = ag.queue.waiting_ids(sid)  # 还排着的不在聊天里，单独放在 queue（T-019）
-        # 隐藏输入的回合（主动投递、handoff、todo 续跑）最后没发话（pam.nothing_to_do / 没写出正文）：它的工具往来不挂到别的气泡上，
-        # 也不补空正文的工具气泡（heyi 10-31：投递回合只调了 nothing_to_do，工具记到了上一条回复下面）
-        hidden_in = {r["message_id"] for r in rows if r["role"] == "user" and _meta(r).get("hidden")}
-        spoke = {r["reply_to"] for r in rows if r["role"] == "assistant" and (r["content"] or "").strip()}
-
-        def visible_slot(r: dict) -> bool:
-            if r["message_id"] in waiting:
-                return False
-            if r["role"] == "assistant" and r["tool_calls"] and r["reply_to"] in hidden_in and r["reply_to"] not in spoke:
-                return False
-            meta = _meta(r)
-            if r["role"] not in ("user", "assistant") or meta.get("hidden"):
-                return False
-            return r["role"] == "user" or bool(r["content"])
-
-        slot_rows = [i for i, r in enumerate(rows) if visible_slot(r)]
-        cut = slot_rows[len(slot_rows) - limit - 1] if len(slot_rows) > limit else 0
-        page_rows = rows[cut:]
-        from ..base import design
-        lang = i18n.effective(app)
-        page_redact = app.redactor.batch_redactor(lang)
-        trace_pol = design.policy("trace")
-        tool_cache: dict[tuple[str, str], tuple[str, bool]] = {}
-        pres_by_mid = app.presentations.for_messages([r["message_id"] for r in page_rows])
-        out: list[dict] = []
-        carry: list[dict] = []
-        pcarry: list[dict] = []  # 挂在没有正文那一步上的卡（停止 / 出错时文件卡挂在那里）：同工具一样并进下一条可见回复
-        rcarry: list[dict] = []  # 各步的思考过程（meta.reasoning）：同工具一样并进下一条可见回复
-
-        def with_r(m: dict, rs: list[dict]) -> dict:
-            if rs:
-                m["reasoning"] = m.get("reasoning", []) + rs
-            return m
-        pres = lambda mid: [{"id": x["presentation_id"], "presentation_id": x["presentation_id"], "kind": x["kind"], "data": _live_card(app, x),  # noqa: E731
-                             "state": x["state"], "attached_to": x["message_id"]} for x in pres_by_mid.get(mid, [])]  # attached_to：这张卡挂在哪条消息（card-split）
-        last_pre = None
-        for r in page_rows:
-            if r["message_id"] == boundary and (carry or pcarry or rcarry):  # 清空前那段的工具和卡不并进清空后的第一条回复
-                if out and out[-1]["role"] == "assistant":
-                    out[-1]["tools"] += carry
-                    out[-1]["presentations"] += pcarry
-                    with_r(out[-1], rcarry)
-                else:
-                    out.append(with_r({"message_id": f"{last_pre}:tools", "role": "assistant", "text": "", "tools": carry, "presentations": pcarry,
-                                       "created_at": out[-1]["created_at"] if out else ms(r["created_at"])}, rcarry))
-                carry, pcarry, rcarry = [], [], []
-            if r["message_id"] in pre:
-                last_pre = r["message_id"]
-            if r["message_id"] in waiting:
-                continue
-            meta = _meta(r)
-            if r["role"] == "assistant" and r["tool_calls"] and r["reply_to"] in hidden_in and r["reply_to"] not in spoke:
-                continue
-            if r["role"] == "assistant" and r["tool_calls"]:
-                for tc in json.loads(r["tool_calls"]):
-                    res = results.get(tc["id"])
-                    try:
-                        targs = json.loads(tc["function"].get("arguments") or "{}")
-                    except ValueError:
-                        targs = {}
-                    targs = targs if isinstance(targs, dict) else {}
-                    raw_tn = tc["function"]["name"]
-                    act_k = targs.get("action") if isinstance(targs.get("action"), str) else ""
-                    ck = (raw_tn, act_k)
-                    info = tool_cache.get(ck)
-                    if info is None:
-                        info = app.tools.call_info(raw_tn, targs)
-                        tool_cache[ck] = info
-                    tname, silent = info
-                    if silent:  # avatar.*、chat.react 不进工具记录（RC-HIST-3）
-                        continue
-                    rmeta = _meta(res) if res else {}
-                    if res:
-                        tstatus, summ = rmeta.get("status") or "ok", res["content"][:300]
-                    elif live_turn and r["reply_to"] == live_turn:  # 这一轮还在跑，工具还没回
-                        tstatus, summ = "running", ""
-                    else:  # 没有结果行 = 没跑完就被停下（或 Core 中途重启）：不当成成功（K9）
-                        tstatus, summ = "cancelled", stopped
-                    seen_times = tool_times.get(str(tc["id"]), {})
-                    started_at = _tool_stamp(rmeta.get("started_at"), meta.get("started_at"), seen_times.get("started_at"))
-                    ended_at = _tool_stamp(rmeta.get("ended_at"), meta.get("ended_at"), seen_times.get("ended_at"))
-                    item = {"tool_call_id": tc["id"], "name": tname, "status": tstatus, "summary": summ,
-                            **({"step": meta["step"]} if isinstance(meta.get("step"), int) else {}),
-                            **({"started_at": started_at} if started_at is not None else {}),
-                            **({"ended_at": ended_at} if ended_at is not None else {})}
-                    if tname == "phone.use":  # 手机任务卡：结束了的照结果行 meta 画，还在等的取此刻的样子
-                        ph = phone_card.fresh(app, rmeta.get("phone")) or (phone_card.live(app, tc["id"]) if tstatus == "running" else None)
-                        if ph:
-                            item["phone"] = ph
-                    # 联网步骤（搜了什么 / 打开了哪个网址）：0.3.9.2 起结果行 meta 里存着；更早的记录从参数现算（ref 打开的找不回网址）
-                    web = rmeta.get("web") or websteps.step(tname, targs)
-                    if web and not rmeta.get("web"):
-                        web = app.redactor.redact_obj(web, lang, fn=page_redact)
-                    if web:
-                        item["web"] = {**web, **({"error": tstatus} if tstatus not in ("ok", "running") and "error" not in web else {})}
-                    red_args = app.redactor.redact_obj(targs, lang, fn=page_redact) if targs else targs
-                    item["label"] = steplabel.label(tname, red_args, status=None if tstatus == "running" else tstatus,
-                                                    why=steplabel.reason(summ) if tstatus == "error" else "", web=item.get("web"), lang=lang, pol=trace_pol)
-                    carry.append(item)
-            if r["role"] not in ("user", "assistant") or meta.get("hidden"):
-                continue
-            if r["role"] == "assistant" and isinstance(meta.get("reasoning"), list):
-                rcarry += [thinkflow.view(b) for b in meta["reasoning"] if isinstance(b, dict)]
-            if r["role"] == "user":
-                if (carry or pcarry or rcarry) and out and out[-1]["role"] == "assistant":
-                    out[-1]["tools"] += carry
-                    out[-1]["presentations"] += pcarry
-                    with_r(out[-1], rcarry)
-                elif carry or pcarry or rcarry:  # 被停止的一轮没有带文本的回复：补一条空正文的助手消息挂工具卡和文件卡，刷新后不丢
-                    out.append(with_r({"message_id": f"{r['message_id']}:tools", "role": "assistant", "text": "", "tools": carry,
-                                       "presentations": pcarry, "created_at": ms(r["created_at"])}, rcarry))
-                carry, pcarry, rcarry = [], [], []
-            elif not r["content"]:
-                pcarry += pres(r["message_id"])
-                continue
-            sender = participant_sender(meta) if r["role"] == "user" else None
-            msg = {"message_id": r["message_id"], "role": r["role"], "text": r["content"],
-                   "tools": carry if r["role"] == "assistant" else [],
-                   "presentations": (pcarry if r["role"] == "assistant" else []) + pres(r["message_id"]),
-                   "created_at": ms(r["created_at"]), **(task_ref(app, meta) if meta.get("job_id") else {}),
-                   **({"sender": sender} if sender else {}),
-                   **({"attachments": [public(a, app.ws) for a in meta["attachments"]]} if r["role"] == "user" and meta.get("attachments") else {}),
-                   **(selection_metadata(meta) if r["role"] == "user" else {}),
-                   # 这一轮模型调用失败的说明和「换 / 不换」（agent._keep_turn_error）：刷新后端上照样挂在这条下面
-                   **({"turn_error": _turn_error(app, meta["turn_error"])} if r["role"] == "user" and isinstance(meta.get("turn_error"), dict) else {}),
-                   **({"forked": True} if meta.get("forked_from") else {}),
-                   **({"origin": meta.get("origin"), "meta": {"comm": meta["comm"]}} if r["role"] == "user" and meta.get("comm") else {})}  # 跨会话消息（session_comm）
-            if meta.get("turn_end"):  # 这一轮怎么结束的（end_reason / dispatch_held / held_calls，W8 派发即收尾）：刷新后与评测侧都读得到
-                msg["turn_end"] = meta["turn_end"]
-            if r["role"] == "user" and isinstance(meta.get("steer"), dict) and meta["steer"].get("target"):  # 这句转给了在途任务（task_steer.py）：刷新后端上照样按状态显示
-                msg["steer"] = {k: meta["steer"].get(k) for k in ("target", "as", "state")}
-            if r["role"] == "assistant":  # A:chat-status S07-4 / S11-3：被停下、出错的半截消息带 status；主动推送 / 定时任务结果带 source
-                if meta.get("partial") and meta.get("status") in ("cancelled", "error"):
-                    msg["status"] = "interrupted" if meta["status"] == "cancelled" else "failed"
-                src = meta.get("source") if meta.get("source") in ("proactive", "task") else ("task" if meta.get("job_id") else None)
-                if src:
-                    msg["source"] = src
-                if isinstance(meta.get("model_source"), dict):  # 实际答这条的模型来源（聊天里显示「来自 X · 模型」）
-                    msg["model_source"] = {**meta["model_source"], **({"model": meta["model"]} if meta.get("model") else {})}
-                if meta.get("goal_id") and (up := goal_under(app, str(meta["goal_id"]), wg)):  # 这条消息说的那个目标属于哪件更大的事（从大到小），标签上显示整条链
-                    msg.update(up)
-                if isinstance(meta.get("paid_ask"), dict):  # 后台调用被拦在付费来源前的提示：端上给「换 / 不换」
-                    msg["paid_ask"] = meta["paid_ask"]
-                if isinstance(meta.get("source_fix"), dict):  # 输入来源断了、自己修不好的那条提示：端上给「去修复」直达系统设置（source_health.py）
-                    msg["source_fix"] = meta["source_fix"]
-                if meta.get("segment"):  # B:reply-style：一轮拆成几个气泡时第二段起带序号（CONTRACT「分条」）
-                    msg["segment"] = meta["segment"]
-                if lab := msg_label.for_meta(app, meta, r["message_id"], labc):  # Familiar 自己发起的那几类：顶上的标签（哪一类 · 哪一件 · 状态 · 来路 · 点了去哪）
-                    msg["label"] = lab
-            if r["role"] == "assistant":
-                with_r(msg, rcarry)
-                carry, pcarry, rcarry = [], [], []
-            out.append(msg)
-        # chat-messages：回合还在写时，已推给端、还没入库的气泡也返回（streaming:true，seq = 截至此刻的事件号；端上丢掉 seq 不大于它的 text_append）
-        live = [] if p.get("before") else ag.live_segments(sid)
-        # 正在想、还没写出正文的这一步：思考快照挂在这一步的消息上（没有正文就补一条 streaming 的空正文），端上丢掉 seq 不大于它的 delta.reasoning
+        live_turns = ag.turns.active_input_ids(sid) if hasattr(ag.turns, "active_input_ids") else {x for x in [ag.turns.running_input(sid)] if x}
+        live = [] if p.get("before") else list(ag.live_segments(sid))
         lr = None if p.get("before") else ag.live_reasoning(sid)
-        if lr and not any(x["message_id"] == lr["message_id"] for x in live):
-            live.append({"message_id": lr["message_id"], "text": "", "streaming": True})
-        if live:
-            missing = [s["message_id"] for s in live if s["message_id"] not in pres_by_mid]
-            if missing:
-                pres_by_mid.update(app.presentations.for_messages(missing))
-            seq, t = app.bus.last_seq(), int(time.time() * 1000)
-            known = {m["message_id"] for m in out}
-            for i, s in enumerate(x for x in live if x["message_id"] not in known):
-                out.append(with_r({**s, "role": "assistant", "tools": carry if i == 0 else [], "presentations": pcarry + pres(s["message_id"]) if i == 0 else pres(s["message_id"]),
-                                   "created_at": t, "seq": seq}, (rcarry if i == 0 else []) + (lr["reasoning"] if lr and s["message_id"] == lr["message_id"] else [])))
-                carry, pcarry, rcarry = [], [], []
-        if (carry or pcarry or rcarry) and out and out[-1]["role"] == "assistant":
-            out[-1]["tools"] += carry
-            out[-1]["presentations"] += pcarry
-            with_r(out[-1], rcarry)
-        elif carry or pcarry or rcarry:  # 最后一轮被停止、只有工具调用
-            out.append(with_r({"message_id": "tools:tail", "role": "assistant", "text": "", "tools": carry, "presentations": pcarry,
-                               "created_at": out[-1]["created_at"] if out else ms(rows[-1]["created_at"])}, rcarry))
-        # 一页不满 limit 不代表到顶：行数窗口里工具步、隐藏输入多时可见消息少（0.3.9.1 冒烟 A8）；窗口取满或截掉了可见消息才算还有更早的
-        has_more = len(out) > limit or full
-        out = out[-limit:]
-        for m in out:
-            if m["message_id"].removesuffix(":tools") in pre or (m["message_id"] == "tools:tail" and pre and boundary is None):
-                m["cleared"] = True
-                if not whole:
-                    m["kept"] = True
-        # 表情与引用（B:react-core RC-HIST-1/2/3）：一次批量取；合成的 :tools / tools:tail 只带空 reactions
-        rx = app.reactions.for_messages([m["message_id"] for m in out])
-        targets = {r["message_id"]: r.get("reply_target") for r in rows}
-        qs = app.reactions.quotes([targets.get(m["message_id"]) for m in out])
-        for m in out:
-            m["reactions"] = rx.get(m["message_id"], [])
-            m["reaction_summary"] = reaction_summary(m["reactions"])
-            q = qs.get(targets.get(m["message_id"]) or "")
-            if q:
-                m["reply_to"] = q
-        card_menu.attach_history(app, out)
-        for msg in out:
+
+        def _read_history() -> dict:
+            # 清空对话（chat_clear）：默认只读分界点之后，到分界点为止（has_more=false），清空前的一条不带；
+            # cleared:true 或从分界点之前的一条往前翻（搜索结果跳过去）时读全部，分界点之前的标 cleared
+            with app.db.snapshot():
+                ag.app.session_store.session(sid)
+                clr = chat_clear.state(app.db, sid)
+                cut_at = float(clr["at"]) if clr else 0.0
+                bt = app.db.one("SELECT created_at FROM messages WHERE message_id=?", (before,)) if before and cut_at else None
+                whole = not cut_at or p.get("cleared") is True or (bt is not None and bt["created_at"] <= cut_at)
+                metas: dict[str, dict] = {}
+
+                def _meta(r: dict) -> dict:
+                    mid = r["message_id"]
+                    m = metas.get(mid)
+                    if m is None:
+                        m = meta_of(r)
+                        metas[mid] = m
+                    return m
+
+                window = min(max(limit * 2 + 64, limit + 16), 4000)
+                while True:  # 窗口里可见的不够一页（一轮里工具步很多）就放大窗口再取，免得一页只有一两条、甚至一条都没有、端上没了往前翻的游标
+                    rows = ag.app.session_store.history(sid, limit=window, include_compacted=True, before=before, since=None if whole else cut_at)
+                    shown = sum(1 for r in rows if r["role"] in ("user", "assistant") and (r["content"] or "").strip() and not _meta(r).get("hidden"))
+                    if shown > limit or len(rows) < window or window >= 4000:
+                        break
+                    window = min(window * 2, 4000)
+            full = len(rows) >= window
+            pre = {r["message_id"] for r in rows if cut_at and r["created_at"] <= cut_at}
+            boundary = next((r["message_id"] for r in rows if r["message_id"] not in pre), None) if pre else None
+            results = {r["tool_call_id"]: r for r in rows if r["role"] == "tool"}
+            tool_ids = {str(r["tool_call_id"]) for r in rows if r.get("tool_call_id")}
+            for r in rows:
+                if r["role"] == "assistant" and r.get("tool_calls"):
+                    try:
+                        for tc in json.loads(r["tool_calls"]):
+                            if isinstance(tc, dict) and isinstance(tc.get("id"), str):
+                                tool_ids.add(tc["id"])
+                    except (TypeError, ValueError):
+                        pass
+            tool_times = _tool_times(app, sid, tool_ids)
+            wg: dict = {}  # 这一次 chat.history 里各目标的归属（_under 用到才读）
+            labc: dict = {}  # 同上，标签（msg_label）算整条链用
+            stopped = i18n.t("tool.cancelled", i18n.effective(app))
+            waiting = ag.queue.waiting_ids(sid)  # 还排着的不在聊天里，单独放在 queue（T-019）
+            # 隐藏输入的回合（主动投递、handoff、todo 续跑）最后没发话（pam.nothing_to_do / 没写出正文）：它的工具往来不挂到别的气泡上，
+            # 也不补空正文的工具气泡（heyi 10-31：投递回合只调了 nothing_to_do，工具记到了上一条回复下面）
+            hidden_in = {r["message_id"] for r in rows if r["role"] == "user" and _meta(r).get("hidden")}
+            spoke = {r["reply_to"] for r in rows if r["role"] == "assistant" and (r["content"] or "").strip()}
+
+            def visible_slot(r: dict) -> bool:
+                if r["message_id"] in waiting:
+                    return False
+                if r["role"] == "assistant" and r["tool_calls"] and r["reply_to"] in hidden_in and r["reply_to"] not in spoke:
+                    return False
+                meta = _meta(r)
+                if r["role"] not in ("user", "assistant") or meta.get("hidden"):
+                    return False
+                return r["role"] == "user" or bool(r["content"])
+
+            slot_rows = [i for i, r in enumerate(rows) if visible_slot(r)]
+            cut = slot_rows[len(slot_rows) - limit - 1] if len(slot_rows) > limit else 0
+            page_rows = rows[cut:]
+            from ..base import design
+            lang = i18n.effective(app)
+            page_redact = app.redactor.batch_redactor(lang)
+            trace_pol = design.policy("trace")
+            tool_cache: dict[tuple[str, str], tuple[str, bool]] = {}
+            pres_by_mid = app.presentations.for_messages([r["message_id"] for r in page_rows])
+            out: list[dict] = []
+            carry: list[dict] = []
+            pcarry: list[dict] = []  # 挂在没有正文那一步上的卡（停止 / 出错时文件卡挂在那里）：同工具一样并进下一条可见回复
+            rcarry: list[dict] = []  # 各步的思考过程（meta.reasoning）：同工具一样并进下一条可见回复
+
+            def with_r(m: dict, rs: list[dict]) -> dict:
+                if rs:
+                    m["reasoning"] = m.get("reasoning", []) + rs
+                return m
+            pres = lambda mid: [{"id": x["presentation_id"], "presentation_id": x["presentation_id"], "kind": x["kind"], "data": _live_card(app, x),  # noqa: E731
+                                 "state": x["state"], "attached_to": x["message_id"]} for x in pres_by_mid.get(mid, [])]  # attached_to：这张卡挂在哪条消息（card-split）
+            last_pre = None
+            page_cursors: set[str] = set()
+            for r in page_rows:
+                if r["message_id"] == boundary and (carry or pcarry or rcarry):  # 清空前那段的工具和卡不并进清空后的第一条回复
+                    if out and out[-1]["role"] == "assistant":
+                        out[-1]["tools"] += carry
+                        out[-1]["presentations"] += pcarry
+                        with_r(out[-1], rcarry)
+                    else:
+                        out.append(with_r({"message_id": f"{last_pre}:tools", "role": "assistant", "text": "", "tools": carry, "presentations": pcarry,
+                                           "created_at": out[-1]["created_at"] if out else ms(r["created_at"])}, rcarry))
+                    carry, pcarry, rcarry = [], [], []
+                if r["message_id"] in pre:
+                    last_pre = r["message_id"]
+                if r["message_id"] in waiting:
+                    continue
+                # 只有从原始消息开始的气泡可以作为新页首。否则 before 会再取出已并入它的工具步。
+                if not (carry or pcarry or rcarry):
+                    page_cursors.add(r["message_id"])
+                meta = _meta(r)
+                if r["role"] == "assistant" and r["tool_calls"] and r["reply_to"] in hidden_in and r["reply_to"] not in spoke:
+                    continue
+                if r["role"] == "assistant" and r["tool_calls"]:
+                    for tc in json.loads(r["tool_calls"]):
+                        res = results.get(tc["id"])
+                        try:
+                            targs = json.loads(tc["function"].get("arguments") or "{}")
+                        except ValueError:
+                            targs = {}
+                        targs = targs if isinstance(targs, dict) else {}
+                        raw_tn = tc["function"]["name"]
+                        act_k = targs.get("action") if isinstance(targs.get("action"), str) else ""
+                        ck = (raw_tn, act_k)
+                        info = tool_cache.get(ck)
+                        if info is None:
+                            info = app.tools.call_info(raw_tn, targs)
+                            tool_cache[ck] = info
+                        tname, silent = info
+                        if silent:  # avatar.*、chat.react 不进工具记录（RC-HIST-3）
+                            continue
+                        rmeta = _meta(res) if res else {}
+                        if res:
+                            tstatus, summ = rmeta.get("status") or "ok", res["content"][:300]
+                        elif r.get("reply_to") in live_turns:  # 并发 turn 下任一活动输入的工具还没回都显示 running
+                            tstatus, summ = "running", ""
+                        else:  # 没有结果行 = 没跑完就被停下（或 Core 中途重启）：不当成成功（K9）
+                            tstatus, summ = "cancelled", stopped
+                        seen_times = tool_times.get(str(tc["id"]), {})
+                        started_at = _tool_stamp(rmeta.get("started_at"), meta.get("started_at"), seen_times.get("started_at"))
+                        ended_at = _tool_stamp(rmeta.get("ended_at"), meta.get("ended_at"), seen_times.get("ended_at"))
+                        item = {"tool_call_id": tc["id"], "name": tname, "status": tstatus, "summary": summ,
+                                **({"step": meta["step"]} if isinstance(meta.get("step"), int) else {}),
+                                **({"started_at": started_at} if started_at is not None else {}),
+                                **({"ended_at": ended_at} if ended_at is not None else {})}
+                        if tname == "phone.use":  # 手机任务卡：结束了的照结果行 meta 画，还在等的取此刻的样子
+                            ph = phone_card.fresh(app, rmeta.get("phone")) or (phone_card.live(app, tc["id"]) if tstatus == "running" else None)
+                            if ph:
+                                item["phone"] = ph
+                        # 联网步骤（搜了什么 / 打开了哪个网址）：0.3.9.2 起结果行 meta 里存着；更早的记录从参数现算（ref 打开的找不回网址）
+                        web = rmeta.get("web") or websteps.step(tname, targs)
+                        if web and not rmeta.get("web"):
+                            web = app.redactor.redact_obj(web, lang, fn=page_redact)
+                        if web:
+                            item["web"] = {**web, **({"error": tstatus} if tstatus not in ("ok", "running") and "error" not in web else {})}
+                        if "step" in targs:
+                            ag.executor._take_step(app.tools.get(raw_tn, targs), targs)
+                        red_args = app.redactor.redact_obj(targs, lang, fn=page_redact) if targs else targs
+                        item["args"] = red_args
+                        item["label"] = steplabel.label(tname, red_args, status=None if tstatus == "running" else tstatus,
+                                                        why=steplabel.reason(summ) if tstatus == "error" else "", web=item.get("web"), lang=lang, pol=trace_pol)
+                        carry.append(item)
+                if r["role"] not in ("user", "assistant") or meta.get("hidden"):
+                    continue
+                if r["role"] == "assistant" and isinstance(meta.get("reasoning"), list):
+                    rcarry += [thinkflow.view(b) for b in meta["reasoning"] if isinstance(b, dict)]
+                if r["role"] == "user":
+                    if (carry or pcarry or rcarry) and out and out[-1]["role"] == "assistant":
+                        out[-1]["tools"] += carry
+                        out[-1]["presentations"] += pcarry
+                        with_r(out[-1], rcarry)
+                    elif carry or pcarry or rcarry:  # 被停止的一轮没有带文本的回复：补一条空正文的助手消息挂工具卡和文件卡，刷新后不丢
+                        out.append(with_r({"message_id": f"{r['message_id']}:tools", "role": "assistant", "text": "", "tools": carry,
+                                           "presentations": pcarry, "created_at": ms(r["created_at"])}, rcarry))
+                    carry, pcarry, rcarry = [], [], []
+                elif not r["content"]:
+                    pcarry += pres(r["message_id"])
+                    continue
+                sender = participant_sender(meta) if r["role"] == "user" else None
+                msg = {"message_id": r["message_id"], "role": r["role"], "text": r["content"],
+                       "tools": carry if r["role"] == "assistant" else [],
+                       "presentations": (pcarry if r["role"] == "assistant" else []) + pres(r["message_id"]),
+                       "created_at": ms(r["created_at"]), **(task_ref(app, meta) if meta.get("job_id") else {}),
+                       **({"sender": sender} if sender else {}),
+                       **({"attachments": [public(a, app.ws) for a in meta["attachments"]]} if r["role"] == "user" and meta.get("attachments") else {}),
+                       **(selection_metadata(meta) if r["role"] == "user" else {}),
+                       # 这一轮模型调用失败的说明和「换 / 不换」（agent._keep_turn_error）：刷新后端上照样挂在这条下面
+                       **({"turn_error": _turn_error(app, meta["turn_error"])} if r["role"] == "user" and isinstance(meta.get("turn_error"), dict) else {}),
+                       **({"forked": True} if meta.get("forked_from") else {}),
+                       **({"origin": meta.get("origin"), "meta": {"comm": meta["comm"]}} if r["role"] == "user" and meta.get("comm") else {})}  # 跨会话消息（session_comm）
+                if meta.get("turn_end"):  # 这一轮怎么结束的（end_reason / dispatch_held / held_calls，W8 派发即收尾）：刷新后与评测侧都读得到
+                    msg["turn_end"] = meta["turn_end"]
+                if r["role"] == "user":
+                    steer = meta["steer"] if isinstance(meta.get("steer"), dict) else {}
+                    if meta.get("stopped") is True and not (steer.get("turn_id") and steer.get("state") == "delivered"):
+                        msg["stopped"] = True  # 并入本轮的补充输入共用原消息的停止提示
+                    if steer.get("target"):  # 这句转给了在途任务（task_steer.py）：刷新后端上照样按状态显示
+                        msg["steer"] = {k: steer.get(k) for k in ("target", "as", "state")}
+                if r["role"] == "assistant":  # A:chat-status S07-4 / S11-3：被停下、出错的半截消息带 status；主动推送 / 定时任务结果带 source
+                    if r["reply_to"] and r["reply_to"] not in hidden_in:
+                        msg["reply_to_message_id"] = r["reply_to"]
+                    if meta.get("partial") and meta.get("status") in ("cancelled", "error"):
+                        msg["status"] = "interrupted" if meta["status"] == "cancelled" else "failed"
+                    src = meta.get("source") if meta.get("source") in ("proactive", "task") else ("task" if meta.get("job_id") else None)
+                    if src:
+                        msg["source"] = src
+                    if isinstance(meta.get("model_source"), dict):  # 实际答这条的模型来源（聊天里显示「来自 X · 模型」）
+                        msg["model_source"] = {**meta["model_source"], **({"model": meta["model"]} if meta.get("model") else {})}
+                    if meta.get("goal_id"):
+                        if "sn" in labc and "sn" not in wg:
+                            wg["sn"] = labc["sn"]
+                        if up := goal_under(app, str(meta["goal_id"]), wg):  # 这条消息说的那个目标属于哪件更大的事（从大到小），标签上显示整条链
+                            msg.update(up)
+                        if "sn" in wg and "sn" not in labc and wg["sn"] is not None:
+                            labc["sn"] = wg["sn"]
+                    if isinstance(meta.get("paid_ask"), dict):  # 后台调用被拦在付费来源前的提示：端上给「换 / 不换」
+                        msg["paid_ask"] = meta["paid_ask"]
+                    if isinstance(meta.get("source_fix"), dict):  # 输入来源断了、自己修不好的那条提示：端上给「去修复」直达系统设置（source_health.py）
+                        msg["source_fix"] = meta["source_fix"]
+                    if meta.get("segment"):  # B:reply-style：一轮拆成几个气泡时第二段起带序号（CONTRACT「分条」）
+                        msg["segment"] = meta["segment"]
+                    if lab := msg_label.for_meta(app, meta, r["message_id"], labc):  # Familiar 自己发起的那几类：顶上的标签（哪一类 · 哪一件 · 状态 · 来路 · 点了去哪）
+                        msg["label"] = lab
+                    if "sn" in labc and "sn" not in wg:
+                        wg["sn"] = labc["sn"]
+                if r["role"] == "assistant":
+                    with_r(msg, rcarry)
+                    carry, pcarry, rcarry = [], [], []
+                out.append(msg)
+            # chat-messages：回合还在写时，已推给端、还没入库的气泡也返回（streaming:true，seq = 截至此刻的事件号；端上丢掉 seq 不大于它的 text_append）
+            # 正在想、还没写出正文的这一步：思考快照挂在这一步的消息上（没有正文就补一条 streaming 的空正文），端上丢掉 seq 不大于它的 delta.reasoning
+            if lr and not any(x["message_id"] == lr["message_id"] for x in live):
+                live.append({"message_id": lr["message_id"], "text": "", "streaming": True})
+            if live:
+                missing = [s["message_id"] for s in live if s["message_id"] not in pres_by_mid]
+                if missing:
+                    pres_by_mid.update(app.presentations.for_messages(missing))
+                seq, t = app.bus.last_seq(), int(time.time() * 1000)
+                known = {m["message_id"] for m in out}
+                for i, s in enumerate(x for x in live if x["message_id"] not in known):
+                    out.append(with_r({**s, "role": "assistant", "tools": carry if i == 0 else [], "presentations": pcarry + pres(s["message_id"]) if i == 0 else pres(s["message_id"]),
+                                       "created_at": t, "seq": seq}, (rcarry if i == 0 else []) + (lr["reasoning"] if lr and s["message_id"] == lr["message_id"] else [])))
+                    carry, pcarry, rcarry = [], [], []
+            if (carry or pcarry or rcarry) and out and out[-1]["role"] == "assistant":
+                out[-1]["tools"] += carry
+                out[-1]["presentations"] += pcarry
+                with_r(out[-1], rcarry)
+            elif carry or pcarry or rcarry:  # 最后一轮被停止、只有工具调用
+                out.append(with_r({"message_id": "tools:tail", "role": "assistant", "text": "", "tools": carry, "presentations": pcarry,
+                                   "created_at": out[-1]["created_at"] if out else ms(rows[-1]["created_at"])}, rcarry))
+            # 一页不满 limit 不代表到顶：行数窗口里工具步、隐藏输入多时可见消息少（0.3.9.1 冒烟 A8）；窗口取满或截掉了可见消息才算还有更早的
+            has_more = len(out) > limit or full
+            out = out[-limit:]
+            if getattr(conn, "lazy_widget_html", False):
+                for message in out:
+                    message["presentations"] = [lazy_widget_card(card) for card in message["presentations"]]
+            elif conn is not None and (start := widget_page_start(out)):
+                while start and out[start]["message_id"] not in page_cursors:
+                    start -= 1
+                if start:
+                    out = out[start:]
+                    has_more = True
+            _history_stops(app.db, sid, out)
+            for m in out:
+                if m["message_id"].removesuffix(":tools") in pre or (m["message_id"] == "tools:tail" and pre and boundary is None):
+                    m["cleared"] = True
+                    if not whole:
+                        m["kept"] = True
+            # 表情与引用（B:react-core RC-HIST-1/2/3）：一次批量取；合成的 :tools / tools:tail 只带空 reactions
+            rx = app.reactions.for_messages([m["message_id"] for m in out])
+            targets = {r["message_id"]: r.get("reply_target") for r in rows}
+            qs = app.reactions.quotes([targets.get(m["message_id"]) for m in out])
+            for m in out:
+                m["reactions"] = rx.get(m["message_id"], [])
+                m["reaction_summary"] = reaction_summary(m["reactions"])
+                q = qs.get(targets.get(m["message_id"]) or "")
+                if q:
+                    m["reply_to"] = q
+            card_menu.attach_history(app, out)
+            return {"messages": out, "has_more": has_more, **({} if p.get("before") else {"queue": ag.queue.queue_items(sid)}),
+                    "cleared_at": ms(cut_at) if cut_at else None, "clear_id": clr.get("id") if clr else None,
+                    "undo_left_ms": chat_clear.undo_left_ms(clr)}
+
+        control_read = getattr(getattr(app, "db", None), "control_read", None)
+        result = await control_read(_read_history) if callable(control_read) else _read_history()
+        for msg in result["messages"]:
             stream = ag.streams.owners.get(msg["message_id"])
             if stream and msg.get("streaming"):
                 msg.update(stream.identity)
-        return {"messages": out, "has_more": has_more, **({} if p.get("before") else {"queue": ag.queue.queue_items(sid)}),
-                "cleared_at": ms(cut_at) if cut_at else None, "clear_id": clr.get("id") if clr else None,
-                "undo_left_ms": chat_clear.undo_left_ms(clr)}
+        return result
 
     async def chat_delegated(p: dict, conn) -> dict:
         """这个会话派出去、还在做的事（子任务、后台命令、工作流、浏览器任务、手机任务），每行能单停（runs.stop）。"""
@@ -1058,7 +1170,9 @@ def routes(app, bg, rpc) -> "list[Route]":
             row = app.db.one("SELECT session_id, status FROM subagents WHERE agent_id=?", (key,))
             if not row:
                 raise RpcError("not_found", f"没有这个子任务 {key}")
-            h = await chat_history({"session_id": row["session_id"], "limit": int(p.get("limit") or 30)}, conn)
+            # 详情没有 before 翻页入口。旧端仍给完整列表，新端可按卡片取正文。
+            reader = conn if getattr(conn, "lazy_widget_html", False) else None
+            h = await chat_history({"session_id": row["session_id"], "limit": int(p.get("limit") or 30)}, reader)
             return {"kind": kind, "status": row["status"], "messages": h["messages"]}
         if kind == "command":
             item = app.procs.items.get(key)

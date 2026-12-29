@@ -59,6 +59,13 @@ async function withDeps(init, body) {
   }
 }
 
+test('本机入口仅改为 IPv6 环回别名时不重复写入或加载', () => withDeps({ entry: SOLO }, async ({ deps, order }) => {
+  const base = 'http://[::1]:18820'
+  const out = await switchToJoinedCore({ ...SESSION_DIRECT, base }, deps)
+  assert.equal(out.switched, false)
+  assert.deepEqual(order, ['retire:core-host'])
+}))
+
 // ---- 直连 HTTP/HTTPS 远端：照旧切到远端页面 ----
 test('join 直连远端成功：entry.json 与 custom-entry 都指向远端，窗口真的 loadURL 远端，然后才退休本机核', () => withDeps({ entry: SOLO }, async ({ deps, entryFile, customFile, order, loads, retires }) => {
   const out = await switchToJoinedCore(SESSION_DIRECT, deps)
@@ -238,6 +245,8 @@ test('失败提示：中英各一条，带「重试」', () => {
   assert.equal(switchFailedText('zh-CN').retry, '重试')
   assert.match(switchFailedText('en').message, /Could not switch/)
   assert.equal(switchFailedText('en').retry, 'Try again')
+  assert.equal(switchFailedText('zh').detail, '请重试，或在设置里选择其他 Agent Computer。')
+  assert.equal(switchFailedText('en-US').detail, 'Try again or choose another Agent Computer in Settings.')
 })
 
 test('挂起的 loadURL 超时只停止一次，先恢复会话再加载包内页，释放锁后能再次加入', () => withDeps({ entry: SOLO }, async ({ deps, retires }) => {

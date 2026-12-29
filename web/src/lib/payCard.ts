@@ -16,6 +16,10 @@ export function rowLabel(r: PayRow): string {
     case 'page_total': return tr('页面合计')
     case 'shop': return tr('店铺')
     case 'count': return tr('数量')
+    case 'field':
+      if (r.label === '商品') return tr('商品')
+      if (r.label === '金额') return tr('金额@@pay')
+      return r.label
     default: return r.label
   }
 }
@@ -23,9 +27,9 @@ export function rowLabel(r: PayRow): string {
 /** 老 Core 没给 rows 时按原来的字段拼（商品 / 金额 / fields），不猜地址时效 */
 function legacyRows(c: ApprovalCardData, fmt: (minor: number | null | undefined, cur: string, amount?: number | null) => string): PayRow[] {
   const out: PayRow[] = []
-  if (c.items?.length && !c.screenshot_url) out.push({ key: 'items', label: '商品', value: c.items.join(tr('，')), ...(c.items_partial ? { note: tr('只读到这些，请在手机上核对全部商品') } : {}) })
+  if (c.items?.length && !c.screenshot_url) out.push({ key: 'items', label: tr('商品'), value: c.items.join(tr('，')), ...(c.items_partial ? { note: tr('只读到这些，请在手机上核对全部商品') } : {}) })
   const total = fmt(c.amount_minor, c.currency || '', c.amount)
-  if (total) out.push({ key: 'amount', label: '金额', value: total })
+  if (total) out.push({ key: 'amount', label: tr('金额@@pay'), value: total })
   for (const f of c.fields ?? []) if (f.value) out.push({ key: 'field', label: f.label, value: f.value, ...(c.amount_missing && f.label === '金额' ? { tone: 'warn' as const } : {}) })
   return out
 }

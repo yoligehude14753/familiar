@@ -126,7 +126,9 @@ export function Dialog({ title, onClose, children, wide, side, variant, actions 
       .filter(n => n.tabIndex >= 0 && !n.matches(':disabled') && !n.closest('[inert],[aria-hidden="true"]') && n.getClientRects().length && getComputedStyle(n).visibility === 'visible')
     if (!el.contains(document.activeElement)) {
       const f = controls()
-      ;(f.find(n => n.matches('[data-autofocus],[autofocus]')) ?? f.find(n => n.matches('textarea,input')) ?? f[0] ?? el).focus()
+      const initial = f.find(n => n.matches('[data-autofocus],[autofocus]')) ?? f.find(n => n.matches('textarea,input')) ?? f[0] ?? el
+      // 关闭键排在首位时先聚焦弹窗，首次 Tab 再进入关闭键。
+      ;(initial.classList.contains('dialog-close') ? el : initial).focus()
     }
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || !top()) return
@@ -149,7 +151,7 @@ export function Dialog({ title, onClose, children, wide, side, variant, actions 
         <div className="row dialog-head">
           <h2 className="grow" style={{ margin: 0 }}>{title}</h2>
           {actions}
-          <button type="button" className="icon-btn" onClick={onClose} aria-label={closeLabel} title={closeLabel}><Icon name="close" /></button>
+          <button type="button" className="icon-btn dialog-close" onClick={onClose} aria-label={closeLabel} title={closeLabel}><Icon name="close" /></button>
         </div>
         {children}
       </div>
@@ -235,7 +237,7 @@ export function PageState({ kind, title, text, action, onAction, actionBusy, gra
 
 /** navigator.onLine：没联网时整页态 / 连接条显示「没有联网」（§8.1 S4） */
 export function useOffline() {
-  return useSyncExternalStore((f) => { window.addEventListener('online', f); window.addEventListener('offline', f); return () => { window.removeEventListener('online', f); window.removeEventListener('offline', f) } }, () => !navigator.onLine)
+  return useSyncExternalStore((f) => { window.addEventListener('online', f); window.addEventListener('offline', f); return () => { window.removeEventListener('online', f); window.removeEventListener('offline', f) } }, () => !navigator.onLine, () => false)
 }
 
 /** 页面级加载占位（懒加载页面、模块表没到）：和 PageState connecting 一样，但等超过 LOAD.slowMs 说「网络有点慢」，超过 LOAD.failMs 换成「没加载出来 + 重试」。

@@ -18,6 +18,7 @@ import android.os.Build
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
+import dev.yoli.pam.R
 import dev.yoli.pam.SystemGrantPolicy
 import dev.yoli.pam.accessibility.A11yGrant
 import dev.yoli.pam.adb.AdbConnectPort
@@ -65,7 +66,7 @@ object ShellChannel {
     /** [detail]：Failed 时给人看的一句原因；[rePair]：要重新配对（设备不认这把钥匙了）。 */
     data class Status(val state: State, val detail: String? = null, val rePair: Boolean = false)
 
-    /** 自授权的结果：[writeSecure] 拿到了 WRITE_SECURE_SETTINGS；[accessibility] 无障碍开着；[note] 没成时系统回的原话（小米要先开「USB 调试（安全设置）」）。 */
+    /** 自授权的结果：[writeSecure] 拿到了 WRITE_SECURE_SETTINGS；[accessibility] 无障碍开着；[note] 没成时的操作提示。 */
     data class Grant(val writeSecure: Boolean, val accessibility: Boolean, val note: String? = null)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -202,11 +203,12 @@ object ShellChannel {
     @Volatile var onReady: (() -> Unit)? = null
 
     private fun idle(ctx: Context): Status = when {
-        ShellRecovery.lostWithoutPairing(paired(ctx), prefs(ctx).getBoolean(USB_STARTED, false)) -> Status(State.Failed, ShellRecovery.USB_LOST_DETAIL)
+        ShellRecovery.lostWithoutPairing(paired(ctx), prefs(ctx).getBoolean(USB_STARTED, false)) ->
+            Status(State.Failed, ctx.getString(R.string.phone_helper_usb_lost))
         !paired(ctx) -> Status(State.NotPaired)
         offWifiNow(ctx) -> offWifiStatus(ctx)
         wirelessDebugging(ctx) == false -> Status(State.WirelessOff)
-        else -> Status(State.Failed, "手机助手没在运行")
+        else -> Status(State.Failed, ctx.getString(R.string.phone_helper_stopped))
     }
 
     /** 没连 Wi-Fi、无线调试明确关着：系统此时不让开无线调试，助手起不来（读不到无线调试开关不下结论） */
@@ -274,7 +276,7 @@ object ShellChannel {
                 if (probe) {
                     if (sh != null) { prefs(app).edit().putBoolean("paired", true).remove(PROBE_FAILED_AT).apply(); Log.i(TAG, "paired flag restored: the stored key connected") }
                     else probeFailed(app)
-                } else if (sh == null) _status.value = Status(State.Failed, "助手起了但没交接回来")
+                } else if (sh == null) _status.value = Status(State.Failed, app.getString(R.string.phone_helper_no_response))
                 sh
             } catch (e: Exception) {
                 Log.w(TAG, "cannot start the helper: ${e.message}")
@@ -292,11 +294,12 @@ object ShellChannel {
     }
 
     private fun failure(ctx: Context, e: Exception): Status = when {
-        e is AdbKeyUnreadableException -> Status(State.Failed, "配对用的密钥读不出来了", rePair = true)
-        e is AdbConnectionException && e.reason == AdbConnectionException.Reason.UNAUTHORIZED -> Status(State.Failed, "配对失效了", rePair = true)
+        e is AdbKeyUnreadableException -> Status(State.Failed, ctx.getString(R.string.phone_helper_pairing_unreadable), rePair = true)
+        e is AdbConnectionException && e.reason == AdbConnectionException.Reason.UNAUTHORIZED ->
+            Status(State.Failed, ctx.getString(R.string.phone_helper_pairing_expired), rePair = true)
         wirelessDebugging(ctx) == false -> Status(State.WirelessOff)
-        !wifiConnected(ctx) -> Status(State.WirelessOff, ShellRecovery.offWifiDetail(usbDebuggingOn(ctx)))
-        else -> Status(State.Failed, e.message ?: e.javaClass.simpleName)
+        !wifiConnected(ctx) -> offWifiStatus(ctx)
+        else -> Status(State.Failed, ctx.getString(R.string.phone_helper_connect_failed))
     }
 
     @Volatile private var appCtx: Context? = null
@@ -432,8 +435,8 @@ object ShellChannel {
      */
     suspend fun pair(ctx: Context, rawCode: String, port: Int? = null): String? {
         val app = ctx.applicationContext
-        if (!supported()) return "这台手机的系统低于 Android 12，用不了这种方式"
-        val code = normalizeCode(rawCode) ?: return "要填 6 位数字，再填一次"
+        if (!supported()) return app.getString(R.string.phone_helper_unsupported)
+        val code = normalizeCode(rawCode) ?: return app.getString(R.string.pair_notify_code_invalid)
         val scan = portScan(app)
         val pairPort = AdbPairPort(NsdAdbServiceFinder(app), { skip -> scan.openPorts(skip + listOfNotNull(tlsPort())) })
         try {
@@ -445,17 +448,22 @@ object ShellChannel {
             Log.w(TAG, "pairing failed: ${e.reason}")
             return when (e.reason) {
                 AdbPairingException.Reason.NOT_FOUND -> notFoundText(app)
-                AdbPairingException.Reason.WRONG_CODE -> "配对码不对或已失效：在配对窗口重新点「使用配对码配对设备」拿新的码，再填一次"
-                AdbPairingException.Reason.CONNECT_FAILED -> "配对窗口关了或配对码已失效：重新点「使用配对码配对设备」拿新的码，再填一次"
-                else -> "配对没成功（${e.message}），再试一次"
+                AdbPairingException.Reason.WRONG_CODE -> app.getString(R.string.pair_error_wrong_code)
+                AdbPairingException.Reason.CONNECT_FAILED -> app.getString(R.string.pair_error_connect)
+                else -> app.getString(R.string.pair_error_failed)
             }
         } catch (e: Exception) {
             Log.w(TAG, "pairing failed", e)
-            return "配对没成功（${e.message ?: e.javaClass.simpleName}），再试一次"
+            return app.getString(R.string.pair_error_failed)
         }
         prefs(app).edit().putBoolean("paired", true).apply()
         Log.i(TAG, "paired")
-        return if (ensure(app) != null) null else "配对成功，但还没连上手机助手：${status.value.detail ?: "稍后会自动重试"}"
+        if (ensure(app) != null) return null
+        val current = status.value
+        val detail = current.detail ?: app.getString(
+            if (current.state == State.WirelessOff) R.string.pg1_short_wireless else R.string.phone_helper_retry
+        )
+        return app.getString(R.string.pair_success_detail, detail)
     }
 
     /** 用户退出登录时：Familiar 自己替用户打开过的无线调试写回关着（用户自己开的不动）；见 [WirelessDebuggingRestore]。 */
@@ -471,12 +479,12 @@ object ShellChannel {
         _status.value = Status(State.NotPaired)
     }
 
-    private fun notFoundText(ctx: Context): String = when (PairPlan.notFound(PhoneSnapshotReader.read(ctx))) {
-        PairPlan.NotFound.NoWifi -> "手机没连 Wi-Fi，先连上 Wi-Fi 再配对"
-        PairPlan.NotFound.DeveloperOff -> "开发者选项还没打开：在「关于手机」里连点版本号 7 次"
-        PairPlan.NotFound.WirelessOff -> "无线调试没开：先打开「无线调试」"
-        PairPlan.NotFound.WindowClosed -> "没找到配对窗口：在「无线调试」里点「使用配对码配对设备」，停在那个窗口上"
-    }
+    private fun notFoundText(ctx: Context): String = ctx.getString(when (PairPlan.notFound(PhoneSnapshotReader.read(ctx))) {
+        PairPlan.NotFound.NoWifi -> R.string.pair_error_no_wifi
+        PairPlan.NotFound.DeveloperOff -> R.string.pg1_step_dev
+        PairPlan.NotFound.WirelessOff -> R.string.pg1_short_wireless
+        PairPlan.NotFound.WindowClosed -> R.string.pair_error_window_closed
+    })
 
     /** 6 位数字（中间可带空格、横线，全角数字也认）；不是返回 null。出处：Mika core/shell/BuiltinShell.kt 的 PairingCode.normalize。 */
     fun normalizeCode(input: String): String? {
@@ -516,7 +524,7 @@ object ShellChannel {
     /**
      * 拿到 shell 后顺带做的授权：先 `pm grant` WRITE_SECURE_SETTINGS（成了以后无障碍、无线调试都由 Familiar 自己开），
      * 无障碍没开就开：有权限走 A11yGrant.enableSelf，没有就让 shell 直接写系统设置。用户亲手关过无障碍的不替他开。
-     * 小米 / HyperOS 上这两条都要先开开发者选项里的「USB 调试（安全设置）」，没开时系统回 SecurityException，原话记在 note 里。
+     * 小米 / HyperOS 上这两条都要先开开发者选项里的「USB 调试（安全设置）」，没开时系统回 SecurityException，原话只记日志。
      */
     fun grantSelf(ctx: Context, sh: IPamShell): Grant {
         if (SystemGrantPolicy.userOnlySystemGrants) return Grant(A11yGrant.canWriteSecure(ctx), PermGuide.a11yEnabled(ctx), null)
@@ -525,9 +533,14 @@ object ShellChannel {
         val pkg = ctx.packageName
         var note: String? = null
         fun run(cmd: String): Boolean {
-            val r = runCatching { sh.runCommand(cmd) }.getOrNull()
+            val result = runCatching { sh.runCommand(cmd) }
+            val r = result.getOrNull()
             val ok = r?.getInt("exitCode", -1) == 0
-            if (!ok) note = r?.getString("output")?.trim()?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(200) ?: "命令没跑成"
+            if (!ok) {
+                val output = r?.getString("output")?.lineSequence()?.firstOrNull { it.isNotBlank() }?.take(200)
+                Log.w(TAG, output ?: "self grant failed", result.exceptionOrNull())
+                note = ctx.getString(R.string.nps_grant_manual)
+            }
             return ok
         }
         if (!A11yGrant.canWriteSecure(ctx)) run(grantCommand(pkg))
@@ -542,7 +555,7 @@ object ShellChannel {
         val a11y = PermGuide.a11yEnabled(ctx)
         if (write && !writeBefore) UnrestrictedGrant.noteSelfGranted(ctx, UnrestrictedGrant.WRITE_SECURE)
         if (a11y && !a11yBefore) UnrestrictedGrant.noteSelfGranted(ctx, PermGuide.A11Y)
-        Log.i(TAG, "self grant: write_secure=$write accessibility=$a11y${note?.let { " note=$it" } ?: ""}")
+        Log.i(TAG, "self grant: write_secure=$write accessibility=$a11y")
         return Grant(write, a11y, note.takeIf { !write || !a11y })
     }
 

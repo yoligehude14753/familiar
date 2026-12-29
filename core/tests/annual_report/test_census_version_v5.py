@@ -226,7 +226,7 @@ def test_same_version_reuses_the_saved_census_without_scanning(tmp_path, monkeyp
 
 @pytest.mark.parametrize("shape", ["old-version", "missing-field"])
 def test_version_mismatch_or_missing_field_rescans_once_and_writes_back(tmp_path, monkeypatch, shape):
-    """口径不一致或老 state 缺 `censused_with`：自动重扫**一次**、新结果写回 state，meta 里留「采集口径变了，重扫」。
+    """口径不一致或老 state 缺 `censused_with`：自动重扫**一次**、新结果写回 state，meta 里留「统计方式已更新，正在重新扫描」。
 
     `missing-field` 是 v5 之前落盘的那种 state（老用户），缺字段一律当不一致处理 —— 把"不知道按哪套口径筛的"
     当可用，正是这次隐私残留的成因。
@@ -249,7 +249,7 @@ def test_version_mismatch_or_missing_field_rescans_once_and_writes_back(tmp_path
     assert state["census"]["generated_at"] == "2026-12-17T09:00:00+08:00", "写回的是新扫出来的那份，不是旧缓存"
     assert state["meta"]["census"]["rescanned"] is True
     assert state["meta"]["census"]["reason"] == "version"
-    assert state["meta"]["census"]["note"] == rpc.CENSUS_RESCAN_NOTE == "采集口径变了，重扫"
+    assert state["meta"]["census"]["note"] == rpc.CENSUS_RESCAN_NOTE == "统计方式已更新，正在重新扫描"
 
 
 # ---------------------------------------------------------------- 3) 重扫失败 → 这轮不出

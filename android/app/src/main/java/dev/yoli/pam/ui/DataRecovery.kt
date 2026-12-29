@@ -1,8 +1,8 @@
-// 换库留下的待决恢复（CONTRACT data.recovery.status / data.recovery.decide，同 web pages/DataControls.tsx RecoveryPanel）：
-// 上次换库没走完（旧版本写的没有格式版本的 data-op.json，或回退失败），Core 不自动猜方向——自动回退会把「取消之后又收下的新消息」
+// 数据操作中断后的恢复（CONTRACT data.recovery.status / data.recovery.decide，同 web pages/DataControls.tsx RecoveryPanel）：
+// 上次操作没走完（旧版本写的没有格式版本的 data-op.json，或回退失败），Core 不自动猜方向——自动回退会把「取消之后又收下的新消息」
 // 一起丢掉。所以在数据控制页摆一块明显的面板：为什么会有它 + 能回到的备份 + 两条路（保留现在的数据 / 用这份备份恢复）+ 二次确认。
 // 待决期间写入口是关着的（recovery_pending），用户不选就一直关，这块在选好之前把其他数据操作也禁掉。
-// 文案与 web 逐句一致；parse 和「哪几条路 / 确认框说什么」都是纯函数（单测直接喂 JSON）。
+// 解析和「哪几条路 / 确认框说什么」都是纯函数（单测直接喂 JSON）。
 package dev.yoli.pam.ui
 
 import android.app.Activity
@@ -46,19 +46,21 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
-private const val RECOVERY_TIMEOUT_MS = 15 * 60_000L // 用备份恢复要整份换库，可能几分钟
+private const val RECOVERY_TIMEOUT_MS = 15 * 60_000L // 用备份恢复要替换整份数据，可能几分钟
 
-/** data.recovery.status.pending：哪一次换库留下的、走到哪一步、为什么停下、用哪份备份（backup_id 空 = 只能保留现在的数据）。
+/** data.recovery.status.pending：哪一次操作留下的、走到哪一步、为什么停下、用哪份备份（backup_id 空 = 只能保留现在的数据）。
  *  legacy = 记录是旧版本写的、Core 不自动回退；why 是 Core 的稳定码（legacy_ambiguous / rollback_failed），不是给用户看的话 */
 data class RecoveryPending(val legacy: Boolean, val op: String, val phase: String, val why: String, val backupId: String)
 
 /** data.recovery.status.backup：残留里记下的那份备份（名字 / 大小 / 什么时候打的） */
-data class RecoveryBackup(val backupId: String, val name: String, val size: Long, val createdAt: Long)
+data class RecoveryBackup(val backupId: String, val name: String, val size: Long?, val createdAt: Long?) {
+    val whenText get() = createdAt?.takeIf { it > 0 }?.let { TaskLogic.whenLabel(it.toString()) }.orEmpty()
+}
 
 /** 整个 data.recovery.status：pending 空 = 没有待决；held = 现在还关着的写入口（资源 → 谁占着，只用来判「还关着」） */
 data class RecoveryState(val pending: RecoveryPending?, val held: List<Pair<String, String>>, val backup: RecoveryBackup?)
 
-/** 二次确认框：标题 + 几段说明 + 确认按钮的字（确认按钮和路径同名，不会一点就换库） */
+/** 二次确认框：标题 + 几段说明 + 确认按钮的字（确认按钮和路径同名，不会一点就覆盖数据） */
 data class RecoveryConfirm(val title: Txt, val body: List<Txt>, val ok: Txt)
 
 /** 顶上那句话：资源 id + 可能带一个阶段名（阶段名要在界面语言里取，所以先留资源 id） */
@@ -80,14 +82,14 @@ object RecoveryCopy {
                     it.str("why")?.trim().orEmpty(), it.str("backup_id").orEmpty())
             },
             held = held,
-            backup = b?.let { RecoveryBackup(it.str("backup_id").orEmpty(), it.str("name").orEmpty(), it.long("size") ?: 0L, it.long("created_at") ?: 0L) },
+            backup = b?.let { RecoveryBackup(it.str("backup_id").orEmpty(), it.str("name").orEmpty(), it.long("size"), it.long("created_at")) },
         )
     }
 
     /** 两条路的名字（与 Core 的 CONTRACT 同口径：保留现在的数据 / 用这份备份恢复） */
     fun choiceLabel(choice: String): Txt = Txt(if (choice == RESTORE) R.string.rcv_restore else R.string.rcv_keep)
 
-    /** 换库停在哪个阶段（Core 的 phase 词，端上不显示内部词）；认不出 → null */
+    /** 恢复停在哪个阶段（Core 的 phase 词，端上不显示内部词）；认不出 → null */
     fun phaseLabel(phase: String): Int? = when (phase) {
         "prepared" -> R.string.rcv_phase_prepared
         "applying" -> R.string.rcv_phase_applying
@@ -96,7 +98,7 @@ object RecoveryCopy {
         else -> null
     }
 
-    /** 面板顶上那句话：为什么会有它、Core 为什么不自己决定（旧记录证明不了当时有没有换过库） */
+    /** 面板顶上那句话：为什么会有它、Core 为什么不自己决定（旧记录证明不了当时有没有替换数据） */
     fun what(pend: RecoveryPending): RecoveryWhat {
         val phase = phaseLabel(pend.phase)
         return when {
@@ -111,10 +113,15 @@ object RecoveryCopy {
     /** 待决期间写入口关着：只说用户看得到的影响，不摆 Core 内部的资源名 */
     fun heldLine(st: RecoveryState): Txt? = if (st.held.isEmpty()) null else Txt(R.string.rcv_held)
 
-    /** 能回到的备份那一句：备份还在就写名字 / 大小；没有就明说只能保留现在的数据 */
-    fun backupLine(st: RecoveryState): Txt = if (st.backup != null)
-        Txt(R.string.rcv_backup_fmt, listOf(TaskLogic.whenLabel(st.backup.createdAt.toString()), fmtSize(st.backup.size)))
-    else Txt(R.string.rcv_backup_none)
+    /** 只有备份编号时仍可选择恢复，不能把缺失的时间和大小显示成 1970 年和 0 B。 */
+    fun backupLine(st: RecoveryState): Txt {
+        val details = listOfNotNull(st.backup?.whenText?.takeIf { it.isNotBlank() }, st.backup?.size?.let(::fmtSize))
+        return when (details.size) {
+            2 -> Txt(R.string.rcv_backup_fmt, details)
+            1 -> Txt(R.string.rcv_backup_details_fmt, details)
+            else -> Txt(if (RESTORE in actions(st)) R.string.rcv_backup_unknown else R.string.rcv_backup_none)
+        }
+    }
 
     /** 能选的那几条路：备份还在就有「用这份备份恢复」；没有备份时只能保留现在的数据 */
     fun actions(st: RecoveryState): List<String> =
@@ -124,7 +131,7 @@ object RecoveryCopy {
     fun confirm(st: RecoveryState, choice: String): RecoveryConfirm = if (choice == KEEP) RecoveryConfirm(
         Txt(R.string.rcv_confirm_keep_title), listOf(Txt(R.string.rcv_confirm_keep_1), Txt(R.string.rcv_confirm_keep_2)), Txt(R.string.rcv_keep),
     ) else {
-        val whenText = st.backup?.let { TaskLogic.whenLabel(it.createdAt.toString()) }.orEmpty()
+        val whenText = st.backup?.whenText.orEmpty()
         RecoveryConfirm(
             Txt(R.string.rcv_confirm_restore_title),
             listOf(
@@ -163,7 +170,7 @@ fun DataRecoveryPanel(onPending: (Boolean) -> Unit = {}) {
     fun submit(choice: String) {
         busy = true
         scope.launch {
-            // 换库和恢复一样要过系统验证（Core 对两条路都要求 verify）
+            // 两条路径都要过系统验证（Core 对两条路都要求 verify）
             if (!DataOps.verify(act)) { busy = false; ask = null; snack.show(tr(R.string.dc_verify_failed)); return@launch }
             DataOps.mine = true // 这台自己发起：data.replaced 不让别的页面逻辑再重启一次
             runCatching { g.client.request("data.recovery.decide", RecoveryCopy.decidePayload(choice), timeoutMs = RECOVERY_TIMEOUT_MS) }
@@ -175,7 +182,7 @@ fun DataRecoveryPanel(onPending: (Boolean) -> Unit = {}) {
                 }
                 .onFailure { e ->
                     ask = null; busy = false; DataOps.mine = false
-                    snack.show(dataOpErrorText(e, tr(R.string.rcv_failed), tr(R.string.rcv_failed))); tick++
+                    snack.show(tr(dataOpError(e, R.string.rcv_failed))); tick++
                 }
         }
     }

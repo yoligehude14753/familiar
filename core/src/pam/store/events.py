@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import sqlite3
+from collections import deque
 from weakref import WeakValueDictionary
 from typing import TYPE_CHECKING, AsyncIterator, Callable
 
@@ -149,6 +150,8 @@ class EventBus:
         self.enrich: Callable[[str, dict], dict] | None = None  # 发出前给卡的事件补最新 menu（App 设成 chat.card_menu.enricher：推来的卡和直接拉的一样带「⋯」菜单）
         self.stamp: Callable[[str, dict], dict] | None = None  # 发出前给 payload 补字段（App 设成 push.stamp：站外通知推不推）
         self._loop: asyncio.AbstractEventLoop | None = None  # 订阅队列和观察者所在的事件循环：第一次在循环里 subscribe / 发事件时记下
+        self._deferred_queue: deque = deque()  # 事件循环线程里写锁被占时，同步 emit 的持久化排队交给写线程，避免堵循环
+        self._deferred_task: asyncio.Task | None = None
 
     def register_stream(self, start: dict, stream: MessageStream) -> None:
         """单 owner 传输在消费到自己的提交结果后调用。获授权读者由传输层给定。"""
@@ -333,9 +336,33 @@ class EventBus:
             return receipt
         return ev
 
+    def _write_lock_busy(self) -> bool:
+        """调用方没有写事务时，看库锁是否正被别的线程（写线程）占着：占着就把这次持久化让给写线程，不阻塞事件循环。"""
+        lock = getattr(self.db, "_lock", None)
+        if lock is None:
+            return False
+        if not lock.acquire(blocking=False):
+            return True
+        lock.release()
+        return False
+
+    async def _drain_deferred(self) -> None:
+        """按顺序把事件循环里同步 emit 排下的持久事件交给写线程落库并派发；占位事件原地补上 seq / ts。"""
+        while self._deferred_queue:
+            target, type_, payload, stored_payload = self._deferred_queue.popleft()
+            try:
+                saved = await write_off_loop(self._insert, type_, payload, stored_payload=stored_payload)
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # best-effort: 延后事件落库失败只记日志，不影响后面排队的事件（_insert 自己处理可降级库错误）
+                log.warning("事件延后落库失败：%s", type_, exc_info=True)
+                continue
+            if saved is not None:
+                target.update(saved)
+            self._publish(type_, payload, saved)
+
     def emit(self, type_: str, payload: dict, *, stored_payload: dict | None = None) -> dict:
         """在本线程打开的写事务里调用：行并进外层事务，最外层提交后按插入顺序派发，回滚则不派发。
-        stored_payload：只写进 events 表的持久副本，在线订阅者拿到的仍是 payload（不传时两边相同）。"""
+        stored_payload：只写进 events 表的持久副本，在线订阅者拿到的仍是 payload（不传时两边相同）。
+        事件循环线程里写锁被其它线程占着时不在循环上同步等锁：先排一个占位事件，交给写线程按序落库并补 seq。"""
         if self.db.in_write():
             with self.db.write() as c:
                 ev = self.append_persistent_tx(c, type_, payload, stored_payload=stored_payload)
@@ -343,7 +370,20 @@ class EventBus:
                 self.db.after_commit(lambda: self.dispatch_committed([ev]))
             return ev
         ev, payload = self._prepare(type_, payload)
-        return ev if ev is not None else self._publish(type_, payload, self._insert(type_, payload, stored_payload=stored_payload))
+        if ev is not None:
+            return ev
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop is not None and self._write_lock_busy():
+            self._loop = loop
+            target = {"type": "event", "event": type_, "payload": payload, "seq": None, "ts_ms": int(now() * 1000), "pending": True}
+            self._deferred_queue.append((target, type_, payload, stored_payload))
+            if self._deferred_task is None or self._deferred_task.done():
+                self._deferred_task = loop.create_task(self._drain_deferred())
+            return target
+        return self._publish(type_, payload, self._insert(type_, payload, stored_payload=stored_payload))
 
     def _isolated_gate(self, type_: str, payload: dict, stream: MessageStream, generation: str, save_message) -> bool:
         """隔离 owner 事件的共同前置校验；False = 不属于当前 owner / 代次，调用方静默丢弃。"""

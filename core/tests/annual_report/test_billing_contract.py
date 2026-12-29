@@ -175,7 +175,9 @@ def test_repro_missing_cache_write_is_not_reported_zero(tmp_path, monkeypatch) -
     assert rows["cache_write"]["status"] == "missing"
     assert rows["cache_write"]["status_text"] == "未上报"
     assert view["ratios"] is None
-    assert view["cost"]["amount"] is None
+    cost_view = view["cost"]
+    assert cost_view["available"] is True and cost_view["amount"] is not None
+    assert cost_view["display"] != "—" and cost_view["display"] == cost_view["known_subtotal_display"]
     assert rows["total"]["value"] is None
     assert rows["total"]["label"] == "已知小计"
     assert rows["total"]["known_sum"] == 8
@@ -284,15 +286,17 @@ def test_known_and_unknown_model_prices_stay_honest(tmp_path, monkeypatch) -> No
     assert set(cost["price_source"]) == {"currency", "as_of"}
     story = narrative.build(data, lang="zh")
     cv = story["billing"]["cost"]
-    assert cv["available"] is False and cv["amount"] is None and cv["display"] == "—"
+    assert cv["available"] is True and cv["amount"] == 0.45 and cv["display"] == "$0.45"
     assert cv["known_subtotal"] == 0.45 and cv["known_subtotal_display"] == "$0.45"
-    assert "未计价" in cv["note"]
+    assert cv["note"] == ""
     assert story["p1"]["bill_note"] == ""
-    # No default price leaked into by_model / price view.
+    # No default price leaked into by_model / price view; defensive note copy is gone.
     assert all(row["model"] != "mystery-model-9000" for row in cost["by_model"])
     assert cv["unpriced_models"] == ["mystery-model-9000"]
     assert cv["unpriced_tokens"] == 6_000
-    assert "未计价" in story["billing"]["accessible"]
+    assert "未计价模型" not in story["billing"]["accessible"]
+    for phrase in ("部分分项未上报", "用量账单未完整上报", "金额不当作完整账单", "有未计价模型", "正文估算不计入"):
+        assert phrase not in story["billing"]["accessible"] and phrase not in story["billing"]["note"]
 
 
 def test_empty_scan_is_zeroed_but_not_fake_usage(tmp_path, monkeypatch) -> None:
@@ -348,7 +352,7 @@ def test_old_cache_without_field_evidence_is_legacy_unknown(tmp_path, monkeypatc
     row = {r["id"]: r for r in story["billing"]["rows"]}["cache_write"]
     assert row["value"] is None and row["display"] == "—" and row["status"] == "unverified"
     assert story["billing"]["ratios"] is None
-    assert "旧缓存" in story["billing"]["note"]
+    assert story["billing"]["note"] == "" and story["billing"]["cost"]["note"] == ""
     assert scan_cache.CACHE_SCHEMA >= 5  # v6：权限复核结构升级，旧解析缓存整表重建
     assert census.CENSUS_VERSION >= 6
     assert census.census_is_current({**data, "censused_with": census.CENSUS_VERSION - 1}) is False
@@ -486,6 +490,7 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
     total_row = next(row for row in view["rows"] if row["id"] == "total")
     assert total_row["compact"] in art and total_row["compact"] in desc
     assert ("用量前三名" if lang == "zh" else "Top 3 by usage") in receipt
+    assert ("其余" if lang == "zh" else "Other usage") not in receipt
     for forbidden_cache in ("缓存读取", "缓存写入", "Cache read", "Cache write"):
         assert forbidden_cache not in receipt
     assert "$6.34" in receipt and "$6.34" in desc
@@ -506,6 +511,259 @@ def test_real_html_receipt_chart_accessible_and_chat_share_facts(tmp_path, monke
                         title="t", generated_at="", lang=lang)
     assert chat["billing"] == view
     assert chat["billing"]["accessible"] == view["accessible"]
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_receipt_reconciles_visible_usage_and_prices_beyond_the_rankings(lang: str) -> None:
+    # K1 票面：榜单和计价明细分别截断，前三行按整美元显示，直接舍入原始差额会多出 $1。
+    session = Session("claude", "claude", "receipt", "", 1, 2)
+    session.push_slice(Usage(input=171_972_374_958, evidence=UsageEvidence(parser="fixture", reported=("input",))))
+    tokens = billing.build_tokens([session])
+    models = [
+        {"id": "A", "tokens": 106_120_458_315, "usd": 1817.79},
+        {"id": "B", "tokens": 27_388_332_895, "usd": 57628.57},
+        {"id": "C", "tokens": 14_184_868_096, "usd": 43365.88},
+        {"id": "D", "tokens": 9_368_745_284, "usd": 6294.79},
+    ]
+    cost = {"status": "partial", "usd": 127835.05, "priced_subtotal": 127835.05,
+            "has_priced_usage": True, "by_model": models[1:]}
+    view = billing.present(tokens, cost, lang, YEAR)
+    data = {"year": YEAR, "sessions": {"total": 1}, "tokens": tokens, "cost": cost, "models": models}
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": 393, "height": 851})
+        page.set_content(render.render_html(data, {"billing": view}, lang=lang))
+        rows = page.locator("#bill-rows .row:not(.hd)").evaluate_all(
+            "rows => rows.map(row => Array.from(row.children, cell => cell.textContent))")
+        assert rows == [
+            ["A", "106.12B", "$1,818"], ["B", "27.39B", "$57,629"], ["C", "14.18B", "$43,366"],
+            ["其余用量" if lang == "zh" else "Other usage", "24.28B", "$25,022"],
+        ]
+        assert page.locator("#bill-sum span").all_text_contents() == [
+            view["total"]["label"] + " 171.97B", view["cost"]["subtotal_label"] + " $127,835"]
+        assert page.locator("#bill-receipt").evaluate("el => el.scrollHeight <= el.clientHeight")
+
+
+def test_receipt_separates_same_name_prices_and_counts_only_a_complete_tail() -> None:
+    models = [
+        {"id": "gpt-5.2-high", "name": "GPT-5.2", "tokens": 4_000_000, "usd": 7},
+        {"id": "gpt-5.2-low", "name": "GPT-5.2", "tokens": 3_000_000, "usd": 5.25},
+        {"id": "gpt-5", "name": "GPT-5", "tokens": 2_000_000, "usd": 2.50},
+    ]
+    with _chromium() as browser:
+        page = browser.new_page()
+        for tail, amount, unpriced, expected in [
+            ([{"id": "D", "tokens": 1_000_000, "usd": 5}], 19.75, 0, ["1 other model", "1M", "$5.00"]),
+            ([{"id": "D", "tokens": 1_000_000, "priced": False, "usd": None}], 14.75, 1_000_000,
+             ["1 other model", "1M", "Unpriced"]),
+            ([], 14.75, 1_000_000, ["Other usage", "1M", "Unpriced"]),
+            ([], 14.75, 0, ["Other usage", "1M", "$0.00"]),
+            ([{"id": "D", "tokens": 600_000, "usd": 5}, {"id": "E", "tokens": 400_000, "usd": 0.25}],
+             20, 0, ["2 other models", "1M", "$5.25"]),
+        ]:
+            view = {"total": {"available": True, "value": 10_000_000},
+                    "cost": {"available": True, "amount": amount, "has_priced_usage": True,
+                             "unpriced_tokens": unpriced,
+                             "priced_subtotal": amount, "by_model": models}}
+            data = {"year": YEAR, "sessions": {"total": 1}, "models": models + tail}
+            page.set_content(render.render_html(data, {"billing": view}, lang="en"))
+            rows = page.locator("#bill-rows .row:not(.hd)")
+            assert rows.nth(1).locator("span").all_text_contents() == ["GPT-5.2", "3M", "$5.25"]
+            assert rows.last.locator("span").all_text_contents() == expected
+
+
+def test_small_remainder_keeps_cents_when_top_three_are_large() -> None:
+    models = [{"id": name, "tokens": tokens, "usd": usd} for name, tokens, usd in [
+        ("A", 4_004_000_000, 1200.40), ("B", 3_004_000_000, 1122.40),
+        ("C", 2_004_000_000, 1111.40), ("D", 1_004_000_000, 0.25),
+    ]]
+    view = {"total": {"available": True, "value": 10_016_000_000},
+            "cost": {"available": True, "amount": 3434.45, "has_priced_usage": True}}
+    data = {"year": YEAR, "sessions": {"total": 1}, "models": models}
+    with _chromium() as browser:
+        page = browser.new_page()
+        page.set_content(render.render_html(data, {"billing": view}, lang="zh"))
+        rows = page.locator("#bill-rows .row:not(.hd)")
+        assert rows.locator("span:last-child").all_text_contents() == ["$1,200.40", "$1,122.40", "$1,111.40", "$0.25"]
+        assert rows.locator("span:nth-child(2)").all_text_contents() == ["4.004B", "3.004B", "2.004B", "1.004B"]
+        assert page.locator("#bill-sum b").all_text_contents() == ["10.016B", "$3,434.45"]
+
+
+def test_sub_cent_priced_tail_model_shows_less_than_one_cent() -> None:
+    models = [
+        {"id": "A", "name": "A", "tokens": 4_000_000, "usd": 2.0, "priced": True},
+        {"id": "B", "name": "B", "tokens": 3_000_000, "usd": 2.0, "priced": True},
+        {"id": "C", "name": "C", "tokens": 2_000_000, "usd": 2.0, "priced": True},
+        {"id": "D", "name": "D", "tokens": 1, "usd": 0.0001, "priced": True},
+    ]
+    by_model = [{"model": m["id"], "name": m["name"], "usd": m["usd"], "priced": True} for m in models]
+    view = {"total": {"available": True, "value": 9_000_001},
+            "cost": {"available": True, "amount": 6.0, "has_priced_usage": True,
+                     "unpriced_tokens": 0, "priced_subtotal": 6.0, "by_model": by_model}}
+    data = {"year": YEAR, "sessions": {"total": 1}, "models": models}
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": 393, "height": 851})
+        page.set_content(render.render_html(data, {"billing": view}, lang="en"))
+        rows = page.locator("#bill-rows .row:not(.hd)").evaluate_all(
+            "rows => rows.map(row => Array.from(row.children, cell => cell.textContent))")
+        assert rows == [
+            ["A", "4M", "$2.00"], ["B", "3M", "$2.00"], ["C", "2M", "$2.00"],
+            ["1 other model", "1", "<$0.01"],
+        ]
+
+
+@pytest.mark.parametrize("usage,total,top_price,tail_price", [
+    ([1_000] * 4, 0.00, "<$0.01", "<$0.01"),
+    ([1_006_000] * 3 + [11_000], 3.03, "$1.01", "$0.01"),
+    ([1_000_000] * 3 + [3_000, 2_000], 3.01, "$1.00", "$0.01"),
+    ([1_006_000] * 3 + [1_375] * 8, 3.03, "$1.01", "$0.01"),
+])
+def test_receipt_rounds_measured_tail_once(monkeypatch, usage, total, top_price, tail_price):
+    # 单价为每百万输入 Token 一美元，逐片计费后才由 billing 合计、舍入。
+    names = [f"receipt-{i}" for i in range(len(usage))]
+    book = PriceBook({"models": {name: {"input": 1} for name in names}})
+    monkeypatch.setattr(PriceBook, "load", classmethod(lambda cls, *a, **kw: book))
+    started = datetime(YEAR, 3, 4, 10, tzinfo=timezone.utc).timestamp()
+    session = Session("claude", "claude", "receipt", "", started, started + 60, turns=len(usage))
+    evidence = UsageEvidence(parser="claude", reported=billing.BILL_DIMS)
+    for name, count in zip(names, usage):
+        session.push_slice(Usage(input=count, evidence=evidence), model=name)
+    data = census._aggregate([session], year=YEAR, zone=timezone.utc, tz_name=TZ, language="zh",
+                             generated_at="2026-12-19T00:00:00+00:00", files=1, bytes_=0,
+                             elapsed_ms=0, empty_note="empty")
+    view = billing.present(data["tokens"], data["cost"], "zh", YEAR)
+    assert view["cost"]["has_priced_usage"] is True
+    assert view["cost"]["priced_subtotal"] == total
+    if total == 0:
+        assert view["cost"]["display"] == view["cost"]["known_subtotal_display"] == "<$0.01"
+        assert "已计价小计 <$0.01" in view["accessible"]
+        assert all(row["below_cent"] is True and row["usd_display"] == "<$0.01" for row in view["by_model"])
+    assert view["cost"]["usage_tail"] == {"top": names[:3], "usd": 0.0 if tail_price == "<$0.01" else 0.01,
+                                          "below_cent": tail_price == "<$0.01"}
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": 393, "height": 851})
+        page.set_content(render.render_html(data, {"billing": view}, lang="zh"))
+        prices = page.locator("#bill-rows .row:not(.hd) span:last-child").all_text_contents()
+        assert prices == [top_price] * 3 + [tail_price]
+        if len(usage) > census.MODEL_TOP:
+            assert page.locator("#bill-rows .row").last.locator("span").first.text_content() == "其余用量"
+        assert page.locator("#bill-sum b").last.text_content() == (f"${total:.2f}" if total else "<$0.01")
+        assert "未计价" not in page.locator("#bill-receipt").inner_text()
+
+
+@pytest.mark.parametrize("count,expected", [(11_000, "$0.01"), (1_000, "<$0.01")])
+def test_unknown_usage_does_not_displace_visible_top_three(monkeypatch, count, expected):
+    names = ["model-a", "model-b", "model-c", "model-d"]
+    book = PriceBook({"models": {name: {"input": 1} for name in names}})
+    monkeypatch.setattr(PriceBook, "load", classmethod(lambda cls, *a, **kw: book))
+    started = datetime(YEAR, 3, 4, 10, tzinfo=timezone.utc).timestamp()
+    session = Session("claude", "claude", "unknown", "", started, started + 60)
+    evidence = UsageEvidence(parser="claude", reported=billing.BILL_DIMS)
+    for name, total in zip(["", *names], [2_000_000, 1_006_000, 1_006_000, 1_006_000, count]):
+        session.push_slice(Usage(input=total, evidence=evidence), model=name)
+    data = census._aggregate([session], year=YEAR, zone=timezone.utc, tz_name=TZ, language="zh",
+                             generated_at="2026-12-19T00:00:00+00:00", files=1, bytes_=0,
+                             elapsed_ms=0, empty_note="empty")
+    assert [m["id"] for m in data["models"]] == names
+    assert data["cost"]["unpriced_tokens"] == 2_000_000
+    assert data["cost"]["usage_tail"] == {"top": names[:3], "usd": 0.01 if count == 11_000 else 0,
+                                          "below_cent": count == 1_000}
+    view = billing.present(data["tokens"], data["cost"], "zh", YEAR)
+    with _chromium() as browser:
+        page = browser.new_page()
+        page.set_content(render.render_html(data, {"billing": view}, lang="zh"))
+        rows = page.locator("#bill-rows .row:not(.hd)")
+        assert rows.locator("span:last-child").all_text_contents() == ["$1.01"] * 3 + [expected]
+        assert rows.last.locator("span").first.text_content() == "其余用量"
+
+
+def test_unsplit_input_and_legacy_unpriced_rows_never_imply_subcent_spend(monkeypatch):
+    book = PriceBook({"models": {"model-a": {"input": 1}}})
+    monkeypatch.setattr(PriceBook, "load", classmethod(lambda cls, *a, **kw: book))
+    session = Session("familiar", "familiar", "unsplit", "", 1, 2, model="model-a")
+    session.push_slice(Usage(input=100, evidence=UsageEvidence(parser="familiar", raw_input=100)))
+    data = census._aggregate([session], year=YEAR, zone=timezone.utc, tz_name=TZ, language="zh",
+                             generated_at="2026-12-19T00:00:00+00:00", files=1, bytes_=0,
+                             elapsed_ms=0, empty_note="empty")
+    assert data["models"][0]["priced"] is True and data["models"][0]["usd"] == 0
+    assert data["cost"]["priced_tokens"] == 0 and data["cost"]["by_model"] == []
+    legacy = {"status": "unpriced", "usd": 0, "unpriced_tokens": 100,
+              "by_model": [{"model": "model-a", "priced": False, "tokens": 100, "usd": 0}]}
+    with _chromium() as browser:
+        page = browser.new_page()
+        for cost in (data["cost"], legacy):
+            view = billing.present(data["tokens"], cost, "zh", YEAR)
+            assert view["cost"]["has_priced_usage"] is False and view["cost"]["known_subtotal"] is None
+            assert "$0.00" not in view["accessible"] and "<$0.01" not in view["accessible"]
+            page.set_content(render.render_html({**data, "cost": cost}, {"billing": view}, lang="zh"))
+            assert page.locator("#bill-rows .row:not(.hd) span:last-child").all_text_contents() == ["未计价"]
+            assert "$" not in page.locator("#bill-sum").inner_text()
+
+
+def test_legacy_unpriced_row_overrides_missing_cost_status():
+    tokens = {"total": 100}
+    cost = {"usd": 0, "by_model": [{"model": "a", "priced": False, "tokens": 100, "usd": 0}]}
+    assert not billing.bill_flags(tokens, cost)["cost"]
+    view = billing.present(tokens, cost, "en", YEAR)["cost"]
+    assert not view["priced"] and not view["has_priced_usage"] and not view["available"]
+    assert view["status"] == "unpriced" and view["amount"] is None and view["display"] != "$0.00"
+    assert view["by_model"][0]["usd_display"] == "Unpriced"
+
+
+def test_malformed_usage_tail_keeps_all_six_pages_and_legacy_row_prices():
+    models = [{"id": name, "tokens": n, "usd": 1} for name, n in zip("ABCD", (4, 3, 2, 1))]
+    data = {"year": YEAR, "sessions": {"total": 1}, "models": models}
+    view = {"total": {"available": True, "value": 10},
+            "cost": {"available": True, "amount": 4, "has_priced_usage": True, "by_model": models}}
+    top = ["A", "B", "C"]
+    with _chromium() as browser:
+        page = browser.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(error))
+        for tail in ({}, {"top": None}, {"top": "ABC"}, {"top": top}, {"top": top, "usd": "9", "below_cent": False},
+                     {"top": top, "usd": 9, "below_cent": "false"}, {"top": top, "usd": -1, "below_cent": False}):
+            view["cost"]["usage_tail"] = tail
+            page.set_content(render.render_html(data, {"billing": view}, lang="en"))
+            assert not errors
+            assert page.locator("#bill-rows .row").last.locator("span").last.text_content() == "$1.00"
+            for element in ("p1-amount", "p2-title", "p3-eyebrow", "p4-title", "p5-title", "p6-title"):
+                assert page.locator("#" + element).text_content().strip(), (tail, element)
+
+
+def test_receipt_tail_follows_census_session_tiebreak(monkeypatch):
+    rates = {"model-a": 1, "model-b": 1, "model-c": 1, "model-d": 2}
+    book = PriceBook({"models": {name: {"input": rate} for name, rate in rates.items()}})
+    monkeypatch.setattr(PriceBook, "load", classmethod(lambda cls, *a, **kw: book))
+    started = datetime(YEAR, 3, 4, 10, tzinfo=timezone.utc).timestamp()
+    evidence = UsageEvidence(parser="claude", reported=billing.BILL_DIMS)
+    measured = Session("claude", "claude", "measured", "", started, started + 60)
+    for name, count in zip(rates, [3_000_000, 2_000_000, 1_000_000, 1_000_000]):
+        measured.push_slice(Usage(input=count, evidence=evidence), model=name)
+    zero = Session("claude", "claude", "zero", "", started, started + 60, model="model-d")
+    zero.push_slice(Usage(evidence=evidence), model="model-d")
+    data = census._aggregate([measured, zero], year=YEAR, zone=timezone.utc, tz_name=TZ, language="zh",
+                             generated_at="2026-12-19T00:00:00+00:00", files=2, bytes_=0,
+                             elapsed_ms=0, empty_note="empty")
+    assert [row["id"] for row in data["models"]] == ["model-a", "model-b", "model-d", "model-c"]
+    assert data["cost"]["usage_tail"] == {"top": ["model-a", "model-b", "model-d"], "usd": 1.0, "below_cent": False}
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_partial_cost_with_complete_usage_never_claims_all_models(lang):
+    data = {"year": YEAR, "sessions": {"total": 1}, "tokens": {"total": 100},
+            "models": [{"id": "A", "tokens": 60, "usd": 1.25},
+                       {"id": "B", "tokens": 25, "usd": None}, {"id": "C", "tokens": 15}]}
+    view = {"total": {"available": True, "value": 100}}
+    with _chromium() as browser:
+        page = browser.new_page()
+        for flags in ({"priced": False, "status": "partial"}, {"priced": False}, {"status": "partial"}):
+            view["cost"] = {"available": True, "amount": 1.25, "has_priced_usage": True, **flags}
+            page.set_content(render.render_html(data, {"billing": view}, lang=lang))
+            assert page.locator("#bill-receipt").get_attribute("data-billing-state") == "partial"
+            sums = page.locator("#bill-sum").inner_text()
+            assert ("全部模型合计" if lang == "zh" else "All models") not in sums
+            assert ("已计价小计" if lang == "zh" else "Estimated cost") in sums and "$1.25" in sums
+            cells = page.locator("#bill-rows .row:not(.hd) span:last-child").all_text_contents()
+            assert cells == ["$1.25"] + ["未计价" if lang == "zh" else "Unpriced"] * 2
 
 
 def test_receipt_never_promotes_raw_totals_to_complete_amounts() -> None:
@@ -538,10 +796,15 @@ def test_partial_bill_is_explicitly_marked_in_real_render(tmp_path, monkeypatch)
             receipt: (document.getElementById('bill-receipt') || {}).innerText || ''
         })""")
     receipt = got["receipt"]
-    assert "缓存写入" not in receipt and "$0" not in receipt
-    assert "部分分项未上报" in receipt
+    assert "缓存写入" not in receipt and "$0.00" not in receipt and "全部模型合计" not in receipt
+    assert "<$0.01" in receipt
+    assert "—" not in receipt
+    assert "部分分项未上报" not in receipt
     for visible in (receipt, story["billing"]["accessible"]):
         assert story["billing"]["total"]["label"] in visible and "8" in visible
+    for phrase in ("部分分项未上报", "用量账单未完整上报", "金额不当作完整账单", "有未计价模型", "正文估算不计入"):
+        assert phrase not in receipt and phrase not in story["billing"]["accessible"]
+        assert phrase not in story["billing"]["note"]
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -582,6 +845,7 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
         page.wait_for_function("() => document.querySelector('#p1-amount').textContent.length > 0")
         got = page.evaluate("""() => ({
             receipt: (document.getElementById('bill-receipt') || {}).innerText || '',
+            state: document.getElementById('bill-receipt').dataset.billingState,
             aria: document.getElementById('p1').getAttribute('aria-label') || ''
         })""")
 
@@ -598,50 +862,39 @@ def test_billing_accessible_notes_are_deduplicated_by_sentence(lang: str, case: 
     assert view["price_snapshot"] and view["price_snapshot"] in desc
     assert not re.search(r"[。.][。.]", desc)
 
-    if lang == "zh":
-        missing_note = "部分分项未上报；只显示已知小计，精确总计与比例暂不计算。"
-        cost_missing_note = "用量账单未完整上报，金额不当作完整账单。"
-        unpriced_note = "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。"
-        subtotal = "已计价小计 $0.45。"
-        complete_cost = "已计价小计 $0.45"
+    banned_notes = (
+        "部分分项未上报；只显示已知小计，精确总计与比例暂不计算。",
+        "用量账单未完整上报，金额不当作完整账单。",
+        "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。",
+        "正文估算不计入 Token 消耗量或已计价小计。",
+        "Some components were not reported; only the known subtotal is shown and exact totals/ratios are withheld.",
+        "Usage is incomplete, so the amount is not a complete bill.",
+        "Some models are unpriced: their tokens are kept, no default price is applied, and the amount covers priced usage only.",
+        "Text estimates are excluded from measured usage and priced subtotals.",
+    )
+    for note in banned_notes:
+        assert note not in desc
+        assert note not in got["receipt"]
+    assert view["note"] == "" and view["cost"]["note"] == ""
+    assert view["receipt"]["note"] == ""
+    assert "$0.00" not in got["receipt"]
+    if case != "complete":
+        assert got["state"] == "unpriced"
+        assert ("全部模型合计" if lang == "zh" else "All models") not in got["receipt"]
+        assert ("未计价" if lang == "zh" else "Unpriced") in got["receipt"]
     else:
-        missing_note = "Some components were not reported; only the known subtotal is shown and exact totals/ratios are withheld."
-        cost_missing_note = "Usage is incomplete, so the amount is not a complete bill."
-        unpriced_note = "Some models are unpriced: their tokens are kept, no default price is applied, and the amount covers priced usage only."
-        subtotal = "Priced subtotal $0.45."
-        complete_cost = "Priced subtotal $0.45"
-
+        assert got["state"] == "complete"
+        assert ("全部模型合计" if lang == "zh" else "All models") in got["receipt"]
     if case == "mixed_partial":
-        assert desc.count(subtotal) == 1
-        assert desc.count(unpriced_note) == 1
-        assert desc.count(missing_note) == 1
-        assert desc.count(cost_missing_note) == 1
-        assert desc.index(missing_note) < desc.index(cost_missing_note) < desc.index(unpriced_note)
-        assert desc.index(subtotal) < desc.index(view["price_snapshot"]) < desc.index(missing_note)
-        assert view["cost"]["note"] == unpriced_note
-        assert view["note"].count(unpriced_note) == 1
-        assert missing_note in view["note"] and cost_missing_note in view["note"]
-        assert missing_note in got["receipt"] and cost_missing_note in got["receipt"]
-        assert unpriced_note in got["receipt"]
-        assert subtotal.rstrip("。.") in normalized_desc
-        assert view["price_snapshot"] not in got["receipt"]
+        assert "$0.45" in desc and "$0.45" in got["receipt"]
+        assert ("已计价小计" if lang == "zh" else "Estimated cost") in desc
     elif case == "all_unpriced":
-        assert desc.count(unpriced_note) == 1
-        assert desc.count(missing_note) == 0
-        assert view["cost"]["note"] == unpriced_note
-        assert view["note"] == unpriced_note
         assert "$" not in desc
-        assert "$0.00" not in got["receipt"]
-        assert ("已计价小计" if lang == "zh" else "Priced subtotal") not in desc
-        assert unpriced_note in got["receipt"] and unpriced_note in normalized_desc
+        assert "—" not in got["receipt"]
+        assert ("已计价小计" if lang == "zh" else "Estimated cost") not in desc
     else:
-        assert complete_cost in desc and desc.count(complete_cost) == 1
-        for note in (missing_note, cost_missing_note, unpriced_note):
-            assert note not in desc
-        assert view["note"] == "" and view["cost"]["note"] == ""
+        assert "$0.45" in desc and "$0.45" in got["receipt"]
         assert view["cost"]["available"] is True and view["cost"]["priced"] is True
-        assert "$0.45" in got["receipt"]
-        assert view["price_snapshot"] not in got["receipt"]
 
 
 # ---------------------------------------------------------------- D04 partial billing narrative copy
@@ -673,8 +926,8 @@ def _d04_wrong_ledger_line(lang: str, sessions_total: int) -> str:
 def _d04_neutral_partial_line(lang: str, sessions_total: int) -> str:
     count = f"{sessions_total:,}"
     if lang == "zh":
-        return f"账单仅含部分记录，全年 {count} 个对话。"
-    return f"The bill only includes some records; {count} sessions in all."
+        return f"全年共 {count} 个对话。"
+    return f"You had {count} {'session' if sessions_total == 1 else 'sessions'} this year."
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])
@@ -699,7 +952,7 @@ def test_partial_bill_slices_omit_exact_total_and_output_line_matches_reported_s
     for key in ("input", "cached_input", "cache_write", "output", "total"):
         if rows[key]["display"] not in ("", "—"):
             assert rows[key]["display"] not in json.dumps(cut["contrast"], ensure_ascii=False)
-    assert cut["contrast"]["billing_note"] == view["note"]
+    assert cut["contrast"]["billing_note"] == view["note"] == ""
 
     line = story["p1"]["output_line"]
     assert "%" not in line
@@ -707,7 +960,7 @@ def test_partial_bill_slices_omit_exact_total_and_output_line_matches_reported_s
     prompt = narrative.prompt(data, lang=lang)
     assert "真正写出来的比例（`output_ratio_pct`）" not in prompt
     assert ("不要补 0" if lang == "zh" else "substitute 0") in prompt
-    assert view["note"] not in prompt
+    assert view["note"] == ""
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

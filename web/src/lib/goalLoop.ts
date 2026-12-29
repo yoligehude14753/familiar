@@ -7,6 +7,39 @@ import { schedule, toDate, when } from './clock'
 import type { BgPaid } from './bgPaid'
 import type { EnvsStatus } from './runtimeEnv'
 import type { ExitItem } from './discovery'
+import type { GoalsPage } from './goalPages'
+import type { ProjectSection } from './goalGroups'
+
+const actionText: Record<string, string> = {
+  'context.agent_sessions': lang === 'en' ? 'Search past chats' : '查询历史对话',
+  'memory.search': tr('搜索记忆'),
+  'exec.run': tr('执行命令'), 'system.run': tr('执行命令'),
+  'fs.read': lang === 'en' ? 'Read file' : '读取文件', 'fs.write': lang === 'en' ? 'Write file' : '写入文件',
+  'device.invoke': lang === 'en' ? 'Use device' : '操作设备',
+  'goal.history': lang === 'en' ? 'Goal history' : '目标历史', 'chat.history': lang === 'en' ? 'Chat history' : '聊天记录',
+  'chat.stream': lang === 'en' ? 'Message streaming' : '消息实时传输', 'chat.vet': lang === 'en' ? 'Message review' : '消息审核',
+  'browser.browse': lang === 'en' ? 'Browse web pages' : '浏览网页', 'browser.submit': lang === 'en' ? 'Submit web form' : '提交网页表单',
+  'phone.task.tap': lang === 'en' ? 'Tap phone screen' : '点击手机屏幕',
+}
+const actionToken = new RegExp('\\x60?\\b(?:device\\|\\|)?(' + Object.keys(actionText).map(key => key.replaceAll('.', '\\.')).join('|') + ')\\b\\x60?', 'g')
+export const familiarName = (s: string) => s.replace(/\bPuse(?=\b|[A-Z0-9_])/g, 'Familiar')
+
+/** 旧目标的进展、摘要和尝试记录包含工具调用原文。仅处理展示副本。 */
+export function goalText(text: string): string {
+  return familiarName(text)
+    .replace(/(?:会话\s*|对话\s*|session\s+)?\x60?\bsession-[0-9a-f]+(?:-[0-9a-f]+)*\b\x60?(?: +(?=[\u4e00-\u9fff]))?/gi, lang === 'en' ? 'chat' : '对话')
+    .replace(/device\.invoke describe\([^)]+\)/g, lang === 'en' ? 'View device information' : '查看设备信息')
+    .replace(/[（(]device_id=[\w.-]+[）)]/g, '')
+    .replace(actionToken, (_, name) => actionText[name])
+    .replace(/往工作区外 exec/g, tr('在工作区外执行命令'))
+    .replace(/被守卫拦下?(?:，没执行)?/g, tr('因权限限制未执行'))
+}
+
+/** 目录和二级页都按可见项目分组计数。分页未取齐时，后面的目标可能补入新组或改变父子关系。 */
+export function projectCount(page: GoalsPage<unknown> | null, sections: ProjectSection<unknown>[]): number | null {
+  if (page && page.total != null && page.goals.length < page.total) return null
+  return sections.length
+}
 
 export type LoopStatus = 'active' | 'paused' | 'stalled' | 'failing' | 'finished'
 export type LoopRunStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' // 统一词（M44）；这一圈没做完 / 查过没有新东西在 reason_code（partial / quiet）
@@ -164,7 +197,7 @@ export function handoffLine(h?: Handoff | null): string {
   if (!h) return ''
   const d = toDate(h.since ?? null)
   const day = d && !isNaN(+d) ? d.toLocaleDateString(lang === 'zh' ? 'zh-CN' : 'en-US', { month: 'short', day: 'numeric' }) : ''
-  return [h.tool ? tr('从 {0} 发现', h.tool) : tr('从别的 AI 工具发现'), h.project, day].filter(Boolean).join(' · ')
+  return goalText([h.tool ? tr('从 {0} 发现', h.tool) : tr('从别的 AI 工具发现'), h.project, day].filter(Boolean).join(' · '))
 }
 /** 还在等你定（目标页、列表行上出按钮 / 标记） */
 export const waitingConfirm = (l?: GoalLoop | null): boolean => !!l?.display?.waiting_confirm
@@ -177,7 +210,7 @@ export function lastStepRows(ls: LastStep): [string, string][] {
 /** 定了之后那一行：替你做了 → 卡上的进度（在做 / 办成了 / 没办成）；不要 → 结束。不写「已结束：做到了」 */
 export function lastStepResult(ls: LastStep): string {
   if (ls.state === 'declined') return tr('你说不要，这件事不做了')
-  if (ls.state === 'taken') return [tr('替你做最后一步'), ls.progress?.label].filter(Boolean).join(' · ')
+  if (ls.state === 'taken') return goalText([tr('替你做最后一步'), ls.progress?.label].filter(Boolean).join(' · '))
   return ''
 }
 /** 替你做了但没办成：按钮还在，再点一次就再做一次（同主动卡） */
@@ -213,7 +246,7 @@ const SEG: Record<string, string> = {
   images: tr('截图和照片'), photos: tr('照片'), review: tr('复核'), chats: tr('聊天'), chat: tr('聊天'), notes: tr('笔记'), memory: tr('记忆'), diary: tr('日记'),
   agent_sessions: tr('AI 工具里的会话'), files: tr('文件'), calendar: tr('日历'), contacts: tr('联系人'), messages: tr('短信'), sms: tr('短信'), browser: tr('浏览记录'), web: tr('浏览记录'),
 }
-export const segmentName = (k: string) => SEG[k] ?? k
+export const segmentName = (k: string) => SEG[k] ?? tr('其他内容')
 export const segmentList = (l?: GoalLoop | null) =>
   Object.entries(l?.segments ?? {}).map(([k, s]) => ({ key: k, name: segmentName(k), progress: s?.progress ?? '', next: s?.next ?? '', updated_at: s?.updated_at ?? null }))
 

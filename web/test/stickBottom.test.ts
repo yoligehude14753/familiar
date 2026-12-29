@@ -42,6 +42,88 @@ test('贴底时内容变高：跟到新的底部', () => {
   assert.equal(f.resized(box(1600, 500)), 1600)
 })
 
+test('状态刷新不重复贴底；同高度的首屏、每次新发送、跳到最新各贴一次', () => {
+  const f = new BottomFollow()
+  const b = box(1000, 500)
+  assert.equal(f.resized(b), 1000)
+  for (let i = 0; i < 30; i++) assert.equal(f.resized(b), null)
+  f.sent('local_1')
+  assert.equal(f.resized(b), 1000)
+  f.sent('local_1')
+  assert.equal(f.resized(b), null)
+  f.jump()
+  assert.equal(f.resized(b), 1000)
+  assert.equal(f.resized(b), null)
+  assert.equal(f.resized(box(1020, 500)), 1020)
+  assert.equal(f.resized(box(1020, 520)), null)
+})
+
+test('短会话上滚没有 scroll 事件，回复长出首屏后仍贴底', () => {
+  for (const height of [500, 501]) {
+    const f = new BottomFollow()
+    const short = box(height, 0)
+    f.resized(short)
+    f.userWheel(-20, short)
+    assert.equal(f.stick, true)
+    assert.equal(f.resized(box(640, 0)), 640)
+    assert.equal(f.resized(box(900, 140)), 900)
+  }
+})
+
+test('暂停跟随后即使没有 scroll 事件，视口下方的新增内容也不算已到底', () => {
+  const f = new BottomFollow()
+  const b = box(1000, 500)
+  f.resized(b)
+  f.userWheel(-0.1, b)
+  assert.equal(f.stick, false)
+  assert.equal(f.isAtBottom(b), true)
+  for (const height of [1020, 1200]) {
+    const grown = box(height, 500)
+    assert.equal(f.resized(grown), null)
+    assert.equal(f.isAtBottom(grown), false)
+  }
+})
+
+test('小幅上滚先于 scroll 解除跟随，80px 内的惯性和重复事件不吸底，向下滚回后继续跟', () => {
+  const f = new BottomFollow()
+  f.resized(box(1000, 0))
+  f.scrolled(box(1000, 500))
+  f.userWheel(-20, box(1000, 500))
+  assert.equal(f.stick, false)
+  assert.equal(f.resized(box(1010, 500)), null)
+  for (const top of [500, 498, 480, 480]) {
+    assert.equal(f.scrolled(box(1010, top)), true)
+    assert.equal(f.stick, false)
+  }
+  for (let i = 1; i <= 30; i++) assert.equal(f.resized(box(1010 + 5 * i, 480)), null)
+  f.userWheel(-0.1, box(1160, 480)) // 不足一像素，没有对应的 scroll
+  f.userWheel(200, box(1160, 480))
+  f.scrolled(box(1160, 660))
+  assert.equal(f.stick, true)
+  assert.equal(f.resized(box(1180, 660)), 1180)
+})
+
+test('上滑取消排队中的发送和跳转，不让旧贴底位置盖过用户操作', () => {
+  const f = new BottomFollow()
+  f.resized(box(1000, 0))
+  f.sent('local_1')
+  f.userWheel(-1, box(1000, 500))
+  f.sent('local_1')
+  assert.equal(f.resized(box(1000, 499)), null)
+  f.jump()
+  f.userWheel(-1, box(1000, 499))
+  f.scrolled(box(1200, 499))
+  assert.equal(f.stick, false)
+  assert.equal(f.resized(box(1200, 499)), null)
+})
+
+test('MC26 只保护实际增高的内容，原高度下不能用旧贴底位置维持跟随', () => {
+  const f = new BottomFollow()
+  f.resized(box(1000, 0))
+  assert.equal(f.scrolled(box(1000, 500, 380)), false)
+  assert.equal(f.stick, false)
+})
+
 test('用户往上翻了：内容变高不拽回底部', () => {
   const f = new BottomFollow()
   f.userMoved()

@@ -145,6 +145,9 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert zh["p2ses"] == zh["unitSession"] == "对话"
     assert zh["unitSessionSuffix"] == " 个对话"
     assert zh["p3days"] == "天"
+    assert zh["p5title"] == "年度硬件"
+    assert zh["idealHardware"] == "最适合你的 Agent Computer"
+    assert zh["suggestedBuild"] == "桌面算力"
     assert zh["p5reangle"] == "换个视角"
     assert zh["ev"]["sessions.total"] == "全年对话"
     assert zh["ev"]["agents"] == "使用的工具"
@@ -156,6 +159,9 @@ def test_localization_catalog_fixes_titles_labels_buttons_units_in_one_place():
     assert en["p2agent"] == "Top agents" and en["p2model"] == "Top models"
     assert en["p2ses"] == "sessions" and en["p2tok"] == "tokens"
     assert en["unitSessionSuffix"] == " session"
+    assert en["p5title"] == "Annual Hardware"
+    assert en["idealHardware"] == "Your Best-Fit Agent Computer"
+    assert en["suggestedBuild"] == "Desktop Compute"
     assert en["p5reangle"] == "another angle"
     assert en["pageTitles"] == ["Annual Bill", "Annual Crew", "Rhythm of the Year",
                                 "Annual Persona", "Annual Hardware", "Year-End Letter"]
@@ -184,7 +190,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert "使用的工具" in p2 and "模型" in p2 and "Claude Code" in p2
     assert "Agent 排行" not in p2 and "Token" in p2
     assert "时间节律" in p3 and "210 天" in p3
-    assert "年度人格" in p4 and "年度硬件" in p5 and "岁末来信" in p6
+    assert "年度人格" in p4 and "年度硬件" in p5 and "Agent Computer" in p5 and "岁末来信" in p6
     assert "给你的一封信" in p6 and "读完整封信" in p6
     assert "保存竖屏海报" not in " ".join(zh["buttons"])
     assert "Save 9:16 poster" not in " ".join(zh["buttons"])
@@ -197,7 +203,7 @@ def test_rendered_visible_copy_is_natural_chinese_and_regular_english():
     assert "Annual Bill" in e1 and "CACHE HIT" in e1 and "Top 3 by usage" in e1 and "All models" in e1
     assert "Agents" in e2 and "Models" in e2 and "Claude Code" in e2 and "tokens" in e2.lower()
     assert "Rhythm of the Year" in e3 and "210 days" in e3
-    assert "Annual Persona" in e4 and "Annual Hardware" in e5 and "Year-End Letter" in e6
+    assert "Annual Persona" in e4 and "Annual Hardware" in e5 and "Agent Computer" in e5 and "Year-End Letter" in e6
     assert "A letter for you" in e6 and "Read the full letter" in e6
     assert "Save 9:16 poster" not in " ".join(en["buttons"])
     assert "保存竖屏海报" not in " ".join(en["buttons"])
@@ -345,7 +351,8 @@ def test_prompts_inject_field_and_language_rules_not_global_bans():
     assert "不写英文" not in "\n".join(zh_prompts.values())
 
     assert set(localization.field_rules("themes", "zh")) == {"themes[].title", "themes[].summary"}
-    assert "card_badge" in localization.field_rules("angles", "en")
+    assert "card_badge" not in localization.field_rules("angles", "en")
+    assert "golden_quote" not in localization.field_rules("angles", "en")
     zh_angle_rules = localization.field_rules("angles", "zh")
     assert "letter" in zh_angle_rules and "letter_preview" in zh_angle_rules
     assert "1800" in zh_angle_rules["letter"] and "2–3" not in zh_angle_rules["letter"]

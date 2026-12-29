@@ -2,12 +2,12 @@
 #
 # 一个包 = 一份清单（bundle.json）+ 若干按 sha256 命名的对象。打包这件事只有三步，顺序不能换：
 #   1) 过敏感闸（SensitiveGate）：路径命中 L1、正文命中 L2 → 整包拒收，回执带 文件 + 规则 + 行号；
-#      L3 工具参数在归档阶段就已经换成 `hsurr:` 替身，打包只看 L1/L2（不重复脱敏）。
+#      L3 工具参数在归档阶段就已经换成 `hsurr:` 替身，打包只看 L1/L2（不重复替换）。
 #   2) 排除永不进包的东西：`ITERATION.md`（派生视图，接收端自己渲染）、`.familiar/bundles/`（上传中间物）、
 #      `.familiar/index.json`（**本机索引**：`path -> project_id` 映射，键是这台机器上的绝对目录，
 #       发出去对接收方毫无用处、只会泄漏本机目录结构 —— 接收方落地后按自己的目录重建，见 project/service.py `_index_register`）、
 #      （WP-02 之后没有「按可见性排除」这一类：单会话 Private 已下线，共享项目 100% 全共享；
-#       真要限制传播用「显式导出/打包脱敏闸」ExportRedactionGate，而不是把会话藏起来。）排除项写进 excluded[]，带 why。
+#       真要限制传播用「导出和打包前的敏感内容检查」ExportRedactionGate，而不是把会话藏起来。）排除项写进 excluded[]，带 why。
 #   3) 内容寻址：objects[] 每条 = 相对路径 + sha256 + 字节数；大文件按固定块切开（chunked/chunks）；
 #      账本只给 offset 之后的行（mode="append"），增量靠它。
 #
@@ -37,7 +37,7 @@ from typing import Any
 
 from ..group_core.errors import GroupError
 from ..group_core.schemas import SCHEMA_VERSION
-from .export_gate import ERROR_CODE, ExportRedactionGate
+from .export_gate import ExportRedactionGate, export_error
 from .sensitive_gate import Hit, SensitiveGate
 
 BULK_BYTES = 8 << 20
@@ -162,7 +162,7 @@ def build_bundle(project_root: str | Path, *, project_id: str, team_id: str, gat
                       for h in hits if h.layer in ("L1", "L2")],
         }))
 
-    # 显式导出/打包脱敏闸（WP-06 ⑥ / share_sync/export_gate.py）：SensitiveGate 判的是「能不能留在本机」，
+    # 导出和打包前的敏感内容检查（WP-06 ⑥ / share_sync/export_gate.py）：SensitiveGate 判的是「能不能留在本机」，
     # 这一道判的是「能不能发出去」。放在敏感闸之后（原来的错误码与口径一个字都不变），在配额与落盘之前
     # （block 档命中时一个对象都不写）。block 档抛 export_blocked_sensitive，redact 档换替身并重算 sha。
     eg = export_gate if export_gate is not None else ExportRedactionGate()
@@ -179,7 +179,7 @@ def build_bundle(project_root: str | Path, *, project_id: str, team_id: str, gat
                 obj.pop("chunked", None)
                 obj.pop("chunks", None)
             if obj.get("mode") == "append":
-                # 原始账本字节偏移在脱敏后不再对齐。重发完整副本，由接收方按迭代编号去重。
+                # 原始账本字节偏移在替换后不再对齐。重发完整副本，由接收方按迭代编号去重。
                 obj["offset"] = 0
 
     if total > q["bundle_max_bytes"]:
@@ -224,9 +224,9 @@ def build_bundle(project_root: str | Path, *, project_id: str, team_id: str, gat
     if out_dir is not None:
         metadata = _json_detail(manifest)
         if eg.scan_text(metadata):
-            raise GroupError(ERROR_CODE, "导出清单包含无法替换的敏感内容，已停止导出")
+            raise export_error("无法隐藏文件清单中的敏感内容，已停止导出。", "Export stopped because sensitive information in the file list could not be hidden.")
         write_objects(root, out_dir, manifest, chunk_bytes=size_cap, export_gate=eg)
-        # CAS 目录可供多个任务共用，清单按包分开，发件方可独立读取脱敏摘要。
+        # CAS 目录可供多个任务共用，清单按包分开，发件方可独立读取替换摘要。
         manifest_path = Path(out_dir) / str(manifest["bundle_id"]) / "bundle.json"
         _write_atomic(manifest_path, metadata.encode("utf-8"))
     return manifest
@@ -357,12 +357,12 @@ def write_objects(project_root: str | Path, bundle_dir: str | Path, manifest: Ma
             if obj.get("redacted"):
                 data = gate.redacted_bytes.get(rel)
                 if data is None:
-                    raise GroupError(ERROR_CODE, "未找到脱敏副本，已停止导出")
+                    raise export_error("找不到已隐藏敏感内容的副本，已停止导出。", "Export stopped because the copy with sensitive information hidden is missing.")
                 tmp.write_bytes(data)
             else:
                 shutil.copyfile(root / rel, tmp)
             if sha256_file(tmp) != obj["sha256"] or gate.scan_file(tmp, rel):
-                raise GroupError(ERROR_CODE, "导出副本已变化或复扫未通过，请重新导出")
+                raise export_error("副本已更改或仍有敏感内容，请重新导出。", "The copy changed or still contains sensitive information. Export again.")
             written += tmp.stat().st_size
             if not obj.get("chunked"):
                 ready[blob_path(bundle_dir, obj)] = tmp

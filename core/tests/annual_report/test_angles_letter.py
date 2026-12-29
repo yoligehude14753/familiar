@@ -20,7 +20,7 @@ NIGHT_WORDS = ("熬夜", "凌晨", "深夜", "通宵", "半夜")
 SAMPLE_HEAVY = (
     "你常把一个问题拆到最细，确认每一步都站得住，才肯往下走。\n\n"
     "嘴上说着随便，手上却把每个细节改到顺眼，累了也很少吭声；遇到拿不准的地方，你会把两版并排放在一起，看到底哪一处对不上。\n\n"
-    "2026 快过去了，偶尔也允许自己慢一点。"
+    "这一年快过去了，偶尔也允许自己慢一点。"
 )
 SAMPLE_LIGHT = (
     "这一年我们只碰过几次面，理过几篇笔记，调过几处间距。\n\n"
@@ -33,6 +33,7 @@ def board(*, night: bool = True, projects: int = 2, projects_top: list | None = 
           pool: list | None = None, avg_user_chars: float | None = 42.5) -> dict:
     return {
         "schema": "pam.annual_report.census/1", "year": 2026, "language": "zh", "empty": False,
+        "generated_at": "2026-12-26T12:00:00+08:00",
         "tokens": {"total": 3_000_000_000, "cache_hit_ratio": 0.8},
         "cost": {"usd": 1234.0},
         "sessions": {"total": 900, "human": 600, "spawned": 300},
@@ -131,6 +132,28 @@ def test_prompt_keeps_real_avg_user_chars_and_quotes_when_prompt_text_exists() -
 
 
 # ---------------------------------------------------------------- LLM letter 路径
+def test_letter_date_range_in_prompts_body_and_preview() -> None:
+    data = board()
+    data["activity"].update(first_day="2026-01-27", last_day="2026-12-29", days_active=206)
+    missing = "2026 年 1 月 27 日到 12 29 日"
+    complete = "2026 年 1 月 27 日到 12 月 29 日"
+    for prompt in (angles.prompt(data, "magazine"),
+                   angles._repair_prompt(data, "magazine", {}, None, angles._context_signals(None))):
+        assert complete in prompt
+    assert angles._clean_letter(missing) == complete
+    assert angles._clean_letter(complete) == complete
+    assert angles._clean_letter("从 1 2日到 12　29 日") == "从 1 月 2 日到 12 月 29 日"
+    untouched = "2026 29 日、13 29 日、12 32 日、v3.12 29 日、12 29 日志"
+    assert angles._clean_letter(untouched) == untouched
+    preview = missing + "，206 天里有近万个问题，\n你反复把同一件事拆开、验证、推翻，再重新开始。"
+    letter = preview.replace("\n", "") + "\n\n" + SAMPLE_HEAVY
+    bundle = angles.build(data, "magazine", call=lambda *_a, **_k: {"letter": letter, "letter_preview": preview})
+    assert bundle["engine"] == "llm"
+    assert bundle["letter"] == letter.replace(missing, complete)
+    assert bundle["letter_preview"] == preview.replace(missing, complete)
+    assert angles.extract_letter_preview(letter).startswith(complete)
+
+
 def test_llm_letter_is_accepted_cleans_paragraphs_and_clears_golden_quote() -> None:
     raw = ('  "第一段，有真实数字 140 天。\r\n\r\n\r\n第二段，最长连着 38 天。\n\n\n\n第三段。"  ')
     bundle = angles.build(board(), "magazine", call=lambda _p, **_k: {"letter": raw})
@@ -225,9 +248,9 @@ def test_long_letter_one_to_fourteen_paragraphs_and_meta_fields() -> None:
     bundle = angles.build(data, "magazine", call=lambda _p, **_k: {"letter": long_letter})
     assert bundle["engine"] == "llm" and bundle["letter"] == long_letter
     assert bundle["letter_salutation"] == "见字好，"
-    assert bundle["letter_signoff"] == "Mili\n二〇二六年十二月"
-    assert bundle["letter_date_label"] == "Dec. 2026"
-    assert bundle["letter_export_default_hidden"] is True
+    assert bundle["letter_signoff"] == "mili\n2026年12月"
+    assert bundle["letter_date_label"] == "2026 年 12 月 26 日"
+    assert "letter_export_default_hidden" not in bundle
     preview = bundle["letter_preview"]
     lines = preview.split("\n")
     assert 2 <= len(lines) <= 4
@@ -332,8 +355,11 @@ def test_render_angles_block_and_boot_payload_preserve_letter_paragraphs() -> No
     angles_doc = {"letter": letter, "skin": "magazine"}
     payload = render.boot_payload(data, narrative.offline(data), angles=angles_doc)
     assert payload["angles"]["letter"] == letter
-    assert payload["narrative"]["p5"]["letter"] == narrative.offline(data)["p5"]["letter"]
-    assert "\n\n" in payload["narrative"]["p5"]["letter"]
+    assert "letter" not in payload["narrative"]["p5"]
+    legacy = narrative.offline(data)
+    fallback = render.boot_payload(data, legacy)
+    assert fallback["narrative"]["p5"]["letter"] == legacy["p5"]["letter"]
+    assert "\n\n" in fallback["narrative"]["p5"]["letter"]
     html = render.render_html(data, narrative.offline(data), angles=angles_doc)
     assert "第一段，留下 140 天的记录。\\n\\n第二段，最长连着 38 天。" in html or \
         "第一段，留下 140 天的记录。\n\n第二段，最长连着 38 天。" in html
@@ -425,3 +451,102 @@ def test_build_threads_themes_narrative_and_assistant_name_into_prompt() -> None
     assert captured and "栗子" in captured[0]
     assert "主题甲" in captured[0] and "头部文案" in captured[0]
     assert "身边的 mili" not in captured[0]
+
+
+def test_letter_repair_guidance_names_exact_banned_word() -> None:
+    data = board()
+    bad_letter = "这一年我们一起开了 140 场会话，节奏一直很稳。\n\n明年我们继续把每一件小事做扎实。"  # annual-words: ignore 测试夹具
+    reason, detail = angles._letter_rejection_detail(bad_letter, "zh", census=data)
+    assert reason == "banned"
+    assert "会话" in detail  # annual-words: ignore 测试断言
+    prompt_text = angles._letter_repair_prompt(
+        data, "magazine", {}, None, angles._context_signals(None),
+        rejection=reason, detail=detail,
+    )
+    assert "会话" in prompt_text and "对话" in prompt_text  # annual-words: ignore 测试断言
+    assert "[rejection: banned]" in prompt_text
+    # Second round repairs cleanly when guided with the exact banned word
+    seen: list[str] = []
+    good_letter = "这一年我们一起开了 140 场对话，节奏一直很稳。\n\n明年我们继续把每一件小事做扎实。"
+    def fake_call(p: str, **_k):
+        seen.append(p)
+        return {"letter": bad_letter if len(seen) == 1 else good_letter}
+    bundle = angles.build(data, "magazine", call=fake_call)
+    assert bundle["engine"] == "llm"
+    assert bundle["letter"] == good_letter
+    assert len(seen) == 2 and "[rejection: banned]" in seen[1] and "会话" in seen[1]  # annual-words: ignore 测试断言
+
+
+def test_letter_and_repair_use_same_tool_total_as_p2() -> None:
+    data = board()
+    data["agents"] = [{"name": "DSH", "id": "dsh", "sessions": 7470, "human": 7349}]
+    data["sessions"] = {"total": 19409, "human": 14355, "spawned": 5054}
+    assert narrative._facts(data, "zh")["agent1_sessions"] == "7,470"
+    assert angles._agent_rows(data, 5) == [{"name": "DSH", "sessions": 7470}]
+    for text in (angles.prompt(data, "magazine"),
+                 angles._repair_prompt(data, "magazine", {}, None, angles._context_signals(None))):
+        assert '"agent_sessions":"7,470"' in text.replace(" ", "")
+        assert "7,349" not in text and "bill_partial_known" not in text
+    for phrase in ("DSH 7,349 次", "7,349 次交给了 DSH", "DSH 跑了 7,469 个对话",
+                   "在 DSH 上开了 7,349 个对话", "19,409 个对话里，DSH 上占了 7,349 个"):
+        letter = f"这一年你常把手边的工作拆成小步，{phrase}，再把每一步的结果放在一起看。"
+        assert angles._letter_rejection_detail(letter, census=data) == ("tool_count", "DSH = 7,470")
+        assert angles._letter_ok(re.sub(r"7,\d+", "7,470", letter), census=data)
+    assert angles._letter_ok("我记得你让 DSH 跑了 2 次编译，又有 2 次在 DSH 上重跑过测试，才放心关掉窗口。", census=data)
+    mixed = "你一来就把 19,409 个对话压在 DSH 和 Claude Opus 4.5 上，400 个对话，几乎成了默认设置。"
+    assert angles._letter_rejection_detail(mixed, census=data) == ("tool_count", "DSH = 7,470")
+    for bad in ("十次里有七次是在 DSH 里碰上你的（7,470 个对话）", "常在 DSH 里碰上你（7,349 个对话）"):
+        assert angles._letter_rejection_detail(f"这一年我数下来，{bad}，剩下的散在别的地方。", census=data) == (
+            "tool_count", "DSH = 7,470")
+
+
+def test_letter_filters_broken_sources_before_both_prompts() -> None:
+    from types import SimpleNamespace
+
+    broken = "阅读 ）/10件单衣物案件 ，做成连续帧数据集"
+    project = "familiar-064-shell）：修复首启"
+    good = "把「旅行（冬季）」这一组照片排好"
+    data = board(pool=[broken, good], projects_top=[{"name": project, "project_id": "x"}])
+    data["activity"]["latest_night"]["text"] = broken
+    ctx = SimpleNamespace(goals=("整理【旅行笔记",), projects=(), claims=(), portrait={})
+    signals = angles._context_signals(ctx)
+    facts = angles._facts(data, {}, signals, ctx)
+    assert not facts["goal"] and not facts["project"] and not facts["projects"]
+    themes = {"themes": [{"title": project, "summary": broken}], "prompts": [{"text": broken}]}
+    pages = {"p1": {"headline": "账单仅部分上报，全年用量不完整"}, "p4": {"headline": project}}
+    for text in (angles.prompt(data, "magazine", context=ctx, themes=themes, narrative=pages),
+                 angles._repair_prompt(data, "magazine", {}, ctx, signals, themes=themes, narrative=pages)):
+        assert good in text
+        assert not any(fragment in text for fragment in (broken, project, "旅行笔记", "账单仅部分上报"))
+
+
+@pytest.mark.parametrize(("bad", "reason", "hint"), [
+    ("账单只上报了一部分。", "bill_caveat", "上报范围"),
+    ("部分未上报。", "bill_caveat", "上报范围"),
+    ("有部分记录未上报。", "bill_caveat", "上报范围"),
+    ("账单仅含部分记录。", "bill_caveat", "上报范围"),
+    ("一共有 15 个 agent 参与。", "banned", "搭档"),
+    ("你找了好几个Agents。", "banned", "搭档"),
+    ("你让我「阅读 ）/10件单衣物案件」。", "fragment", "括号"),
+    ("12 月 18 日有 799 个对话，夜间有 3,243 次，最晚 00:48。\n\n"
+     "夜里有 3243 次对话，停在 00:48，12月18日接了 799 次。", "repeated_stats", "相邻两段"),
+])
+def test_letter_repairs_specific_quality_failure(bad: str, reason: str, hint: str) -> None:
+    good = "我记得你把两张照片并排摆在一起，一次次比对细节，最后才挑出自己更喜欢的那一张。"
+    seen = []
+
+    def call(prompt: str, **_kwargs):
+        seen.append(prompt)
+        return {"letter": good + bad if len(seen) == 1 else good}
+
+    result = angles.build(board(), "magazine", call=call)
+    assert result["letter"] == good and result["engine"] == "llm"
+    assert len(seen) == 2 and f"[rejection: {reason}]" in seen[1] and hint in seen[1]
+
+
+def test_letter_allows_single_time_callback_and_english_agents() -> None:
+    assert angles._letter_ok("你在 12 月 10 日又改了第 2 版。\n\n我也记得 12月10日，你为了那 2 张图翻了不少资料。")
+    assert angles._letter_ok("你在 12 月 18 日把最后一张照片也排好了。\n\n"
+                             "再看 12月18日 留下的那一页，我还是喜欢你最初选的颜色。")
+    assert angles._letter_ok("You let the agents compare the two drafts and then quietly picked the one you liked.", "en")
+    assert angles._letter_ok("「我再核对一遍」是你留下的一句话，我记得你每次都会翻回去找最初那张图。")

@@ -270,13 +270,17 @@ def scan_local(home: Path | str, *, year: int, timezone: str, identity_secret: s
         for ordinal, sess in enumerate(items):
             suffix = str(ordinal) if multi else ""
             session_key = _hmac_hex(identity_secret, "session", source, year, raw_id, suffix)
+            raw_slices = list(getattr(sess, "slices", ()) or ())
             slices = [_export_slice(sess, sl, secret=identity_secret, source=source, year=year,
                                     session_key=session_key, index=i)
-                      for i, sl in enumerate(getattr(sess, "slices", ()) or ())]
+                      for i, sl in enumerate(raw_slices)]
             ev_estimated = any(
                 getattr(getattr(getattr(sl, "usage", None), "evidence", None), "estimated", False)
-                for sl in getattr(sess, "slices", ()) or ()
+                for sl in raw_slices
             )
+            kept = slices[:MAX_SLICES]
+            dropped = max(0, len(slices) - len(kept))
+            missing = max(0, int(getattr(sess, "usage_missing", 0) or 0)) + dropped
             doc = {
                 "session_key": session_key,
                 "source": source,
@@ -285,9 +289,9 @@ def scan_local(home: Path | str, *, year: int, timezone: str, identity_secret: s
                 "human": bool(getattr(sess, "human", True)),
                 "turns": max(0, int(getattr(sess, "turns", 0) or 0)),
                 "model": str(getattr(sess, "model", "") or "")[:128],
-                "slices": slices[:MAX_SLICES],
+                "slices": kept,
                 "estimated": bool(getattr(sess, "estimated", False) or ev_estimated),
-                "usage_missing": max(0, int(getattr(sess, "usage_missing", 0) or 0)),
+                "usage_missing": missing,
             }
             if doc["ended_at"] < doc["started_at"]:
                 doc["ended_at"] = doc["started_at"]

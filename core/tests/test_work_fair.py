@@ -203,6 +203,7 @@ async def test_users_goal_finishes_its_step_then_gives_the_only_slot_to_message_
 async def test_message_work_takes_one_slot_when_users_goals_fill_all(idle, fake_llm, monkeypatch):
     """三个位子都被他自己开的目标占着时来一张消息工单：只请一圈让（后开工的那个），另外两圈照常；工单做完，让的那一圈接着做。"""
     app = idle
+    slots(monkeypatch, 3)
     goal_gate, work_gate = users_rounds(app, monkeypatch), slow_work(app, fake_llm)
     first = [start(app, title=f"他自己开的事 {i}") for i in range(2)]
     assert await app.loops.tick() == 2
@@ -291,6 +292,7 @@ async def test_users_goal_takes_the_only_slot_from_a_resident_round(idle, monkey
 
 async def test_resident_goals_wait_while_work_is_queued_or_running(idle, fake_llm, monkeypatch):
     app = idle
+    slots(monkeypatch, 3)
     gates, rounds, gid = resident(app, ("portrait", "projects"))
     work_gate = slow_work(app, fake_llm)
     monkeypatch.setattr(pw.ProactiveWork, "foreground", lambda self: True)  # 工单在等他把话说完（工单让前台比目标让得久）

@@ -107,6 +107,8 @@ def test_backup_carries_incremental(tmp_path, small, monkeypatch):
     assert standby.one("PRAGMA auto_vacuum")["auto_vacuum"] == 0
     with db._lock, standby._lock:
         db.conn.backup(standby.conn)
+        assert standby.conn.execute("PRAGMA auto_vacuum").fetchone()[0] == 2
+    standby.reopen_readers()  # 换库后和实际导入一样重开读连接，不能沿用备份前缓存的页头。
     assert standby.one("PRAGMA auto_vacuum")["auto_vacuum"] == 2
     assert standby.one("SELECT COUNT(*) AS n FROM messages")["n"] == db.one("SELECT COUNT(*) AS n FROM messages")["n"]
 

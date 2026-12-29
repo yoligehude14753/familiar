@@ -2,15 +2,16 @@
 // 帮配始终走 Core 原生 inspect；不读聊天 store、不发 chat.stream、不写主聊草稿，也不依赖当前有可用模型。
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { go, refreshModelsList, useCore } from '../lib/core'
-import { t } from '../lib/i18n'
+import { lang, t } from '../lib/i18n'
 import { userMessage } from '../lib/errors'
-import { clearErrorToasts, toast } from './ui'
+import { clearErrorToasts, dismissToast, toast } from './ui'
 import { Icon } from './Icon'
 import { usePoll } from '../lib/poll'
+import { engineInRecovery, installMessage, localEngineToConnect, modelMessage, type Engine } from '../lib/engineSetup'
 import {
-  adoptAndUse, appendErrorDetail, availabilityOf, choiceDescription, choiceLabel, hasPreciseRecovery, inspectRequest, installRequest,
-  isLocalSource, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, recoveryErrorText,
-  recoveryRecommended, recoveryRevision, recoveryRunning, recoveryStageText, recoverySummary, recoverModels,
+  adoptAndUse, availabilityOf, choiceDescription, choiceLabel, hasPreciseRecovery, inspectRequest, installRequest,
+  localSwitchLabel, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, recoveryErrorText,
+  recoveryRecommended, recoveryRevision, recoveryRunning, recoverySummary, recoverModels,
   sourceRowActions, startRequest, targetVerifyRequest, verifyAndUse, verifyRequest,
   type ModelRecoveryView, type PendingRecovery, type PendingRecoveryOutcome, type RecoveryChoice,
   type RecoveryOutcome, type RecoverySource,
@@ -60,6 +61,27 @@ function releaseOp(id: string) {
   else localPendingOps.delete(id)
 }
 
+// 连续切换不同来源时，下一次验证只替换上一次模型提示，保留其他通知和撤销操作。
+let lastRecoveryToast: { id: number; operationId?: string } | undefined
+export function recoveryToast(message: string, tone?: 'ok' | 'bad', operationId?: string) {
+  if (lastRecoveryToast) dismissToast(lastRecoveryToast.id)
+  const id = toast(message, { tone, onClose: () => { lastRecoveryToast = undefined } })
+  lastRecoveryToast = { id, operationId }
+  return id
+}
+
+// 来源行可能先收到受理回包，也可能先看到进度推送。只按实际挂载的阶段和同一操作交接提示。
+const inlineStages = new Map<HTMLElement, string>()
+export function recoveryStageRef(operationId?: string | null) {
+  if (!operationId) return
+  return (node: HTMLElement | null) => {
+    if (!node) return
+    inlineStages.set(node, operationId)
+    if (lastRecoveryToast?.operationId === operationId) dismissToast(lastRecoveryToast.id)
+    return () => { inlineStages.delete(node) }
+  }
+}
+
 /** 共享的等待身份 Hook：按 operation_id 跟进当前受理操作，终态只结算一次。 */
 export function useRecoveryPending(
   view: ModelRecoveryView | null | undefined,
@@ -70,6 +92,7 @@ export function useRecoveryPending(
   const pendingRef = useRef<PendingRecovery | null>(null)
   const handledRef = useRef('')
   const claimedRef = useRef('')
+  const progressToast = useRef<number | null>(null)
   const viewRef = useRef(view)
   viewRef.current = view
   const acceptedViewRef = useRef<ModelRecoveryView | null | undefined>(undefined)
@@ -83,19 +106,27 @@ export function useRecoveryPending(
     if (id) claimOp(id)
   }, [])
   const release = useCallback(() => {
+    if (progressToast.current !== null) {
+      dismissToast(progressToast.current)
+      progressToast.current = null
+    }
     if (!claimedRef.current) return
     releaseOp(claimedRef.current)
     claimedRef.current = ''
   }, [])
   useEffect(() => () => { release() }, [release])
 
-  const start = useCallback((p: PendingRecovery | null) => {
+  const start = useCallback((p: PendingRecovery | null, message?: string) => {
+    release()
     handledRef.current = ''
     acceptedViewRef.current = viewRef.current
     claim(p?.operationId || '')
+    if (p && message && !Array.from(inlineStages.values()).includes(p.operationId)) {
+      progressToast.current = recoveryToast(message, undefined, p.operationId)
+    }
     pendingRef.current = p
     setPendingState(p)
-  }, [claim])
+  }, [claim, release])
   const clear = useCallback(() => {
     release()
     pendingRef.current = null
@@ -190,7 +221,7 @@ function sameFn(a: (() => void) | undefined, b: (() => void) | undefined): boole
 
 /** 模型恢复主卡：顶部结论来自 recoverySummary；主按钮按 Core 的 recommended_action 选；inspect 返回的选择逐项可点。
  *  旧 Core 明确显示“不支持原生恢复”，并保留页面其它已有入口。 */
-export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll, onDiscoverResult, localIds }: {
+export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll, onDiscoverResult, localIds, visibleEngines, installFocused = false }: {
   view?: ModelRecoveryView | null
   compact?: boolean
   onChanged?: () => void
@@ -198,6 +229,8 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
   onDone?: () => void
   onPoll?: () => void
   onDiscoverResult?: (engines: unknown[]) => void
+  visibleEngines?: Engine[]
+  installFocused?: boolean
   localIds?: Set<string>
 }) {
   const c = useCore()
@@ -227,7 +260,7 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
 
   const finishSuccess = (msg?: string) => {
     clearErrorToasts()
-    if (msg) toast(msg, { tone: 'ok' })
+    if (msg) recoveryToast(msg, 'ok')
     const changed = onChangedRef.current
     const done = onDoneRef.current
     changed?.()
@@ -264,20 +297,26 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
 
   const applyOutcome = (res: RecoveryOutcome, action: string, revAtRequest?: number, fallback?: { engineId?: string | null; sourceId?: string | null }) => {
     setOutcome(res)
-    if (Array.isArray(res.response?.engines) && res.response.engines.length >= 0) onDiscoverRef.current?.(res.response.engines)
+    if (Array.isArray(res.response?.engines) && res.response.engines.length > 0) onDiscoverRef.current?.(res.response.engines)
     const raw = res.response
     const choiceRev = typeof raw?.order_rev === 'number' ? raw.order_rev
       : typeof raw?.revision === 'number' ? raw.revision
         : typeof raw?.recovery?.revision === 'number' ? raw.recovery.revision
           : revAtRequest
     // 每个 choice 绑定生成它时的 revision；旧 choices 不会借新的 order_rev 提交。
-    const nextChoices: RecoveryChoice[] = Array.isArray(raw?.choices)
-      ? raw!.choices.map((ch) => ({
+    const rawChoices = Array.isArray(raw?.choices)
+      ? raw!.choices
+      : Array.isArray(raw?.recovery?.choices) ? raw!.recovery!.choices : []
+    const nextChoices: RecoveryChoice[] = rawChoices.length > 0
+      ? rawChoices.map((ch) => ({
         ...ch,
         revision: typeof ch.revision === 'number' ? ch.revision : (typeof choiceRev === 'number' ? choiceRev : null),
       }))
       : []
-    setChoices(res.kind === 'awaiting' ? nextChoices : [])
+    // 多模型选择以 failed / blocked 响应回来（Core ambiguous_target）：必须保留可点的模型选项，
+    // 不能只在 awaiting_confirmation 时存；成功 / running / 取消时清掉旧选项。
+    const keepChoices = res.kind === 'awaiting' || res.kind === 'failed' || res.kind === 'blocked'
+    setChoices(keepChoices ? nextChoices : [])
     if (res.kind === 'success') {
       finishSuccess(res.message)
       return
@@ -285,7 +324,6 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
     if (res.kind === 'running') {
       const p = pendingFromResponse(res.response, action, fallback)
       if (p) pending.start(p)
-      toast(res.message)
       onChangedRef.current?.()
       return
     }
@@ -348,46 +386,67 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
   }
   const autoRef = useRef('')
   const autoSig = `${view?.recovery?.state || ''}:${view?.recovery?.operation_id || ''}`
+  const viewRec = view?.recovery
+  const viewChoices: RecoveryChoice[] = viewRec && Array.isArray(viewRec.choices) && viewRec.choices.length > 0
+    && (viewRec.state === 'failed' || viewRec.state === 'blocked' || viewRec.state === 'awaiting_confirmation')
+    ? viewRec.choices.map((ch) => {
+      const rev = typeof viewRec.revision === 'number' ? viewRec.revision : recoveryRevision(view)
+      return { ...ch, revision: typeof ch.revision === 'number' ? ch.revision : (typeof rev === 'number' ? rev : null) }
+    })
+    : []
+  const activeReady = summary?.tone === 'ok' && !!view?.active_id
+    && sources.some((s) => s.id === view.active_id && s.enabled !== false && availabilityOf(s) === 'ready')
+  const superseded = installFocused || serverRunning || activeReady
+  // 其它入口接管后，inspect 留下的确认消息和备选操作不再属于当前任务。
   useEffect(() => {
-    if (outcome || view?.recovery?.state !== 'awaiting_confirmation' || choices.length > 0 || busy || autoRef.current === autoSig) return
+    if (!superseded) return
+    setOutcome(null)
+    setChoices((old) => old.length ? [] : old)
+  }, [superseded])
+  const shownChoices = superseded ? [] : choices.length > 0 ? choices : viewChoices
+  useEffect(() => {
+    if (superseded || outcome || view?.recovery?.state !== 'awaiting_confirmation' || view?.recovery?.reason_code === 'external_in_progress' || shownChoices.length > 0 || busy || autoRef.current === autoSig) return
     autoRef.current = autoSig
     void run(inspectRequest(), 'inspect', recoveryRevision(view))
-  }, [autoSig, choices.length, busy, outcome, view?.recovery?.state]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoSig, shownChoices.length, busy, outcome, view?.recovery?.state, superseded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!summary) return null
 
   const paidAsked = !!view?.needs_paid_confirmation || view?.chat_reason === 'paid_confirmation_required'
   // 失败原因已在顶部结论（summary.detail）里显示一次；按钮下面不再重复同一句（Wave 1 截图 02_u11a_no_tools_error）
   const rawStatusLine = outcome?.message || (view?.recovery?.state === 'failed' && !summary.detail ? recoveryErrorText(view.recovery) || t('恢复没有成功，请查看原因后重试。') : '')
-  const statusLine = dedupeStatusLine(rawStatusLine, summary.detail)
+  const install = viewRec?.action === 'install_and_use' || viewRec?.stage === 'installing'
+  const detail = install ? installMessage(summary.detail) : modelMessage(summary.detail)
+  const uniqueStatus = dedupeStatusLine(rawStatusLine, summary.detail)
+  const statusLine = superseded ? '' : install ? installMessage(uniqueStatus) : modelMessage(uniqueStatus)
+  const emptyGate = view?.chat_reason === 'no_source' && (!viewRec?.state || viewRec.state === 'idle')
+  const emptyIdle = emptyGate && !paidAsked && !busy && !outcome && !shownChoices.length
+  if (emptyIdle && (compact || localEngineToConnect(visibleEngines ?? [], view))) {
+    // 同一引擎有多个型号时，仍由 Core 筛选可聊天的型号并生成精确选项。
+    return visibleEngines?.some((e) => e.where === 'local' && e.state === 'running' && (e.models?.length ?? 0) > 1)
+      ? <button className="btn sm" onClick={inspect}>{lang === 'en' ? 'Choose another model' : '选择其他型号'}</button> : null
+  }
+  if (!paidAsked && (installFocused || activeReady || visibleEngines?.some((e) => engineInRecovery(e, view)))) return null
   // 模型已可正常使用，且没有进行中的恢复 / 待确认选项 / 付费确认 / 恢复结果需要展示：整块不渲染。
-  if (summary.tone === 'ok' && !serverRunning && !paidAsked && choices.length === 0 && !outcome && !busy && !paidBusy && !pending.pending) return null
+  if (summary.tone === 'ok' && !serverRunning && !paidAsked && shownChoices.length === 0 && (!outcome || outcome.kind === 'success') && !busy && !paidBusy && !pending.pending) return null
 
   const disabled = !!busy || running
   const primaryLabel = rec === 'retry' ? t('重试检查') : rec === 'none' ? t('让 mili 帮我配模型') : t('让 mili 帮我恢复')
-  const local = src ? isLocalSource(src, localIds) : false
-  const verifyLabel = src && (local && src.id !== view?.active_id) ? t('切回本机') : t('验证并使用')
+  const verifyLabel = (src && localSwitchLabel(view, src, localIds)) ?? t('验证并使用')
 
   return (
     <div className={`mdl-status model-recovery ${summary.tone}${compact ? ' compact' : ''}`} role="status" aria-busy={disabled ? 'true' : undefined}>
       <div className="model-recovery-head">
         <Icon name={summary.tone === 'ok' ? 'check' : summary.tone === 'bad' ? 'warn' : 'cpu'} size={18} />
         <span className="grow dev-text">
-          <span className="t-body shr-strong">{summary.title}</span>
-          {summary.detail && <span className="t-caption dev-sub">{summary.detail}</span>}
+          <span className="t-body shr-strong" ref={recoveryStageRef(serverRunning ? runningId : null)}>{summary.title}</span>
+          {!serverRunning && detail && <span className="t-caption dev-sub">{detail}</span>}
         </span>
       </div>
-      {serverRunning && (
-        <div className="t-caption dev-sub model-recovery-stage" role="status">
-          {recoveryStageText(view?.recovery?.stage) || t('正在恢复模型')}
-          {' · '}{t('正在等待服务器完成，请先不要重复操作。')}
-        </div>
-      )}
-      <div className="row model-recovery-actions">
+      {!serverRunning && !activeReady && <div className="row model-recovery-actions">
         {src && <button className="btn primary sm" disabled={disabled} onClick={() => verify(src)}>{busy === 'verify' ? t('正在验证…') : verifyLabel}</button>}
         <button className={src ? 'btn sm' : 'btn primary sm'} disabled={disabled} onClick={inspect}>{busy === 'inspect' ? t('正在检查…') : primaryLabel}</button>
-        {serverRunning && <span className="chip">{t('正在处理…')}</span>}
-      </div>
+      </div>}
       {paidAsked && (
         <div className="row model-recovery-actions">
           <button className="btn primary sm" disabled={!!paidBusy || disabled} onClick={() => void answerPaid('allow')}>
@@ -399,16 +458,15 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
         </div>
       )}
       {statusLine && <div className={`t-caption ${outcome && !outcome.ok && outcome.kind !== 'running' && outcome.kind !== 'awaiting' ? 'mdl-err-title' : 'dev-sub'}`} role={outcome && !outcome.ok && outcome.kind !== 'running' && outcome.kind !== 'awaiting' ? 'alert' : 'status'}>{statusLine}</div>}
-      {choices.length > 0 && (
+      {shownChoices.length > 0 && (
         <div className="list-rows sq set-group model-recovery-choices">
-          {choices.map((ch, i) => {
+          {shownChoices.map((ch, i) => {
             // 旧 choice 必须使用生成它时的 revision，不用视图里更新的 order_rev 顶替。
             const chRev = typeof ch.revision === 'number' ? ch.revision : undefined
             const ready = choiceReady(ch, chRev)
             return (
-              <div key={`${ch.action}-${ch.engine_id || ch.source_id || ch.model || i}`} className="set-row dev-row">
+              <div key={`${ch.action}-${ch.source_id || ''}-${ch.engine_id || ''}-${ch.model || ''}-${i}`} className="set-row dev-row">
                 <span className="grow dev-text">
-                  <span className="t-body">{choiceLabel(ch)}</span>
                   <span className="t-caption dev-sub">{choiceDescription(ch)}</span>
                 </span>
                 <button className="btn primary sm" disabled={disabled || !ready} onClick={() => void runChoice(ch)}>
@@ -426,7 +484,7 @@ export function RecoveryPanel({ view, compact = false, onChanged, onDone, onPoll
 /** 模型来源行上的单步/恢复动作。verify_and_use 是原子操作：Core 验证通过后才启用并设为首选。 */
 export function SourceRowActions({ view, source, localIds, onChanged }: {
   view: ModelRecoveryView
-  source: RecoverySource
+  source: RecoverySource & { default_model?: string }
   localIds?: Set<string>
   onChanged?: () => void
 }) {
@@ -436,10 +494,12 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
   const onChangedRef = useRef(onChanged)
   onChangedRef.current = onChanged
   const acts = sourceRowActions(view, source, localIds)
+  const returnToDefault = source.kind === 'platform' && source.default_model && source.default_model !== source.model
+    && view.preferred_id === source.id && view.active_id === source.id
   const pending = useRecoveryPending(view, (o) => {
     if (o.kind === 'ready') {
       clearErrorToasts()
-      toast(o.message, { tone: 'ok' })
+      recoveryToast(o.message, 'ok')
       onChangedRef.current?.()
       return
     }
@@ -464,14 +524,13 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
     try {
       if (kind === 'verify_and_use') {
         const res = await verifyAndUse(c, source.id, recoveryRevision(view))
-        if (res.kind === 'success') { clearErrorToasts(); toast(res.message, { tone: 'ok' }); onChangedRef.current?.() }
+        if (res.kind === 'success') { clearErrorToasts(); recoveryToast(res.message, 'ok'); onChangedRef.current?.() }
         else if (res.kind === 'running') {
           const p = pendingFromResponse(res.response, 'verify_and_use', { sourceId: source.id })
-          if (p) pending.start(p)
-          toast(res.message)
+          if (p) pending.start(p, res.message)
           onChangedRef.current?.()
         }
-        else if (res.kind === 'awaiting') { toast(res.message); onChangedRef.current?.() }
+        else if (res.kind === 'awaiting') { recoveryToast(res.message); onChangedRef.current?.() }
         else if (res.kind === 'failed' || res.kind === 'error' || res.kind === 'unsupported' || res.kind === 'blocked' || res.kind === 'uncertain') {
           setErr(res.message); onChangedRef.current?.()
         }
@@ -479,9 +538,8 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
         const r = await c.request<{ ok?: boolean; error?: string | null; error_detail?: string | null }>('models.test', { id: source.id }, 300_000)
         if (r?.ok === true) toast(t('来源测试通过，可以正常回复。'), { tone: 'ok' })
         else {
-          const err = typeof r?.error === 'string' && r.error ? r.error : ''
-          const msg = appendErrorDetail(err, typeof r?.error_detail === 'string' ? r.error_detail : '')
-            || t('测试没有通过，原配置已保留。')
+          const err = modelMessage(r?.error)
+          const msg = err || t('测试没有通过，原配置已保留。')
           setErr(msg)
         }
         onChangedRef.current?.()
@@ -509,10 +567,10 @@ export function SourceRowActions({ view, source, localIds, onChanged }: {
     <span className="mdl-row-acts">
       {acts.map((a) => (
         <button key={a.kind} className={`btn sm${a.primary ? ' primary' : ''}`} disabled={!!busy || pending.waiting || recoveryRunning(view)} onClick={() => void act(a.kind)}>
-          {busy === a.kind ? t('正在处理…') : a.label}
+          {busy === a.kind ? t('正在处理…') : returnToDefault && a.kind === 'verify_and_use' ? t('切回默认模型') : a.label}
         </button>
       ))}
-      {err && <span className="t-caption mdl-err-title" role="alert">{err}</span>}
+      {err && <span className="t-caption mdl-err-title" role="alert">{modelMessage(err) || t('测试没有通过，原配置已保留。')}</span>}
     </span>
   )
 }

@@ -81,7 +81,7 @@ export function QueueTray({ items, editingId, acts }: { items: QueueItem[]; edit
                   </span>
                 ) : !editing && (
                   <span className={'queue-acts' + (i === 0 ? ' on' : '')}>
-                    <button className="btn sm primary" disabled={pending} onClick={() => acts.sendNow(it.message_id)} title={tr('停掉这一轮，马上发这一条')}>{tr('立即发送')}</button>
+                    <button className="btn sm primary" onClick={() => acts.sendNow(it.message_id)} title={tr('马上发这一条（并发满时挤掉最后一个在跑请求）')}>{tr('立即发送')}</button>
                     {!compact && !participant && !steer && <button className="btn sm" disabled={pending} onClick={() => acts.steerNow(it.message_id)}>{tr('插入')}</button>}
                     {!compact && !participant && <button className="btn sm" disabled={pending} onClick={() => acts.edit(it)}>{tr('编辑')}</button>}
                     {(!compact || pending) && <button className="btn sm" onClick={() => acts.remove(it.message_id)}>{tr('删除')}</button>}

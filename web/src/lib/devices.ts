@@ -1,7 +1,29 @@
 // 设备页的纯函数（不碰 DOM / DOMPurify，node 单测可直接 import）：经哪条路连着、30 天没在线的折叠
 import { EDGE_CORE_URL, urlKind } from './client'
+import { toDate } from './clock'
 import { t } from './i18n'
-import type { Device } from './types'
+import type { Device, DeviceAgentTask, DeviceHardware } from './types'
+
+/** 登录和归档按分钟显示。同一分钟补秒，同一秒再补毫秒。 */
+export function secondsForRepeatedMinutes(values: (string | number)[]): string[] {
+  const dates = values.map(toDate)
+  const repeated = (unit: number) => {
+    const seen = new Set<number>(), dup = new Set<number>()
+    for (const d of dates) {
+      if (!d || !Number.isFinite(d.getTime())) continue
+      const key = Math.floor(d.getTime() / unit)
+      if (seen.has(key)) dup.add(key)
+      seen.add(key)
+    }
+    return (d: Date) => dup.has(Math.floor(d.getTime() / unit))
+  }
+  const sameMinute = repeated(60_000), sameSecond = repeated(1000)
+  return dates.map((d) => {
+    if (!d || !sameMinute(d)) return ''
+    const seconds = ':' + String(d.getSeconds()).padStart(2, '0')
+    return sameSecond(d) ? seconds + '.' + String(d.getMilliseconds()).padStart(3, '0') : seconds
+  })
+}
 
 /** 设备上报的 build 号（Core 记的，比较新旧用）；本机那一行再带上 App 自己的版本号：「0.3.9.73（458143）」，用户在「关于」里看到的是 0.3.9.73，
  *  设备页只剩一串数字会对不上（11-15 sunny）。版本号没有、或和 build 一样、或这行不是本机的，原样用 build */
@@ -42,6 +64,98 @@ export function splitStale(list: Device[], nowMs: number): { recent: Device[]; s
   const at = (v: Device['last_seen_at']) => (v == null ? null : new Date(typeof v === 'number' && v < 1e12 ? v * 1000 : v))
   const old = (d: Device) => { if (d.online) return false; const a = at(d.last_seen_at); return !!a && !isNaN(+a) && +a < cut }
   return { recent: list.filter((d) => !old(d)), stale: list.filter(old) }
+}
+
+/** 只折叠明确上报了同一名称的离线记录；未命名设备始终逐台保留。 */
+export function staleNameGroups(list: Device[]): { name: string; devices: Device[] }[] {
+  const groups = new Map<string, Device[]>()
+  for (const d of list) {
+    const name = d.name?.trim()
+    const key = name && name !== d.node_id ? name.toLocaleLowerCase() : ''
+    const rows = groups.get(key) ?? []
+    rows.push(d)
+    groups.set(key, rows)
+  }
+  return [...groups.entries()].map(([key, devices]) => ({
+    name: key ? (devices[0].name?.trim() || t('未命名设备')) : '',
+    devices,
+  }))
+}
+
+/** 列表去噪：每组同名设备只把在线项或最新一条留在主列表，其余同名离线陈旧记录安全折叠（不删授权，展开仍可查看或移除）。 */
+export function groupRecentDevices(list: Device[]): { primary: Device[]; folded: { name: string; devices: Device[] }[] } {
+  const ordered = [...list].sort((a, b) => Number(b.online) - Number(a.online))
+  const seen = new Set<string>()
+  const primary: Device[] = []
+  const dupMap = new Map<string, { name: string; devices: Device[] }>()
+  for (const d of ordered) {
+    const rawName = d.name?.trim()
+    const key = rawName && rawName !== d.node_id ? rawName.toLocaleLowerCase() : ''
+    if (!key || d.online || !seen.has(key)) {
+      primary.push(d)
+      if (key) seen.add(key)
+    } else {
+      const bucket = dupMap.get(key) ?? { name: rawName!, devices: [] }
+      bucket.devices.push(d)
+      dupMap.set(key, bucket)
+    }
+  }
+  return { primary, folded: [...dupMap.values()] }
+}
+
+const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+const gb = (n: number) => `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(n)} GB`
+
+/** 只格式化服务端实际上报的硬件数值；缺某一项优雅省略，绝不编造假数字，也不把缺失拼成难看的“未上报 / X GB”。 */
+export function hardwareRows(h: DeviceHardware | null | undefined): { label: string; value: string }[] {
+  if (!h) return []
+  const rows: { label: string; value: string }[] = []
+  const unified = h.unified_memory === true ? ` · ${t('统一内存')}` : ''
+  if (finite(h.ram_total_gb)) {
+    const val = finite(h.ram_avail_gb)
+      ? `${gb(h.ram_avail_gb)} ${t('可用')} / ${gb(h.ram_total_gb)}${unified}`
+      : `${gb(h.ram_total_gb)}${unified}`
+    rows.push({ label: t('内存'), value: val })
+  }
+  if (finite(h.disk_total_gb)) {
+    const val = finite(h.disk_free_gb)
+      ? `${gb(h.disk_free_gb)} ${t('可用')} / ${gb(h.disk_total_gb)}`
+      : gb(h.disk_total_gb)
+    rows.push({ label: t('硬盘'), value: val })
+  }
+  const chip = h.chip?.trim()
+  if (chip || finite(h.cpu_cores)) {
+    const coreTxt = finite(h.cpu_cores) ? t('{0} 线程', h.cpu_cores) : ''
+    rows.push({ label: t('芯片'), value: chip && coreTxt ? `${chip} · ${coreTxt}` : (chip || coreTxt) })
+  }
+  const gpus = (h.gpus ?? []).filter((g) => !!g && typeof g.name === 'string' && g.name.trim())
+  if (gpus.length) rows.push({
+    label: t('显卡与显存'),
+    value: gpus.map((g) => {
+      const name = g.name.trim()
+      if (finite(g.vram_total_gb)) {
+        return finite(g.vram_used_gb)
+          ? `${name} · ${gb(g.vram_used_gb)} / ${gb(g.vram_total_gb)}`
+          : `${name} · ${gb(g.vram_total_gb)}`
+      }
+      return name
+    }).join('；'),
+  })
+  return rows
+}
+
+const TASK_STATUS: Record<string, string> = {
+  running: t('运行中'), active: t('运行中'), queued: t('排队中'), pending: t('等待中'),
+  completed: t('已完成'), done: t('已完成'), failed: t('未完成'), cancelled: t('已取消'),
+}
+export const taskStatusText = (status: string) => TASK_STATUS[status.toLowerCase()] ?? status
+export function taskTimestamp(task: DeviceAgentTask): string | null {
+  if (task.started_at == null || !Number.isFinite(task.started_at)) return null
+  const ms = task.started_at < 1e12 ? task.started_at * 1000 : task.started_at
+  const dt = new Date(ms)
+  if (Number.isNaN(+dt)) return null
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`
 }
 
 /** devices.removed：已移除但还留着数据的设备（devices.list 不列已移除的） */

@@ -5,7 +5,7 @@
 <resources>
     <string name="authz_fence_denied">这个项目不在你的共享范围内</string>
     <string name="authz_role_insufficient">你没有写权限</string>
-    <string name="authz_os_permission_denied">这台电脑的系统权限不允许动这个文件</string>
+    <string name="authz_os_permission_denied">Agent Computer 没有访问这个文件的权限</string>
     <string name="authz_cloud_review_disabled">云端检视已被关闭</string>
     <string name="authz_policy_locked">这项设置被公司策略锁定</string>
     <string name="authz_project_frozen">这个项目已冻结，不能再改</string>

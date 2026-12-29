@@ -144,10 +144,10 @@ export function ServiceCard({ c, open, onExpand, children }: { c: Service; open:
         </div>
         <i className={`dot ${st.dot}`} aria-hidden />
       </div>
-      <p className="fcard-sum">{c.summary}</p>
+      <p className="t-body" style={{ margin: 0, overflowWrap: 'anywhere' }}>{c.summary}</p>
       <div className="row wrap">
         <span className="chip">{authTag(c)}</span>
-        {isManaged(c) && <span className="chip accent">{t('本机脚本管理')}</span>}
+        {isManaged(c) && <span className="chip accent">{t('由 Agent Computer 管理')}</span>}
         <span className="t-caption" role="status">{st.text}</span>
       </div>
       {open && <div className="row wrap" style={{ alignItems: 'flex-start' }} onClick={(e) => e.stopPropagation()}>{children}</div>}
@@ -198,7 +198,7 @@ export function Connectors({ id }: { id: string | null }) {
         <div key={g.key}>
           {g.title && <h2 className="t-section">{g.title}</h2>}
           {g.note && <p className="t-caption cn-summary">{g.note}</p>}
-          <div className="units">
+          <div className="units" style={{ alignItems: 'start' }}>
             {g.services.map((c) => (
               <ServiceCard key={c.id} c={c} open={open === c.id} onExpand={() => toggle(c)}>
                 <ServiceConfig c={c} core={core} onUpdate={patch} onRefresh={() => void q.refetch()} />
@@ -258,7 +258,7 @@ function ServiceConfig({ c, core, onUpdate, onRefresh }: { c: Service; core: Cor
     setAuthorizing(false)
   }
   // 本机脚本接管的：说明一句就走，不给开关（改了也不生效）
-  if (isManaged(c)) return <span className="t-caption">{t('这一项由本机的搜索脚本管理，不用在这里配。')}</span>
+  if (isManaged(c)) return <span className="t-caption">{t('请在 Agent Computer 上修改搜索设置。')}</span>
   if (auth === 'none') {
     return (
       <>
@@ -328,14 +328,18 @@ function KeyForm({ c, core, onUpdate }: { c: Service; core: CoreClient; onUpdate
   }
   return (
     <>
-      {fields.map((f) => (
-        <label key={f.key} className="t-caption" style={{ flexBasis: '100%' }}>
-          {loc(f.label) || f.key}
-          <input className="input sq t-body" type={f.secret ? 'password' : 'text'} value={vals[f.key] ?? ''} disabled={busy}
-            aria-label={loc(f.label) || f.key} placeholder={loc(f.placeholder) || undefined} autoComplete="off" autoCapitalize="off" spellCheck={false}
-            onChange={(e) => setVals((v) => ({ ...v, [f.key]: e.target.value }))} />
-        </label>
-      ))}
+      {fields.map((f) => {
+        const hint = loc(f.placeholder)
+        return (
+          <label key={f.key} className="t-caption" style={{ flexBasis: '100%', minWidth: 0 }}>
+            {loc(f.label) || f.key}
+            <input className="input sq t-body" type={f.secret ? 'password' : 'text'} value={vals[f.key] ?? ''} disabled={busy}
+              aria-label={loc(f.label) || f.key} placeholder={hint || undefined}
+              autoComplete="off" autoCapitalize="off" spellCheck={false} style={{ width: '100%' }}
+              onChange={(e) => setVals((v) => ({ ...v, [f.key]: e.target.value }))} />
+          </label>
+        )
+      })}
       {guide && <p className="t-caption" style={{ flexBasis: '100%', margin: 0 }}>{guide}</p>}
       {c.key_guide?.url && (
         <a className="link-btn" href={c.key_guide.url} target="_blank" rel="noopener noreferrer">

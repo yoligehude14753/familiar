@@ -22,12 +22,24 @@ from ..base.bodyread import read_capped
 from ..identity import trust
 from ..identity.auth import AuthError
 from ..jobs import bg
-from .http_common import SANDBOX_HTML, Body, auth_error, disposition, err, json_body, send_ranged
+from .http_common import SANDBOX_HTML as _SANDBOX_HTML, Body, auth_error, byte_range, disposition, err, json_body, send_ranged
+from .http_compress import INLINE_MAX, accepted_encodings
 
 if TYPE_CHECKING:
     from ..app import App
 
 log = logging.getLogger("pam.files_http")
+
+
+def _zip_files(files: dict) -> bytes:
+    """整站 zip 打包是纯 CPU / 内存工作：单列成同步函数交给线程，不在事件循环里做。"""
+    import io
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for rel, data in sorted(files.items()):
+            z.writestr(rel, data)
+    return buf.getvalue()
 
 
 def _office_preview_errors() -> tuple[type[BaseException], ...]:
@@ -57,6 +69,11 @@ UPLOAD_BUSY_RETRY_S = 2  # PUT 回 429 too_many_uploads 时的 Retry-After（秒
 # （每次打开都得问一次源），`must-revalidate` 过期后不许拿同时失效的副本顶。产物随时可能是刚重渲染的那一版，
 # 所以这里一次都不许「不问就用」；长缓存只给 web/dist 里带 hash 的构建产物（gateway_edge.static_cache_headers）。
 ARTIFACT_CACHE = "private, max-age=0, must-revalidate"
+# SVG 单独打开也禁脚本。隧道把字节直接交给 Service Worker，避免压缩流被当作图片正文。
+SANDBOX_HTML = {**_SANDBOX_HTML, "image/svg+xml": {
+    "Content-Security-Policy": _SANDBOX_HTML["image/svg+xml"]["Content-Security-Policy"] + "; script-src 'none'",
+    "Cache-Control": ARTIFACT_CACHE + ", no-transform",
+}}
 CONTENT_ETAG_LEN = 32  # sha256 十六进制前 32 位（128 bit）：碰撞概率可忽略，头上还短
 ETAG_CACHE_MAX = 256  # (路径 → 内容哈希) 最多记这么多条：产物很多时只留最近用过的
 _ETAG_CHUNK = 1 << 18
@@ -382,6 +399,82 @@ class FilesHttp:
             return web.Response(status=304, headers=headers)
         return web.Response(body=body, headers=headers)
 
+    def _widget_html(self, pid: str, participant_sid: str | None) -> str | None:
+        """只读这张卡保存的预览，产物文件可能已被后来的版本覆盖。"""
+        from ..chat import chat_clear
+        from .participant_http import ParticipantHttp
+
+        with self.db.snapshot():
+            try:
+                card = self.app.presentations.get(pid)
+            except KeyError:
+                return None
+            if card["kind"] != "html_widget":
+                return None
+            if participant_sid is not None:
+                guests = ParticipantHttp(self.app)
+                if card["session_id"] != participant_sid or not guests._live_session(participant_sid):
+                    return None
+                message = self.db.one(
+                    "SELECT role,content,meta FROM messages WHERE message_id=? AND session_id=? AND created_at>?",
+                    (card["message_id"], participant_sid, chat_clear.cut(self.db, participant_sid)),
+                )
+                if not message or not guests._visible_row(message):
+                    return None
+            html = card["data"].get("html")
+            return html if isinstance(html, str) and html else None
+
+    async def h_presentation_html(self, req: web.Request) -> web.Response:
+        """设备沿用产物鉴权。访客只能用请求头里的单会话凭据。"""
+        from .participant_http import ParticipantHttp
+
+        sid = None
+        try:
+            trust.bearer(req, self.app)
+        except AuthError as e:
+            if not req.headers.get(hdrs.AUTHORIZATION, "").lower().startswith("bearer "):
+                return auth_error(e)
+            try:
+                _, guest, denied = ParticipantHttp(self.app)._guest_row(req)
+            except AuthError as guest_error:
+                return auth_error(guest_error)
+            if denied is not None:
+                return auth_error(e)
+            sid = guest["session_id"]
+        html = await self.db.control_read(self._widget_html, req.match_info["presentation_id"], sid)
+        if html is None:
+            return err(404, "not_found", "网页卡不存在")
+        headers = {
+            **SANDBOX_HTML["text/html"], "Cache-Control": "private, max-age=31536000, immutable",
+            "Vary": "Authorization, Accept-Encoding", "Referrer-Policy": "no-referrer",
+            "Content-Type": "text/html; charset=utf-8", "Accept-Ranges": "bytes",
+        }
+        value = ",".join(req.headers.getall(hdrs.ACCEPT_ENCODING, []))
+        encodings = accepted_encodings(value)
+        # accepted_encodings 只保留正权重。明确拒绝的编码不能再被通配符或默认值选中。
+        for part in value.split(","):
+            encodings.setdefault(part.partition(";")[0].strip().lower(), 0.0)
+        identity = encodings.get("identity", encodings.get("*", 1.0))
+        gzip = encodings.get("gzip", encodings.get("*", 0.0))
+        if not identity and not gzip:
+            return web.Response(status=406, headers={"Vary": headers["Vary"]})
+
+        # 原生壳按未压缩的 UTF-8 字节分段取。此端点没有 ETag 或 Last-Modified，无法匹配 If-Range。
+        raw = html.encode()
+        if identity and req.method == "GET" and hdrs.RANGE in req.headers and hdrs.IF_RANGE not in req.headers:
+            segment = byte_range(req.headers[hdrs.RANGE], len(raw))
+            if segment is False:
+                return web.Response(status=416, headers={"Content-Range": f"bytes */{len(raw)}"})
+            if segment:
+                start, end = segment
+                headers["Content-Range"] = f"bytes {start}-{end}/{len(raw)}"
+                return web.Response(status=206, body=raw[start:end + 1], headers=headers)
+        resp = web.Response(body=raw, headers=headers, zlib_executor_size=INLINE_MAX)
+        # HEAD 与完整 GET 选同一种表示，由 aiohttp 计算编码后长度并省略 HEAD 正文。
+        if gzip and gzip >= encodings.get("identity", 0.0):
+            resp.enable_compression(force=web.ContentCoding.gzip)
+        return resp
+
     async def h_artifact_file(self, req: web.Request) -> web.StreamResponse:
         """GET /v1/artifacts/{id}/file：产物文件原样下载。鉴权同 /raw（Bearer 或 ?access_token=）；Range/If-Range、HEAD 由 FileResponse 处理。
         默认 Content-Disposition: attachment（WKWebView / 浏览器直接存盘）；?inline=1 在线打开，HTML 带 CSP sandbox（不能碰本站存储里的令牌）。"""
@@ -547,7 +640,7 @@ class FilesHttp:
         Range 请求根本不进这里（`text_file_compressible` 先挡），所以换走的只是「整份 GET / HEAD」：
         这之后响应不再带 `Accept-Ranges`，网页正文用不上拖动，视频 / 大文件 / 需要拖动的场景仍在 `FileResponse` 上。
         """
-        from .http_compress import add_vary, encode, negotiated, text_file_compressible
+        from .http_compress import add_vary, encode, negotiated, no_transform, text_file_compressible
 
         try:
             st = p.stat()
@@ -569,12 +662,16 @@ class FilesHttp:
             # 理由：端上（WKWebView）先 HEAD 再决定怎么下，CL 是它估进度 / 判「打开要多久」的唯一依据；
             # 若这里报原长、GET 却只下发 1/3 字节，进度条会一直卡在 2/3。中间件按约定跳过 HEAD，这份长度只能在此算出
             # （`encode` 与中间件同一个压缩器、同一个 level、`mtime=0`，所以字节与长度完全可复现）。
+            if no_transform(headers):
+                return web.Response(body=body, headers=headers)
             coding = negotiated(req)
             try:
                 packed = await bg.current().thread(encode, body, coding, kind="data_controls", name="artifact.compress")
-            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, zlib.error):  # 压不出来：退回 FileResponse（它按原长写头，头仍然自洽）
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, zlib.error):  # 压不出来：按原文发（与 GET 中间件压缩失败时一致）
                 log.warning("artifact head precompress failed: %s", p.name, exc_info=True)
-                return None
+                return web.Response(body=body, headers=headers)
+            if len(packed) >= len(body):  # 与 http_compress 一致：压完没变小就按原文发
+                return web.Response(body=body, headers=headers)
             resp = web.Response(body=packed, headers={**headers, "Content-Encoding": coding})
             add_vary(resp, "Accept-Encoding")
             return resp
@@ -678,9 +775,7 @@ class FilesHttp:
         """GET /v1/artifacts/{id}/versions/{n}/file|preview：第 n 版（artifacts.versions）的文件，从工作区 git 取。鉴权同 /file。
         file：头部同 /file（Content-Disposition、?inline=1、HTML 带 CSP sandbox；单个文件支持单段 Range，从 git 流式读），网页给那一版的整站 zip（单文件给 html），?inline=1 时 302 到 @n 预览；
         preview：docx / pptx / xlsx 那一版的静态 HTML，同 /preview。没有这一版 404 not_found。"""
-        import io
         import tempfile
-        import zipfile
 
         from ..works.artifacts import download_name, is_text, mime_of
         from ..works.builders import BAD_NAME, site_key, version_files, versions
@@ -733,12 +828,9 @@ class FilesHttp:
                 raise web.HTTPFound(f"/v1/sites/{site_key(self.app, a['path'].split('/')[1])}/@{n}/{entry}")
             base = BAD_NAME.sub(" ", a["title"]).strip()[:80] or "site"
             if len(files) > 1:
-                buf = io.BytesIO()
-                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-                    for rel, data in sorted(files.items()):
-                        z.writestr(rel, data)
-                return web.Response(body=buf.getvalue(), headers={"Content-Type": "application/zip", "Content-Disposition": disposition(f"{base}.zip"),
-                                                                  "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"})
+                body = await asyncio.to_thread(_zip_files, files)
+                return web.Response(body=body, headers={"Content-Type": "application/zip", "Content-Disposition": disposition(f"{base}.zip"),
+                                                        "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-cache"})
             files = {f"{base}{Path(a['path']).suffix}": next(iter(files.values()))}
         name, data = next(iter(files.items()))
         ctype = mime_of(name)
@@ -964,6 +1056,7 @@ class FilesHttp:
         site = (familiar_env.get("PAM_SITE_URL", self.cfg.data_dir) or "").rstrip("/")
         href = f"{site}/download?lang={lang}" if site else f"/download?lang={lang}"
         label = "Download Familiar" if lang == "en" else "下载 Familiar"
+        previous, following = ("Previous page", "Next page") if lang == "en" else ("上一页", "下一页")
         cta = (
             "<aside aria-label=\"Familiar\" style=\"position:fixed;top:12px;left:50%;"
             "transform:translateX(-50%);z-index:2147483647;padding:8px 12px;"
@@ -972,6 +1065,11 @@ class FilesHttp:
             f"<a href=\"{escape(href, quote=True)}\" target=\"_blank\" rel=\"noopener noreferrer\" "
             "style=\"color:#9c480d;text-decoration:none;white-space:nowrap;\">"
             f"{label}</a></aside>"
+            '<nav id="guest-pages" hidden>'
+            f'<button type="button" id="guest-prev" aria-label="{previous}" title="{previous}">←</button>'
+            '<span id="guest-count" aria-live="polite"></span>'
+            f'<button type="button" id="guest-next" aria-label="{following}" title="{following}">→</button>'
+            '</nav>'
         )
         body_match = re.search(r"<body\b[^>]*>", html, re.IGNORECASE)
         if body_match:
@@ -1237,6 +1335,7 @@ def add_routes(router, app: "App", *, group: bool = True) -> None:
     h = FilesHttp(app)
     router.add_get("/v1/artifacts/{id}/raw", h.h_artifact_raw)
     router.add_get("/v1/artifacts/{id}/file", h.h_artifact_file)  # 下载（Range、Content-Disposition）；?inline=1 在线看
+    router.add_get("/v1/presentations/{presentation_id}/html", h.h_presentation_html)
     router.add_get("/v1/artifacts/{id}/preview", h.h_artifact_preview)  # docx/pptx/xlsx 转成的静态 HTML（应用内预览，不跑脚本）
     router.add_get("/v1/artifacts/{id}/thumb", h.h_artifact_thumb)  # pptx 首页 / docx 首屏 / pdf 首页 PNG 缩略图
     router.add_get(r"/v1/artifacts/{id}/versions/{n:[1-9][0-9]{0,5}}/{what:file|preview}", h.h_artifact_version)  # 历史版本的文件 / office 预览

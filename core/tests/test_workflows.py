@@ -129,7 +129,11 @@ def test_meta_literal_and_estimate():
 
 # ---------- 跑一次 ----------
 @ON
-async def test_run_spawns_workflow_sessions_and_notifies(app, fake_llm):
+async def test_run_spawns_workflow_sessions_and_notifies(app, fake_llm, monkeypatch):
+    async def parent_slot(*args):
+        pytest.fail("工作流已取得步骤名额，不应再申请父会话子任务名额")
+
+    monkeypatch.setattr(app.subagents, "_slot", parent_slot)
     fake_llm.responder = answer(lambda t: f"结果<{t}>")
     r = await app.workflows.start("main", script=SCRIPT, ctx=ctx(app))
     assert r["status"] == "queued" and r["approval_id"]

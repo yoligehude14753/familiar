@@ -48,6 +48,6 @@ for case in sys.argv[3:] or cases:
     env = dict(HOME=str(home), CFFIXED_USER_HOME=str(home), PATH='/usr/bin:/bin', TMPDIR=str(home) + '/',
                PAM_WK_DIST=str(dist), PAM_WK_EVIDENCE=os.getenv('PAM_WK_EVIDENCE', ''))
     for phase in ([case, 'after-reset'] if case == 'reset' else [case]):
-        env['PAM_WK_START'] = str(time.monotonic())
+        env['PAM_WK_START'] = str(time.clock_gettime(time.CLOCK_UPTIME_RAW) if hasattr(time, 'CLOCK_UPTIME_RAW') else time.monotonic())
         subprocess.run([app / 'MacOS/ShellProbe', phase], env=env, timeout=20, check=True)
 PY

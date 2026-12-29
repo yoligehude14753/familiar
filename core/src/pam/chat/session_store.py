@@ -75,6 +75,7 @@ class SessionStore:
         self.enforce: Callable[[str, str], str] = lambda sid, text: text  # 回合单元登记：回复入库前的兜底（Agent._enforce：签名 emoji 冷却）
         self.is_busy: Callable[[str], bool] = lambda sid: False  # 回合单元登记：这个会话此刻有回合在跑（Agent.busy）
         self._on_delete: list[Callable[[str], None]] = []  # 回合单元登记：会话被删时清自己按会话记的东西
+        self.deleting: set[str] = set()  # 异步删除分批提交期间，不能再往这棵会话树里写新消息或挂子会话。
 
     def on_delete(self, fn: Callable[[str], None]) -> None:
         self._on_delete.append(fn)
@@ -111,6 +112,8 @@ class SessionStore:
         sid = session_id or new_id("ses")
         t = now()
         with self._w(c) as cx:
+            if parent_id in self.deleting:
+                raise KeyError("会话不存在")
             cx.execute("INSERT INTO sessions(session_id,kind,title,parent_id,context,depth,archived,created_at,updated_at,seen_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (sid, kind, title, parent_id, dumps(context or {}), depth, archived, t, t, t if seen else None))
             if notify:
@@ -213,11 +216,13 @@ class SessionStore:
         s["context"] = json.loads(s["context"] or "{}")
         return s
 
-    def delete_session(self, sid: str, *, retract_memories: bool = True) -> None:
+    def delete_session(self, sid: str, *, retract_memories: bool = True, prepared: bool = False) -> None:
         """删除会话及其消息、子 agent 会话（产物保留）；goals.delete 等复用（sessions-rpc R-08）。"""
         from .sessions import purge_session
 
-        purge_session(self.app, sid, retract_memories=retract_memories)
+        purge_session(self.app, sid, retract_memories=retract_memories, prepared=prepared)
+
+    def notify_deleted(self, sid: str) -> None:
         for fn in self._on_delete:
             fn(sid)
 
@@ -333,6 +338,8 @@ class SessionStore:
         verb = "INSERT OR IGNORE" if on_conflict == "ignore" else "INSERT"
         tail = " ON CONFLICT(message_id) DO UPDATE SET content=excluded.content,meta=excluded.meta" if on_conflict == "update" else ""
         with self._w(c) as cx:
+            if sid in self.deleting:
+                raise KeyError("会话不存在")
             msg_cols = _table_columns(cx, "messages")
             if "session_seq" in msg_cols:
                 have_ses = "next_message_seq" in _table_columns(cx, "sessions")
@@ -401,7 +408,8 @@ class SessionStore:
                     cx.execute("UPDATE messages SET created_at=?, meta=? WHERE message_id=?",
                                (now(), dumps({**jsonx.loads_obj(row["meta"], {}), "steer": steer}), mid))
                 done.append(mid)
-            note_id = self.add_message(sid, "user", note, meta={"hidden": True, "runtime": "steer"}, c=cx)
+            note_id = self.add_message(sid, "user", note, reply_to=done[-1] if done else None,
+                                       meta={"hidden": True, "runtime": "steer"}, c=cx)
         return done + [note_id]
 
     def mark_stopped(self, mids: list[str]) -> None:

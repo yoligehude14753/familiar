@@ -6,5 +6,5 @@
     <string name="apr_line_more_fmt">One more %1$s</string>
     <string name="apr_line_qty_fmt">×%1$d</string>
     <string name="apr_line_keep_one">Keep at least one item</string>
-    <string name="apr_line_changed_note">After you approve, the cart is updated to match this first, and the total is checked again before paying.</string>
+    <string name="apr_line_changed_note">Once approved, the cart will be updated before payment at the new total.</string>
 </resources>

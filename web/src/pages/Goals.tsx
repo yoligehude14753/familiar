@@ -23,13 +23,13 @@ import { LoopMark, useLoopAct } from '../components/GoalLoop'
 import { GoalStateLine } from '../components/GoalParts'
 import { goalTitle } from '../lib/goalView'
 import { BackgroundPanel } from '../components/BackgroundPanel'
-import { doneToast, handoffLine, loopOn, loopProgress, type GoalEnded } from '../lib/goalLoop'
+import { doneToast, goalText, handoffLine, loopOn, loopProgress, projectCount, type GoalEnded } from '../lib/goalLoop'
 import { NEW_GROUP, chainText, moveParams, sectionFor, splitByProject, type GoalGroup, type GroupRef } from '../lib/goalGroups'
 import { goalsBackRoute, goalsPageOf, type GoalView, type GoalsPage } from '../lib/goalsPage'
 // WP-3：3 步导览第 2 步（计划 §三 WP-3 / CONTRACT §3.3）。`#/goals?v=handoff` 在演示态下渲染 lib/tourPreview.ts 的 3 行预制目标
 // （LoopMark 与 handoffLine 都走真实组件与真实格式化函数），开关一律点不动，一个字节都不写 Core。
 import { demoAt, useTour } from '../lib/onboarding'
-import { TOUR_GOALS, TOUR_GOALS_HEAD, TOUR_SAMPLE, tourGoalMeta } from '../lib/tourPreview'
+import { TOUR_GOALS, TOUR_GOALS_HEAD, tourGoalMeta } from '../lib/tourPreview'
 
 const FOLD = 3
 
@@ -139,12 +139,13 @@ function GoalList({ page }: { page: GoalsPage }) {
   const discovery = useDiscoveryRows()
   // 导览第 2 步：整页换成预制态（真实列表照旧在后面，导览一收尾立刻回来）
   if (demoAt(tour, 'goals')) return <TourGoals />
+  const projects = projectCount(goals.data, sections)
   const moreEntries: MoreEntry[] = loading ? [] : ([
     { view: 'discovery', icon: 'sparkle', count: discovery.count },
-    { view: 'projects', icon: 'folder', count: sections.reduce((sum, section) => sum + section.goals.length, 0) },
-    { view: 'handoff', icon: 'link', count: handoff.length },
+    { view: 'projects', icon: 'folder', count: projects },
+    { view: 'handoff', icon: 'link', count: projects === null ? null : handoff.length },
     { view: 'system', icon: 'clock', count: systemGoals.length },
-  ] as MoreEntry[]).filter((entry) => entry.count > 0)
+  ] as MoreEntry[]).filter((entry) => entry.count !== 0)
   const addTracking = <button className="icon-btn goals-add" onClick={() => openSideDraft(tr('我想让你帮我追踪') + ' ')} aria-label={tr('追踪新内容')} title={tr('追踪新内容')}><Icon name="plus" size={20} /></button>
 
   const trackingGroup = (
@@ -196,7 +197,8 @@ function GoalList({ page }: { page: GoalsPage }) {
     { sep: true, label: tr('已完成的目标'), onSelect: () => setDoneOpen(true) },
     { label: tr('后台在做什么'), onSelect: () => setBgOpen(true) },
   ]
-  const sectionLoading = view === 'system' ? system.loading && !system.data : loading
+  const sectionLoading = view === 'system' ? system.loading && !system.data : loading ||
+    (projects === null && ((view === 'projects' && !sections.length) || (view === 'handoff' && !handoff.length)))
   const sectionFailed = view === 'system' ? system.error && !system.data : goals.error && !goals.data
   const sectionContent = view === 'goals' ? goalsGroup : view === 'handoff' ? handoffGroup :
     view === 'projects' && sections.length ? projectGroups : view === 'system' && systemGoals.length ? systemGroup : null
@@ -373,7 +375,7 @@ function MoveGoalDialog({ goal, groups, onClose, onDone }: { goal: Goal; groups:
 }
 
 // ---------- 一级页「更多」：项目 / 从别的 AI 工具发现的 / Familiar 自己在做的事各一行，点进二级页；都没有就不出这一组 ----------
-type MoreEntry = { view: GoalView; icon: string; count: number }
+type MoreEntry = { view: GoalView; icon: string; count: number | null }
 function MoreGroups({ entries, onOpen }: { entries: MoreEntry[]; onOpen: (view: GoalView) => void }) {
   if (!entries.length) return null
   return (
@@ -382,7 +384,7 @@ function MoreGroups({ entries, onOpen }: { entries: MoreEntry[]; onOpen: (view: 
         {entries.map((entry) => <li key={entry.view}><button className="goal-row goal-more" onClick={() => onOpen(entry.view)}>
           <span className="goal-lead" aria-hidden="true"><Icon name={entry.icon} size={20} /></span>
           <span className="goal-text">{viewTitle(entry.view)}</span>
-          <span className="t-caption goal-count">{entry.count}</span>
+          {entry.count === null ? <span className="spin xs" aria-label={tr('正在加载')} /> : <span className="t-caption goal-count">{entry.count}</span>}
           <span className="goal-tail" aria-hidden="true"><Icon name="chev" size={16} /></span>
         </button></li>)}
       </ul>
@@ -401,7 +403,7 @@ function SystemGroup({ goals, subs, onOpen, onChanged }: { goals: Goal[]; subs: 
         {goals.map((g) => {
           const l = g.loop
           const on = !!l?.display?.on && !l.display.can_resume
-          const sub = loopProgress(l) || g.summary || g.description || ''
+          const sub = goalText(loopProgress(l) || g.summary || g.description || '')
           return <li key={g.goal_id}><div className={`goal-row task-row sys-row ${on ? '' : 'off'}`}>
             <button className="goal-main" onClick={() => onOpen(g)}>
               <span className="goal-lead goal-task-ic" aria-hidden="true"><Icon name="sparkle" /></span>
@@ -419,7 +421,7 @@ function SystemGroup({ goals, subs, onOpen, onChanged }: { goals: Goal[]; subs: 
   )
 }
 
-// ---------- 导览第 2 步的预制页（WP-3）：顶栏「← 从别的 AI 工具发现的」+ 轻标「示例」+ 3 行预制目标 ----------
+// 第 2 步的三项目标与聊天进展卡共用 TOUR_GOALS。
 // 行结构与真实「从别的 AI 工具发现的」组一致（GoalRow 的 goal-row / goal-text / goal-state 三层 + Fold 的 ul.goals-rows），
 // 状态那半句走 GoalLoop 的 LoopMark（正在做… / 等你定），右边走 lib/goalLoop 的 handoffLine（从 {tool} 发现 · {project} · {月日}）。
 function TourGoals() {
@@ -428,11 +430,9 @@ function TourGoals() {
       <div className="content-col goals-page">
         <div className="goals-head">
           <button className="icon-btn goals-back" disabled aria-label={tr('返回')} title={tr('返回')}><Icon name="back" /></button>
-          <h1 className="t-page-title grow">{TOUR_GOALS_HEAD}</h1>
-          <span className="tour-chip">{TOUR_SAMPLE}</span>
+          <h1 id="tour-goals-title" className="t-page-title grow">{TOUR_GOALS_HEAD}</h1>
         </div>
-        <section className="goals-group" data-tour="goals-handoff" aria-label={tr('从别的 AI 工具发现的')}>
-          <div className="goals-group-head"><h2 className="goals-group-title">{tr('从别的 AI 工具发现的')}</h2></div>
+        <section className="goals-group" data-tour="goals-handoff" aria-labelledby="tour-goals-title">
           <ul className="goals-rows">
             {TOUR_GOALS.map((g) => (
               <li key={g.goal_id}>

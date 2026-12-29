@@ -54,6 +54,35 @@ async def _chat(cfg, handler):
     return await LLMClient(cfg, transport=httpx.MockTransport(handler)).chat([{"role": "user", "content": "hi"}])
 
 
+@pytest.mark.parametrize("old_window,replace", [(32768, False), (4096, False), (4096, True)])
+async def test_success_usage_only_updates_the_actual_backend(cfg, old_window, replace):
+    from pam.model import model_profile
+
+    a = Provider("a", "http://a/v1", engine_ctx=old_window)
+    b = Provider("b", "http://b/v1", engine_ctx=8192)
+    cfg.providers = [a, b]
+    model = cfg.model_for("chat")
+
+    def reply(req):
+        assert req.url.host == "a"
+        if replace:
+            cfg.providers[0] = Provider("a", "http://replacement/v1", engine_ctx=4096)
+        return httpx.Response(200, headers={"content-type": "text/event-stream"},
+                              content=sse(ch({"content": "好"}, "stop", {"prompt_tokens": 12000})))
+
+    client = LLMClient(cfg, transport=httpx.MockTransport(reply))
+    try:
+        result = await client.chat([{"role": "user", "content": "hi"}], role="chat")
+        assert result.provider == "a"
+        assert b.engine_ctx == 8192
+        assert cfg.providers[0].engine_ctx == (4096 if replace else max(old_window, 12000))
+        assert model_profile.context_window(cfg, model, client.learned_ctx(model)) == (4096 if replace else 8192)
+        if replace:
+            assert client.learned_ctx(model) is None
+    finally:
+        await client.aclose()
+
+
 async def test_200_json_error_is_a_failure_not_an_empty_reply(cfg):
     def handler(req):
         return httpx.Response(200, json={"error": {"message": "insufficient_quota"}})

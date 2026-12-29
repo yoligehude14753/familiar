@@ -9,6 +9,8 @@
 // 测试：android/app/src/test/java/dev/yoli/pam/hands/shell/HelperRestoreTest.kt
 package dev.yoli.pam.hands.shell
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneText
 import dev.yoli.pam.accessibility.A11yGrant
 
 /** Familiar 交给助手的心愿（经 IPamShell.setRestoreWish）：助手读不到 Familiar 的设置，只认最后交来的这一份 */
@@ -52,8 +54,6 @@ object ShellRecovery {
      */
     fun lostWithoutPairing(paired: Boolean, usbStarted: Boolean): Boolean = !paired && usbStarted
 
-    const val USB_LOST_DETAIL = "手机助手没在运行（上次是用电脑启动的）：电脑上的守护会自动重新拉起，也可以重新运行启动命令"
-
     const val MAX_ATTEMPTS = 5
     const val BASE_DELAY_MS = 2_000L
     const val MAX_DELAY_MS = 30_000L
@@ -74,7 +74,6 @@ object ShellRecovery {
      */
     fun offWifi(wifi: Boolean, wireless: Boolean?): Boolean = !wifi && wireless == false
 
-    /** 断 Wi-Fi 时给人看的一句：为什么后台助手起不来、什么时候自己回来、怎么让它以后断 Wi-Fi 也不停（[usbDebugging]：「USB 调试」开没开） */
     /** 无线调试开关变了（用户关了、系统因换网络 / 重启关了、又被打开）：配对过而助手不在就马上连一次，不等每分钟的那一下；助手在着不用动 */
     fun reconnectOnWirelessChange(running: Boolean, paired: Boolean, probe: Boolean = false): Boolean = (paired || probe) && !running
 
@@ -90,15 +89,13 @@ object ShellRecovery {
         !paired && keyStored && wifi && wireless == true &&
             (lastFailedAt <= 0L || now < lastFailedAt || now - lastFailedAt >= PROBE_GAP_MS)
 
+    /** 断 Wi-Fi 后说明恢复时机，仅在 USB 调试未开启时提示如何保持运行。 */
     fun offWifiDetail(usbDebugging: Boolean): String =
-        if (usbDebugging) "手机没连 Wi-Fi，后台的手机助手现在起不来（要靠无线调试启动）；回到 Wi-Fi 后 Familiar 会自己连回来"
-        else "手机没连 Wi-Fi，后台的手机助手停了，起不来（要靠无线调试启动）；回到 Wi-Fi 后 Familiar 会自己连回来。" +
-            "想以后断 Wi-Fi 也不停：打开「USB 调试」（不用插线）"
+        phoneText(if (usbDebugging) R.string.phone_helper_off_wifi else R.string.phone_helper_off_wifi_usb)
 
     /** 手机任务只能在前台做时，对用户说的一句（后台助手因断 Wi-Fi 起不来） */
     fun offWifiTaskNote(usbDebugging: Boolean): String =
-        "手机没连 Wi-Fi，后台的手机助手起不来，这次直接在手机屏幕前台做；回到 Wi-Fi 后会自动恢复" +
-            if (usbDebugging) "" else "，或者打开「USB 调试」（不用插线），以后断 Wi-Fi 助手也不停"
+        phoneText(if (usbDebugging) R.string.phone_step_off_wifi else R.string.phone_step_off_wifi_usb)
 
     /** 断 Wi-Fi 的提醒最多隔这么久发一次：天天出门都弹就成了骚扰 */
     const val OFF_WIFI_NOTICE_GAP_MS = 24 * 60 * 60_000L

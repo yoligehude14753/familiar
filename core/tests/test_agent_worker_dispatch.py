@@ -79,8 +79,8 @@ def test_project_auto_route_requires_one_authorized_online_registered_worker(app
     _install_project_policy(monkeypatch, ["worker-a", "worker-b"])
     assert app.agent_workers.select_unique_candidate(
         [CAPABILITY, scoped_capability], ["worker-a", "worker-b"], {"worker-a", "worker-b"}
-    ) is None
-    assert app.subagents._worker_target(ctx, None) == (None, None)
+    ) == "worker-a"
+    assert app.subagents._worker_target(ctx, None) == ("worker-a", None)
 
     nodes[:] = [_worker_node("worker-a", online=False)]
     assert app.agent_workers.select_unique_candidate([CAPABILITY, scoped_capability], ["worker-a"], set()) is None
@@ -107,9 +107,12 @@ def test_explicit_offline_target_is_sticky_and_requires_registered_worker(app, m
 
     assert app.subagents._worker_target(ctx, "worker-a") == (
         None,
-        "指定设备尚未登记当前项目的本地目录映射，不能安全派发",
+        "指定设备还没有设置这个项目的文件夹。",
     )
-    assert app.subagents._worker_target(ctx, "unknown") == (None, "指定设备没有登记为 Agent Computer")
+    assert app.subagents._worker_target(ctx, "unknown") == (None, "找不到指定的 Agent Computer。")
+    app.cfg.language = "en"
+    assert app.subagents._worker_target(ctx, "unknown") == (None, "The selected Agent Computer is unavailable.")
+    assert app.subagents._worker_target(ctx, "worker-a") == (None, "This device has no folder set up for this project.")
 
     app.agent_workers.register_node("worker-a", [CAPABILITY, f"{CAPABILITY}.project:project-a"])
     assert app.subagents._worker_target(ctx, "worker-a") == ("worker-a", None)
@@ -125,7 +128,7 @@ def test_agent_worker_routes_are_registered_in_app_rpc(app):
 
 async def test_worker_completion_bridges_to_existing_subagent_handoff(app, monkeypatch):
     app.agent_workers.register_node("worker-a", [CAPABILITY])
-    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=False))
+    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=True))
     monkeypatch.setattr(app.subagents, "_land", lambda row, result: "")
     handoffs: list[str] = []
     monkeypatch.setattr(app.agent.recovery, "handoff_ready", handoffs.append)
@@ -149,7 +152,7 @@ async def test_worker_completion_bridges_to_existing_subagent_handoff(app, monke
 
 async def test_worker_cancel_updates_durable_task_and_subagent(app, monkeypatch):
     app.agent_workers.register_node("worker-a", [CAPABILITY])
-    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=False))
+    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=True))
 
     result = await app.subagents.spawn(_main_ctx(), "等待取消", target_node_id="worker-a")
     aid = result["agent_id"]
@@ -164,7 +167,7 @@ async def test_worker_cancel_updates_durable_task_and_subagent(app, monkeypatch)
 
 async def test_worker_send_is_rejected_without_mutating_local_inbox(app, monkeypatch):
     app.agent_workers.register_node("worker-a", [CAPABILITY])
-    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=False))
+    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=True))
     result = await app.subagents.spawn(_main_ctx(), "正在等待", target_node_id="worker-a")
     aid = result["agent_id"]
     await _wait_for_worker_status(app, aid, "queued")
@@ -183,7 +186,7 @@ async def test_worker_resume_requeues_same_target_with_new_durable_task_id(app, 
     monkeypatch.setattr(
         app.nodes,
         "describe",
-        lambda node_id: _worker_node(node_id, online=False)
+        lambda node_id: _worker_node(node_id, online=True)
         if node_id in ("worker-a", "worker-b") else None,
     )
     result = await app.subagents.spawn(_main_ctx(), "重新跑", target_node_id="worker-a")
@@ -239,7 +242,7 @@ async def test_worker_resume_preserves_dsh_session_separately_from_familiar_sess
 
 async def test_worker_restart_reuses_same_durable_task_and_bridges_result(app, monkeypatch):
     app.agent_workers.register_node("worker-a", [CAPABILITY])
-    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=False))
+    monkeypatch.setattr(app.nodes, "describe", lambda node_id: _worker_node(node_id, online=True))
     monkeypatch.setattr(app.subagents, "_land", lambda row, result: "")
     handoffs: list[str] = []
     monkeypatch.setattr(app.agent.recovery, "handoff_ready", handoffs.append)

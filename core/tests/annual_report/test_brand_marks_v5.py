@@ -491,9 +491,9 @@ def test_template_match_order_is_exact_then_unknown_then_letter() -> None:
 
 
 def test_template_entries_never_cross() -> None:
-    """两个入口各查各的表，不许互相转调；图标底板也按侧区分圆形 / 方块。"""
+    """两只 P2 大图标都展示副标题里的前两个 Agent，走 agent 表；模型列仍走 model 表。"""
     assert 'setLogoElement(el("p2-agent-logo"), "agent", topAgent)' in TEMPLATE
-    assert 'setLogoElement(el("p2-model-logo"), "model", topModel)' in TEMPLATE
+    assert 'setLogoElement(el("p2-model-logo"), "agent", secondAgent)' in TEMPLATE
     assert 'markHTML("agent", ag)' in TEMPLATE
     assert 'markHTML("model", md)' in TEMPLATE
     for dead in ("agentIcon", "modelIcon", "brandResolve", "brandExact", "c03LetterArt"):

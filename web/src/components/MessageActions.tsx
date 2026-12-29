@@ -50,7 +50,7 @@ export interface MsgActs {
   onDelete?: () => Promise<void>
   deletePreview?: () => Promise<string[]> // 删除确认里「还在做：…」那一行
   name?: string // 助手名（IDENTITY），删除确认里用
-  source?: string // 这条回复用的模型来源「来自 X」（lib/modelSource sourceLine）：只在菜单里写一行，回复下面不标
+  source?: string // 这条回复用的模型来源（lib/modelSource sourceLine），只在菜单里完整显示
   /** Core 声明的菜单项（lib/cardMenu：卡上的「删除」「不再提醒」，旧 Core 回退也走同一形状）：画在菜单心情 / 回复 / 复制之后，点了只调 call，卡怎么变等 Core 事件 */
   menu?: CardMenuItem[]
   /** 这张卡自己带恒显的「…」（CardFrame）：悬停栏里不再重复放一个 ⋯ */
@@ -210,24 +210,29 @@ export function MenuCard({ a, quick, onClose, onMore, onDelete, onItem, focusMor
       {a.canReply && <button type="button" role="menuitem" onClick={() => { onClose(); a.onReply() }}><Icon name="reply" /><span>{t('回复')}</span></button>}
       {a.canCopy && <button type="button" role="menuitem" onClick={() => { onClose(); a.onCopy() }}><Icon name="copy" /><span>{t('复制')}</span></button>}
       {(a.menu ?? []).map((it) => (it.done
-        ? <div key={it.id} className="mm-time mm-source t-caption" role="status">{muteDoneNote()}</div>
+        ? <div key={it.id} className="mm-time mm-note t-caption" role="status">{muteDoneNote()}</div>
         : <button key={it.id} type="button" role="menuitem" className={it.danger ? 'danger' : undefined} onClick={() => { onClose(); onItem?.(it) }}><Icon name={it.id === 'delete' ? 'trash' : 'bell'} /><span>{it.label}</span></button>))}
       {a.canDelete && <button type="button" role="menuitem" className="danger" onClick={() => { onClose(); onDelete() }}><Icon name="trash" /><span>{t('删除')}</span></button>}
     </div>
   )
 }
 
+const interactive = 'a,button,input,textarea,select,summary,iframe,video,audio,[contenteditable],[role="button"],[role="link"]'
+const isBubbleText = (target: Element) => !!target.closest('.bubble-wrap > .bubble:not(.card-host)') && !target.closest(interactive)
+
 /** 包住气泡（或卡片 / 图片）：气泡 + 旁边的操作栏；右键、键盘、长按都从这里打开菜单。
  *  wide：图片 / 附件这种自身按气泡最大宽排的，外壳先占满最大宽（否则百分比宽度在收缩的外壳里塌掉）。
  *  一条消息只出一个栏（Muse B5）：同一条里正文气泡、卡片各有一个壳，只有第一个 rail=true；菜单和长按每个壳都有。 */
 export function MessageShell({ a, children, after, rail: showRail = true, wide }: { a: MsgActs; children: ReactNode; after?: ReactNode; rail?: boolean; wide?: boolean }) {
   const [open, setOpen] = useState<Open>(null)
+  const [revealed, setRevealed] = useState(false)
   const [asking, setAsking] = useState(false) // 删除确认弹层
   const wrap = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null) // .bubble-wrap：可聚焦，菜单关闭后焦点回到这里（RU-W3）
   const trigger = useRef<HTMLElement | null>(null)
   const items = a.menu ?? []
   const any = a.canReact || a.canReply || a.canCopy || !!a.canDelete || items.length > 0
+  const hasRail = showRail && !a.framed && (a.canReact || a.canReply || a.canCopy)
   const { run: runItem, dialog: itemDialog } = useMenuRunner(a.onMenuResult)
   const delItem = items.find((x) => x.id === 'delete')
   const remove = async () => {
@@ -248,12 +253,37 @@ export function MessageShell({ a, children, after, rail: showRail = true, wide }
     return { top: cy, bottom: cy, left: cx, right: cx, width: 0, height: 0 }
   }
 
+  // 只有点开的那条消息监听收起。点同一气泡由抬手切换，点 ⋯ 要等按钮收到 click。
+  useEffect(() => {
+    if (!revealed) return
+    const hide = () => setRevealed(false)
+    const down = (e: PointerEvent) => {
+      const target = e.target as Element
+      if (wrap.current?.contains(target) && (isBubbleText(target) || target.closest('.msg-rail'))) return
+      hide()
+    }
+    const selection = () => { if (window.getSelection()?.isCollapsed === false) hide() }
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('selectionchange', selection)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('blur', hide)
+    return () => {
+      document.removeEventListener('pointerdown', down, true)
+      document.removeEventListener('selectionchange', selection)
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('blur', hide)
+    }
+  }, [revealed])
+
   // 右键：有选中文字时不拦截（保留系统「拷贝」）；触屏长按引起的 contextmenu 交给长按
   const press = useRef<{ x: number; y: number; timer: number; fired: boolean } | null>(null)
   const onContextMenu = (e: React.MouseEvent) => {
     if (!any) return
-    if (press.current || (e.nativeEvent as PointerEvent).pointerType === 'touch') { e.preventDefault(); return }
     if (String(window.getSelection() ?? '').trim()) return
+    if (press.current || (e.nativeEvent as PointerEvent).pointerType === 'touch') {
+      if (!(e.target as Element).closest(interactive)) e.preventDefault()
+      return
+    }
     e.preventDefault(); e.stopPropagation()
     trigger.current = box.current
     setOpen({ kind: 'menu', at: { top: e.clientY, bottom: e.clientY, left: e.clientX, right: e.clientX, width: 0, height: 0 }, point: true })
@@ -277,12 +307,27 @@ export function MessageShell({ a, children, after, rail: showRail = true, wide }
     setOpen({ kind: 'focus', frame: { top, bottom, left: r.left, right: r.right, width: r.width, height: bottom - top }, area: { top: scroller.top, bottom: scroller.bottom }, radius: cutCorners(getComputedStyle(b), top > r.top, bottom < r.bottom) })
   }
   const onPointerDown = (e: React.PointerEvent) => {
-    if (e.pointerType !== 'touch' || !any) return
+    if (e.pointerType !== 'touch' || !e.isPrimary || !any) return
+    const target = e.target as Element
+    if (!box.current?.contains(target) || target.closest(interactive) || window.getSelection()?.isCollapsed === false) return
     const p = { x: e.clientX, y: e.clientY, fired: false, timer: 0 }
-    p.timer = window.setTimeout(() => { p.fired = true; openFocus() }, LONG_PRESS_MS)
+    p.timer = window.setTimeout(() => {
+      if (window.getSelection()?.isCollapsed === false) return
+      p.fired = true
+      setRevealed(false)
+      openFocus()
+    }, LONG_PRESS_MS)
     press.current = p
   }
-  const endPress = () => { const p = press.current; if (p) { clearTimeout(p.timer); setTimeout(() => { if (press.current === p) press.current = null }, 50) } }
+  const endPress = (e: React.PointerEvent) => {
+    const p = press.current
+    if (!p || !e.isPrimary) return
+    clearTimeout(p.timer)
+    press.current = null
+    if (e.type === 'pointerup' && !p.fired && hasRail && isBubbleText(e.target as Element) && window.getSelection()?.isCollapsed !== false) {
+      setRevealed(v => !v)
+    }
+  }
   const onPointerMove = (e: React.PointerEvent) => { const p = press.current; if (p && !p.fired && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_MOVE_PX) { clearTimeout(p.timer); press.current = null } }
 
   // 长按浮层：滚动、窗口变化、切后台、失焦都关闭
@@ -296,15 +341,17 @@ export function MessageShell({ a, children, after, rail: showRail = true, wide }
     return () => { window.removeEventListener('resize', off); window.removeEventListener('blur', off); document.removeEventListener('visibilitychange', vis); th?.removeEventListener('scroll', off); th?.removeEventListener('wheel', off) }
   }, [focusOpen])
 
-  const btn = (name: string, label: string, on: (el: HTMLElement) => void, extra?: Record<string, unknown>) => (
-    <button type="button" className="icon-btn" aria-label={label} data-tip={label} onClick={(e) => on(e.currentTarget)} {...extra}><Icon name={name} /></button>
-  )
   const isA = a.role === 'assistant'
   // 消息操作只留一个「⋯」（更多选项）：心情 / 回复 / 复制都在菜单里，桌面和触屏同一条栏，不再外露 ☺ / ↩。
   // 卡自己带恒显的「…」（framed）时整条栏不画——菜单照样能开：右键 / ContextMenu 键 / Shift+F10 / 长按
-  const rail = any && showRail && !a.framed && (a.canReact || a.canReply || a.canCopy) && (
-    <div className={`msg-rail ${open ? 'open' : ''}`} role="toolbar" aria-label={t('消息操作')}>
-      {btn('more', t('更多选项'), (el) => { trigger.current = el; setOpen({ kind: 'menu', at: rectOf(el.getBoundingClientRect()) }) }, { 'aria-haspopup': 'menu', 'aria-expanded': open?.kind === 'menu' })}
+  const rail = hasRail && (
+    <div className={`msg-rail${open ? ' open' : revealed ? ' revealed' : ''}`} role="toolbar" aria-label={t('消息操作')}>
+      <button type="button" className="icon-btn" aria-label={t('更多选项')} aria-haspopup="menu" aria-expanded={open?.kind === 'menu'}
+        onClick={e => {
+          trigger.current = e.currentTarget
+          setRevealed(false)
+          setOpen({ kind: 'menu', at: rectOf(e.currentTarget.getBoundingClientRect()) })
+        }}><Icon name="more" /></button>
     </div>
   )
   const align = isA ? 'start' : 'end'

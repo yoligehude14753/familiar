@@ -128,7 +128,7 @@ async def test_share_without_a_public_entry_gives_no_link(client, app):  # noqa:
     w, _ = await connect(client, tok)
     md = app.artifacts.create("链接", "x", "markdown")
     e = (await w.req("artifacts.share", {"artifact_id": md["artifact_id"], "link": True}))["error"]
-    assert e["code"] == "no_public_base" and "设置 › 连接" in e["message"]
+    assert e["code"] == "no_public_base" and e["message"] == "Agent Computer 还没有对外地址，请在 设置 › 设备 里打开「在外面也能连回电脑」。"
     assert e["message"] and "192.168" not in json.dumps(e, ensure_ascii=False)
     assert app.artifacts.is_shared(md["artifact_id"]) is False
 

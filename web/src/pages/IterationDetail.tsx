@@ -7,7 +7,7 @@
 // 从这一版重跑（FIX-12 / Review §2.6）分两步，都在同一个弹层里：
 //   第一步「预填」：指令（可改）和整批输入版本，准备只创建新线并冻结原线。
 //   第二步「核对」：调 iterations.fork 后，后端把它按快照搬走的那份列回来 —— 每个文件的 sha_status
-//   （还是当时那份 / 后来改过 / 现在没有这份）、当时 sha 与现在 sha 的短对比、带过去的文件数、新线版本（v0.1-r1）。
+//   （还是当时那份 / 后来改过 / 现在没有这份）、带过去的文件数、新线版本（v0.1-r1）。
 //   核对后另行确认，才把编辑后的指令和可选模型来源发给新项目。
 //   为什么预填要等后端回：现在磁盘上那份的 sha 只有后端算得出来（前端没有文件句柄），
 //   而预填里的 current_sha / sha_status 就来自 fork 的回执（iteration/fork.py 的 ForkPrefillDTO），所以
@@ -253,13 +253,10 @@ export function IterationDetail({ pid, it }: { pid: string; it: string }) {
 // 从这一版重跑：预填弹层（迭代详情页与检视报告页共用）
 // ---------------------------------------------------------------------------
 
-/** sha 只给前 8 位：整串 64 位在上屏时没有信息量，要对比的是「是不是同一份」 */
-const shortSha = (s: string | null | undefined) => (s ? String(s).slice(0, 8) : '')
-
 /** 后端码 -> 这次重跑语境下的一句话（code 本身不上屏） */
 function forkErrorText(code: string | null | undefined): string | null {
   switch (code) {
-    case 'not_implemented': return t('这一版暂时搬不过来：这台机器上没有它当时的文件留存（账本里这一版也没记下任何文件），重跑要按当时那份文件来，取不到就不装作做成了。')
+    case 'not_implemented': return t('这一版没有保存当时的文件，暂时不能重跑。')
     case 'not_found': return t('找不到该版本或选定的输入，请恢复文件或切换输入版本后重试。')
     case 'timeout': case 'disconnected': case 'bad_shape': return t('未确认新项目是否已创建，请先查看项目列表，避免重复创建。')
     case 'bad_request': return t('这次没准备成：参数对不上，刷新这一页再试。')
@@ -276,18 +273,18 @@ function forkErrorSteps(code: string | null | undefined): string[] {
   switch (code) {
     case 'not_implemented':
       return [
-        t('在这个项目页跑一次「重建」（iterations.rebuild）：它会按账本重排历史，并顺手把这个项目的版本库补建起来，之后再回来重跑。'),
-        t('或者换一版有文件变更的迭代来重跑：这一版当时什么都没改，没有可搬的文件树。'),
-        t('这台机器要是连 git 都没有，只有上面第一步补建不上——那就先用有版本库的项目重跑，或把这台机器的 git 装好。'),
+        t('在项目页点击「重建」整理版本记录，然后回来重跑。'),
+        t('也可以选择有文件改动的版本重跑。'),
+        t('重建版本记录需要在 Agent Computer 上安装 Git。'),
       ]
     case 'project_frozen': return [t('打开派生出来的那条线，在那边接着做；原项目只读。')]
-    case 'bad_request': return [t('刷新这一页再试；还不行就去项目页看一眼账本有没有坏行。')]
+    case 'bad_request': return [t('请刷新后重试。如果仍然失败，请在项目页检查版本记录。')]
     default: return []
   }
 }
 
 function sourceLabel(source: Source) {
-  const title = [source.name || source.id, source.model].filter(Boolean).join(' · ')
+  const title = [source.name, source.model].filter(Boolean).join(' · ') || t('未命名模型')
   return source.paid ? t('{0}（付费）', title) : title
 }
 
@@ -562,7 +559,7 @@ function RerunPrefill({ result, editedPrompt }: { result: ForkResult; editedProm
           <span className="chip ok">{t('已从 {0} 派生 {1}', result.target_version || t('这一版'), result.version || t('新的一条线'))}</span>
           {typeof result.files === 'number' && <span className="chip">{t('带过去 {0} 个文件', result.files)}</span>}
           {mode && <span className="chip">{t('这批按「{0}」重来', inputModeLabel(mode))}</span>}
-          {ledgerMode && <span className="chip warn">{t('按账本清单搬的')}</span>}
+          {ledgerMode && <span className="chip warn">{t('按文件清单恢复')}</span>}
         </div>
         <div className="t-caption" style={{ marginTop: 6 }}>
           {t('共 {0} 份：{1} 份没变、{2} 份后来改过、{3} 份现在没有', rows.length, count('match'), count('changed'), count('missing'))}
@@ -576,7 +573,7 @@ function RerunPrefill({ result, editedPrompt }: { result: ForkResult; editedProm
           <div className="card sq flat" style={{ marginTop: 8 }} role="status">
             <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
               <Icon name="warn" size={16} />
-              <span className="t-body grow">{t('这 {0} 份文件账本里有、现在这台机器上找不到了，没有搬过去', missing.length)}</span>
+              <span className="t-body grow">{t('版本记录中的 {0} 份文件已找不到，未能恢复。', missing.length)}</span>
             </div>
             <div className="t-caption" style={{ marginTop: 4 }}>
               {missing.map((rel) => <div key={rel} className="ellipsis" title={rel}>{rel}</div>)}
@@ -620,8 +617,6 @@ function RerunPrefill({ result, editedPrompt }: { result: ForkResult; editedProm
                     <span className={`chip ${shaStatusTone(f.sha_status)}`}>{shaStatusLabel(f.sha_status)}</span>
                   </div>
                   <div className="row wrap t-caption" style={{ gap: 10, marginTop: 2 }}>
-                    <span>{t('当时 {0}', shortSha(f.sha) || t('没读到'))}</span>
-                    <span>{t('现在 {0}', shortSha(f.current_sha) || t('没有这份'))}</span>
                     {f.bytes != null && <span>{fmtBytes(f.bytes)}</span>}
                   </div>
                 </div>

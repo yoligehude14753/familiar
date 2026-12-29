@@ -14,7 +14,7 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from ..base import design
+from ..base import design, locale as i18n
 from ..conf import switches
 from . import proactive_settings as ps
 from ..store.db import now
@@ -196,6 +196,12 @@ class ImPatrol:
         self._hint_contentless(pkg, app_name)  # 第一条就说（N-01，原来要连着 3 条）；每个 App 只说一次
 
     def where(self, pkg: str, app_name: str) -> str:
+        if i18n.effective(self.app) == "en":
+            if pkg in ("org.telegram.messenger", "org.telegram.messenger.web"):
+                return "Turn on message previews for chats and groups in Telegram › Settings › Notifications and Sounds"
+            if pkg in ("com.tencent.mm", "com.tencent.wework"):
+                return f"Turn on message previews in {app_name} › Me › Settings › Message Notifications"
+            return f"Turn on message previews in the notification settings for {app_name}"
         w = pol().get("contentless.where", {}) or {}
         return str(w.get(pkg) or w.get("default") or "在「{app}」的设置里找「通知」，打开「通知显示消息详情」").replace("{app}", app_name)
 
@@ -207,8 +213,9 @@ class ImPatrol:
         ex = getattr(self.app, "proactive_exits", None)
         if ex is None:
             return
-        it = ex.post(exit="notice", seen=f"{app_name}的通知只写「收到一条消息」，看不到是谁、说了什么",
-                     did=f"这样我巡检时没法替你看这些消息要不要回。想让我看到的话：{self.where(pkg, app_name)}。只要说一次，打开后就不用管了。",
+        en = i18n.effective(self.app) == "en"
+        it = ex.post(exit="notice", seen=f"{app_name} notifications hide the sender and message." if en else f"{app_name} 的通知不显示发件人和消息内容。",
+                     did=self.where(pkg, app_name) + ("." if en else "。"),
                      button=ex.program_button("fix"), topic=key, kind="im_hint", payload={"open": "settings.data_sources", "package": pkg})
         if it is not None:  # 主动消息模块关着时没出去，下次再说
             hinted[key] = now()
@@ -239,8 +246,11 @@ class ImPatrol:
         ex = getattr(self.app, "proactive_exits", None)
         if ex is None:
             return
-        it = ex.post(exit="notice", seen=f"{app_name}里的「{conv}」设了免打扰，这几天常有新消息，手机不会提醒你",
-                     did=f"我巡检时还会看它。想及时知道的话，在{app_name}里打开「{conv}」，右上角进设置关掉「消息免打扰」。",
+        en = i18n.effective(self.app) == "en"
+        it = ex.post(exit="notice", seen=(f"“{conv}” in {app_name} is muted and has been active lately." if en
+                                         else f"{app_name} 里的「{conv}」设了免打扰，最近常有新消息。"),
+                     did=(f"To get alerts, open the chat in {app_name} and turn notifications back on." if en
+                          else f"想及时收到提醒，可以在 {app_name} 的会话设置里关掉「消息免打扰」。"),
                      button=ex.program_button("fix"), topic=f"muted:{conv}"[:40], kind="im_hint", payload={"open": "settings.data_sources", "package": pkg})
         if it is not None:
             hinted[key] = now()
@@ -251,12 +261,16 @@ class ImPatrol:
         if not self.on():
             return []
         p = pol()
+        en = i18n.effective(self.app) == "en"
         if source == SIDES[0]:
-            return [f"{c.get('app') or k} 的通知不显示消息内容：{self.where(k, str(c.get('app') or k))}"
+            return [(f"{c.get('app') or k} notifications hide message previews. " if en else f"{c.get('app') or k} 的通知不显示消息内容。")
+                    + self.where(k, str(c.get('app') or k))
                     for k, c in _j(self.db.kv_get(CONTENTLESS), {}).items() if int(c.get("count") or 0) >= 1]
         if source == SIDES[1]:
             d = int(p.get("muted.min_days", 3))
-            return [f"「{c.get('conv')}」（{c.get('app')}）设了免打扰，常有新消息" for c in _j(self.db.kv_get(MUTED), {}).values() if len(c.get("days") or []) >= d]
+            return [(f"“{c.get('conv')}” in {c.get('app')} is muted and has been active lately." if en
+                     else f"「{c.get('conv')}」（{c.get('app')}）设了免打扰，常有新消息")
+                    for c in _j(self.db.kv_get(MUTED), {}).values() if len(c.get("days") or []) >= d]
         return []
 
     # ---------- 3. 主动读未读的安排 ----------
@@ -287,7 +301,7 @@ def routes(app) -> "list[Route]":
 
         ip = getattr(app, "im_patrol", None)
         if ip is None:
-            raise RpcError("unavailable", "消息巡检没有加载")
+            raise RpcError("unavailable", "Message checks are unavailable." if i18n.effective(app) == "en" else "暂时无法检查消息。")
         return ip.plan()
 
     return [Route("im_patrol.plan", plan, owner="U19-proactive", kind="read")]

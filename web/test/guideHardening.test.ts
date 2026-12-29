@@ -15,6 +15,7 @@ import {
   ONBOARDING_VERSION, clearGuideReplay, completeOnboarding, completeParams, guideReplayPending, readOutcome, readState, requestGuideReplay,
   resetGuideReopen, subscribeGuideReplay, watchGuideState, type OnboardingState,
 } from '../src/lib/onboarding'
+import { setModuleTable } from '../src/lib/modules'
 import { resendSafe } from '../src/lib/net'
 
 type Call = { method: string; params: any }
@@ -76,7 +77,11 @@ function captureWarn(): { lines: string[]; restore: () => void } {
   return { lines, restore: () => { console.warn = old } }
 }
 
-beforeEach(() => { clearGuideReplay(); resetGuideReopen() })
+beforeEach(() => {
+  clearGuideReplay()
+  resetGuideReopen()
+  setModuleTable({ onboarding: { enabled: true } })
+})
 
 // ── ① G2：首读失败分类 + 重连后自动重试一次 ──────────────────────────────
 
@@ -218,14 +223,37 @@ test('⑩ 幂等：连点两次只发一次 onboarding.reopen（1 s 内合并）
   await requestGuideReplay(core)
   assert.equal(core.calls.filter((c) => c.method === 'onboarding.reopen').length, 1, '1 s 内的重复点击被合并掉')
   assert.equal(core.completed, false)
+  await completeOnboarding(core)
+  clearGuideReplay()
+  assert.equal(await requestGuideReplay(core), true, '本轮结束后立即重看也要让其他设备收到重播')
+  assert.equal(core.calls.filter((c) => c.method === 'onboarding.reopen').length, 2)
 })
 
 // ── 接线守卫：上面这些真的被组件 / 设置页用到（不是只在测试里成立） ────────
 
-test('接线：覆盖层走 watchGuideState + 一行小字，设置页有「重新看一遍引导」入口', () => {
+test('关闭引导后不请求重播，也不留下等下次开启才触发的本地标记', async () => {
+  const core = mockCore()
+  setModuleTable({ onboarding: { enabled: false } })
+  assert.equal(await requestGuideReplay(core), false)
+  assert.deepEqual(core.calls, [])
+  assert.equal(guideReplayPending(), false)
+  assert.equal(readOutcome(err('module_disabled')), 'off')
+})
+
+test('开启时重播被拒绝，连续点击也不能变成本地成功', async () => {
+  const core = { request: async () => { throw err('module_disabled') } }
+  for (let i = 0; i < 2; i++) {
+    await assert.rejects(requestGuideReplay(core), { code: 'module_disabled' })
+    assert.equal(guideReplayPending(), false)
+  }
+})
+
+test('接线：首读失败可见、能重试，关于页只在模块开启时显示重播', () => {
   const guide = readFileSync('src/components/FirstRunGuide.tsx', 'utf8')
   assert.ok(guide.includes('watchGuideState'), '首读走带分类与重连重试的读（G2）')
   assert.ok(guide.includes('role="status"') && guide.includes('frg-retry'), '读失败上屏一条不打扰的提示')
+  assert.ok(guide.includes('setBad(true)') && guide.includes("t('重试')") && guide.includes('setAttempt(n => n + 1)'))
+  assert.ok(guide.includes("useModule('onboarding')"), 'onboarding 模块关掉时整层不出')
   assert.ok(guide.includes('clearGuideReplay'), '⑨ 走完清掉重播标记')
   const lib = readFileSync('src/lib/onboarding.ts', 'utf8')
   assert.ok(lib.includes("'onboarding.state'") && lib.includes("'onboarding.complete'"), 'RPC 名字照契约')
@@ -233,4 +261,7 @@ test('接线：覆盖层走 watchGuideState + 一行小字，设置页有「重�
   const settings = readFileSync('src/pages/Settings.tsx', 'utf8')
   assert.ok(settings.includes('requestGuideReplay(c)'), '⑨ 设置里能主动「重新看一遍引导」，且把 Core client 传进去')
   assert.ok(settings.includes('重新看一遍引导'))
+  assert.ok(settings.includes("const onboardingOn = useModule('onboarding')") && settings.includes('{onboardingOn && <button'))
+  assert.ok(!settings.includes('引导会在主界面上再出现一次'))
+  assert.ok(!readFileSync('test/firstRunGuide_e2e.mjs', 'utf8').includes('frame.modules'))
 })

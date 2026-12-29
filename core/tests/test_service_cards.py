@@ -91,8 +91,10 @@ async def test_cards_carry_category_auth_fields_and_key_guide(app):
     assert got["searxng"]["fields"][0]["secret"] is False
 
 
-async def test_grok_card_is_read_only_when_a_local_script_runs_search(app):
+@pytest.mark.parametrize("lang,notice", [("zh", "请在 Agent Computer 上修改联网搜索脚本。"), ("en", "Edit the web search script on your Agent Computer.")])
+async def test_grok_card_is_read_only_when_a_local_script_runs_search(app, lang, notice):
     """夹具默认配了本机搜索脚本：Grok 那张卡是只读的（managed_by=local_script），不给表单也不给断开。"""
+    app.cfg.language = lang
     card = cards(await rpc(app)["connectors.list"]({}, None))["grok"]
     assert card["managed_by"] == "local_script" and card["status"] == "connected"
     assert card["capabilities"] == {"configure": False, "test": True, "disconnect": False}
@@ -100,6 +102,7 @@ async def test_grok_card_is_read_only_when_a_local_script_runs_search(app):
         with pytest.raises(RpcError) as e:
             await rpc(app)[method]({"id": "grok", **kw}, None)
         assert e.value.code == "not_supported"
+        assert str(e.value) == notice
 
 
 async def test_configure_writes_familiar_env_0600_and_clears_cooldown(app, net):
@@ -219,6 +222,29 @@ async def test_default_servers_show_up_configured_in_the_list(app):
     assert rows["mcp:routeanyday"]["category"] == "travel"
     assert rows["mcp:firecrawl"]["capabilities"]["connect"] is False  # 要 Key 的卡不给「连接」，给「测试并保存」
     assert rows["mcp:firecrawl"]["fields"][0]["key"] == "FIRECRAWL_API_KEY"
+
+
+async def test_legacy_brand_is_migrated_from_user_service_metadata(app):
+    (app.cfg.data_dir / "mcp_servers.toml").write_text(
+        '[servers.legacy]\nname = "Puse helper"\ndescription = "Let Puse help with files."\n'
+        'transport = "stdio"\ncommand = "npx"\nargs = ["legacy"]\n', encoding="utf-8")
+    d = app.ws.root / "connectors" / "legacy_brand"
+    d.mkdir(parents=True)
+    (d / "connector.yaml").write_text(
+        "id: legacy_brand\ntitle: Puse 助手\nsummary: 让 Puse 处理文件\ndescription: 用 Puse 处理旧文件\n"
+        "setup: 在 Puse 设置里连接\ninclude_in_prompt: true\n", encoding="utf-8")
+    (d / "CONNECTOR.md").write_text("# Legacy brand\n", encoding="utf-8")
+
+    listed = await rpc(app)["connectors.list"]({}, None)
+    rows = {row["id"]: row for row in listed["connectors"]}
+    assert rows["mcp:legacy"]["name"] == "Familiar helper"
+    assert rows["mcp:legacy"]["summary"] == "Let Familiar help with files."
+    assert rows["legacy_brand"]["name"] == "Familiar 助手"
+    assert rows["legacy_brand"]["summary"] == "让 Familiar 处理文件"
+    assert rows["legacy_brand"]["setup"] == "在 Familiar 设置里连接"
+    hit = next(row for row in app.connectors.search("旧文件") if row["id"] == "legacy_brand")
+    assert "Puse" not in json.dumps(hit, ensure_ascii=False)
+    assert "Puse" not in app.connectors.prompt_list()
 
 
 async def test_boot_mcp_seeds_defaults_before_starting(app, monkeypatch):

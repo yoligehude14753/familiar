@@ -139,10 +139,15 @@ async def test_unknown_how_is_refused_and_kv_stop_is_no_longer_read(app, fake_ll
 
 
 # ---------- 立即发送 / 清空对话不再多写停止汇报 ----------
-async def test_send_now_writes_no_stop_report(mt, fake_llm, fake_mail):
+async def test_send_now_writes_no_stop_report(mt, fake_llm, fake_mail, monkeypatch):
+    from pam.model import concurrency
+
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)
     app, r = mt, rpc(mt)
     turn = await _running_turn(app, fake_llm)
-    queued = (await r.call("chat.stream", {"text": "马上要这一条"}))["message_id"]
+    ack = await r.call("chat.stream", {"text": "马上要这一条"})
+    assert ack["delivery"] == "queue" and ack["queued"] is True
+    queued = ack["message_id"]
     fake_llm.push("好，这一条")
     await r.call("chat.queue.send_now", {"message_id": queued})
     await asyncio.wait({turn})
@@ -154,6 +159,7 @@ async def test_send_now_writes_no_stop_report(mt, fake_llm, fake_mail):
     assert _stop_reports(app) == []
     assert _done_events(app)[0]["how"] == "follow_up"
     assert _input_meta(app).get("stopped") is True  # 被停的那条输入照样记
+    assert app.db.one("SELECT status FROM hybrid_inputs WHERE message_id=?", (queued,))["status"] == "succeeded"
 
 
 async def test_clear_chat_writes_no_stop_report(mt, fake_llm, fake_mail):

@@ -46,7 +46,7 @@ SERVICE_TIERS = frozenset({"standard", "priority", "ultrafast", "flex"})
 # 字节级预筛的 key（CONTRACT §9）：一行里一个都不命中 → 直接不 json.loads。
 # 前四个是 §9 点名的 info key（`b'"token'` 故意不带收尾引号，`"token"` / `"tokens"` / `"token_usage"` 都算命中）；
 # 后四个是 Claude Code 的引导 / 元信息行可能带的字段——丢了它们会丢 cwd、sessionId、entrypoint（human 判定要用）。
-CLAUDE_MARKS = (b'"usage"', b'"token', b'"timestamp"', b'"message"',
+CLAUDE_MARKS = (b'"message"', b'"timestamp"', b'"usage"', b'"token',
                 b'"cwd"', b'"sessionId"', b'"session_id"', b'"entrypoint"')
 
 
@@ -83,12 +83,20 @@ def _row_cwd(row: dict, message: dict) -> str:
 def _parse_file(source, p: Path, *, year: int, tz: tzinfo | None) -> list[Session]:
     """一个 Claude 文件可能在同一 session 内切换 cwd：按真实活动目录拆成多段 Session，每段独立保留来源；
     多目录文件无归属的记录只保留计量，不保留正文或项目。"""
-    rows = list(iter_rows(p, CLAUDE_MARKS))
+    rows = []
     y_start, y_end = year_window(year, tz)
     groups: dict[str, list[dict]] = {}
     missing = []
-    for row in rows:
+    for row in iter_rows(p, CLAUDE_MARKS):
         message = row.get("message") if isinstance(row.get("message"), dict) else {}
+        # 分目录前只保留后面会读取的正文。工具回显、图片和助手输出不随整份文件驻留。
+        row.pop("toolUseResult", None)
+        if message:
+            if row.get("type") == "user" or (message.get("role") or row.get("role")) == "user":
+                message["content"] = text_of(message.get("content"))
+            else:
+                message.pop("content", None)
+        rows.append(row)
         ts = to_epoch(row.get("timestamp") or row.get("time") or message.get("timestamp"))
         if ts is None or not (y_start <= ts < y_end):
             continue

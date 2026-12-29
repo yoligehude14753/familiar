@@ -74,6 +74,8 @@ private class ScrollBrain(private val wrap: String) : VisionBrain {
 }
 
 class PhoneFastTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     private val req = PhoneTaskRequest(goal = "把这段话发给小周", runId = "prun_fast", appHint = "某聊天 App", constraints = NO_CONSTRAINTS, sessionId = NO_SESSION)
 
     @Test fun draftTextInTheInputBoxIsNotAButtonLabel() {
@@ -132,7 +134,7 @@ class PhoneFastTest {
         val brain = ScrollBrain("""{"countdown":null,"action":"scroll","direction":"up"}""")
         val out = VisionLoop(StuckPort(), brain, { _, _, _, _, _, _ -> PhoneApproval(true, "") }, pause = {}).run(req, StopSignal())
         assertEquals("failed", out.outcome)
-        assertTrue(out.message!!.contains("在没变的屏幕上做同一件事（往上翻）"))
+        assertTrue(out.message!!.contains("「往上翻」后页面没有变化"))
     }
 
     @Test fun treeEnginePromptsStopOnceTheJobIsDone() {

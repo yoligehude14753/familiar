@@ -64,6 +64,7 @@ class _ReportJob:
     progress: str = ""
     history: list[str] = field(default_factory=list)
     detached: bool = False
+    delivering: bool = False  # 生成已结束，仍在等原回合交还会话或提交消息/卡片
     stopped_by: str = ""
     subscribers: set[str] = field(default_factory=set)
     delivered_sessions: set[str] = field(default_factory=set)
@@ -313,7 +314,7 @@ def schedule_pending_recovery(app: "App") -> None:
 def _stage_label(stage: str, lang: str) -> str:
     en = lang == "en"
     if stage == "scanning":
-        return "Scanning local annual records" if en else "正在扫描本机年度记录"
+        return "Scanning annual records" if en else "正在扫描年度记录"
     if stage == "analyzing":
         return "Analyzing themes and narrative" if en else "正在整理项目主题与叙事"
     if stage == "rendering":
@@ -354,7 +355,7 @@ def _remember_recent(job: _ReportJob) -> None:
 
 
 def _release_if_settled(job: _ReportJob) -> None:
-    if job.done_event.is_set() and not job.worker_active.is_set() and _JOBS.get(job.key) is job:
+    if job.done_event.is_set() and not job.delivering and not job.worker_active.is_set() and _JOBS.get(job.key) is job:
         _JOBS.pop(job.key, None)
 
 
@@ -398,7 +399,7 @@ def delegated_view(key: str) -> dict[str, Any] | None:
         return None
     if job.stopped_by:
         status = "cancelled"
-    elif not job.done_event.is_set():
+    elif not job.done_event.is_set() or job.delivering:
         status = "running"
     elif job.error is not None or not isinstance(job.result, dict) or not job.result.get("ok"):
         status = "error"
@@ -424,7 +425,9 @@ class _DelegatedSource:
         data_key = rpc._data_dir_key(app)
         out: list[dict[str, Any]] = []
         for job in list(_JOBS.values()):
-            if job.key[0] != data_key or not job.detached or job.done_event.is_set() or job.stopped_by:
+            if job.key[0] != data_key or not job.detached or job.stopped_by:
+                continue
+            if job.done_event.is_set() and not job.delivering:
                 continue
             if sid and sid not in job.subscribers:
                 continue
@@ -454,7 +457,7 @@ class _DelegatedSource:
         job = _find_job(key)
         if job is None:
             raise KeyError(key)
-        if job.done_event.is_set():
+        if job.done_event.is_set() and not job.delivering:
             return {"status": "cancelled" if job.stopped_by else "finished"}
         job.stopped_by = job.stopped_by or "user"
         _record_progress(job, "cancelled", "Stopped by user" if job.lang == "en" else "用户已停止后台生成")
@@ -538,7 +541,7 @@ def prepare_delivery_card(app: "App", session_id: str, result: dict[str, Any]) -
         result["preview"].get("presentation_id") or card_id(result["preview"].get("embed_token"))) else result
     chosen_tok = chosen.get("embed_token")
     chosen_pid = chosen.get("presentation_id") or card_id(chosen_tok)
-    return result, (str(chosen_pid) if chosen_pid else None), (str(chosen_tok) if chosen_tok else None)
+    return rpc.chat_card_result(result), (str(chosen_pid) if chosen_pid else None), (str(chosen_tok) if chosen_tok else None)
 
 
 def _completion_copy(job: _ReportJob, result: dict[str, Any] | None, error: BaseException | None) -> tuple[str, str]:
@@ -549,14 +552,7 @@ def _completion_copy(job: _ReportJob, result: dict[str, Any] | None, error: Base
         if en:
             return title, f"Your {title} is ready. Open the card below to browse it."
         return title, f"{title} 已经在后台整理好了，点开下方卡片就能翻看。"
-    detail = ""
-    if isinstance(result, dict):
-        detail = str(result.get("note") or result.get("error") or "").strip()
-    elif error is not None:
-        detail = str(error).strip()
-    if en:
-        return title, f"Background generation of your {title} did not complete: {detail or 'please try again later'}."
-    return title, f"后台整理 {title} 没做成：{detail or '请稍后再试'}。"
+    return title, rpc.failure_message(result, lang)
 
 
 def _turns_of(app: "App") -> Any:
@@ -591,9 +587,12 @@ def _mark_origin_turn(app: "App", job: _ReportJob, sid: str, ctx: Any) -> None:
 
 
 def _origin_turn_active(app: "App", sid: str, turn_id: str) -> bool:
-    """发起回合是否仍在跑（TurnRegistry 的持有句柄还是那一轮；无 holder 时退回 busy）。"""
+    """只等发起年报的那一轮；同一聊天后来进入的回合既不能遮住它，也不该拖住交付。"""
     turns = _turns_of(app)
     if turns is not None:
+        handles = getattr(turns, "active_handles", None)
+        if callable(handles):
+            return bool(turn_id) and any(h.turn_id == turn_id for h in handles(sid))
         holder_fn = getattr(turns, "holder", None)
         if callable(holder_fn):
             try:
@@ -602,7 +601,11 @@ def _origin_turn_active(app: "App", sid: str, turn_id: str) -> bool:
                 return False
             if holder is None:
                 return False
-            return not turn_id or str(getattr(holder, "turn_id", "") or "") == turn_id
+            # 记不下来源回合 id（旧调用方 / 无 holder）时不能把它当成「永远匹配任意前台回合」，
+            # 否则后面任何一个被阻塞的回合都会让后台交付无限等待。
+            if not turn_id:
+                return False
+            return str(getattr(holder, "turn_id", "") or "") == turn_id
         busy_fn = getattr(turns, "busy", None)
         if callable(busy_fn):
             try:
@@ -619,12 +622,48 @@ def _origin_turn_active(app: "App", sid: str, turn_id: str) -> bool:
     return False
 
 
+def _origin_turn_blocked(app: "App", sid: str, turn_id: str) -> bool:
+    """发起回合是否正卡在等用户确认：被阻塞的回合不再拖住后台交付。"""
+    turns = _turns_of(app)
+    holder_fn = getattr(turns, "holder", None) if turns is not None else None
+    if callable(holder_fn):
+        try:
+            holder = holder_fn(sid)
+        except _DELIVERY_ERRORS:
+            holder = None
+        if (holder is not None and getattr(holder, "turn_id", "") == turn_id
+                and (getattr(holder, "blocked", False) or getattr(holder, "waiting", False))):
+            return True
+    # 真实 App：只认「这一轮自己」正在等的审批卡（旧 detached / parked 卡不算阻塞，不能因此抢先插卡）。
+    db = getattr(app, "db", None)
+    one = getattr(db, "one", None) if db is not None else None
+    if callable(one) and turn_id:
+        try:
+            row = one("SELECT 1 AS x FROM approvals WHERE session_id=? AND turn_id=? AND status='pending' LIMIT 1",
+                      (sid, turn_id))
+        except _DELIVERY_ERRORS:
+            pass
+        else:
+            return row is not None
+    sentinel = getattr(app, "sentinel", None)
+    waiting = getattr(sentinel, "waiting", None) if sentinel is not None else None
+    if callable(waiting):
+        try:
+            return bool(waiting(sid, turn_id))
+        except _DELIVERY_ERRORS:
+            return False
+    return False
+
+
 async def _wait_origin_turn(app: "App", sid: str, job: _ReportJob) -> None:
-    """后台完成推卡前，等发起回合把「已转入后台」的回复落盘 / 收尾，保证卡片始终排在那句话之后。"""
+    """后台完成推卡前，等发起回合把「已转入后台」的回复落盘 / 收尾，保证卡片始终排在那句话之后；
+    发起回合若被审批卡阻塞，不再无限等待，直接交付卡片。"""
     if sid not in job.origin_turns and job.origin_sid != sid:
         return
     turn_id = job.origin_turns.get(sid, job.origin_run_id if job.origin_sid == sid else "")
     while _origin_turn_active(app, sid, turn_id):
+        if _origin_turn_blocked(app, sid, turn_id):
+            return
         await asyncio.sleep(0.02)
 
 
@@ -681,6 +720,29 @@ def _deliver_to_session(app: "App", sid: str, job: _ReportJob) -> bool:
 
 async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | None,
                    exclude: dict[str, Any] | None) -> None:
+    try:
+        if not await _generate_job(app, job, force=force, language=language, exclude=exclude):
+            return
+        if job.detached and not job.stopped_by:
+            # done_event 只唤醒短等者。直推会发出新的 message_start，后台件数必须等
+            # 消息和卡片提交后再减，届时由 Agent 按真实在途回合发出最终状态。
+            job.delivering = True
+            job.done_event.set()
+            await _deliver_subscribers(app, job)
+    finally:
+        job.delivering = False
+        job.token.on_publish = None
+        _JOB_TASKS.pop(job.job_id, None)
+        _remember_recent(job)
+        job.done_event.set()
+        _release_if_settled(job)
+        if job.detached:
+            _notify_delegated(app, job)
+
+
+async def _generate_job(app: "App", job: _ReportJob, *, force: bool, language: str | None,
+                        exclude: dict[str, Any] | None) -> bool:
+    """返回是否继续通知订阅者。产物或文件卡已失效时，终止这次交付。"""
     loop = asyncio.get_running_loop()
     last_notify = 0.0
 
@@ -737,11 +799,10 @@ async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | 
                     job.error = RuntimeError("年度总结产物或文件卡不可用")
                     job.result = None
                     _record_progress(job, "error", _stage_label("error", job.lang))
-                    return
+                    return False
                 _record_progress(job, "done", _stage_label("done", job.lang))
             else:
-                detail = str((job.result or {}).get("note") or (job.result or {}).get("error") or "")
-                _record_progress(job, "error", detail or _stage_label("error", job.lang))
+                _record_progress(job, "error", rpc.failure_message(job.result, job.lang))
     except asyncio.CancelledError:
         job.token.cancel()
         rpc._drop_flights_for_token(job.token)
@@ -759,20 +820,12 @@ async def _run_job(app: "App", job: _ReportJob, *, force: bool, language: str | 
         job.error = exc
         job.result = None
         if not job.stopped_by:
-            _record_progress(job, "error", str(exc) or _stage_label("error", job.lang))
+            _record_progress(job, "error", rpc.failure_message(None, job.lang))
         log.warning("年报独立后台任务异常 job=%s year=%s: %r", job.job_id, job.year, exc)
-    finally:
-        job.token.on_publish = None
-        _JOB_TASKS.pop(job.job_id, None)
-        _remember_recent(job)
-        job.done_event.set()
-        _release_if_settled(job)
-        _notify_delegated(app, job)
+    return True
 
-    if job.stopped_by:
-        return
-    # 让正在短等窗口内的调用方先拿到结果并记进 delivered_sessions，避免同一会话收到两份卡片。
-    await asyncio.sleep(0)
+
+async def _deliver_subscribers(app: "App", job: _ReportJob) -> None:
     pending = [sid for sid in list(job.subscribers) if sid and sid not in job.delivered_sessions]
     for sid in pending:
         await _wait_origin_turn(app, sid, job)
@@ -829,8 +882,11 @@ async def run_generate(app: "App", ctx: "ToolContext", *, force: bool, language:
     sid = str(getattr(ctx, "session_id", "") or "")
     year = int(clock.now_local().year)
     lang = language if language in ("zh", "en") else rpc._language(app)
+    remote_wm = await jobs_bg.current().thread(
+        rpc._remote_data_watermark, app, year, kind="annual_report", name="annual_report.watermark"
+    )
     key = (rpc._data_dir_key(app), year, lang, bool(force), rpc._exclude_key(exclude), rpc._env_key(),
-           rpc._remote_data_watermark(app, year))
+           remote_wm)
 
     existing = _JOBS.get(key)
     if existing is not None and (existing.stopped_by or existing.token.cancelled):
@@ -895,5 +951,5 @@ async def run_generate(app: "App", ctx: "ToolContext", *, force: bool, language:
     if job.error is not None:
         if isinstance(job.error, RpcError):
             raise job.error
-        return True, {"error": str(job.error)}
+        return True, {"error": rpc.failure_message(None, job.lang)}
     return True, (job.result if isinstance(job.result, dict) else {"error": "年度总结未产出结果"})

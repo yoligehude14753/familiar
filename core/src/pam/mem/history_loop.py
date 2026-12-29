@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import sqlite3
+from collections.abc import Iterable
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -29,6 +30,7 @@ from ..model import context_budget, llm_json, model_gate
 from ..model.segments import run_segments, split_by_budget
 from ..model.tokens import estimate_text_budget
 from . import privacy_scope, work_graph
+from .memory import display_brand
 from ..base.shown_path import project_label
 from ..store.db import dumps, missing_table, new_id, now
 
@@ -68,18 +70,86 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s\W_]+", "", str(s or "")).lower()
 
 
-_PATH_TOKEN = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|(?<![\w.])[\\/](?=[^\s\\/：:，,;；「」]+[\\/]))[^\s：，,;；「」\"'`]*")
+_PATH_TOKEN = re.compile(r"(?:[A-Za-z]:[\\/]|\\\\|(?<![\w.])[\\/](?=[^\s\\/：:，,;；「」（）()]+[\\/]))[^\s：，,;；「」（）()\"'`]*")
 _MEANINGLESS = re.compile(r"^(?:[0-9a-f]{6,}|\d{4}[-_.]?\d{2}[-_.]?\d{2}|\d+|tmp|temp|workspace|project|untitled|new)$", re.I)
+
+
+_ACTIONS = {
+    "context.agent_sessions": ("查询历史对话", "Search past chats"),
+    "memory.search": ("搜索记忆", "Search memories"),
+    "exec.run": ("执行命令", "Run command"), "system.run": ("执行命令", "Run command"),
+    "fs.read": ("读取文件", "Read file"), "fs.write": ("写入文件", "Write file"),
+    "device.invoke": ("操作设备", "Use device"),
+    "goal.history": ("目标历史", "Goal history"), "chat.history": ("聊天记录", "Chat history"),
+    "chat.stream": ("消息实时传输", "Message streaming"), "chat.vet": ("消息审核", "Message review"),
+    "browser.browse": ("浏览网页", "Browse web pages"), "browser.submit": ("提交网页表单", "Submit web form"),
+    "phone.task.tap": ("点击手机屏幕", "Tap phone screen"),
+}
+_ACTION = re.compile(r"(?<![\w.])\x60?(?:device\|\|)?(" + "|".join(map(re.escape, _ACTIONS)) + r")\x60?(?!\w)", re.ASCII)
+_SESSION = re.compile(r"(?<!\w)(?:会话\s*|对话\s*|session\s+)?\x60?session-[0-9a-f]+(?:-[0-9a-f]+)*\x60?(?!\w)(?: +(?=[\u4e00-\u9fff]))?", re.I | re.ASCII)
+
+
+def goal_text(text: str, lang: str = "zh") -> str:
+    """只整理面向用户的记录。候选的 source、任务游标和执行参数仍用原值。"""
+    if not text:
+        return text
+    if "session-" in text.lower():
+        text = _SESSION.sub("chat" if lang == "en" else "对话", text)
+    text = display_brand(text)
+    if "device_id=" in text or "device.invoke" in text:
+        text = re.sub(r"device\.invoke describe\([^)]+\)", "查看设备信息" if lang != "en" else "View device information", text)
+        text = re.sub(r"[（(]device_id=[\w.-]+[）)]", "", text)
+    if "." in text and any(prefix in text for prefix in ("context.", "memory.", "exec.", "system.", "fs.", "device.", "goal.", "chat.", "browser.", "phone.")):
+        text = _ACTION.sub(lambda m: _ACTIONS[m[1]][lang == "en"], text)
+    text = text.replace("往工作区外 exec", "在工作区外执行命令")
+    return re.sub(r"被守卫拦下?(?:，没执行)?", "因权限限制未执行", text)
+
+
+def _clip(text: str, limit: int) -> str:
+    """留出省略号的位置，不拆开括号或结尾的英文单词。"""
+    if len(text) <= limit:
+        return text
+    head = text[:limit - 1]
+    opened = []
+    for i, ch in enumerate(head):
+        if ch in "（(":
+            opened.append(i)
+        elif ch in "）)" and opened:
+            opened.pop()
+    if opened and opened[0]:
+        head = head[:opened[0]]
+    elif re.match(r"[A-Za-z0-9_./-]", text[len(head)]):
+        head = re.sub(r"[A-Za-z0-9_./-]+$", "", head) or head
+    if opened and not opened[0]:
+        head = head.lstrip("（( ")
+    return head.rstrip(" \n\t；。.…") + "…"
+
+
+def _join_parts(parts: Iterable[str]) -> str:
+    return "；".join(s for part in parts if (s := part.strip().rstrip("。；. \n\t\r")))
 
 
 def _tail(path: str) -> str:
     """路径里最后一段有意义的目录名（哈希、日期、纯数字这类机器起的名字不算）；没有返回空。"""
-    if path and not re.search(r"[\\/]", str(path)):  # Cursor 把路径压成 Users-用户-Documents-项目 这样的一段：去掉外层再当名字
-        return project_label(str(path))
-    parts = [p for p in re.split(r"[\\/]+", str(path or "").strip()) if p and not re.fullmatch(r"[A-Za-z]:", p)]
+    path = str(path or "").strip()
+    if not re.search(r"[\\/]", path):  # Cursor 把路径压成 Users-用户-Documents-项目 这样的一段：去掉外层再当名字
+        return project_label(path)
+    # 目录名里的「（Mac/Linux）」是一个整体，只有括号外的斜杠才分隔目录。
+    parts = []
+    start = depth = 0
+    for i, ch in enumerate(path + "/"):
+        if ch in "（(":
+            depth += 1
+        elif ch in "）)" and depth:
+            depth -= 1
+        elif ch in "/\\" and not depth:
+            part = path[start:i].strip()
+            if part and not re.fullmatch(r"[A-Za-z]:", part):
+                parts.append(part)
+            start = i + 1
     for p in reversed(parts[-2:]):
         if not _MEANINGLESS.match(p):
-            return p[:60]
+            return _clip(p, 60)
     return ""
 
 
@@ -87,11 +157,17 @@ def project_name(raw: str, path: str, tool: str, lang: str = "zh") -> str:
     """接过来的事的项目名，给卡片 / 目标标题用：模型给的名字里带着路径就取最后一段，机器起的目录名（日期、哈希）不当名字，
     都没有就用「{工具名} 里的项目」。不让本机路径原样出现在标题里（11-15 sunny：卡片标题是 C:\\Users\\…\\a5c4c19e）。"""
     raw = str(raw or "").strip()
-    if raw and (re.search(r"[\\/]", raw) or re.match(r"^[A-Za-z]:", raw)):
+    if re.search(r"[（(].*[\\/].*[）)]", raw) and not re.match(r"^(?:[A-Za-z]:)?[\\/]", raw):
+        raw = clean_title(raw, lang)
+    elif raw and (re.search(r"[\\/]", raw) or re.match(r"^[A-Za-z]:", raw)):
         raw = _tail(raw)
     elif raw and _MEANINGLESS.match(raw):
         raw = ""
-    return raw[:60] or _tail(path) or i18n.t("loop.projects.name_fallback", lang, tool=tool or "AI")
+    # 旧候选可能只剩路径末段和包住路径的右括号。
+    for left, right in (("（", "）"), ("(", ")")):
+        while raw.endswith(right) and raw.count(right) > raw.count(left):
+            raw = raw[:-1].rstrip()
+    return _clip(raw, 60) or _tail(path) or i18n.t("loop.projects.name_fallback", lang, tool=tool or "AI")
 
 
 def clean_title(title: str, lang: str = "zh") -> str:
@@ -819,7 +895,7 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
     # 项目多久没动还值不值得接不由天数定：最后有动静的时间在输入里（project_last），still_cares 由这一步的模型判断
     pull = bool(hpol("pull", True)) and app.modules.enabled("goals")
     still: list[dict] = []
-    dropped = _dropped(app) if pull else set()
+    dropped = await jobs_bg.current().thread(_dropped, app, kind="history_read", name="history.dropped") if pull else set()
     posts = Posts()
     name = project_name(str((out.get("project") or {}).get("name") or ""), real, ss[-1]["tool"], i18n.effective(app))
     for t in out.get("todos") or []:
@@ -839,7 +915,8 @@ async def _one_project(app: "App", rnd: "Round", key: tuple[str, str], ss: list[
                 tally.pulled += 1
             continue
         tally.noted += 1
-        still.append({"title": str(t["title"])[:120], "missing": str(t.get("missing") or "")[:200], "tool": src["tool"], "day": _day(src["ts"], app)})
+        lang = i18n.effective(app)
+        still.append({"title": _clip(goal_text(str(t["title"]), lang), 120), "missing": goal_text(str(t.get("missing") or ""), lang)[:200], "tool": src["tool"], "day": _day(src["ts"], app)})
     posts.flush(app)
     _record(app, device, real or project, out.get("project") or {}, still, ss, proj_last)
     if ask:
@@ -868,7 +945,7 @@ def _merge(app: "App", t: dict, src: dict, goals: dict[str, dict], posts: "Posts
         gid = next((g["goal_id"] for g in goals.values() if _norm(g["title"]) == key), "")
     if not gid:
         return None
-    _post(app, posts, gid, str(t["title"]).strip()[:80], str(t.get("done") or ""), str(t.get("missing") or ""), src)
+    _post(app, posts, gid, _clip(goal_text(str(t["title"]).strip(), i18n.effective(app)), 80), str(t.get("done") or ""), str(t.get("missing") or ""), src)
     return gid
 
 
@@ -930,14 +1007,16 @@ def _write_timeline(app: "App", gid: str, entries: list[tuple[str, str, str, dic
             lines.append("  " + detail[:120])
     tools = list(dict.fromkeys(e[3]["tool"] for e in keep))
     lines.append(_source_line(app, keep[-1][3], keep[-1][3].get("project") or ""))
-    app.goals.add_update(gid, i18n.t("loop.projects.merged", i18n.effective(app), tool="、".join(tools)), "\n".join(lines)[:1600], source="proactive")
+    lang = i18n.effective(app)
+    app.goals.add_update(gid, i18n.t("loop.projects.merged", lang, tool="、".join(tools)), goal_text("\n".join(lines), lang)[:1600], source="proactive")
 
 
 # ---------- 后台候选 ----------
 def _item(app: "App", t: dict, src: dict, project: str) -> dict:
     files = [str(f) for f in (t.get("files") or src["files"] or [])][:20]
-    return {"title": str(t["title"]).strip()[:80], "what": str(t.get("what") or t["title"])[:400], "done": str(t.get("done") or "")[:400],
-            "missing": str(t.get("missing") or "")[:400], "done_when": str(t.get("done_when") or "")[:300], "files": files,
+    # 候选原题参与合并和撤销匹配。展示或生成目标时才移除其中的会话号。
+    return {"title": _clip(str(t["title"]).strip(), 80), "what": str(t.get("what") or t["title"])[:400], "done": str(t.get("done") or "")[:400],
+            "missing": _clip(str(t.get("missing") or ""), 400), "done_when": str(t.get("done_when") or "")[:300], "files": files,
             "tool": src["tool"], "agent": src.get("agent"), "source": _source_line(app, src, project), "ts": src["ts"],
             "source_checked": True}  # 历史整理只会把已核实实时采集的事交给 enqueue
 
@@ -996,10 +1075,10 @@ def overview(app: "App", cand_limit: int = 30, project_limit: int = 20) -> dict:
         items = [x for x in json.loads(c["items"] or "[]") if isinstance(x, dict) and x.get("title")]
         tool = str((items[-1].get("tool") if items else "") or "AI")
         cands.append({"cand_id": c["cand_id"], "name": project_name(c["name"], c["path"], tool, lang), "tool": tool, "last_at": int(float(c["last_at"] or 0) * 1000),
-                      "items": [{"title": clean_title(str(x["title"]), lang)[:80], "missing": str(x.get("missing") or "")[:120]} for x in items[-5:]], "count": len(items)})
+                      "items": [{"title": _clip(goal_text(clean_title(str(x["title"]), lang), lang), 80), "missing": goal_text(str(x.get("missing") or ""), lang)[:120]} for x in items[-5:]], "count": len(items)})
     projs = [{"name": project_name(p["name"], "", (p["tools"] or ["AI"])[0], lang), "goal": p["goal"], "progress": p["progress"], "blocker": p["blocker"], "next": p["next"],
               "tools": p["tools"], "last_at": int(float(p["last_at"] or 0) * 1000),
-              "open": [clean_title(str(x.get("title") or ""), lang)[:80] for x in p["open"][:5] if isinstance(x, dict)]}
+              "open": [_clip(goal_text(clean_title(str(x.get("title") or ""), lang), lang), 80) for x in p["open"][:5] if isinstance(x, dict)]}
              for p in projects(app, project_limit)]
     return {"candidates": cands, "projects": projs}
 
@@ -1088,14 +1167,57 @@ def _set_cand(app: "App", cid: str, **kv: Any) -> None:
         c.execute(f"UPDATE history_candidates SET {', '.join(f'{k}=?' for k in kv)}, updated_at=? WHERE cand_id=?", (*kv.values(), now(), cid))
 
 
+def _candidate_title(name: str, items: list[dict], lang: str) -> str:
+    first = clean_title(items[0]["title"], lang)
+    return first if len(items) == 1 else i18n.t("loop.projects.cand_title", lang, name=name, first=first, n=len(items), more=len(items) - 1)
+
+
+def present_handoff_goals(app: "App", goals: list[dict]) -> None:
+    """已有目标只在原文与当时的生成结果一致时重排。批量核对候选，不写库、不覆盖用户改名。"""
+    pending = {}
+    language = i18n.effective(app)
+    for g in goals:
+        if ORIGIN not in (g.get("loop_cfg") or ""):
+            continue
+        title, summary = g["title"], g["summary"] or ""
+        for field in ("title", "summary", "description", "momentum"):
+            if g.get(field):
+                g[field] = goal_text(g[field], language)
+        if not (len(title) == 80 or len(summary) == 200 or re.search(r"[）)][:：]", title) or re.search(r"[。；.]；", summary)):
+            continue
+        cfg = app.loops.cfg(g)
+        if cfg.get("origin") == ORIGIN and cfg.get("candidate"):
+            pending[cfg["candidate"]] = g, title, summary
+    if not pending:
+        return
+    for c in app.db.all("SELECT cand_id, name, path, items FROM history_candidates WHERE cand_id IN (SELECT value FROM json_each(?))",
+                        (dumps(list(pending)),)):
+        g, title, summary = pending[c["cand_id"]]
+        items = json.loads(c["items"])
+        if not items:
+            continue
+        missing = [x["missing"] for x in items if x.get("missing")]
+        if summary == "；".join(missing)[:200]:
+            g["summary"] = _clip(goal_text(_join_parts(missing), language), 200)
+        name = c["name"].strip()
+        lang = "en" if title.startswith(name + ": ") else "zh"
+        if title == _candidate_title(name, items, lang)[:80]:
+            name = project_name(name, c["path"], items[-1].get("tool"), lang)
+            g["title"] = _clip(goal_text(_candidate_title(name, items, lang), language), 80)
+
+
 def _start(app: "App", c: dict) -> str | None:
     """轮到了：建成目标（迁移收回的那个目标原样重开）并开 loop，在主聊天说一声。"""
     lang = i18n.effective(app)
     items = json.loads(c["items"] or "[]") or [{"title": c["name"] or c["path"] or "?"}]
+    # 旧候选仍保留核对来源所用的原始会话号。只处理本次生成目标的副本。
+    for item in items:
+        for field in ("title", "what", "done", "missing", "source"):
+            if item.get(field):
+                item[field] = goal_text(item[field], lang)
     new = [x for x in items if not x.get("goal_id")]
     tool_name = str((new or items)[-1].get("tool") or "AI")
-    first = clean_title(items[0]["title"], lang)
-    title = first if len(items) == 1 else i18n.t("loop.projects.cand_title", lang, name=project_name(c["name"], c["path"], tool_name, lang), first=first, n=len(items), more=len(items) - 1)
+    title = goal_text(_candidate_title(project_name(c["name"], c["path"], tool_name, lang), items, lang), lang)
     done_when = i18n.t("loop.projects.done_when", lang, done_when="；".join(str(x.get("done_when") or x.get("missing") or x["title"]).strip() for x in items)[:600])
     src = {"tool": (new or items)[-1].get("tool") or "AI"}
     g = app.db.one("SELECT * FROM goals WHERE goal_id=?", (c["goal_id"],)) if c["goal_id"] else None
@@ -1110,10 +1232,15 @@ def _start(app: "App", c: dict) -> str | None:
     else:
         what = "\n".join(f"- {x['title']}" + (f"：{x['what']}" if x.get("what") and x["what"] != x["title"] else "") for x in items) if len(items) > 1 else items[0].get("what") or title
         files = list(dict.fromkeys(f for x in items for f in x.get("files") or []))[:20]
-        desc = i18n.t("loop.projects.goal_desc", lang, what=what, done="；".join(x["done"] for x in items if x.get("done")) or "—",
-                      missing="；".join(x["missing"] for x in items if x.get("missing")) or "—", files="、".join(files) or "—",
-                      project=c["path"] or "—", source="；".join(dict.fromkeys(x["source"] for x in items if x.get("source"))) or "—")
-        g = app.goals.create(title[:80], "；".join(x["missing"] for x in items if x.get("missing"))[:200], desc)
+        missing = _join_parts(x["missing"] for x in items if x.get("missing"))
+        fields = dict(what=what, done=_join_parts(x["done"] for x in items if x.get("done")), missing=missing,
+                      files=(", " if lang == "en" else "、").join(files), project=c["path"],
+                      source=("; " if lang == "en" else "；").join(dict.fromkeys(x["source"] for x in items if x.get("source"))))
+        # 先按模板行省略空项，再填值，保留多行任务内容；空路径也不会被 _where 当作真实目录。
+        empty = tuple("{" + key + "}" for key, value in fields.items() if not (value or "").strip())
+        desc = "\n".join(line.format(**fields) for line in i18n.t("loop.projects.goal_desc", lang).splitlines()
+                         if not any(token in line for token in empty))
+        g = app.goals.create(_clip(title, 80), _clip(missing, 200), desc)
         gid = g["goal_id"]
         app.goals.add_update(gid, i18n.t("loop.projects.pulled", lang, tool=src["tool"]), items[-1].get("source") or "", source="proactive")
     try:
@@ -1136,9 +1263,10 @@ def _tell(app: "App", g: dict, src: dict) -> None:
     from . import last_step
     from ..initiative.proactive_exits import from_line
 
-    ex.post(exit="notice", seen=i18n.t("loop.projects.told.seen", lang, tool=src["tool"], title=g["title"]), did=i18n.t("loop.projects.told.did", lang),
+    title = goal_text(g["title"], lang)
+    ex.post(exit="notice", seen=i18n.t("loop.projects.told.seen", lang, tool=src["tool"], title=title), did=i18n.t("loop.projects.told.did", lang),
             why=from_line(last_step.provenance(app, g), lang == "en"),
-            button=ex.program_button("undo"), topic=g["title"], kind=last_step.HANDOFF_NOTICE_KIND, goal_id=g["goal_id"])
+            button=ex.program_button("undo"), topic=title, kind=last_step.HANDOFF_NOTICE_KIND, goal_id=g["goal_id"])
 
 
 def _dropped(app: "App") -> set[str]:
@@ -1155,7 +1283,8 @@ def _record(app: "App", device: str, project: str, p: dict, still: list[dict], s
     """项目现状：有新说法就覆盖，没说的沿用；没进候选的事留在 open 里（只记，不开做）。"""
     key = work_graph.dir_key(device, project)
     old = app.db.one("SELECT * FROM history_projects WHERE project=?", (key,)) or {}
-    keep = lambda k: str(p.get(k) or "").strip()[:400] or (old.get(k) or "")  # noqa: E731
+    def keep(k: str) -> str:
+        return goal_text(str(p.get(k) or "").strip() or old.get(k) or "", i18n.effective(app))[:400]
     opened = (still + [x for x in json.loads(old.get("open") or "[]") if _norm(x.get("title")) not in {_norm(s["title"]) for s in still}])[:20]
     tools = list(dict.fromkeys(json.loads(old.get("tools") or "[]") + [s["tool"] for s in ss]))
     with app.db.write() as c:
@@ -1210,6 +1339,9 @@ def forget_tool(app: "App", tool: str) -> dict:
 def projects(app: "App", limit: int = 50) -> list[dict]:
     """在做的项目现状，最近有动静的在前。"""
     rows = app.db.all("SELECT * FROM history_projects ORDER BY last_at DESC LIMIT ?", (int(limit),))
+    for row in rows:
+        for key in ("name", "goal", "progress", "blocker", "next"):
+            row[key] = goal_text(row[key], i18n.effective(app))
     return [{**r, "open": json.loads(r["open"] or "[]"), "tools": json.loads(r["tools"] or "[]")} for r in rows]
 
 
@@ -1381,8 +1513,15 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
             c.execute(f"DELETE FROM history_projects WHERE rowid IN ({','.join('?' * len(part))})", part)
     n += len(rows)
     if not scope.archive:
-        for g in pulled_goals(app):
-            upd = " ".join(f"{u['title']} {u['summary']}" for u in app.db.all("SELECT title, summary FROM goal_updates WHERE goal_id=?", (g["goal_id"],)))
+        pulled = pulled_goals(app)
+        upd_by_goal: dict[str, list[str]] = {}
+        if pulled:
+            for u in app.db.all("SELECT goal_id, title, summary FROM goal_updates"):
+                gid = u.get("goal_id")
+                if gid:
+                    upd_by_goal.setdefault(gid, []).append(f"{u.get('title') or ''} {u.get('summary') or ''}")
+        for g in pulled:
+            upd = " ".join(upd_by_goal.get(g["goal_id"], ()))
             if scope.hit(f"{g['title']} {g['summary']} {g['description']} {upd}") and drop_pulled_goal(app, g):
                 n += 1
     return {"projects": n} if n else {}

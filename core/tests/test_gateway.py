@@ -616,7 +616,8 @@ async def test_node_register_and_invoke_roundtrip(client, app, fake_llm):
     assert res["this_node_id"] == "mac1"
     assert devs == [{"node_id": "mac1", "name": "我的 Mac", "device_family": "computer", "platform": "macos", "online": True,
                     "last_seen_at": devs[0]["last_seen_at"], "permissions": {}, "build": "unknown", "route": None, "seen_route": "local",
-                    "connected_at": devs[0]["connected_at"], "behind": None, "latest_version": None, "approved": None}]
+                    "connected_at": devs[0]["connected_at"], "behind": None, "latest_version": None, "approved": None,
+                    "hardware": None, "agents": [], "running_tasks_count": 0, "queued_tasks_count": 0, "active_tasks": []}]
     fake_llm.push(tool_call("device.list"), tool_call("device.invoke", node_id="mac1", command="system.run", params={"cmd": "uptime"}), "跑完了")
     turn = asyncio.create_task(app.agent.run_turn("看下 Mac 开机多久", session_id="main"))
     inv = await w.until(lambda f: f.get("type") == "invoke")
@@ -1136,7 +1137,7 @@ async def test_static_and_placeholders(client, app, tmp_path):
     assert r.status == 404
     client.gw.web_dir = tmp_path / "missing"
     r = await client.get("/")
-    assert r.status == 200 and "还没构建" in await r.text()
+    assert r.status == 200 and "Familiar 界面还没准备好。请刷新页面，或重新安装 Familiar。" in await r.text()
 
 
 def test_listen_hosts():
@@ -1295,6 +1296,18 @@ def test_epoch_new_per_database(tmp_path, fake_llm):
     close_app(b)
 
 
+def test_tracking_preview_prioritizes_enabled_checklist(app):
+    app.ws.write("HEARTBEAT.md", "- 看看快递到哪了\n- 明天的会\n")
+    paused = app.tasks.create("核实文件名", "核实文件名", "daily@20:00")
+    app.tasks.set_enabled(paused["job_id"], False)
+    for title in ("跟进订单", "跟进接入状态"):
+        task = app.tasks.create(title, title, "daily@10:00", created_by="assistant")
+        assert app.tasks.finish_done(task["job_id"], "已办妥")
+    tasks = app.tasks.visible()
+    assert [t["state"] for t in tasks] == ["active", "paused", "done", "done"]
+    assert tasks[0]["job_id"] == "heartbeat-check" and tasks[0]["checklist_count"] == 2
+
+
 async def test_tasks_tracking_rpc(client, app, fake_llm, monkeypatch):
     """tasks-tracking：tasks.list 只给可见任务（内置作业不露、留意清单按清单显示），tasks.update 开关，
     tasks.runs 带 task 摘要与 attempt/scheduled_for，tasks.run 防重复，内置任务不能删，chat.history 带 task_title/run_id。"""
@@ -1317,7 +1330,7 @@ async def test_tasks_tracking_rpc(client, app, fake_llm, monkeypatch):
     # 暂停 / 恢复：暂停的排到启用的后面；恢复从现在重算
     paused = (await call("tasks.update", {"job_id": a["job_id"], "enabled": False}))["task"]
     assert paused["enabled"] is False and paused["state"] == "paused"
-    assert [t["job_id"] for t in (await call("tasks.list"))["tasks"]][:2] == [b["job_id"], a["job_id"]]
+    assert [t["job_id"] for t in (await call("tasks.list"))["tasks"]] == [b["job_id"], "heartbeat-check", a["job_id"]]
     with app.db.write() as c:
         c.execute("UPDATE tasks SET next_run_at=1 WHERE job_id=?", (a["job_id"],))
     resumed = (await call("tasks.update", {"job_id": a["job_id"], "enabled": True}))["task"]
@@ -2292,3 +2305,33 @@ async def test_device_secret_cookie_and_device_endpoint(client, app):
     # 被判 internal 的登录不签发凭据（云端浏览器接管页 / 联调脚本不该拿到能自己回来的长期凭据）
     i = await (await client.post("/v1/auth/login", json={"node_id": "vnc-viewer", "platform": "web", "internal": True})).json()
     assert "device_secret" not in i
+
+
+async def test_cancel_full_connection_discards_result_even_if_handler_returns(client, app, monkeypatch):
+    from pam.base.rpc_base import Route
+    from test_rpc_limits import set_limits
+
+    set_limits(monkeypatch, conn_max_inflight=1)
+    started, finished = asyncio.Event(), asyncio.Event()
+
+    async def slow(params, conn):
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            finished.set()
+            return {"stale": True}
+
+    client.gw.rpc.register([Route("demo.return_on_cancel", slow, owner="test", kind="read")])
+    ws, _ = await connect(client, (await login(client, app))["access_token"])
+    try:
+        await ws.send({"type": "req", "id": 27, "method": "demo.return_on_cancel"})
+        await asyncio.wait_for(started.wait(), 5)
+        assert (await ws.req("demo.return_on_cancel"))["error"]["code"] == "overloaded"
+        assert (await ws.req("client.cancel", {"id": 27}))["result"]["cancelled"] is True
+        await asyncio.wait_for(finished.wait(), 5)
+        assert (await ws.req("client.cancel", {"id": 27}))["result"]["cancelled"] is False
+        assert not any(f.get("id") == 27 for f in ws.frames)
+        assert all(not c.requests and not c.inflight for c in client.gw.conns)
+    finally:
+        await ws.ws.close()

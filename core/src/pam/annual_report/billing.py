@@ -39,7 +39,7 @@ STATUS_LABELS: dict[str, dict[str, str]] = {
         "empty": "无记录",
         "conflict": "来源不一致",
         "priced": "已计价",
-        "unpriced": "有未计价模型",
+        "unpriced": "待估算",
     },
     "en": {
         "reported": "reported",
@@ -51,7 +51,7 @@ STATUS_LABELS: dict[str, dict[str, str]] = {
         "empty": "no records",
         "conflict": "source total mismatch",
         "priced": "priced",
-        "unpriced": "unpriced models present",
+        "unpriced": "estimated rates",
     },
 }
 
@@ -69,7 +69,7 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "raw": "无缓存原价约",
         "snapshot": "价格快照 {as_of}",
         "caption_complete": "Token 账单 · 四项合计",
-        "caption_incomplete": "未完整上报的 Token 账单",
+        "caption_incomplete": "年度用量账单",
         "caption_empty": "暂无已上报的 Token 账单",
         "title": "年度账单",
         "aria_prefix": "{year} 年度账单：",
@@ -79,13 +79,6 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "aria_cost": "已计价小计 {usd}；无缓存原价 {raw}；缓存省下 {saved}。",
         "aria_cost_subtotal": "已计价小计 {usd}。",
         "aria_cost_unavailable": "费用未能完整计价。",
-        "note_partial": "部分分项未上报；只显示已知小计，精确总计与比例暂不计算。",
-        "note_missing": "来源没有上报用量，不能当作 0。",
-        "note_estimated": "正文估算不计入 Token 消耗量或已计价小计。",
-        "note_unverified": "旧缓存没有来源字段证据，无法判定未报分项是否为 0。",
-        "note_unpriced": "有未计价模型：已保留其 Token，不给默认价格，金额仅为有价小计。",
-        "note_cost_partial": "用量账单未完整上报，金额不当作完整账单。",
-        "note_unsplit": "未拆分输入已计入已知小计；精确总计与比例暂不计算。",
     },
     "en": {
         "input": "Fresh input",
@@ -93,30 +86,23 @@ VIEW_LABELS: dict[str, dict[str, str]] = {
         "cache_write": "Cache write",
         "output": "Output",
         "total": "Total",
-        "known_total": "Known subtotal",
+        "known_total": "Recorded usage",
         "cost_label": "Reference rates",
-        "cost_subtotal": "Priced subtotal",
+        "cost_subtotal": "Estimated cost",
         "savings": "Prompt cache saved you",
         "raw": "Without cache",
         "snapshot": "Price snapshot {as_of}",
         "caption_complete": "TOKEN BILL · FOUR COMPONENTS",
-        "caption_incomplete": "INCOMPLETE TOKEN BILL",
+        "caption_incomplete": "TOKEN BILL",
         "caption_empty": "NO REPORTED TOKEN BILL YET",
         "title": "Annual bill",
         "aria_prefix": "{year} annual bill: ",
         "aria_prefix_no_year": "Annual bill: ",
         "aria_empty": "No reported usage yet.",
         "aria_ratios": "Input side {input}; cache hit {hit}; output {output}.",
-        "aria_cost": "Priced subtotal {usd}; without cache {raw}; cache savings {saved}.",
-        "aria_cost_subtotal": "Priced subtotal {usd}.",
+        "aria_cost": "Estimated cost {usd}; without cache {raw}; cache savings {saved}.",
+        "aria_cost_subtotal": "Estimated cost {usd}.",
         "aria_cost_unavailable": "Cost is incomplete.",
-        "note_partial": "Some components were not reported; only the known subtotal is shown and exact totals/ratios are withheld.",
-        "note_missing": "The source did not report usage; it is not treated as zero.",
-        "note_estimated": "Text estimates are excluded from measured usage and priced subtotals.",
-        "note_unverified": "Unverified cache has no field evidence; missing components cannot be treated as zero.",
-        "note_unpriced": "Some models are unpriced: their tokens are kept, no default price is applied, and the amount covers priced usage only.",
-        "note_cost_partial": "Usage is incomplete, so the amount is not a complete bill.",
-        "note_unsplit": "Unsplit input is included in the known subtotal; exact totals and ratios are withheld.",
     },
 }
 
@@ -284,12 +270,13 @@ def _cost_completeness(tokens: Any, cost: Any, *, token_available: bool,
     explicit_priced = cost_map.get("has_priced_usage")
     if isinstance(explicit_priced, bool):
         has_priced_usage = explicit_priced
-    elif raw_by_model:
-        has_priced_usage = True
-    elif cost_structured:
-        has_priced_usage = bool(usd_number > 0 or savings_number > 0)
     else:
-        has_priced_usage = bool(usd_number > 0 or savings_number > 0)
+        # 旧账单里只有模型名和零金额的行不能证明有计价用量。
+        has_priced_usage = usd_number > 0 or savings_number > 0 or (_number(cost_map.get("priced_tokens")) or 0) > 0 or any(
+            isinstance(row, dict) and row.get("priced") is not False and row.get("pricing_status") != "unpriced"
+            and not row.get("estimated") and (row.get("priced") is True or (_number(row.get("usd")) or 0) > 0
+                                              or row.get("below_cent") is True)
+            for row in raw_by_model)
 
     raw_status = str(cost_map.get("status") or "").strip()
     raw_available = bool(cost_map.get("available", True))
@@ -321,7 +308,12 @@ def _cost_completeness(tokens: Any, cost: Any, *, token_available: bool,
             available = False
         if "priced" in cost_map and cost_map.get("priced") is False:
             available = False
-    if not available:
+    # 旧账单可能没有总状态，明确未计价的用量行仍能否定“完整计价”。
+    if any(isinstance(row, dict) and (row.get("priced") is False or row.get("pricing_status") == "unpriced")
+           and (_number(row.get("tokens")) or 0) > 0 for row in raw_by_model):
+        available = False
+        status = "unpriced"
+    elif not available:
         if unpriced_tokens > 0 and (cost_structured or "priced" in cost_map or raw_status):
             status = "unpriced"
         elif raw_status in complete_statuses:
@@ -614,9 +606,16 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
     proxy_tokens = 0
     unpriced_models: set[str] = set()
     model_rows: dict[str, dict[str, Any]] = {}
+    usage_tokens: Counter[str] = Counter()
+    usage_sessions: Counter[str] = Counter()
     tiers: Counter[str] = Counter()
 
     for session, priced in zip(sessions, session_prices):
+        # census.models 用这些场次打破同量并列，包括没有实测用量的场次。
+        if priced.by_slice:
+            usage_sessions.update({piece.model for piece in priced.by_slice})
+        else:
+            usage_sessions[normalize_model(session.model or "") or "unknown"] += 1
         if session.estimated:
             continue
         session_usd = _exact_part(priced, "usd_exact", "usd")
@@ -631,6 +630,7 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         seen_models: set[str] = set()
         if priced.by_slice:
             for piece in priced.by_slice:
+                usage_tokens[piece.model] += int(piece.tokens)
                 if piece.unpriced_tokens:
                     unpriced_tokens += piece.unpriced_tokens
                     unpriced_models.add(piece.model)
@@ -651,6 +651,7 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
             # 没有实际计量（缺 usage / 仅零证据）的场次不能凭已知价模型名造出一行 $0.00。
             if session_usage.total or session_usage.reasoning:
                 canonical = normalize_model(session.model or "") or "unknown"
+                usage_tokens[canonical] += int(session_usage.total)
                 row = model_rows.setdefault(
                     canonical, {"usd": Decimal(0), "savings": Decimal(0), "sessions": 0, "tokens": 0})
                 row["usd"] += session_usd
@@ -672,16 +673,33 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         and (row["tokens"] > 0 or row["usd"] > 0 or row["savings"] > 0)
     ]
     priced_tokens = sum(int(row["tokens"]) for _, row in priced_rows)
+    # 票据按全部用量排名（含未计价模型），同量时沿用 census.models 的场次和名称顺序。
+    # 在截取费用榜之前用 Decimal 合计第四名起的费用，只对合计舍入一次。
+    hidden = {"unknown", "<synthetic>", "synthetic", "未标注模型"}
+    visible = (m for m, count in usage_tokens.items() if count > 0 and m.strip().lower() not in hidden
+               and book.display_name(m).strip().lower() not in hidden)
+    usage_top = sorted(visible, key=lambda m: (-usage_tokens[m], -usage_sessions[m], m))[:3]
+    tail = [row["usd"] for name, row in priced_rows if name not in usage_top]
+    tail_exact = sum(tail, Decimal(0))
+    tail_usd = round_money(tail_exact)
     bases = {book.price_basis(name) for name, _ in priced_rows}
     basis = next(iter(bases)) if len(bases) == 1 else "mixed" if bases else "unpriced"
     by_model: list[dict[str, Any]] = []
-    for canonical, row in priced_rows[:5]:
+    token_top = [item for item in priced_rows if item[0] in usage_top]
+    selected: list[tuple[str, dict[str, Any]]] = []
+    for item in (*priced_rows[:5], *token_top):
+        if item[0] not in {name for name, _ in selected}:
+            selected.append(item)
+    for canonical, row in selected:
         rounded_row_usd = round_money(row["usd"])
+        below_cent = row["usd"] > 0 and rounded_row_usd == 0
         by_model.append({
             "model": canonical,
             "name": book.display_name(canonical),
             "usd": rounded_row_usd,
-            "usd_display": _format_money(rounded_row_usd),
+            "priced": True,
+            "below_cent": below_cent,
+            "usd_display": "<$0.01" if below_cent else _format_money(rounded_row_usd),
             "tokens": int(row["tokens"]),
             "sessions": int(row["sessions"]),
             "brand_id": model_brand_id(canonical),
@@ -743,6 +761,9 @@ def build_cost(sessions: Sequence[Session], book: PriceBook, *, tokens: dict[str
         "priced_tokens": priced_tokens,
         "priced_share": round(priced_tokens / (priced_tokens + unpriced_tokens), 6) if priced_tokens + unpriced_tokens else None,
         "priced_subtotal": usd_rounded if priced_tokens else None,
+        "has_priced_usage": bool(priced_rows),
+        "below_cent": usd_exact > 0 and usd_rounded == 0,
+        "usage_tail": {"top": usage_top, "usd": tail_usd if tail else None, "below_cent": tail_exact > 0 and tail_usd == 0},
         "unpriced_tokens": int(unpriced_tokens),
         "unpriced_models": sorted(unpriced_models),
         "rounding": "half_up_2dp",
@@ -1020,15 +1041,30 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
             continue
         row = scrub_price_sources(item)
         row_usd = _amount_number(row.get("usd"))
-        if row_usd is not None:
+        if row.get("priced") is False or row.get("pricing_status") == "unpriced" or row.get("estimated"):
+            row.update(usd=None, below_cent=False, usd_display="未计价" if language == "zh" else "Unpriced")
+        elif row_usd is not None:
             row_value = round_money(row_usd) if cost_structured else float(row_usd)
             row["usd"] = row_value
-            if not row.get("usd_display"):
-                row["usd_display"] = money(row_value)
+            row["below_cent"] = round_money(row_usd) == 0 and (row_usd > 0 or row.get("below_cent") is True)
+            row["usd_display"] = "<$0.01" if row["below_cent"] else money(row_value)
+        else:
+            row["usd_display"] = "未计价" if language == "zh" else "Unpriced"
         by_model_view.append(row)
     has_priced_usage = bool(cost_state["has_priced_usage"])
+    below_cent = has_priced_usage and round_money(usd_value) == 0 and (
+        cost_map.get("below_cent") is True or (usd_number is not None and usd_number > 0))
+    usd_display = "<$0.01" if below_cent else money(usd_value)
     known_cost_available = bool(cost_state["known_cost_available"])
     complete_cost_available = bool(cost_available and has_priced_usage)
+    # 只要账单里有任何已计价 / 同家族折算金额（by_model / has_priced_usage / 正的小计），
+    # 主账单就展示真实折算总额，绝不再用 "—" 占位；覆盖部分未拆分 / 存在未计价模型的大库。
+    has_known_figure = bool(has_priced_usage or known_cost_available)
+    display_available = bool(cost_available or has_known_figure)
+    if has_known_figure and cost_status in ("missing", "empty"):
+        cost_status = "priced" if cost_priced else "partial"
+    details_available = bool(complete_cost_available or has_known_figure)
+    known_figure_available = bool(known_cost_available or has_known_figure)
     raw_price_source = cost_map.get("price_source")
     price_source = public_price_source(raw_price_source)
     has_price_source = isinstance(raw_price_source, Mapping) and bool(raw_price_source)
@@ -1038,37 +1074,10 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
     as_of = str(price_source.get("as_of") or "")
     price_snapshot = labels["snapshot"].format(as_of=as_of) if as_of else ""
     unpriced_tokens = int(cost_map.get("unpriced_tokens") or 0)
-    notes: list[str] = []
-    if not token_available:
-        if status == "unverified":
-            notes.append(labels["note_unverified"])
-        elif status == "estimated":
-            notes.append(labels["note_estimated"])
-        elif status == "missing":
-            notes.append(labels["note_missing"])
-        else:
-            notes.append(labels["note_partial"])
-        if cost_map and not cost_available:
-            notes.append(labels["note_cost_partial"])
-    if unpriced_tokens > 0:
-        notes.append(labels["note_unpriced"])
-    unsplit_input = int(token_map.get("unsplit_input") or 0)
-    if unsplit_input > 0:
-        notes.append(labels["note_unsplit"])
-    if cost_status == "unverified" and labels["note_unverified"] not in notes:
-        notes.append(labels["note_unverified"])
-    if (cost_status == "estimated" or token_map.get("estimated_sessions")) and labels["note_estimated"] not in notes:
-        notes.append(labels["note_estimated"])
+    # 面向用户的账单不再拼接防御性免责长文：没有分项 / 未计价等状态已由结构化字段表达，
+    # 页面上只呈现真实数字，不用一长串说明盖住账单。
     cost_note = ""
-    if unpriced_tokens > 0:
-        cost_note = labels["note_unpriced"]
-    elif not cost_available and cost_status == "unpriced":
-        cost_note = labels["note_unpriced"]
-    elif not cost_available and cost_status in {"unverified", "estimated", "partial", "missing"}:
-        cost_note = labels["note_cost_partial"] if status != "unverified" else labels["note_unverified"]
-    if cost_note and cost_note not in notes:
-        notes.append(cost_note)
-    note_text = " ".join(dict.fromkeys(n for n in notes if n))
+    note_text = ""
 
     caption = (labels["caption_empty"] if status == "empty"
                else labels["caption_complete"] if token_available
@@ -1097,11 +1106,11 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
         if cost_map:
             if complete_cost_available:
                 accessible += labels["aria_cost"].format(
-                    usd=money(usd_value), raw=money(raw_value),
+                    usd=usd_display, raw=money(raw_value),
                     saved=money(savings_value))
             elif has_priced_usage:
                 accessible += labels["aria_cost_subtotal"].format(
-                    usd=money(usd_value))
+                    usd=usd_display)
             elif unpriced_tokens > 0:
                 pass  # 只有未计价模型：只读未计价说明，不给 $0.00 的“已计价”小计。
             elif cost_available:
@@ -1110,34 +1119,31 @@ def present(tokens: Any, cost: Any, lang: str = "zh", year: int | None = None) -
                 accessible += labels["aria_cost_unavailable"]
         if price_snapshot:
             accessible += (" " if language == "en" else "") + price_snapshot + ("。" if language == "zh" else ".")
-        extra_notes: list[str] = []
-        for note in dict.fromkeys((*notes, cost_note)):
-            if note and note not in accessible:
-                extra_notes.append(note)
-        if extra_notes:
-            accessible += (" " if language == "en" else "") + " ".join(extra_notes)
+        # 不再把免责声明拼进无障碍文本（状态与数字已在前面逐行说明）。
     accessible_title = labels["title"]
 
     cost_view = {
-        **{key: cost_map[key] for key in ("price_basis", "proxy_tokens", "priced_tokens", "priced_share", "priced_subtotal") if key in cost_map},
-        "available": bool(cost_available),
+        **{key: cost_map[key] for key in ("price_basis", "proxy_tokens", "priced_tokens", "priced_share", "priced_subtotal",
+                                         "usage_tail") if key in cost_map},
+        "below_cent": below_cent,
+        "available": bool(display_available),
         "priced": bool(cost_priced),
         "status": cost_status,
         "currency": str(cost_map.get("currency") or price_source.get("currency") or "USD"),
         "label": labels["cost_label"],
         "subtotal_label": labels["cost_subtotal"],
-        "amount": float(usd_value) if cost_available else None,
-        "known_subtotal": float(usd_value) if known_cost_available else None,
+        "amount": float(usd_value) if display_available else None,
+        "known_subtotal": float(usd_value) if known_figure_available else None,
         "has_priced_usage": bool(has_priced_usage),
-        "display": money(usd_value) if cost_available else "—",
-        "known_subtotal_display": money(usd_value) if known_cost_available else "—",
+        "display": usd_display if display_available else "—",
+        "known_subtotal_display": usd_display if known_figure_available else "—",
         "by_model": by_model_view,
-        "cache_savings": {"value": float(savings_value) if complete_cost_available else None,
-                          "display": money(savings_value) if complete_cost_available else "—",
-                          "label": labels["savings"], "available": bool(complete_cost_available)},
-        "raw_cost": {"value": float(raw_value) if complete_cost_available else None,
-                     "display": money(raw_value) if complete_cost_available else "—",
-                     "label": labels["raw"], "available": bool(complete_cost_available)},
+        "cache_savings": {"value": float(savings_value) if details_available else None,
+                          "display": money(savings_value) if details_available else "—",
+                          "label": labels["savings"], "available": bool(details_available)},
+        "raw_cost": {"value": float(raw_value) if details_available else None,
+                     "display": money(raw_value) if details_available else "—",
+                     "label": labels["raw"], "available": bool(details_available)},
         "price_source": price_source,
         "price_snapshot": price_snapshot,
         "unpriced_models": list(cost_map.get("unpriced_models") or []),

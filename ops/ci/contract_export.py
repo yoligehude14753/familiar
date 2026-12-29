@@ -95,7 +95,9 @@ def _resolve(expr: ast.AST, fn: Any) -> Any:
     base: Any = None
     try:
         cv = inspect.getclosurevars(fn)
-        base = cv.nonlocals.get(cur.id, cv.globals.get(cur.id))
+        # getclosurevars 只列本层字节码用到的全局名。闭包独自调用的辅助函数也在同一模块。
+        if cur.id not in fn.__code__.co_varnames and cur.id not in fn.__code__.co_cellvars:
+            base = cv.nonlocals.get(cur.id, fn.__globals__.get(cur.id))
     except (TypeError, ValueError):
         pass
     if base is None and cur.id == "self":
@@ -186,9 +188,7 @@ def _scan_fn(fn: Any, depth: int, want_pidx: int | None = None, pname: str | Non
     if p is None:
         return out  # 不收 params：没有键可读
     loopvars = _loop_consts(node)
-    for n in ast.walk(node):
-        if n is not node and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
-            pass  # 内层函数里读 p 照样算（闭包）
+    for n in ast.walk(node):  # 闭包里对 params 的读取也算，返回值则按作用域单独追踪。
         if isinstance(n, ast.Subscript) and _is_p(n.value, p) and isinstance(n.slice, ast.Name) and n.slice.id in loopvars:
             out.keys.update(loopvars[n.slice.id])  # {k: p[k] for k in ("name", "avatar") if k in p}：k 取遍常量元组
         elif isinstance(n, ast.Compare) and isinstance(n.left, ast.Name) and n.left.id in loopvars \
@@ -256,10 +256,7 @@ def _scan_fn(fn: Any, depth: int, want_pidx: int | None = None, pname: str | Non
             for k, v in zip(n.keys, n.values):
                 if k is None and isinstance(v, ast.Name) and v.id == p:
                     out.opaque_params = True
-    # 返回值
-    for n in ast.walk(node):
-        if isinstance(n, ast.Return):
-            _scan_return(n.value, base, depth, out, seen, skip=inner_name)
+    _scan_returns(node, base, depth, out, seen, skip=inner_name)
     return out
 
 
@@ -277,7 +274,32 @@ def _dict_keys(d: ast.Dict, out: _Scan) -> None:
             out.opaque_ret = True
 
 
-def _scan_return(v: ast.AST | None, fn: Any, depth: int, out: _Scan, seen: set, skip: str | None = None) -> None:
+def _scan_returns(node: ast.AST, fn: Any, depth: int, out: _Scan, seen: set, skip: str | None = None) -> None:
+    """只取本层 return。局部函数可能定义在 try 等块内，只有返回它的调用结果时才进入它。"""
+    local = {}
+    assigned = {}
+    returns = []
+    todo = list(node.body)
+    while todo:
+        n = todo.pop()
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            local[n.name] = n
+        elif isinstance(n, ast.Return):
+            returns.append(n.value)
+        elif isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            name = n.targets[0].id
+            assigned[name] = n.value if name not in assigned else None
+        elif not isinstance(n, (ast.ClassDef, ast.expr)):
+            todo.extend(ast.iter_child_nodes(n))
+    for v in returns:
+        # 回调结果先存入局部变量、补充条目后再返回（如 chat.history）。
+        if isinstance(v, ast.Name) and (expr := assigned.get(v.id)) is not None:
+            if any(isinstance(x, ast.Name) and x.id in local for x in ast.walk(expr)):
+                v = expr
+        _scan_return(v, fn, depth, out, seen, local, skip)
+
+
+def _scan_return(v: ast.AST | None, fn: Any, depth: int, out: _Scan, seen: set, local: dict, skip: str | None = None) -> None:
     if v is None or (isinstance(v, ast.Constant) and v.value is None):
         return
     if isinstance(v, ast.Await):
@@ -287,32 +309,32 @@ def _scan_return(v: ast.AST | None, fn: Any, depth: int, out: _Scan, seen: set, 
     if isinstance(v, ast.Dict):
         _dict_keys(v, out)
     elif isinstance(v, ast.IfExp):
-        _scan_return(v.body, fn, depth, out, seen)
-        _scan_return(v.orelse, fn, depth, out, seen)
+        _scan_return(v.body, fn, depth, out, seen, local, skip)
+        _scan_return(v.orelse, fn, depth, out, seen, local, skip)
     elif isinstance(v, ast.BoolOp):
         for x in v.values:
-            _scan_return(x, fn, depth, out, seen)
+            _scan_return(x, fn, depth, out, seen, local, skip)
     elif isinstance(v, ast.Call) and depth > 0:
         f = v.func
         shell = (f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else "")
-        # 放线程里跑的执行外壳：to_thread(fn, …) / run_in_executor(None, fn, …) 的返回值就是 fn 的返回值
-        callee = v.args[0] if shell == "to_thread" and v.args else v.args[1] if shell == "run_in_executor" and len(v.args) > 1 else None
-        target = _resolve(callee if callee is not None else f, fn)
-        if target is None:
-            out.opaque_ret = True
-            return
-        base = _unwrap(target)
-        if base is None or id(base) in seen:
-            out.opaque_ret = True
-            return
-        node, _ = _parse(base)
-        if node is None:
+        # 线程执行器原样返回回调结果。普通的 thread(p) 则是业务函数。
+        if shell == "run_in_executor" and len(v.args) > 1:
+            f = v.args[1]
+        elif v.args and (shell in ("to_thread", "write_off_loop", "control_read") or
+                         (shell == "thread" and ast.unparse(f) == "bg.current().thread")):
+            f = v.args[0]
+        node = local.get(f.id) if isinstance(f, ast.Name) else None
+        if node is not None:
+            base, key = fn, id(node)
+        else:
+            base = _unwrap(_resolve(f, fn))
+            key = id(base)
+            node, _ = _parse(base) if base is not None and key not in seen else (None, None)
+        if node is None or key in seen:
             out.opaque_ret = True
             return
         sub = _Scan()
-        for n in ast.walk(node):
-            if isinstance(n, ast.Return):
-                _scan_return(n.value, base, depth - 1, sub, seen | {id(base)})
+        _scan_returns(node, base, depth - 1, sub, seen | {key})
         out.ret |= sub.ret
         out.opaque_ret |= sub.opaque_ret
         out.seen_ret_dict |= sub.seen_ret_dict

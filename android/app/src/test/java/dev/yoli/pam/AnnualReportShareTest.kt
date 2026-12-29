@@ -12,6 +12,8 @@ import org.junit.Test
 import java.io.File
 
 class AnnualReportShareTest {
+    private val message = "这是 Familiar 帮我做的 2026 年 AI 使用回顾。下载 Familiar，生成你的 AI 年报吧。"
+    private val englishMessage = "Familiar made this recap of my year with AI. Download Familiar to create your own 2026 AI recap."
     private fun parse(s: String) = Json.parseToJsonElement(s) as JsonObject
 
     // 一整条带路径、token、查询串和 fragment 的分享链接：中间任何一处被截断都要挂
@@ -19,26 +21,22 @@ class AnnualReportShareTest {
 
     /** 复制全文 = 固定文案 + 换行 + 完整链接；「复制链接」只给链接本身。 */
     @Test fun payloadContainsFixedCopyAndFullUrl() {
-        // 文案原样冻结：与 web/lib/annualReportShare.ts 的 ANNUAL_REPORT_SHARE_TEXT 一字不差，改一处必须改两处
-        assertEquals("Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧", AnnualReportShare.MESSAGE)
-
-        val payload = AnnualReportShare.payload(url)
-        assertEquals(AnnualReportShare.MESSAGE + "\n" + url, payload)
-        assertTrue(payload.startsWith(AnnualReportShare.MESSAGE))
+        val payload = AnnualReportShare.payload(url, message)
+        assertEquals(message + "\n" + url, payload)
+        assertTrue(payload.startsWith(message))
         assertTrue(payload.endsWith(url))
         assertTrue(payload.contains("\n$url"))
         // 完整链接：一个字都不少（没有省略号、没有把 query / fragment 切掉）
-        assertEquals(url.length, payload.length - AnnualReportShare.MESSAGE.length - 1)
+        assertEquals(url.length, payload.length - message.length - 1)
         assertTrue(payload.contains("AbCdEfGh-9_123?from=annual&v=1#top"))
 
         // 三个动作各自给什么：「复制链接」= 链接，「复制全文」= 文案 + 链接
-        assertEquals(url, AnnualReportShare.copyTextFor(url, link = true))
-        assertEquals(payload, AnnualReportShare.copyTextFor(url, link = false))
-        val englishMessage = "Hi, Familiar made a recap of my year using AI agents."
+        assertEquals(url, AnnualReportShare.copyTextFor(url, message, link = true))
+        assertEquals(payload, AnnualReportShare.copyTextFor(url, message, link = false))
         assertEquals("$englishMessage\n$url", AnnualReportShare.payload(url, englishMessage))
         assertEquals("$englishMessage\n$url", AnnualReportShare.copyTextFor(url, englishMessage, link = false))
 
-        // 卡上显示的链接：Core 给了就原样显示（READY），没给就明确「这台还没有可分享链接」
+        // 卡上显示的链接：Core 给了就原样显示（READY），没给就明确「这台设备还没有可分享的链接」
         assertEquals(AnnualReportShare.LinkState.READY to url, AnnualReportShare.resolve(parse("""{"share_url":"$url"}""")))
         assertEquals(AnnualReportShare.LinkState.UNAVAILABLE to null,
             AnnualReportShare.resolve(parse("""{"ok":false,"error":"no_public_base","message":"这台电脑还没有对外地址"}""")))
@@ -59,26 +57,26 @@ class AnnualReportShareTest {
         // 平台入口：只限定包名，动作仍是 ACTION_SEND，extras 只有标题和全文（没有流 / URI / HTML 版 / 会话 id）
         assertTrue(AnnualReportShare.TARGETS.map { it.pkg }.toSet().size >= 3)
         for (t in AnnualReportShare.TARGETS) {
-            val spec = AnnualReportShare.sendSpec(title, url, t.pkg)
+            val spec = AnnualReportShare.sendSpec(title, url, t.pkg, message = message)
             assertEquals(AnnualReportShare.ACTION, spec.action)
             assertEquals("android.intent.action.SEND", spec.action)
             assertEquals("text/plain", spec.type)
             assertEquals(setOf("android.intent.extra.SUBJECT", "android.intent.extra.TEXT"), spec.extras.keys)
             assertEquals(title, spec.extras["android.intent.extra.SUBJECT"])
-            assertEquals(AnnualReportShare.payload(url), spec.extras["android.intent.extra.TEXT"])
+            assertEquals(AnnualReportShare.payload(url, message), spec.extras["android.intent.extra.TEXT"])
             assertEquals(t.pkg, spec.pkg)
             // 不带任何 flag：没有「发完就清栈 / 静默完成」这类味道
             assertTrue("平台入口不该带 flag：${spec.flags}", spec.flags == 0)
         }
 
         // 系统分享：不 setPackage，交给系统选择器让用户自己选 App
-        val system = AnnualReportShare.sendSpec(title, url)
+        val system = AnnualReportShare.sendSpec(title, url, message = message)
         assertNull(system.pkg)
-        assertEquals(AnnualReportShare.payload(url), system.extras["android.intent.extra.TEXT"])
+        assertEquals(AnnualReportShare.payload(url, message), system.extras["android.intent.extra.TEXT"])
 
         // 端上只允许 ACTION_SEND 这唯一一个 action（没有 SEND_MULTIPLE、没有某个 App 的私有发布 action）
         val actions = (AnnualReportShare.TARGETS.map { it.pkg } + listOf(null))
-            .map { AnnualReportShare.sendSpec(title, url, it).action }.toSet()
+            .map { AnnualReportShare.sendSpec(title, url, it, message = message).action }.toSet()
         assertEquals(setOf("android.intent.action.SEND"), actions)
 
         // 文案里不许出现「已发送」这种替用户发完的说法：发送动作在目标 App 里，端上只说复制 / 打开
@@ -97,11 +95,7 @@ class AnnualReportShareTest {
                 .findAll(text).associate { it.groupValues[1] to it.groupValues[2] }
             assertTrue("${f.path} 里没有年报分享文案", keys.isNotEmpty())
             assertTrue("${f.path} 缺少版本对应的分享文案", keys.containsKey("annual_report_share_message"))
-            val expected = if (dir.contains("global")) {
-                "Hi, Familiar made a recap of my year using AI agents. Download Familiar to make your AI 2026 recap."
-            } else {
-                "Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧"
-            }
+            val expected = if (dir.contains("global")) englishMessage else message
             assertEquals("${f.path} 分享文案未按版本设置", expected, keys["annual_report_share_message"])
             for ((k, v) in keys) {
                 val hit = claim.firstOrNull { v.contains(it, ignoreCase = true) }

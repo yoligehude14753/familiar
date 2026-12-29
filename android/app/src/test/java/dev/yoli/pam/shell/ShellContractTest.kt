@@ -120,7 +120,8 @@ class ShellContractTest {
 
     @Test fun contractCapabilitiesAndErrorCodesMatchShellTransportJson() {
         assertTrue("first_run" in ShellContract.CAPABILITIES)
-        assertFalse("mic" in ShellContract.CAPABILITIES)
+        assertTrue("mic" in ShellContract.CAPABILITIES)
+        assertFalse("dictation" in ShellContract.CAPABILITIES)
         assertTrue("too_large" in ShellContract.ERROR_CODES)
         assertTrue("overloaded" in ShellContract.ERROR_CODES)
         assertTrue("firstopen" in ShellContract.LEGACY_TYPES)

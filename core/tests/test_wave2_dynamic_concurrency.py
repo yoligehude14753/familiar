@@ -432,14 +432,14 @@ def test_summarize_concurrency_and_image_semaphore_are_dynamic(app, monkeypatch)
 async def test_worker_client_has_no_fixed_cap_and_validates_range():
     from pam.tools.subagent import agent_worker_client as c
 
-    assert not hasattr(c, "MAX_CONCURRENCY")
     base = {"worker_id": "w", "dsh_command": ["dsh"], "workspace": "/w", "project_roots": {}}
-    for bad in (0, 4097, -1, True, "4", 1.5):
+    for bad in (0, -1, True, "4", 1.5):
         with pytest.raises(ValueError):
             await c._run({**base, "max_concurrency": bad})
 
 
-async def test_worker_client_accepts_valid_range_and_sends_it(monkeypatch):
+@pytest.mark.parametrize("limit", [None, 1, 64, 65, 4097])
+async def test_worker_client_accepts_valid_range_and_sends_it(monkeypatch, limit):
     from pam.tools.subagent import agent_worker_client as c
 
     seen = {}
@@ -467,18 +467,19 @@ async def test_worker_client_accepts_valid_range_and_sends_it(monkeypatch):
             stop.set()
 
     bridge = Bridge()
+    monkeypatch.setattr(c.shutil, "which", lambda name: "/bin/dsh")
     monkeypatch.setattr(c, "StdioRpcBridge", lambda: bridge)
     monkeypatch.setattr(c, "AgentWorkerRuntime", Runtime)
     ok = await c._run({"worker_id": "w", "dsh_command": ["dsh"], "workspace": "/w", "project_roots": {},
-                       "max_concurrency": 128})
-    assert ok == 0 and seen["config"].max_concurrency == 128
-    assert bridge.calls[0][0] == "agent_worker.register" and bridge.calls[0][1]["max_concurrency"] == 128
+                       "max_concurrency": limit})
+    assert ok == 0 and seen["config"].max_concurrency == limit
+    assert bridge.calls[0][0] == "agent_worker.register" and bridge.calls[0][1]["max_concurrency"] == limit
 
 
 def test_mac_worker_concurrency_is_dynamic_and_validated():
     text = (REPO / "macos" / "Sources" / "PamMac" / "MacAgentWorker.swift").read_text(encoding="utf-8")
     assert "static let maxConcurrency = 4" not in text
     assert "PAM_MAC_WORKER_MAX_CONCURRENCY" in text
-    assert "activeProcessorCount / 2" in text
-    assert "min(4096, max(1," in text
-    assert '"max_concurrency": Self.maxConcurrency()' in text
+    assert "activeProcessorCount" not in text
+    assert "child.environment?[key] = ProcessInfo.processInfo.environment[key]" in text
+    assert '"max_concurrency":' not in text

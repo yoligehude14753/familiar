@@ -49,6 +49,7 @@ model = ""
 [kinds."chat.compaction"]
 model = ""
 params = { timeout_s = 120.0 }
+thinking = "off"
 
 # ---------- proactive ----------
 

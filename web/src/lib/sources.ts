@@ -190,7 +190,7 @@ export function sourceStatus(s: Source, fmt: (n: number) => string = String): { 
   const pv = permView(s.permission)
   if (pv === 'restricted') return { text: join(t('被系统限制了，读不了')), tone: 'warn' }
   if (pv === 'needed') return { text: join(GRANT[s.platform] ?? t('还没有授权'), progressParts(s, fmt).filter((x) => x !== WAIT.permission)), tone: 'warn' }  // 已经说了没授权，不再重复「还没给相册权限」
-  if (!s.read_enabled) return { text: join(t('读取已关'), hasRead(s) ? [t('之前读到的内容还在')] : []) }
+  if (!s.read_enabled) return { text: t('读取已关') }
   if (s.state === 'error') return { text: join(t('上次没读成')), tone: 'warn' }
   if (s.state === 'syncing') return { text: join(t('正在读')) }
   return { text: join('') || t('还没读到内容') }
@@ -202,7 +202,7 @@ export function deviceRows(s: Pick<Source, 'devices'>, fmt: (n: number) => strin
   if (ds.length < 2) return []
   return ds.map((d) => ({
     id: d.device_id, name: d.name || d.device_id, on: d.read_enabled,
-    text: !d.read_enabled ? t('这台已关，之前读到的内容还在') : d.progress_text || (d.observations > 0 ? t('读到 {0} 条', fmt(d.observations)) : t('还没读到内容')),
+    text: !d.read_enabled ? t('此设备已关闭读取') : d.progress_text || (d.observations > 0 ? t('读到 {0} 条', fmt(d.observations)) : t('还没读到内容')),
   }))
 }
 

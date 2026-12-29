@@ -16,6 +16,11 @@ log = logging.getLogger("pam.forget_block")
 _COLS = ("term", "label", "exclude", "created_at")
 
 
+def phrases(queries) -> list[str]:
+    """每个说法是一个完整的匹配单位，只有不同说法之间才是「或」。"""
+    return list(dict.fromkeys(q.strip().lower() for q in queries if isinstance(q, str) and q.strip()))
+
+
 @functools.lru_cache(maxsize=4096)
 def _term_re(t: str) -> "re.Pattern[str]":
     pre = r"(?<![a-z0-9])" if re.match(r"[a-z0-9]", t) else ""
@@ -142,7 +147,7 @@ def fence_hit(src, text: str, at: float | None = None) -> bool:
 
 def add(c: sqlite3.Connection, terms, *, label: str, exclude=(), at: float | None = None) -> list[str]:
     """说法写进禁用表（c 是写事务连接）。同一个说法再说一次：归到这次的话题下。label 为空的行只拿来挡、不出现在记忆页（记忆页逐条删除写的整行文字）。"""
-    new = list(dict.fromkeys(str(t).strip().lower() for t in terms if str(t or "").strip()))
+    new = phrases(terms)
     short = [t for t in new if len(t) < 2]
     if short:  # 写入即拒：单字挡不住任何东西（「我」「的」会把整句话都算命中），忘掉的边界也就不成立了
         raise ValueError(f"遗忘说法至少两个字：{short}")

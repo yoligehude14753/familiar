@@ -68,7 +68,7 @@ def test_refs_for_requires_wire_model_and_never_guesses():
 def test_start_error_only_attributes_exact_engine_and_port():
     last = {"kind": "vllm", "state": "failed", "engine_id": "e:vllm:127.0.0.1:8000", "port": 8000,
             "at": time.time(), "error": "boom"}
-    assert engines._start_error_for(last, "vllm", engine_id="e:vllm:127.0.0.1:8000", port=8000)["text"] == "boom"
+    assert engines._start_error_for(last, "vllm", engine_id="e:vllm:127.0.0.1:8000", port=8000)["text"] == "引擎启动失败，请检查 Agent Computer 上的引擎。"
     assert engines._start_error_for(last, "vllm", engine_id="e:vllm:127.0.0.1:8001", port=8000) is None
     assert engines._start_error_for(last, "vllm", engine_id="e:vllm:127.0.0.1:8000", port=8001) is None
     assert engines._start_error_for(last, "vllm", engine_id="e:vllm:127.0.0.1:8000", port=None) is None

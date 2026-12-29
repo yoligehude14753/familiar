@@ -41,7 +41,16 @@ REPLAY_WINDOW = REPLAY_N + 128  # 另外容纳真实客户端上线、下线等�
 SCHED_N = int(os.environ.get("LOAD_SCHED_N", 50))
 SCHED_CHAT_TURNS = int(os.environ.get("LOAD_SCHED_CHAT_TURNS", 3))  # 0 = 持续施压，不留排空窗口
 DEFAULT_OUTPUT_ROOT = ROOT.parent / ".familiar-bench" / "load-test"
-COMPACTION_POLICY = "[compaction]\ntrigger_ratio = 0.08\nkeep_recent_tokens = 2000\n"
+# 压测专用压缩策略：固定开销（系统提示 + 工具）约 3.6 万 token，trigger 必须高于它 + summary_reserve 才不会每轮 fixed_over_budget；
+# 同时放宽消息窗口，让 60 轮长会话与 soak 在 mock usage 计量下能真正越过 trigger 触发压缩。
+COMPACTION_POLICY = (
+    "[compaction]\n"
+    "trigger_ratio = 0.15\n"
+    "keep_recent_ratio = 0.03\n"
+    "summary_reserve_ratio = 0.004\n"
+    "\n[window]\n"
+    "max_context_messages = 200\n"
+)
 FAKE_SEARCH = textwrap.dedent('''
     import json, sys
     q = sys.argv[sys.argv.index("--query") + 1]
@@ -177,6 +186,17 @@ class Core:
 
     def child_env(self, **extra: str) -> dict:
         env = temp_core.env_for(self.home, HOME=str(self.dir), **{**self.env, **extra})
+        # /tmp 隔离了 HOME；宿主装在 ~/.cache/ms-playwright 或 ~/Library/Caches/ms-playwright 的 Chromium 要透传，
+        # 否则 scenario_browser 的临时 Core 在空 HOME 里找不到浏览器。
+        if not env.get("PLAYWRIGHT_BROWSERS_PATH"):
+            host_home = Path(os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(Path.home()))
+            candidates = [host_home / ".cache" / "ms-playwright", host_home / "Library" / "Caches" / "ms-playwright"]
+            if os.environ.get("LOCALAPPDATA"):
+                candidates.append(Path(os.environ["LOCALAPPDATA"]) / "ms-playwright")
+            for candidate in candidates:
+                if candidate.is_dir():
+                    env["PLAYWRIGHT_BROWSERS_PATH"] = str(candidate)
+                    break
         env["HOME"] = env["PAM_HOME"] = str(self.dir)
         return env
 
@@ -534,7 +554,7 @@ async def scenario_long(llm: MockLLM, quick: bool) -> dict:
             comp = c.execute("SELECT COUNT(*) FROM compactions WHERE session_id=? AND replaced>0 AND trim(summary_text)!=''", (sid,)).fetchone()[0]
             user_turns = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=? AND role='user' AND NOT COALESCE(json_extract(meta,'$.hidden'),0)", (sid,)).fetchone()[0]
             failures = c.execute("SELECT COUNT(*) FROM events WHERE type='delta.compaction_done' AND json_extract(payload,'$.session_id')=? "
-                                 "AND json_extract(payload,'$.failed')=1", (sid,)).fetchone()[0]
+                                 "AND (json_extract(payload,'$.failed')=1 OR json_extract(payload,'$.error')=1)", (sid,)).fetchone()[0]
             live = c.execute("SELECT COUNT(*), COALESCE(SUM(LENGTH(content)),0) FROM messages WHERE session_id=? AND compacted=0", (sid,)).fetchone()
             total = c.execute("SELECT COUNT(*) FROM messages WHERE session_id=?", (sid,)).fetchone()[0]
         finally:
@@ -792,7 +812,7 @@ async def scenario_sched(llm: MockLLM, quick: bool) -> dict:
                     break
         rows = fetch_rows()
         progress = sched_progress(rows, expected)
-        if time.monotonic() >= deadline:
+        if not progress["done"] and time.monotonic() >= deadline:
             timed_out = True
         starts = sorted(float(r["started_at"]) for r in rows if r.get("started_at") is not None and r["status"] != "queued")
         ends = sorted(float(r["finished_at"]) for r in rows if r.get("finished_at") not in (None, ""))

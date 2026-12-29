@@ -183,7 +183,7 @@ check_rc
 check "用户级 strata 停着：base_url 空串、models 空数组" "S(K['strata']) and K['strata']['start_cmd']=='systemctl --user start strata.service'"
 check "systemd 的 model_hint 从 ExecStart 解析（--model-path）" "K['sglang']['model_hint']=='/models/llama'"
 check "ExecStart 里没有模型时 model_hint 是 null" "K['strata']['model_hint'] is None"
-check "已有 vLLM 在跑：停着的一律 false" "all(e['auto_start'] is False and e['auto_start_reason']=='已经有 vLLM 在运行，不自动再启动一个' for e in d['engines'] if e['state']=='stopped')"
+check "已有 vLLM 在跑：停着的一律 false" "all(e['auto_start'] is False and e['auto_start_reason']=='已经有 vLLM 在运行（或正在加载），不自动再启动一个' for e in d['engines'] if e['state']=='stopped')"
 check "系统级 sglang 加 sudo" "S(K['sglang']) and K['sglang']['start_cmd']=='sudo systemctl start sglang-server.service'"
 check "active 的 ollama 单元不列出" "'ollama' not in K"
 check "vllm 已有 running，停着的 vllm 单元（用户级、系统级）都不列" "[e['state'] for e in d['engines'] if e['kind']=='vllm']==['running'] and E['http://127.0.0.1:$P_RUN/v1']['models']==['running-model']"
@@ -211,6 +211,7 @@ check "纯 bash 解析 /api/tags" "E['$U_O']['models']==['llama3.1:8b','qwen2.5:
 # ─────────────────────────────────────────────
 echo "用例 4：docker 容器停着"
 B4="$TMP/bin4"
+fake "$B4" curl 'exit 7'  # 容器已 Up，端口还没就绪；不访问宿主的 Ollama
 fake "$B4" docker '
 if [ "$1" = ps ]; then
   echo "{\"Command\":\"\\\"python3 -m vllm…\\\"\",\"Image\":\"vllm/vllm-openai:latest\",\"Names\":\"qwen-vllm\",\"Ports\":\"\",\"State\":\"exited\",\"Status\":\"Exited (0) 2 hours ago\"}"
@@ -235,13 +236,14 @@ check_rc
 check "vllm 容器停着，Ports 为空时宿主端口取自 PortBindings" "S(K['vllm'], 'http://127.0.0.1:8002/v1') and K['vllm']['start_cmd']=='docker start qwen-vllm'"
 check "tgi 容器停着，宿主端口取自 Ports" "S(K['tgi'], 'http://127.0.0.1:8081/v1') and K['tgi']['start_cmd']=='docker start tgi1'"
 check "strata 容器 created 状态也算停着，没有端口映射 base_url 为空串" "S(K['strata']) and K['strata']['start_cmd']=='docker start brain'"
-check "运行中的容器和无关容器不列" "len(d['engines'])==3 and 'ollama' not in K"
+check "Ollama 容器已启动但端口尚未就绪，无关容器不列" "len(d['engines'])==4 and set(K)=={'vllm','tgi','strata','ollama'} and K['ollama']['state']=='starting' and K['ollama']['base_url']=='http://127.0.0.1:11434/v1' and K['ollama']['models']==[]"
 check "docker 的 model_hint 从 inspect 的 Args 解析" "K['vllm']['model_hint']=='Qwen/Qwen3-14B' and K['strata']['model_hint'] is None"
 
 echo "用例 4b：docker 容器停着，没有 python3"
+fake "$B4" python3 'exit 1'
 run "$B4:$SYS" DETECT_PORTS=""
 check_rc
-check "纯 bash 输出同样三个容器" "K['vllm']['model_hint']=='Qwen/Qwen3-14B' and K['strata']['model_hint'] is None and len(d['engines'])==3 and S(K['vllm'], 'http://127.0.0.1:8002/v1') and S(K['tgi'], 'http://127.0.0.1:8081/v1') and S(K['strata']) and K['tgi']['start_cmd']=='docker start tgi1'"
+check "纯 bash 输出同样三条停机和一条加载中的引擎" "K['vllm']['model_hint']=='Qwen/Qwen3-14B' and K['strata']['model_hint'] is None and len(d['engines'])==4 and K['ollama']['state']=='starting' and K['ollama']['base_url']=='http://127.0.0.1:11434/v1' and S(K['vllm'], 'http://127.0.0.1:8002/v1') and S(K['tgi'], 'http://127.0.0.1:8081/v1') and S(K['strata']) and K['tgi']['start_cmd']=='docker start tgi1'"
 
 # ─────────────────────────────────────────────
 echo "用例 4c：同类引擎停着的只列一个（systemd 先、docker 后）+ 多种型号显卡"
@@ -251,6 +253,7 @@ fake "$B4C" systemctl '
 case "$1" in
   list-unit-files) echo "vllm-a.service disabled enabled"; echo "vllm-b.service disabled enabled" ;;
   is-active) echo inactive; exit 3 ;;
+  show) echo "{ path=/usr/bin/vllm ; argv[]=/usr/bin/vllm serve --port 8000 ; }" ;;
 esac
 exit 0'
 fake "$B4C" docker '[ "$1" = ps ] && echo "{\"Image\":\"vllm/vllm-openai\",\"Names\":\"v3\",\"State\":\"exited\"}"; exit 0'
@@ -408,11 +411,11 @@ fake "$B6" docker '[ "$1" = ps ] && echo "{\"Image\":\"ollama/ollama\",\"Names\"
 oll "$H6/.ollama/models" library llama3 8b 5046586573
 fake "$B6" ss "echo 'LISTEN 0 4096 0.0.0.0:$P_ST 0.0.0.0:* users:((\"strata\",pid=9,fd=3))'"
 r6 DETECT_PORTS="strata:$P_ST"
-check "Strata running，只有一个模型 → selected_model，guide=null" "E['http://127.0.0.1:$P_ST/v1']['kind']=='strata' and E['http://127.0.0.1:$P_ST/v1']['selected_model']=='qwen3-32b' and E['http://127.0.0.1:$P_ST/v1']['local_models']==[] and d['guide'] is None"
+check "Strata 在用的模型与本机缓存分开列，guide=null" "E['http://127.0.0.1:$P_ST/v1']['kind']=='strata' and E['http://127.0.0.1:$P_ST/v1']['selected_model']=='qwen3-32b' and K['strata']['local_models']==[{'name':'Qwen/Qwen3-8B','path':'$H6/.cache/huggingface/hub/models--Qwen--Qwen3-8B/snapshots/abc','size_gb':16.0,'configured':False}] and d['guide'] is None"
 check "停着的有权重：local_models 照样列出" "K['vllm']['selected_model']=='Qwen/Qwen3-8B' and K['ollama']['selected_model']=='llama3:8b'"
-check "停着的 vllm、ollama 都是 false，理由点名 Strata" "K['vllm']['auto_start'] is False and K['ollama']['auto_start'] is False and K['vllm']['auto_start_reason']=='已经有 Strata 在运行，不自动再启动一个' and K['ollama']['auto_start_reason']=='已经有 Strata 在运行，不自动再启动一个'"
+check "停着的 vllm、ollama 都是 false，理由点名 Strata" "K['vllm']['auto_start'] is False and K['ollama']['auto_start'] is False and K['vllm']['auto_start_reason']=='已经有 Strata 在运行（或正在加载），不自动再启动一个' and K['ollama']['auto_start_reason']=='已经有 Strata 在运行（或正在加载），不自动再启动一个'"
 r6b DETECT_PORTS="strata:$P_ST"
-check "纯 bash：同样是 false" "K['vllm']['auto_start'] is False and K['ollama']['auto_start_reason']=='已经有 Strata 在运行，不自动再启动一个'"
+check "纯 bash：同样是 false" "K['vllm']['auto_start'] is False and K['ollama']['auto_start_reason']=='已经有 Strata 在运行（或正在加载），不自动再启动一个'"
 rm -f "$B6/ss"
 
 # ─────────────────────────────────────────────

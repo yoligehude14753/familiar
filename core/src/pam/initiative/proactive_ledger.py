@@ -106,9 +106,9 @@ OLD_DEFAULT_ITEMS = ({"云主机和本机节点是否在线；离线超过 10 �
                       "Things USER.md says he cares about: any big change that directly affects him (only what affects him, not the daily news)"})
 
 
-def checklist(app: "App", text: str | None = None) -> list[str]:
+def _checklist_items(text: str) -> list[str]:
     out = []
-    text = re.sub(r"<!--.*?-->", "", app.ws.read("HEARTBEAT.md") if text is None else text, flags=re.S)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     for ln in text.splitlines():
         m = re.match(r"^\s*(?:[-*]|\d+\.)\s+(?:\[[ x]\]\s*)?(.+)$", ln)
         if m and m.group(1).strip():
@@ -116,11 +116,31 @@ def checklist(app: "App", text: str | None = None) -> list[str]:
     return out
 
 
+def _watch_text(item: str) -> str:
+    # 旧默认项可能和用户自写的条目共存。只改展示文字，不回写工作区。
+    item = re.sub(r"(?ai)\x60?\bUSER\.md\x60?\s*里写着他在意的事，有没有直接影响他的大变化(?:（只看对他有影响的，不是每天的新闻）)?",
+                  "留意你最近在意的事，只有发生直接影响你的重大变化时才提醒你", item)
+    item = re.sub(r"(?:For things USER\.md says they care about|Things USER\.md says he cares about): [^(]+\((?:only what affects (?:them|him), not (?:the )?daily news)\)",
+                  "Watch the things you care about and only flag major changes that affect you directly", item)
+    if item.startswith("For their active goals:"):
+        item = item.replace("For their active goals:", "For your active goals:", 1)
+    if item.startswith(("USER.md、MEMORY.md 和最近几天的日记", "Dates and plans in the next two days mentioned in USER.md")):
+        item = item.replace("看他是不是", "看你是不是").replace("does he still", "do you still")
+    zh = bool(re.search(r"[\u4e00-\u9fff]", item))
+    names = {"user": "你的资料" if zh else "your profile", "heartbeat": "留意清单" if zh else "your watch list", "memory": "记忆" if zh else "your memories"}
+    return re.sub(r"(?ai)\x60?\b(USER|HEARTBEAT|MEMORY)\.md\b\x60?", lambda m: names[m[1].lower()], item)
+
+
+def checklist(app: "App", text: str | None = None) -> list[str]:
+    return [_watch_text(item) for item in _checklist_items(app.ws.read("HEARTBEAT.md") if text is None else text)]
+
+
 def seed_default(app: "App") -> bool:
     """已有工作区的 HEARTBEAT.md 还是旧的空模板（只有标题和注释、没有清单项），或者原样是旧默认清单时，换成新默认模板。
     空模板只补一次（kv 记号）；用户自己写过、改过清单项的不动；换过之后用户再清空，也不再补回来。"""
     text, db = app.ws.read("HEARTBEAT.md"), app.db
-    if set(checklist(app)) in OLD_DEFAULT_ITEMS:
+    items = _checklist_items(text)
+    if set(items) in OLD_DEFAULT_ITEMS:
         from ..store.workspace import core_files
 
         app.ws.write("HEARTBEAT.md", core_files(app.ws.lang)["HEARTBEAT.md"], commit_msg="HEARTBEAT.md：默认清单换成巡检查得了的两项")
@@ -130,7 +150,7 @@ def seed_default(app: "App") -> bool:
         return False
     body = re.sub(r"<!--.*?-->", "", text, flags=re.S).strip()
     done = False
-    if not checklist(app) and body in ("", "# HEARTBEAT"):
+    if not items and body in ("", "# HEARTBEAT"):
         from ..store.workspace import core_files
 
         app.ws.write("HEARTBEAT.md", core_files(app.ws.lang)["HEARTBEAT.md"], commit_msg="HEARTBEAT.md：补上默认巡检清单")

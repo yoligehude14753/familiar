@@ -26,35 +26,35 @@ import { ShareCard, cardLine } from '../components/ShareCard'
 import { ShareRelayCard } from '../components/ShareRelay'
 import { ADD_TIMEOUT_MS, addFailure, shareFailText } from '../lib/shareFail'
 import { copyNow } from '../lib/clipboard'
-import { PAID_POLICY_LABEL, draftSourceName, filterUpstreamModels, formatModelDraft, freeComputeEntry, looksLocalBaseUrl, parseMaxInflight, parseModelDraft, pickPreset, toggleDraftModel, type FreeCompute, type PaidPolicy, type UpstreamModel } from '../lib/modelSource'
+import { MAX_INFLIGHT_MAX, MAX_INFLIGHT_MIN, PAID_POLICY_LABEL, draftSourceName, filterUpstreamModels, formatModelDraft, freeComputeEntry, looksLocalBaseUrl, parseMaxInflight, parseModelDraft, pickPreset, toggleDraftModel, type FreeCompute, type PaidPolicy, type UpstreamModel } from '../lib/modelSource'
 import { ASK_TEXT, capLabel, heldLine, todayLine, type BgPaid } from '../lib/bgPaid'
 import { capOptions } from '../lib/goalLoop'
 import { ENGINE_IDS, ENGINE_LABEL, engineMark, type EngineCheckId, type EngineState } from '../lib/engineChecks'
-import { ENGINE_MS, autosetupLine, hasEngineSetup, machineLine, noEngineSetup, searchingLine, showInstall, showUnavailable, sortEngines, unavailableLine, type AutosetupState, type DiscoverResult, type EnginePlan } from '../lib/engineSetup'
+import { ENGINE_MS, autosetupLine, hasEngineSetup, installEngineRows, installInFocus, localEngineToConnect, modelMessage, localActionSourceIds, machineLine, noEngineSetup, searchingLine, showInstall, showUnavailable, sortEngines, unavailableLine, type AutosetupState, type DiscoverResult, type EnginePlan } from '../lib/engineSetup'
 import { EngineInstall, EngineList } from '../components/NoModelEntry'
 import { RecoveryPanel, SourceRowActions, useHealthExpiry } from '../components/ModelRecovery'
 import { emptyPlatform, modelStatus } from '../lib/modelStatus'
 import {
-  availabilityOf, availabilityText, availabilityTone, hasRecoveryContract, localSourceIds,
-  recoveryRevision, sourceIsActive, sourceIsPreferred, verifyAndUse as runVerifyAndUse, type ModelRecoveryState, type ModelRecoveryView,
+  availabilityOf, availabilityText, availabilityTone, hasRecoveryContract,
+  reasonText, recoveryRevision, sourceIsActive, sourceIsPreferred, verifyAndUse as runVerifyAndUse, type ModelRecoveryState, type ModelRecoveryView,
 } from '../lib/modelRecovery'
 import { thinkingRow, visionRow, type ThinkingPref, type VisionPref } from '../lib/modelPrefs'
-import { CONC_TITLE, concDownLine, concMeasuredLine, concOptions, derivedOptions, derivedRows, maxInflightOptions, resourceLine, type Conc, type ConcView } from '../lib/concurrency'
+import { CONC_TITLE, RESET_AUTO, SOURCE_CAP_TITLE, concDownLine, concMeasuredLine, derivedRows, type Conc, type ConcView } from '../lib/concurrency'
 import type { QuotaWindow } from '../lib/quota'
 
 export type Check = { id: 'reply' | 'tools' | 'json_schema' | 'vision' | EngineCheckId; ok: boolean; ms: number; detail?: string; error?: string | null; error_kind?: string | null; error_detail?: string | null; required?: boolean
-  state?: EngineState } // state：引擎自检四项才有（lib/engineChecks）
+  state?: EngineState | 'skipped' } // state：引擎自检四项才有（lib/engineChecks）
 export type ShareState = 'daily_limit' | 'device_daily_limit' | 'total_limit' | 'owner_offline' | 'owner_limit' | 'relay_down' | 'invalid_token' | 'revoked' | 'kicked' | 'expired'
 export type Source = {
   id: string; kind: 'platform' | 'user' | 'share'; name: string; model: string; enabled: boolean; cooling: boolean; in_use: boolean
   preset?: string; base_url?: string; key_hint?: string; has_key?: boolean; unreadable?: boolean; checks?: Check[]; structured?: string; providers?: string[]; reachable?: boolean
   today_left?: number | null; today_cap?: number | null; expires_at?: number | null; state?: ShareState | null; state_code?: ShareState | 'owner_quota_short' | null; state_msg?: string; limits?: Record<string, number | null>
-  usage?: { today?: number; total?: number }; owner_online?: boolean | null; mode?: ShareMode | null; paid?: boolean; official?: boolean
+  usage?: { today?: number; total?: number }; device_usage?: { today?: number }; owner_online?: boolean | null; mode?: ShareMode | null; paid?: boolean; official?: boolean
   thinking?: ThinkingPref; vision?: VisionPref; concurrency?: Conc; bg_share?: boolean
   cool_why?: CoolWhy | null; rev?: number // cool_why：这条为什么在冷却（key 不对 / 没权限 / 额度用完 / 限流）；rev：这条的版本，编辑保存时带上
   availability?: string; reason_code?: string | null; health?: string; configured?: boolean; credential_state?: string | null
   retry_at?: number | null; can_test?: boolean; can_tune?: boolean; actions?: string[]; where?: string; local?: boolean
-  /** W2-T4：本地自有来源绑定的稳定物理资源；share / paid 为 null */
+  /** W2-T4：本地自有来源绑定的并发资源；share / paid 为 null */
   resource?: { resource_id: string; max_inflight: number; auto?: boolean } | null
   /** W2-T4：可确认只走本地免费推理（不因 own 或 localhost 就当成免费） */
   unlimited_eligible?: boolean
@@ -70,7 +70,7 @@ type Redeem = { ok: true; id?: string; added?: boolean; pending_id?: string; rep
 type TestResult = { ok: boolean; checks: Check[]; error?: string | null; error_kind?: string | null; error_detail?: string | null; saved?: boolean; needs_confirm?: 'plain_http'; ask_bg_paid?: boolean }
 type UpstreamResult = { ok: boolean; models: UpstreamModel[]; count?: number; truncated?: boolean; needs_confirm?: 'plain_http'; error?: string | null; error_kind?: string | null; error_detail?: string | null }
 type MultiRow = { model: string; state: 'run' | 'ok' | 'bad'; result?: TestResult; reason?: string }
-const batchFailText = (r: TestResult) => (r.error_kind && r.error) || r.error || t('模型测试失败')
+const batchFailText = (r: TestResult | Check) => modelMessage(r.error) || reasonText(r.error_kind || '') || t('模型测试失败')
 const modelCountLabel = (n: number) => (n === 1 ? t('{0} 个模型@@one', n) : t('{0} 个模型', n))
 const savedSourcesLabel = (n: number) => (n === 1 ? t('已保存 {0} 个模型来源@@one', n) : t('已保存 {0} 个模型来源', n))
 
@@ -97,20 +97,39 @@ const SHARE = 'share' // 服务商选项里的「共享算力」（不是 Core �
 const LOCAL = 'local'
 // 平台模型的组成以 Core models.list 的 model / providers 为准，不在端上写机器名
 function platformSub(s: Source): string {
-  if (emptyPlatform(s)) return t('这台电脑还没接上模型，请在下面添加一个模型来源')
+  if (emptyPlatform(s)) return EN ? 'Add a model source for the Agent Computer.' : '请为 Agent Computer 添加模型来源。'
   const n = s.providers?.length ?? 0
-  return [s.model, n > 1 ? t('{0} 个服务互为备用', n) : '', t('不花你的付费额度')].filter(Boolean).join(' · ')
+  return [s.model, n > 1 ? t('{0} 个服务互为备用', n) : t('不花你的付费额度')].filter(Boolean).join(' · ')
+}
+/** 旧版来源可能只含额度和用量。沿用 Agent Computer 对账户与单设备两项上限取小值的规则。 */
+export function shareTodayCap(s: Source): number | null {
+  const caps = [s.today_cap, s.limits?.daily_tokens, s.limits?.per_device_daily_tokens].filter((n): n is number => n != null && n > 0)
+  return caps.length ? Math.min(...caps) : null
+}
+export function shareTodayLeft(s: Source): number | null {
+  if (s.today_left != null) return Math.max(0, s.today_left)
+  const daily = s.limits?.daily_tokens
+  const device = s.limits?.per_device_daily_tokens
+  const remaining: number[] = []
+  if (daily && s.usage?.today != null) remaining.push(daily - s.usage.today)
+  if (device && s.device_usage?.today != null) remaining.push(device - s.device_usage.today)
+  if (!daily && !device && s.today_cap && s.usage?.today != null) remaining.push(s.today_cap - s.usage.today)
+  if ((daily && s.usage?.today == null) || (device && s.device_usage?.today == null)) return null
+  return remaining.length ? Math.max(0, Math.min(...remaining)) : null
 }
 function shareSub(s: Source): string {
   if (s.state === 'daily_limit' || s.state === 'device_daily_limit') return t('明天 00:00 恢复 · 这期间自动用下一个')
-  if (s.state) return s.state_msg || stateChip(s)
+  if (s.state) return modelMessage(s.state_msg) || stateChip(s)
   // PRD D4：今天 / 累计 / 剩余；席位、无限写「不限量」
   const lim = s.limits || {}
   // 有每天上限就写成「今天 41K / 50K」：只写剩下的总量时，接收方看不出每天还有一道限（S31）
-  const today = s.today_cap ? t('今天 {0} / {1}', fmtTokens(s.usage?.today ?? 0, EN), fmtTokens(s.today_cap, EN)) : t('今天 {0}', fmtTokens(s.usage?.today ?? 0, EN))
+  const todayCap = shareTodayCap(s)
+  const accountCap = lim.daily_tokens || (!lim.per_device_daily_tokens && todayCap)
+  const today = accountCap ? t('今天 {0} / {1}', fmtTokens(s.usage?.today ?? 0, EN), fmtTokens(accountCap, EN)) : t('今天 {0}', fmtTokens(s.usage?.today ?? 0, EN))
   const used = [today, t('累计 {0}', fmtTokens(s.usage?.total ?? 0, EN))]
+  const todayLeft = shareTodayLeft(s)
   const left = lim.total_tokens ? t('剩 {0}', fmtTokens(Math.max(0, lim.total_tokens - (s.usage?.total ?? 0)), EN))
-    : s.today_cap ? t('今天剩 {0}', fmtTokens(s.today_left, EN)) : s.mode === 'seat' ? t('{0} 个并发 · 不限量', lim.concurrency ?? 1) : s.mode === 'unlimited' ? t('不限量') : ''
+    : todayCap ? (todayLeft != null ? t('今天剩 {0}', fmtTokens(todayLeft, EN)) : '') : s.mode === 'seat' ? t('{0} 个并发 · 不限量', lim.concurrency ?? 1) : s.mode === 'unlimited' ? t('不限量') : ''
   const exp = s.expires_at ? t('{0} 到期', fmtDate(s.expires_at).slice(0, 5)) : ''
   return [...used, left, exp].filter(Boolean).join(' · ')
 }
@@ -161,18 +180,10 @@ function Head({ title, to }: { title: string; to: () => void }) {
   )
 }
 
-/** 旧 Core 只有原始错误；新版按 error_kind 分类，error 才是给用户的说明。
- *  error_detail（真实 HTTP 状态 / 上游原文）放在主错误下面，已经包含在主文案里时不重复。 */
-function ErrRow({ result }: { result: TestResult | Check }) {
-  const msg = result.error_kind && result.error ? result.error : t('模型测试失败')
-  const detail = typeof result.error_detail === 'string' ? result.error_detail.trim() : ''
-  if (!detail || msg.includes(detail)) return <div role="alert" className="set-row t-body mdl-err-title">{msg}</div>
-  return (
-    <div role="alert" className="set-row mdl-err-explain mdl-err-title">
-      <span className="t-body mdl-err-body">{msg}</span>
-      <span className="t-caption mdl-err-body">{detail}</span>
-    </div>
-  )
+/** 旧版结果的诊断字段包含上游原文，卡片只显示一条按类型生成的说明。 */
+export function ErrRow({ result }: { result: TestResult | Check }) {
+  const msg = result.error_kind ? batchFailText(result) : t('模型测试失败')
+  return <div role="alert" className="set-row t-body mdl-err-title">{msg}</div>
 }
 
 function CheckMark({ state }: { state: 'ok' | 'bad' | 'warn' | 'skip' | 'run' }) {
@@ -188,8 +199,9 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
   const [reorder, setReorder] = useState<{ view: typeof v.data; rows: Source[] } | null>(null)
   const rows = reorder && reorder.view === v.data ? reorder.rows : v.data?.sources ?? []
   const [drag, setDrag] = useState<number | null>(null)
+  const [found, setFound] = useState<DiscoverResult | null>(null)
   const disc = useQuery<DiscoverResult>('models.discover', {}, ['models.updated'])
-  const localIds = localSourceIds(disc.data)
+  const localIds = localActionSourceIds(disc.data)
   const reloadAll = () => { void v.refetch(); void disc.refetch() }
   const save = async (order: Source[], disabled?: string[]) => {
     try {
@@ -223,7 +235,7 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
       <Head title={t('模型')} to={() => router.back({ page: 'settings' })} />
       {modelsOff ? <ModelsOff /> : !v.data && v.error ? <ErrorState text={v.error} onRetry={v.refetch} /> : (
         <>
-          {v.data && <RecoveryPanel view={v.data} onChanged={reloadAll} onPoll={() => void v.refetch()} localIds={localIds} />}
+          {v.data && <RecoveryPanel view={v.data} onChanged={reloadAll} onPoll={() => void v.refetch()} localIds={localIds} visibleEngines={found?.engines} />}
           {v.data && !hasRecoveryContract(v.data) && <StatusBanner rows={rows} />}
           <FreeComputeRow fc={v.data?.free_compute} />
           <h2 className="t-section">{t('使用顺序')}</h2>
@@ -236,6 +248,7 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
               const preferred = v.data ? sourceIsPreferred(v.data, s) : false
               const statusTone = availabilityTone(av)
               const statusWord = av === 'ready' ? t('已验证可用') : availabilityText(s)
+              const showStatusChip = newContract && s.enabled !== false && av !== 'ready' && av !== 'disabled' && !!statusWord
               const stateChipOld = s.kind === 'share' && s.state ? <span className={`chip ${DEAD.has(s.state) ? 'bad' : 'warn'}`}>{stateChip(s)}</span> : null
               const coolingChipOld = s.cooling && !s.state && (!active || s.cool_why) ? <span className={`chip ${s.cool_why === 'auth' || s.cool_why === 'quota' ? 'bad' : 'warn'}`}>{coolChip(s)}</span> : null
               return (
@@ -255,9 +268,8 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
                       {newContract ? <>
                         {active && <span className="chip ok">{t('正在使用')}</span>}
                         {preferred && !active && s.enabled !== false && <span className="chip">{t('首选')}</span>}
-                        {preferred && !active && av === 'ready' && !v.data?.active_id && <span className="chip ok">{t('已就绪')}</span>}
                         {s.enabled === false && <span className="chip">{t('已停用')}</span>}
-                        {s.enabled !== false && av !== 'ready' && av !== 'disabled' && statusWord && <span className={`chip${statusTone ? ' ' + statusTone : ''}`}>{statusWord}</span>}
+                        {showStatusChip && <span className={`chip${statusTone ? ' ' + statusTone : ''}`}>{statusWord}</span>}
                         {av === 'ready' && !active && !preferred && <span className="chip ok">{statusWord}</span>}
                       </> : <>
                         {active && <span className="chip ok">{t('正在使用')}</span>}
@@ -268,7 +280,7 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
                       </>}
                     </span>
                     <span className="t-caption dev-sub">{s.kind === 'platform' ? platformSub(s) : s.kind === 'share' ? shareSub(s) : `${s.model}${s.key_hint ? ` · key ••••${s.key_hint}` : ''}`}</span>
-                    {newContract && av !== 'ready' && av !== 'disabled' && <span className="t-caption dev-muted">{statusWord}</span>}
+                    {newContract && !showStatusChip && av !== 'ready' && av !== 'disabled' && statusWord && <span className="t-caption dev-muted">{statusWord}</span>}
                   </span>
                 </button>
                 {v.data && <SourceRowActions view={v.data} source={s} localIds={localIds} onChanged={reloadAll} />}
@@ -286,7 +298,7 @@ function List({ v }: { v: { data?: View | null; error?: string | null; loading: 
               <Icon name="plus" size={24} /><span className="grow t-body mdl-add">{t('添加模型来源')}</span>
             </button>
           </div>
-          <AutoFind view={v.data} onChanged={reloadAll} />
+          <AutoFind view={v.data} onChanged={reloadAll} found={found} setFound={setFound} />
           <ShareEntry />
         </>
       )}
@@ -400,6 +412,14 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
   const maxInflightInvalid = maxInflight.trim() !== '' && parsedMaxInflight == null
   const ready = !!url.trim() && modelOk && !maxInflightInvalid && (!(needKey || moved) || !!key.trim())
   const [plainAsk, setPlainAsk] = useState<{ msg: string; run: () => void } | null>(null)
+  const cancelPlainAsk = () => {
+    setPlainAsk(null)
+    setBatch((rows) => {
+      if (!rows) return null
+      const finished = rows.filter((row) => row.state !== 'run')
+      return finished.length ? finished : null
+    })
+  }
   const [bgAsk, setBgAsk] = useState(false) // 只有付费 key、第一次配好：问一次后台也用不用（models.set 回 ask_bg_paid）
   const answerBg = async (on: boolean) => {
     try { await c.request('models.bg_paid.set', { on }) } catch (e) { toast(userMessage(e), { tone: 'bad' }) }
@@ -423,7 +443,7 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
         return
       }
       if (!r.ok) {
-        setUpstreamError((r.error_kind && r.error) || r.error || t('获取上游模型失败'))
+        setUpstreamError(modelMessage(r.error) || reasonText(r.error_kind || '') || (EN ? 'Could not get the model list.' : '无法获取模型列表。'))
         return
       }
       const seen = new Set<string>()
@@ -435,12 +455,12 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
         list.push({ ...raw, id: mid })
       }
       setUpstreamModels(list)
-      if (list.length === 0) { setUpstreamError(t('上游没有返回可用的模型')); return }
+      if (list.length === 0) { setUpstreamError(EN ? 'No models are available from this source.' : '这个来源没有返回可用模型。'); return }
       if (list.length === 1) {
         setModel(formatModelDraft([list[0].id])); setRes(null); setBatch(null)
         setUpstreamNotice(t('已拉取 1 个模型'))
       } else {
-        setUpstreamNotice(r.truncated ? t('上游返回的模型较多，仅显示前 {0} 个', list.length) : t('已拉取 {0} 个模型，请选择要加入草稿的模型', list.length))
+        setUpstreamNotice(r.truncated ? (EN ? 'Showing the first ' + list.length + ' models.' : '仅显示前 ' + list.length + ' 个模型。') : (EN ? 'Select the models to add.' : '请选择要添加的模型。'))
       }
     } catch (e) {
       if (seq === upstreamSeq.current) setUpstreamError(userMessage(e))
@@ -573,7 +593,7 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
                 <BrandMark kind="model" brandId={brandIdForPreset(p.id)} size={18} className="mdl-preset-brand" />{presetName(p)}
               </button>
             ))}
-            {/* WP-2（修 6.2）：API 服务商后面紧接着「本地算力」——用这台机器（或局域网里那台）的显卡跑模型，不花钱也不联网。
+            {/* WP-2（修 6.2）：API 服务商后面紧接着「本地算力」——查找 Agent Computer 和局域网内的模型。
                 旧 Core 没有 models.autosetup / engine_plan 这套能力时不画（画了也接不上）。 */}
             {hasEngineSetup(view) && (
               <button role="radio" disabled={!!busy} tabIndex={tabPreset === LOCAL ? 0 : -1} aria-checked={preset === LOCAL}
@@ -601,7 +621,7 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
               {isNew && multiDraft && <span className="chip mdl-model-count">{modelCountLabel(draftCount)}</span>}
               <button type="button" className="btn sm mdl-upstream-btn" disabled={!url.trim() || !!busy || hostMoved}
                 title={hostMoved ? t('改了地址要重新填 key 后才能获取模型') : undefined} onClick={() => void fetchUpstream()}>
-                {busy === 'fetch' ? t('获取中…') : t('从上游获取')}
+                {busy === 'fetch' ? t('获取中…') : EN ? 'Get models' : '获取模型列表'}
               </button>
             </div>
           </div>
@@ -609,13 +629,13 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
             ? <textarea readOnly={!!busy} className="input sq mdl-model-draft" rows={Math.min(6, Math.max(1, draftCount))} value={model} spellCheck={false}
                 aria-label={t('模型列表')} placeholder="model-id" onChange={(e) => onDraft(e.target.value)} />
             : <input readOnly={!!busy} className="input sq" value={model} spellCheck={false} aria-label={t('模型')} placeholder="model-id" onChange={(e) => onDraft(e.target.value)} />}
-          {multiDraft && <p className="t-caption mdl-models-help">{t('上游结果仅填入当前草稿，可在保存前选择、删除、补充或调整模型。')}</p>}
+          {multiDraft && <p className="t-caption mdl-models-help">{EN ? 'Enter one model name per line or select from the list.' : '每行填写一个模型名，也可以从列表中选择。'}</p>}
           {upstreamNotice && <p className="t-caption mdl-upstream-note" role="status">{upstreamNotice}</p>}
           {upstreamError && <p className="t-caption mdl-models-err" role="alert">{upstreamError}</p>}
           {upstreamModels.length > 1 && (
             <div className="mdl-upstream">
               <div className="mdl-upstream-head">
-                <span className="t-body mdl-upstream-title">{t('上游模型')}</span>
+                <span className="t-body mdl-upstream-title">{t('模型列表')}</span>
                 {multiDraft && selectedUpstream > 0 && <button type="button" className="link-btn t-caption" disabled={!!busy} onClick={clearSelected}>{t('清空已选')}</button>}
               </div>
               <input readOnly={!!busy} className="input sq mdl-upstream-search" type="search" value={upstreamQuery} spellCheck={false}
@@ -647,32 +667,23 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
           )}
         </div>
         {localOwn && (
-          <label className="mdl-field"><span className="t-caption">{t('物理并发上限（可选）')}</span>
+          <label className="mdl-field"><span className="t-caption">{t('该来源并发上限（可选）')}</span>
             <input readOnly={!!busy} className="input sq" value={maxInflight} inputMode="numeric"
               placeholder={cur?.resource?.auto ? t('自动（当前 {0} 个）', cur.resource.max_inflight) : t('自动（跟随模型并发）')}
               onChange={(e) => setMaxInflight(e.target.value)} />
-            {maxInflightInvalid && <span className="t-caption mdl-models-err" role="alert">{t('填 1 到 64 之间的整数，留空按自动')}</span>}
+            {maxInflightInvalid && <span className="t-caption mdl-models-err" role="alert">{t('填 1 到 4096 之间的整数，留空按自动')}</span>}
           </label>
         )}
       </div>
       {!isNew && cur && <PrefRows s={cur} />}
-      {!isNew && cur && localOwn && (
-        <div className="list-rows sq set-group">
-          <div className="set-row dev-row">
-            <span className="grow dev-text"><span className="t-body">{t('物理资源')}</span>
-              <span className="t-caption dev-sub">{t('同一张显卡上的多个模型名称共用这个物理资源，并发上限一起算。')}</span></span>
-            <input readOnly={!!busy} className="input sq mdl-resource-id" aria-label={t('物理资源 ID')} title={resourceId} value={resourceId} placeholder={cur.resource?.resource_id || t('物理资源 ID')} onChange={(e) => setResourceId(e.target.value)} style={{ width: 'auto', maxWidth: '55%' }} />
-          </div>
-        </div>
-      )}
-      {!isNew && cur?.concurrency && <ConcRows s={cur} v={view?.concurrency?.main === cur.id ? view.concurrency : undefined} />}
+      {!isNew && cur?.concurrency && <ConcRows s={cur} v={view?.concurrency?.main === cur.id ? view.concurrency : undefined} showResource={false} />}
       {!multi && (busy === 'test' || busy === 'full' || busy === 'save' || res) && (
         <>
           <h2 className="t-section">{t('测试结果')}</h2>
           <div className="list-rows sq set-group">
             {(['reply', 'tools', 'json_schema', 'vision'] as const).map((k) => {
               const ck = res?.checks.find((x) => x.id === k)
-              const st = !res ? 'run' : !ck ? 'skip' : ck.ok ? 'ok' : ck.required === false ? 'warn' : 'bad'
+              const st = !res ? 'run' : !ck || ck.state === 'skipped' ? 'skip' : ck.ok ? 'ok' : ck.required === false ? 'warn' : 'bad'
               return (
                 <div key={k} className="set-row dev-row mdl-check">
                   <CheckMark state={st} />
@@ -723,10 +734,10 @@ function Edit({ id, view, code, onChanged, onSaved }: { onSaved: (r: TestResult 
         </Dialog>
       )}
       {plainAsk && (
-        <Dialog title={t('这个地址不加密')} onClose={() => setPlainAsk(null)}>
+        <Dialog title={t('这个地址不加密')} onClose={cancelPlainAsk}>
           <p className="t-body">{plainAsk.msg}</p>
           <div className="row dev-actions">
-            <button className="btn" onClick={() => setPlainAsk(null)}>{t('取消')}</button>
+            <button className="btn" onClick={cancelPlainAsk}>{t('取消')}</button>
             <button className="btn danger" onClick={() => { const run = plainAsk.run; setPlainAsk(null); run() }}>{t('仍要使用')}</button>
           </div>
         </Dialog>
@@ -795,7 +806,7 @@ function BgShareRow({ s }: { s: Source }) {
   )
 }
 
-/** 列表页：这台机器的模型（聊天顺序里第一个自己的后端）那一行的「同时能处理几个请求」；旧 Core、只用付费 / 朋友分享时不画 */
+/** 列表页：聊天顺序里第一个自己的后端。旧 Core、只用付费 / 朋友分享时不画。 */
 function ConcMain({ view, rows }: { view?: View | null; rows: Source[] }) {
   const main = view?.concurrency?.main
   const s = main ? rows.find((x) => x.id === main) : undefined
@@ -803,17 +814,37 @@ function ConcMain({ view, rows }: { view?: View | null; rows: Source[] }) {
   return <ConcRows s={s} v={view.concurrency} name={srcName(s)} />
 }
 
-/** 「同时能处理几个请求」(1–16)：存进这个后端，立即生效；降下来时下面多一句；v 给了就把跟着变的两件事也列出来 */
-function ConcRows({ s, v, name }: { s: Source; v?: ConcView; name?: string }) {
+/** 当前模型并发数立即生效。主模型还显示后台任务和朋友共享请求的上限。 */
+export function ConcRows({ s, v, name, showResource = true }: { s: Source; v?: ConcView; name?: string; showResource?: boolean }) {
   const c = useCore()
   const [busy, setBusy] = useState(false)
   const k = s.concurrency
   if (!k) return null
   const put = async (p: Record<string, number | null>) => {
     setBusy(true)
-    try { await c.request('models.prefs.set', { id: s.id, ...p }) } catch (x) { toast(userMessage(x), { tone: 'bad' }) } finally { setBusy(false) }
+    try { await c.request('models.prefs.set', { id: s.id, ...p }); return true }
+    catch (x) { toast(userMessage(x), { tone: 'bad' }); return false }
+    finally { setBusy(false) }
   }
-  const set = (n: number | null) => put({ concurrency: n })
+  // 输入完整数字后再提交。只有来源上限有硬上界，其余上限由模型决定。
+  const limit = (field: string, label: string, value: number | null, placeholder?: string) => {
+    const source = field === 'max_inflight'
+    return <input key={`${s.id}:${field}:${value}`} className="input sq" style={{ width: '6em' }}
+      type="number" min={source ? MAX_INFLIGHT_MIN : 1} max={source ? MAX_INFLIGHT_MAX : undefined} step={1}
+      defaultValue={value ?? ''} placeholder={placeholder} disabled={busy} aria-label={label}
+      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } }}
+      onBlur={async e => {
+        const input = e.currentTarget
+        if (!input.validity.valid) {
+          toast(input.validationMessage, { tone: 'bad' })
+          input.value = input.defaultValue
+          return
+        }
+        const n = input.value === '' ? null : input.valueAsNumber
+        if (n === null) input.value = input.defaultValue
+        if (n !== value && !await put({ [field]: n })) input.value = input.defaultValue
+      }} />
+  }
   const down = concDownLine(k)
   const meas = concMeasuredLine(k)
   const rowsView: ConcView | undefined = v ? { ...v, total: v.total ?? (k.now > 0 ? k.now : k.set) } : undefined
@@ -824,36 +855,28 @@ function ConcRows({ s, v, name }: { s: Source; v?: ConcView; name?: string }) {
         <div className="set-row dev-row">
           <div className="grow dev-text"><span className="t-body">{CONC_TITLE}</span>
             {meas && <details className="t-caption"><summary>{t('详情')}</summary>{meas}</details>}
-            {k.value != null && <button className="link-btn t-caption mdl-auto" disabled={busy} onClick={(e) => { e.preventDefault(); void set(null) }}>{t('改回默认')}</button>}
+            {k.value != null && <button className="link-btn t-caption mdl-auto" disabled={busy} onClick={(e) => { e.preventDefault(); void put({ concurrency: null }) }}>{t('改回默认')}</button>}
             {down && <span className="t-caption lp-warn" role="status">{down}</span>}</div>
-          <select className="input sq" style={{ width: 'auto', padding: '2px 8px' }} value={k.value ?? k.set} disabled={busy} aria-label={CONC_TITLE}
-            onChange={(x) => void set(Number(x.target.value))}>
-            {concOptions(k).map((n) => <option key={n} value={n}>{n}</option>)}
-          </select>
+          {limit('concurrency', CONC_TITLE, k.value ?? k.set)}
         </div>
-        {s.resource && (
+        {showResource && s.resource && (
           <div className="set-row dev-row">
             <span className="grow dev-text">
-              <span className="t-body">{t('物理并发上限')}</span>
-              <span className="t-caption dev-sub">{resourceLine(s)}</span>
+              <span className="t-body">{SOURCE_CAP_TITLE}</span>
+              {s.resource.auto ? <span className="t-caption dev-sub">{t('自动')}</span>
+                : <button className="link-btn t-caption mdl-auto" disabled={busy} onClick={() => void put({ max_inflight: null })}>{RESET_AUTO}</button>}
             </span>
-            <select className="input sq" style={{ width: 'auto', padding: '2px 8px' }} value={s.resource.auto ? '' : String(s.resource.max_inflight)} disabled={busy} aria-label={t('物理并发上限')}
-              onChange={(x) => void put({ max_inflight: x.target.value === '' ? null : Number(x.target.value) })}>
-              <option value="">{t('自动')}</option>
-              {maxInflightOptions(s.resource.max_inflight).map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
+            {limit('max_inflight', SOURCE_CAP_TITLE, s.resource.max_inflight)}
           </div>
         )}
         {rowsView && derivedRows(rowsView).map((r) => (
           <div key={r.key} className="set-row dev-row">
-            <span className="grow dev-text"><span className="t-body">{r.label}</span>{r.fixed && !r.editable && <span className="t-caption dev-sub">{r.sub}</span>}
-              {r.fixed && r.editable && <button className="link-btn t-caption mdl-auto" disabled={busy} onClick={(e) => { e.preventDefault(); void put({ [r.key]: null }) }}>{t('改回跟着上面')}</button>}</span>
+            <span className="grow dev-text"><span className="t-body">{r.label}</span>
+              {r.fixed && r.editable && <button className="link-btn t-caption mdl-auto" disabled={busy}
+                aria-label={`${RESET_AUTO} · ${r.label}`} onClick={() => void put({ [r.key]: null })}>{RESET_AUTO}</button>}
+            </span>
             {r.editable
-              ? <select className="input sq" style={{ width: 'auto', padding: '2px 8px' }} value={r.n ?? ''} disabled={busy} aria-label={r.label}
-                  onChange={(x) => void put({ [r.key]: Number(x.target.value) })}>
-                  {r.n == null && <option value="">{r.value}</option>}
-                  {derivedOptions(rowsView, r.n).map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
+              ? limit(r.key, r.label, r.n, r.value)
               : <span className="t-body">{r.value}</span>}
           </div>
         ))}
@@ -865,9 +888,10 @@ function ConcRows({ s, v, name }: { s: Source; v?: ConcView; name?: string }) {
 /** 「自动查找」：Core 探本机和局域网里的引擎（models.discover），列出来点「接上」/「启动并使用」/「验证并使用」。
  *  「让 mili 帮我配/恢复」始终调用 Core 原生 models.recover({action:"inspect"})，不依赖任何可用聊天模型，
  *  不切聊天、不发 chat.stream、不写主聊天草稿。 */
-function AutoFind({ view, onChanged }: { view?: View | null; onChanged?: () => void }) {
+function AutoFind({ view, onChanged, found, setFound }: {
+  view?: View | null; onChanged?: () => void; found: DiscoverResult | null; setFound: (d: DiscoverResult) => void
+}) {
   const c = useCore()
-  const [found, setFound] = useState<DiscoverResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const recState = view?.recovery?.state || ''
@@ -907,7 +931,7 @@ function AutoFind({ view, onChanged }: { view?: View | null; onChanged?: () => v
     } finally { setBusy(false) }
   }
   const engines = found ? sortEngines(found.engines) : []
-  const findSub = busy ? searchingLine(true) : err || (!found ? t('找这台机器和局域网里在运行的') : engines.length ? t('找到 {0} 个', engines.length) : t('这台机器和局域网里都没找到在运行的模型引擎'))
+  const findSub = busy ? searchingLine(true) : err || (!found ? (EN ? 'Search the Agent Computer and local network' : '查找 Agent Computer 和局域网里的引擎') : engines.length ? t('找到 {0} 个', engines.length) : autosetupLine({ status: 'none' }, true))
   const machine = machineLine(found?.machine)
   return (
     <>
@@ -918,26 +942,27 @@ function AutoFind({ view, onChanged }: { view?: View | null; onChanged?: () => v
         </button>
         <EngineList engines={engines} view={view} onAdopted={reload} onStarted={reload} onChanged={reload} />
       </div>
-      {machine && <p className="t-caption dev-muted mdl-hint">{t('这台机器：{0}', machine)}</p>}
+      {machine && <p className="t-caption dev-muted mdl-hint">{t('Agent Computer')} · {machine}</p>}
     </>
   )
 }
 
 /** 引擎自检四项（Core models.test 第 4–7 项）：不是必过项，不通过只提醒；每项下面一句 Core 给的原因 */
-function EngineRows({ res }: { res: TestResult | null }) {
+export function EngineRows({ res }: { res: TestResult | null }) {
   return (
     <>
       <h2 className="t-section">{t('引擎自检')}</h2>
       <div className="list-rows sq set-group">
         {ENGINE_IDS.map((k) => {
           const ck = res?.checks.find((x) => x.id === k)
+          const detail = modelMessage(ck?.detail)
           const m = ck ? engineMark(ck.state, ck.ok) : { cls: 'skip' as const, word: res ? t('未测') : t('测试中…') }
           return (
             <div key={k} className="set-row dev-row mdl-check">
               <CheckMark state={ck ? m.cls : res ? 'skip' : 'run'} />
               <span className="grow dev-text">
-                <span className="t-body">{ENGINE_LABEL[k]}</span>
-                {ck?.detail && <span className="t-caption dev-sub mdl-err-body">{ck.detail}</span>}
+                <span className="t-body">{k === 'cancel' ? (EN ? 'Cancel a tool request' : '取消工具请求') : ENGINE_LABEL[k]}</span>
+                {detail && <span className="t-caption dev-sub">{detail}</span>}
               </span>
               <span className="t-caption">{m.word || (ck && ck.ms ? `${(ck.ms / 1000).toFixed(1)} s` : '')}</span>
             </div>
@@ -960,7 +985,7 @@ function FreeComputeRow({ fc }: { fc?: FreeCompute }) {
     try {
       const r = await c.request<{ ok: boolean; error?: string }>('models.free_compute.use', {}, 30_000)
       if (r.ok) toast(t('已加入使用顺序第一位，可以直接聊天'))
-      else toast(r.error || t('没有成功，请稍后再试'), { tone: 'bad' })
+      else toast(modelMessage(r.error) || t('没有成功，请稍后再试'), { tone: 'bad' })
     } catch (x) { toast(userMessage(x), { tone: 'bad' }) } finally { setBusy(false) }
   }
   return (
@@ -1055,6 +1080,9 @@ function LocalEngine({ onDone, view, onChanged }: { onDone: () => void; view?: V
   const recSig = `${recState}|${view?.recovery?.operation_id || ''}|${view?.order_rev ?? ''}`
   const lastRecSig = useRef('')
   const hasFound = !!found
+  // 首次仅查 Agent Computer。显式点击查找才扫描局域网。
+  const local = useQuery<DiscoverResult>('models.discover', {}, ['models.updated'])
+  const discovered = found ?? local.data
   useEffect(() => {
     let live = true
     setPlanErr('')
@@ -1086,30 +1114,33 @@ function LocalEngine({ onDone, view, onChanged }: { onDone: () => void; view?: V
   }
   const reload = () => { onChanged?.(); setTick((n) => n + 1); if (found) void find() }
   const installable = showInstall(plan)
-  const engines = found ? sortEngines(found.engines) : []
-  const localIds = localSourceIds(found)
-  // 装不了、又不说原因（普通云主机没有显卡这类）：兜一句「这台机器装不了」，下面接着给「找已经在跑的引擎」
+  const installing = installInFocus(plan, view)
+  const engines = installEngineRows(discovered?.engines ?? [], installing)
+  const localIds = localActionSourceIds(discovered)
+  const connect = !installing && localEngineToConnect(engines, view)
   const why = plan && !installable && !showUnavailable(plan) ? unavailableLine(plan) : ''
   return (
     <>
-      <p className="t-caption dev-muted mdl-hint">{t('本地算力：用这台机器（或局域网里那台）的显卡跑模型，不花 API 的钱，也不联网。')}</p>
       <RecoveryPanel view={view} onChanged={reload} onDone={onDone} onPoll={refreshModelsList} localIds={localIds}
+        visibleEngines={engines} installFocused={installing}
         onDiscoverResult={(list) => setFound((prev) => ({ engines: list as DiscoverResult['engines'], machine: prev?.machine ?? {}, scanned_lan: prev?.scanned_lan ?? false, ms: prev?.ms ?? 0 }))} />
       <div className="list-rows sq set-group">
-        {planErr
+        {!connect && (!discovered && !local.error && !installing
+          ? <div className="set-row dev-row" role="status">{searchingLine(false)}</div>
+          : planErr
           ? <div className="set-row dev-row" role="alert"><Icon name="warn" size={24} /><span className="grow dev-text"><span className="t-body">{t('读不到本机安装条件')}</span><span className="t-caption mdl-err-title">{planErr}</span></span><button className="btn sm" onClick={() => setTick((n) => n + 1)}>{t('重试')}</button></div>
           : plan ? <EngineInstall known={plan} view={view} onDone={onDone} onChanged={reload} />
-            : <div className="set-row dev-row" role="status"><span className="t-caption dev-sub">{t('正在检查这台机器的安装条件…')}</span></div>}
-        {why && (
+            : <div className="set-row dev-row" role="status"><span className="t-caption dev-sub">{EN ? 'Checking installation requirements on the Agent Computer…' : '正在检查 Agent Computer 的安装条件…'}</span></div>)}
+        {!connect && (discovered || local.error) && why && (
           <div className="set-row dev-row">
             <Icon name="cpu" size={24} />
-            <span className="grow dev-text"><span className="t-body">{t('这台机器装不了推理引擎')}</span><span className="t-caption dev-sub">{why}</span></span>
+            <span className="grow dev-text"><span className="t-body">{EN ? 'The Agent Computer cannot install this engine' : 'Agent Computer 无法安装这个引擎'}</span><span className="t-caption dev-sub">{why}</span></span>
           </div>
         )}
         <button className="set-row dev-row" disabled={busy} onClick={() => void find()}>
           <Icon name="search" size={24} />
-          <span className="grow dev-text"><span className="t-body mdl-add">{t('查找这台机器和局域网里在跑的引擎')}</span>
-            <span className="t-caption dev-sub">{busy ? searchingLine(true) : found ? (engines.length ? t('找到 {0} 个', engines.length) : autosetupLine({ status: 'none' }, true)) : t('已经在跑 Ollama / LM Studio / vLLM 的话，点这里接上')}</span></span>
+          <span className="grow dev-text"><span className="t-body mdl-add">{EN ? 'Search the Agent Computer and local network' : '查找 Agent Computer 和局域网里的引擎'}</span>
+            <span className="t-caption dev-sub">{busy ? searchingLine(true) : found ? (engines.length ? t('找到 {0} 个', engines.length) : autosetupLine({ status: 'none' }, true)) : ''}</span></span>
         </button>
         {foundErr && <div className="set-row dev-row" role="alert"><Icon name="warn" size={24} /><span className="grow dev-text"><span className="t-caption mdl-err-title">{foundErr}</span></span><button className="btn sm" onClick={() => void find()}>{t('重试')}</button></div>}
         <EngineList engines={engines} view={view} onAdopted={onDone} onStarted={onDone} onChanged={reload} />
@@ -1208,7 +1239,7 @@ function ShareRedeem({ code: preset, myId, view, ready }: { code?: string | null
       </> : <>
         {res && !res.ok && (
           <div className="list-rows sq set-group mdl-err">
-            <div className="set-row dev-text"><span className={res.code === 'pending' ? 't-body' : 't-body mdl-err-title'}>{res.code === 'pending' ? res.error : t('兑换失败：{0}', res.error)}</span>
+            <div className="set-row dev-text"><span className={res.code === 'pending' ? 't-body' : 't-body mdl-err-title'}>{res.code === 'pending' ? modelMessage(res.error) : t('兑换失败：{0}', modelMessage(res.error) || t('没有成功，请稍后再试'))}</span>
               <span className="t-caption dev-sub">{shareHint(res, badFromRpc)}</span></div>
           </div>
         )}
@@ -1226,14 +1257,10 @@ function ShareRedeem({ code: preset, myId, view, ready }: { code?: string | null
   )
 }
 const SHARE_HINT: Record<string, string> = {
-  redeemers_full: t('可以请对方加名额，或者踢掉不用的人后再试。'), wrong_code: t('检查算力链接有没有抄错。'),
-  pending: t('对方同意后自动加入使用顺序，不用再点兑换。'), revoked: t('请对方重新生成一个算力链接。'), expired: t('请对方重新生成一个算力链接。'), kicked: t('需要对方重新分享给你。'),
-  owner_offline: t('对方的电脑现在没开 Familiar。等对方打开 Familiar 后点「再试一次」。'), rate_limited: t('试错次数太多，等一会儿再试。'), bad_code: t('算力链接形如 FAMILIAR-XXXX-XXXX-XXXX-XXXX。'),
-  no_relay: t('先在上面填你自己的通道地址。'),
-  timeout: t('我连通道一直没等到回应，多半是这台电脑到通道的网络不通（国内直连有时会超时）。过一会儿点「再试一次」；总是这样就在下面「Familiar 通道」换一个能连上的地址。'),
-  unreachable: t('我连不上通道。检查这台电脑能不能上网，过一会儿点「再试一次」；总是这样就在下面「Familiar 通道」换一个能连上的地址。'),
-  relay_down: t('通道暂时出了问题，不是你这边、也不是对方的事。过几分钟点「再试一次」。'),
-  owner_timeout: t('对方的电脑开着 Familiar，但这次没有及时回应。过一会儿点「再试一次」。'),
+  wrong_code: t('检查算力链接有没有抄错。'),
+  revoked: t('请对方重新生成一个算力链接。'), expired: t('请对方重新生成一个算力链接。'), kicked: t('需要对方重新分享给你。'),
+  owner_offline: EN ? 'Try again when the owner is online.' : '等对方上线后再试。', rate_limited: t('试错次数太多，等一会儿再试。'), bad_code: t('算力链接形如 FAMILIAR-XXXX-XXXX-XXXX-XXXX。'),
+  timeout: EN ? 'Check the Agent Computer’s network connection and try again.' : '请检查 Agent Computer 的网络后重试。',
   disconnected: t('这里和 Familiar 的连接断了，连上后点「再试一次」。'), offline: t('这里和 Familiar 的连接断了，连上后点「再试一次」。'),
 }
 /** 通道回的 `bad_code`：本地 `badCodeFormat` 认得出这个算力链接，说明对不上的是通道那一版的格式（旧通道不剥 FAMILIAR- 前缀），
@@ -1279,6 +1306,8 @@ function ShareDetail({ id, view, onChanged }: { id: string; view: View; onChange
     else toast(out.message, { tone: 'bad' })
     setBusy(null); onChanged?.()
   }
+  const todayCap = shareTodayCap(s)
+  const todayLeft = shareTodayLeft(s)
   const ck = res?.checks[0]
   return (
     <div className="page-inner settings model-settings">
@@ -1292,7 +1321,7 @@ function ShareDetail({ id, view, onChanged }: { id: string; view: View; onChange
       <div className="list-rows sq set-group">
         <KV k={t('模型')} v={s.model || t('对方的默认模型')} />
         {/* 纯数字比分直接拼模板，不走 t()：'a / b' 是语言无关的排版，不需要也不该占一条译文（spec §5.1.1，F-11） */}
-        <KV k={t('今天剩余')} v={s.today_cap ? `${fmtTokens(s.today_left, EN)} / ${fmtAmount(s.today_cap, t, EN)}` : t('不限')} />
+        {(!todayCap || todayLeft != null) && <KV k={t('今天剩余')} v={todayCap ? `${fmtTokens(todayLeft, EN)} / ${fmtAmount(todayCap, t, EN)}` : t('不限')} />}
         {lim.total_tokens ? <KV k={t('总额度')} v={t('已用 {0} / {1}', fmtTokens(s.usage?.total ?? 0, EN), fmtAmount(lim.total_tokens, t, EN))} /> : null}
         <KV k={t('有效期')} v={s.expires_at ? t('到 {0}', fmtDate(s.expires_at)) : t('长期')} />
         {lim.concurrency ? <KV k={t('同时对话')} v={t('最多 {0} 个', lim.concurrency)} /> : null}

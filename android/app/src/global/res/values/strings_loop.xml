@@ -18,7 +18,7 @@
     <string name="lp_run_quiet">Checked, nothing new</string>
     <string name="lp_run_failed">Ran into an error</string>
     <string name="lp_run_cancelled">Interrupted</string>
-    <string name="lp_run_unknown">Unknown</string>
+    <string name="lp_run_unknown">Run status unavailable</string>
 
     <string name="lp_trig_start">Started</string>
     <string name="lp_trig_schedule">Scheduled time came</string>

@@ -11,7 +11,7 @@ import ts from 'typescript'
 const pagePath = resolve('web/src/pages/Memory.tsx')
 const sourceText = readFileSync(pagePath, 'utf8')
 const source = ts.createSourceFile('Memory.tsx', sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-const names = new Set(['profileEmpty'])
+const names = new Set(['profileEmpty', 'isTemplateNote', 'splitEditor', 'editorContent'])
 const nodes = source.statements.filter((n) =>
   ts.isFunctionDeclaration(n) ? !!n.name && names.has(n.name.text) :
   ts.isVariableStatement(n) && n.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && names.has(d.name.text)))
@@ -20,7 +20,24 @@ const code = nodes.map((n) => ts.createPrinter().printNode(ts.EmitHint.Unspecifi
 const compiled = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
 const api: any = {}
 runInThisContext(`(function(exports) { ${compiled}\n })`)(api)
-const { profileEmpty } = api
+const { profileEmpty, splitEditor, editorContent } = api
+
+test('关于你只改姓名时，标题、标签、注释、空行、行末空格和换行符全部原样保留', () => {
+  const head = '# USER\n<!-- 原始说明 -->\n\n\n'
+  const raw = '名字：小明\n\n## 他在意的事\n他在意的事：最近的项目\n- 你在意的事: 音乐\n1. 他在意的事：旅行\n朋友说他在意的事：休息\n## 其他\n他在意的事：原文  '
+  for (const file of [raw, head + raw, head + raw + '\n\n', head + raw.replace('\n', '\r\n'), (head + raw + '\n').replaceAll('\n', '\r\n')]) {
+    const parts = splitEditor('user', file)
+    assert.equal(parts.head + parts.body, file)
+    assert.ok(parts.body.startsWith('名字：小明'))
+    const draft = parts.body.replaceAll('\r\n', '\n').replace('小明', '小林')
+    assert.equal(editorContent('user', parts, draft), file.replace('小明', '小林'))
+  }
+  assert.equal(editorContent('user', splitEditor('user', '# USER'), '名字：小林'), '# USER\n名字：小林')
+  assert.match(sourceText, /setDraftRaw\(saved\.text\)/, '恢复草稿也不改写')
+  assert.match(sourceText, /const initial = parts\.body/)
+  assert.match(sourceText, /const content = editorContent\(file, parts, value\)/)
+  assert.match(sourceText, /const body = q\.data\?\.profile\.text/, '阅读卡使用服务端已整理的人称')
+})
 
 // bugs-0.3.9.1 M24：下面已有长期记忆时，「关于你」不能还说「我还不太了解你」
 test('「关于你」空着时的说法和实际条目数一致', () => {
@@ -39,6 +56,22 @@ function findNode<T extends ts.Node>(root: ts.Node, predicate: (node: ts.Node) =
   visit(root)
   return found
 }
+
+test('关于你折叠时隐藏 AI 标记和清除按钮，短摘要和展开后的摘要都能清除', () => {
+  const gate = findNode(source, (n): n is ts.VariableDeclaration =>
+    ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'showAiActions')
+  assert.ok(gate?.initializer)
+  const visible = runInThisContext(`(ai, long, open) => (${gate.initializer.getText(source)})`)
+  assert.equal(visible('摘要', true, false), false)
+  assert.equal(visible('摘要', true, true), true)
+  assert.equal(visible('摘要', false, false), true)
+  assert.equal(visible('', true, true), false)
+  for (const label of ['AI 生成', '清除 AI 摘要']) {
+    assert.ok(findNode(source, (n): n is ts.BinaryExpression => ts.isBinaryExpression(n)
+      && n.left.getText(source) === 'showAiActions' && n.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken
+      && n.right.getText(source).includes(`t('${label}')`)), label)
+  }
+})
 
 test('memory.list query 将 memory.updated 交给 useQuery 的 refetchOn', () => {
   const updated = findNode(source, (n): n is ts.VariableDeclaration => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === 'UPDATED')

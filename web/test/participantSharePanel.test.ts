@@ -7,6 +7,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   createParticipantShareApi,
+  isPendingInvite,
+  inviteLabel,
   ParticipantShareError,
   type ShareFetch,
 } from '../src/components/ParticipantSharePanel'
@@ -82,16 +84,42 @@ test('HTTP and unexpected response errors stay visible to the panel', async () =
   })
 })
 
-test('component requires explicit click for invite, holds URL in memory and confirms revoke', () => {
+test('component requires explicit click for invite, holds URL in memory, confirms revoke, and keeps copy concise with redemption guide', () => {
   const src = readFileSync('src/components/ParticipantSharePanel.tsx', 'utf8')
   assert.match(src, /export function ParticipantSharePanel\(\{ core, sessionId \}: \{ core: CoreClient; sessionId: string \}\)/)
   assert.match(src, /onClick=\{\(\) => void create\(\)\}/)
   assert.match(src, /const \[created, setCreated\] = useState<CreatedParticipantInvite \| null>\(null\)/)
   assert.match(src, /const \[confirm, setConfirm\] = useState<RevokeTarget \| null>\(null\)/)
-  assert.match(src, /<Dialog title=\{confirm\.kind === 'participant' \? '移除参与者？' : '撤销邀请？'\}/)
+  assert.match(src, /<Dialog title=\{confirm\.kind === 'participant' \? t\('移除参与者？'\) : t\('撤销邀请？'\)\}/)
   assert.match(src, /await api\.revoke\(sessionId/)
   assert.match(src, /await refresh\(\)/)
   assert.doesNotMatch(src, /localStorage|sessionStorage|navigator\.sendBeacon/)
+  assert.ok(src.includes("t('共享范围：仅当前对话，对方无法查看其他对话 · 链接 30 分钟内单次有效，浏览器打开填昵称即可加入。')"), '单行说明共享范围、时效与兑换方式')
+  assert.doesNotMatch(src, /共享范围：[^'\n]*会话/)
+  assert.equal(src.match(/昵称即可加入/g)?.length, 1, '兑换说明只出现一次')
+  assert.ok(src.includes('created?.session_id === sessionId && isPendingInvite(created) ? created : null'))
+  assert.ok(src.includes('next.invites.some(i => i.invite_id === current.invite_id && !isPendingInvite(i)) ? null : current'), '慢到的初始列表不应清掉新链接')
+  assert.ok(src.includes('prev.invites.filter(i => i.invite_id !== target.id)'))
+  assert.ok(src.includes('invite.invite_id !== fresh?.invite_id && isPendingInvite(invite)'))
+  assert.ok(src.includes('(!fresh || pendingInvites.length > 0)'), '新卡是唯一邀请时不显示矛盾的空列表')
+  assert.ok(src.includes('{revokeButton(fresh, 1)}') && src.includes('{revokeButton(invite, ordinal)}'))
+  assert.ok(src.includes('created?.invite_id === target.id) setCreated(null)'))
+  assert.doesNotMatch(src, /invite_id\.slice|单次邀请 #|—/)
+  const invite = { session_id: 's', invite_id: 'invite_6e5a9a', expires_at: 'invalid' }
+  assert.equal(inviteLabel(invite, 2), '邀请 2')
+  assert.equal(inviteLabel({ ...invite, expires_at: '' }, 3), '邀请 3')
+  const label = inviteLabel({ ...invite, expires_at: 1798464000000 }, 1)
+  assert.match(label, /^邀请 1 · 到期时间 .+/)
+  assert.doesNotMatch(label, /6e5a9a|invite_|#|—/)
+  assert.doesNotMatch(src, /用量计入你的账户|直到你将其移除/, '去掉冗长防御性免责声明')
+})
+
+test('pending invite filter hides expired, used, and revoked invites', () => {
+  const now = 1_800_000_000_000
+  assert.equal(isPendingInvite({ invite_id: 'a', session_id: 's', expires_at: now + 60_000 }, now), true)
+  assert.equal(isPendingInvite({ invite_id: 'b', session_id: 's', expires_at: now - 1 }, now), false)
+  assert.equal(isPendingInvite({ invite_id: 'c', session_id: 's', expires_at: now + 60_000, used_at: now - 10 }, now), false)
+  assert.equal(isPendingInvite({ invite_id: 'd', session_id: 's', expires_at: now + 60_000, revoked_at: now - 10 }, now), false)
 })
 
 test('Owner 主聊与旁聊共享入口只绑定当前会话，手机和桌面都能打开', () => {

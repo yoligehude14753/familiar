@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import pytest
 import json
 import time
 
@@ -84,3 +85,10 @@ async def test_stale_handle_cannot_clear_the_current_run(app):
     assert turns.bind(first, None, "msg_stale", {}, visible=True, run=None) is False
     assert turns.holder("main") == second and turns.busy("main") and turns.running_input("main") is None
     assert turns.finish(second, "done") is True and not turns.busy("main")
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

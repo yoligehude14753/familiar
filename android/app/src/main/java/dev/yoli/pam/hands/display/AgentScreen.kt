@@ -8,6 +8,9 @@
 // selfcheck/AndroidSelfCheck.awaitFrame；纯逻辑部分（awaitQuiet、awaitFrame）测试：android/app/src/test/java/dev/yoli/pam/hands/display/AgentScreenWaitTest.kt
 package dev.yoli.pam.hands.display
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneText
+import dev.yoli.pam.hands.phoneAppName
 import android.content.Context
 import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
@@ -89,7 +92,7 @@ class AgentScreen private constructor(private val shell: IPamShell, private val 
         val r = runCatching { shell.startApp(displayId, pkg) }.getOrDefault(ShellService.START_ERROR)
         if (r != ShellService.START_IN_USE_ON_MAIN || share == null) return if (r == ShellService.START_IN_USE_ON_MAIN) open(pkg) else r
         if (!share.userIdle()) {
-            share.note("「$label」正开在你的屏幕上，等你离开它再接着做")
+            share.note(phoneText(R.string.phone_step_app_busy, phoneAppName(label)))
             if (!share.awaitFree { mainTopPackage() != pkg }) return ShellService.START_IN_USE_ON_MAIN
             if (mainTopPackage() != pkg) return runCatching { shell.startApp(displayId, pkg) }.getOrDefault(ShellService.START_ERROR)
         }

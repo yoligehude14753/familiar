@@ -9,6 +9,7 @@ import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Empty, PageState } from '../components/ui'
 import { t } from '../lib/i18n'
+import { stepAction } from '../lib/trace'
 import {
   asIteration, asIterationPage, asProject, asSessionRead, deliverablesOf, fmtAgo, fmtBytes, fmtWhen, fmtWords,
   projectHealth, scrub, sharedBase, useSharedQuery,
@@ -30,7 +31,7 @@ export function SharedProject({ tok }: { tok: string }) {
   const gone = isLinkGone(pj.code) || isLinkGone(tl.code)
   const lastAt = p?.updated_at ?? items[0]?.at
   const h = projectHealth(items)
-  // 记录人显示名：只有 project.json 里写了 display_name 才有名字；没写就照账本的 member_id 显示（不编名字）
+  // 记录人显示名：只有 project.json 里写了 display_name 才有名字；没写就只显示成员身份
   const names: Record<string, string> = {}
   for (const m of p?.members ?? []) if (m.display_name) names[m.member_id] = m.display_name
 
@@ -125,7 +126,7 @@ function IterationCard({ tok, it, names, open, onToggle }: {
   const prompt = scrub(row.checkpoint?.prompt)
   const inputs = row.checkpoint?.inputs ?? []
   const changes = row.changes ?? []
-  const by = it.by ? (names[it.by] || it.by) : ''
+  const by = it.by ? (names[it.by] || t('项目成员')) : ''
   return (
     <div className="card sq">
       <button
@@ -252,7 +253,7 @@ function SharedMessage({ m }: { m: SessionMessage }) {
           style={{ gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 0, font: 'inherit', padding: 0 }}
         >
           <Icon name="tool" size={14} />
-          <span className="grow ellipsis t-body">{m.tool?.name || t('工具调用')}</span>
+          <span className="grow ellipsis t-body">{m.tool?.name ? stepAction({ name: m.tool.name }) : t('工具调用')}</span>
           <Icon name="expand" size={12} />
         </button>
         {open && (

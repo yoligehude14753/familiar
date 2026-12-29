@@ -327,6 +327,18 @@ async def test_owner_invite_redeem_list_and_revoke_invite(participant_api):
     assert len((await _list(client, owner, SID_A))["participants"]) == 1
 
 
+@pytest.mark.parametrize("language,label", [("zh", "主人"), ("en", "Owner")])
+async def test_guest_history_owner_label_uses_instance_language(participant_api, language, label):
+    client, app = participant_api
+    app.cfg.language = language
+    _seed_sessions(app)
+    invite = await _invite(client, _owner_token(app), SID_A)
+    guest = await _redeem(client, invite["token"], "Alex")
+    body = await _session(client, guest["participant_token"], limit=50)
+    owners = [m["sender"] for m in body["messages"] if m["role"] == "user"]
+    assert owners and all(sender == {"role": "owner", "display_name": label} for sender in owners)
+
+
 async def test_participant_session_history_hidden_and_pagination(participant_api):
     """可见历史含发送人身份；隐藏消息与 B 会话不出现；before/server_cursor 分页完整、不重复、不漏。"""
     client, app = participant_api

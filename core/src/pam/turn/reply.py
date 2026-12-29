@@ -17,6 +17,46 @@ def _in_fence(prefix: str) -> bool:
     return len(_FENCE.findall(prefix)) % 2 == 1
 
 
+_EMOTION_NOTE = re.compile(
+    r"""[—–-]\s*wait,\s*["'“‘][\w-]+["'”’]\s+is(?:n['’]t| not) a valid emotion(?: tag)?\.\s*"""
+    r"Valid(?: emotions)?\s*:\s*[a-z, \t\n]+[.。]\s*No strong emotion(?: here)?,?\s*so omit(?: it)?\.",
+    re.I,
+)
+
+
+def strip_emotion_notes(text: str, prefix: str = "") -> str:
+    """只去掉模型自纠情绪标签的旁白，保留两侧正文和代码示例。"""
+    return _EMOTION_NOTE.sub(lambda m: m[0] if _in_fence(prefix + text[:m.start()]) else "", text)
+
+
+class EmotionFilter:
+    """在情绪标签过滤后识别跨块的自纠旁白，普通文字直接输出。"""
+
+    def __init__(self, tags):
+        self.tags = tags
+        self.pending = ""
+        self.seen = ""
+
+    def feed(self, chunk: str) -> str:
+        text = strip_emotion_notes(self.pending + self.tags.feed(chunk), self.seen)
+        self.pending = ""
+        # 只扣留可能长成自纠旁白的末尾。普通破折号、列表和「wait, ...」直接放行。
+        for match in re.finditer("[—–-]", text):
+            if len(text) - match.start() > 320:
+                continue
+            tail = text[match.end():].lstrip().lower()
+            if "wait,".startswith(tail.rstrip()) or re.match(r"""wait,\s*["'“‘]""", tail):
+                self.pending = text[match.start():]
+                text = text[:match.start()]
+                break
+        self.seen += text
+        return text
+
+    def flush(self) -> str:
+        text, self.pending = self.pending + self.tags.flush(), ""
+        return strip_emotion_notes(text, self.seen)
+
+
 def policy_enabled() -> bool:
     return bool(design.policy("reply").get("message_breaks.enabled", True))
 

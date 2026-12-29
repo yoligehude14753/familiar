@@ -107,6 +107,19 @@ def blocks(md: str) -> list[tuple[str, list[str]]]:
 # ---------------------------------------------------------------- 结构断言（7 行账本）
 
 
+@pytest.mark.parametrize("lang, empty", [("zh", "暂无"), ("en", "None")])
+def test_missing_fields_render_as_localized_text(monkeypatch, lang, empty):
+    from pam.base import design
+
+    monkeypatch.setitem(design._state, "lang", lang)
+    md = render_iteration_md([{"op": "add", "it_id": "it_0001"}])
+    assert "—" not in md and md.count(empty) >= 11
+    assert "—" not in render_iteration_md([], {"members": [{}]})
+    if lang == "en":
+        assert not re.search(r"[一-鿿]", md)
+        assert "Changed files**: None" in md and "Members: None" in md
+
+
 def test_header_and_member_line() -> None:
     lines = render_iteration_md(ledger(), META).split("\n")
     assert lines[0] == "# Project: 某项目证监会二轮反馈"

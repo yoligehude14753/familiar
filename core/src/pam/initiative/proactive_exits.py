@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import sqlite3
+import threading
 from typing import TYPE_CHECKING, Callable
 
 from ..base import card_result, design, locale as i18n
@@ -108,6 +109,7 @@ SELF_GOALS = "proactive.self_goals"  # kv：[{goal_id, until, at}]：Familiar �
 NOT_TEST = " AND payload NOT LIKE '%\"test\": true%'"  # 测试注入的条目（payload.test）不算他的：不进克制统计、不挡真实的事
 MODEL_NOTICE = "proactive.model_notice"  # kv：{key: at}：模型出过的问题说过了没有（同一个问题只说一次，好了就清掉）
 MODELS_UPDATED = "models.updated"  # model_sources.EVENT：模型来源变了；这里写字面量，不 import model_sources
+_TOPIC_MAX = 40
 
 
 def _norm(s: str) -> str:
@@ -117,6 +119,51 @@ def _norm(s: str) -> str:
 def _lines(s: str) -> str:
     """「做了」逐行清洗（去记号），换行留着：最后一步的四行（last_step.py）在卡上一行一样。"""
     return "\n".join(x for x in (user_text.clean(line) for line in str(s or "").splitlines()) if x)
+
+
+def _topic_title(s: str) -> str:
+    """卡片短标题：为省略号留位置，在词边界收短，并丢掉截断后悬空的括号。"""
+    text = str(s or "").strip()
+    if len(text) < _TOPIC_MAX or (len(text) <= _TOPIC_MAX and text.endswith("…")):
+        return text
+    # 只看旧入口能留下的前 40 字，再统一按 39 字边界收短：旧库的 topic[:40] 与同一条完整新输入得到同一个标题。
+    sample = text[:_TOPIC_MAX]
+    clipped = user_text.fit(sample, _TOPIC_MAX - 1, "en").removesuffix("…")
+    if not clipped:  # 没有任何词/标点边界的长标识，至少保留可辨认的开头，不能只剩一个省略号。
+        clipped = sample[:_TOPIC_MAX - 1]
+    pairs = {"(": ")", "（": "）"}
+    stack: list[tuple[str, int]] = []
+    for i, char in enumerate(clipped):
+        if char in pairs:
+            stack.append((char, i))
+        elif stack and pairs[stack[-1][0]] == char:
+            stack.pop()
+    if stack:
+        before = clipped[:min(i for _, i in stack)]
+        # 标题从括号开头、fit 只留下开括号时，改用括号里的可辨认前缀，不能退化成单独一个省略号。
+        clipped = before or sample[:_TOPIC_MAX - 1].lstrip("(（ \t\r\n")
+    clipped = clipped.rstrip(" \t\r\n,，、:：;；—–-.。!?！？")
+    return (clipped or sample[:_TOPIC_MAX - 1].lstrip("(（ \t\r\n")) + "…"
+
+
+def _topic_key(s: str) -> str:
+    """查重键：收短函数的输出可再次输入；旧 40 字库行即使末尾空格被 strip，也和同一长标题匹配。"""
+    return _norm(_topic_title(s).removesuffix("…"))
+
+
+def _shown_topic(row: dict) -> str:
+    """从接手通知或产物说明里还原旧卡头，不改变查重键和确认时的执行快照。"""
+    topic = row["topic"]
+    if not topic or (len(topic) != _TOPIC_MAX and not topic.endswith("…")):
+        return topic
+    prefix = topic.removesuffix("…").rstrip()
+    seen = row["seen"] or ""
+    match = (re.fullmatch(r"你在.+?里做到一半的「(.+)」", seen)
+             or re.fullmatch(r"“(.+)”, left half done in .+", seen)
+             or re.match(r'^[「『"](.+?)[」』"]\s*[:：]', row["did"] or ""))
+    if match and prefix and match[1].startswith(prefix):
+        return match[1]
+    return _topic_title(topic)
 
 
 def card_limit(key: str, en: bool = False) -> int:
@@ -158,6 +205,7 @@ class ProactiveExits:
         self.app, self.sessions = app, session_store
         self.menu_fn = None  # (item, mutable) -> 「⋯」菜单项；app 装好后接 chat.card_menu.for_item（同层依赖不新增）
         self.db, self.cfg, self.bus = db, cfg, bus
+        self._housekeep_lock = threading.Lock()
         self.proposal_handlers = ProposalHandlers()  # 提议确认卡（改 AGENTS.md、开持续推进…）的处理方法；登记在应用装配时（entry/app_wiring.build_proposals）
         self._wait: set[str] = set()  # 这一轮模型说「要等他回话」的卡（waiting）
         # 点了「确认 / 就这么办」之后这件事做到哪（卡上那一行状态）：run_state ∈ queued / running / done / failed，run_note 一句原因，
@@ -295,7 +343,7 @@ class ProactiveExits:
             c.execute("INSERT INTO proactive_exits(item_id,exit,seen,did,button_label,button_action,dismiss_label,why,topic,kind,origin,timely,do,work_id,"
                       "artifact_id,goal_id,job_id,payload,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (iid, exit, user_text.clean(seen)[:300], _lines(did)[:600], button[0][:20], button[1],
-                       (dismiss or None) and dismiss[:20], why[:120], topic[:40], kind[:40], origin[:120], int(bool(timely)), do[:800], work_id, artifact_id,
+                       (dismiss or None) and dismiss[:20], why[:120], _topic_title(topic), kind[:40], origin[:120], int(bool(timely)), do[:800], work_id, artifact_id,
                        goal_id, job_id, dumps(payload or {}), "new", now()))
             inserted = c.execute("SELECT * FROM proactive_exits WHERE item_id=?", (iid,)).fetchone()
             c.execute("UPDATE proactive_exits SET card_revision=1, action_snapshot=? WHERE item_id=?",
@@ -307,10 +355,11 @@ class ProactiveExits:
     def _same(self, kind: str, topic: str, test: bool = False) -> dict | None:
         """同一类、同一主题、事情还没了结的那张卡（问了他还没回的、备好了还没发出去的、他点了还在办的）；做完给过他的、他处理过的不算，不看过了几天。
         测试注入的条目不挡他真实的事（test=False 时不看 payload.test 的）。"""
-        t = _norm(topic)
+        # 新卡落库前会把 40 字硬截标题收在词边界；查重也走同一形态，否则同一条 40 字标题会因“原文 vs 收短标题”失配而重复出卡。
+        t = _topic_key(topic)
         mine = "" if test else NOT_TEST
         for r in self.db.all(f"SELECT * FROM proactive_exits WHERE kind=? AND exit!='notice' AND {PENDING_SQL}{mine} ORDER BY created_at DESC LIMIT 50", (kind,)):
-            if _norm(r["topic"]) == t and (r["status"] == "new" or not self.gone(r)):  # 没处理、已经不在对话里的照样认：改好重新发（update_card）
+            if _topic_key(r["topic"]) == t and (r["status"] == "new" or not self.gone(r)):  # 兼容库里旧的 40 字硬截标题；没处理、已经不在对话里的照样认
                 return self._out(r)
         return None
 
@@ -427,7 +476,7 @@ class ProactiveExits:
                 "why": why[:120] if why else r["why"]}
         if swap and fresh:  # 并进来的是另一个说法的新卡：标题、按钮、次要按钮、工单跟正文一起换（这几项新卡没写的保留旧的）
             if swap.get("topic"):
-                sets["topic"] = swap["topic"][:40]
+                sets["topic"] = _topic_title(swap["topic"])
             if swap.get("button") and swap["button"][0]:
                 sets["button_label"], sets["button_action"] = swap["button"][0][:20], swap["button"][1]
             sets["dismiss_label"] = (swap.get("dismiss") or "")[:20] or None
@@ -1607,6 +1656,15 @@ class ProactiveExits:
 
     def housekeep(self) -> dict:
         """每次判断之后的例行事：节制放开了就把存着的卡发出去；到期的自建目标、没动静的自建跟进收掉并说一声；模型出问题说一声。"""
+        # 定时判断和手动运行在释放判断锁后分别进入写线程，同一批卡只处理一次。
+        if not self._housekeep_lock.acquire(blocking=False):
+            return {}
+        try:
+            return self._housekeep_once()
+        finally:
+            self._housekeep_lock.release()
+
+    def _housekeep_once(self) -> dict:
         out = {"cards_flushed": self.flush(), "exits_retried": self._retry_exits()}
         goals = self._self_goals()
         closed = 0
@@ -1795,11 +1853,16 @@ class ProactiveExits:
             button, dismiss = {"label": "", "action": "ack"}, dismiss or r["button_label"]
         if not button["label"]:  # 没有肯定项（模型没写主按钮的字）：次要按钮也不单独出，只给文字
             dismiss = None
-        return {"item_id": r["item_id"], "exit": r["exit"], "seen": r["seen"], "did": r["did"],
+        topic, seen = _shown_topic(r), r["seen"]
+        if r["kind"] == "handoff_goal":
+            from ..mem.history_loop import goal_text
+
+            topic, seen = goal_text(topic, self.cfg.language), goal_text(seen, self.cfg.language)
+        return {"item_id": r["item_id"], "exit": r["exit"], "seen": seen, "did": r["did"],
                 "card_revision": r["card_revision"], "active_attempt_id": r["active_attempt_id"], "button": button,
                 # 这一版可见的执行快照：端上只在 card_revision ≥ 1 且有它时才给确认按钮；没有就是历史卡，先 proactive.card.review
                 "action_snapshot": self._shown_snapshot(r),
-                "dismiss": {"label": dismiss} if dismiss else None, "why": r["why"], "topic": r["topic"], "kind": r["kind"],
+                "dismiss": {"label": dismiss} if dismiss else None, "why": r["why"], "topic": topic, "kind": r["kind"],
                 "timely": bool(r["timely"]), "status": r["status"], "file": file, "artifact_id": r["artifact_id"], "goal_id": r["goal_id"], "job_id": r["job_id"],
                 "created_at": int(r["created_at"] * 1000), "acted_at": int(r["acted_at"] * 1000) if r["acted_at"] else None, "progress": self._progress(r),
                 "updated_at": int(r["updated_at"] * 1000) if r.get("updated_at") else None, "side_session_id": r.get("side_session_id"),
@@ -1823,9 +1886,15 @@ class ProactiveExits:
         return self._out(r)
 
     def list(self, exit: str | None = None, limit: int = 50, *, discovery: bool = False, goal_id: str | None = None) -> list[dict]:
+        self._prepare_list(exit)
+        return self._list_items(exit, limit, discovery, goal_id)
+
+    def _prepare_list(self, exit: str | None) -> None:
         if exit is not None and exit not in ("done", "one_step", "suggest"):
             raise ValueError("exit 取 done / one_step / suggest")
         card_state.reconcile(self.app)  # 列之前对一次账（限频）：在办的卡手机任务早已收尾的收成真实结果
+
+    def _list_items(self, exit: str | None, limit: int, discovery: bool, goal_id: str | None) -> list[dict]:
         cap = max(1, min(200, int(limit)))
         q = "SELECT * FROM proactive_exits WHERE exit!='notice' AND status!='undone'" + (" AND exit=?" if exit else "") + (" AND goal_id=?" if goal_id else "")
         if discovery:  # 目标页只列没处理的主动卡；接过来的目标交出的最后一步也列进「差一步的」，三列里看得到下文（用户 11-27）。先过滤再占名额。
@@ -1919,7 +1988,11 @@ def routes(app) -> "list[Route]":
         p = p or {}
         try:
             ex = exits()
-            return {"items": [ex.with_menu(x) for x in ex.list(p.get("exit") or None, int(p.get("limit") or 50), discovery=True, goal_id=str(p.get("goal_id") or "") or None)]}
+            exit, limit = p.get("exit") or None, int(p.get("limit") or 50)
+            ex._prepare_list(exit)  # 对账会读取回合状态、更新卡片，留在事件循环。
+            items = await bg.current().thread(ex._list_items, exit, limit, True, str(p.get("goal_id") or "") or None,
+                                              kind="goal_read", name="proactive.discover.list")
+            return {"items": [ex.with_menu(x) for x in items]}
         except ValueError as e:
             raise RpcError("bad_request", str(e)) from None
 

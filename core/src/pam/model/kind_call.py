@@ -24,12 +24,13 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.kind_call")
 
-# DSH retry-policy 对齐：maxRetries=5（最多 5 次重试、共 6 次尝试）、指数退避上限 10s、±10% 有界抖动。
+# DSH retry-policy 对齐：指数退避上限 10s、±10% 有界抖动；最大重试次数与 llm_kinds.toml 的 0..10 上限对齐，
+# 不再把配置里允许的 6..10 次重试硬夹回 5 次。
 # 小于 2s 的等待保持确定性（抖动幅度已小于调度误差，也保住既有假时钟回归的精确序列）。
 BACKOFF_MAX_S = 10.0
 BACKOFF_JITTER_RATIO = 0.1
 BACKOFF_JITTER_MIN_S = 2.0
-MAX_RETRIES = 5
+MAX_RETRIES = 10
 MAX_ATTEMPTS = MAX_RETRIES + 1
 
 

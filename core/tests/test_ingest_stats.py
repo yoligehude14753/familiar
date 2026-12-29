@@ -226,6 +226,28 @@ def test_committed_changes_only_refresh_affected_source(app, monkeypatch):
     assert queries == ['android.sms', 'android.calls', 'android.calls']
 
 
+async def test_sources_list_device_updates_use_receipt_time_not_alarm_time(app, monkeypatch):
+    source = "android.alarms"
+    app.ingest.register_source(source, platform="android", origin_kind="device")
+    received = 1_798_208_460
+    monkeypatch.setattr(ingest, "now", lambda: received)
+    for device, offset in (("phone", 86400), ("tablet", 172800), ("phone", -86400)):
+        received += 60
+        assert app.ingest.put_observations(source, [{"kind": "alarm", "text": device, "observed_at": received + offset}],
+                                           device_id=device) == 1
+
+    async def read_times():
+        page = await rpc(app).call("sources.list", {}, Conn())
+        row = next(s for s in page["sources"] if s["source"] == source)
+        return row["last_synced_at"], [(d["device_id"], d["last_at"]) for d in row["devices"]]
+
+    devices = [("phone", received * 1000), ("tablet", (received - 60) * 1000)]
+    assert await read_times() == (received * 1000, devices)
+    received += 60
+    assert app.ingest.put_observations(source, [], device_id="phone") == 0
+    assert await read_times() == (received * 1000, devices)
+
+
 def test_agent_alias_totals_and_source_queries_use_covering_indexes(app, monkeypatch):
     plans = []
     original, aoriginal = DB._fetch, AgentSessionsDB._fetch
@@ -248,7 +270,8 @@ def test_agent_alias_totals_and_source_queries_use_covering_indexes(app, monkeyp
     monkeypatch.setattr(DB, "_fetch", staticmethod(record))
     monkeypatch.setattr(AgentSessionsDB, "_fetch", arecord)
     assert app.agent_ingest.observation_counts() == {'claude': {'agent.intent': 3}}
-    assert app.ingest.tally('agent.claude') == {'observations': 2, 'pending': 2, 'devices': {'mac': {'n': 1, 'last': 1}}}
+    assert app.ingest.tally('agent.claude') == {'observations': 2, 'pending': 2, 'devices': {'mac': {'n': 1, 'last': 2}}}
+    assert app.ingest.devices('agent.claude')[0]['last_at'] == 2000  # created_at=2 秒，接口统一毫秒
     assert len(plans) == 2
     for plan in plans:
         assert any('SEARCH agent_observations USING COVERING INDEX' in step for step in plan), plan

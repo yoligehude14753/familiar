@@ -62,7 +62,7 @@ def _angles_census(*, projects: int = 0, pool: list[str] | None = None) -> dict:
     }
 
 
-def _local_model_census() -> dict:
+def _local_model_census(model_id: str = "vllm-strata-local") -> dict:
     started = datetime(YEAR, 3, 4, 10, tzinfo=timezone.utc).timestamp()
     evidence = UsageEvidence(parser="fixture", reported=("input", "cached_input", "cache_write", "output"))
 
@@ -76,7 +76,7 @@ def _local_model_census() -> dict:
     sessions = [
         session("priced", "claude-sonnet-4-5",
                 Usage(input=100_000, cached_input=0, cache_write=0, output=10_000, evidence=evidence)),
-        session("local", "vllm-strata-local",
+        session("local", model_id,
                 Usage(input=50_000, cached_input=0, cache_write=0, output=5_000, evidence=evidence)),
     ]
     return census._aggregate(
@@ -433,8 +433,8 @@ def test_p1_receipt_consumes_partial_and_unpriced_billing_note_with_adaptive_lay
     assert partial["status"] == "partial"
     assert partial["cost"]["status"] == "partial"
     assert partial["receipt"]["state"] == "partial"
-    assert "部分分项未上报" in partial["note"]
-    assert "部分分项未上报" in partial["receipt"]["note"]
+    assert partial["note"] == partial["receipt"]["note"] == partial["cost"]["note"] == ""
+    assert "部分分项未上报" not in partial["accessible"]
     assert partial["receipt"]["known_subtotal_display"] == "105"
     assert "$0.00" not in partial["accessible"]
 
@@ -460,28 +460,41 @@ def test_p1_receipt_consumes_partial_and_unpriced_billing_note_with_adaptive_lay
         lang="zh", year=YEAR,
     )
     assert unpriced["receipt"]["state"] == "unpriced"
-    assert unpriced["note"] == unpriced["cost"]["note"]
-    assert "未计价模型" in unpriced["note"]
+    assert unpriced["note"] == unpriced["cost"]["note"] == unpriced["receipt"]["note"] == ""
+    assert unpriced["cost"]["unpriced_tokens"] == 120
+    assert unpriced["cost"]["unpriced_models"] == ["local-model"]
+    assert "未计价模型" not in unpriced["accessible"]
     assert unpriced["cost"]["amount"] is None and unpriced["cost"]["display"] == "—"
     assert unpriced["accessible"] and "$0.00" not in unpriced["accessible"]
 
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
     assert "height:326px" not in template
-    assert "min-height:246px" in template and "height:auto" in template
+    assert "min-height:230px;max-height:350px;height:auto" in template
     assert "dataset.billingState" in template
-    assert "billNoteText" in template and "view.note" in template and "cost.note" in template
-    assert "已计价小计" in template and "已知小计" in template
+    assert 'setText("bill-note", "")' in template
+    assert "T.subtotalLabel" in template and "T.measuredUsage" in template
+    assert localization.template_copy("zh")["subtotalLabel"] == "已计价小计"
+    assert partial["total"]["label"] == "已知小计"
 
 
 # ---------------------------------------------------------------- 5. model identity vs pricing
 
 
-def test_observed_local_model_is_listed_with_unpriced_marker_but_cost_stays_priced_only() -> None:
+def test_observed_model_keeps_identity_with_and_without_a_reference_price() -> None:
     data = _local_model_census()
+    local = next(row for row in data["models"] if row["id"] == "vllm-strata-local")
+    assert local["priced"] is True and local["pricing_status"] == "priced" and local["usd"] == 0.01
+    assert local["tokens"] == 55_000 and local["sessions"] == 1
+    assert [(r["model"], r["usd"]) for r in data["cost"]["by_model"]] == [
+        ("claude-sonnet-4-5", 0.45), ("vllm-strata-local", 0.01)]
+    assert data["cost"]["usd"] == 0.46 and data["cost"]["unpriced_tokens"] == 0
+
+    # vllm-strata-local 已有参考价。对没有价格的占位模型继续验证原有的未计价分支。
+    data = _local_model_census("mystery-model-9000")
     models = {row["id"]: row for row in data["models"]}
-    assert "claude-sonnet-4-5" in models and "vllm-strata-local" in models
+    assert set(models) == {"claude-sonnet-4-5", "mystery-model-9000"}
     priced = models["claude-sonnet-4-5"]
-    local = models["vllm-strata-local"]
+    local = models["mystery-model-9000"]
     assert priced["priced"] is True and priced["pricing_status"] == "priced" and priced["usd"] > 0
     assert local["priced"] is False and local["pricing_status"] == "unpriced"
     assert local["usd"] is None
@@ -495,11 +508,13 @@ def test_observed_local_model_is_listed_with_unpriced_marker_but_cost_stays_pric
     assert data["cost"]["available"] is False and data["cost"]["priced"] is False
 
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
-    assert "item.pricing_status" in template and "未计价" in template and "Unpriced" in template
+    assert "model.priced === false" in template and "T.unpriced" in template
+    assert [localization.template_copy(lang)["unpriced"] for lang in ("zh", "en")] == ["未计价", "Unpriced"]
     assert "pricing_status" in json.dumps(data, ensure_ascii=False)
 
     # Genuinely zero models render a subtle placeholder, not a naked empty column header.
-    assert "暂无模型记录" in template and "No model records" in template
+    assert "T.noModels" in template
+    assert [localization.template_copy(lang)["noModels"] for lang in ("zh", "en")] == ["暂无模型记录", "No model records"]
     assert "modelsEmpty" in template and "pair-empty" in template
     empty = {"schema": "pam.annual_report.census/1", "year": YEAR, "language": "zh",
              "empty": True, "tokens": {"total": 0}, "sessions": {"total": 0},
@@ -511,7 +526,7 @@ def test_observed_local_model_is_listed_with_unpriced_marker_but_cost_stays_pric
 # ---------------------------------------------------------------- browser-level smoke (optional)
 
 
-def test_partial_receipt_and_unpriced_model_render_in_chromium() -> None:
+def test_partial_receipt_and_reference_price_render_in_chromium() -> None:
     sync_api = pytest.importorskip("playwright.sync_api")
     try:
         pw = sync_api.sync_playwright().start()
@@ -542,11 +557,23 @@ def test_partial_receipt_and_unpriced_model_render_in_chromium() -> None:
             state: (document.getElementById('bill-receipt') || {}).dataset.billingState || '',
             p2: document.getElementById('p2').innerText || ''
         })""")
-        assert "部分分项未上报" in got["receipt"]
+        assert "部分分项未上报" not in got["receipt"]
+        assert "Vllm Strata Local" in got["receipt"] and "$0.01" in got["receipt"]
         assert "已知小计" in got["receipt"] and "105" in got["receipt"]
         assert "$0.00" not in got["receipt"]
         assert got["state"] == "partial"
-        assert "Vllm Strata Local" in got["p2"] and "未计价" in got["p2"]
+        assert "Vllm Strata Local" in got["p2"] and "未计价" not in got["p2"]
+        assert page.locator("#bill-receipt").evaluate("r => r.scrollHeight <= r.clientHeight")
+        mixed = _local_model_census("mystery-model-9000")
+        view = billing.present(mixed["tokens"], mixed["cost"], lang="zh", year=YEAR)
+        page.set_content(render.render_html(mixed, {"billing": view}, lang="zh"))
+        receipt = page.locator("#bill-receipt")
+        assert receipt.get_attribute("data-billing-state") == "unpriced"
+        assert "已计价小计" in receipt.inner_text() and "$0.45" in receipt.inner_text()
+        assert "$0.00" not in receipt.inner_text() and "全部模型合计" not in receipt.inner_text()
+        row = page.locator("#bill-rows .row").filter(has_text="Mystery Model 9000")
+        assert row.locator("span:last-child").inner_text() == "未计价"
+        assert "未计价" in page.locator("#p2-pairs").inner_text()
         page.close()
 
         empty_census = {
@@ -557,9 +584,12 @@ def test_partial_receipt_and_unpriced_model_render_in_chromium() -> None:
         html_empty = render.render_html(empty_census, {}, lang="zh")
         page = browser.new_page(viewport={"width": 1280, "height": 800})
         page.set_content(html_empty)
-        page.wait_for_function("() => document.querySelector('#p2').innerText.length > 0")
-        header = page.locator("#p2-col-models").inner_text()
-        assert "模型" not in header or "暂无模型记录" in header
+        assert page.locator("#empty-guide").is_visible() and page.locator("#deck").is_hidden()
+        assert page.locator("#p2-col-models").inner_text() == ""
+        no_models = {**census_with_models, "models": []}
+        page.set_content(render.render_html(no_models, narrative, lang="zh"))
+        page.keyboard.press("2")
+        assert page.locator("#p2-col-models").inner_text() == "暂无模型记录"
         page.close()
     finally:
         browser.close()
@@ -976,8 +1006,19 @@ def test_angles_normalizes_session_word_and_accepts_quoted_project_keyword() -> 
     letter = ("这一年你聊了很多会话，也把手里的小事一件件做完。\n\n"
               "有记录的日子是 140 天，最长连着 38 天，节奏一直很稳。")
     preview = "这一年你聊了很多会话，\n也把手里的小事一件件做完。"
-    bundle = angles.build(data, "magazine", call=lambda _p, **_k: json.dumps(
-        {"letter": letter, "letter_preview": preview}, ensure_ascii=False))
+    prompts = []
+
+    def reply(prompt, **kwargs):
+        prompts.append(prompt)
+        result = {"letter": letter, "letter_preview": preview}
+        if len(prompts) == 2:
+            result = {key: text.replace("会话", "对话") for key, text in result.items()}
+        return json.dumps(result, ensure_ascii=False)
+
+    assert angles._letter_rejection_detail(letter, "zh", census=data) == ("banned", "会话")
+    bundle = angles.build(data, "magazine", call=reply)
+    assert len(prompts) == 2 and "[rejection: banned]" in prompts[1] and "会话" in prompts[1]
+    assert bundle["letter"] == letter.replace("会话", "对话")
     assert bundle["engine"] == "llm"
     assert "会话" not in bundle["letter"] and "对话" in bundle["letter"]
     assert "会话" not in bundle["letter_preview"] and "对话" in bundle["letter_preview"]

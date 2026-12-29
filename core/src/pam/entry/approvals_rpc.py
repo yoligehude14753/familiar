@@ -10,7 +10,7 @@ import json
 
 from ..base import locale as i18n
 from ..guard import credentials, safety
-from ..jobs import origins
+from ..jobs import bg, origins
 from ..identity import trust
 from ..base.rpc_base import Field, Route, RpcError, Schema, need
 from ..tasking.sentinel import grant_scope_value
@@ -117,16 +117,22 @@ def approval_of(app, d: dict) -> dict | None:
 
 def routes(app) -> "list[Route]":
     async def approvals_list(p: dict, conn) -> dict:
+        return {"approvals": await bg.current().thread(read_approvals, p, kind="control_read", name="approvals.list")}
+
+    def read_approvals(p: dict) -> list[dict]:
         sn = app.sentinel
         if p.get("session_id"):  # 审批卡（cards-approval）：该会话待批 + 最近 50 条已决定，端上据此重建卡片与状态行
             rows = sn.for_session(str(p["session_id"]), limit=int(p.get("limit") or 50))
         else:
             rows = sn.list("pending")
         lang = i18n.effective(app)
-        return {"approvals": [{**sn.view(r), "tool": r["tool"], "payload": _blind_payload(app, json.loads(r["payload"]), lang),
-                               "scope": json.loads(r["scope"]),
-                               "reason": r["reason"], "payment": sn.view(r)["payment"] or sn.approval_of(r["tool"]) == "payment"}
-                              for r in rows]}
+        out = []
+        for r in rows:
+            view = sn.view(r)  # 卡片来源和已授权范围也要查库。
+            out.append({**view, "tool": r["tool"], "payload": _blind_payload(app, json.loads(r["payload"]), lang),
+                        "scope": json.loads(r["scope"]), "reason": r["reason"],
+                        "payment": view["payment"] or sn.approval_of(r["tool"]) == "payment"})
+        return out
 
     async def approvals_delete(p: dict, conn) -> dict:
         """删聊天里一张已结束的审批卡：{approval_id} -> {ok:true}，发 approval.deleted。还在等批准的 → pending（先批准 / 拒绝）；不存在 → not_found。"""
@@ -211,6 +217,10 @@ def routes(app) -> "list[Route]":
         不列出来用户就没法撤，也看不出它什么时候自己失效）。
         其余 session 级授权（此聊天内允许）随会话走，不列。
         source_approval 是记下这条选择的那张审批卡（CLI / 老数据手写的没有，为 null）。"""
+        return {"grants": await bg.current().thread(read_grants, kind="control_read", name="grants.list")}
+
+    def read_grants() -> list[dict]:
+        # 规则、任务标题和来源审批卡都用同步读连接，整页一起在线程里组装。
         from ..guard import shell_warn
         from ..jobs.approval_card import DANGER_TOOL
         from ..tasking.sentinel import DANGER_SCOPE
@@ -251,7 +261,7 @@ def routes(app) -> "list[Route]":
                         # 危险命令的类（T-041）：权限页「危险命令的类」每类一行，label 是清单里的类名
                         "danger": ({"key": g["scope_value"], "label": shell_warn.label(g["scope_value"] or "", i18n.effective(app))}
                                    if g["tool"] == DANGER_TOOL and g["scope_kind"] == DANGER_SCOPE else None)})
-        return {"grants": out}
+        return out
 
     async def grants_revoke(p: dict, conn) -> dict:
         trust.require(trust.who_of(conn), "owner_device", msg="只有已登录的设备能撤销授权")
@@ -264,7 +274,7 @@ def routes(app) -> "list[Route]":
         """设置 › 权限：还在做的事里「这件事里不再问」一类的临时授权（T-188）；撤销用 grants.revoke。"""
         from ..tasking import task_grants
 
-        return {"grants": task_grants.live(app)}
+        return {"grants": await bg.current().thread(task_grants.live, app, kind="control_read", name="grants.task.list")}
 
 
 
@@ -276,18 +286,19 @@ def routes(app) -> "list[Route]":
         from ..conf import config as conf
 
         trust.require(trust.who_of(conn), "owner_device", msg="只有已登录的设备能看授权索引")
-        return {"groups": permission_index.index(app)["groups"], "execution_mode": conf.execution_mode(app.cfg),
+        index = await bg.current().thread(permission_index.index, app, kind="control_read", name="permissions.index")
+        return {"groups": index["groups"], "execution_mode": conf.execution_mode(app.cfg),
                 "modes": list(conf.EXECUTION_MODES)}
 
     async def permissions_list(p: dict, conn) -> dict:
         """设置 › 权限 首屏要的那几项（W02 双层权限的下层 + 上层总闸清单）：一次拿全，端上不用连拆三个请求。"""
         trust.require(trust.who_of(conn), "owner_device", msg="只有已登录的设备能看权限设置")
-        return _mode_view(app)
+        return await bg.current().thread(_mode_view, app, kind="control_read", name="permissions.list")
 
     async def permissions_execution_mode_get(p: dict, conn) -> dict:
         """读 Agent 执行模式（read_only / workspace / full）。"""
         trust.require(trust.who_of(conn), "owner_device", msg="只有已登录的设备能看 Agent 执行模式")
-        return _mode_view(app)
+        return await bg.current().thread(_mode_view, app, kind="control_read", name="permissions.execution_mode.get")
 
     async def permissions_execution_mode_set(p: dict, conn) -> dict:
         """改 Agent 执行模式：校验枚举 → 原子改写 config.toml 的那一行 → 就地改内存里的 cfg（立即生效，不用重启）→ 发 permissions.updated。

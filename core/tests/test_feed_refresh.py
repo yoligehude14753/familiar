@@ -1,4 +1,4 @@
-# 用户 11-12：动态不要「早报 / 午报 / 晚报」这种固定时间分期，有新内容就更新；卡片字少，只放标题和一两句要点，核对提示收进详情。
+# 用户 11-12：动态不要「早报 / 午报 / 晚报」这种固定时间分期，有新内容就更新；卡片字少，只放标题和一两句要点，来源疑点不作提醒。
 # 后台一个 interval 作业查能不能看（feed.refresh_due）：夜里、前台在用、刚看过先不看；值不值得写由选题那一步看事实判断（HARD-RULES D-01）；
 # 卡片要点 summary = 正文开头一两句（policies/feed.toml card.*），模型漏写的候选编号 [c12] 不给用户看。
 import asyncio
@@ -154,4 +154,4 @@ async def test_feed_list_units_carry_summary(app):
     out = await Rpc(app, lambda c: asyncio.ensure_future(c)).call("feed.list", {}, None)
     u = next(x for e in out["editions"] for x in e["units"] if x["unit_id"] == "unit_s")
     assert u["summary"] == "第一句要点。第二句补充。"
-    assert u["verify_hint"] == "价格待核实"
+    assert u["verify_hint"] == ""

@@ -10,6 +10,7 @@ import { useGroupQuery } from '../lib/group'
 import { groupErrorText } from '../lib/groupI18n'
 import { reviewGateReasonText, reviewGateRpc, reviewSettingsChanged, type ReviewGatePatch, type ReviewGateSettings } from '../lib/reviewGate'
 import { getProjectWorkerPolicy, reconcileWorkerSelection, setProjectWorkerNodes, workerNodeForProject, type ProjectWorkerPolicy } from '../lib/projectWorkerPolicy'
+import { useModule } from '../lib/modules'
 
 export function ProjectReviewSettings({ pid }: { pid: string }) {
   return <ReviewGateCard key={pid} pid={pid} />
@@ -20,6 +21,12 @@ export function GlobalReviewSettings() {
 }
 
 export function ProjectWorkerSettings({ pid }: { pid: string }) {
+  const teamOn = useModule('team')
+  if (!teamOn) return null
+  return <ProjectWorkerSettingsInner pid={pid} />
+}
+
+function ProjectWorkerSettingsInner({ pid }: { pid: string }) {
   const c = useCore()
   const policy = useGroupQuery<ProjectWorkerPolicy>(
     'project.worker_nodes.get',
@@ -54,7 +61,7 @@ export function ProjectWorkerSettings({ pid }: { pid: string }) {
       const next = await setProjectWorkerNodes((m, p) => c.request(m, p) as Promise<unknown>, pid, reconciled.selected)
       setSelected(next.node_ids)
       policy.refetch()
-      toast(t('项目 Worker 授权已保存'), { tone: 'ok' })
+      toast(t('项目设备授权已保存'), { tone: 'ok' })
     } catch (e) {
       setError(errorText(e, groupErrorText((e as { code?: string })?.code)))
     } finally {
@@ -63,18 +70,13 @@ export function ProjectWorkerSettings({ pid }: { pid: string }) {
   }
 
   return (
-    <section className="card sq stack" aria-label={t('项目 Worker 执行授权')}>
-      <div>
-        <div className="t-body">{t('允许哪些已配对设备处理这个项目的子任务')}</div>
-        <div className="t-caption" style={{ marginTop: 4 }}>
-          {t('只授权项目目录范围。这里只显示声明了 DSH Worker 能力的设备，派发前本机还会核验 Worker 注册状态。离线设备的授权会保留。')}
-        </div>
-      </div>
+    <section className="card sq stack" aria-label={t('允许哪些已配对设备处理这个项目的子任务')}>
+      <div className="t-caption">{t('所选设备只能处理本项目的文件。设备离线时保留授权。')}</div>
       {policy.error
         ? <div className="row"><span className="t-caption error-text grow">{policy.error}</span><button className="btn sm" onClick={() => { policy.refetch() }}>{t('重试')}</button></div>
         : nodes.length === 0
-          ? <div className="t-caption">{t('当前没有已登记当前项目目录映射的 DSH Worker。授权不会自动启用设备能力。')}</div>
-          : <div className="stack" role="group" aria-label={t('可用 Worker')}>
+          ? <div className="t-caption">{t('还没有设备可以处理本项目的文件。')}</div>
+          : <div className="stack" role="group" aria-label={t('设备')}>
             {nodes.map((node) => {
               const checked = selected.includes(node.node_id)
               return <label key={node.node_id} className="row wrap" style={{ gap: 8 }}>
@@ -83,24 +85,24 @@ export function ProjectWorkerSettings({ pid }: { pid: string }) {
                     ? [...new Set([...old, node.node_id])].sort()
                     : old.filter((id) => id !== node.node_id))
                 }} />
-                <span className="grow">{node.display_name}</span>
+                <span className="grow">{node.display_name || t('未命名设备')}</span>
                 <span className="t-caption">{node.online ? t('在线') : t('离线')}</span>
               </label>
             })}
           </div>}
       {unmapped.length > 0 && (
         <div className="t-caption" role="note">
-          {t('以下 DSH Worker 没有登记当前项目的本地目录映射，不能派发：{0}', unmapped.map((node) => node.display_name || node.node_id).join('、'))}
+          {t('这些设备没有本项目的文件夹，无法处理项目文件：{0}', unmapped.map(node => node.display_name || t('未命名设备')).join(t('、')))}
         </div>
       )}
       {legacySelected.length > 0 && (
         <div className="t-caption" role="note">
-          <div>{t('以下已保存的 Worker ID 现在没有登记当前项目的目录映射，保存时会自动移除：{0}', legacySelected.join('、'))}</div>
+          <div>{t('以下设备已无法处理本项目的文件，保存时会移除。')}</div>
           <div className="row wrap" style={{ gap: 8 }}>
-            {legacySelected.map((id) => (
+            {legacySelected.map((id, i) => (
               <button key={id} type="button" className="btn sm" disabled={busy}
                 onClick={() => setSelected((old) => old.filter((x) => x !== id))}>
-                {t('移除 {0}', id)}
+                {t('移除 {0}', cur?.candidates.find(node => node.node_id === id)?.display_name || t('设备 {0}', i + 1))}
               </button>
             ))}
           </div>
@@ -109,7 +111,7 @@ export function ProjectWorkerSettings({ pid }: { pid: string }) {
       {error && <div className="t-caption error-text" role="alert">{error}</div>}
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button className="btn primary" disabled={busy || !policy.data || !!policy.error} onClick={() => void save()}>
-          {busy ? t('正在保存…') : t('保存 Worker 授权')}
+          {busy ? t('正在保存…') : t('保存')}
         </button>
       </div>
     </section>
@@ -124,7 +126,7 @@ function ModelStatus({ current }: { current: ReviewGateSettings }) {
     : e.model_origin === 'profile' ? t('检视档指定')
       : e.model_origin === 'project' ? t('项目设置') : t('全局设置')
   return <div className="t-caption" role="status" style={{ overflowWrap: 'anywhere' }}>
-    {t('当前检视模型：{0}', e.model_label || e.review_model_id)} · {origin}
+    {t('当前检视模型：{0}', e.model_label || t('未命名模型'))} · {origin}
     {e.model_is_cloud && !e.allow_cloud_review && <div className="error-text">{t('此模型需要云端授权。可改选本地模型。')}</div>}
   </div>
 }
@@ -181,9 +183,6 @@ function ReviewGateCard({ pid }: { pid: string }) {
         <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
           <div className="grow">
             <div className="t-body">{cloudLabel}</div>
-            <div className="t-caption" style={{ marginTop: 4 }}>
-              {t('使用云端模型时，交付物原文和会话片段会发送给模型提供方。')}
-            </div>
             <div className="t-caption" style={{ marginTop: 4 }}>
               {cur.inherited && !cur.locked
                 ? t('这个项目没单独设置，跟随全局：{0}', cur.effective.allow_cloud_review ? t('开') : t('关'))

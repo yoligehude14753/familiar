@@ -208,6 +208,8 @@ function Home() {
     return () => { active = false }
   }, [searching, page.loading, page.ensureEverything])
   const failed = !mem.data && mem.error
+  // 画像排在「关于你」上方。首次一起显示，后台刷新保留已有内容。
+  const initialLoading = (!mem.data && mem.loading) || (!page.data && page.loading)
   return (
     <div className="page-inner settings cn mem mem-home" ref={top}>
       <Head title={t('记忆')} back={leave} />
@@ -222,7 +224,7 @@ function Home() {
               {memHits.map((e) => <EntryRow key={e.line} text={e.text} onDelete={() => delMem(e)} />)}
             </div></>}
           <PeopleHits rows={people.rows} q={s.trim()} />
-      </> : <>
+      </> : initialLoading ? <PortraitSection loading /> : <>
         <Portrait p={page.data?.portrait} known={known} picked={hl.sent} onPick={(i, ids) => locate(ids, i)} />
         <Profile q={mem} known={page.data ? page.data.count ?? page.data.sections.reduce((n, x) => n + x.items.length, 0) : 0} />
         <AskButton />
@@ -236,7 +238,7 @@ function Home() {
               {orphanLines.map((e) => <EntryRow key={e.line} text={e.text} onDelete={() => delMem(e)} />)}
             </Fold>}
           </div>
-        ) : (!mem.data && mem.loading) || (!page.data && page.loading) ? <Skel /> : !list.length ? <p className="t-body mem-muted">{t('还没有长期记忆')}</p> : (
+        ) : !list.length ? <p className="t-body mem-muted">{t('还没有长期记忆')}</p> : (
           <div className="list-rows sq set-group">{list.map((e, i) => <EntryRow key={e.line} text={e.text} tag={e.section && e.section !== list[i - 1]?.section ? e.section : undefined} onDelete={() => delMem(e)} />)}</div>
         )}
         <div className="mem-grid mem-side">
@@ -367,6 +369,29 @@ function ClaimChanges({ rows, known, onLocate }: { rows: Change[]; known: Set<st
   )
 }
 
+// 首屏与画像共用节标题和网格，卡片按一行标题、三行摘要和一行操作占位。
+function PortraitSection({ loading, updatedAt, children }: { loading?: boolean; updatedAt?: number | null; children?: ReactNode }) {
+  return (
+    <section className={loading ? 'mem-portrait-skel' : undefined} aria-hidden={loading} aria-label={loading ? undefined : t('我了解的你')}>
+      <div className="mem-sec-head">
+        <h2 className="t-section">{loading ? <i className="skel" /> : t('我了解的你')}</h2>
+        {loading ? <span className="t-caption"><i className="skel" /></span>
+          : updatedAt && <span className="t-caption">{t('更新于 {0}', stamp(updatedAt))}</span>}
+      </div>
+      <div className="mem-grid">{loading ? Array.from({ length: 4 }, (_, i) => (
+        <article key={i} className="card sq unit fcard">
+          <h3 className="fcard-title"><i className="skel" /></h3>
+          <p className="fcard-sum"><i className="skel" /><i className="skel" /><i className="skel" /></p>
+          <footer>
+            <span className="link-btn"><i className="skel" /></span>
+            <span className="link-btn"><i className="skel" /></span>
+          </footer>
+        </article>
+      )) : children}</div>
+    </section>
+  )
+}
+
 /** 「我了解的你」（companion #12）：夜间由 USER.md + MEMORY.md 写的第二人称画像，不含边界和敏感内容。
  *  Core 按主题分好（themes）时一个主题一张卡：主题名 + 那几句话（超过三行收起）；依据的条目还在页面上的卡给「查看依据」，点了高亮那几条并滚过去，再点一下取消。
  *  只有按句或整段（旧 Core）时合成一张通栏的卡 */
@@ -374,11 +399,9 @@ function Portrait({ p, known, picked, onPick }: { p?: MemPage['portrait']; known
   const cards = useMemo(() => portraitCards(p, known), [p, known])
   if (!cards.length) return null  // 还没写过：不占位，「关于你」卡在下面
   return (
-    <section aria-label={t('我了解的你')}>
-      <div className="mem-sec-head"><h2 className="t-section">{t('我了解的你')}</h2>
-        {p!.updated_at && <span className="t-caption">{t('更新于 {0}', stamp(p!.updated_at))}</span>}</div>
-      <div className="mem-grid">{cards.map((c, i) => <PortraitCardView key={c.key} c={c} on={picked === i} onPick={() => onPick(i, c.claims)} />)}</div>
-    </section>
+    <PortraitSection updatedAt={p?.updated_at}>
+      {cards.map((c, i) => <PortraitCardView key={c.key} c={c} on={picked === i} onPick={() => onPick(i, c.claims)} />)}
+    </PortraitSection>
   )
 }
 function PortraitCardView({ c, on, onPick }: { c: PortraitCard; on: boolean; onPick: () => void }) {
@@ -622,12 +645,12 @@ function Profile({ q, known }: { q: ReturnType<typeof useQuery<MemList>>; known:
     finally { setBusy(false); setAsk(false) }
   }
   const ai = about?.text ?? ''
+  const showAiActions = !!ai && (!long || open)
   return (
     <section className="card sq unit fcard mem-about" aria-label={t('关于你')}>
       <div className="mem-card-head"><h3 className="fcard-title grow">{t('关于你')}</h3>
         <button className="link-btn t-body" onClick={() => go('memory', { f: 'user' })}>{t('编辑')}</button></div>
-      {!q.data && q.loading ? <i className="skel" style={{ width: '70%' }} />
-        : !body && !ai ? <>
+      {!body && !ai ? <>
           <p className="fcard-sum">{about && !about.auto ? t('已暂停自动整理') : profileEmpty(known, t)}</p>
           {about && !about.auto && <footer><button className="link-btn" disabled={busy} onClick={() => act('memory.about.set', { auto: true }, t('已打开'))}>{t('重新打开自动整理')}</button></footer>}
         </>
@@ -636,10 +659,10 @@ function Profile({ q, known }: { q: ReturnType<typeof useQuery<MemList>>; known:
             {body && <div dangerouslySetInnerHTML={{ __html: md(body) }} />}
             {ai && <p className="mem-ai" data-testid="about-ai">{ai}</p>}
           </div>
-          {ai && <p className="t-caption mem-sub mem-ai-meta">{t('AI 生成')}{about?.updated_at ? ` · ${t('更新于 {0}', stamp(about.updated_at))}` : ''}</p>}
-          {(long || ai) && <footer>
+          {showAiActions && <p className="t-caption mem-sub mem-ai-meta">{t('AI 生成')}{about?.updated_at ? ` · ${t('更新于 {0}', stamp(about.updated_at))}` : ''}</p>}
+          {(long || showAiActions) && <footer>
             {long && <button className="link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? t('收起@@memory') : t('展开')}</button>}
-            {ai && <button className="link-btn" disabled={busy} onClick={() => setAsk(true)}>{t('清除我整理的')}</button>}
+            {showAiActions && <button className="link-btn" disabled={busy} onClick={() => setAsk(true)}>{t('清除 AI 摘要')}</button>}
           </footer>}
         </>}
       {ask && <Dialog title={t('清除我整理的这段？')} onClose={() => setAsk(false)}
@@ -715,11 +738,27 @@ const PLACEHOLDER: Record<FileKey, string> = {
 }
 const isTemplateNote = (s: string) => /^[（(][^）)]*[）)]$/.test(s.trim())  // 编辑页：整段只剩括号说明就当没写
 // 不进输入框的开头：--- frontmatter ---（性格旋钮数字）、第一行 # 标题、紧跟的 <!-- 说明 -->（写给助理的，含文件名），保存时原样补回（P-FILE-5）
-function split(text: string): { head: string; body: string } {
+export function splitEditor(file: FileKey, text: string): { head: string; body: string } {
   const m = text.match(/^(\s*---\n[\s\S]*?\n---[ \t]*\n)?(\s*#\s[^\n]*\n?)?((?:\s*<!--[\s\S]*?-->)*)([\s\S]*)$/)!
   const raw = (m[1] || '') + (m[2] || '') + (m[3] || '')
+  if (file === 'user') {
+    const gap = m[4].match(/^(?:\r?\n)*/)![0]
+    return { head: raw + gap, body: m[4].slice(gap.length) }
+  }
   const head = raw ? raw.replace(/\s*$/, '\n') : '', body = m[4].replace(/^\n+/, '')
   return { head, body: isTemplateNote(body) ? '' : body }
+}
+export function editorContent(file: FileKey, parts: { head: string; body: string }, value: string): string {
+  if (file === 'user') {
+    // textarea 输入统一为 LF。按原文逐行还原换行符，保留 Markdown 行末空格。
+    const endings = parts.body.match(/\r?\n/g) ?? []
+    let line = 0
+    const body = value.replace(/\r?\n/g, () => endings[line++] ?? endings[0] ?? '\n')
+    const gap = parts.head && !parts.head.endsWith('\n') && body ? '\n' : ''
+    return parts.head + gap + body
+  }
+  const body = value.replace(/\s+$/, '')
+  return (parts.head ? parts.head + (body ? '\n' + body : '') : body) + '\n'
 }
 function Editor({ file, exit }: { file: FileKey; exit: () => void }) {
   const c = useCore()
@@ -748,9 +787,10 @@ function Editor({ file, exit }: { file: FileKey; exit: () => void }) {
     setBase(snap)
   }, [snap, base, dk])
   useEvents(UPDATED, (e) => { if ((e.payload as { name?: string })?.name === name) load() })
-  const parts = split((base ?? snap)?.content ?? '')
-  const value = draft ?? parts.body
-  const dirty = draft != null && draft !== parts.body
+  const parts = splitEditor(file, (base ?? snap)?.content ?? '')
+  const initial = parts.body
+  const value = draft ?? initial
+  const dirty = value !== initial
   const setDraft = (v: string) => { setDraftRaw(v); if (base) sessionStorage.setItem(dk, JSON.stringify({ hash: base.hash, text: v })) }
   const clear = () => { setDraftRaw(null); sessionStorage.removeItem(dk) }
   const changed = !!(snap && base && snap.hash !== base.hash) // 编辑期间别处改过
@@ -787,8 +827,7 @@ function Editor({ file, exit }: { file: FileKey; exit: () => void }) {
     if (!base || busy || !online) return
     setBusy(true)
     try {
-      const body = value.replace(/\s+$/, '')
-      const content = (parts.head ? parts.head + (body ? '\n' + body : '') : body) + '\n'
+      const content = editorContent(file, parts, value)
       await c.request('memory.files.put', { name, content, ...(force ? {} : { base_hash: base.hash }) })
       leaving.current = true; clear(); toast(t('已保存'), { tone: 'ok' }); exit()
     } catch (e) {

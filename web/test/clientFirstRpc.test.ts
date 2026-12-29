@@ -19,9 +19,11 @@ ROUTE.deadPathCooldownMs = 0
 ROUTE.maxDeadPathReroutes = 2
 
 const g = globalThis as any
-// 每条入口 health 都通：靠质量记录（失败罚分）选路。备用入口（ok.lan）的 health 慢 20 ms，让首选稳定落在被测的那条（否则同样快的两条入口谁先被选是抢跑，测试会偶发）
-g.fetch = (url: string) => new Promise((r) => setTimeout(() => r(new Response('{}')), String(url).includes('ok.lan') ? 20 : 0))
+// 在探测计时前创建响应，避免 Node 首次初始化 Response 的开销盖过备用入口的 20 ms 延迟。
+const health = new Response('{}')
+g.fetch = (url: string) => new Promise((r) => setTimeout(() => r(health.clone()), String(url).includes('ok.lan') ? 20 : 0))
 let opened: string[] = []
+let hellos: any[] = []
 let reqs: { url: string; method: string; params?: any }[] = []
 let pings: string[] = []
 /** url 含 dead：hello_ok 之后什么都不回（死路）；slow：req 150 ms 后回、ping 不回；alive：req 500 ms 后回、ping 立即回；half：只回第一个 req；其余：立即回 */
@@ -36,7 +38,10 @@ class FakeWS {
   private reply(id: string, ms: number) { setTimeout(() => { if (this.readyState === 1) this.onmessage?.({ data: JSON.stringify({ type: 'res', id, ok: true, result: { from: this.url } }) }) }, ms) }
   send(s: string) {
     const f = JSON.parse(s)
-    if (f.type === 'hello') setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'c1', seq: 0, role: 'primary' }) }), 1)
+    if (f.type === 'hello') {
+      hellos.push(f)
+      setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: 'hello_ok', core_id: 'c1', seq: 0, role: 'primary' }) }), 1)
+    }
     if (f.type === 'ping') {
       pings.push(this.url)
       if (this.url.includes('alive')) setTimeout(() => this.onmessage?.({ data: JSON.stringify({ type: 'pong' }) }), 1)
@@ -59,7 +64,7 @@ const session = (base: string, more: string[] = []) => ({
   roster: more.map((url, i) => ({ core_id: 'c1', url, priority: i })),
 }) as any
 async function until(f: () => boolean, ms = 3000) { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) return false; await sleep(5) } return true }
-const reset = () => { opened = []; reqs = []; pings = [] }
+const reset = () => { opened = []; hellos = []; reqs = []; pings = [] }
 const up = (c: CoreClient) => c.info.state === 'connected'
 
 test('首批请求没回音、ping 也没回音：不等 30 s，换到下一条入口；读请求在新连接上补发一次', async () => {
@@ -73,6 +78,7 @@ test('首批请求没回音、ping 也没回音：不等 30 s，换到下一条�
   assert.ok(Date.now() - t0 < 3000, `应远小于 30 s：${Date.now() - t0} ms`)
   assert.ok(String(r.from).includes('ok.lan'), `回包应来自新入口：${r.from}`)
   assert.ok(opened.some((u) => u.includes('ok.lan')))
+  assert.ok(hellos.length >= 2 && hellos.every(h => h.lazy_widget_html === true && h.connection_role === 'reader'))
   assert.ok(pings.some((u) => u.includes('dead')), '换路前应当探过一次')
   assert.equal(reqs.filter((q) => q.url.includes('ok.lan') && q.method === 'feed.list' && q.params?.mine).length, 1, JSON.stringify(reqs))
   c.stop()

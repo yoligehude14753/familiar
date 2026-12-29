@@ -87,3 +87,56 @@ async def test_internal_errors_not_leaked(app, fake_llm):
     with pytest.raises(RpcError) as e:
         await Rpc(app, lambda c: None).call("feed.regenerate", {}, None)
     assert str(e.value) == "这一期没写完，稍后再试"
+
+
+async def test_default_memory_query_keeps_interests_and_recent_notes(app):
+    # 中文模板会占完 query_terms 的 40 个词，个人关注点不应排在模板后面。
+    app.memory.append("我在做农业育种的田间记录，周五复核样本。", source="agent")
+    for prompt in (DEFAULT_BRIEF, DEFAULT_BRIEF + "\n我在意的事：农业育种"):
+        _, _, _, material = app.feed._context_prep(prompt)
+        assert any(x["type"] == "memory" and "田间记录" in x["text"] for x in material)
+
+
+async def test_sparse_search_keeps_personal_sources_and_respects_judge(app, fake_llm, monkeypatch):
+    from pam.feeds import feed as feed_mod
+
+    app.goals.create("复核育种样本")
+    app.memory.append("周五提交育种试验记录。", source="agent")
+    app.session_store.add_message("main", "user", "帮我整理桌上的文件")
+    captured = {}
+    calls = []
+
+    async def search(cfg, query):
+        calls.append(query)
+        return {"results": [{"title": "公开数据更新", "url": "https://example.org/update", "snippet": "新增育种数据。"}], "xposts": []}
+
+    def respond(messages, role, tools):
+        step = step_of(messages)
+        if step == "feed/plan":
+            return finish(beats=[{"beat": "数据", "query": "育种数据"}, {"beat": "试验", "query": " 育种数据 "}])
+        if step == "feed/write_edition":
+            text = captured["write"] = messages[0]["content"]
+            units = []
+            for kind, title in [("web", "公开数据更新"), ("goal", "复核育种样本"), ("memory", "周五提交记录"), ("web", "无依据的延伸")]:
+                cid = next(s.split("]")[0][1:] for s in text.splitlines() if s.startswith("[c") and f"({kind})" in s)
+                units.append(dict(beat="育种", kicker="实验", title=title, summary=title + "的进展", points=["关注时间"],
+                                  body_md=title + "。", source_ids=[cid], why_did_i_see_this="你的实验", verify_hint="", stake_type="work", act_by=""))
+            return finish(title="实验进度", units=units)
+        if step == "feed/judge":
+            captured["judge"] = messages[0]["content"]
+            return finish(reviews=[dict(index=i, verdict="keep" if i < 3 else "drop", drop_reason="" if i < 3 else "ungrounded") for i in range(4)])
+        return "好的。"
+
+    fake_llm.responder = respond
+    monkeypatch.setattr(feed_mod, "web_search", search)
+    app.feed.set_prompt(DEFAULT_BRIEF)
+    result = await app.feed.generate()
+    assert calls == ["育种数据"]
+    assert DEFAULT_BRIEF in captured["judge"]
+    assert result["editions"][0]["units"] == 3
+    assert "写满 6 条" in captured["write"]
+    assert "帮我整理桌上的文件" not in captured["write"]
+    assert not any("] (chat)" in line for line in captured["write"].splitlines() if line.startswith("[c"))
+    rows = app.feed.show()[0]["units"]
+    assert [u["sources"][0]["type"] for u in rows] == ["web", "goal", "memory"]
+    assert all(u["title"] != "无依据的延伸" for u in rows)

@@ -34,6 +34,7 @@ export function judge(current: Signature, next: Signature, locale = 'zh'): strin
       ? `The installer publisher (${next.subject}) differs from the current publisher (${current.subject}).`
       : `新安装包换了发布者：${next.subject}，本程序是 ${current.subject}`
   }
-  if (next.status === 'Valid' || next.status === 'NotSigned') return null
+  if (next.status === 'Valid') return null
+  if (next.status === 'NotSigned' && current.status === 'NotSigned') return null
   return locale === 'en' ? `Invalid installer signature (${next.status}).` : `新安装包签名不对（${next.status}）`
 }

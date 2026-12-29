@@ -660,4 +660,87 @@ class NativeTransportBridgeTest {
         assertEquals("http://session", actualTransportBase(null, "http://session"))
     }
 
+    @Test fun helloPayloadStripsEnvelopeAndNativeCredentialsButKeepsPublicFields() {
+        val raw = buildJsonObject {
+            put("type", "hello_ok")
+            put("core_id", "core-abc")
+            put("seq", 12L)
+            put("min_proto", 2)
+            put("reset", true)
+            put("reset_reason", "gap")
+            put("client_config", buildJsonObject { put("rev", 7) })
+            put("restarting", buildJsonObject { put("reason", "deploy"); put("eta_s", 45) })
+            put("future_feature", buildJsonObject { put("deep", buildJsonObject { put("flag", true) }) })
+            put("auth", buildJsonObject { put("access_token", "new-access"); put("refresh_token", "new-refresh") })
+            put("refresh_token", "rt-secret")
+            put("device_secret", "pds-secret")
+            put("access_token", "at-secret")
+        }
+        val h = GraphTransportHost.helloPayload(
+            raw = raw,
+            coreId = "",
+            helloSeq = 12L,
+            lastSeq = 3L,
+            namingAsked = null,
+            credentialMasking = null,
+            restarting = "soon",
+            nowMs = 999L,
+            platform = "android",
+        )
+        assertEquals("core-abc", h.jStr("coreId"))
+        assertEquals("core-abc", h.jStr("core_id"))
+        assertEquals(12L, h.jLong("seq"))
+        assertEquals(3L, h.jLong("last_seq"))
+        assertEquals(2L, h.jLong("min_proto"))
+        assertEquals(true, h.jBool("reset"))
+        assertEquals("gap", h.jStr("reset_reason"))
+        assertEquals(true, h.jBool("resync"))
+        assertEquals(7L, h.jObj("client_config")!!.jLong("rev"))
+        assertEquals("deploy", h.jObj("restarting")!!.jStr("reason"))
+        assertEquals(45L, h.jObj("restarting")!!.jLong("eta_s"))
+        assertEquals(true, h.jObj("future_feature")!!.jObj("deep")!!.jBool("flag"))
+        assertEquals("android", h.jStr("platform"))
+        for (private in listOf("type", "auth", "refresh_token", "device_secret", "access_token")) {
+            assertNull("hello 不把 $private 交给页面", h[private])
+        }
+    }
+
+    @Test fun lastHelloOnlyValidAndDerivedWhileConnected() = runBlocking {
+        pushFrames()
+        host.status = buildJsonObject { put("state", "reconnecting"); put("seq", 2) }
+        host.onState!!.invoke(host.status)
+        val stale = buildJsonObject { put("coreId", "old"); put("seq", 1L) }
+        host.onHello!!.invoke(stale)
+        host.currentHelloPayload = buildJsonObject { put("coreId", "stale-derive"); put("seq", 9L) }
+        pushFrames()
+        bridge.replayCurrentConnection()
+        var frames = pushFrames()
+        assertTrue("非 connected 不得推 hello", frames.none { it.jStr("channel") == "transport.hello" })
+
+        val startReply = CompletableDeferred<JsonObject>()
+        bridge.handleMessage(buildJsonObject {
+            put("type", "transport.start")
+            put("session", ShellContract.nativeSessionJson("http://core", "n1", "tok"))
+            put("last_seq", 0L)
+        }) { startReply.complete(it as JsonObject) }
+        assertEquals(true, withTimeout(2000) { startReply.await() }.jBool("ok"))
+        assertTrue("非 connected 的 transport.start 不得重放旧 hello", pushFrames().none { it.jStr("channel") == "transport.hello" })
+
+        // 回到 connected：允许从当前连接派生 hello
+        host.status = buildJsonObject { put("state", "connected"); put("coreId", "core-1"); put("seq", 3) }
+        host.onState!!.invoke(host.status)
+        pushFrames()
+        bridge.replayCurrentConnection()
+        frames = pushFrames()
+        val hello = frames.first { it.jStr("channel") == "transport.hello" }.jObj("data")!!
+        assertEquals("stale-derive", hello.jStr("coreId"))
+
+        // 再次离开 connected：旧 hello 立即失效，哪怕 host 还能给出 currentHello 也不得再派生
+        host.status = buildJsonObject { put("state", "connecting"); put("seq", 4) }
+        host.onState!!.invoke(host.status)
+        pushFrames()
+        bridge.replayCurrentConnection()
+        assertTrue("离开 connected 后不得再推 / 派生 hello", pushFrames().none { it.jStr("channel") == "transport.hello" })
+    }
+
 }

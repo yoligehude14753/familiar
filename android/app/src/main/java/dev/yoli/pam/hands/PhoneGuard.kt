@@ -6,6 +6,7 @@
 // entersSend / secretField 来自 nanoMuse guard/TapWords.kt（GPL-3.0-or-later），经 android-hands 已搬到 node/hands/TapWords.kt，这里复用它（只看输入框属性）。纯 Kotlin。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import dev.yoli.pam.hands.mika.MikaAction
 import dev.yoli.pam.hands.mika.ScreenSnapshot
 import dev.yoli.pam.hands.mika.UiElement
@@ -62,7 +63,7 @@ object PhoneGuard {
     fun checkWithRisk(a: MikaAction, s: ScreenSnapshot, risk: String?): Verdict {
         val v = check(a, s)
         if (a !is MikaAction.Tap || v is Verdict.Handoff) return v
-        val shown = a.label.trim().ifBlank { onScreenName(a, s)?.trim().orEmpty() }.take(40).ifBlank { "这个按钮" }
+        val shown = a.label.trim().ifBlank { onScreenName(a, s)?.trim().orEmpty() }.take(40).ifBlank { phoneText(R.string.phone_step_button) }
         val unlabeled = (a.ref?.let { s.element(it) })?.let { it.name.isBlank() } == true
         return when (val m = modelRisk(risk)) {
             ModelRisk.Missing -> Verdict.NeedsApproval(RiskClass.OUTBOUND, shown, unlabeled = unlabeled, source = RiskSource.MISSING)
@@ -95,9 +96,7 @@ object PhoneGuard {
         if (!touches(a)) return null
         val target = (a as? MikaAction.Tap)?.let { t -> listOfNotNull(t.label, (t.ref?.let { s.element(it) } ?: at(t.x, t.y, s))?.name).joinToString(" ") }.orEmpty()
         if (s.packageName !in SYSTEM_DIALOGS && !permanentAllow.containsMatchIn(target)) return null
-        val shown = s.elements.map { it.name.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(" ").take(60)
-        return Verdict.Handoff("手机上弹出了系统确认" + (if (shown.isNotEmpty()) "（$shown）" else "") +
-            "。这是系统授权，Familiar 不替你点；请你在手机上自己选，选好告诉我，我接着做。")
+        return Verdict.Handoff(phoneText(R.string.phone_step_confirm))
     }
 
     /** 审批卡上给用户看的屏幕要点：输入框里已经写好的内容（评价正文、消息）在前，再补几行屏幕上的文字（商品名、店名）；最多 [max] 字。 */
@@ -157,11 +156,11 @@ object PhoneGuard {
 
     private fun typing(f: UiElement?, enter: Boolean, s: ScreenSnapshot, typingText: Boolean = true): Verdict {
         if (typingText && f != null && (f.secret || TapWords.looksSecret(hintOf(f))))
-            return Verdict.Handoff("「${f.placeholder ?: f.name.ifBlank { "这个输入框" }}」要输密码或验证码，请你自己输入，输完点继续")
+            return Verdict.Handoff(phoneText(R.string.phone_step_secret))
         if (typingText && f != null && TapWords.looksIdentity(hintOf(f)))
-            return Verdict.Handoff("「${f.placeholder ?: f.name.ifBlank { "这个输入框" }}」要填实名、证件号或银行卡号，请你自己填，填完点继续")
+            return Verdict.Handoff(phoneText(R.string.phone_step_identity))
         if (enter && TapWords.entersSend(s.packageName, hintOf(f).ifBlank { null }))
-            return Verdict.NeedsApproval(RiskClass.OUTBOUND, "回车发送", "在输入框里按回车会把消息发出去")
+            return Verdict.NeedsApproval(RiskClass.OUTBOUND, phoneText(R.string.phone_step_send), phoneText(R.string.phone_step_send_note))
         return Verdict.Ok
     }
 

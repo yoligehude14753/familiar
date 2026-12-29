@@ -47,11 +47,13 @@ def design_dir() -> Path | None:
 
 
 def _read(p: Path | None, parse: Callable[[str], Any], *, strict: bool) -> Any:
-    """读文件，按 (mtime_ns, size) 缓存：文件一改，下一次读就拿到新内容（热加载）。文件不存在返回 None。
+    """包内文件随进程缓存，覆盖文件按 (mtime_ns, size) 热加载。文件不存在返回 None。
     strict=False（覆盖文件、注册表）读坏时返回 _BAD 并只记一次警告；strict=True（包内默认值）直接抛错。"""
     if p is None:
         return None
     hit = _cache.get(p)
+    if hit and p.is_relative_to(PROMPTS_DIR):
+        return hit[1]
     now = time.monotonic()
     if hit and now - _checked.get(p, -STAT_TTL_S) < STAT_TTL_S:
         return hit[1]
@@ -165,7 +167,7 @@ _SECTION = re.compile(r"^## +([a-z_-]+(?:\.[a-z_]+)?)\s*$", re.M)  # 工具名�
 def _missing_sections(over: str, default_p: Path) -> list[str]:
     """包内默认文本按 `## <名字>` 分节时（浏览器工具描述、过验证指南），覆盖文件少了哪几节。"""
     try:
-        want = _SECTION.findall(default_p.read_text(encoding="utf-8"))
+        want = _SECTION.findall(_read(default_p, str, strict=True) or "")
     except OSError:
         return []
     have = set(_SECTION.findall(over))
@@ -279,7 +281,7 @@ def policy(domain: str) -> Policy:
     over_p = dd / rel if dd is not None and _editable(("policy",), rel) else None
     base = _read(base_p, tomllib.loads, strict=True)
     over = _read(over_p, tomllib.loads, strict=False) if over_p is not None else None
-    files = (base_p, over_p, PROMPTS_DIR / REGISTRY) if over_p is not None else (base_p, PROMPTS_DIR / REGISTRY)
+    files = (over_p,) if over_p is not None else ()
     # _read 按 (mtime, size) 缓存解析结果：两个文件都没变时拿到的是同一对对象，直接复用上次合好的 Policy。
     # 列表接口每条记录要取好几次参数（goals.list 900 个目标约 5000 次），每次深拷贝 + 合并占了大半耗时。
     if hit and hit[1] is base and hit[2] is over:
@@ -301,6 +303,8 @@ def forget(p: Path) -> None:
     _cache.pop(p, None)
     _checked.pop(p, None)
     _errors.pop(p, None)
+    if p.is_relative_to(PROMPTS_DIR):
+        _policies.clear()
 
 
 def write_override(rel: str, text: str) -> Path:
@@ -384,8 +388,7 @@ def _policy_state(rel: str) -> dict:
     dd = design_dir()
     default_p, override_p = PROMPTS_DIR / rel, (dd / rel if dd else None)
     st = {"effective": "missing", "active_path": None, "default_path": default_p, "override_path": override_p, "error": None}
-    if default_p.exists():
-        _read(default_p, tomllib.loads, strict=True)
+    if _read(default_p, tomllib.loads, strict=True) is not None:
         st.update(effective="default", active_path=default_p)
     if override_p is not None and override_p.exists():
         over = _read(override_p, tomllib.loads, strict=False)

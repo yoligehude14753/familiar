@@ -24,14 +24,18 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 from typing import Any, Callable
 
 from .census import UNNAMED_PROJECT_LABEL
+from .persona_v3 import fullwidth_len
+from .privacy import MACHINE_TOKEN
+from .semantics import BROKEN_PATH, normalize_report_copy, report_metric_error
 from . import billing
 from .narrative import (
+    _join_busiest_date as _month_day_label,
     _mask_verbatim_quote_spans as _mask_verbatim_quotes,
-    _normalize_copy as _normalize_letter_copy,
     _theme_verified_texts as _theme_verified_spans,
     _verbatim_quotes as _census_verbatim_quotes,
     bill_claim_ok as _bill_claim_ok,
@@ -40,6 +44,7 @@ from .narrative import (
     language_allow_terms as _language_allow_terms,
     _project_count_claims as _project_counts_in_text,
     project_count_claim_ok as _project_count_claim_ok,
+    _row_mentions,
 )
 from . import llm, localization
 from .types import PROJECT_IDENTITY_SCHEMA, census_language, human_tokens, human_usd, pct, to_json
@@ -87,12 +92,11 @@ LETTER_MAX_PARAGRAPHS = 14
 # 卡面开头摘录（letter_preview）：从长信开头自然截取 2–4 短行，中文 ≤72 字 / 英文 ≤28 词。
 LETTER_PREVIEW_MIN_LINES = 2
 LETTER_PREVIEW_MAX_LINES = 4
+# 405px 卡片等比缩放。信纸正文宽 281px、字号 16px，给标点避头尾和英文换词留余量。
+LETTER_PREVIEW_LINE_WIDTH = 16
 LETTER_PREVIEW_MAX_ZH = 72
 LETTER_PREVIEW_MAX_EN_WORDS = 28
 LETTER_SALUTATION = {"zh": "见字好，", "en": "Dear you,"}
-LETTER_SIGNOFF = {"zh": "Mili\n二〇二六年十二月", "en": "Mili\nDecember 2026"}
-LETTER_DATE_LABEL = "Dec. 2026"
-LETTER_EXPORT_DEFAULT_HIDDEN = True
 LETTER_QUOTE_LIMIT = 16    # 送给模型的真实原话最多 16 条（契约 16–20）
 PAGES_QUOTE_LIMIT = 8      # 前四页上下文里补充的高质量真实原话最多 8 条
 PROMPT_FILE = "steps/annual_report_angles"
@@ -143,7 +147,7 @@ GENERIC_BADGES: tuple[str, ...] = (
 # 油腻鸡汤与网络烂梗：金句里出现就不叫金句了
 GUSHING: tuple[str, ...] = (
     "感谢不平凡的你", "致敬努力的自己", "未来的你会感谢", "继续发光", "活成自己喜欢的样子",
-    "感谢现在的你", "你值得拥有", "闪闪发光", "加油", "yyds", "绝绝子", "栓Q", "遥遥领先",
+    "感谢现在的你", "你值得拥有", "闪闪发光", "yyds", "绝绝子", "栓Q", "遥遥领先",
     "破防", "情绪价值", "向上的力量",
 )
 
@@ -152,6 +156,7 @@ _KEY_NAME = re.compile(
     r"(?<![A-Za-z0-9_])(?:tokens|cost|sessions|scan|activity|projects|models|agents|keywords"
     r"|archetype|badges|privacy|angles?|insights|golden_quote|verdict_title|card_badge|subtitle|skin)\.[A-Za-z0-9_.]+"
     r"|[a-z][a-z0-9]*(?:_[a-z0-9]+)+"
+    rf"|(?ai:{MACHINE_TOKEN.pattern})"
 )
 
 # ---------------------------------------------------------------- 洞察句的文案闸（v5 收口）
@@ -203,10 +208,46 @@ _SECRET_RE = re.compile(
 #   - 脱敏占位 / 省略号：`…`、`...`、`[已隐去]` 等不许进信；
 #   - 无熬夜记录时的熬夜词（中文 + 英文）；
 #   - markdown 标题 / 列表 / 代码围栏（信里不许有标题、清单、markdown）。
-_LETTER_PLACEHOLDER_RE = re.compile(
-    r"…|\.{3,}|\[(?:已隐去|已脱敏|已遮蔽|已隐藏|已省略|省略|redacted|masked|hidden|omitted)\]",
+_LETTER_ELLIPSIS_RE = re.compile(r"…|\.{3,}")
+_LETTER_REDACTION_RE = re.compile(
+    r"\[(?:已隐去|已脱敏|已遮蔽|已隐藏|已省略|省略|redacted|masked|hidden|omitted)\]",
     re.I,
 )
+_LETTER_BILL_CAVEAT = re.compile(
+    r"(?:只|仅)(?:有)?上报(?:了)?(?:一)?部分|(?:只|仅)(?:有)?(?:一)?部分(?:分项)?上报"
+    r"|部分(?:分项|用量|费用|数据|记录)?(?:尚|仍)?未(?:完整)?上报|账单(?:并)?不完整|未完整上报"
+    r"|账单(?:只|仅)(?:含|包括|记录了?|覆盖了?)(?:一)?部分"
+)
+_LETTER_AGENT = re.compile(r"(?<![a-z0-9_])agents?(?![a-z0-9_])", re.I)
+_LETTER_PAIRS = {"(": ")", "（": "）", "[": "]", "【": "】", "{": "}", "《": "》",
+                 "“": "”", "「": "」", "『": "』", "‘": "’"}
+
+
+def _broken_fragment(text: str) -> bool:
+    """清洗可能只删掉一侧括号。整条舍弃，不能补字改写用户原话。"""
+    if BROKEN_PATH.search(text):
+        return True
+    pending = []
+    for i, ch in enumerate(text):
+        if ch == '"' and (not pending or pending[-1] != ch):
+            pending.append(ch)
+        elif ch in _LETTER_PAIRS:
+            pending.append(_LETTER_PAIRS[ch])
+        elif ch == "’" and i and text[i - 1].isascii() and text[i - 1].isalpha():
+            if not pending or pending[-1] != ch or text[i + 1:i + 2].isalpha():
+                continue  # 英文缩写和所有格
+            pending.pop()
+        elif ch == '"' or ch in _LETTER_PAIRS.values():
+            if not pending or pending.pop() != ch:
+                return True
+    return bool(pending)
+
+
+def _letter_source_ok(text: str) -> bool:
+    return (bool(text.strip()) and not MACHINE_TOKEN.search(text)
+            and not _broken_fragment(text) and not _LETTER_BILL_CAVEAT.search(text))
+
+
 _LETTER_NIGHT_WORDS_ZH: tuple[str, ...] = ("熬夜", "凌晨", "深夜", "通宵", "半夜", "夜间")
 _LETTER_NIGHT_RE_EN = re.compile(
     r"(?i)\b(?:late[\s-]?night|3\s*a\.?m\.?|midnight|overnight|after\s+midnight)\b"
@@ -394,12 +435,12 @@ _EN_SPARE_PLAIN: dict[str, dict[str, str]] = {
 # 部分账单：已有已知用量或已计价小计时，绝不再说「账面上没有留下数字」。
 # 这是跨皮肤统一的中性备用句，只借 sessions.total 作锚点，不把小计写成全年精确值。
 _PARTIAL_MONEY_SPARE: dict[str, str] = {
-    "zh": "账单仅含部分记录，全年 {anchor}。",
-    "en": "The bill only includes some records; {anchor} in all.",
+    "zh": "全年共 {anchor}。",
+    "en": "You had {anchor} this year.",
 }
 _PARTIAL_MONEY_SPARE_PLAIN: dict[str, str] = {
-    "zh": "账单仅含部分记录。",
-    "en": "The bill only includes some records.",
+    "zh": "各项用量见年报首页。",
+    "en": "See the first page for your usage breakdown.",
 }
 
 _EN_EMPTY_INSIGHTS: dict[str, tuple[str, str, str]] = {
@@ -783,13 +824,13 @@ def _ctx_one(context: Any, item: Any) -> str:
     """一条画像标签 → 可上屏的短名词：去数字、去连接符、限长、过禁用词 / 键名 / 密钥形状。"""
     if isinstance(item, dict):
         item = item.get("name") or item.get("title") or item.get("text") or item.get("label") or ""
-    text = _ctx_scrub(context, str(item or ""))
+    text = normalize_report_copy(_ctx_scrub(context, str(item or "")))
     if not text:
         return ""
     # 数字一律去掉：称号与洞察里不许出现 census 之外的数字（画面上每个数都要能回指 census）
     text = re.sub(r"[\d_\-–—·]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" -_·:：,，。;；!！?？")
-    if not (2 <= len(text) <= 18):
+    if not (2 <= len(text) <= 18) or _broken_fragment(text):
         return ""
     low = text.lower()
     if any(word.lower() in low for word in BANNED) or any(word.lower() in low for word in GUSHING):
@@ -935,7 +976,9 @@ def _letter_quotes(census: dict, ctx: dict[str, tuple[str, ...]] | None,
         stripped = text.strip("“”\"'「」『』 ")
         if not text or not stripped or _PLACEHOLDER_ONLY_RE.fullmatch(stripped):
             continue
-        if _non_evidence(text) or _low_value_quote(text):
+        if census_language(census) != "en":
+            text = normalize_report_copy(text)
+        if _non_evidence(text) or _low_value_quote(text) or not _letter_source_ok(text):
             continue
         if text not in out:
             out.append(text)
@@ -963,7 +1006,8 @@ def _named_project_names(census: dict, semantic: dict | None = None,
             name = _ctx_scrub(context, raw)
         else:
             name = _ctx_scrub(context, _clean_name(raw, strip_digits=False))
-        if not name or _placeholder_name(name):
+        name = normalize_report_copy(name, language=census_language(census))
+        if not _letter_source_ok(name) or _placeholder_name(name):
             continue
         if name not in out:
             out.append(name)
@@ -983,7 +1027,7 @@ def _clean_name(raw: Any, *, strip_digits: bool) -> str:
         # `GPT-5 Codex` → `GPT Codex`：数字与连接符一起换空格，避免留下 `GPT- Codex` 这种半截
         text = re.sub(r"[\d_\-–—·]+", " ", text)
     text = re.sub(r"\s+", " ", text).strip(" -_·:：,，")
-    if not text or len(text) > 24:
+    if not text or len(text) > 64:
         return ""
     low = text.lower()
     if any(word.lower() in low for word in BANNED) or _KEY_NAME.search(text):
@@ -1132,7 +1176,7 @@ def _facts(census: dict, semantic: dict, ctx: dict[str, tuple[str, ...]] | None,
                 word = " ".join(item.split())
             else:
                 continue
-            if (not word or _PLACEHOLDER_ONLY_RE.fullmatch(word) or _non_evidence(word)
+            if (not _letter_source_ok(word) or _PLACEHOLDER_ONLY_RE.fullmatch(word) or _non_evidence(word)
                     or _KEY_NAME.search(word) or word in keywords_list):
                 continue
             keywords_list.append(word)
@@ -1162,7 +1206,7 @@ def _facts(census: dict, semantic: dict, ctx: dict[str, tuple[str, ...]] | None,
     agents = [row for row in _pluck(census, "agents") if isinstance(row, dict)]
     top_agent = max(agents, key=lambda row: _num(row, "sessions"), default={}) if agents else {}
     agent_name = _clean_name(top_agent.get("name") or top_agent.get("id"), strip_digits=False)
-    agent_sessions = _int(top_agent, "human") or _int(top_agent, "sessions")
+    agent_sessions = _int(top_agent, "sessions")  # 与 P2 同一行的全部对话，含派生对话。
 
     strict = _strict_identity(census, semantic)
     if strict:
@@ -1175,8 +1219,10 @@ def _facts(census: dict, semantic: dict, ctx: dict[str, tuple[str, ...]] | None,
             project = _semantic_project(semantic, census)
         project = project or _census_project(census)
     # 旧统计里的名称也必须遵守当前的遗忘设置，离线卡片和在线提示共用这一份。
-    project = _ctx_scrub(context, project)
+    project = normalize_report_copy(_ctx_scrub(context, project), language=census_language(census))
     named_projects = _named_project_names(census, semantic, context)
+    if not _letter_source_ok(project):
+        project = next(iter(named_projects), "")
     census_projects_count = _int(census, "projects", "count")
     if (not named_projects and project and census_projects_count > 0
             and project not in named_projects):
@@ -1321,7 +1367,7 @@ def _rhythm_bits_en(facts: dict) -> list[_Bit]:
     if flags["streak"] and not (flags["days"] and facts["days"] == facts["streak"]):
         bits.append((f"a {facts['streak']}-day streak at the longest", ("activity.streak_days",)))
     if flags["night_time"]:
-        bits.append((f"the last entry at {facts['night_time']}", ("activity.latest_night.local_time",)))
+        bits.append((f"your latest late-night message at {facts['night_time']}", ("activity.latest_night.local_time",)))
     elif flags["night"]:
         bits.append((f"{facts['night']} of the work after dark", ("activity.night_share",)))
     if not bits and flags["weekend"]:
@@ -1510,9 +1556,16 @@ def _numbers_ok(text: str, pool: tuple[set[str], list[float]]) -> bool:
     return True
 
 
+def _angle_language_terms(census: dict, facts: dict) -> tuple[str, ...]:
+    names = (facts.get("project"), facts.get("model"), facts.get("agent"))
+    if census_language(census) != "en":
+        names += (facts.get("goal"), facts.get("trait"), facts.get("claim"))
+    return _language_allow_terms(census, *names)
+
+
 def _text_ok(text: Any, pool: tuple[set[str], list[float]], cap: int,
              language: str = "zh", *, census: dict | None = None,
-             allowed_terms: tuple[str, ...] = ()) -> bool:
+             allowed_terms: tuple[str, ...] = (), quote_pool: list[str] | tuple[str, ...] | None = None) -> bool:
     """一句展示文案能不能上屏：字段语言、长度、内容约束与数字回指逐项校验。"""
     value = str(text or "").strip()
     if not value or len(value) > cap:
@@ -1526,15 +1579,17 @@ def _text_ok(text: Any, pool: tuple[set[str], list[float]], cap: int,
         return False
     if _KEY_NAME.search(value):
         return False
-    if not localization.field_language_ok(value, language, allowed_terms=allowed_terms):
+    if language == "en" and census and quote_pool is None:
+        quote_pool = _census_verbatim_quotes(census, language=language)
+    if not localization.field_language_ok(value, language, allowed_terms=allowed_terms, quote_pool=quote_pool or ()):
         return False
     if census is not None:
-        return not _fact_claim_reason(value, census)
+        return not _fact_claim_reason(value, census, quote_pool=quote_pool)
     return _numbers_ok(value, pool)
 
 
 # ---------------------------------------------------------------- 洞察句的收口（①口头禅 ②空格 ③夸张收尾）
-def _space_units(text: str) -> str:
+def _space_units(text: str, *, strip: bool = True) -> str:
     """数字与单位 / 名词之间的排版归一：`$76,092账单` → `$76,092 账单`、`91.8%的缓存` → `91.8% 的缓存`。
 
     只做两件事：汉字贴边补一格空格、卡上会印的英文单位（token / Session）贴边补一格空格，
@@ -1543,7 +1598,8 @@ def _space_units(text: str) -> str:
     """
     value = _UNIT_GAP_CJK.sub(" ", str(text or ""))
     value = _UNIT_GAP_EN.sub(" ", value)
-    return _SPACE_RUN.sub(" ", value).strip()
+    value = _SPACE_RUN.sub(" ", value)
+    return value.strip() if strip else value
 
 
 def _tail_clause(text: str) -> str:
@@ -1575,19 +1631,25 @@ def _copy_reason(text: str) -> str:
 
 
 def _insight(text: Any, language: str = "zh", *,
-             allowed_terms: tuple[str, ...] = ()) -> tuple[str, str]:
+             allowed_terms: tuple[str, ...] = (), quote_pool: list[str] | tuple[str, ...] = ()) -> tuple[str, str]:
     """洞察句的唯一收口（三句全走这里）：回（排版归一后的句子, 不合法原因）。
 
     顺序是「先归一、再判」：`$76,092账单…省得离谱` 要先被排成 `$76,092 账单…省得离谱`，
     判据看到的才是最终上屏的那一行；原因非空时调用方**整句换掉**成同槽位的确定性句，
     不做局部修补（改一半的句子最难解释，也最容易在下一轮再漏）。
     """
-    normalized = _space_units(str(text or ""))
+    raw = str(text or "")
+    if language == "en" and quote_pool:
+        # 数字与单位之间的排版空格不能写进原话（例如 V8版本）。
+        normalized = localization.format_prose(
+            raw, lambda part: _space_units(normalize_report_copy(part), strip=False)).strip()
+    else:
+        normalized = _space_units(normalize_report_copy(raw))
     reason = _copy_reason(normalized)
     if not reason and localization.is_raw_request(normalized):
         reason = "提问或操作指令"
     if not reason and not localization.field_language_ok(
-            normalized, language, allowed_terms=allowed_terms):
+            normalized, language, allowed_terms=allowed_terms, quote_pool=quote_pool):
         reason = f"字段语言不符：{localization.normalize_language(language)}"
     return normalized, reason
 
@@ -1611,13 +1673,26 @@ def _quote_ok(text: Any, language: str = "zh") -> bool:
 
 
 # ---------------------------------------------------------------- 岁末短来信（方案 B）
-def _clean_letter(raw: Any) -> str:
+def _letter_copy(text: str, language: str = "zh") -> str:
+    return localization.format_prose(text, lambda part: _format_letter_prose(part, language))
+
+
+def _format_letter_prose(text: str, language: str) -> str:
+    text = re.sub(r"\bsubagent (?:conversations|sessions)\b",
+                  lambda m: ("Background" if m[0][0].isupper() else "background") + " helper sessions",
+                  text, flags=re.I)
+    # 模型偶尔把「12 月 29 日」写成「12 29 日」。只补日期单位，不改年份、版本号和「日志」等名词。
+    return re.sub(r"(?<![\d.])(0?[1-9]|1[0-2])\s+(0?[1-9]|[12]\d|3[01])\s*日(?![志期程常记报])",
+                  r"\1 月 \2 日", normalize_report_copy(text, language=language))
+
+
+def _clean_letter(raw: Any, language: str = "zh") -> str:
     """规整模型来信：CRLF→LF、3+ 换行压成 \n\n、去首尾引号 / 空白，**保留多段的 \n\n**。"""
     if not isinstance(raw, str):
         return ""
     text = raw.replace("\r\n", "\n").replace("\r", "\n")
     text = text.replace("\u2028", "\n").replace("\u2029", "\n")
-    text = _normalize_letter_copy(text)
+    # 不做全局「会话→对话」改写：用户原话里的「会话」必须逐字保留；模型自写的禁用词由过闸拒绝。
     text = re.sub(r"[ \t]+\n", "\n", text)
     text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)*", "\n\n", text)
     text = text.strip()
@@ -1626,16 +1701,11 @@ def _clean_letter(raw: Any) -> str:
         text = re.sub(r"\n?```\s*$", "", text)
         text = text.strip()
     pairs = {'"': '"', "'": "'", "“": "”", "‘": "’", "「": "」", "『": "』"}
-    while len(text) >= 2 and text[0] in pairs and text[-1] == pairs[text[0]]:
+    while (len(text) >= 2 and text[0] in pairs and text[-1] == pairs[text[0]]
+           and not _broken_fragment(text[1:-1])):
         text = text[1:-1].strip()
-    if len(text) >= 2 and text[0] in "\"'“”‘’「」『』" and text[-1] in "\"'“”‘’「」『』":
-        text = text[1:-1].strip()
-    while text and text[0] in "\"'“”‘’「」『』":
-        text = text[1:].lstrip()
-    while text and text[-1] in "\"'“”‘’「」『』":
-        text = text[:-1].rstrip()
     text = re.sub(r"\n[ \t]*\n(?:[ \t]*\n)*", "\n\n", text)
-    return text.strip()
+    return _letter_copy(text.strip(), language)
 
 
 def _night_recorded(census: dict | None) -> bool:
@@ -1728,6 +1798,238 @@ def _letter_numbers_ok(text: str, census: dict) -> bool:
     return _numbers_ok(text, (tokens, floats))
 
 
+_EN_MONTHS: tuple[str, ...] = (
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+)
+_EN_MONTHS_SHORT: tuple[str, ...] = (
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+
+def _report_date_parts(census: dict | None) -> tuple[int, int, int]:
+    """真实年报日期：优先 census.generated_at，其次 census.year；取不到的段记 0。"""
+    data = census if isinstance(census, dict) else {}
+    raw = str(data.get("generated_at") or "").strip()
+    match = re.match(r"(\d{4})-(\d{2})-(\d{2})", raw)
+    if match:
+        return int(match.group(1)), int(match.group(2)), int(match.group(3))
+    year = _int(data, "year")
+    return (year if 0 < year < 10000 else 0), 0, 0
+
+
+def _report_date_label(census: dict | None, language: str = "zh") -> str:
+    year, month, day = _report_date_parts(census)
+    if not year:
+        return ""
+    if language == "en":
+        month_name = _EN_MONTHS_SHORT[month - 1] if 1 <= month <= 12 else ""
+        if day and month_name:
+            return f"{month_name} {day}, {year}"
+        if month_name:
+            return f"{month_name} {year}"
+        return str(year)
+    if month and day:
+        return f"{year} 年 {month} 月 {day} 日"
+    if month:
+        return f"{year} 年 {month} 月"
+    return f"{year} 年"
+
+
+def _letter_signoff(census: dict | None, language: str = "zh",
+                    assistant_name: str = DEFAULT_ASSISTANT_NAME) -> str:
+    name = _assistant_label(assistant_name)
+    year, month, _day = _report_date_parts(census)
+    if language == "en":
+        month_name = _EN_MONTHS[month - 1] if 1 <= month <= 12 else ""
+        date = f"{month_name} {year}".strip() if year else ""
+    else:
+        date = f"{year}年{month}月" if year and month else (f"{year}年" if year else "")
+    return f"{name}\n{date}".strip()
+
+
+_LETTER_RAW_REQUEST_RE = re.compile(
+    r"^(?:请(?:你|把|帮|先|将|检查|打开|执行|直接)|帮我|打开|执行|运行|恢复(?:停止|中断)|"
+    r"继续[，,：:\s]*(?:恢复|执行|运行|检查)|不要联网|"
+    r"please\b|(?:can|could|would|will|do|did|are) you\b\s*(?:open|run|execute|restart|resume|check)\b|"
+    r"(?:open|run|execute|restart|resume|check) (?:the |my |this ))", re.I,
+)
+
+
+def _letter_raw_request(value: str) -> bool:
+    """来信是私人长信，正常问句（哪怕以「你有没有…」「怎么…」开头）不是发号施令；只拦真正的任务指令开头。"""
+    body = str(value or "").strip().lstrip("“「\\\"' ")
+    if not body:
+        return False
+    return bool(_LETTER_RAW_REQUEST_RE.match(body))
+
+
+_LETTER_STAT = re.compile(
+    r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}\s*月\s*\d{1,2}\s*[日号]|\d{1,2}[:：]\d{2}|"
+    + _NUM_RE.pattern
+)
+
+
+def _repeated_letter_stats(text: str) -> str:
+    """日期和时刻各算一项。相邻段至少两项相同才判重复，允许单独回扣一天或一个数字。"""
+    last: set[str] = set()
+    for paragraph in text.split("\n\n"):
+        current = set()
+        for match in _LETTER_STAT.finditer(paragraph):
+            # 年份、序号和版本号可以跨段出现，不是反复罗列的统计量。
+            if re.fullmatch(r"20\d\d", match.group()) or paragraph[:match.start()].rstrip().endswith(("第", "v", "V")):
+                continue
+            current.add(_norm_num(match.group()).replace("：", ":").replace("号", "日"))
+        shared = last & current
+        if len(shared) >= 2:
+            return "、".join(sorted(shared)[:5])
+        last = current
+    return ""
+
+
+_TOOL_COUNT = (r"(\d+(?:,\d{3})*)\s*(?:[个场次]?\s*对话|sessions?\b|conversations?\b"
+               r"|次(?=\s*(?:[，。；、,.!?！？]|交给|给了|由|用的?是|$)))")
+_AFTER_TOOL = re.compile(r"^\s*(?:上|里)?\s*(?:共|一共)?(?:有|占了?|开了|用了|跑了|接下了?|处理了?|完成了?|ran|handled)?\s*"
+                         + _TOOL_COUNT, re.I)
+_TOOL_PART = re.compile(r"^\s*[上里]?\s*占了?\s*(\d+(?:,\d{3})*)\s*个(?=[，。；、\s]|$)")
+_BEFORE_TOOL = re.compile(_TOOL_COUNT + r"\s*(?:交给了?|给了|由|用的?是|(?:都|全)?(?:用|放|压|落|集中|发生)?在"
+                          r"|with|on|went to)\s*$", re.I)
+_TOOL_ASIDE = re.compile(r"^[^，。！？；、\n（）()]*[（(]\s*" + _TOOL_COUNT + r"\s*[）)]", re.I)
+_TOOL_FRACTION = re.compile(r"(?:[一二三四五六七八九十百\d]+次[里中](?:就?有)?[一二三四五六七八九十\d]+次"
+                            r"|[一二三四五六七八九十\d]成(?=左右|以上|多|的|在|由|是|交给|都|\s|$))")
+
+
+def _wrong_tool_count(text: str, census: dict) -> str:
+    """数字池也有 human，明确归到某款工具的对话次数必须精确匹配 P2。"""
+    for clause in re.split(r"[，。！？；\n]|,(?!\d)", text):
+        mentions = _row_mentions(clause, census)
+        for start, end, key, _, row, _ in mentions:
+            if key != "agents" or "sessions" not in row:
+                continue
+            # 工具只提供次数。不要把模型份额、Token 比例或自行换算的成数当对话次数。
+            after = clause[end:]
+            match = (_AFTER_TOOL.search(after) or _TOOL_PART.search(after)
+                     or _BEFORE_TOOL.search(clause[:start])
+                     or (len(mentions) == 1 and _TOOL_ASIDE.search(after)))
+            if _TOOL_FRACTION.search(clause) or (match and int(match[1].replace(",", "")) != _int(row, "sessions")):
+                return f"{clause[start:end]} = {_int(row, 'sessions'):,}"
+    return ""
+
+
+def _letter_rejection_detail(text: Any, language: str = "zh", *, census: dict | None = None,
+                             context: Any = None, allowed_terms: tuple[str, ...] = (),
+                             quote_pool: list[str] | tuple[str, ...] | None = None) -> tuple[str, str]:
+    """岁末来信过闸：返回 `(首个不通过的约束, 具体命中细节)`；通过时返回 `("", "")`。"""
+    value = _clean_letter(text, language)
+    if not value:
+        return "length", ""
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", value) if part.strip()]
+    if not (1 <= len(paragraphs) <= LETTER_MAX_PARAGRAPHS):
+        return "length", f"{len(paragraphs)} paragraphs"
+    if language == "en":
+        words = len(value.split())
+        if not (LETTER_MIN_EN_WORDS <= words <= LETTER_MAX_EN_WORDS):
+            return "length", f"{words} words"
+    else:
+        chars = len(re.sub(r"\s+", "", value))
+        if not (LETTER_MIN_ZH <= chars <= LETTER_MAX_ZH):
+            return "length", f"{chars} chars"
+    if _LETTER_REDACTION_RE.search(value) or (language != "en" and _LETTER_ELLIPSIS_RE.search(value)):
+        return "placeholder", ""
+    if _LETTER_MARKDOWN_RE.search(value):
+        return "markdown", ""
+    if _broken_fragment(value):
+        return "fragment", ""
+    if _LETTER_BILL_CAVEAT.search(value):
+        return "bill_caveat", ""
+    # 隐私始终核对原文，真实引用也不能夹带编号或脱敏标记。
+    if MACHINE_TOKEN.search(value):
+        return "privacy", ""
+    spans = quote_pool
+    if spans is None and isinstance(census, dict):
+        spans = _verified_prompt_quotes(census, _context_signals(context), context, language=language)
+    prose = localization.mask_verbatim_quotes(value, spans or ()) if language == "en" else value
+    word_target = prose if language == "en" else _mask_verbatim_quotes(value, spans)
+    if language == "zh" and (agent := _LETTER_AGENT.search(word_target)):
+        return "banned", agent.group()
+    repeated = _repeated_letter_stats(word_target)
+    if repeated:
+        return "repeated_stats", repeated
+    low = word_target.lower()
+    banned_hits: list[str] = []
+    for group in (BANNED, GUSHING, SKIN_WORDS):
+        for word in group:
+            if word.lower() in low and word not in banned_hits:
+                banned_hits.append(word)
+                if len(banned_hits) >= 5:
+                    break
+        if len(banned_hits) >= 5:
+            break
+    if banned_hits:
+        return "banned", "、".join(banned_hits)
+    if _KEY_NAME.search(value) or _SECRET_RE.search(value):
+        return "privacy", ""
+    if _letter_raw_request(value):
+        return "raw_request", ""
+    if context is not None:
+        if _ctx_scrub(context, value) != value:
+            return "privacy", ""
+    elif _privacy(value) != value:
+        return "privacy", ""
+    if language == "en" and not allowed_terms and census:
+        allowed_terms = _language_allow_terms(census, language=language)
+    if issue := localization.field_language_issue(prose, language, allowed_terms=allowed_terms):
+        return "language", issue
+    if language == "en" and _LETTER_ELLIPSIS_RE.search(prose):
+        return "placeholder", ""
+    if not _night_recorded(census) and _letter_night_claim_present(value):
+        return "night", ""
+    if isinstance(census, dict):
+        if reason := report_metric_error(word_target):
+            return reason, ""
+        # 其他指标里出现过的数字，也不能被当作连续天数、活跃天数或最晚时刻。
+        # 英文句号与并列的第二个百分比都开启新事实，避免把周末占比绑定给前一句的夜间活动。
+        breaks = r"[，。！？；!?;\n]|[,.](?!\d)"
+        if language == "en":
+            breaks += r"|\b(?:and|but|while|whereas)\s+(?=\d+(?:\.\d+)?\s*[%％])"
+        for clause in re.split(breaks, word_target, flags=re.I):
+            percent = re.search(r"\d\s*[%％]", clause)
+            weekend = percent and re.search(r"周末|weekend", clause, re.I)
+            night = percent and re.search(r"after midnight|after dark|at night|night share|overnight", clause, re.I)
+            activity = re.search(r"最长连|连续活跃|活跃天数|天有记录|天活跃|streak|active days?|\d{1,2}:\d{2}", clause, re.I)
+            if (weekend or night or activity) and _fact_claim_reason(clause, census):
+                return ("weekend_share" if weekend else "numbers"), ""
+        wrong_count = _wrong_tool_count(word_target, census)
+        if wrong_count:
+            return "tool_count", wrong_count
+        named = _named_project_names(census)
+        census_count = _int(census, "projects", "count")
+        if not named:
+            if _project_claim_reason(value, language, quote_pool=spans):
+                return "project_claim", ""
+            if any(claimed != 0 for claimed in _project_counts_in_text(word_target)):
+                return "project_claim", ""
+        else:
+            count = census_count if census_count > 0 else len(named)
+            if _project_claim_reason(value, language, count=count, quote_pool=spans):
+                return "project_claim", ""
+        if not _bill_claim_ok(value, census):
+            return "bill", ""
+        if not _project_count_claim_ok(value, census, quote_pool=spans):
+            return "project_claim", ""
+        if not _letter_numbers_ok(value, census):
+            pool = _letter_number_pool(census)
+            bad_nums: list[str] = []
+            for m in re.finditer(r"\d[\d,.]*", value):
+                tok = m.group(0)
+                if tok not in bad_nums and not _numbers_ok(tok, pool):
+                    bad_nums.append(tok)
+                    if len(bad_nums) >= 5:
+                        break
+            return "numbers", ", ".join(bad_nums)
+    return "", ""
+
+
 def _letter_rejection_reason(text: Any, language: str = "zh", *, census: dict | None = None,
                              context: Any = None, allowed_terms: tuple[str, ...] = (),
                              quote_pool: list[str] | tuple[str, ...] | None = None) -> str:
@@ -1735,69 +2037,10 @@ def _letter_rejection_reason(text: Any, language: str = "zh", *, census: dict | 
 
     约束名：length / language / night / project_claim / numbers / bill，以及隐私、占位、禁令词等。
     """
-    value = _clean_letter(text)
-    if not value:
-        return "length"
-    paragraphs = [part.strip() for part in re.split(r"\n\s*\n", value) if part.strip()]
-    if not (1 <= len(paragraphs) <= LETTER_MAX_PARAGRAPHS):
-        return "length"
-    if language == "en":
-        words = len(value.split())
-        if not (LETTER_MIN_EN_WORDS <= words <= LETTER_MAX_EN_WORDS):
-            return "length"
-    else:
-        chars = len(re.sub(r"\s+", "", value))
-        if not (LETTER_MIN_ZH <= chars <= LETTER_MAX_ZH):
-            return "length"
-    if _LETTER_PLACEHOLDER_RE.search(value):
-        return "placeholder"
-    if _LETTER_MARKDOWN_RE.search(value):
-        return "markdown"
-    low = value.lower()
-    if any(word.lower() in low for word in BANNED):
-        return "banned"
-    if any(word.lower() in low for word in GUSHING):
-        return "banned"
-    if any(word.lower() in low for word in SKIN_WORDS):
-        return "banned"
-    if _KEY_NAME.search(value) or _SECRET_RE.search(value):
-        return "privacy"
-    if localization.is_raw_request(value):
-        return "raw_request"
-    if context is not None:
-        if _ctx_scrub(context, value) != value:
-            return "privacy"
-    elif _privacy(value) != value:
-        return "privacy"
-    if not localization.field_language_ok(value, language, allowed_terms=allowed_terms):
-        return "language"
-    if not _night_recorded(census) and _letter_night_claim_present(value):
-        return "night"
-    if isinstance(census, dict):
-        spans = quote_pool
-        if spans is None:
-            spans = list(_letter_quotes(census, _context_signals(context), context,
-                                        limit=LETTER_QUOTE_LIMIT))
-            spans.extend(_census_verbatim_quotes(census))
-        masked = _mask_verbatim_quotes(value, spans)
-        named = _named_project_names(census)
-        census_count = _int(census, "projects", "count")
-        if not named:
-            if _project_claim_reason(value, language, quote_pool=spans):
-                return "project_claim"
-            if any(claimed != 0 for claimed in _project_counts_in_text(masked)):
-                return "project_claim"
-        else:
-            count = census_count if census_count > 0 else len(named)
-            if _project_claim_reason(value, language, count=count, quote_pool=spans):
-                return "project_claim"
-        if not _bill_claim_ok(value, census):
-            return "bill"
-        if not _project_count_claim_ok(value, census, quote_pool=spans):
-            return "project_claim"
-        if not _letter_numbers_ok(value, census):
-            return "numbers"
-    return ""
+    reason, _detail = _letter_rejection_detail(
+        text, language, census=census, context=context,
+        allowed_terms=allowed_terms, quote_pool=quote_pool)
+    return reason
 
 
 def _letter_ok(text: Any, language: str = "zh", *, census: dict | None = None,
@@ -1805,8 +2048,7 @@ def _letter_ok(text: Any, language: str = "zh", *, census: dict | None = None,
                quote_pool: list[str] | tuple[str, ...] | None = None) -> bool:
     """岁末来信过闸：返回是否通过（原因见 `_letter_rejection_reason`）。
 
-    Verified verbatim quote spans from `quote_pool` are masked only for the project-claim checks;
-    model-written text outside those spans must still pass the same gate.
+    引号内经核验的原话不算英文正文，隐私、账单、数字仍检查原文。
     """
     return _letter_rejection_reason(
         text, language, census=census, context=context, allowed_terms=allowed_terms,
@@ -1818,6 +2060,15 @@ def _preview_len(text: str, language: str = "zh") -> int:
     if language == "en":
         return len(str(text or "").split())
     return len(re.sub(r"\s+", "", str(text or "")))
+
+
+def _preview_rows(text: str) -> int:
+    """逐行算软换行。宋体的英文大写和宽字母可能占满一格，不能一律当成半角。"""
+    rows = 0
+    for line in text.splitlines():
+        width = fullwidth_len(line) + 0.5 * len(re.findall(r"[A-Zmw@%]", line))
+        rows += math.ceil(width / LETTER_PREVIEW_LINE_WIDTH)
+    return rows
 
 
 def _preview_clip(text: str, language: str, cap: int) -> str:
@@ -1896,8 +2147,9 @@ def _split_preview_line(text: str, language: str) -> tuple[str, str]:
         return "", ""
     middle = len(value) // 2
     best = -1
+    quoted = localization._quoted_segments(value) if language == "en" else ()
     for index, char in enumerate(value):
-        if char in "，,；;：:":
+        if char in "，,；;：:" and not any(start < index < end for start, end in quoted):
             if abs(index - middle) < abs(best - middle):
                 best = index
     if best >= 0:
@@ -1909,39 +2161,43 @@ def _split_preview_line(text: str, language: str) -> tuple[str, str]:
 
 def _letter_preview(letter: Any, language: str = "zh", preview: Any = None, *,
                     census: dict | None = None, context: Any = None,
-                    allowed_terms: tuple[str, ...] = ()) -> str:
+                    allowed_terms: tuple[str, ...] = (),
+                    quote_pool: list[str] | tuple[str, ...] | None = None) -> str:
     """卡面开头摘录：模型给的合规 preview 优先，否则从长信开头自然截 2–4 短行。
 
     合规 = 2–4 短行、中文 ≤72 字 / 英文 ≤28 词、逐字出现在正文开头、无占位 / 禁用词 /
     键名 / 密钥 / 隐私残留、语言正确；不合规一律丢弃并自动重截，绝不截断半句。
     """
-    text = _clean_letter(letter)
+    text = _clean_letter(letter, language)
     if not text:
         return ""
     cap = LETTER_PREVIEW_MAX_EN_WORDS if language == "en" else LETTER_PREVIEW_MAX_ZH
     raw_preview = ""
     if isinstance(preview, str) and preview.strip():
-        cleaned = _normalize_letter_copy(preview.replace("\r\n", "\n").replace("\r", "\n"))
+        cleaned = _letter_copy(preview, language).replace("\r\n", "\n").replace("\r", "\n")
         lines = [" ".join(part.split()) for part in cleaned.split("\n")]
         lines = [line for line in lines if line]
         candidate = "\n".join(lines)
         compact_letter = re.sub(r"\s+", "", text)
         compact_preview = re.sub(r"\s+", "", candidate)
         low = candidate.lower()
-        if (LETTER_PREVIEW_MIN_LINES <= len(lines) <= LETTER_PREVIEW_MAX_LINES
+        if quote_pool is None and census is not None:
+            quote_pool = _verified_prompt_quotes(census, _context_signals(context), context, language=language)
+        prose = localization.mask_verbatim_quotes(candidate, quote_pool or ()) if language == "en" else candidate
+        if (LETTER_PREVIEW_MIN_LINES <= len(lines) and _preview_rows(candidate) <= LETTER_PREVIEW_MAX_LINES
                 and _preview_len(candidate, language) <= cap
                 and compact_preview and compact_letter.startswith(compact_preview)
-                and not _LETTER_PLACEHOLDER_RE.search(candidate)
+                and not _LETTER_REDACTION_RE.search(candidate) and not _LETTER_ELLIPSIS_RE.search(prose)
                 and not _LETTER_MARKDOWN_RE.search(candidate)
                 and not any(word.lower() in low for word in BANNED)
                 and not any(word.lower() in low for word in GUSHING)
                 and not any(word.lower() in low for word in SKIN_WORDS)
                 and not _KEY_NAME.search(candidate)
                 and not _SECRET_RE.search(candidate)
-                and not localization.is_raw_request(candidate)
+                and not _letter_raw_request(candidate)
                 and not (context is not None and _ctx_scrub(context, candidate) != candidate)
                 and (context is not None or _privacy(candidate) == candidate)
-                and localization.field_language_ok(candidate, language, allowed_terms=allowed_terms)
+                and localization.field_language_ok(prose, language, allowed_terms=allowed_terms)
                 and (_night_recorded(census) or not _letter_night_claim_present(candidate))):
             raw_preview = candidate
     if raw_preview:
@@ -1953,17 +2209,19 @@ def _letter_preview(letter: Any, language: str = "zh", preview: Any = None, *,
         unit_len = _preview_len(unit, language)
         if total + unit_len > cap:
             break
-        if len(lines) >= LETTER_PREVIEW_MAX_LINES:
+        if _preview_rows("\n".join([*lines, unit])) > LETTER_PREVIEW_MAX_LINES:
             break
         lines.append(unit)
         total += unit_len
     if not lines:
         first = _preview_clip(text.split("\n\n")[0], language, cap)
+        while first and _preview_rows(first) > LETTER_PREVIEW_MAX_LINES:
+            first = _preview_clip(first, language, _preview_len(first, language) - 1)
         if first:
             lines = [first]
     if len(lines) == 1:
         left, right = _split_preview_line(lines[0], language)
-        if right:
+        if right and _preview_rows(left + "\n" + right) <= LETTER_PREVIEW_MAX_LINES:
             lines = [left, right]
     return "\n".join(line.strip() for line in lines if line.strip())
 
@@ -1972,21 +2230,22 @@ def extract_letter_preview(letter: str, lang: str = "zh") -> str:
     """从长信开头自然截取 2–4 短行（中文 ≤72 字 / 英文 ≤28 词），断在句号 / 问号 / 逗号或自然边界，
     不截断半句；卡面与 narrative 兜底共用这一份口径。"""
     language = "en" if str(lang or "").strip().lower().startswith("en") else "zh"
-    return _letter_preview(_clean_letter(letter), language, None)
+    return _letter_preview(letter, language, None)
 
 
-def _letter_meta(letter: Any, language: str = "zh", preview: Any = None,
+def _letter_meta(letter: Any, language: str = "zh", preview: Any = None, *,
+                 census: dict | None = None,
+                 assistant_name: str = DEFAULT_ASSISTANT_NAME,
                  **preview_kwargs: Any) -> dict[str, Any]:
-    """岁末来信的产出字段：全文、卡面摘录、称呼、落款、日期标签与导出默认隐藏标记。"""
+    """岁末来信的产出字段：全文、卡面摘录、称呼、动态落款（真实助手名 + 真实年报日期）与日期标签。"""
     lang = "en" if language == "en" else "zh"
-    text = _clean_letter(letter)
+    text = _clean_letter(letter, lang)
     return {
         "letter": text,
-        "letter_preview": _letter_preview(text, lang, preview, **preview_kwargs),
+        "letter_preview": _letter_preview(text, lang, preview, census=census, **preview_kwargs),
         "letter_salutation": LETTER_SALUTATION[lang],
-        "letter_signoff": LETTER_SIGNOFF[lang],
-        "letter_date_label": LETTER_DATE_LABEL,
-        "letter_export_default_hidden": LETTER_EXPORT_DEFAULT_HIDDEN,
+        "letter_signoff": _letter_signoff(census, lang, assistant_name),
+        "letter_date_label": _report_date_label(census, lang),
     }
 
 
@@ -2012,17 +2271,8 @@ def _badge_ok(text: Any, pool: tuple[set[str], list[float]], language: str = "zh
             return False
         if low in {word.lower() for word in GENERIC_BADGES}:
             return False
-    if any(word.lower() in low for word in SKIN_WORDS) or low in {word.lower() for word in GENERIC_BADGES}:
-        return False
-    if any(word.lower() in low for word in BANNED) or any(word.lower() in low for word in GUSHING):
-        return False
-    if _KEY_NAME.search(value):
-        return False
-    if not localization.field_language_ok(value, language, allowed_terms=allowed_terms):
-        return False
-    if census is not None:
-        return not _fact_claim_reason(value, census, quote_pool=quote_pool)
-    return _numbers_ok(value, pool)
+    return _text_ok(value, pool, BADGE_MAX_EN if language == "en" else BADGE_MAX, language,
+                    census=census, allowed_terms=allowed_terms, quote_pool=quote_pool)
 
 
 def _badge_candidates(skin: str, facts: dict, language: str = "zh") -> list[str]:
@@ -2152,7 +2402,8 @@ def _quote_pool(census: dict, ctx: dict[str, tuple[str, ...]] | None = None,  # 
             text = _ctx_scrub(context, text)
         elif ctx:
             text = _ctx_scrub_for_pool(text)
-        if text and text not in out:
+        text = normalize_report_copy(text)
+        if _letter_source_ok(text) and text not in out:
             out.append(text)
     return out[:POOL_MAX]
 
@@ -2290,7 +2541,7 @@ def _spare_sentence(skin: str, axis: str, facts: dict, pool: tuple[set[str], lis
     """
     anchor = ""
     if facts["sessions_total"]:
-        anchor = (f"{facts['sessions_total']} sessions" if language == "en"
+        anchor = (localization.english_count(facts["sessions_total"], "session") if language == "en"
                   else f"{facts['sessions_total']} 个对话")
     elif facts["tokens"]:
         anchor = f"{facts['tokens']} token"
@@ -2350,6 +2601,8 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
     model_sessions = fact("model_sessions")
     night_time = fact("night_time")
     night_pct = fact("night_pct")
+    # 叙事校验按 activity.subagent_ratio 核对百分比，只有次数的盘面不额外写比例。
+    subagent_pct = fact("subagent_pct") if _opt_num(census, "activity", "subagent_ratio") else ""
     has_facts = any((days, streak, sessions, tokens, usd, project, model, agent,
                      model_sessions, night_time, night_pct))
 
@@ -2357,8 +2610,6 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
         if not has_facts:
             return _clean_letter(
                 "This year left only a few traces for us to look back on.\n\n"
-                "I would rather stay honest than fill the quiet with words you never said. "
-                "The record is small, and that is all right.\n\n"
                 "When next year brings something you want to think through, I will be here "
                 "to read it with you.")
         day_word = "1 active day" if days == "1" else f"{days} active days"
@@ -2386,8 +2637,10 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
         if second:
             paragraphs.append(" ".join(second))
         third: list[str] = []
+        if subagent_pct:
+            third.append(f"Background helper sessions accounted for {subagent_pct} of all conversations.")
         if night_time:
-            third.append(f"The latest record stopped at {night_time}, still in the middle of finishing something.")
+            third.append(f"The latest you wrote on any night this year was {night_time}.")
         elif night_pct:
             third.append(f"{night_pct} of the year's sessions happened after dark.")
         totals: list[str] = []
@@ -2402,15 +2655,12 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
         if third:
             paragraphs.append(" ".join(third))
         paragraphs.append(
-            "I will not draw a verdict for you here. These are simply the traces that were "
-            "really left, handed back to you. Next year, keep your own pace; when you want "
-            "a second pair of eyes, I am here.")
-        return _clean_letter("\n\n".join(paragraphs))
+            "Which conversation would you like to pick up again? We can start there next year.")
+        return _clean_letter("\n\n".join(paragraphs), language)
 
     if not has_facts:
         return _clean_letter(
             "这一年留下的记录不多，我们还没有太多可以一起回望的日子。\n\n"
-            "比起替你总结，我更想把这份诚实先放在这里：没有发生过的事，我不会替你写成故事。\n\n"
             "新的一年，如果你愿意，我们再把日子一天一天记下来。")
     days_n = int(str(days).replace(",", "")) if str(days or "").replace(",", "").isdigit() else 0
     if days and 0 < days_n <= 2:
@@ -2438,8 +2688,10 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
     if second:
         paragraphs.append("".join(second))
     third: list[str] = []
+    if subagent_pct:
+        third.append(f"后台子任务占全部对话的 {subagent_pct}。")
     if night_time:
-        third.append(f"最晚的一条记录停在 {night_time}，那次你还在把手边的事收尾。")
+        third.append(f"这一年里，你夜里最晚发来消息的时刻是 {night_time}。")
     elif night_pct:
         third.append(f"夜里的对话占了全年 {night_pct}，你常在安静的时候开工。")
     totals: list[str] = []
@@ -2454,13 +2706,15 @@ def _offline_letter(census: dict, facts: dict, language: str = "zh") -> str:
     if third:
         paragraphs.append("".join(third))
     paragraphs.append(
-        "这封信不替你做总结，只想把这些真实留下的痕迹放回你手里。新的一年，按你自己的节奏走；需要我时，我就在。")
+        "今年的这些对话里，你最想接着聊哪一件？新的一年，我们可以从那里继续。")
     return _clean_letter("\n\n".join(paragraphs))
 
 
 def _document(skin: str, card_badge: str, subtitle: str, golden_quote: tuple[str, str],
               insights: list[tuple[str, list[str]]], engine: str, letter: str = "",
-              language: str = "zh", preview: Any = None) -> dict:
+              language: str = "zh", preview: Any = None, *,
+              census: dict | None = None,
+              assistant_name: str = DEFAULT_ASSISTANT_NAME) -> dict:
     """§3.1 的输出形状（唯一认的一份）：`skin` 是机器字段、`verdict_title` 与 `card_badge` 同值。
 
     `golden_quote` 传的是 `(句子, 来源)`：`golden_quote_source ∈ {"user","fact",""}` 告诉渲染层
@@ -2482,12 +2736,12 @@ def _document(skin: str, card_badge: str, subtitle: str, golden_quote: tuple[str
         "angle_title": subtitle,  # `angle_title` 与 `subtitle` 同值；rpc 的卡片标题位读这个键
         "engine": engine,
     }
-    out.update(_letter_meta(letter, language, preview))
+    out.update(_letter_meta(letter, language, preview, census=census, assistant_name=assistant_name))
     return out
 
 
 def _offline(census: dict, skin: str, semantic: dict, ctx: dict[str, tuple[str, ...]],
-             context: Any = None) -> dict:
+             context: Any = None, *, assistant_name: str = DEFAULT_ASSISTANT_NAME) -> dict:
     """确定性模板：每皮肤一套 3 句 + 称号 + 副标题 + 金句，数字全部来自 census（空盘走不带数字的版本）。
 
     `census.language == "en"` 时走并行的英文模板：同一份 facts、同样的轴顺序与证据，只换语言。
@@ -2495,13 +2749,10 @@ def _offline(census: dict, skin: str, semantic: dict, ctx: dict[str, tuple[str, 
     """
     language = census_language(census)
     if _is_empty(census):
-        return _empty_bundle(census, skin, language)
+        return _empty_bundle(census, skin, language, assistant_name=assistant_name)
     pool = _pool(census)
     facts = _facts(census, semantic, ctx, context)
-    language_terms = _language_allow_terms(
-        census, facts.get("project"), facts.get("model"), facts.get("agent"),
-        facts.get("goal"), facts.get("trait"), facts.get("claim"),
-    )
+    language_terms = _angle_language_terms(census, facts)
     cap = INSIGHT_CAP_EN if language == "en" else INSIGHT_CAP
     plain_spare = _EN_SPARE_PLAIN if language == "en" else _SPARE_PLAIN
     insights: list[tuple[str, list[str]]] = []
@@ -2537,10 +2788,12 @@ def _offline(census: dict, skin: str, semantic: dict, ctx: dict[str, tuple[str, 
     return _document(skin, _badge(skin, facts, pool, language, census=census,
                                   allowed_terms=language_terms), _subtitle(census, language),
                      _golden_quote(census, facts, ctx, context, language), insights, "offline",
-                     _offline_letter(census, facts, language), language)
+                     _offline_letter(census, facts, language), language,
+                     census=census, assistant_name=assistant_name)
 
 
-def _empty_bundle(census: dict, skin: str, language: str = "zh") -> dict:
+def _empty_bundle(census: dict, skin: str, language: str = "zh", *,
+                  assistant_name: str = DEFAULT_ASSISTANT_NAME) -> dict:
     """空盘：一句数字都不给（§0 零值隐藏），四套皮肤各一套不带数字的诚实短句；金句留空（没有原话可引）。
 
     这三句同样过 `_insight`：**所有**洞察句一个出口、一套判据，空盘也不例外（不然「闸设了」只是三句里有两句设了）。
@@ -2551,7 +2804,8 @@ def _empty_bundle(census: dict, skin: str, language: str = "zh") -> dict:
     badges = _EN_BADGE_PLAIN if language == "en" else _BADGE_PLAIN
     insights = [(_insight(text, language)[0], list(evidence)) for text in source[skin]]
     return _document(skin, badges[skin], _subtitle(census, language), ("", ""), insights, "offline",
-                     _offline_letter(census, {}, language), language)
+                     _offline_letter(census, {}, language), language,
+                     census=census, assistant_name=assistant_name)
 
 
 # ---------------------------------------------------------------- P1–P4 上下文
@@ -2567,11 +2821,20 @@ def _copy_block(narrative: Any, page: str) -> dict[str, str]:
     if not isinstance(block, dict):
         return {}
     return {str(key): str(value).strip() for key, value in block.items()
-            if isinstance(value, str) and value.strip()}
+            if isinstance(value, str) and _letter_source_ok(value)}
 
 
 def _model_rows(census: dict, limit: int) -> list[dict[str, Any]]:
     """模型用量排行（前 limit 条）：名字 / 对话数 / Token / 份额，有哪格写哪格。"""
+    bill = billing.present(census.get("tokens"), census.get("cost"),
+                           lang=census_language(census), year=census.get("year"))
+    share_cost = bill.get("cost") or {}
+    shares_available = (
+        bill.get("available") is True
+        and bool((bill.get("total") or {}).get("available"))
+        and str(share_cost.get("status") or "") != "unpriced"
+        and int(share_cost.get("unpriced_tokens") or 0) == 0
+    )
     out: list[dict[str, Any]] = []
     for row in _pluck(census, "models"):
         if not isinstance(row, dict):
@@ -2587,7 +2850,7 @@ def _model_rows(census: dict, limit: int) -> list[dict[str, Any]]:
         if tokens > 0:
             item["tokens"] = human_tokens(int(tokens))
         share = _num(row, "share")
-        if share > 0:
+        if shares_available and share > 0:
             item["share"] = pct(share)
         out.append(item)
         if len(out) >= limit:
@@ -2629,6 +2892,8 @@ def _pages_1_to_4(census: dict, facts: dict, themes: Any, narrative: Any,
                 continue
             title = " ".join(str(row.get("title") or "").split())
             summary = " ".join(str(row.get("summary") or "").split())
+            title = title if _letter_source_ok(title) else ""
+            summary = summary if _letter_source_ok(summary) else ""
             if title or summary:
                 item = {"title": title, "summary": summary}
                 for extra in ("share",):
@@ -2637,13 +2902,15 @@ def _pages_1_to_4(census: dict, facts: dict, themes: Any, narrative: Any,
                 theme_rows.append(item)
         for row in themes.get("prompts") or []:
             if isinstance(row, dict):
-                text = " ".join(str(row.get("text") or row.get("phrase") or "").split())
+                # 与 _theme_verified_spans 一致：英文引文池不接收旧统计字段 phrase。
+                source = row.get("text") or (row.get("phrase") if census_language(census) != "en" else "")
+                text = " ".join(str(source or "").split())
                 count = _int(row, "count")
             elif isinstance(row, str):
                 text, count = " ".join(row.split()), 0
             else:
                 continue
-            if not text or _low_value_quote(text):
+            if not _letter_source_ok(text) or _low_value_quote(text):
                 continue
             item = {"text": text}
             if count > 0:
@@ -2654,7 +2921,7 @@ def _pages_1_to_4(census: dict, facts: dict, themes: Any, narrative: Any,
     latest_night: dict[str, str] | None = None
     if isinstance(latest, dict):
         row = {str(key): str(latest.get(key)).strip() for key in ("date", "local_time", "text")
-               if isinstance(latest.get(key), str) and str(latest.get(key)).strip()}
+               if isinstance(latest.get(key), str) and _letter_source_ok(latest[key])}
         if row:
             latest_night = row
 
@@ -2718,20 +2985,45 @@ def _slice(census: dict, skin: str, facts: dict) -> dict:
     喂给模型；事实本身仍保留 `has_prompt_text: false` 让模型知道只能按节奏与工具写。
     """
     slice_facts = {key: value for key, value in facts.items() if key != "flags"}
+    # 初稿和修订共用同一份日期写法，不让模型自行拼接两个 ISO 日期。
+    first, last = facts.get("first_day", ""), facts.get("last_day", "")
+    if census_language(census) == "zh" and first != last and first[:4] == last[:4]:
+        start, end = _month_day_label(first, "zh"), _month_day_label(last, "zh")
+        if start and end:
+            slice_facts["date_range"] = f"{first[:4]} 年 {start}到 {end}"
     # `_ctx_one` 会把画像词里的数字一律去掉，`「12 月 3 日天津往返」` 会残成 `「月 日天津往返」`；
     # 这些画像名词只留给离线卡片，P5 来信的输入不拿残缺词误导模型。
-    for key in ("goal", "trait", "claim"):
+    for key in ("goal", "trait", "claim", "bill_partial_known", "weekend"):
         slice_facts.pop(key, None)
     if not facts.get("has_prompt_text"):
         slice_facts.pop("avg_user_chars", None)
         slice_facts.pop("keywords", None)
+    if census_language(census) == "en":
+        # 统计词没有原话出处。只改送给模型的切片，保留原始统计和独立的引文池。
+        words = [word for word in slice_facts.pop("keywords", []) if not localization.contains_han(word)]
+        if words:
+            slice_facts["keywords"] = words
+        if count := facts.get("busiest_sessions"):
+            day = facts.get("busiest_date")
+            slice_facts["busiest_day"] = (f"{day}, " if day else "") + localization.english_count(count, "session")
     return {
         "year": _int(census, "year"),
         "language": census_language(census),   # 目标语言（zh / en）：只影响写法，不改事实
         "skin": skin,   # 语气档位（只影响写法，不许出现在任何一句话里）
         "facts": slice_facts,
+        "definitions": {
+            "streak_days": "Consecutive days with conversations on the heatmap.",
+            "weekend_pct": "Weekend session share: conversations started on weekends divided by all conversations. Never describe it as active time or duration.",
+            "latest_night": "Latest local clock time at night across the year, not the most recent date.",
+            "subagent_pct": "Background helper sessions divided by all conversations. Use the words 'background helper sessions' in the letter. This is not a fraction of questions.",
+        } if census_language(census) == "en" else {
+            "streak_days": "热力图上连续有对话的最长天数。",
+            "weekend_pct": "周末对话占比，按本地时间在周末开始的对话场次除以全部场次。只写对话占比，禁止写成活跃时间或时长占比。",
+            "latest_night": "全年夜里最晚的发言时刻，按本地钟点比较，与日期先后无关。",
+            "subagent_pct": "子任务对话数占全部对话数的比例，不能推算被拆分的问题数。",
+        },
         "available": [key for key, value in facts["flags"].items()
-                      if value and key not in ("goal", "trait", "claim")],
+                      if value and key in slice_facts],
     }
 
 
@@ -2744,7 +3036,7 @@ def prompt(census: dict, skin: str, semantic: dict | None = None,
            context: Any = None, ctx: dict[str, tuple[str, ...]] | None = None, *,  # default-ok: None=由 _context_signals(context) 现算，护栏不跳过
            themes: dict | None = None, narrative: dict | None = None,
            assistant_name: str = DEFAULT_ASSISTANT_NAME) -> str:
-    """拼一次 P5 岁末短来信的提示词：小助手名字 + 固定 2026 + 前四页内容 + 真实事实切片 + 过滤后的原话 + 本地化规则。"""
+    """拼一次 P6 岁末长信的提示词：小助手名字 + 真实年报年份 + 前四页内容 + 真实事实切片 + 过滤后的原话 + 本地化规则。"""
     from ..prompts import fill, load  # 延迟 import：离线路径不该拉起提示词加载器
 
     census = census if isinstance(census, dict) else {}
@@ -2752,15 +3044,17 @@ def prompt(census: dict, skin: str, semantic: dict | None = None,
     skin = _norm_skin(skin, census)
     ctx = ctx if isinstance(ctx, dict) else _context_signals(context)
     language = census_language(census)
-    facts = _facts(census, semantic, ctx, context)
-    pages = _pages_1_to_4(census, facts, themes, narrative, ctx, context)
+    cut = _slice(census, skin, _facts(census, semantic, ctx, context))
+    pages = _pages_1_to_4(census, cut["facts"], themes, narrative, ctx, context)
     zh_template, _, en_template = load(PROMPT_FILE).partition("<!-- annual-letter-en -->")
+    report_year = _report_date_parts(census)[0] or _int(census, "year")
     rendered = fill(en_template if language == "en" else zh_template.rstrip(), {
         "assistant_name": _assistant_label(assistant_name),
+        "year": str(report_year) if report_year else "",
         "skin": skin,
         "skin_rules": "",
         "pages_1_to_4": json.dumps(pages, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True),
-        "facts": to_json(_slice(census, skin, facts)),
+        "facts": to_json(cut),
         "quote_pool": _quote_hints(census, ctx, context=context, language=language),
         "evidence_keys": _prompt_keys(census, language),
         "badge_min": str(BADGE_MIN_EN if language == "en" else BADGE_MIN),
@@ -2769,6 +3063,8 @@ def prompt(census: dict, skin: str, semantic: dict | None = None,
         "insight_count": str(INSIGHT_COUNT),
         "localization_rules": localization.prompt_rules("angles", language),
     })
+    if language != "en":
+        rendered = normalize_report_copy(rendered)
     extra_notes: list[str] = []
     if not _named_project_names(census):
         if language == "en":
@@ -2820,19 +3116,24 @@ def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
     facts_json = to_json(_slice(census, skin, facts))
     quotes = _quote_hints(census, ctx, context=context, language=language,
                           limit=min(LETTER_QUOTE_LIMIT, 6))
-    compact: dict[str, Any] = {"year": 2026, "language": language, "skin": skin}
+    report_year = _report_date_parts(census)[0] or _int(census, "year")
+    year_text = str(report_year) if report_year else ""
+    compact: dict[str, Any] = {"year": report_year, "language": language, "skin": skin}
     if isinstance(themes, dict):
         titles = [" ".join(str(row.get("title") or "").split())
                   for row in (themes.get("themes") or [])[:2] if isinstance(row, dict)]
-        titles = [title for title in titles if title]
+        titles = [title for title in titles if _letter_source_ok(title)]
         if titles:
             compact["theme_titles"] = titles
     if isinstance(narrative, dict):
         p1 = narrative.get("p1") if isinstance(narrative.get("p1"), dict) else {}
         headline = " ".join(str(p1.get("headline") or "").split())
-        if headline:
+        if _letter_source_ok(headline):
             compact["p1_headline"] = headline
     compact_json = json.dumps(compact, ensure_ascii=False, allow_nan=False, sort_keys=True)
+    if language != "en":
+        facts_json = normalize_report_copy(facts_json)
+        compact_json = normalize_report_copy(compact_json)
     name = _assistant_label(assistant_name)
     project_note = ""
     if not _named_project_names(census):
@@ -2844,8 +3145,8 @@ def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
         return (
             "The previous reply did not contain a complete usable JSON object. "
             "Reply now with exactly one complete JSON object only: no explanation, reasoning, or code fences.\n"
-            "Year: 2026\n"
-            f"You are {name}, writing a personal year-end letter for 2026.\n"
+            f"Year: {year_text}\n"
+            f"You are {name}, writing a personal year-end letter for {year_text}.\n"
             f"Compact context:\n{compact_json}\n"
             "Desensitized facts:\n"
             f"{facts_json}\n"
@@ -2857,16 +3158,18 @@ def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
             f"at most {LETTER_MAX_EN_WORDS} words and at least {LETTER_MIN_EN_WORDS} words; optionally include "
             f"`letter_preview`, a 2 to 4 line opening excerpt of at most {LETTER_PREVIEW_MAX_EN_WORDS} words "
             "taken verbatim from the start; no title, no signature, no closing slogan, no golden quote, no lists, no markdown. "
+            "Use exact tool counts. Skip incomplete quotes, billing caveats and repeated statistics in adjacent paragraphs. "
             "Only use what is above; do not write a ledger of numbers, do not turn one dated event into a monthly habit, "
             "and do not inflate a share such as 18.9% into half. "
             "Never mention late nights without a night record, never invent projects when none are named, "
-            f"and never use ellipsis or redaction placeholders.{project_note}"
+            f"and never use redaction placeholders.{project_note}\n"
+            f"{_english_prompt_addendum()}"
         )
     return (
         "上一次回复没有形成完整可用的 JSON 对象。现在只返回一个完整、配平的 JSON 对象："
         "不要解释、思考过程或代码围栏。\n"
-        "年份：2026\n"
-        f"你就是 {name}，给用户写 2026 年的岁末来信。\n"
+        f"年份：{year_text}\n"
+        f"你就是 {name}，给用户写 {year_text} 年的岁末来信。\n"
         "精简上下文：\n"
         f"{compact_json}\n"
         "只依据下面这份已脱敏事实：\n"
@@ -2882,6 +3185,10 @@ def _repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
         "不要标题、不要自己写落款、不要结尾金句、不要列清单、不要 markdown；"
         "只依据上面的事实与原话，不要硬套数字流水账，不要把单次日期事件扩写成“月度 / 经常”，"
         "不要把 18.9% 这类比例胡编成“一半”；没有熬夜记录时不许写熬夜 / 凌晨，没有具名项目时不许编项目，"
+        "面向中文读者统一写「对话」，不要出现「会话」或其他内部禁用词，"  # annual-words: ignore 提示词禁词提醒
+        "用「工具」或「搭档」称呼 agent。工具次数只用 agent_sessions，模型次数只用 model_sessions，"
+        "两者分开写，都不能套用全年总数 sessions_total。工具只写次数，不换算成比例。不解释账单是否完整、是否上报。"
+        "跳过残缺引文，括号和引号须成对，同一组统计数字只写一段。"
         f"不得用省略号、纯标点或脱敏占位。{project_note}"
     )
 
@@ -3037,31 +3344,37 @@ def _project_evidence_keys(keys: list[str]) -> bool:
 
 
 def _verified_prompt_quotes(census: dict, ctx: dict[str, tuple[str, ...]], context: Any = None,
-                            themes: dict | None = None) -> list[str]:
+                            themes: dict | None = None, *, language: str | None = None) -> list[str]:
     """Union of all verified verbatim user quotes handed to the angles prompt (letter quotes + census pool + themes.prompts)."""
     seen: set[str] = set()
     out: list[str] = []
+    lang = language or census_language(census)
     sources: list[str] = []
-    sources.extend(_letter_quotes(census, ctx, context, limit=LETTER_QUOTE_LIMIT))
-    sources.extend(_quote_pool(census, ctx, context))
-    sources.extend(_census_verbatim_quotes(census))
-    sources.extend(_theme_verified_spans(themes))
+    if lang != "en":
+        sources.extend(_letter_quotes(census, ctx, context, limit=LETTER_QUOTE_LIMIT))
+        sources.extend(_quote_pool(census, ctx, context))
+    sources.extend(_census_verbatim_quotes(census, language=lang))
+    sources.extend(_theme_verified_spans(themes, language=lang))
     for item in sources:
-        clean = " ".join(str(item or "").split())
-        if clean and clean not in seen:
+        clean = " ".join(item.split())
+        if lang != "en":
+            clean = normalize_report_copy(clean)
+        if _letter_source_ok(clean) and clean not in seen:
             seen.add(clean)
             out.append(clean)
     return out
 
 
-def _letter_repair_guidance(reason: str, language: str, census: dict) -> str:
+def _letter_repair_guidance(reason: str, language: str, census: dict, *, detail: str = "") -> str:
     """把校验失败的具体约束翻译成一条可执行的修正要求。"""
     code = str(reason or "").strip()
     named = bool(_named_project_names(census))
     if code == "language":
         if language == "en":
-            return ("修正要求（language）：请严格用英文写整封信"
-                    "（Write the entire letter strictly in English; do not mix Chinese sentences outside verbatim quotes）。")
+            return (f"These fragments failed the English check: {detail}\n"
+                    "Rewrite non-English prose in natural English. Omit unverified quotes or copy a single "
+                    "contiguous excerpt from one supplied user message in paired double quotes. "
+                    "Never join excerpts with ... or … inside a quote. Keep verified numbers and dates unchanged.")
         return "修正要求（language）：请严格用中文写整封信（逐字原话引用除外）。"
     if code == "night":
         if language == "en":
@@ -3080,16 +3393,70 @@ def _letter_repair_guidance(reason: str, language: str, census: dict) -> str:
             return "修正要求（project_claim）：项目数量与项目名必须和事实一致，不要虚构项目。"
         return ("修正要求（project_claim）：正文不要在引号外出现「项目」二字，不要写项目或项目数量；"
                 "只写具体动作与原话（引号内逐字原话可以保留）。")
-    if code == "numbers":
+    if code == "subagent_share":
+        return ("Use all conversations as the denominator for subtasks. Omit claims about fractions of questions."
+                if language == "en" else "子任务占比的分母是全部对话，不能推算有多少问题被拆开。")
+    if code == "night_clock":
+        return ("This is the latest clock time of any night this year, not the most recent message."
+                if language == "en" else "写全年夜里最晚的发言时刻，不能按日期说成最近的一次。")
+    if code == "weekend_share":
+        return ("Write the share of conversations started on weekends. Omit claims about duration."
+                if language == "en" else "改为周末开始的对话占全部对话的比例，删除关于活跃时间或时长的推断。")
+    if code == "tool_count":
+        return (f"Use the exact conversation count for this tool: {detail}." if language == "en"
+                else f"这款工具的对话次数须与搭档页一致，正确数字为 {detail}。只写这个次数，删除自行换算的比例或成数。")
+    if code == "fragment":
+        return ("Omit the broken quotation. Use only complete phrases with balanced brackets and quotes."
+                if language == "en" else "删掉残缺引文，跳过括号或引号不配对的片段，不要补写原话。")
+    if code == "bill_caveat":
+        return ("Remove billing caveats. Do not discuss reporting coverage." if language == "en"
+                else "删除账单上报范围、缺失或完整性的说明，只写有依据的数字或日常细节。")
+    if code == "repeated_stats":
+        return (f"Adjacent paragraphs repeat {detail}. Keep these figures in one paragraph only."
+                if language == "en" else f"相邻两段重复了 {detail}。把这组数字合并到一段，另一段改写具体观察或删去。")
+    if code == "banned":
+        hits = str(detail or "").strip()
+        if language == "zh" and _LETTER_AGENT.fullmatch(hits):
+            return f"把正文里的「{hits}」改成「工具」或「搭档」，保留具体工具的名称。"
+        session_tip = (
+            "；请用「对话」替代「会话」" if "会话" in hits else ""  # annual-words: ignore 精准修复指令
+        )
         if language == "en":
-            return ("修正要求（numbers）：只使用事实中出现过的数字，不要编造数字、比例或日期。"
-                    " (Correction: use only numbers present in the facts; never invent numbers, ratios or dates.)")
-        return "修正要求（numbers）：只使用事实中出现过的数字，不要编造数字、比例或日期。"
+            hit_en = f" ({hits})" if hits else ""
+            return (f"修正要求（banned）：删除禁用词{hit_en}{session_tip}，不要写内部术语、皮肤名或鸡汤口号。"
+                    f" (Correction: remove banned phrases{hit_en}; never use internal jargon, skin names, or cliches.)")
+        hit_zh = f"「{hits}」" if hits else ""
+        return f"修正要求（banned）：正文中出现了禁用词{hit_zh}{session_tip}，请删改这些词，统一用自然中文（例如用「对话」而不是「会话」）。"  # annual-words: ignore 精准修复指令
+    if code == "numbers":
+        bad_note = f"（未在事实中出现：{detail}）" if detail else ""
+        if language == "en":
+            bad_en = f" (unverified: {detail})" if detail else ""
+            return (f"修正要求（numbers）：只使用事实中出现过的数字{bad_note}，不要编造数字、比例或日期。"
+                    f" (Correction: use only numbers present in the facts{bad_en}; never invent numbers, ratios or dates.)")
+        return f"修正要求（numbers）：只使用事实中出现过的数字{bad_note}，不要编造数字、比例或日期。"
     if code == "bill":
         if language == "en":
             return ("修正要求（bill）：不要写与事实不符的金额或账单完整性；账单不完整时只写已知事实。"
                     " (Correction: never claim an amount or completeness the facts do not support.)")
         return "修正要求（bill）：不要写与事实不符的金额或账单完整性；账单不完整时只写已知事实。"
+    if code == "markdown":
+        if language == "en":
+            return ("修正要求（markdown）：不要使用标题、列表符号、加粗或代码块，只用纯自然段。"
+                    " (Correction: plain paragraphs only — no headings, bullets, bold markup, or code fences.)")
+        return "修正要求（markdown）：不要使用标题、列表符号、加粗或代码块，只用纯自然段。"
+    if code == "placeholder":
+        if language == "en":
+            return "Do not use placeholders or 0% stubs. Only a verified quoted excerpt may end in an ellipsis."
+        return "修正要求（placeholder）：不要使用省略号、占位符或「暂无」「0%」等占位词。"
+    if code == "privacy":
+        if language == "en":
+            return "Omit quotes containing identifiers, hashes, JSON keys, paths or credentials."
+        return "修正要求（privacy）：跳过含编号、哈希、JSON 字段名、路径或敏感凭据的引文，正文也不要写这些内容。"
+    if code == "raw_request":
+        if language == "en":
+            return ("修正要求（raw_request）：不要以任务指令或命令句开头，用给老朋友写信的口吻开头。"
+                    " (Correction: open as a personal letter, not as a task command.)")
+        return "修正要求（raw_request）：不要以命令句或任务指令开头，用给老搭档写信的自然口吻开头。"
     if code in {"length", "missing_letter"}:
         if language == "en":
             return ("修正要求（length）：遵守 1–14 段与规定词数范围，返回完整可用的 letter。"
@@ -3104,7 +3471,7 @@ def _letter_repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
                           ctx: dict[str, tuple[str, ...]], *, themes: dict | None = None,
                           narrative: dict | None = None,
                           assistant_name: str = DEFAULT_ASSISTANT_NAME,
-                          rejection: str = "") -> str:
+                          rejection: str = "", detail: str = "") -> str:
     """语义修复：保留完整的脱敏事实与必需结构，并明确给出上次被拒的约束。"""
     language = census_language(census)
     base = _repair_prompt(census, skin, semantic, context, ctx, themes=themes,
@@ -3117,14 +3484,15 @@ def _letter_repair_prompt(census: dict, skin: str, semantic: dict, context: Any,
         base = base.replace(
             "上一次回复没有形成完整可用的 JSON 对象。",
             "上一次回复的 JSON 可解析，但内容没有通过事实 / 措辞校验。", 1)
-    guidance = _letter_repair_guidance(rejection, language, census)
+    guidance = _letter_repair_guidance(rejection, language, census, detail=detail)
     return f"{base}\n\n[rejection: {rejection or 'copy'}] {guidance}"
 
 
 def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
                    fallback: dict, context: Any = None,
                    semantic: dict | None = None,
-                   themes: dict | None = None) -> tuple[dict, int, bool]:
+                   themes: dict | None = None, *,
+                   assistant_name: str = DEFAULT_ASSISTANT_NAME) -> tuple[dict, int, bool]:
     """把模型回包拼到兜底骨架上：逐句过闸，过不了的那一句换兜底句（不整份连坐）。
 
     回 `(结果, 被采信的字段数, 是否存在字段类型结构问题)`；英文实例走同一套闸，只换长度口径。
@@ -3137,10 +3505,7 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
     quote_pool = _verified_prompt_quotes(census, ctx, context, themes=themes)
     fact_view = _facts(census, semantic or {}, ctx, context)
     has_project = bool(fact_view["project"])
-    language_terms = _language_allow_terms(
-        census, fact_view.get("project"), fact_view.get("model"), fact_view.get("agent"),
-        fact_view.get("goal"), fact_view.get("trait"), fact_view.get("claim"),
-    )
+    language_terms = _angle_language_terms(census, fact_view)
     strict = _strict_identity(census, semantic)
     project_count = (_int(census, "projects", "count") if strict else None)
     out = {
@@ -3157,23 +3522,22 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
         "letter": fallback.get("letter", ""),
         "letter_preview": fallback.get("letter_preview", ""),
         "letter_salutation": fallback.get("letter_salutation", LETTER_SALUTATION.get(language, LETTER_SALUTATION["zh"])),
-        "letter_signoff": fallback.get("letter_signoff", LETTER_SIGNOFF.get(language, LETTER_SIGNOFF["zh"])),
-        "letter_date_label": fallback.get("letter_date_label", LETTER_DATE_LABEL),
-        "letter_export_default_hidden": fallback.get("letter_export_default_hidden",
-                                                     LETTER_EXPORT_DEFAULT_HIDDEN),
+        "letter_signoff": fallback.get("letter_signoff") or _letter_signoff(census, language, assistant_name),
+        "letter_date_label": fallback.get("letter_date_label") or _report_date_label(census, language),
     }
     used = 0
     structural_issue = False
     for field_name in ("card_badge", "verdict_title", "golden_quote", "letter"):
         if field_name in payload and not isinstance(payload.get(field_name), str):
             structural_issue = True
-    clean_letter = _clean_letter(payload.get("letter"))
+    clean_letter = _clean_letter(payload.get("letter"), language)
     letter_ok = bool(clean_letter) and _letter_ok(
         clean_letter, language, census=census, context=context, allowed_terms=language_terms,
         quote_pool=quote_pool)
     if letter_ok:
         meta = _letter_meta(clean_letter, language, payload.get("letter_preview"),
-                            census=census, context=context, allowed_terms=language_terms)
+                            census=census, assistant_name=assistant_name,
+                            context=context, allowed_terms=language_terms, quote_pool=quote_pool)
         out.update(meta)
         out["engine"] = "llm"
         used += 1
@@ -3193,7 +3557,8 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
         out["card_badge"] = out["verdict_title"] = ""
         out["golden_quote"] = out["golden_quote_source"] = ""
     else:
-        badge = str(payload.get("card_badge") or payload.get("verdict_title") or "").strip()
+        badge = localization.format_prose(
+            str(payload.get("card_badge") or payload.get("verdict_title") or "").strip(), normalize_report_copy)
         badge_claim = (_project_claim_reason(badge, language, count=project_count,
                                              quote_pool=quote_pool) if strict
                        else ("" if has_project
@@ -3206,7 +3571,7 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
             out["card_badge"] = badge
             out["verdict_title"] = badge
             used += 1
-        quote = str(payload.get("golden_quote") or "").strip()
+        quote = normalize_report_copy(str(payload.get("golden_quote") or "").strip())
         if _pool_quote(quote, quotes, language):
             out["golden_quote"] = quote
             out["golden_quote_source"] = QUOTE_SOURCE_USER   # 只有逐字落在原话池里的才算「他说的话」
@@ -3218,7 +3583,7 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
             continue
         # 模型写的句子同样走 `_insight`：排版先归一（`$76,092账单` → `$76,092 账单`），
         # 再判口头禅起句 / 夸张收尾；命中就整句不放行，槽位留兜底句（不做删词式修补）。
-        text, reason = _insight(row.get("text"), language, allowed_terms=language_terms)
+        text, reason = _insight(row.get("text"), language, allowed_terms=language_terms, quote_pool=quote_pool)
         if not reason and (not has_project or strict):
             reason = _project_claim_reason(text, language,
                                            count=project_count if strict else None,
@@ -3237,7 +3602,7 @@ def _stitch_detail(payload: dict, census: dict, ctx: dict[str, tuple[str, ...]],
             reason = "证据路径与本句指标不一致"
         if (reason or not keys
                 or not _text_ok(text, pool, cap, language, census=census,
-                                allowed_terms=language_terms) or text in taken):
+                                allowed_terms=language_terms, quote_pool=quote_pool) or text in taken):
             log.debug("模型写的第 %d 句 insight 过不了闸（%s / 依据 / 数字 / 措辞 / 雷同），整句换兜底句",
                       index + 1, reason or "无原因记录")
             continue
@@ -3283,7 +3648,7 @@ def build(census: dict, skin: str = "", call: Callable[[str], Any] | None = None
     semantic = semantic if isinstance(semantic, dict) else {}
     skin = _norm_skin(skin, census)
     ctx = _context_signals(context)
-    fallback = _offline(census, skin, semantic, ctx, context)
+    fallback = _offline(census, skin, semantic, ctx, context, assistant_name=assistant_name)
     if call is None or _is_empty(census):
         reason = "no_material" if _is_empty(census) else "not_configured"
         return llm.attach_stage_diagnostic(
@@ -3293,26 +3658,37 @@ def build(census: dict, skin: str = "", call: Callable[[str], Any] | None = None
     if payload is None:
         return llm.attach_stage_diagnostic(fallback, diagnostic)
     merged, used, structural_issue = _stitch_detail(
-        payload, census, ctx, fallback, context, semantic, themes=themes)
+        payload, census, ctx, fallback, context, semantic, themes=themes,
+        assistant_name=assistant_name)
+    language = census_language(census)
+    last_rejection = last_rejection_detail = ""
     if diagnostic.get("parse_result") == "ok" and used == 0:
-        language = census_language(census)
         fact_view = _facts(census, semantic or {}, ctx, context)
-        language_terms = _language_allow_terms(
-            census, fact_view.get("project"), fact_view.get("model"), fact_view.get("agent"),
-            fact_view.get("goal"), fact_view.get("trait"), fact_view.get("claim"),
-        )
+        language_terms = _angle_language_terms(census, fact_view)
         quote_pool = _verified_prompt_quotes(census, ctx, context, themes=themes)
         repair_round = 0
         format_retry_used = False
-        while used == 0 and diagnostic.get("parse_result") == "ok" and repair_round < 2:
+        while used == 0 and diagnostic.get("parse_result") == "ok":
+            clean_letter = _clean_letter(payload.get("letter"), language) if isinstance(payload, dict) else ""
+            if clean_letter:
+                rejection, rejection_detail = _letter_rejection_detail(
+                    clean_letter, language, census=census, context=context,
+                    allowed_terms=language_terms, quote_pool=quote_pool)
+            else:
+                rejection, rejection_detail = "missing_letter", ""
+            # 语言诊断可能含有用户原话，只传给修复提示，不写入两处日志。
+            last_rejection = rejection
+            last_rejection_detail = (f"{len(rejection_detail)} chars for repair"
+                                     if rejection == "language" else rejection_detail)
+            # 最后一份回复也要记录它自己的拒因，不再发起修复。
+            if repair_round >= 2:
+                break
             repair_round += 1
-            clean_letter = _clean_letter(payload.get("letter")) if isinstance(payload, dict) else ""
-            rejection = (_letter_rejection_reason(
-                clean_letter, language, census=census, context=context, allowed_terms=language_terms,
-                quote_pool=quote_pool) if clean_letter else "missing_letter")
+            log.info("视角文案第 %d 轮未过闸（reason=%s detail=%s），发起针对性语义修复",
+                     repair_round, rejection or "unknown", last_rejection_detail or "-")
             repair_prompt_text = _letter_repair_prompt(
                 census, skin, semantic, context, ctx, themes=themes, narrative=narrative,
-                assistant_name=assistant_name, rejection=rejection)
+                assistant_name=assistant_name, rejection=rejection, detail=rejection_detail)
             try:
                 raw = llm.invoke_stage_call(call, repair_prompt_text, retry=True)
             except (TypeError, ValueError, KeyError, IndexError, AttributeError, RuntimeError,
@@ -3378,10 +3754,11 @@ def build(census: dict, skin: str = "", call: Callable[[str], Any] | None = None
                     break
             payload = repaired
             merged, used, structural_issue = _stitch_detail(
-                payload, census, ctx, fallback, context, semantic, themes=themes)
+                payload, census, ctx, fallback, context, semantic, themes=themes,
+                assistant_name=assistant_name)
     if diagnostic.get("parse_result") == "ok":
         diagnostic["accepted_slots"] = used
-        payload_letter = _clean_letter(payload.get("letter")) if isinstance(payload, dict) else ""
+        payload_letter = _clean_letter(payload.get("letter"), language) if isinstance(payload, dict) else ""
         letter_accepted = bool(payload_letter) and merged.get("letter") == payload_letter
         expected = (1 if letter_accepted
                     else 1 + INSIGHT_COUNT + (1 if _quote_pool(census, ctx, context) else 0))
@@ -3392,8 +3769,12 @@ def build(census: dict, skin: str = "", call: Callable[[str], Any] | None = None
         else:
             diagnostic["fallback_reason"] = None
     if not used:
-        log.warning("视角文案没有一句过闸（%s），整份退回确定性模板",
-                    "结构不符" if structural_issue else "事实 / 依据未通过")
+        fail_why = "结构不符" if structural_issue else "事实 / 依据未通过"
+        if not structural_issue and diagnostic.get("parse_result") == "ok" and last_rejection:
+            fail_why += f": {last_rejection}"
+            if last_rejection_detail:
+                fail_why += f" ({last_rejection_detail})"
+        log.warning("视角文案没有一句过闸（%s），整份退回确定性模板", fail_why)
         return llm.attach_stage_diagnostic(fallback, diagnostic)
     merged["engine"] = "llm"
     return llm.attach_stage_diagnostic(merged, diagnostic)

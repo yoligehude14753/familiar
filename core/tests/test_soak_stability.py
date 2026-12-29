@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -125,12 +126,52 @@ def test_child_env_only_keeps_test_home_and_necessary_runtime(tmp_path, monkeypa
     assert "synthetic-private" not in env.values()
 
 
+def test_pin_rejects_git_disappearing_after_head(tmp_path, monkeypatch):
+    git = tmp_path / ".git"
+    git.mkdir()
+    monkeypatch.setattr(ss, "ROOT", tmp_path / "core")
+
+    def read_head(argv, **kwargs):
+        assert argv[-2:] == ["rev-parse", "HEAD"]
+        git.rmdir()
+        return SHA + "\n"
+
+    monkeypatch.setattr(ss.subprocess, "check_output", read_head)
+    with pytest.raises(ss.SoakError, match="metadata unavailable"):
+        ss.verify_git_pin(SHA)
+
+
 def test_pin_rejects_dirty_source_and_different_head(monkeypatch):
     monkeypatch.setattr(ss, "_git", lambda args: SHA if args[0] == "rev-parse" else "?? core/src/pam/untracked.py")
     with pytest.raises(ss.SoakError, match="clean"):
         ss.verify_git_pin(SHA)
     with pytest.raises(ss.SoakError, match="HEAD"):
         ss.verify_git_pin("b" * 40)
+
+
+@pytest.mark.parametrize("fail_arg,failure", [
+    ("status", "exit128"),
+    ("rev-parse", "exit128"),
+    ("status", "oserror"),
+    ("rev-parse", "oserror"),
+])
+def test_pin_git_failure_is_never_treated_as_clean_tree(tmp_path, monkeypatch, fail_arg, failure):
+    repo = tmp_path / "repo"
+    core = repo / "core"
+    core.mkdir(parents=True)
+    (repo / ".git").mkdir()
+    monkeypatch.setattr(ss, "ROOT", core)
+
+    def fake_check_output(argv, **kwargs):
+        if fail_arg in argv:
+            if failure == "oserror":
+                raise OSError("git unavailable")
+            raise subprocess.CalledProcessError(128, argv)
+        return SHA + "\n"
+
+    monkeypatch.setattr(ss.subprocess, "check_output", fake_check_output)
+    with pytest.raises(ss.SoakError, match=r"git .* failed"):
+        ss.verify_git_pin(SHA)
 
 
 # ---------------- 结束态只读核对（合成 sqlite 库，不启动 Core/模型） ----------------

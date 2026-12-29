@@ -107,11 +107,11 @@ def test_english_offline_skin_is_english_and_keeps_contract(skin: str) -> None:
     assert set(bundle) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
                            "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter",
                            "letter_preview", "letter_salutation", "letter_signoff",
-                           "letter_date_label", "letter_export_default_hidden"}
+                           "letter_date_label"}
     assert bundle["letter_salutation"] == "Dear you,"
-    assert bundle["letter_signoff"] == "Mili\nDecember 2026"
-    assert bundle["letter_date_label"] == "Dec. 2026"
-    assert bundle["letter_export_default_hidden"] is True
+    assert bundle["letter_signoff"] == "mili\n2026"
+    assert bundle["letter_date_label"] == "2026"
+    assert "letter_export_default_hidden" not in bundle
     assert 2 <= len(bundle["letter_preview"].split("\n")) <= 4
     assert len(bundle["letter_preview"].split()) <= 28
     assert angles._letter_ok(bundle["letter"], "en", census=board)

@@ -3,6 +3,7 @@ from __future__ import annotations
 from card_click import click, retry_click  # noqa: F401
 
 import json
+import pytest
 
 from test_chat_steer import idle, rpc, running_turn
 
@@ -26,11 +27,14 @@ async def test_proactive_card_click_is_queued_not_steered_even_when_pref_is_stee
     assert got["run_state"] != "queued", "那一轮开工后卡不该还停在排队中"
 
 
-async def test_plain_typed_message_still_steers_under_steer_pref(app, fake_llm):
-    r, _a, release = await running_turn(app, fake_llm, first="第一句的回复")
+async def test_plain_typed_message_under_steer_pref_preempts_when_full(app, fake_llm):
+    r, a, release = await running_turn(app, fake_llm, first="第一句的回复")
     app.db.kv_set("reply.busy_send", "steer")
+    holder = app.agent.turns.holder("main")
     c = await r.call("chat.stream", {"text": "补一句"})
-    assert c["delivery"] == "steer"  # 打字的话照旧按设置并进当前这一轮
+    # Steer 新语义：并发满时高优先级待入槽并定向抢占最后一个在跑的用户 turn（不再并入旧回合）
+    assert c["delivery"] == "queue" and c["queued"] is True and c["admission"] == "preempt"
+    assert c["preempted"] == holder.turn_id and holder.cancelled
     release.set()
     await idle(app)
 
@@ -69,3 +73,10 @@ async def test_deleting_the_queued_card_click_settles_the_card_and_it_can_be_cli
     assert out["session_id"] == sid and len(app.agent.queue.waiting_ids(sid)) == 1
     release.set()
     await idle(app)
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

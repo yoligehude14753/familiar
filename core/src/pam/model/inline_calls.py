@@ -1,4 +1,4 @@
-# 正文里内嵌的工具调用：Qwen / Hermes 模板没走 tool_calls 通道、写进 content 的 <tool_call>…</tool_call>、<function=X>…</function>。
+# 正文里内嵌的工具调用：Qwen / Hermes 的 <tool_call>、<function=X> 和 Muse-Glimmer 的 ATEM 消息。
 # 上游（Strata、vLLM hermes / qwen3_coder parser）认不出的调用（工具名不在本次 tools 里、JSON 残缺、没闭合、<parameter=NAME> 开头等）
 # 会原样留在 content；上游解析掉调用后也可能剩一个孤立的 </tool_call>。这里按字符流做状态机，跨分片的半截标签先扣住：
 # - 完整的调用体（含没闭合但能解析的）→ calls，从正文里去掉；
@@ -12,12 +12,22 @@ import json
 import re
 from typing import Any
 
-TEXT, FENCE, CODE, CALL, FN = "text", "fence", "code", "call", "fn"
+TEXT, FENCE, CODE, CALL, FN, ATEM = "text", "fence", "code", "call", "fn", "atem"
 _WORDS = ("tool_call", "function", "parameter")
 _NAME = re.compile(r"[\w.\-:]+")
 _NAME_PART = re.compile(r"[\w.\-:]*")
 MAX_TAG = 120  # 超过这么长还没有 > 的就不是标签
 _JSON_START = "{["
+_MARKERS = ("|message|", "|eom|", "|eot|", "|start|")
+# 服务可能去掉特殊 token，留下 " to=self…assistant to=user42"。工具名只在后跟消息头或调用体时识别。
+_RECIPIENT = r"(?P<recipient>[a-zA-Z0-9_.-]+(?=\s*(?:<\|message\|>|<atem:function_calls>))|self|user|commentary)"
+_HEADER = re.compile(r"\s*(?:<\|start\|>)?(?:assistant )?to=" + _RECIPIENT)
+_NEXT_HEADER = re.compile(r"(?:assistant |<\|eom\|>\s*)to=" + _RECIPIENT)
+_NEXT_FRAME = re.compile(r"(?:<\|start\|>assistant |<\|eom\|>\s*(?:assistant )?)to=" + _RECIPIENT)
+_HEADER_STARTS = ("to=", "assistant to=", "<|start|>assistant to=")
+_PARTIAL_RECIPIENT = re.compile(r"[a-zA-Z0-9_.-]*\s*(?:<[|\w:]*)?")
+_INVOKE = re.compile(r"""<atem:invoke\s+name=(["'])([\w.:-]+)\1\s*>(.*?)</atem:invoke>""", re.S)
+_PARAM = re.compile(r"""<atem:parameter\s+name=(["'])([^"']+)\1\s*>(.*?)</atem:parameter>""", re.S)
 
 
 def _classify(inner: str) -> tuple[str, bool, str] | None:
@@ -27,6 +37,8 @@ def _classify(inner: str) -> tuple[str, bool, str] | None:
     if close:
         s = s[1:].strip()
     low = s.lower()
+    if low.startswith("atem:") or low in _MARKERS:
+        return low.split()[0], close, ""
     if low == "tool_call":
         return "tool_call", close, ""
     for w in ("function", "parameter"):
@@ -48,6 +60,8 @@ def _maybe_tag(partial: str) -> bool:
     if s.startswith("/"):
         s = s[1:].lstrip()
     low = s.rstrip().lower()
+    if low.startswith("atem:") or any(w.startswith(low) for w in ("atem:", *_MARKERS)):
+        return True
     for w in _WORDS:
         if w.startswith(low) and (low == w or low == s.lower()):  # 词后面出现空白时词得已经完整（< /tool_call >）
             return True
@@ -79,6 +93,29 @@ def _param_value(raw: str) -> Any:
         return json.loads(raw)
     except json.JSONDecodeError:
         return raw
+
+
+def _atem_calls(body: str) -> list[tuple[str, dict]]:
+    """模板允许参数含有未转义的 <、& 和换行。只取完整调用，保留字符串两端空白。"""
+    calls = []
+    for invoke in _INVOKE.finditer(body):
+        name, raw = invoke.group(2, 3)
+        if raw.lstrip().startswith("{"):
+            args = _param_value(raw)
+            if isinstance(args, dict):
+                calls.append((name, args))
+            continue
+        args = {}
+        pos = 0
+        for param in _PARAM.finditer(raw):
+            if raw[pos:param.start()].strip():
+                break
+            args[param[2]] = _param_value(param[3])
+            pos = param.end()
+        else:
+            if not raw[pos:].strip():
+                calls.append((name, args))
+    return calls
 
 
 def _tokens(s: str) -> list[tuple[str, Any]]:
@@ -188,6 +225,9 @@ class InlineCalls:
     def __init__(self) -> None:
         self.raw = ""  # 喂进来的全部原文
         self.calls: list[tuple[str, dict]] = []
+        self.atem_calls: list[tuple[str, dict]] = []
+        self._channel: str | None = None  # None 等待消息头，空串为无通道的普通正文
+        self._framed = False
         self.head = ""
         self.tail = ""
         self.after = False  # 已经解析出调用：之后的正文进 tail、不再推流
@@ -273,7 +313,9 @@ class InlineCalls:
         i = 0
         while i < len(s):
             st = self._state
-            if st in (CALL, FN):
+            if self._channel is None or self._channel == "self":
+                i = self._read_channel(s, final)
+            elif st in (CALL, FN, ATEM):
                 i = self._in_call(s, i, final)
             elif st == FENCE:
                 i = self._in_fence(s, i, final)
@@ -286,6 +328,35 @@ class InlineCalls:
             s = self._buf = s[i:]
             i = 0
         self._buf = ""
+
+    def _read_channel(self, s: str, final: bool) -> int:
+        if self._channel == "self":
+            # 思考段里的标签、代码块都不能进入工具解析器。只保留足以跨片识别下一消息头的尾部。
+            # 有特殊 token 时，以实际消息边界为准，不能把思考里引用的 assistant to=user 当成答案。
+            header = (_NEXT_FRAME if self._framed else _NEXT_HEADER).search(s)
+            if not header:
+                if final:
+                    return len(s)
+                return len(s) - MAX_TAG if len(s) > MAX_TAG else -1
+        else:
+            header = _HEADER.match(s)
+            if not header:
+                head = s.lstrip()
+                if not final and len(head) <= MAX_TAG and any(
+                    prefix.startswith(head) or head.startswith(prefix) and _PARTIAL_RECIPIENT.fullmatch(head[len(prefix):])
+                    for prefix in _HEADER_STARTS
+                ):
+                    return -1
+                self._channel = ""
+                return 0
+        rest = s[header.end():]
+        # 先等消息头完整，区分 to=user42 里的正文与 to=user_lookup<|message|> 里的工具名。
+        if not final and len(rest) <= MAX_TAG and _PARTIAL_RECIPIENT.fullmatch(rest):
+            return -1
+        self._framed = rest.startswith("<|message|>") or "<|start|>" in header[0]
+        self.stripped = True
+        self._channel = header["recipient"]
+        return header.end()
 
     def _run_len(self, s: str, i: int, final: bool) -> int:
         """s[i] 起同一个字符连续多少个；到片尾还没断且不是最后一片返回 -1（反引号串可能还没完）。"""
@@ -306,6 +377,14 @@ class InlineCalls:
         start = i
         while i < len(s):
             ch = s[i]
+            if ch == "a" and self._channel == "commentary" and not self._framed:
+                if s.startswith("assistant to=", i):
+                    self._emit_text(s[start:i])
+                    self._channel = None
+                    return i
+                if not final and "assistant to=".startswith(s[i:]):
+                    self._emit_text(s[start:i])
+                    return i if i else -1
             if ch in "`~":
                 self._emit_text(s[start:i])  # 先交出前面的字，_line_start 才是这串反引号所在位置的
                 start = i
@@ -346,6 +425,14 @@ class InlineCalls:
 
     def _text_tag(self, s: str, i: int, end: int, tag: tuple[str, bool, str], final: bool) -> int:
         word, closing, name = tag
+        if word in _MARKERS:
+            if word in ("|eom|", "|start|"):
+                self._channel = None
+            self._drop_tag()
+            return end
+        if word == "atem:function_calls" and not closing:
+            self._start_call(ATEM, "")
+            return end
         if not closing and (word == "tool_call" or word == "function" and not self._line_start):
             # <tool_call> 后面跟着调用体才是调用；行中间的 <function=X> 后面跟着 <parameter=…> / </function> 才是（否则是正文里提到它）
             j = end
@@ -406,6 +493,13 @@ class InlineCalls:
                 i += 1
                 continue
             word, closing, name = tag
+            if self._state == ATEM:
+                if word == "atem:function_calls" and closing:
+                    self._body += s[start:i]
+                    self._end_call()
+                    return end
+                i = end
+                continue
             if word == "tool_call" or (self._state == FN and word == "function"):
                 # </tool_call> 结束；又一个 <tool_call>（上一个没闭合）或裸调用里又一个 <function=…>：结束当前的，交回正文态重新看这个标签
                 self._body += s[start:i]
@@ -416,7 +510,16 @@ class InlineCalls:
         return i
 
     def _end_call(self) -> None:
-        calls = parse_body(self._body, self._fn or None)
+        if self._channel in ("user", "commentary"):
+            calls = []  # 用户可见消息里的示例不是工具请求
+        elif self._state == ATEM:
+            calls = _atem_calls(self._body)
+            if self._channel:
+                calls = [(name, args) for name, args in calls if name == self._channel]
+                self._channel = None
+            self.atem_calls.extend(calls)
+        else:
+            calls = parse_body(self._body, self._fn or None)
         if calls:
             self.calls += calls
             self.after = True
@@ -479,5 +582,5 @@ def parse_pseudo_calls(text: str) -> list[tuple[str, dict]]:
     - <tool_call>{"name": NAME, "arguments": {...}}</tool_call>（Hermes 模板）
     - 正文里就是 {"name": NAME, "arguments": {...}} 或 {"function": {...}}
     返回 [(name, args)]；认不出返回 []。"""
-    calls = InlineCalls.parse(text).calls
-    return calls or json_calls(text or "")
+    parsed = InlineCalls.parse(text)
+    return parsed.calls if parsed.stripped else json_calls(parsed.visible)

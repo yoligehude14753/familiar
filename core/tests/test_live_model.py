@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import close_app, drain_heavy
+from conftest import TEST_LOCAL_TOKEN, close_app, drain_heavy
 from pam.app import App
 from pam.conf.config import QWEN, ROLES, Provider, load_config
 from pam.model import llm as llm_module
@@ -104,6 +104,7 @@ def app(tmp_path: Path, request, monkeypatch):
     install_request_counter(monkeypatch)
     CURRENT_TEST_NAME["name"] = request.node.name
     live_app = App(cfg)
+    live_app.local_token = TEST_LOCAL_TOKEN
     live_app.init()
     live_app.ws.flush()
     yield live_app

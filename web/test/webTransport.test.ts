@@ -7,8 +7,77 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { WebTransport } from '../src/lib/transport'
 import { CoreClient } from '../src/lib/client'
+import { fetchWidgetHtml } from '../src/lib/artifactText'
+import { gzipSync } from 'node:zlib'
 
 const g = globalThis as any
+
+const widgetPath = '/v1/presentations/wgt_1/html'
+const widgetBody = '<html>第七版年报' + '年🧾'.repeat(16500) + '</html>'
+
+test('浏览器读取鉴权快照，地址必须是本卡的相对路径，错误与空文档不进入 iframe', async t => {
+  const original = g.fetch
+  const c = new CoreClient({ base: 'https://core.test', node_id: 'n', access_token: 'pat_test', roster: [] } as any)
+  t.after(() => { g.fetch = original; c.destroy() })
+  const controller = new AbortController()
+  let calls = 0
+  g.fetch = async (url: string, init: RequestInit) => {
+    calls++
+    assert.equal(url, 'https://core.test' + widgetPath)
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer pat_test')
+    assert.equal(init.signal, controller.signal)
+    return new Response(gzipSync(widgetBody))
+  }
+  const load = (path: string) => fetchWidgetHtml(c, 'wgt_1', path, controller.signal, false)
+  for (const path of ['https://example.org' + widgetPath, '//outside.test/a', widgetPath + '?x', '/v1/presentations/wgt_2/html']) {
+    await assert.rejects(load(path))
+  }
+  assert.equal(calls, 0)
+  assert.equal(await load(widgetPath), widgetBody)
+  for (const response of [new Response('private detail', { status: 503 }), new Response('')]) {
+    g.fetch = async () => response
+    await assert.rejects(load(widgetPath))
+  }
+})
+
+for (const platform of ['windows', 'macos', 'android']) {
+  test(platform + ' 原生桥声明渲染能力，凭据由壳持有，分段还原 UTF-8 和原始 gzip', async t => {
+    const calls: any[] = []
+    const bytes = Buffer.from(widgetBody)
+    let compressed = false
+    g.__PAM_NATIVE__ = { platform, transport: { protocol: 1, mode: 'native' } }
+    g.webkit = { messageHandlers: { pam: { postMessage: (m: any) => {
+      calls.push(m)
+      if (m.type !== 'transport.http.open') return Promise.resolve({ ok: true, result: {} })
+      assert.equal(m.auth, 'session')
+      assert.equal(m.path, widgetPath)
+      assert.equal(m.method, 'GET')
+      assert.ok(!new Headers(m.headers).has('authorization'))
+      if (compressed) return Promise.resolve({ status: 200, body_base64: gzipSync(widgetBody).toString('base64') })
+      const [, a, b] = /^bytes=(\d+)-(\d+)$/.exec(m.headers.Range)!
+      const end = Math.min(bytes.length, Number(b) + 1)
+      const part = bytes.subarray(Number(a), end)
+      queueMicrotask(() => {
+        g.pamNative.onTransportHttp({ id: m.id, type: 'transport.http.data', data_base64: part.toString('base64') })
+        g.pamNative.onTransportHttp({ id: m.id, type: 'transport.http.end', status: 206,
+          headers: { 'content-range': `bytes ${a}-${end - 1}/${bytes.length}` } })
+      })
+      return Promise.resolve({ ok: true })
+    } } } }
+    const c = new CoreClient({ base: 'https://core.test', node_id: 'n', access_token: 'pat_test', roster: [] } as any)
+    t.after(() => { c.destroy(); delete g.webkit; delete g.__PAM_NATIVE__ })
+    c.start()
+    const rendering = { supported_presentations: ['html_widget'] }
+    await c.request('client.register_capabilities', { client_id: 'n', capabilities: { rendering } })
+    const rpc = calls.find(m => m.method === 'client.register_capabilities')
+    assert.deepEqual(rpc.params.capabilities.rendering, { ...rendering, lazy_widget_html: true })
+    const load = () => fetchWidgetHtml(c, 'wgt_1', widgetPath, new AbortController().signal, true)
+    assert.equal(await load(), widgetBody)
+    assert.equal(calls.filter(m => m.type === 'transport.http.open').length, 3)
+    compressed = true
+    assert.equal(await load(), widgetBody)
+  })
+}
 
 test('WebTransport：request 代理、http/httpStream 保留流式 body、auth:none 不注入令牌、openWs 直连', async () => {
   const sess = { base: 'https://core.test', node_id: 'n', access_token: 'pat', refresh_token: 'r', owner_id: 'o', expires_in: 1, roster: [], saved_at: 0 }

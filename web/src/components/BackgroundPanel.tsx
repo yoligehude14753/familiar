@@ -159,14 +159,14 @@ export function BackgroundPanel({ onClose }: { onClose: () => void }) {
         </div>}
         {!d.paused && d.foreground && <p className="t-caption muted">{tr('你正在用 Familiar，我先不开始新的后台活，等你忙完再接着做。')}</p>}
         {d.budget?.billing === 'cloud' && d.budget.bg_paid && !d.budget.bg_paid.on && <p className="t-caption muted">{tr('后台不用你的付费 key：要用的话到 设置 › 模型 打开「后台也用付费 key」。')}</p>}
-        {(d.budget?.bg_paid ? d.budget.bg_paid.on : d.budget?.billing === 'cloud') && <div className="bg-pause">
-          <span className="goal-text">
+        {(d.budget?.bg_paid ? d.budget.bg_paid.on : d.budget?.billing === 'cloud') && <div className="bg-pause" style={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <span className="goal-text" style={{ flex: '1 1 220px' }}>
             <span className="t-card-title">{tr('云端 key 每天最多用')}</span>
             <span className="t-body muted">{tr('只算你自己按量付费的云端 key。后台一天用到这么多，我就等到第二天再接着做。')}</span>
             <span className="t-caption muted">{d.budget!.bg_paid ? todayLine(d.budget!.bg_paid) : tr('今天已用 {0}', tokens(d.budget!.tokens_today))}</span>
             {heldLine(d.budget!.bg_paid) && <span className="t-caption lp-warn">{heldLine(d.budget!.bg_paid)}</span>}
           </span>
-          <select className="shr-select t-body" aria-label={tr('云端 key 每天最多用')} value={d.budget!.cloud_daily_tokens} disabled={busy}
+          <select className="shr-select t-body" aria-label={tr('云端 key 每天最多用')} style={{ maxWidth: '100%', flex: '1 1 auto', minWidth: 0 }} value={d.budget!.cloud_daily_tokens} disabled={busy}
             onChange={(e) => setCap(Number(e.target.value))}>
             {capOptions(d.budget!.cloud_daily_tokens).map((n) => <option key={n} value={n}>
               {d.budget!.bg_paid ? capLabel(n, d.budget!.bg_paid) : `${n ? tokens(n) : tr('不限@@cap')}${n === d.budget!.cloud_default ? tr('（默认）') : ''}`}</option>)}
@@ -186,7 +186,7 @@ export function BackgroundPanel({ onClose }: { onClose: () => void }) {
           {envs.rows.length ? <ul className="goals-rows">
             {envs.rows.map((r) => <li key={`${r.kind}:${r.rt_id ?? r.ref}`} className="bg-row">
               <span className="chip">{envKind(r.kind)}</span>
-              <span className="t-body grow">{r.title || envKind(r.kind)}</span>
+              <span className="t-body grow">{r.title && r.title !== envKind(r.kind) ? r.title : ''}</span>
               <span className="t-caption muted">{envMeta(r)}</span>
               {envLimit(r.limits) && <span className="t-caption lp-warn">{envLimit(r.limits)}</span>}
               {r.stoppable && r.run && <button className="btn sm" disabled={stopping === `${r.run.kind}:${r.run.key}`} onClick={() => void stopRun(r.run!.kind, r.run!.key)}>{tr('停止')}</button>}

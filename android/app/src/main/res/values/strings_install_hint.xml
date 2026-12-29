@@ -6,7 +6,7 @@
     <string name="ih_share_link">发到电脑</string>
     <string name="ih_shared">在电脑上照着这段话做就行</string>
     <string name="ih_no_link">加入链接没生成出来，先只给了下载地址</string>
-    <string name="ih_send_text">在电脑上装 Familiar，接上我手机上的这个 Familiar：\n1. 用电脑浏览器打开 %1$s ，下载安装。\n2. 打开后粘贴下面这条加入链接，点「连接」（装好后首屏就能粘）。\n%2$s\n这条链接 24 小时内有效（1 天），只能用一次，别发给别人。</string>
+    <string name="ih_send_text">在电脑上打开 %1$s 下载安装 Familiar。\n选择「连接我已有的 Agent Computer」，粘贴下面的加入链接。\n%2$s\n链接 24 小时内有效，只能使用一次。</string>
     <string name="ih_send_text_no_link">在电脑上装 Familiar：用电脑浏览器打开 %1$s ，下载安装。装好后回到手机首屏这张卡，再点一次「发到电脑」拿加入链接。</string>
     <string name="ih_no_thanks">不用了</string>
 </resources>

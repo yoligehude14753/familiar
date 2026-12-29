@@ -1,5 +1,6 @@
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import dev.yoli.pam.hands.mika.MikaAction
 
 /**
@@ -30,7 +31,7 @@ class PageBounce(private val max: Int) {
         if (max <= 0) return null
         val sig = sig(a) ?: return null
         sigs += sig
-        descs += a.describe()
+        descs += a.said()
         val keep = MAX_CYCLE * (max + 1)
         if (sigs.size > keep) { sigs.removeAt(0); descs.removeAt(0) }
         for (len in 2..MAX_CYCLE) {
@@ -60,7 +61,7 @@ class PageBounce(private val max: Int) {
             "你已经在这几页之间来回了 $rounds 圈，每圈都是：$path。再做同样的一圈不会有新结果；任务里有两件事互相冲突时，先做完一件，或用 question 问用户先做哪件。"
 
         fun message(path: String, rounds: Int) =
-            "在几页之间来回了 $rounds 圈（$path），停下了。任务里的几个目标多半互相冲突（比如要停在某一页，又要去另一页看），请说先做哪个、停在哪一页。"
+            phoneText(R.string.phone_step_loop, rounds, path)
 
         /** 动作的身份：按什么点的、往哪滚、去哪个 App；坐标粗到 50 格，同一个按钮每圈算同一个 */
         fun sig(a: MikaAction): String? = when (a) {

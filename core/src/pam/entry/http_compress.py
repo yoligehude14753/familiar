@@ -67,6 +67,11 @@ def compressible_type(ctype: str) -> bool:
     return base.startswith("text/") or base in COMPRESSIBLE_TYPES
 
 
+def no_transform(headers) -> bool:
+    """响应头是否明确写了 Cache-Control: no-transform（RFC 9111：源不许改正文）。"""
+    return "no-transform" in (headers.get(hdrs.CACHE_CONTROL, "") or "").lower()
+
+
 def accepted_encodings(value: str) -> dict[str, float]:
     """解析 Accept-Encoding → {编码: q}（`gzip;q=0` 是「明确不要」，必须当不可用）。"""
     out: dict[str, float] = {}
@@ -164,7 +169,7 @@ def skip_reason(req: web.Request, resp: web.StreamResponse) -> str | None:
         return "range"  # 分段下载：压了偏移就废了
     if h.get(hdrs.UPGRADE) or req.headers.get(hdrs.SEC_WEBSOCKET_KEY):
         return "upgrade"  # WebSocket 升级握手
-    if "no-transform" in (h.get(hdrs.CACHE_CONTROL, "") or "").lower():
+    if no_transform(h):
         return "no-transform"  # RFC 9111：源明确写了不许改正文
     body = resp.body
     if not isinstance(body, (bytes, bytearray)):

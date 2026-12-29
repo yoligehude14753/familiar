@@ -28,7 +28,7 @@ final class AppLockModuleTests: XCTestCase {
     /// T-329：本机核端口上答话的不是 mac-solo 就不接
     func testSoloIdentity() {
         XCTAssertNil(SoloIdentity.occupied("mac-solo", port: 18820))
-        XCTAssertTrue(SoloIdentity.occupied("daheng", port: 18820)?.contains("daheng") ?? false)
+        XCTAssertEqual(SoloIdentity.occupied("daheng", port: 18820), "请先退出这台 Mac 上另一个正在运行的 Familiar，再重试。")
         XCTAssertTrue(SoloIdentity.occupied("", port: 18820) != nil)
     }
 

@@ -15,6 +15,7 @@ from .. import prompts
 from ..store.db import now
 from ..base.goal_kind import is_user_goal
 from .goals import MOMENTUM
+from .temporal import evaluate_ephemeral_goal, is_ephemeral_dated_goal
 from ..jobs.pipeline import NO_CHANGE, S, Workflow, obj
 
 if TYPE_CHECKING:
@@ -25,6 +26,7 @@ WM = "goals_bookkeeping.watermark"
 FAILS = "goals_bookkeeping.fails"  # 同一个水位连着失败几次：{wm, n}
 SKIPPED = "goals_bookkeeping.skipped"  # 最近一次因反复失败跳过的窗口：{from, to, n, error, at}
 PULSED = "goals_bookkeeping.pulsed_on"
+PULSE_SEEN = "goals_bookkeeping.pulse_seen"
 SESSION_KINDS = ["main", "side", "goal"]
 ACTIONS = ("create", "update", "close", "reopen")
 STATUS = {"type": "string", "enum": list(MOMENTUM)}
@@ -124,6 +126,10 @@ class GoalsBookkeeping:
 
     async def _run(self, wf: Workflow, force: bool) -> dict:
         app = self.app
+        swept_goals = app.goals.sweep_expired()
+        swept_tasks = app.tasks.expire()
+        if swept_goals or swept_tasks:
+            wf.code("sweep_expired", {"goals": [x["goal_id"] for x in swept_goals], "tasks": swept_tasks})
         # 开跑时的账本：模型几步要一阵子，期间用户 / 主聊天改过的字段到写回时不盖掉（T-028，_fresh）
         self._base = {g["goal_id"]: g for g in self.db.all("SELECT goal_id, status, summary, momentum, momentum_status FROM goals")}
         rows, new_wm = self.window()
@@ -132,6 +138,9 @@ class GoalsBookkeeping:
         wf.code("window", {"messages": len(rows), "user_messages": sum(r["role"] == "user" for r in rows), "pulse_due": pulse_due})
         if not rows and not pulse_due:
             self.db.kv_set(WM, str(new_wm))
+            if swept_goals or swept_tasks:
+                applied = {"retired": [x["goal_id"] for x in swept_goals]} if swept_goals else {}
+                return {**wf.end("updated", f"自动归档 {len(swept_goals)} 个过期目标、结束 {swept_tasks} 个过期任务"), "applied": applied}
             return wf.end("no_new_signal", "没有新的可见对话，今天也已刷新过")
         tracking = bool(design.policy("goals").get("tracking.enabled", False))
         staged: list[dict] = []
@@ -158,6 +167,8 @@ class GoalsBookkeeping:
         if pulse_due:  # 每天最多一次；这一小时的记账操作不额外触发 pulse
             refresh, close = await self._pulse(wf, today, ok, tracking)
         applied = self._apply(ok, refresh, close)
+        if swept_goals:
+            applied["retired"] = list(dict.fromkeys([*(x["goal_id"] for x in swept_goals), *(applied.get("retired") or [])]))
         wf.code("apply", applied)
         self.db.kv_set(WM, str(new_wm))  # 走完才推进：中途出错这段窗口下次重来
         if pulse_due:
@@ -236,20 +247,56 @@ class GoalsBookkeeping:
                 why = "没关过，或者没有用户说要重新开始"
             if not why and len(ok) >= cap:
                 why = f"超过一次 {cap} 个操作的上限"
-            if not why and act == "close" and src == "user_goal":  # 不在后台关用户目标：记成进展，对话里再确认
-                op = {**op, "action": "update", "close_requested": True,
-                      "update_title": op.get("update_title") or i18n.t("goal.update_maybe_done", i18n.effective(self.app))}
+            if not why and act == "close" and src == "user_goal":  # 常青用户目标不在后台关；过期/作废的一次性出行或订票目标允许归档
+                if is_ephemeral_dated_goal(g, tz=self.app.tasks.tz) and evaluate_ephemeral_goal(g, now_ts=now(), tz=self.app.tasks.tz) is not None:
+                    op = {**op, "action": "retire"}
+                else:
+                    op = {**op, "action": "update", "close_requested": True,
+                          "update_title": op.get("update_title") or i18n.t("goal.update_maybe_done", i18n.effective(self.app))}
             (bad if why else ok).append({**op, **({"why": why} if why else {})})
             if act == "create" and not why:
                 titles.add(op["title"].strip().lower())
         return ok, [{"action": b.get("action"), "goal_id": b.get("goal_id"), "title": b.get("title"), "why": b["why"]} for b in bad]
 
+    def _pulse_seen(self) -> dict[str, float]:
+        try:
+            raw = json.loads(self.db.kv_get(PULSE_SEEN) or "{}")
+            return {str(k): float(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+        except (ValueError, TypeError):
+            return {}
+
+    def _select_pulse_batch(self, candidates: list[dict], limit: int) -> list[dict]:
+        """按上次刷新时间轮转选批（LRU），避免永远只切前 30 条饿死其余目标；
+        同时保证用户自己的目标与接手/追踪目标按配额各自轮转，互不饿死。"""
+        seen = self._pulse_seen()
+        own = [g for g in candidates if is_user_goal(g)]
+        other = [g for g in candidates if not is_user_goal(g)]
+        own.sort(key=lambda g: seen.get(g["goal_id"], 0.0))
+        other.sort(key=lambda g: seen.get(g["goal_id"], 0.0))
+        if not other:
+            return own[:limit]
+        if not own:
+            return other[:limit]
+        other_min = min(len(other), max(1, limit // 3)) if limit >= 2 else 0
+        own_take = min(len(own), limit - other_min)
+        other_take = min(len(other), limit - own_take)
+        extra_own = min(len(own) - own_take, limit - own_take - other_take)
+        return own[:own_take + extra_own] + other[:other_take]
+
+    def _mark_pulsed(self, batch: list[dict], active_ids: set[str]) -> None:
+        seen = {k: v for k, v in self._pulse_seen().items() if k in active_ids}
+        t = now()
+        for g in batch:
+            seen[g["goal_id"]] = t
+        self.db.kv_set(PULSE_SEEN, json.dumps(seen))
+
     async def _pulse(self, wf: Workflow, today: str, ops: list[dict], tracking: bool) -> tuple[list[dict], list[dict]]:
-        """刷新：进行中的目标按今天重算 momentum（倒计时、重复事项的上次和下次），关掉窗口已过的追踪项。
-        追踪关着时只看用户目标；这一轮记账已经动过的目标不再改（不覆盖刚记下的事实）。"""
+        """刷新：进行中的目标按今天重算 momentum（倒计时、重复事项的上次和下次），关掉窗口已过的追踪项与过期一次性行程/订票目标。
+        追踪关着时只看用户目标；这一轮记账已经动过的目标不再改（不覆盖刚记下的事实）；按上次脉冲时间轮转覆盖所有进行中目标。"""
         touched = {o["goal_id"] for o in ops if o.get("goal_id")}
-        goals = [g for g in self._ledger("active") if (tracking or (g.get("source") or "user_goal") == "user_goal") and g["goal_id"] not in touched]
-        goals = sorted(goals, key=lambda g: not is_user_goal(g))[: int(pol("pulse_limit", 30))]  # 稳定排序：用户自己的目标在前，各自仍按原顺序；接来的目标不挤掉它们
+        active = self._ledger("active")
+        candidates = [g for g in active if (tracking or (g.get("source") or "user_goal") == "user_goal") and g["goal_id"] not in touched]
+        goals = self._select_pulse_batch(candidates, max(1, int(pol("pulse_limit", 30))))
         if not goals:
             return [], []
         tz = self.app.tasks.tz
@@ -258,6 +305,7 @@ class GoalsBookkeeping:
         weekday = datetime.now(tz).strftime("%A")
         out = await wf.model("pulse", role="goals", llm_kind="goal.bookkeeping", schema=PULSE_SCHEMA, allow_no_change=True,
                              task=prompts.render("steps/goals_pulse", goals=text, today=f"{today}（{weekday}）"))
+        self._mark_pulsed(goals, {g["goal_id"] for g in active})
         if out.get("outcome") == NO_CHANGE:
             return [], []
         known = {g["goal_id"]: g for g in goals}
@@ -269,7 +317,16 @@ class GoalsBookkeeping:
             ch = {k: r[k] for k in ("momentum", "momentum_status") if r.get(k) and r[k] != g[k]}
             if ch:
                 refresh.append({"goal_id": g["goal_id"], **ch})
-        close = [c for c in out.get("close") or [] if (g := known.get(c.get("goal_id"))) and (g.get("source") or "user_goal") == "assistant_tracking"]
+        close = []
+        for c in out.get("close") or []:
+            g = known.get(c.get("goal_id"))
+            if not g:
+                continue
+            src = g.get("source") or "user_goal"
+            if src == "assistant_tracking":
+                close.append({**c, "_status": "completed"})
+            elif src == "user_goal" and is_ephemeral_dated_goal(g, tz=tz):
+                close.append({**c, "_status": "retired"})
         wf.code("verify_pulse", {"refresh": len(refresh), "close": len(close), "ignored": len(out.get("refresh") or []) - len(refresh)})
         return refresh, close
 
@@ -288,7 +345,7 @@ class GoalsBookkeeping:
 
     def _apply(self, ops: list[dict], refresh: list[dict], close: list[dict]) -> dict:
         goals = self.app.goals
-        done: dict[str, list[str]] = {"created": [], "updated": [], "closed": [], "reopened": [], "refreshed": [], "kept_newer": []}
+        done: dict[str, list[str]] = {"created": [], "updated": [], "closed": [], "retired": [], "reopened": [], "refreshed": [], "kept_newer": []}
         kept = done["kept_newer"]
         for op in ops:
             act = op["action"]
@@ -307,6 +364,11 @@ class GoalsBookkeeping:
                 if self._fresh(gid, {"status": "completed"}, kept):
                     goals.update(gid, status="completed", celebrate=False)
                     done["closed"].append(gid)
+            elif act == "retire":
+                if self._fresh(gid, {"status": "retired"}, kept):
+                    note = (op.get("momentum") or op.get("reason") or "").strip()
+                    goals.update(gid, status="retired", **({"momentum": note} if note else {}), celebrate=False)
+                    done["retired"].append(gid)
             else:
                 ch = self._fresh(gid, {k: op[k] for k in ("summary", "momentum", "momentum_status") if op.get(k)}, kept)
                 if ch:
@@ -320,8 +382,10 @@ class GoalsBookkeeping:
                 goals.update(r["goal_id"], **ch)
                 done["refreshed"].append(r["goal_id"])
         for c in close:
+            target = c.get("_status") or "completed"
             cur = self.db.one("SELECT status FROM goals WHERE goal_id=?", (c["goal_id"],))
-            if cur and cur["status"] == "active" and self._fresh(c["goal_id"], {"status": "completed"}, kept):
-                goals.update(c["goal_id"], status="completed", celebrate=False)
-                done["closed"].append(c["goal_id"])
+            if cur and cur["status"] == "active" and self._fresh(c["goal_id"], {"status": target}, kept):
+                extra = {"momentum": str(c.get("reason") or "").strip()} if (target == "retired" and str(c.get("reason") or "").strip()) else {}
+                goals.update(c["goal_id"], status=target, **extra, celebrate=False)
+                done["retired" if target == "retired" else "closed"].append(c["goal_id"])
         return {k: v for k, v in done.items() if v}

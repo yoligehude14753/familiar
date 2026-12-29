@@ -35,11 +35,41 @@ const win = resolve(here, '..')
 const repo = resolve(win, '..')
 const args = process.argv.slice(2)
 const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined }
+/** 按构建机选 Python 3，不能按打包目标选。PYTHON 可指定带空格的可执行文件路径。 */
+export function resolvePython(platform = process.platform, env = process.env, run = spawnSync) {
+  const candidates = env.PYTHON ? [[env.PYTHON]] : platform === 'win32'
+    ? [['py', '-3'], ['python'], ['python3']]
+    : [['python3'], ['python']]
+  for (const [exe, ...flags] of candidates) {
+    const r = run(exe, [...flags, '-B', '-c', 'import sys; sys.exit(sys.version_info.major != 3)'], { stdio: 'ignore' })
+    if (r.status === 0) return [exe, ...flags]
+  }
+  throw new Error(`找不到可用的 Python 3（已检查 ${candidates.map(c => c.join(' ')).join(', ')}），请用 PYTHON 指定解释器路径`)
+}
+
+// compile.py --check 不输出完整 JSON。调用同一套校验和渲染函数，只取公开配置，不读写 profiles/out。
+const previewProfile = `
+import json, os, runpy, sys
+from pathlib import Path
+compiler = runpy.run_path(sys.argv[1])
+overlay = os.environ.get("FAMILIAR_OVERLAY_DIR")
+try:
+    doc, missing = compiler["compile_profile"](sys.argv[2], Path(overlay) if overlay else None, check_only=True, allow_missing=False)
+    data, _ = compiler["render"](doc, missing)
+except compiler["ProfileError"] as error:
+    sys.exit(str(error))
+print(json.dumps(data))
+`
+
 /** 编译配置档并读结果（profiles/compile.py；官方档 / internal 的 @inject 缺了会失败） */
-export function loadProfile(id, root = repo) {
-  const r = spawnSync('python3', [join(root, 'profiles', 'compile.py'), '--profile', id, '--quiet'], { stdio: 'inherit' })
+export function loadProfile(id, root = repo, dryRun = false) {
+  const [exe, ...flags] = resolvePython()
+  const script = join(root, 'profiles', 'compile.py')
+  const argv = dryRun ? ['-B', '-c', previewProfile, script, id] : [script, '--profile', id, '--quiet']
+  const r = spawnSync(exe, [...flags, ...argv], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] })
+  if (r.error) throw r.error
   if (r.status !== 0) throw new Error(`配置档 ${id} 编译失败`)
-  return JSON.parse(readFileSync(join(root, 'profiles', 'out', `${id}.json`), 'utf8'))
+  return JSON.parse(dryRun ? r.stdout : readFileSync(join(root, 'profiles', 'out', `${id}.json`), 'utf8'))
 }
 const isMain = () => process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 
@@ -255,10 +285,11 @@ export function checkSeedOffline(seedDir, platform) {
 }
 
 if (isMain()) {
+  const dryRun = args.includes('--dry-run')
   const profileId = opt('--profile') ?? process.env.FAMILIAR_PROFILE ?? 'open'
   process.env.FAMILIAR_PROFILE = profileId // package_core.mjs / build_env.mjs 据此找 profiles/out/<档>.env
   let variants
-  try { variants = loadProfile(profileId) } catch (e) { console.error(e.message); process.exit(2) }
+  try { variants = loadProfile(profileId, repo, dryRun) } catch (e) { console.error(e.message); process.exit(2) }
   const table = variants.windows ?? {}
   const variantId = opt('--variant') ?? opt('--locale') ?? 'zh'
   if (!table[variantId]) { console.error(`档 ${profileId} 的 --variant / --locale 只能是 ${Object.keys(table).join(' / ') || '（没有 windows 段）'}`); process.exit(2) }
@@ -291,7 +322,7 @@ if (isMain()) {
   try { uv = resolveUv(opt('--uv')) } catch (e) { uv = { error: e.message } }
   // --dry-run：命令行自证用。打印解析出的变体与 electron-builder 关键配置，之后一行都不执行（不 npm ci、不 tsc、不写 build-info.json、不打包）
   const legacy = legacySchemes(profileId, vt.url_scheme)
-  if (args.includes('--dry-run')) {
+  if (dryRun) {
     const pkgBuild = JSON.parse(readFileSync(join(win, 'package.json'), 'utf8')).build
     const cfg = builderConfig(pkgBuild, vt, legacy, platform)
     console.log(`dry-run：档 ${profileId}，变体 ${variantId}（不 npm ci、不 tsc、不打包）`)

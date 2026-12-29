@@ -8,6 +8,7 @@ from ...guard.safety import iso_local
 from ...base.textclip import tool_result_limits
 from ...base import textread
 from ...base.tool_api import Action, action_tool, as_list
+from ...jobs import bg
 from .. import ToolRegistry
 from .._schema import INT, STR, STRS, USER_FACING
 
@@ -25,7 +26,7 @@ async def memory_search(app, ctx, a):
     raw_top = a.get("top_k")
     top_k = int(raw_top) if raw_top is not None and str(raw_top).strip() not in ("", "None") else None
     top_k, n = app.memory.recall_limits(top_k=top_k)
-    hits = app.memory.search_many(qs, top_k=top_k)
+    hits = await bg.current().thread(app.memory.search_many, qs, top_k, kind="history_read", name="memory_search")
     return {"hits": [{**h, "text": h["text"][:n]} for h in hits]}
 
 
@@ -168,6 +169,8 @@ async def _memory_get(app, ctx, a):
 
 async def _memory_explain(app: "App", ctx, a):
     """一条记忆从哪来、被什么取代（H1）。ref 可以是 claim id（带不带 [ ] / mem: 前缀都认）、MEMORY.md#L<行>、日记路径或检索结果 ref。"""
+    from ...mem.memory import display_brand
+
     ref, warn = norm_ref(a.get("ref"))
     if not ref:
         return _ref_miss(str(a.get("ref") or "").strip(), warn)
@@ -182,11 +185,11 @@ async def _memory_explain(app: "App", ctx, a):
             cur = app.db.one("SELECT * FROM memory_claims WHERE claim_id=?", (prev,))
             if not cur or not app.memory.visible_claims([cur]):
                 break
-            chain.append({"claim_id": cur["claim_id"], "text": cur["text"], "status": cur["status"]})
+            chain.append({"claim_id": cur["claim_id"], "text": display_brand(cur["text"]), "status": cur["status"]})
         successors = app.db.all("SELECT claim_id, text, status, source, quote FROM memory_claims WHERE supersedes_claim_id=?", (ref,))
-        later = [{"claim_id": row["claim_id"], "text": row["text"], "status": row["status"]}
+        later = [{"claim_id": row["claim_id"], "text": display_brand(row["text"]), "status": row["status"]}
                  for row in app.memory.visible_claims(successors) if row["claim_id"] not in seen]
-        return {"claim_id": ref, "kind": c["kind"], "text": c["text"], "status": c["status"], "source": c["source"], "quote": c["quote"],
+        return {"claim_id": ref, "kind": c["kind"], "text": display_brand(c["text"]), "status": c["status"], "source": c["source"], "quote": display_brand(c["quote"]),
                 "run_id": c["run_id"], "recorded_at": iso_local(app, c["created_at"]),
                 "replaces": chain, "replaced_by": later}
     found = app.memory.read(ref)
@@ -194,7 +197,8 @@ async def _memory_explain(app: "App", ctx, a):
     if not found or not text:
         return _ref_miss(ref, warn)
     recent = app.db.all("SELECT claim_id, kind, text, source, quote, status FROM memory_claims ORDER BY created_at DESC LIMIT 200")
-    near = [x for x in app.memory.visible_claims(recent) if _overlap(x["text"], text) >= 0.3][:5]
+    near = [{**x, "text": shown, "quote": display_brand(x["quote"])} for x in app.memory.visible_claims(recent)
+            if _overlap(shown := display_brand(x["text"]), text) >= 0.3][:5]
     path = found["path"]
     hist: list[str] = []
     if path and app.ws.has_git():
@@ -203,7 +207,7 @@ async def _memory_explain(app: "App", ctx, a):
         app.ws.flush()
         blocked, exclude = rules(app.db)
         history = app.ws._git("log", "-5", "--format=%h %ad %s", "--date=short", "--", path, check=False).stdout.splitlines()
-        hist = [line for line in history if not term_hit(line, blocked, exclude)]
+        hist = [display_brand(line) for line in history if not term_hit(line, blocked, exclude)]
     return {"ref": ref, "text": text[:2000], "supporting_claims": near, "file_history": hist,
             "note": "supporting_claims 是记忆整理时抽出、带原话出处的条目；file_history 是这个文件最近的改动记录。"}
 

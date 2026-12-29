@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -113,6 +114,57 @@ async def test_platform_retest_locks_failed_provider_and_changes_no_config(serve
         await app.close()
 
 
+async def test_platform_preference_after_engine_chat_uses_configured_primary(server, tmp_path, monkeypatch):
+    from test_engines import FakeEngine
+    from test_model_sources import _assert_device_capacity, _expect_source_updates
+
+    strata = await FakeEngine("strata", ["qwen-chat"]).start()
+    monkeypatch.setattr(engines, "PORTS", (("strata", strata.port),))
+    monkeypatch.setattr(engines, "SCRIPT", None)
+    monkeypatch.setattr(engines, "lan_hosts", lambda: [])
+    (tmp_path / "config.toml").write_text(
+        '[models]\nchat = "primary"\nfallback = ["secondary"]\n'
+        f'[[providers]]\nname = "ds"\nbase_url = "{server.url}/ds/v1"\n'
+        'models = ["primary"]\nconcurrency = 4\nupstream = { primary = "deepseek-chat" }\n'
+        f'[[providers]]\nname = "strata"\nbase_url = "{strata.url}/v1"\n'
+        'models = ["secondary"]\nconcurrency = 1\nupstream = { secondary = "qwen-chat" }\n')
+    app = make_app(tmp_path)
+    ms = app.model_sources
+
+    async def select(**target):
+        req = {"action": "verify_and_use", "rev": ms.view(refresh=False)["order_rev"], **target}
+        return await settle_recover(app, await app.rpc_call("models.recover", req))
+
+    try:
+        assert ms.view(refresh=False)["sources"][0]["model"] == "deepseek-chat"
+        await _assert_device_capacity(app, 4)
+        other = (await add(app, server, "lan", KEY_A))["id"]
+        found = await app.rpc_call("models.discover", {})
+        engine = next(e for e in found["engines"] if e.get("port") == strata.port)
+        async with _expect_source_updates(app, devices=1):
+            assert (await select(engine_id=engine["engine_id"], model=engine["model"]))["ok"]
+        assert ms.platform_chat_target()["provider_name"] == "strata"
+        await _assert_device_capacity(app, 1)
+        current = ms.view(refresh=False)["sources"][0]
+        assert (current["model"], current["default_model"]) == ("qwen-chat", "deepseek-chat")
+        assert (await app.llm.chat([{"role": "user", "content": "hi"}], role="chat")).provider == "strata"
+        assert (await select(source_id=other))["ok"]
+        assert app.llm.served_chat()[1] == "strata"  # 中间没有在其他来源发消息
+        assert next(s for s in ms.view(refresh=False)["sources"] if s["id"] == PLATFORM)["model"] == "deepseek-chat"
+        assert (await select(source_id=PLATFORM))["ok"]
+        assert ms.platform_chat_target()["provider_name"] == "ds"
+        await _assert_device_capacity(app, 4)
+        assert ms.view(refresh=False)["sources"][0]["model"] == "deepseek-chat"
+        assert (await app.llm.chat([{"role": "user", "content": "hi"}], role="chat")).provider == "ds"
+        server.mode["ds"] = "down"
+        assert (await app.llm.chat([{"role": "user", "content": "hi"}], role="chat")).provider == "strata"
+        assert ms.view(refresh=False)["sources"][0]["model"] == "qwen-chat"
+    finally:
+        await app.llm.aclose()
+        await app.close()
+        await strata.runner.cleanup()
+
+
 async def test_setup_test_rejects_placeholders_and_selects_single_platform(server, tmp_path):
     from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolContext, bind
 
@@ -140,6 +192,9 @@ async def test_recover_verify_enables_pins_and_sets_recovery(server, tmp_path):
         a = (await add(app, server, "a", KEY_A))["id"]
         b = (await add(app, server, "b", KEY_B))["id"]
         await app.rpc_call("models.order", {"order": [a, b, PLATFORM], "disabled": [a, PLATFORM]})
+        app.model_sources.mark_served(b)
+        before = app.model_sources.view(refresh=False)
+        assert before["active_id"] == b and before["last_served_id"] == b
         server.mode["a"] = "ok"
         rev = app.model_sources.view(refresh=False)["order_rev"]
         r = await settle_recover(app, await app.rpc_call("models.recover", {"action": "verify_and_use", "source_id": a, "rev": rev}))
@@ -147,8 +202,35 @@ async def test_recover_verify_enables_pins_and_sets_recovery(server, tmp_path):
         v = app.model_sources.view(refresh=False)
         assert v["sources"][0]["id"] == a and next(s for s in v["sources"] if s["id"] == a)["enabled"]
         assert v["preferred_id"] == a and v["chat_state"] == "ready" and v["recovery"]["state"] == "ready"
+        assert v["active_id"] == a and v["last_served_id"] == b
         assert v["recovery"]["recommended_action"] == "none"
         assert v["recovery"]["version"] == 2 and v["recovery"]["single_commit"] is True and v["recovery"]["precise_targets"] is True
+    finally:
+        await app.llm.aclose()
+        await app.close()
+
+
+async def test_order_changes_active_route_but_preserves_last_served(server, tmp_path):
+    app = make_app(tmp_path / "pam")
+    try:
+        a = (await add(app, server, "a", KEY_A))["id"]
+        b = (await add(app, server, "b", KEY_B))["id"]
+        await app.rpc_call("models.order", {"order": [a, b, PLATFORM], "disabled": [PLATFORM]})
+        app.model_sources.mark_served(a)
+        before = app.model_sources.view(refresh=False)
+        assert before["preferred_id"] == a and before["active_id"] == a and before["last_served_id"] == a
+
+        after = await app.rpc_call("models.order", {"order": [b, a, PLATFORM], "disabled": [PLATFORM]})
+        assert after["preferred_id"] == b and after["active_id"] == b
+        assert after["last_served_id"] == a
+
+        ap = next(p for p in app.cfg.providers if p.name.endswith("#" + a))
+        app.llm.health.invalidate({ap.name})
+        unknown_first = await app.rpc_call("models.order", {"order": [a, b, PLATFORM], "disabled": [PLATFORM]})
+        by_id = {row["id"]: row for row in unknown_first["sources"]}
+        assert by_id[a]["availability"] == "unverified" and by_id[b]["availability"] == "ready"
+        assert unknown_first["preferred_id"] == a and unknown_first["active_id"] is None
+        assert unknown_first["in_use"] == a and unknown_first["last_served_id"] == a
     finally:
         await app.llm.aclose()
         await app.close()
@@ -575,6 +657,36 @@ async def _install_case(tmp_path, monkeypatch, models: list[str]):  # noqa: F811
     return fake, marker
 
 
+@pytest.mark.parametrize("requested", ["requested-B", None])
+async def test_blocked_install_cannot_substitute_running_model(tmp_path, monkeypatch, requested):
+    fake, _ = await _install_case(tmp_path, monkeypatch, ["qwen-chat"])
+    app = make_app(tmp_path / "pam")
+
+    async def disk_full(model=None):
+        assert model == requested
+        return {"ok": False, "already_running": True, "port": fake.port, "fail_code": "disk",
+                "reason": "磁盘不足", "strata_model": "IQ3_XXS"}
+
+    monkeypatch.setattr(engines, "install_plan", disk_full)
+    try:
+        before = app.model_sources._load()
+        req = {"action": "install_and_use"}
+        if requested:
+            req["model"] = requested
+        result = await app.rpc_call("models.recover", req)
+        if requested:
+            assert not result["ok"] and result["state"] == "blocked"
+            assert result["stage"] == "planning" and result["plan"]["fail_code"] == "disk"
+            assert app.model_sources._load() == before
+        else:
+            assert result["ok"] and result["state"] == "ready"
+            assert app.model_sources._load()["items"][0]["model"] == "qwen-chat"
+    finally:
+        await fake.runner.cleanup()
+        await app.llm.aclose()
+        await app.close()
+
+
 async def test_install_plan_model_binds_actual_published_chat_model(tmp_path, monkeypatch):
     from pam.model import recovery
 
@@ -999,6 +1111,13 @@ async def test_recover_platform_updates_only_target_provider_health(tmp_path, mo
             pending = [t for t in bg_tasks("model_sources.") if not t.done()]
             if pending:
                 await asyncio.gather(*pending, return_exceptions=True)
+            target_a = {"provider_name": "pa", "endpoint": engines.normalize_endpoint(a.url + "/v1"),
+                        "alias": alias, "wire_model": "chat-model"}
+            caps = app.model_sources.platform_capability_checks(target_a)
+            assert {c["id"] for c in caps} >= {"json_schema", "vision"}
+            saved_caps = app.model_sources._load()["platform_capabilities"]
+            assert saved_caps[app.model_sources._platform_cap_key(target_a)]["checks"] == caps
+            assert a.calls
             assert b.calls == []
             # 默认前台聊天命中刚才选择的 A（即使配置顺序 A 在前、B 也在）
             a.calls.clear()
@@ -1355,6 +1474,30 @@ async def test_install_handoff_failure_pid_failure_and_next_recovery(tmp_path, m
     finally:
         await app.llm.aclose()
         await app.close()
+
+
+@pytest.mark.parametrize("lang", ["zh", "en"])
+@pytest.mark.parametrize("stage,reason", [("verifying", "verify_failed"), ("saving", "save_failed")])
+async def test_recovery_exception_stays_out_of_models_updated(mapp, server, monkeypatch, caplog, lang, stage, reason):
+    from pam.model import model_errors, recovery
+
+    mapp.cfg.language = lang
+    sid = (await add(mapp, server, "a", KEY_A))["id"]
+    error = OSError(5, "OSError reading file", "/tmp/private/provider.json")
+    if stage == "verifying":
+        monkeypatch.setattr(mapp.model_sources, "retest", AsyncMock(side_effect=error))
+    else:
+        monkeypatch.setattr(recovery, "commit_verified_target", Mock(side_effect=error))
+
+    result = await settle_recover(mapp, await mapp.rpc_call("models.recover", {"action": "verify_and_use", "source_id": sid}))
+    events = [e["payload"]["recovery"] for e in mapp.bus.since(0) if e["event"] == "models.updated"
+              and e["payload"].get("recovery", {}).get("operation_id") == result["operation_id"]]
+    failed, = [op for op in events if op["state"] == "failed"]
+    assert failed["stage"] == stage and failed["reason_code"] == reason
+    assert failed["error"] == model_errors.message(reason, lang) == recovery._current_op(mapp)["error"]
+    assert not failed.get("error_detail")
+    assert all(text not in json.dumps(events) for text in ("/tmp/", "provider.json", "OSError", "Errno", "Traceback"))
+    assert any(record.exc_info and record.exc_info[1] is error for record in caplog.records)
 
 
 async def test_commit_transaction_exception_terminal_and_recoverable(server, tmp_path, monkeypatch):
@@ -1718,24 +1861,27 @@ async def test_verify_registered_source_with_invalid_saved_model_or_empty_candid
         await app.close()
 
 
-async def test_commit_sync_failure_reports_actual_second_error(server, tmp_path, monkeypatch):
-    from pam.model import recovery
+@pytest.mark.parametrize("lang", ["zh", "en"])
+async def test_commit_sync_failure_logs_second_error_and_localizes_result(server, tmp_path, monkeypatch, caplog, lang):
+    from pam.model import model_errors, recovery
 
     app = make_app(tmp_path / "pam")
     try:
+        app.cfg.language = lang
         a = (await add(app, server, "a", KEY_A))["id"]
         app.model_sources.sync(force=True)
         rev = app.model_sources.view(refresh=False)["order_rev"]
         op, _ = recovery.begin_operation(app, "verify_and_use", stage="saving", rev=rev, source_id=a)
         orig_sync = app.model_sources.sync
         calls = []
+        second = RuntimeError("第二次同步失败 /tmp/private/provider.json")
 
         def flaky_sync(*args, **kwargs):
             calls.append((args, kwargs))
             if len(calls) == 1:
                 raise RuntimeError("第一次同步失败")
             if len(calls) == 2:
-                raise RuntimeError("第二次同步失败")
+                raise second
             return orig_sync(*args, **kwargs)
         monkeypatch.setattr(app.model_sources, "sync", flaky_sync)
         res = recovery.commit_verified_target(app, op["operation_id"],
@@ -1743,7 +1889,13 @@ async def test_commit_sync_failure_reports_actual_second_error(server, tmp_path,
         assert len(calls) == 2
         assert res["ok"] is False and res["state"] == "failed" and res["stage"] == "saving"
         assert res["reason_code"] == "sync_failed" and res["saved"] is True
-        assert "第二次同步失败" in res["error"] and "第一次同步失败" not in res["error"]
+        assert any(record.exc_info and record.exc_info[1] is second for record in caplog.records)
+        failed, = [e["payload"]["recovery"] for e in app.bus.since(0) if e["event"] == "models.updated"
+                   and e["payload"].get("recovery", {}).get("operation_id") == op["operation_id"]
+                   and e["payload"]["recovery"]["state"] == "failed"]
+        assert res["error"] == res["recovery"]["error"] == failed["error"] == model_errors.message("sync_failed", lang)
+        blob = json.dumps([res, failed], ensure_ascii=False)
+        assert all(text not in blob for text in ("第一次同步失败", "第二次同步失败", "RuntimeError", "/tmp/", "provider.json", "Traceback"))
         raw = engines._state(app)["recovery"]
         assert raw["operation_id"] == op["operation_id"] and raw["state"] == "failed"
         assert raw["reason_code"] == "sync_failed"

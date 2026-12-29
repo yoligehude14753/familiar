@@ -66,6 +66,34 @@ async def test_long_report_in_chat_goes_to_feed_short_letter_does_not(app, fake_
     assert next(x for x in [unit_out(app.feed.unit(manual["unit_id"]))])["card"] is None
 
 
+async def test_scan_receipt_stays_in_chat_and_does_not_hide_a_real_report(app, fake_llm):
+    title, receipt = "2026 年终总结", "已按 07:14 的扫描结果挂出"
+    app.session_store.main_session_id()
+    fake_llm.push(tool_call("widget", action="result", shape="report", title=title, body_md=receipt), tokens)
+    result = await app.agent.run_turn("展示年终总结", session_id="main")
+    card = next(p for p in result["presentations"] if p["kind"] == "letter")
+    assert card["data"]["shape"] == "report" and card["data"]["body_preview"] == receipt
+    assert card["data"]["points"] == [] and outputs(app) == []
+
+    # 已落库的回执不回写，也不留下空日期。
+    legacy = app.feed.add_unit(title, receipt, origin="output", links={"artifact_id": card["data"]["artifact_id"]})
+    listing = await rpc(app).call("feed.list", {})
+    assert listing["editions"] == listing["days"] == []
+    assert app.feed.unit(legacy["unit_id"])["body_md"] == receipt
+
+    highlight = "今年有 85 天使用了 AI 助手。"
+    fake_llm.push(tool_call("widget", action="result", shape="report", title=title, points=[highlight], body_md=receipt), tokens)
+    await app.agent.run_turn("总结今年的使用情况", session_id="main")
+    listed = [u for e in (await rpc(app).call("feed.list", {}))["editions"] for u in e["units"]]
+    assert [(u["title"], u["body"], u["card"]["kind"]) for u in listed] == [(title, highlight, "letter")]
+
+
+@pytest.mark.parametrize("s", ["已按 7:14 的扫描结果挂出。", "已根据 21：08 的扫描结果更新", "基于扫描结果生成"])
+def test_only_standalone_scan_receipts_are_excluded(s):
+    assert feed_output.is_scan_receipt(s)
+    assert not feed_output.is_scan_receipt(s + "今年完成了 18 个项目。")
+
+
 async def test_report_or_not_is_what_the_model_said_not_a_char_count(app, fake_llm):
     """D-06：是不是长报告看交结果时说的 shape，不数字数；线上覆盖里留着旧的 report_min_chars 也不报错。"""
     f = app.cfg.data_dir / "design" / "policies" / "output.toml"

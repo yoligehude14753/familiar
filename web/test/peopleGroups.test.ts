@@ -11,13 +11,46 @@ import assert from 'node:assert/strict'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { append, appendMembers, askSlot, rest, withoutAsk, type Ask, type CircleRow, type Home, type Paged, type RosterRow } from '../src/lib/peopleGroups'
-import { AskSlot } from '../src/pages/People'
+import { CoreCtx } from '../src/lib/core'
+import { cacheKey, queryCache } from '../src/lib/jobs'
+import { AskSlot, PeopleHits, PeopleSection, visibleRosterRow } from '../src/pages/People'
 
 const person = (slug: string): RosterRow => ({ kind: 'person', slug, display_name: slug, nickname: '', first_name: '', summary: '' })
 const page = (slugs: string[], total: number): Paged<RosterRow> => ({ rows: slugs.map(person), total })
 const ask = (pair_id: string, why: string, a = 'zhou-qing', b = 'qing-work'): Ask => ({ id: pair_id, pair_id, why, a: person(a), b: person(b) })
 const firstScreen = (asks: Ask[]): Home => ({ circles: { rows: [], total: 0 }, loose: { rows: [], total: 0 }, folded: false, ask: asks })
 const slotCount = (html: string) => (html.match(/pp-ask-slot/g) ?? []).length
+
+test('记忆搜索按真实类型分组，只有圈子时不画人物标题，过滤旧本人页后不占命中数', () => {
+  const render = (rows: RosterRow[]) => renderToStaticMarkup(createElement(PeopleHits, { rows: rows.filter(visibleRosterRow), q: 'crossdive' }))
+  const group: RosterRow = { ...person('crossdive'), kind: 'group', display_name: 'crossdive 的 X 曝光计划' }
+  const me = { ...person('真名'), summary: '你本人（长期记忆与近况里记的名字）。' }
+  const other = { ...person('同事'), summary: '和你本人一起开会' }
+  assert.deepEqual([me, person('你本人')].filter(visibleRosterRow), [])
+  assert.equal(render([me, person('你本人')]), '')
+  assert.match(render([group]), />圈子<.*crossdive 的 X 曝光计划/s)
+  assert.doesNotMatch(render([group, me]), />人物<|真名/)
+  assert.match(render([other, group]), />圈子<.*曝光计划.*>人物<.*同事.*和你本人一起开会/s)
+  assert.doesNotMatch(render([other]), />圈子</)
+})
+
+test('本人不出现在首页人物、圈子联系人或合并提问中，更多人数仍按原始分页计算', () => {
+  const key = cacheKey('people.page', '{"part":"home"}')
+  const me = { ...person('本人姓名'), summary: '你本人（记忆中记录的名字）。' }
+  const view = firstScreen([{ ...ask('a', '同名'), a: me }])
+  view.loose = { rows: [me], total: 1 }
+  const render = () => {
+    queryCache.set(key, view)
+    return renderToStaticMarkup(createElement(CoreCtx.Provider, { value: { info: { state: 'connected' } } as never }, createElement(PeopleSection)))
+  }
+  try {
+    assert.match(render(), /暂无人物/)
+    view.circles = { rows: [{ ...person('小组'), kind: 'group', members: { rows: [me, person('小周')], total: 4 } }], total: 1 }
+    const html = render()
+    assert.doesNotMatch(html, /本人姓名|你本人|同一个人|>人物</)
+    assert.match(html, /小周.*更多（还有 2 人）/s)
+  } finally { queryCache.delete(key) }
+})
 /** 渲染出来的元素树里的点击回调，按出现顺序（AskSlot 不用 hook，可以直接当函数调） */
 function clicks(node: unknown, out: Array<() => void> = []): Array<() => void> {
   if (!node || typeof node !== 'object') return out

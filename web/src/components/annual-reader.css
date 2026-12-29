@@ -1,4 +1,4 @@
-.annual-reader, .dialog.annual-viewer {
+.annual-reader, .overlay.dialog-overlay.annual-viewer > .dialog.annual-viewer {
   --ink: #1c1527;
   --peach: #ffbb89;
   background: var(--ink);
@@ -9,57 +9,147 @@
   box-sizing: border-box;
   container-type: inline-size;
 }
-.annual-reader { width: min(100%, clamp(332px, 42dvh, 404px)); }
-.annual-reader:has(.annual-head:only-child)::after { content: ''; display: block; aspect-ratio: 9 / 16; margin-bottom: 59px; }
-.overlay.dialog-overlay.annual-viewer { padding: 0; background: #100b19ef; }
-.overlay.annual-viewer .dialog.annual-viewer {
-  padding: 0 8px;
-  border: none;
-  width: min(100vw, max(310px, calc(56.25dvh - 58px)));
-  max-height: 100dvh;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  --squircle-radius: 22px;
+.annual-reader, .card-frame:has(> .card-host > .annual-reader) { width: min(100%, 367px); }
+@media (761px <= width < 1360px) {
+  .annual-reader, .card-frame:has(> .card-host > .annual-reader) { width: min(100%, 340px); }
 }
-.annual-head, .dialog.annual-viewer .dialog-head {
-  display: flex; gap: 6px; align-items: center; height: 52px;
-  margin: 0; padding: 0 0 0 9px; background: transparent; top: 0;
+/* 加载、阅读和全屏占位都按相同纸宽留出整张海报。 */
+.annual-paper, .annual-placeholder { width: 100%; aspect-ratio: 9 / 16; }
+.annual-reader[data-turnable=true] > .annual-placeholder { margin-bottom: 52px; }
+.overlay.dialog-overlay.annual-viewer:has(> .dialog.annual-viewer) {
+  --yt: max(12px, env(safe-area-inset-top, 0px));
+  --yb: max(12px, env(safe-area-inset-bottom, 0px));
+  --fit: min(432px, (100dvh - var(--yt) - var(--yb) - 104px) * 9 / 16);
+  padding: var(--yt) env(safe-area-inset-right, 0px) var(--yb) env(safe-area-inset-left, 0px);
+  background: #100b19ef;
 }
-.annual-head strong, .dialog.annual-viewer h2 {
-  flex: 1; font-size: 16px; font-weight: 680; color: inherit;
-  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+.overlay.dialog-overlay.annual-viewer > .dialog.annual-viewer {
+  width: min(100%, max(288px, var(--fit) + 16px)); max-height: 100%; border: 0;
+}
+.dialog.annual-viewer > .annual-paper {
+  width: min(100%, var(--fit)); margin-inline: auto;
+}
+.annual-reader > .annual-head, .overlay.dialog-overlay.annual-viewer > .dialog.annual-viewer > .dialog-head {
+  display: flex; gap: 6px; align-items: center; height: 52px; min-height: 52px; box-sizing: border-box;
+  margin: 0; padding: 0 0 0 12px; background: transparent; top: 0;
+}
+.annual-head strong, .dialog.annual-viewer .dialog-head h2 {
+  flex: 1; font: 600 16px/20px var(--font); color: inherit; min-width: 0; white-space: nowrap;
 }
 :is(.annual-reader, .dialog.annual-viewer) button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex: none;
   margin: 0; padding: 0; cursor: pointer; border: none; background: none;
-  color: inherit; font: inherit; border-radius: 50%; width: 38px; height: 38px;
+  color: inherit; font: inherit; border-radius: 50%; width: 44px; height: 44px;
+  -webkit-tap-highlight-color: transparent;
 }
 :is(.annual-reader, .dialog.annual-viewer) .annual-send {
-  background: #fff4df; color: var(--ink); font-size: 14px; font-weight: 650;
-  width: auto; padding: 0 13px; height: 34px; border-radius: 18px;
+  position: relative; width: auto; height: 30px; padding: 0 10px; gap: 4px;
+  background: #fff4df; color: var(--ink); border-radius: 999px; font: 600 13px/18px var(--font);
 }
-.annual-expand svg, .annual-turn svg { pointer-events: none; width: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.annual-paper { aspect-ratio: 9 / 16; overflow: hidden; border-radius: 15px; background: #342346; }
+/* 以胶囊中心为准，上下各可点 22px，左右不侵入相邻按钮。 */
+.annual-send::before {
+  content: ''; position: absolute; inset: calc(50% - 22px) 0;
+}
+@media (max-width: 640px) {
+  .annual-head strong, .dialog.annual-viewer .dialog-head h2 { font-size: 15px; }
+  .overlay.dialog-overlay.annual-viewer > .dialog.annual-viewer > .dialog-head { padding-left: 8px; }
+}
+/* 菜单属于外壳，与全屏按钮间隔 4px。 */
+.card-frame.has-dots .annual-head { padding-right: 48px; }
+.card-frame:has(> .card-host > .annual-reader) > .card-dots {
+  top: 4px; width: 44px; height: 44px; color: #fff8ed; opacity: 1;
+  -webkit-tap-highlight-color: transparent;
+}
+.card-frame:has(> .card-host > .annual-reader) > .card-dots:focus-visible { outline: 2px solid #ffcc93; outline-offset: 1px; }
+.annual-head button, .card-frame:has(> .card-host > .annual-reader) > .card-dots {
+  transition: color var(--dur-fast), background-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+/* 按钮可见底色为圆形，点击区仍覆盖四角。 */
+.annual-head .annual-expand, .annual-strip button, .dialog:is(.annual-viewer, .annual-letter) .dialog-close { position: relative; }
+.annual-head .annual-expand::before, .annual-strip button::after,
+.dialog:is(.annual-viewer, .annual-letter) .dialog-close::before,
+.card-frame:has(> .card-host > .annual-reader) > .card-dots::before {
+  content: ''; position: absolute; inset: 0; border-radius: 0;
+}
+.annual-expand svg, .annual-turn svg {
+  pointer-events: none; width: 20px; height: 20px; fill: none; stroke: currentColor;
+  stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+}
+.annual-paper { position: relative; overflow: hidden; border-radius: 15px; background: #342346; }
 .annual-paper iframe { display: block; width: 100%; height: 100%; border: 0; transform: translateX(var(--pull, 0px)); transition: transform .19s ease-out; }
+.annual-reader > .annual-paper iframe { pointer-events: none; }
+/* 信封仍由模板绘制，点击区对齐 405 × 720 画布上信封按钮的中心 (202.5, 608)。 */
+.annual-reader .annual-paper .annual-read {
+  position: absolute; left: 50%; top: calc(100% * 608 / 720); transform: translate(-50%, -50%);
+  width: calc(100% * 161 / 405); height: max(44px, 100% * 48 / 720); border-radius: 999px;
+}
+.annual-reader .annual-paper .annual-read:lang(en) { width: calc(100% * 208 / 405); }
 .annual-paper[data-turnable=true] { touch-action: pan-y pinch-zoom; cursor: grab; user-select: none; }
-.annual-paper[data-turnable=true] iframe { pointer-events: none; }
 .annual-paper[data-pulling] { cursor: grabbing; }
 .annual-paper[data-pulling] iframe { transition: none; }
-.annual-strip { display: grid; grid-template-columns: 12% repeat(6, 1fr) 12%; align-items: center; height: 48px; }
-:is(.annual-reader, .dialog.annual-viewer) .annual-turn { background: #ffffff12; width: min(100%, 38px); justify-self: center; }
-.annual-strip .annual-turn[aria-disabled=true] { opacity: .35; cursor: default; }
-:is(.annual-reader, .dialog.annual-viewer) .annual-stop {
-  width: 100%; height: 38px; border-radius: 8px;
+.annual-reader .annual-strip, .dialog.annual-viewer .annual-strip {
+  display: grid; grid-template: 44px / 44px minmax(0, 1fr) 44px; gap: 0; box-sizing: border-box;
+  align-items: center; padding: 4px 2px; height: 52px;
 }
-.annual-stop::before { content: ''; height: 4px; border-radius: 4px; width: 82%; background: #ffffff30; }
-.annual-stop[aria-current]::before { background: linear-gradient(100deg, #bc83ff, #ff9173, #ffd49f); }
+.annual-turn-face {
+  display: grid; place-items: center; width: 100%; height: 100%;
+  border-radius: 50%; background: #ffffff14; pointer-events: none;
+}
+.annual-strip .annual-turn[aria-disabled=true] { opacity: .35; cursor: default; }
+.annual-count {
+  justify-self: center; font: 600 14px/20px var(--font);
+  font-variant-numeric: tabular-nums; color: #c8c1cf; white-space: nowrap;
+}
+.annual-count > [aria-hidden] { display: flex; gap: 6px; }
+.annual-count b { font-weight: 600; color: #fff8ed; }
 .annual-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 :is(.annual-reader, .dialog.annual-viewer) :focus-visible { outline: 2px solid #ffcc93; outline-offset: 1px; }
 @media (hover:hover) {
-  :is(.annual-reader, .dialog.annual-viewer) button:hover:not([aria-disabled=true]) { background: #ffffff21; color: white; }
+  .card-frame:has(> .card-host > .annual-reader) > .card-dots:hover,
+  :is(.annual-reader, .dialog.annual-viewer) button:hover:not(.annual-turn) { background: #ffffff21; color: white; }
+  .annual-turn:hover:not([aria-disabled=true]) .annual-turn-face { background: #ffffff24; }
   :is(.annual-reader, .dialog.annual-viewer) button.annual-send:hover { background: var(--peach); color: var(--ink); }
 }
+.card-frame:has(> .card-host > .annual-reader) > .card-dots:active,
+:is(.annual-reader, .dialog.annual-viewer) button:active:not([aria-disabled=true]) { box-shadow: inset 0 0 0 2px #ffcc93; }
 @media (prefers-reduced-motion: reduce) {
   .annual-paper iframe { transition: none; }
   .overlay.annual-viewer, .dialog.annual-viewer { animation: none; }
+}
+
+.overlay.dialog-overlay.annual-letter:has(> .dialog.annual-letter) {
+  padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  background: rgb(25 20 32 / .52);
+}
+.overlay.dialog-overlay.annual-letter > .dialog.annual-letter {
+  --letter-x: 24px;
+  width: min(600px, 100%); max-height: min(760px, 100%); padding: 0; border: 0;
+  border-radius: 20px; overflow-y: auto; overscroll-behavior: contain; color: #49382d; background: #fffaf0;
+}
+.overlay.dialog-overlay.annual-letter > .dialog.annual-letter > .dialog-head {
+  position: sticky; top: 0; z-index: 1; margin: 0; min-height: 56px;
+  padding: 6px 8px 6px var(--letter-x); background: inherit;
+}
+.dialog.annual-letter > .dialog-head h2 { font: 600 17px/24px var(--font); color: inherit; }
+.dialog.annual-letter .dialog-close { width: 44px; height: 44px; color: inherit; background: transparent; }
+.dialog.annual-letter .dialog-close:hover { background: #87503312; }
+.dialog.annual-letter .dialog-close:focus-visible { outline: 2px solid #875033; outline-offset: 1px; }
+.dialog.annual-letter > .annual-paper, .dialog.annual-letter > .annual-strip { display: none; }
+.dialog.annual-letter > article {
+  padding: 4px var(--letter-x) 28px; overflow-wrap: anywhere;
+  font: 400 clamp(14px, 4.1vw, 16px)/1.8 "Songti SC", "STSong", "SimSun", serif;
+}
+.dialog.annual-letter > article b { display: block; color: #88502e; font: 600 12px/18px var(--font); letter-spacing: .04em; margin-bottom: 16px; }
+.dialog.annual-letter > article time { white-space: nowrap; }
+.dialog.annual-letter > article p { margin: 0; white-space: pre-line; }
+.dialog.annual-letter > article p + p { margin-top: .85em; }
+.dialog.annual-letter > article p.by { margin-top: 24px; text-align: right; }
+@media (max-width: 640px) {
+  .overlay.dialog-overlay.annual-letter:has(> .dialog.annual-letter) {
+    padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+             max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .overlay.dialog-overlay.annual-letter > .dialog.annual-letter {
+    --letter-x: clamp(12px, 4.1vw, 16px); max-height: 100%; border-radius: 16px;
+  }
 }

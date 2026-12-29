@@ -9,7 +9,7 @@
 // share.pending.set / get / clear（算力口令跨 origin 的唯一通道）、share.check、clipboard.share_code。
 // 权限页（settings-permissions 4.15）：permissions.get 另带 actions/system/needs_restart；permissions.set {key,value}、permissions.request {item}、
 // permissions.open {item: screen_recording/full_disk_access/accessibility/automation/notifications}、app.relaunch；状态变了原生调 pamNative.setPermissions(obj)。
-// 被屏蔽的 App：permissions.get 带 blocked_apps [名字]；permissions.blocked_apps.add {name} / .remove {name}。
+// 被屏蔽的 App：permissions.get 带 blocked_apps [{path,name}]；permissions.blocked_apps.add {path?|name?} / .remove {path|name}。
 // 被屏蔽的文件夹（SP-24）：permissions.get 带 blocked_folders [{path,name}]；permissions.blocked.add {path?}（不带 path 弹选文件夹面板）→ {status: added/exists/covered/cancelled, name}、permissions.blocked.remove {path}。
 // OTA：Updater 把新版下载并校验好后，__PAM_NATIVE__.update / pamNative.setUpdate({version,build}) 推给页面，侧边栏显示小标记；
 // 页面 update.get 取当前值、update.install 触发替换重启。
@@ -65,6 +65,14 @@ final class PamWebView: WKWebView {
     }
 }
 
+/// 线程安全的 Core 来源快照：scheme handler 收请求时读取最新一份（连接 / 切换 Core 时主线程更新）。
+private final class CoreURLsSnapshot: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: [String] = []
+    func set(_ v: [String]) { lock.lock(); value = v; lock.unlock() }
+    func get() -> [String] { lock.lock(); defer { lock.unlock() }; return value }
+}
+
 struct CoreWebView: NSViewRepresentable {
     @ObservedObject var state: AppState
     @ObservedObject var ota = Updater.shared  // ready 变了 → updateNSView → pushUpdate
@@ -100,6 +108,7 @@ struct CoreWebView: NSViewRepresentable {
     }
 
     func updateNSView(_ web: WKWebView, context: Context) {
+        context.coordinator.updateCoreURLs()
         context.coordinator.loadIfNeeded(force: false)
         context.coordinator.pushNative()
         context.coordinator.pushUpdate()
@@ -144,6 +153,7 @@ struct CoreWebView: NSViewRepresentable {
         let state: AppState
         weak var web: WKWebView?
         let schemeHandler = AppSchemeHandler()
+        private let coreURLsSnapshot = CoreURLsSnapshot()
         private var loadedMode: ShellPageMode?
         private var loadNumber = 0
         private var pageNav: WKNavigation?
@@ -185,6 +195,14 @@ struct CoreWebView: NSViewRepresentable {
         init(_ state: AppState) {
             self.state = state
             super.init()
+            let snapshot = coreURLsSnapshot
+            schemeHandler.coreURLsProvider = { [weak self] in
+                if Thread.isMainThread, let self {
+                    return MainActor.assumeIsolated { self.currentCoreURLs() }
+                }
+                return snapshot.get()
+            }
+            updateCoreURLs()
             SystemAccess.observe()
             // 原生「重新连接」成功（settings-devices §7.4）：带新会话重新加载页面
             NotificationCenter.default.addObserver(forName: AppState.reloadWebNote, object: nil, queue: .main) { [weak self] _ in
@@ -232,9 +250,16 @@ struct CoreWebView: NSViewRepresentable {
             return String(decoding: d, as: UTF8.self)
         }
 
+        /// 只把未处理的剪贴板口令交给首屏。深链暂存的口令另走 pending_share_code。
+        private var firstOpenClipboardCode: String? {
+            guard state.showsFirstOpen else { return nil }
+            let clip = NSPasteboard.general.string(forType: .string)
+            return FirstOpen.pendingCode(fromClipboard: clip, handled: Store.handledShareCodes)
+        }
+
         /// 首启无凭据。已有绑定时由原生刷新，Web 等待会话，避免两端同时轮换令牌。
         /// transport：统一原生传输桥（协议 1，原生独占令牌刷新 / Noise / 中继 / 文件传输）；capabilities 里新增 native_transport / node_projects。
-        func nativeJSON() -> String { "{\"platform\":\"macos\",\"group\":\(Self.groupJSON),\"node_id\":\"\(Store.nodeID)\",\"display_name\":\(jsonString(Store.displayName)),\"session\":\(sessionJSON()),\"firstOpen\":\(state.showsFirstOpen),\"session_pending\":\(pageMode == .pending),\"core_base\":\(state.pendingCoreBase.map(jsonString) ?? "null"),\"update\":\(updateJSON()),\"app\":\(json(Self.appInfo)),\"update_status\":\(json(Updater.shared.statusDict)),\"notify_prefs\":\(json(Store.notifyPrefs)),\"capabilities\":[\"app_lock\",\"device_verify\",\"dictation\",\"mic\",\"own_machine_ssh\",\"own_familiar\",\"keep_awake\",\"login_item\",\"mcp_oauth\",\"local_core\",\"share_platforms\",\"native_transport\",\"node_projects\"],\"transport\":{\"protocol\":1,\"mode\":\"native\",\"auth\":[\"login\",\"device\",\"refresh\",\"join\"],\"relay_tunnel\":true,\"ws_tunnel\":true},\"app_lock_on\":\(AppLock.shared.configured),\"back_on_cloud\":\(Int(state.backOnCloudAt)),\"custom_entry\":\(customEntryJSON()),\"tab_order\":\(Store.tabOrder.map { json($0) } ?? "null"),\"account_name\":\(jsonString(NSFullUserName())),\"pending_share_code\":\(Store.pendingShareCode.map(jsonString) ?? "null")}" }
+        func nativeJSON() -> String { "{\"platform\":\"macos\",\"group\":\(Self.groupJSON),\"node_id\":\"\(Store.nodeID)\",\"display_name\":\(jsonString(Store.displayName)),\"session\":\(sessionJSON()),\"firstOpen\":\(state.showsFirstOpen),\"session_pending\":\(pageMode == .pending),\"core_base\":\(state.pendingCoreBase.map(jsonString) ?? "null"),\"update\":\(updateJSON()),\"app\":\(json(Self.appInfo)),\"update_status\":\(json(Updater.shared.statusDict)),\"notify_prefs\":\(json(Store.notifyPrefs)),\"capabilities\":[\"app_lock\",\"device_verify\",\"dictation\",\"mic\",\"own_machine_ssh\",\"own_familiar\",\"keep_awake\",\"login_item\",\"mcp_oauth\",\"local_core\",\"share_platforms\",\"native_transport\",\"node_projects\"],\"transport\":{\"protocol\":1,\"mode\":\"native\",\"auth\":[\"login\",\"device\",\"refresh\",\"join\"],\"relay_tunnel\":true,\"ws_tunnel\":true},\"app_lock_on\":\(AppLock.shared.configured),\"back_on_cloud\":\(Int(state.backOnCloudAt)),\"custom_entry\":\(customEntryJSON()),\"tab_order\":\(Store.tabOrder.map { json($0) } ?? "null"),\"account_name\":\(jsonString(NSFullUserName())),\"pending_share_code\":\(Store.pendingShareCode.map(jsonString) ?? "null"),\"first_open_clipboard_code\":\(firstOpenClipboardCode.map(jsonString) ?? "null")}" }
 
         /// 导航完成前不把下一份令牌推给上一份文档。
         func push(_ js: String) {
@@ -350,7 +375,7 @@ struct CoreWebView: NSViewRepresentable {
             Shell.reset(web)
             Dictation.shared.cancel()
             guard AppSchemeHandler.isReady else {
-                showError(L("安装包里没有网页资源（web 目录），这一屏打不开。"))
+                showError(missingFilesHint)
                 return
             }
             // 不依赖 Core 的探测、握手或网络状态。连不上时 Web 仍可换地址、重试、重置。
@@ -358,7 +383,7 @@ struct CoreWebView: NSViewRepresentable {
                 try? await Task.sleep(nanoseconds: Self.pageTimeoutS * 1_000_000_000)
                 guard !Task.isCancelled, let self, self.loadNumber == number else { return }
                 if self.schemeHandler.missingScript {
-                    self.showError(L("应用内页面的主脚本未能启动，请重试。"))
+                    self.showError(self.missingFilesHint)
                 } else {
                     self.offerRetry()
                 }
@@ -396,7 +421,7 @@ struct CoreWebView: NSViewRepresentable {
         private func loadBundle(_ mode: ShellPageMode) {
             guard let web else { return }
             // img / media / iframe 可读取本次会话的 Core 资源；主框架及脚本始终只来自包内。
-            schemeHandler.coreURLs = mode == .session ? [state.pendingCoreBase].compactMap { $0 } + Store.roster.map(\.url) : []
+            updateCoreURLs()
             let ucc = web.configuration.userContentController
             ucc.removeAllUserScripts()
             let script = ShellTrust.nativeAssignment(json: nativeJSON()) + Shell.attentionDefault
@@ -409,7 +434,19 @@ struct CoreWebView: NSViewRepresentable {
             var url = AppSchemeHandler.entryURL
             if loadNumber > 1 { url.append(queryItems: [URLQueryItem(name: "_r", value: String(loadNumber))]) }
             pageNav = web.load(URLRequest(url: url))
-            if pageNav == nil { showError(URLError(.cannotOpenFile).localizedDescription) }
+            if pageNav == nil { showError(retryHint, detail: URLError(.cannotOpenFile).localizedDescription) }
+        }
+
+        /// 不冻结初始 coreURLs：连接 / 切换 Core、名册变化后刷新允许读取的 Core 来源。
+        func currentCoreURLs() -> [String] {
+            let mode = pageMode
+            return mode == .session ? [state.pendingCoreBase].compactMap { $0 } + Store.roster.map(\.url) : []
+        }
+
+        func updateCoreURLs() {
+            let urls = currentCoreURLs()
+            coreURLsSnapshot.set(urls)
+            schemeHandler.coreURLs = urls
         }
 
         /// 冷启动时通知可能早于建窗；首屏挂载后再取一次，确保加入链接传到页面且只消费一次。
@@ -470,13 +507,17 @@ struct CoreWebView: NSViewRepresentable {
             push("window.pamNative && window.pamNative.setSession(\(sessionJSON()));")
         }
 
-        /// 诚实的错误面板（P14）：只在「WKWebView 自己崩了 / 包内前端资源缺失 / 包内首屏真的加载不出来」时出现。
-        /// 只说原生真正收到的错误原文，给「复制日志」「重试」两个按钮；不再有按状态编文案的伪装首屏 / 兜底页。
-        func showError(_ text: String) {
+        private var retryHint: String { L("请重试。如果仍然打不开，请重启 Familiar。") }
+        private var missingFilesHint: String { L("应用界面文件缺失，请重新安装 Familiar。") }
+
+        func showError(_ text: String, detail: String? = nil, canRetry: Bool = true) {
             guard let web else { return }
+            if let detail { NSLog("Page load failed: %@", detail) }
             recordError(text)
             let body = text.htmlEscaped
-            let log = errorLog.suffix(20).joined(separator: "\n").htmlEscaped
+            let retryButton = canRetry
+                ? #"<button type="button" onclick="window.webkit.messageHandlers.pam.postMessage({action:'reload'})">\#(L("重试").htmlEscaped)</button>"#
+                : ""
             let html = """
             <!doctype html><html lang="\(packLocale.language.languageCode?.identifier ?? "zh")"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
             <style>
@@ -485,19 +526,16 @@ struct CoreWebView: NSViewRepresentable {
                      background: #fffaf2; color: #49250f; display: grid; place-items: center; min-height: 100vh; box-sizing: border-box; }
               .card { max-width: 560px; width: 100%; background: #fff; border: 1px solid #eddbc7; border-radius: 18px; padding: 24px; box-sizing: border-box; }
               h1 { font-size: 17px; margin: 0 0 8px; }
-              p.raw { margin: 0 0 16px; white-space: pre-wrap; word-break: break-word; opacity: .8; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
-              details { margin-bottom: 16px; }
-              pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; opacity: .7; max-height: 180px; overflow: auto; margin: 8px 0 0; }
+              p { margin: 0 0 16px; }
               .row { display: flex; gap: 8px; }
               button { font: inherit; padding: 7px 14px; border-radius: 9px; border: 1px solid #ead1b6; background: #fffaf2; color: inherit; cursor: pointer; }
               button:first-child { border-color: #49250f; background: #49250f; color: #fff; }
-              button:focus-visible, summary:focus-visible { outline: 2px solid #a6480b; outline-offset: 3px; }
+              button:focus-visible { outline: 2px solid #a6480b; outline-offset: 3px; }
             </style></head><body><div class="card">
               <h1>\(L("这一屏没能打开").htmlEscaped)</h1>
-              <p class="raw">\(body)</p>
-              <details><summary>\(L("日志").htmlEscaped)</summary><pre>\(log)</pre></details>
+              <p>\(body)</p>
               <div class="row">
-                <button type="button" onclick="window.webkit.messageHandlers.pam.postMessage({action:'reload'})">\(L("重试").htmlEscaped)</button>
+                \(retryButton)
                 <button type="button" onclick="window.webkit.messageHandlers.pam.postMessage({action:'copy_log'})">\(L("复制日志").htmlEscaped)</button>
               </div>
             </div></body></html>
@@ -513,7 +551,7 @@ struct CoreWebView: NSViewRepresentable {
             web.loadHTMLString(html, baseURL: nil)
         }
 
-        /// 原生这一路收到的错误原文（错误面板「复制日志」原样带走，给用户 / 发版时贴回来）
+        /// 复制内容只包含时间和本地化的加载结果，原始诊断留在系统日志。
         private func recordError(_ text: String) {
             let stamp = ISO8601DateFormatter().string(from: Date())
             errorLog.append("\(stamp) \(text)")
@@ -521,10 +559,9 @@ struct CoreWebView: NSViewRepresentable {
             NSLog("\(text)")
         }
 
-        /// 「复制日志」：错误原文 + 最近的原生加载错误 + 包内前端位置（没有就不写），整段进剪贴板
+        /// 复制版本和最近的加载记录。
         func copyErrorLog() {
             var lines = ["Familiar macOS \(Self.appInfo["version"] ?? "") (\(Self.appInfo["build"] ?? ""))"]
-            lines.append("web root: \(AppSchemeHandler.root?.path ?? L("缺失")) ready=\(AppSchemeHandler.isReady)")
             lines.append(contentsOf: errorLog.suffix(20))
             let text = lines.joined(separator: "\n")
             NSPasteboard.general.clearContents()
@@ -563,7 +600,8 @@ struct CoreWebView: NSViewRepresentable {
                     return .cancel
                 }
                 if ShellTrust.isEntry(r.url), isCurrentDocument(r.url) {
-                    showError("HTTP \(r.statusCode) · \(HTTPURLResponse.localizedString(forStatusCode: r.statusCode))")
+                    let missing = r.statusCode == 404
+                    showError(missing ? missingFilesHint : retryHint, detail: "HTTP \(r.statusCode)")
                 }
                 return .cancel
             }
@@ -642,7 +680,7 @@ struct CoreWebView: NSViewRepresentable {
 
         private func navigationFailed(_ navigation: WKNavigation?, error: Error) {
             guard let navigation, navigation === pageNav else { return }
-            showError(error.localizedDescription)
+            showError(retryHint, detail: error.localizedDescription)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -653,7 +691,7 @@ struct CoreWebView: NSViewRepresentable {
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             shownError = nil
-            showError(NSError(domain: WKErrorDomain, code: WKError.Code.webContentProcessTerminated.rawValue).localizedDescription)
+            showError(retryHint, detail: NSError(domain: WKErrorDomain, code: WKError.Code.webContentProcessTerminated.rawValue).localizedDescription)
         }
 
         // MARK: 桥
@@ -685,7 +723,7 @@ struct CoreWebView: NSViewRepresentable {
             case "ownmachine.ssh.status", "ownmachine.ssh.start", "ownmachine.ssh.cancel", "ownmachine.ssh.retry",
                  "ownmachine.ssh.trust_host_key", "ownmachine.ssh.engine_plan", "ownmachine.ssh.engine_install",
                  "ownmachine.ssh.engine_cancel", "ownmachine.ssh.engine_start", "ownmachine.ssh.engine_skip",
-                 "ownmachine.ssh.model_test", "ownmachine.ssh.finish", "ownmachine.ssh.forget_pending":
+                 "ownmachine.ssh.model_test", "ownmachine.ssh.model_link", "ownmachine.ssh.finish", "ownmachine.ssh.forget_pending":
                 return (await ownMachine.handle(body), nil)
             case "shell.nav":  // 侧边栏选项卡名称和顺序（显示菜单 ⌘1–9）
                 if let t = body["tabs"] as? [String] { Shell.setTabs(t) }
@@ -715,10 +753,11 @@ struct CoreWebView: NSViewRepresentable {
                 return (["ok": false, "error": ["code": "deprecated", "message": "ownmachine UI moved to React (ownmachine.ssh.*)"]], nil)
             case "permissions.blocked.add":  // 被屏蔽的文件夹（SP-24）：系统选文件夹面板；带 path 时直接加（撤销移除）
                 return (await SystemAccess.addBlockedFolder(body["path"] as? String), nil)
-            case "permissions.blocked_apps.add":  // 被屏蔽的 App：{name}（App 名或 bundle id）→ {status: added/exists, name}
-                return (SystemAccess.addBlockedApp(body["name"] as? String ?? ""), nil)
+            case "permissions.blocked_apps.add":  // 被屏蔽的 App：{path?} / {name}（App 名或 bundle id）→ {status: added/exists, name, path}
+                let name = (body["path"] as? String) ?? (body["name"] as? String) ?? ""
+                return (SystemAccess.addBlockedApp(name), nil)
             case "permissions.blocked_apps.remove":
-                guard let n = body["name"] as? String else { return (nil, L("未知消息")) }
+                guard let n = (body["path"] as? String) ?? (body["name"] as? String) else { return (nil, L("未知消息")) }
                 SystemAccess.removeBlockedApp(n)
             case "permissions.blocked.remove":
                 guard let path = body["path"] as? String else { return (nil, L("未知消息")) }
@@ -777,14 +816,14 @@ struct CoreWebView: NSViewRepresentable {
                     let url = try await state.installLocalCore()
                     return (["ok": true, "url": url] as [String: Any], nil)
                 } catch {
-                    return (["ok": false, "error": error.localizedDescription] as [String: Any], nil)
+                    return (["ok": false, "error": InstallFailureText.message(for: error)] as [String: Any], nil)
                 }
             }
             case "reset":  // 连接失败页「重置这台 Mac 上的设置」：确认后忘掉入口和会话，回分流页（AppState.resetThisMac）
                 confirmReset()
             case "reload":  // 错误面板「重试」
                 loadIfNeeded(force: true)
-            case "copy_log":  // 错误面板「复制日志」：错误原文 + 最近的原生加载错误进剪贴板
+            case "copy_log":  // 错误面板「复制日志」：复制最近的加载记录
                 copyErrorLog()
             case "file.open":  // 预览页 ⋯：用其他应用打开 / 快速查看 / 分享（media-file-render MFR-04，FileOpen.swift）
                 return (await FileOpen.shared.handle(body, frame: message.frameInfo, web: web), nil)
@@ -815,11 +854,11 @@ struct CoreWebView: NSViewRepresentable {
                 return (Updater.shared.statusDict, nil)
             case "desktop.status":
                 do { return (try await state.desktopStatus(), nil) }
-                catch { return (nil, error.localizedDescription) }
+                catch { return (nil, L("无法获取桌面状态，请重试。")) }
             case "desktop.configure":
                 guard let mode = body["mode"] as? String else { return (nil, L("未知消息")) }
                 do { return (try await state.configureDesktop(mode: mode), nil) }
-                catch { return (nil, error.localizedDescription) }
+                catch { return (nil, L("无法更改桌面设置，请重试。")) }
             case "dictation.status":  // 语音输入（Dictation.swift）：本机能不能识别、为什么不能；不弹权限框
                 return (Dictation.shared.status(lang: body["lang"] as? String), nil)
             case "dictation.start":  // 第一次会弹麦克风 / 语音识别系统框；{session} 或 {error}
@@ -856,7 +895,7 @@ struct CoreWebView: NSViewRepresentable {
                     try CredentialVault.shared.save(cred)
                     return (["ok": true, "id": credId] as [String: Any], nil)
                 } catch {
-                    return (["ok": false, "reason": error.localizedDescription] as [String: Any], nil)
+                    return (["ok": false, "reason": L("无法保存服务器登录信息。")] as [String: Any], nil)
                 }
             case "vault.delete":  // 凭据 Vault：删除（同时从 Keychain 移除）
                 guard let vid = body["id"] as? String, !vid.isEmpty else { return (nil, L("未知消息")) }
@@ -864,7 +903,7 @@ struct CoreWebView: NSViewRepresentable {
                     try CredentialVault.shared.delete(id: vid)
                     return (["ok": true] as [String: Any], nil)
                 } catch {
-                    return (["ok": false, "reason": error.localizedDescription] as [String: Any], nil)
+                    return (["ok": false, "reason": L("无法删除服务器登录信息。")] as [String: Any], nil)
                 }
             case "entry.custom.set":  // 换主机只走 session.save，这里只允许当前主机的路线或明确清除。
                 guard let raw = body["entry"] else { return (["ok": false], nil) }

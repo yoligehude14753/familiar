@@ -7,7 +7,7 @@
     <string name="tp_joined_read">Joined the team with read-only access</string>
     <string name="tp_joined_write">Joined the team with read and write access</string>
     <string name="tp_team_off">Enable Teams on this Familiar before opening the invitation again.</string>
-    <string name="tp_confirm_note">This phone will use the permissions in the invitation. Other project members can see shared chats and deliverables. Only accept invitations from people you trust.</string>
+    <string name="tp_confirm_note">You will get the permissions specified in the invitation. Project members can see shared chats and files.</string>
     <string name="tp_link">Paste the full team invitation link</string>
     <string name="tp_join">Confirm and join</string>
     <string name="tp_joining">Joining…</string>
@@ -37,5 +37,5 @@
     <string name="tp_fail">Did not pass review</string>
     <string name="tp_suspect">Needs attention</string>
     <string name="tp_unknown">Review result unavailable</string>
-    <string name="tp_rules_only">This verdict is based on rule checks only.</string>
+    <string name="tp_rules_only">Rules checked without a model review</string>
 </resources>

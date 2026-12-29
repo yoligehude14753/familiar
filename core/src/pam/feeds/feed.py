@@ -1,5 +1,5 @@
 # Feed 管线（逆向 E3，按 E0 骨架）：brief（feed prompt，可多个具名）+ taste summary（Love/Discuss/主聊天）→ plan beats+查询
-# → 采集候选（web_search；可选 aha-radar；relay 状态）→ 无材料结束 → 唯一 writer 每帖新写（beat/stake_type/act_by/why/verify）
+# → 采集候选（web_search；可选 aha-radar；relay 状态）→ 无材料结束 → 唯一 writer 每帖新写（beat/stake_type/act_by/why）
 # → 独立 judge（有据/新写）→ fix 的修一次 → 代码校验来源 → 有用性排序 → 存 edition(kind, day) → feed.updated。
 # 交互：reaction、seen、delete unit、discuss（以 unit 为上下文开对话）。模型工具 feed（tools/feed）另用 start/status/search/recent/add_unit/update_unit/reorder/reset_prompt。
 from __future__ import annotations
@@ -43,16 +43,21 @@ TARGETS = ("card", "topic", "format", "source", "style")
 MENTION_KINDS = ("interest", "avoid", "temporary", "watch")
 
 
-# 模型在「没有要核验的」时填的占位词（0.3.8 B1：黄色提醒框里只有一个「无」）。比较前去掉两端的括号、引号、标点、横线。
-_NO_HINT = {"", "无", "没有", "暂无", "并无", "无需", "不需要", "空", "无需核验", "无需核实", "不需要核验", "不需要核实", "没有需要核验的", "没有需要核实的",
-            "暂无需要核验的内容", "none", "null", "nil", "n/a", "na", "no", "nothing", "not applicable", "nothing to verify", "none needed"}
-_HINT_EDGE = r"[\s(（\[【「『\"'“”‘’)）\]】」』。.．，,;；:：!！?？\-—–_/\\~～*·]+"
+# 旧帖和手工帖可带操作提醒；来源疑点不当作提醒，包含两者的整句也不保留。
+_HEDGE = re.compile(
+    r"核实|核验|证实|不确定|(?:未(?:能|经|获|被)?|待|无法|没)(?:确认|验证)|待核对|"
+    r"仅供参考|镜像页|旧文档|二手转述|以.{0,16}为准|"
+    r"\b(?:unverified|unconfirmed|not (?:yet )?(?:verified|confirmed)|for reference only|old docs?|mirror site)\b", re.I)
+_REMINDER = re.compile(
+    r"截止|到期|过期|请在|请于|(?:之前|以前|前)(?:请|先|务必|记得|确认|核对|检查|提交|完成|备份|保存|更新|报名|申请|支付)|"
+    r"^(?:务必|记得|别忘了|不要|切勿|请勿|请先|备份|保存|提交|检查)|"
+    r"\b(?:before|deadline|expires?|due by|submit by|back up|remember to|do not)\b", re.I)
 
 
 def clean_hint(v) -> str:
-    """verify_hint 归一：只是「无 / 没有 / 暂无 / N/A / none / -」这类占位就当空串，其余去两端空白原样返回。入库和给端上时都过一遍（旧卡同样生效）。"""
+    """只保留单行的操作或截止提醒。"""
     s = str(v or "").strip()
-    return "" if re.sub(rf"^{_HINT_EDGE}|{_HINT_EDGE}$", "", s).lower() in _NO_HINT else s
+    return s if s and len(s.splitlines()) == 1 and not _HEDGE.search(s) and _REMINDER.search(s) else ""
 
 
 # 没写过动态指令时用的默认指令（用户在动态页可随时改）；USER.md / 目标里有内容时会拼在后面
@@ -295,14 +300,18 @@ class Feed:
         self.set_prompt(self.default_brief(), name="default")  # DEFAULT_BRIEF + USER.md 在意的事 + 进行中目标
         return {"prompts": [{"name": p["name"], "prompt": p["prompt"]} for p in self.prompts()], "bootstrapped": True, "created": ["default"]}
 
-    def personal_material(self, query: str) -> list[dict]:
-        """搜索拿不到材料时的兜底：记忆、进行中的目标、最近 7 天主聊天里用户说的话。url 为空 = 端上只显示标题、不可点。"""
-        out = [{"type": "memory", "title": "你的记忆", "url": "", "text": h["text"][:500]} for h in self.app.memory.search(query, top_k=5)]
-        out += [{"type": "goal", "title": f"你的目标：{g['title']}", "url": "", "text": (g.get("momentum") or g.get("summary") or g["title"])[:500]} for g in self.app.goals.own("active")[:5]]
+    def _memories(self, prompt: str) -> list[dict]:
+        # 模板文字会占满中文查询的前 40 个词。没有具体检索词时按时间取可见记忆。
+        query = prompt.removeprefix(DEFAULT_BRIEF).strip()
+        if query:
+            return self.app.memory.search(query, top_k=5)
+        return self.app.memory.search("", top_k=5, since=now() - 7 * 86400)
+
+    def personal_material(self, notes: list[dict]) -> list[dict]:
+        """搜索完全无结果时，在选题已读的记忆和目标之外，加上最近主聊天。"""
         msgs = self.db.all("SELECT content FROM messages WHERE session_id='main' AND role='user' AND content!='' AND created_at>=?"
                            " AND (meta NOT LIKE '%\"hidden\": true%' AND meta NOT LIKE '%\"hidden\":true%') ORDER BY created_at DESC LIMIT 8", (now() - 7 * 86400,))
-        out += [{"type": "chat", "title": "你最近聊到", "url": "", "text": m["content"][:400]} for m in msgs]
-        return out
+        return notes + [{"type": "chat", "title": "你最近聊到", "url": "", "text": m["content"][:400]} for m in msgs]
 
     def delete_prompt(self, name: str) -> None:
         with self.db.write() as c:
@@ -503,14 +512,18 @@ class Feed:
             "SELECT u.title FROM units u JOIN editions e ON e.edition_id = u.edition_id"
             " WHERE e.kind != 'fill' AND u.deleted IN (0, ?) ORDER BY u.created_at DESC LIMIT ?", (USER_DELETED, RECENT_TITLES))]
 
-    def _context_prep(self, prompt: str) -> tuple[str, list[str], str]:
+    def _context_prep(self, prompt: str) -> tuple[str, list[str], str, list[dict]]:
         """同一轮选题 / 写作前的个人上下文：时区（USER.md）、记忆、目标、USER.md、最近标题（都只读）。
         整批交给 jobs.bg.current().thread 的 goal_read 聚合读资源，不在事件循环里同步查库 / 读盘；顺序与可见范围不变。"""
         day = datetime.now(self.app.tasks.tz).strftime("%Y-%m-%d")
-        mem = "\n".join(f"- {h['text'][:300]}" for h in self.app.memory.search(prompt, top_k=5)) or "（无）"
-        goals = "\n".join(f"- {g['title']}：{g['momentum'] or g['summary']}" for g in self.app.goals.own("active")) or "（无）"
+        memories = self._memories(prompt)
+        active = self.app.goals.own("active")
+        mem = "\n".join(f"- {h['text'][:300]}" for h in memories) or "（无）"
+        goals = "\n".join(f"- {g['title']}：{g['momentum'] or g['summary']}" for g in active) or "（无）"
         context = f"USER.md：\n{self.ws.read('USER.md')[:1500]}\n\n记忆：\n{mem}\n\n目标：\n{goals}"
-        return context, self._recent_titles(), day
+        notes = [{"type": "memory", "title": "你的记忆", "url": "", "text": h["text"][:500]} for h in memories]
+        notes += [{"type": "goal", "title": f"你的目标：{g['title']}", "url": "", "text": (g.get("momentum") or g.get("summary") or g["title"])[:500]} for g in active[:5]]
+        return context, self._recent_titles(), day, notes
 
     async def collect(self, queries: list[str]) -> list[dict]:
         cands: list[dict] = []
@@ -623,7 +636,7 @@ class Feed:
 
     async def _generate_one(self, p: dict, kind: str, trigger: str, since: float | None = None) -> dict:
         wf = Workflow(self.app, "feed", trigger, polite=True)
-        context, recent_titles, day = await jobs_bg.current().thread(self._context_prep, p["prompt"], kind="goal_read", name="feed.context")
+        context, recent_titles, day, notes = await jobs_bg.current().thread(self._context_prep, p["prompt"], kind="goal_read", name="feed.context")
         recent = "\n".join(f"- {t}" for t in recent_titles) or "（无）"
         wf.code("window", {"prompt": p["name"], "kind": kind})
         taste = await self.taste(wf)
@@ -634,34 +647,47 @@ class Feed:
         fmt = lambda t: datetime.fromtimestamp(t, self.app.tasks.tz).strftime("%Y-%m-%d %H:%M")  # noqa: E731
         refresh = prompts.render("steps/feed_plan_refresh", last=fmt(since), now=fmt(now()), since=self.new_signals(since)) if since else ""
         plan = await wf.model("plan", role="feed_writer", llm_kind="feed.write", schema=obj({"beats": {"type": "array", "minItems": 0 if since else 1, "maxItems": 4, "items": obj({"beat": S, "query": S})}}),
-                              task=prompts.render("steps/feed_plan", kind=kind, day=day, prompt=p["prompt"], taste=taste, context=context, recent=recent, refresh=refresh))
+                              task=prompts.render("steps/feed_plan", kind=kind, day=day, prompt=p["prompt"], taste=taste, context=context, recent=recent, refresh=refresh)
+                              + "\n每条查询只搜一个具体对象，把产品名、项目名或事件名放在最前，时间词放最后。不要拼接多个产品或整句需求。"
+                                "有多个关注点时让各选题覆盖不同对象；不要把通用建议写成用户偏好。")
         beats = plan["beats"][:4]
         if since and not beats:
             wf.end("nothing_new", "选题判断这次没有值得写的")
             return {"prompt": p["name"], "kind": kind, "day": day, "skipped": "nothing_new", "run_id": wf.run_id}
-        cands = await self.collect([b["query"] for b in beats])
-        wf.code("collect", {"queries": [b["query"] for b in beats], "candidates": len(cands)})
-        if not [c for c in cands if c["type"] != "status"]:
-            # 外部搜索都没拿到：改用记忆、目标、最近聊天当材料
-            cands += await jobs_bg.current().thread(self.personal_material, p["prompt"], kind="goal_read", name="feed.personal_material")
-            for i, c in enumerate(cands, 1):
-                c["id"] = f"c{i}"
-            wf.code("collect_personal", {"candidates": len(cands)})
+        queries = list(dict.fromkeys(b["query"].strip() for b in beats if b["query"].strip()))
+        cands = await self.collect(queries)
+        external = [c for c in cands if c["type"] != "status"]
+        missing = set(queries).difference(c.get("query") for c in external)
+        wf.code("collect", {"queries": queries, "candidates": len(cands), "covered": len(queries) - len(missing)})
+        # 同一事件常有多个来源。候选数刚及上限或有选题落空时，也让写作者使用真实个人材料。
+        if not external:
+            notes = await jobs_bg.current().thread(self.personal_material, notes, kind="goal_read", name="feed.personal_material")
+        if notes and (len(external) <= self.cfg.feed_max_units or missing):
+            for note in notes:
+                cands.append({**note, "id": f"c{len(cands) + 1}"})
+            wf.code("collect_personal", {"added": len(notes), "candidates": len(cands)})
         if not [c for c in cands if c["type"] != "status"]:
             wf.end("no_candidates", "搜索和个人资料都没有可写的材料")
             raise FeedUnavailable("暂时找不到可写的材料：网上搜索没有结果，你的记忆和目标里也还没有内容。和 Familiar 多聊几句或稍后再试。")
         ctext = "\n\n".join(f"[{c['id']}] ({c['type']}) {c['title']}\n{('URL: ' + c['url'] + chr(10)) if c['url'] else ''}{('发布: ' + c['published'] + chr(10)) if c.get('published') else ''}{c['text'][:600]}" for c in cands)
-        # 两层（feed_card）：title / summary / points / kicker / why 给用户看；body_md / source_ids / verify_hint / beat 是后台层。
+        # 两层（feed_card）：title / summary / points / kicker / why 给用户看；body_md / source_ids / beat 是后台层。
         # summary、points 不进 required：没交的那帖按旧帖显示，不让整期因为少一个字段失败
         lang = i18n.effective(self.app)
         lim = feed_card.limits(lang)
         base = {"beat": S, "kicker": S, "title": S, "body_md": S, "source_ids": {"type": "array", "minItems": 1, "items": S}, "why_did_i_see_this": S,
-                "verify_hint": S, "stake_type": {"type": "string", "enum": STAKES}, "act_by": S}
+                "stake_type": {"type": "string", "enum": STAKES}, "act_by": S}
         unit_schema = obj({**base, "summary": S, "points": {"type": "array", "maxItems": lim["points_max"], "items": S}}, list(base))
+        target = self.cfg.feed_max_units
+        focus = (f"Edition requirements (override the display and sourcing notes above): aim for {target} distinct, well-supported posts when possible. Cover different beats before returning to one. "
+                 "Merge reports of the same event. Skip stale news and unsupported claims. Personal material can accompany web results. "
+                 "Use it only for relevant reminders or next steps. Readers can open the full text; omit editorial notes."
+                 if lang == "en" else
+                 f"本期展示和取材以此为准。材料充足时写满 {target} 条独立动态，优先覆盖不同选题。同一事件的多篇报道合并，过时、无关或无据的不写。"
+                 "个人材料可与网络材料同时出现，仅据此写相关提醒或下一步建议。用户会点开读全文，不写候选编号、审稿过程或材料说明。")
         comp = await wf.model("write_edition", role="feed_writer", llm_kind="feed.write", schema=obj({"title": S, "units": {"type": "array", "items": unit_schema}}),
-                              task=prompts.render(feed_card.tpl("steps/feed_write", lang), kind=kind, day=day, prompt=p["prompt"], taste=taste, context=context, recent=recent,
+                              task=feed_card.write_prompt("steps/feed_write", lang, kind=kind, day=day, prompt=p["prompt"], taste=taste, context=context, recent=recent,
                                                   beats="\n".join(f"- {b['beat']}" for b in beats), candidates=ctext, max_units=self.cfg.feed_max_units,
-                                                  card_layer=feed_card.spec(lang), body_min=lim["body_min_chars"], body_max=lim["body_max_chars"]))
+                                                  card_layer=feed_card.spec(lang), body_min=lim["body_min_chars"], body_max=lim["body_max_chars"]) + "\n" + focus)
         units = comp["units"][: self.cfg.feed_max_units]
         # 独立 judge：有据 / 新写；最多修一次
         by_id = {c["id"]: c for c in cands}
@@ -670,7 +696,8 @@ class Feed:
                 "index": {"type": "integer"}, "grounded": {"type": "boolean"}, "fresh": {"type": "boolean"}, "score": {"type": "integer", "minimum": 1, "maximum": 5},
                 "verdict": {"type": "string", "enum": ["keep", "fix", "drop"]}, "drop_reason": {"type": "string", "enum": [*DROP_REASONS, ""]}, "fix": S},
                 ["index", "verdict"])}}),
-                task=prompts.render("steps/feed_judge", candidates=ctext, units="\n\n".join(f"{i}. {json.dumps(u, ensure_ascii=False)}" for i, u in enumerate(units))))
+                task=f"本期日期：{day}\n用户的动态指令（仅用于判断相关性）：{p['prompt']}\n\n"
+                     + prompts.render("steps/feed_judge", candidates=ctext, units="\n\n".join(f"{i}. {json.dumps(u, ensure_ascii=False)}" for i, u in enumerate(units))))
             rv = {r["index"]: r for r in jv.get("reviews", []) if isinstance(r.get("index"), int)}
             overrule = self._overrule_copied(units, rv, by_id)
             if overrule:
@@ -685,8 +712,8 @@ class Feed:
                 try:
                     rep = await wf.model("repair", role="feed_writer", llm_kind="feed.write", kind="repair",
                                          schema=obj({"units": {"type": "array", "items": obj({"index": {"type": "integer"}, **unit_schema["properties"]}, ["index", *unit_schema["required"]])}}),
-                                         task=prompts.render(feed_card.tpl("steps/feed_repair", lang), candidates=ctext, items="\n\n".join(
-                                             f"{i}. {json.dumps(units[i], ensure_ascii=False)}\n{note}{'；'.join(x for x in (rv.get(i, {}).get('fix', ''), *over.get(i, [])) if x)}"
+                                         task=feed_card.write_prompt("steps/feed_repair", lang, candidates=ctext, items="\n\n".join(
+                                             f"{i}. {json.dumps(units[i], ensure_ascii=False)}\n{note}{'；'.join(x for x in (feed_card.strip_cites(rv.get(i, {}).get('fix', '')), *over.get(i, [])) if x)}"
                                              for i in fixes)))
                     for u in rep.get("units", []):
                         if u["index"] in fixes:
@@ -782,6 +809,8 @@ class Feed:
 
     # ---------- 查看与交互 ----------
     def show(self, name: str | None = None, days: int = 3) -> list[dict]:
+        from .feed_output import is_scan_receipt
+
         sql = "SELECT e.*, p.name AS prompt_name FROM editions e JOIN feed_prompts p ON p.prompt_id=e.prompt_id WHERE e.kind!='fill'"  # fill 期是无限流（feedstream.next）
         args: list = []
         if name:
@@ -791,7 +820,9 @@ class Feed:
         today = datetime.now(self.app.tasks.tz).strftime("%Y-%m-%d")
         lang = i18n.effective(self.app)
         for e in eds:
-            e["units"] = [self._present(u, lang) for u in self.db.all("SELECT * FROM units WHERE edition_id=? AND deleted=0 ORDER BY position", (e["edition_id"],))]
+            rows = self.db.all("SELECT * FROM units WHERE edition_id=? AND deleted=0 ORDER BY position", (e["edition_id"],))
+            # 在同题去重之前略过旧的扫描回执，避免盖掉同名正文。
+            e["units"] = [self._present(u, lang) for u in rows if not (u["origin"] == "output" and is_scan_receipt(u["body_md"]))]
             if now() - e["generated_at"] < 3 * 86400 and not self.db.kv_get(MANUAL_ORDER + e["edition_id"]):  # 手动排过的期按 position
                 e["units"].sort(key=lambda u: usefulness(u, today))
         # 同一件事只出一张卡（MC17：入库去重之前的旧数据、不同期各写一遍同题）：同标题留没被「兜底保留」的、再留新的
@@ -806,7 +837,7 @@ class Feed:
         keep = {v[1] for v in best.values()}
         for e in eds:
             e["units"] = [u for u in e["units"] if not title_key(u.get("title")) or u["unit_id"] in keep]
-        return eds
+        return [e for e in eds if e["units"]]
 
     def _present(self, u: dict, lang: str) -> dict:
         """给端上的一张卡：来源去重；verify_hint 里的原因码（M23）、旧数据「这帖没过审稿…才保留」这类审稿流程话（MC17）换成给他看的话。"""
@@ -815,7 +846,7 @@ class Feed:
             if u.get(k):
                 u[k] = feed_card.strip_cites(u[k])
         if u.get("verify_hint"):
-            lines = [user_text.clean(x) for x in u["verify_hint"].split("\n") if x.strip()]
+            lines = [user_text.clean(x.replace("候选材料中", "来源中")) for x in u["verify_hint"].split("\n") if x.strip()]
             note = i18n.t("feed.rescue_hint", lang)
             lines = [note if _REVIEW_TALK.search(x) else x for x in lines]
             u["verify_hint"] = "\n".join(dict.fromkeys(x for x in lines if x))

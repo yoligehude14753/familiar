@@ -1,5 +1,5 @@
 // 「装到我的服务器」（Android）：手机代用户 ssh 到 Linux 主机装 Core，同 macOS OwnMachineInstaller.swift，语义一致。
-// 流程：连上 ssh（密码错 / 不通 / 指纹变了在这里报）→ 生成 32 字节 claim → 中继 POST /join 拿接入码 → 上传 install_core.sh 到 /tmp/pam_install.sh →
+// 流程：连上 ssh（密码错 / 不通 / 主机密钥变了在这里报）→ 生成 32 字节 claim → 中继 POST /join 拿接入码 → 上传 install_core.sh 到 /tmp/pam_install.sh →
 //       `bash /tmp/pam_install.sh --join <code> --secrets-stdin --background`（stdin 两行：sudo 密码（root 留空）/ claim）把安装交给服务器后台跑 →
 //       每几秒 `--poll <已看过的行数>` 取新输出，解析 STEP: / DETECT_RESULT:；ssh 断了安装照跑，这边重连后接着看（重连期间推 reconnecting）→
 //       确认 127.0.0.1:18820 的 Core 起来 → GET /wait?code= 等 Core 在中继注册（host_id、core_pub，校验 host_id 由 core_pub 推出）→
@@ -34,7 +34,7 @@ sealed class InstallFailure(msg: String) : Exception(msg) {
     class Busy : InstallFailure("busy")
     class BadInput(val text: String) : InstallFailure(text)
     class Relay(val text: String) : InstallFailure(text)
-    class Script(val text: String) : InstallFailure(text)
+    class Script(val text: String, val port: Int? = null) : InstallFailure(text)
     class Timeout : InstallFailure("timeout")
     class Claim(val text: String) : InstallFailure(text)
     class ScriptFailed(val exit: Int, val detail: String?) : InstallFailure("script $exit")
@@ -160,7 +160,7 @@ class OwnMachineInstaller(
             val reuse = inFlight.reuse(host, port, user, now())
             val claim = reuse?.claim ?: claimGen()
             val code = reuse?.code ?: relay.join()
-            if (!validCode(code)) throw InstallFailure.Relay(tr(R.string.oms_msg_join_fail_fmt, 200))
+            if (!validCode(code)) throw InstallFailure.Relay(tr(R.string.oms_msg_join_fail))
             sess!!.upload(script(), REMOTE_PATH)
             inFlight.set(InFlightStore.Entry(host, port, user, code, claim, reuse?.at ?: now()))
             push(0, "done")
@@ -214,7 +214,7 @@ class OwnMachineInstaller(
     }
 
     /** 在服务器上跑一段；连接断了（[SshError.HostUnreachable]）重开 ssh 再跑，推 reconnecting，[reconnectDeadlineMs] 内连不回来才抛。
-     *  密码错、指纹变了照常抛 */
+     *  密码错、主机密钥变了照常抛 */
     private suspend fun <T> remote(t: SshTarget, block: suspend (SshSession) -> T): T {
         var lostAt = 0L
         while (true) {
@@ -260,7 +260,7 @@ class OwnMachineInstaller(
                 RelayWait.Pending -> Unit
                 RelayWait.Expired -> throw InstallFailure.Relay(tr(R.string.oms_msg_code_expired))
                 RelayWait.NotFound -> throw InstallFailure.Relay(tr(R.string.oms_msg_code_not_found))
-                is RelayWait.Error -> throw InstallFailure.Relay(r.reason)
+                is RelayWait.Error -> throw InstallFailure.Relay(tr(R.string.oms_msg_script))
             }
         }
         throw InstallFailure.Timeout()
@@ -277,7 +277,7 @@ class OwnMachineInstaller(
             port = probedPort(synchronized(err) { err.toList() }) ?: port
             if (i < HEALTH_TRIES - 1) delay(healthPollMs)
         }
-        throw InstallFailure.Script(tr(R.string.oms_msg_core_down_fmt, port))
+        throw InstallFailure.Script(tr(R.string.oms_msg_core_down), port)
     }
 
     companion object {
@@ -288,7 +288,7 @@ class OwnMachineInstaller(
         const val CORE_PORT = 18820
         const val HEALTH_TRIES = 10
         /** 在那台机器上探 Core：端口从 ~/.pam-own/config.toml 的 [gateway] port 读（同 install_core.sh config_port，同 Mac coreHealthCommand），
-         *  读不到用 CORE_PORT；端口写到 stderr「port=N」，报错时说真实端口 */
+         *  读不到用 CORE_PORT；端口写到 stderr「port=N」，实际端口保留在诊断异常中 */
         val CORE_HEALTH_COMMAND = "p=$(awk '/^\\[gateway\\]/{g=1;next} /^\\[/{g=0} g&&/^port *=/{gsub(/[^0-9]/,\"\");print;exit}' ~/.pam-own/config.toml 2>/dev/null); " +
             "p=${'$'}{p:-$CORE_PORT}; echo \"port=${'$'}p\" >&2; curl -s --max-time 5 -w '\\n%{http_code}' \"http://127.0.0.1:${'$'}p/v1/health\" || true"
         fun probedPort(err: List<String>): Int? = err.firstNotNullOfOrNull { if (it.startsWith("port=")) it.removePrefix("port=").trim().toIntOrNull() else null }
@@ -400,12 +400,12 @@ class OwnMachineInstaller(
 
         /** 给用户看的说明（同 Mac OwnMachineInstaller.message） */
         fun message(e: Throwable): String = when (e) {
-            is SshError.HostUnreachable -> tr(R.string.oms_msg_unreachable)
-            is SshError.AuthFailed -> tr(R.string.oms_msg_auth)
-            is SshError.HostFingerprintMismatch -> tr(R.string.oms_msg_fingerprint)
-            is SshError.PermissionDenied -> tr(R.string.oms_msg_sudo)
-            is SshError.CommandFailed -> tr(R.string.oms_msg_cmd_fmt, e.exit)
-            is InstallFailure.ScriptFailed -> e.detail?.let { tr(R.string.oms_msg_script_detail_fmt, e.exit, it) } ?: tr(R.string.oms_msg_script_fmt, e.exit)
+            is SshError.HostUnreachable -> tr(R.string.oms_err_unreachable)
+            is SshError.AuthFailed -> tr(R.string.oms_err_auth)
+            is SshError.HostFingerprintMismatch -> tr(R.string.oms_err_fingerprint)
+            is SshError.PermissionDenied -> tr(R.string.oms_err_sudo)
+            is SshError.CommandFailed -> tr(R.string.oms_msg_cmd)
+            is InstallFailure.ScriptFailed -> tr(R.string.oms_msg_script)
             is InstallFailure.HostIdMismatch -> tr(R.string.oms_msg_host_id)
             is InstallFailure.Busy -> tr(R.string.oms_msg_busy)
             is InstallFailure.BadInput -> e.text
@@ -413,7 +413,7 @@ class OwnMachineInstaller(
             is InstallFailure.Script -> e.text
             is InstallFailure.Claim -> e.text
             is InstallFailure.Timeout -> tr(R.string.oms_msg_timeout)
-            else -> tr(R.string.oms_msg_failed_fmt, e.message ?: e.javaClass.simpleName)
+            else -> tr(R.string.oms_msg_failed)
         }
     }
 }

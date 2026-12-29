@@ -48,7 +48,7 @@ def entry(build, file="core-src-b{}.zip", **kw):
 
 def said(app):
     sid = app.session_store.main_session_id()
-    return app.db.all("SELECT content FROM messages WHERE session_id=? AND content LIKE ?", (sid, selfupdate.TITLE + "%"))
+    return app.db.all("SELECT content FROM messages WHERE session_id=? AND json_extract(meta,'$.self_update') IS NOT NULL ORDER BY rowid", (sid,))
 
 
 def test_off_unless_installed_from_package(app, monkeypatch, tmp_path):
@@ -72,7 +72,8 @@ async def test_check_says_once_per_version(app, own):
     assert r == {"available": "0.3.9.36+120", "build": 120}
     assert any(u.startswith("https://bad.example") for u in asked)  # 第一个站点不通就换下一个
     rows = said(app)
-    assert len(rows) == 1 and "0.3.9.36" in rows[0]["content"] and "服务器上运行一次" in rows[0]["content"]  # 没有 install.json：给命令
+    assert len(rows) == 1 and "0.3.9.36" in rows[0]["content"] and "复制更新命令" in rows[0]["content"]
+    assert "install_core.sh" not in rows[0]["content"] and "更快了" in rows[0]["content"]
     await selfupdate.check(app)
     assert len(said(app)) == 1  # 每个版本只说一次
     (app.cfg.data_dir / "install.json").write_text(json.dumps({"args": ["--data-dir", str(app.cfg.data_dir)], "env": {}}))
@@ -86,6 +87,30 @@ async def test_check_says_once_per_version(app, own):
 
 async def test_check_skips_when_off(app):
     assert "skipped" in await selfupdate.check(app)  # 测试环境是开发目录
+
+
+@pytest.mark.parametrize("can_apply", [True, False])
+async def test_english_update_chat_push_and_failure_reasons(app, own, monkeypatch, can_apply):
+    app.cfg.language = "en"
+    if can_apply:
+        (app.cfg.data_dir / "install.json").write_text('{"args":[]}')
+    pushed = {}
+    monkeypatch.setattr(app.session_store, "emit_bot_message", lambda *a, **k: pushed.update(k))
+    site, _ = own
+    site["platform=core&channel=src"] = entry(120)
+    await selfupdate.check(app)
+    text = said(app)[0]["content"]
+    assert pushed["notify_title"] == "Familiar 0.3.9.36 is available"
+    assert text == pushed["notify_title"] + "\n" + pushed["notify_text"]
+    assert "Settings › About" in text and not any("\u4e00" <= c <= "\u9fff" for c in text)
+    assert ("restart" if can_apply else "Copy the update command") in text
+    assert "更快了" not in text and str(app.cfg.data_dir) not in text and "install_core.sh" not in text
+    app.db.kv_set(selfupdate.KV_RUNNING, "1:120")
+    assert selfupdate.status(app)["reason"] == "The Agent Computer is still running the previous version after 30 minutes."
+    log = selfupdate._log(app)
+    log.parent.mkdir(exist_ok=True)
+    log.write_text("STEP:fail:download:下载失败 /tmp/private\nSTEP:fail:install:磁盘不足 /tmp/private\n")
+    assert selfupdate.status(app)["reason"] == "Free up disk space on the Agent Computer and try again."
 
 
 async def test_manifest_rejects_unverifiable(app, own):
@@ -124,8 +149,9 @@ async def test_apply_replays_install_args(app, own, monkeypatch):
     with pytest.raises(ValueError, match="最新"):
         await selfupdate.apply(app)
     await selfupdate.check(app)
-    with pytest.raises(ValueError, match="install_core.sh"):
-        await selfupdate.apply(app)  # 旧安装没有 install.json：给命令，不瞎猜参数
+    with pytest.raises(ValueError, match="复制更新命令"):
+        await selfupdate.apply(app)
+    assert selfupdate.status(app)["command"] == selfupdate.manual_command(app)
     args = ["--data-dir", str(app.cfg.data_dir), "--node-id", "own-box", "--port", "18820", "--no-relay", "--extra-host", "192.168.1.5"]
     (app.cfg.data_dir / "install.json").write_text(json.dumps({"args": args, "env": {"PAM_UNIT": "pam-core-own.service", "HOME": "/x"}}))
     started = []
@@ -175,7 +201,7 @@ async def test_previous_fail_not_reported(app, own, monkeypatch):
 def test_bad_marker_no_raise(app, monkeypatch, marker):
     """KV_RUNNING 被手改坏：status 不抛，坏标记被清掉。"""
     monkeypatch.setattr(selfupdate, "why_off", lambda a: "")
-    monkeypatch.setattr(selfupdate, "core_update_off", lambda: "")
+    monkeypatch.setattr(selfupdate, "core_update_off", lambda lang: "")
     app.db.kv_set(selfupdate.KV_RUNNING, marker)
     assert selfupdate.status(app)["state"] in ("latest", "available")
     assert not app.db.kv_get(selfupdate.KV_RUNNING)

@@ -13,10 +13,10 @@ test('没有问题不出句子', () => {
 
 test('没启动：按原因说人话，缺依赖叫人升级', () => {
   assert.equal(issueLine([{ code: 'sdk_missing', text: "No module named 'mcp'" }]), '没启动：缺少依赖，请升级 Familiar')
-  assert.equal(issueLine([{ code: 'start_failed', reason: 'command_not_found', text: 'x' }]), '没启动：找不到启动命令')
+  assert.equal(issueLine([{ code: 'start_failed', reason: 'command_not_found', text: 'x' }]), '没启动：找不到服务程序')
   // 这台电脑没装 uvx / uv（免费机票要它拉）：不写「找不到启动命令」这种内部话，指路到设置
   assert.equal(issueLine([{ code: 'start_failed', reason: 'runtime_missing', text: 'x' }]),
-    '没启动：这台电脑还没装运行组件，去设置 › 关于 › 开发者选项 里看怎么装')
+    '没启动：Agent Computer 缺少运行组件，请查看设置 › 关于 › 开发者选项')
   assert.equal(issueLine([{ code: 'start_failed', reason: 'weird', text: 'x' }]), '没启动：服务出错，详情见日志')
   assert.equal(issueLine([{ code: 'disconnected', reason: 'handshake' }]), '已断开：服务退出了或连接中断了')
 })

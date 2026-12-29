@@ -18,7 +18,7 @@ const unlimited = (m: ShareMode | null | undefined) => m === 'unlimited' || m ==
 /** 额度行：按量「10B token · 到 12-31」/ 只有每天额度「每天 10M token」/ 不限量、席位「无限 token」 */
 export function cardLine(mode: ShareMode | null, o: Amount & { until?: string | null; seats?: number | null }): string {
   if (unlimited(mode)) return t('无限额度')
-  return [o.total ? t('{0} 额度', fmtMB(o.total)) : o.daily ? t('每天 {0} 额度', fmtMB(o.daily)) : '', o.until ? t('到 {0}', o.until) : ''].filter(Boolean).join(' · ') || t('无限额度')
+  return [o.total != null ? t('{0} 额度', fmtMB(o.total)) : o.daily != null ? t('每天 {0} 额度', fmtMB(o.daily)) : t('额度未提供'), o.until ? t('到 {0}', o.until) : ''].filter(Boolean).join(' · ')
 }
 
 /** 「Hi，你的朋友{署名}送了你 10B 的 token」/「…给你分享了无限 token」；没署名写「你的朋友」，拿不到额度写「送了你 token」 */
@@ -64,11 +64,13 @@ export function ShareCard(p: CardProps) {
   useClientConfig()  // 下发的文案改了跟着重画
   const c = copyOf(p)
   const tag = tagOf(p.mode)
+  // 无限额度时角标与额度行是同一句，只在行里说一次（不重复渲染同一状态）
+  const showTag = tag && tag !== c.line
   return (
     <div className="shr-img" role="img" aria-label={`${c.title}${t('。@@sep')}${c.sub}`}>
       <div className="shr-img-top">
         {p.kind === 'ok' && !p.pending ? <span className="shr-img-ok"><Icon name="check" size={18} /></span> : <Icon name="share" size={20} />}
-        <span className="t-body shr-strong">Familiar</span>{tag && <span className="chip">{tag}</span>}
+        <span className="t-body shr-strong">Familiar</span>{showTag && <span className="chip">{tag}</span>}
       </div>
       <h3 className="shr-img-title">{c.title}</h3>
       <p className="t-body dev-muted">{c.sub}</p>
@@ -112,7 +114,7 @@ export async function saveCardImage(p: CardProps, name: string): Promise<void> {
   g.fillStyle = style.getPropertyValue('--fill-primary').trim(); g.beginPath(); g.roundRect(0, 0, W, H, 20); g.fill()
   g.fillStyle = ink; g.font = `600 15px ${font}`; g.fillText('Familiar', pad, pad + 20)
   const tag = tagOf(p.mode)
-  if (tag) {
+  if (tag && tag !== c.line) {
     const x = pad + g.measureText('Familiar').width + 10
     g.font = `500 11px ${font}`
     const w = g.measureText(tag).width + 16

@@ -73,6 +73,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import dev.yoli.pam.R
+import dev.yoli.pam.hands.MainShare
 import dev.yoli.pam.proto.jsonOf
 import dev.yoli.pam.proto.long
 import dev.yoli.pam.proto.obj
@@ -297,7 +298,8 @@ private fun StateBlock(c: PhoneCardInfo, vm: ChatViewModel) {
         "choose" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PcDivider()
             BlurbText(c.question, style = MuseType.body.copy(fontWeight = FontWeight.Medium))
-            Choices(c.optionCard, c.options, st.messages, vm, primary = null)
+            val options = c.cardOptions.takeIf { MainShare.optionLabels(it).isNotEmpty() } ?: c.options
+            Choices(c.optionCard, options, st.messages, vm, primary = null, labels = MainShare.optionLabels(options))
         }
         "approve" -> Column {
             PcDivider()
@@ -307,11 +309,13 @@ private fun StateBlock(c: PhoneCardInfo, vm: ChatViewModel) {
         }
         "hands_on" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             PcDivider()
-            BlurbText(tr(R.string.phc_hands_fmt, c.reason.ifBlank { tr(R.string.phc_hands_default) }), style = MuseType.body.copy(color = Muse.warn, fontWeight = FontWeight.Medium))
-            Text(tr(if (c.foreground) R.string.phc_hands_front else R.string.phc_hands_notice) + (if (c.locked) tr(R.string.phc_hands_locked) else ""), style = MuseType.caption.copy(color = Muse.textSecondary))
+            BlurbText(c.reason.ifBlank { tr(R.string.phc_hands_default) }, style = MuseType.body.copy(color = Muse.warn, fontWeight = FontWeight.Medium))
+            if (c.locked || !c.foreground) {
+                Text(tr(if (c.locked) R.string.phone_step_open_locked else R.string.phone_step_open_manually), style = MuseType.caption.copy(color = Muse.textSecondary))
+            }
             val ctx = LocalContext.current
             // 那一页已经挪到手机主屏：「我来处理」先把那一页带到前台；带不成才把 Familiar 退到后台
-            Choices(c.optionCard, c.cardOptions, st.messages, vm, primary = c.cardOptions.firstOrNull(),
+            Choices(c.optionCard, c.cardOptions, st.messages, vm, primary = c.cardOptions.firstOrNull(), labels = MainShare.optionLabels(c.cardOptions),
                 lead = if (c.foreground) ({ PillButton(tr(R.string.phc_take_over), primary = true) { dev.yoli.pam.hands.display.AgentScreen.bringHandedPage { (ctx as? Activity)?.moveTaskToBack(true) } } }) else null)
         }
         "queued" -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

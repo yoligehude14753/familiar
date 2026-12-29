@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections import deque
 from typing import TYPE_CHECKING
@@ -29,10 +30,10 @@ MIN_CLIENT_PROTO = 0  # 0 = 机制预留、当前不拒任何客户端（proto �
 
 
 async def ws_data(ws: web.WebSocketResponse, live: "Liveness | None"):
-    """下一条数据消息；控制帧在这里处理掉（WS 开了 autoping=False：PING 回 PONG，PONG 只算存活），每帧都记一次存活（ws_liveness.py）。"""
+    """只用数据和心跳帧记活，关闭和异常不能唤醒已摘下的连接。autoping=False 时自行回 PONG。"""
     while True:
         m = await ws.receive()
-        if live is not None:
+        if live is not None and m.type in (WSMsgType.TEXT, WSMsgType.BINARY, WSMsgType.PING, WSMsgType.PONG):
             live.rx()
         if m.type == WSMsgType.PING:
             try:
@@ -116,6 +117,7 @@ class Conn:
         self.gw, self.ws, self.who = gw, ws, who
         self.platform = who.get("platform") or ""
         self.node_ids: set[str] = set()
+        self.hello_pending = True
         self.stream_v2 = False  # hello 是否声明能读 v2；未声明的聊天读者握手即被拒
         self.public = False  # 从公网入口连进来的（只局域网模式下要断开）
         self.origin: "trust.Origin | None" = None  # 这条连接的来源（trust.conn_origin / origin_of）；接口处理函数问身份时一起带上
@@ -126,7 +128,7 @@ class Conn:
         self.via = ""  # 进来的路：edge / cloudflare / lan（Noise 通道带 +noise）；只给日志用
         self.inflight: dict[int, tuple[str, float]] = {}  # 这条连接上已收到、还没回包的 req：序号 -> (方法名, 收到时刻)；它的条数就是在途数（conn_max_inflight 据此判），断线时拿它对账「收到了但没回」
         self._rpc_seq = 0
-        self._q: "deque[tuple[str, bool]]" = deque()  # 待发送的帧：(文本, 可丢)
+        self._q: deque[tuple[str, bool, float]] = deque()  # 文本、可丢、入队时刻
         self._wake = asyncio.Event()  # 队里有东西了
         self._room = asyncio.Event()  # 写出去了一帧（有空位了）
         self._idle = asyncio.Event()  # 队空且没有正在写的
@@ -134,6 +136,23 @@ class Conn:
         self._writer: "asyncio.Task | None" = None
         self._dead = False  # 被我们断开（队列满 / 发送超时）
         self._closing = False  # close() 已开始：之后不再收新帧（先前入队的会写完），别的路径重复发错误帧
+
+    def can_register_node(self, gw: "Gateway") -> bool:
+        """已接收的注册请求可能晚于睡眠、关闭或会话清理才执行。"""
+        return (self.gw is gw and self in gw.conns and not self.hello_pending and not self.asleep
+                and not self._closing and not self._dead and not self.ws.closed
+                and (self.live is None or self.live.reason is None))
+
+    def cancel_rpc(self, rid: str | int) -> bool:
+        """撤回本连接尚未交给写协程的响应。已开始写的帧不能截断。"""
+        # Gateway._handle 的两种回包都有相同的 JSON 帧头。只比对完整 id，不解码大正文。
+        prefix = '{"type": "res", "id": ' + json.dumps(rid, ensure_ascii=False) + ','
+        for i, (text, _, _) in enumerate(self._q):
+            if text.startswith(prefix):
+                del self._q[i]
+                self._room.set()
+                return True
+        return False
 
     # ---------- 发送 ----------
     async def send(self, frame: dict) -> None:
@@ -165,14 +184,14 @@ class Conn:
                 limits.note("send_overflow", f"ws 发送队列已满（{len(self._q)} 帧）且全是不可丢的帧：断开这条连接，端重连后重放 {tag}")
                 self._drop_conn("send queue full")
                 raise ConnectionError("send queue full")
-        self._q.append((text, droppable))
+        self._q.append((text, droppable, time.monotonic()))
         self._idle.clear()
         self._wake.set()
         if self._writer is None or self._writer.done():
             self._writer = asyncio.ensure_future(self._write_loop())
 
     def _evict_droppable(self) -> bool:
-        for i, (_, d) in enumerate(self._q):
+        for i, (_, d, _) in enumerate(self._q):
             if d:
                 del self._q[i]
                 return True
@@ -220,9 +239,9 @@ class Conn:
                     self._wake.clear()
                     await self._wake.wait()
                     continue
-                text, _ = self._q.popleft()
+                text, _, queued_at = self._q.popleft()
                 self._room.set()
-                await self._write(text)
+                await self._write(text, queued_at)
         except (ConnectionError, RuntimeError, OSError) as e:
             why = f"write failed: {e}" if str(e) else "write failed"
             self._drop_conn(why, kill=not self.ws.closed)  # 对端本来就关了的不再补一次「强行断开」
@@ -232,17 +251,27 @@ class Conn:
             log.exception("ws 写协程出错 %s", conn_tag(self))
             self._drop_conn("writer error")
 
-    async def _write(self, text: str) -> None:
+    async def _write(self, text: str, queued_at: float) -> None:
         lim = limits.limits()
         if lim.send_timeout_s <= 0:
             return await self.ws.send_str(text)
+        started = time.monotonic()
         try:
             async with asyncio.timeout(lim.send_timeout_s) as cm:
                 await self.ws.send_str(text)
         except TimeoutError:
             if not cm.expired():
                 raise
-            limits.note("send_timeout", f"ws 一帧 {lim.send_timeout_s:g} s 没写出去：断开这条连接 {conn_tag(self)}")
+            elapsed = time.monotonic() - started
+            rx_age = self.live.clock() - self.live.last_rx if self.live is not None else time.time() - self.last_seen
+            # 网关帧以 type、事件名开头。只读帧头，避免超时路径反序列化大回包或记录正文。
+            header = re.match(r'\s*\{\s*"type"\s*:\s*"([\w.-]+)"(?:\s*,\s*"event"\s*:\s*"([\w.-]+)")?', text[:256])
+            kind = header[1] if header else "text"
+            event = f" event={header[2]}" if header and header[2] else ""
+            limits.note("send_timeout", f"ws 一帧 {lim.send_timeout_s:g} s 没写出去：断开这条连接 {conn_tag(self)} "
+                        f"frame_kind={kind}{event} payload_bytes={len(text.encode('utf-8'))} "
+                        f"queue_wait_ms={(started - queued_at) * 1000:.1f} write_elapsed_ms={elapsed * 1000:.1f} "
+                        f"queue_depth={len(self._q)} last_rx_age_ms={max(0, rx_age) * 1000:.1f}")
             raise ConnectionError("send timeout") from None
 
     def _drop_conn(self, why: str, kill: bool = True) -> None:

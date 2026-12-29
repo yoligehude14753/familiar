@@ -1,6 +1,9 @@
-// 功能模块（docs/design/modules.md、proto/CONTRACT.md「功能模块」）：hello_ok.modules 读一次，modules.updated 整体替换；表里没有的 id 当开着；表未知（无缓存且服务端未回）时默认关的模块当关着。
+// 功能模块（docs/design/modules.md、proto/CONTRACT.md「功能模块」）：hello_ok.modules 读一次，modules.updated 整体替换；
+// 表已知且非空时表里没有的 id 当关着（个人核 PAM_GROUP=0 不下发 team，不能被当成开着）；空表是旧 Core 全开语义；
+// 表未知（无缓存且服务端未回）时默认关的模块当关着。
 // 页面只用 useModule(id) / moduleOn(id) 判断，不自己读 core.status；关着的模块入口隐藏，深链进来显示 <ModuleOff />（components/ui.tsx）。
 import { useSyncExternalStore } from 'react'
+import { groupEnabled } from '../config/group'
 import type { CoreClient } from './client'
 
 /** hidden：没做完且关着的模块，Core 只下发 {enabled:false, hidden:true, core, name}。判开关照常读它（关着），管理页不列。
@@ -65,26 +68,29 @@ export function attachModules(c: CoreClient) {
   })
 }
 
-/** 默认关的模块（core/src/pam/modules/REGISTRY.toml default=false；test/modules.test.ts 核对两边一致）：
- *  表还不知道时（无缓存、服务端还没回）它们当关着，入口不先画再收；默认开的照旧当开着
- *  （Group 版的 5 个域模块 project / iteration / review / team / share_sync 也是 default=false，别漏：漏了冷启动会先画后收） */
-export const DEFAULT_OFF = new Set(['companion', 'diaries', 'feed_stream', 'pupu_persona', 'pupu_avatar', 'session_comm', 'workflows', 'bots', 'groups', 'hooks', 'accounts', 'mail_send', 'desk_hybrid', 'ideas', 'app_lock', 'default_assistant', 'inspiration_demo_run',
-  'project', 'iteration', 'review', 'team', 'share_sync',
+/** 与 Core group_variant.GROUP_MODULES 一致。构建裁剪优先于本地缓存和旧服务端的空表。 */
+const GROUP_MODULES = new Set(['project', 'iteration', 'review', 'team', 'share_sync', 'bots', 'groups'])
+/** 表未知时默认关闭的模块（test/modules.test.ts 与 REGISTRY.toml 对账）。 */
+export const DEFAULT_OFF = new Set(['companion', 'diaries', 'feed_stream', 'pupu_persona', 'pupu_avatar', 'session_comm', 'workflows', 'hooks', 'accounts', 'mail_send', 'desk_hybrid', 'ideas', 'app_lock', 'default_assistant', 'inspiration_demo_run',
+  ...GROUP_MODULES,
   'phone_sms', 'phone_calls', 'phone_calendar_write', 'phone_geofence', 'phone_notifications', 'phone_usage', 'phone_health', 'phone_control'])
 /** 只在安卓上有用的模块：旧 Core 不下发 platforms 时按这份名单（REGISTRY.toml platforms = ["android"]，test/modules.test.ts 核对） */
 export const ANDROID_ONLY = new Set(['default_assistant'])
 /** 管理页列不列这个模块：platforms 非空时要包含本端（Mac 壳 = macos、iPhone 壳 = ios、浏览器 = web）；没有 platforms 的旧 Core 用 ANDROID_ONLY */
 export function forPlatform(id: string, m: Pick<ModuleInfo, 'platforms'>, platform: 'macos' | 'ios' | 'web'): boolean {
+  if (!groupEnabled && GROUP_MODULES.has(id)) return false
   const ps = Array.isArray(m.platforms) ? m.platforms : ANDROID_ONLY.has(id) ? ['android'] : []
   return !ps.length || ps.includes(platform)
 }
 export type ModuleState = 'on' | 'off' | 'unknown'
-/** 纯判定：表已知时表里没有的 id 当开着（旧 Core 全开语义）；未知时返回 unknown */
-export function stateOf(t: ModuleTable, isKnown: boolean, id: string): ModuleState {
+/** 纯判定：表已知且非空时表里没有的 id 当关着（未下发 = 这台核没有这个模块）；只有空表（旧 Core 全开）照旧当开着；未知时返回 unknown */
+export function stateOf(t: ModuleTable, isKnown: boolean, id: string, group = groupEnabled): ModuleState {
+  if (!group && GROUP_MODULES.has(id)) return 'off'
   if (t[id]) return t[id].enabled === false ? 'off' : 'on'
-  return isKnown ? 'on' : 'unknown'
+  if (!isKnown) return 'unknown'
+  return Object.keys(t).length === 0 ? 'on' : 'off'
 }
-export const onOf = (t: ModuleTable, isKnown: boolean, id: string) => { const s = stateOf(t, isKnown, id); return s === 'unknown' ? !DEFAULT_OFF.has(id) : s === 'on' }
+export const onOf = (t: ModuleTable, isKnown: boolean, id: string, group = groupEnabled) => { const s = stateOf(t, isKnown, id, group); return s === 'unknown' ? !DEFAULT_OFF.has(id) : s === 'on' }
 export const moduleState = (id: string) => stateOf(store.get(), store.known(), id)
 export const moduleOn = (id: string) => onOf(store.get(), store.known(), id)
 /** 本地先改（开发者选项的开关），等 modules.set 的回包 / modules.updated 再整体替换 */
@@ -96,5 +102,5 @@ export const modulesKnown = store.known
 export function useModulesKnown(): boolean { useModules(); return store.known() }
 export function useModule(id: string): boolean { useModules(); return moduleOn(id) }
 /** 关着的模块拥有的聊天卡片类型（client.cards）：Cards 渲染器不画 */
-export const cardOffIn = (t: ModuleTable, kind: string) => Object.values(t).some((m) => !!m && m.enabled === false && !!m.client?.cards?.includes(kind))
+export const cardOffIn = (t: ModuleTable, kind: string) => Object.entries(t).some(([id, m]) => m?.client?.cards?.includes(kind) && stateOf(t, true, id) === 'off')
 export const cardOff = (kind: string) => cardOffIn(store.get(), kind)

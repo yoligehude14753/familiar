@@ -156,12 +156,12 @@ export function normalizeNativeSession(v: unknown): NativeSession | null {
   return out as unknown as NativeSession
 }
 
-export function validSessionClearAck(v: unknown): v is { ok: true; cleared: { transport: true; session: true; device_secret: true; tunnel: true; boot_cache: boolean }; generation: number } {
+export function validSessionClearAck(v: unknown): v is { ok: true; cleared: { transport: true; session: true; device_secret: true; tunnel: true; boot_cache: true }; generation: number } {
   if (!isRecord(v) || v.ok !== true) return false
   if (!isRecord(v.cleared)) return false
   const c = v.cleared
   if (c.transport !== true || c.session !== true || c.device_secret !== true || c.tunnel !== true) return false
-  if (typeof c.boot_cache !== 'boolean') return false
+  if (c.boot_cache !== true) return false
   return typeof v.generation === 'number' && Number.isFinite(v.generation)
 }
 
@@ -180,7 +180,8 @@ export function normalizeStatePayload(v: unknown, seqFallback = 0): TransportSta
     ...(typeof v.retryIn === 'number' ? { retryIn: v.retryIn } : {}),
     ...(typeof v.fails === 'number' ? { fails: v.fails } : {}),
     ...(typeof v.role === 'string' ? { role: v.role } : {}),
-    ...(v.restarting === 'soon' || v.restarting === 'now' ? { restarting: v.restarting } : {}),
+    ...(v.restarting === 'soon' || v.restarting === 'now' ? { restarting: v.restarting }
+      : isRecord(v.restarting) ? { restarting: 'soon' as const } : {}),
     ...(typeof v.namingAsked === 'boolean' ? { namingAsked: v.namingAsked } : {}),
     ...(typeof v.credentialMasking === 'boolean' ? { credentialMasking: v.credentialMasking } : {}),
     seq: typeof v.seq === 'number' && Number.isFinite(v.seq) ? v.seq : seqFallback,

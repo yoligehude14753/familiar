@@ -17,7 +17,9 @@ def estimate(text: str) -> int:
 
 
 BUDGET_BYTES_PER_TOKEN = 4
-BUDGET_CJK_TOKENS_PER_CHAR = 1.5
+# 中日韩字符按接近真实分词器的比例估算（Qwen / DeepSeek 实测约 0.5～0.8 token/字），
+# 原来 1.5 会把普通中文对话高估一倍多，导致窗口还没用多少就反复触发压缩。
+BUDGET_CJK_TOKENS_PER_CHAR = 0.75
 BUDGET_IMAGE_TOKENS = 4096
 
 

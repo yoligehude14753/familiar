@@ -149,7 +149,30 @@ def test_policy_cached_until_files_change(pkg, tmp_path):
     design.configure(dd)
     reg.write_text(FAKE_REGISTRY.replace('kind = "policy"\npath = "policies/demo.toml"', 'kind = "policy"\npath = "policies/demo.toml"\neditable = false'))
     touch_later(reg)
+    assert design.policy("demo").get("daily_cap", 1) == 8  # 同一进程里的包内注册表保持不变
+    design.forget(reg)  # 显式重新加载后仍须执行 editable 限制
     assert design.policy("demo").get("daily_cap", 1) == 3  # 注册表改成不可覆盖：覆盖文件不再生效
+
+
+def test_package_stat_only_once_while_override_reloads(pkg, tmp_path, monkeypatch):
+    dd = tmp_path / "design"
+    design.configure(dd)
+    calls = []
+    stat = Path.stat
+
+    def count(path, *args, **kwargs):
+        if path.is_relative_to(pkg):
+            calls.append(path)
+        return stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", count)
+    for cap in (7, 12, 101):
+        override = dd / "policies/demo.toml"
+        override.parent.mkdir(parents=True, exist_ok=True)
+        override.write_text(f"daily_cap = {cap}\n", encoding="utf-8")
+        assert design.policy("demo").get("daily_cap") == cap
+        assert design.text("blocks/locked.md") == "包内槽位"
+    assert calls == [pkg / "REGISTRY.toml", pkg / "policies/demo.toml", pkg / "blocks/locked.md"]
 
 
 def test_missing_and_broken_files_fall_back(pkg, tmp_path):

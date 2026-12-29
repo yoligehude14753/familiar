@@ -1,12 +1,12 @@
-"""T-01 回归：年度报告如实标注扫描开始于 ``census.generated_at``。
+"""T-01 回归：年度报告保留扫描起点供核对，六页只显示品牌与年份。
 
 全部数据为临时目录合成夹具；不读真实 HOME、不联网、不调用真实模型。
 覆盖：
   1) 固定 3 行 → 9 行 Familiar 用量时序：首扫报告值 2,283,510，补入其余 6 行后重扫为 2,321,154，$3.28；
-  2) 扫描起点之后、实际读取之前入账的 202 tokens 会被计入（101 + 202 = 303），文案只声称扫描开始；
+  2) 扫描起点之后、实际读取之前入账的 202 tokens 会被计入（101 + 202 = 303）；
   3) census 只复用 generated_at 表达扫描开始时间，并附 scan_started_at / final=false 语义；
-  4) 中英文 HTML 六屏的底部与 aria 标签都显示“扫描开始于…”；
-  5) 缺失 generated_at 的旧数据 / 直接 render / RPC 统一保留空值与未知提示，不拿当前时钟冒充；
+  4) 中英文六屏页脚显示品牌和年份，无障碍标签只有页名；
+  5) 缺失 generated_at 的旧数据 / 直接 render / RPC 统一保留空值，不拿当前时钟冒充；
   6) RPC 核对视图复用同一扫描时钟，不把它与报告落盘时间混为一谈。
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import pytest
 
-from pam.annual_report import census, render, rpc
+from pam.annual_report import census, localization, render, rpc
 
 TZ = "Asia/Shanghai"
 ZONE = timezone(timedelta(hours=8))
@@ -193,8 +193,7 @@ def test_record_written_after_scan_start_but_read_in_scan_counts_and_copy_never_
 ):
     """反例：16:11:00 起点、读取前已入账 16:11:02 的 202 tokens，Familiar 实计 303。
 
-    统计按整年读取，不按扫描起点严格截断；页面只能声称“扫描开始于…”，
-    不得声称“截至 16:11:00”或把更早的时间当作 truth 的严格截取线。
+    统计按整年读取，扫描起点不作为页面上的统计截止时间。
     """
     home, db = _isolate(tmp_path, monkeypatch, with_claude=False)
     _familiar_db(db, [(100, 1, _epoch("2026-12-20T16:10:50+08:00"))])  # 101 tokens
@@ -220,23 +219,21 @@ def test_record_written_after_scan_start_but_read_in_scan_counts_and_copy_never_
     assert data["cutoff"]["final"] is False
     assert data["cutoff"]["later_records"] == "not_guaranteed"
 
-    zh_expected = "扫描开始于 2026-12-20 16:11:00"
-    screens, labels = _visible_snapshot(render.render_html(data, {}, lang="zh"))
     measured = data["tokens"]["dimensions"]["total"]["known_sum"]
     assert measured == data["tokens"]["measured_tokens"] == 303
-    assert f"Token 消耗量 {measured}" in screens["p1"]
-    for key in screens:
-        assert zh_expected in screens[key]
-        assert zh_expected in labels[key]
-        assert "统计截至" not in screens[key] and "截止" not in labels[key]
+    for lang, label in (("zh", "Token 消耗量"), ("en", "Token usage")):
+        screens, labels = _visible_snapshot(render.render_html(data, {}, lang=lang))
+        assert f"{label} {measured}" in screens["p1"]
+        _assert_brand_and_titles(screens, labels, lang)
 
-    en_expected = "Scan started at 2026-12-20 16:11:00"
-    en_screens, en_labels = _visible_snapshot(render.render_html(data, {}, lang="en"))
-    assert f"Token usage {measured}" in en_screens["p1"]
-    for key in en_screens:
-        assert en_expected in en_screens[key]
-        assert en_expected in en_labels[key]
-        assert "as of" not in en_screens[key].lower() and "cutoff" not in en_labels[key].lower()
+
+def _assert_brand_and_titles(screens: dict, labels: dict, lang: str):
+    for index, title in enumerate(localization.template_copy(lang)["pageTitles"], 1):
+        page = f"p{index}"
+        assert f"FAMILIAR / {YEAR}" in screens[page]
+        assert labels[page] == title
+        assert not re.search(r"0[1-6] */ *06", screens[page])
+        assert not re.search(r"扫描\s*开始于|统计截至|截止|Scan\s+started|as of|cutoff|16:11:00", screens[page], re.I)
 
 
 def _render_fixture() -> dict:
@@ -263,21 +260,23 @@ def _visible_snapshot(html_text: str) -> tuple[dict[str, str], dict[str, str]]:
         for index in range(1, 7):
             page.evaluate("n => { location.hash = '#p' + n; }", index)
             page.wait_for_function("n => document.body.dataset.card === String(n)", arg=index)
+            footer = page.locator(f"#p{index} .foot-left")
+            assert footer.is_visible() and footer.text_content() == f"FAMILIAR  /  {YEAR}"
+            assert footer.evaluate("""span => {
+                const foot = span.parentElement;
+                return foot.childElementCount === 1 && foot.textContent === span.textContent
+                    && getComputedStyle(foot).justifyContent === "center"
+                    && Math.abs(span.offsetLeft * 2 + span.offsetWidth - foot.clientWidth) <= 1;
+            }""")
             screens[f"p{index}"] = " ".join((page.locator(f"#p{index}").text_content() or "").split())
             labels[f"p{index}"] = page.locator(f"#p{index}").get_attribute("aria-label") or ""
         browser.close()
         return screens, labels
 
 
-@pytest.mark.parametrize(
-    ("lang", "expected"),
-    [
-        ("zh", "扫描开始于 2026-12-20 16:11:00"),
-        ("en", "Scan started at 2026-12-20 16:11:00"),
-    ],
-)
-def test_report_payload_and_all_six_screens_show_honest_scan_start(lang: str, expected: str):
-    """页面原文与无障碍标签在六屏都出现同一句扫描起点说明。"""
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_scan_start_stays_in_payload_and_out_of_all_six_screens(lang: str):
+    """核对数据保留扫描起点，卡片和无障碍标签都不显示。"""
     data = _render_fixture()
     before = copy.deepcopy(data)
     html_text = render.render_html(data, {}, lang=lang)
@@ -287,21 +286,14 @@ def test_report_payload_and_all_six_screens_show_honest_scan_start(lang: str, ex
     payload = json.loads(block.group(1))
     assert payload["census"]["generated_at"] == FIRST_SCAN_START
     assert payload["census"]["cutoff"] == census.cutoff_metadata()
-    if lang == "en":
-        assert "Scan started at {time}" in html_text
-        assert "统计截至" not in html_text and "Data as of" not in html_text
-    else:
-        assert "扫描开始于 {time}" in html_text
-
+    for term in ("扫描" + "开始于", "Scan" + " started", "cutoffLabel", "统计截至", "Data as of"):
+        assert term not in html_text
     screens, labels = _visible_snapshot(html_text)
-    for key in screens:
-        assert expected in screens[key], f"{key} 的可见文字缺少扫描起点说明"
-        assert expected in labels[key], f"{key} 的无障碍标签缺少扫描起点说明"
-        assert "统计截至" not in screens[key] and "截止" not in labels[key]
+    _assert_brand_and_titles(screens, labels, lang)
 
 
 def test_missing_generated_at_stays_unknown_without_fabricating_render_time(monkeypatch):
-    """旧缓存 / 手工最小 census 缺 generated_at：统一保留空值与未知文案，不拿当前时钟冒充。"""
+    """旧缓存 / 手工最小 census 缺 generated_at：统一保留空值，不拿当前时钟冒充。"""
     fixed = datetime.fromisoformat("2026-12-21T09:30:45+08:00")
     from pam.base import clock as base_clock
     monkeypatch.setattr(base_clock, "now_local", lambda zone=None: fixed)
@@ -320,7 +312,7 @@ def test_missing_generated_at_stays_unknown_without_fabricating_render_time(monk
         assert zh_unknown not in labels[key]
     assert "2026-12-21" not in html_text, "渲染时钟不得被写成扫描开始时间"
 
-    # 空态不画五屏，但必须保留 generated_at 键并省略时间，不出现当前钟。
+    # 空态不画六屏，但必须保留 generated_at 键并省略时间，不出现当前钟。
     empty = {"year": YEAR, "timezone": TZ, "empty": True, "sessions": {"total": 0}, "tokens": {"total": 0}, "agents": []}
     empty_payload = render.boot_payload(empty, {})
     assert empty_payload["census"]["generated_at"] == ""
@@ -334,11 +326,14 @@ def test_missing_generated_at_stays_unknown_without_fabricating_render_time(monk
         except Exception as exc:  # noqa: BLE001
             pytest.skip(f"Chromium unavailable: {exc}")
         page = browser.new_page()
-        page.set_content(empty_html, wait_until="load")
-        page.wait_for_function("() => document.querySelector('#empty-guide:not([hidden]) .cutoff-note')")
-        visible_empty = " ".join((page.locator("#empty-guide").inner_text() or "").split())
+        for lang in ("zh", "en"):
+            for original in (empty, {**empty, "generated_at": FIRST_SCAN_START}):
+                page.set_content(render.render_html(original, {}, lang=lang), wait_until="load")
+                guide = page.locator("#empty-guide")
+                guide.wait_for(state="visible")
+                assert guide.locator(".cutoff-note").count() == 0
+                assert not re.search(r"Scan start|扫描开始|16:11:00", guide.inner_text(), re.I)
         browser.close()
-    assert "Scan start time not recorded" not in visible_empty
     assert "generated_at" in render.boot_payload({}, {})["census"]
     assert render.boot_payload({}, {})["census"]["generated_at"] == ""
 
@@ -366,7 +361,8 @@ def test_rpc_cutoff_view_reuses_census_generated_at_not_report_write_time():
     assert view["generated_at"] != "2026-12-20T16:11:10+08:00"
     assert rpc._cutoff_view({})["generated_at"] == ""
     assert rpc._cutoff_view({"generated_at": "", "timezone": TZ})["generated_at"] == ""
-    assert rpc.VERIFY_HINT.count("扫描开始于 census.generated_at（本地时间）") == 1
+    assert rpc.VERIFY_HINT.count("census.generated_at 记录扫描起始时间（本地时间）") == 1
+    assert not re.search(r"扫描\s*开始于", rpc.VERIFY_HINT)
     assert "not a strict cutoff" in rpc._TEXTS["verify_hint"]["en"]
 
     # RPC 回包：top-level generated_at 仍表示本次报告生成时间；旧 census 无采集时间时 cutoff 留空，

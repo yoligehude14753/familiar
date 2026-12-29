@@ -6,10 +6,13 @@ import asyncio
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
+from pam.entry.entry_parts import hello_prefetch
 from pam.jobs import bg
 from pam.store import db as db_mod
 from pam.store.db import CONTROL_READ_SECONDS, ControlReadBusy, DB, READ_POOL
@@ -49,7 +52,7 @@ async def test_control_read_memory_write_lock_is_bounded_and_not_retried(monkeyp
     completed: list[dict] = []
     try:
         assert await asyncio.to_thread(locked.wait, 1)
-        assert db._readers is None and db._loop_reader is None
+        assert db._readers is None and db._loop_reader is None and db._sync_loop_reader is None
 
         def read():
             row = db.one("SELECT value FROM kv WHERE key=?", ("k",))
@@ -77,7 +80,7 @@ async def test_control_read_without_pool_interrupts_query_and_restores_connectio
     db = DB(tmp_path / "pam.db")
     db.kv_set("k", "v")
     db._close_readers()
-    assert db._readers is None and db._loop_reader is None
+    assert db._readers is None and db._loop_reader is None and db._sync_loop_reader is None
     try:
         started = time.monotonic()
         with pytest.raises(ControlReadBusy):
@@ -152,6 +155,35 @@ async def test_control_read_timeout_restores_all_reader_timeouts(tmp_path, monke
         db.close()
 
 
+async def test_control_cancellation_interrupts_callback_but_preserves_sql_errors(tmp_path, monkeypatch):
+    db = DB(tmp_path / "pam.db")
+    fetch = db._fetch
+
+    def cancel_during_query(conn, sql, args, one):
+        db._tl.control[1].set()  # 已装好 SQLite progress handler，下一次检查会中止查询
+        return fetch(conn, sql, args, one)
+
+    def read():
+        try:
+            return db.one(SLOW_SQL)
+        except sqlite3.DatabaseError:
+            pytest.fail("取消信号被同步回调当成了数据库故障")
+
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(db, "_fetch", cancel_during_query)
+            with pytest.raises(ControlReadBusy, match="cancelled or expired"):
+                await db.control_read(read)
+        assert db._readers.qsize() == READ_POOL
+        for table in ("missing_control_table", "missing_busy_table", "missing_locked", "missing_interrupted"):
+            with pytest.raises(sqlite3.OperationalError, match=f"no such table: {table}") as failure:
+                await db.control_read(db.one, f"SELECT * FROM {table}")
+            assert not isinstance(failure.value, ControlReadBusy)
+            assert failure.value.sqlite_errorcode == sqlite3.SQLITE_ERROR
+    finally:
+        db.close()
+
+
 async def test_control_read_full_slots_raises_busy_without_reading(tmp_path, monkeypatch):
     monkeypatch.setattr(db_mod, "CONTROL_READ_SECONDS", 0.15)
     db = DB(tmp_path / "pam.db")
@@ -212,12 +244,100 @@ async def test_control_read_cancel_returns_borrowed_slot_and_does_not_retry(tmp_
     db.close()
 
 
+@pytest.mark.parametrize("worker", ["hello", "write"])
+async def test_loop_reads_during_saturated_worker_snapshot(app, monkeypatch, worker):
+    """普通读池满载时，握手和写线程的事务外快照不能挤掉回合收尾、委派查询。"""
+    db = app.db
+    sid = app.session_store.main_session_id()
+    ready = threading.Barrier(READ_POOL + 1, timeout=5)
+    entered, release = threading.Event(), threading.Event()
+    cursor = app.bus.cursor
+
+    def hold_reader():
+        with db.snapshot():
+            cursor()
+            ready.wait()
+            assert release.wait(5)
+
+    def hold_cursor():
+        result = cursor()
+        entered.set()
+        assert release.wait(5)
+        return result
+
+    def before_write():
+        with db.snapshot():
+            return hold_cursor()
+
+    monkeypatch.setattr(app.bus, "cursor", hold_cursor)
+    with ThreadPoolExecutor(max_workers=READ_POOL) as executor:
+        holders = [executor.submit(hold_reader) for _ in range(READ_POOL)]
+        task = None
+        try:
+            await asyncio.to_thread(ready.wait)
+            task = asyncio.create_task(hello_prefetch(app, include_parts=False) if worker == "hello"
+                                       else db_mod.write_off_loop(before_write))
+            assert await asyncio.to_thread(entered.wait, 1)
+            assert db._readers.empty() and db._loop_reader.empty()
+            for _ in range(32):
+                assert not app.session_store.archived(sid)
+                assert app.subagents.in_flight(sid) == []
+                with db.snapshot():
+                    assert db.one("PRAGMA query_only")["query_only"] == 1
+                    assert db.one("PRAGMA busy_timeout")["timeout"] == 0
+            assert not task.done()
+        finally:
+            release.set()
+            if task is not None:
+                await task
+            for holder in holders:
+                holder.result()
+    assert db._readers.qsize() == READ_POOL and db._loop_reader.qsize() == 1
+    assert db._sync_loop_reader.qsize() == 1
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+async def test_sync_reader_keeps_budget_during_reopen(tmp_path, monkeypatch, snapshot):
+    db = DB(tmp_path / "reopen.db")
+    pool, slot = db._readers, db._sync_loop_reader
+    held = [pool.get_nowait() for _ in range(READ_POOL)]
+    closing = threading.Event()
+    borrow, take = db._borrow, slot.get
+
+    def wait_for_return(*args, **kwargs):
+        closing.set()
+        return take(*args, **kwargs)
+
+    def borrow_before_reopen():
+        source, reader = borrow()
+        assert source is slot
+        monkeypatch.setattr(slot, "get", wait_for_return)
+        for c in held:
+            pool.put_nowait(c)
+        reopened.append(executor.submit(db.reopen_readers))
+        assert closing.wait(2)  # 旧池已摘下，正在等这个连接归还
+        return source, reader
+
+    reopened = []
+    monkeypatch.setattr(db, "_borrow", borrow_before_reopen)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            with pytest.raises(sqlite3.OperationalError, match="interrupted"):
+                with db.snapshot() if snapshot else nullcontext():
+                    db.one(SLOW_SQL)
+            reopened[0].result()
+        assert slot.empty() and db._sync_loop_reader.qsize() == 1
+    finally:
+        db.close()
+
+
 async def test_non_control_event_loop_read_fails_fast_when_pool_exhausted(tmp_path):
     db = DB(tmp_path / "pam.db")
     db.kv_set("k", "v")
     readers = [db._readers.get_nowait() for _ in range(READ_POOL)]
-    reserve = db._loop_reader.get_nowait()
+    reserve = db._sync_loop_reader.get_nowait()
     try:
+        assert db._loop_reader.qsize() == 1  # 工作线程的保留连接不能跨池借用
         started = time.monotonic()
         with pytest.raises(sqlite3.OperationalError, match="event loop reader unavailable"):
             db.kv_get("k")
@@ -225,6 +345,6 @@ async def test_non_control_event_loop_read_fails_fast_when_pool_exhausted(tmp_pa
     finally:
         for c in readers:
             db._readers.put_nowait(c)
-        db._loop_reader.put_nowait(reserve)
+        db._sync_loop_reader.put_nowait(reserve)
     assert db.kv_get("k") == "v"
     db.close()

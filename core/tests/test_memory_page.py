@@ -283,7 +283,10 @@ def test_low_signal_capped_per_round_and_trimmed_for_portrait(app):
 
 async def test_portrait_skips_empty(app, fake_llm):
     fake_llm.responder = lambda m, role, t: (_ for _ in ()).throw(AssertionError("不该调模型"))
-    assert (await app.portrait.run())["outcome"] == "no_signal"
+    for lang, expected in (("zh", "还没有足够的信息生成个人画像。"), ("en", "There isn't enough information for a profile yet.")):
+        app.cfg.language = lang
+        result = await app.portrait.run()
+        assert result["outcome"] == "no_signal" and result["summary"] == expected
 
 
 def test_forget_plan_says_chat_lines_deleted(app):

@@ -8,6 +8,7 @@ import type { Idea, MsgLabel, Presentation } from './types'
 import { newRunRequestId } from './inspiration'
 import { legacyItemMenu, resolveMenu, type CardMenuItem } from './cardMenu'
 import { displaySource, displayTitle } from './labelText'
+import { familiarName, goalText } from './goalLoop'
 
 export type Exit = 'done' | 'one_step' | 'suggest'
 export type ButtonAction = 'open' | 'confirm' | 'go' | 'undo' | 'fix' | 'ack' | 'wrong' | 'renew' | 'retry'
@@ -144,10 +145,31 @@ export function mergeRows(cards: ExitItem[] | null | undefined, ideas: Idea[] | 
 export const rowMeta = (r: Pick<Row, 'why' | 'goal_title'>) =>
   [r.why, r.goal_title && !r.why.includes(r.goal_title) ? tr('目标：{0}', r.goal_title) : ''].filter(Boolean).join(' · ')
 
+// Core 的 loop.projects.told.did 随历史卡保存。交出最后一步时同一字段会换成具体操作。
+const handoffIntro = new Set([
+  '发现了，闲着时在我自己的工作区接着做，做到只差最后一步交给你',
+  "Found it; I'll continue in my own workspace when idle and stop one step short of done",
+])
+
+export const discoveryTitle = (s?: string | null) => familiarName(displayTitle(s))
+
+/** 旧接手卡的标题可能在 40 字以内就被截短。只从同一任务的原题补全。 */
+function cardTitle(raw: string | undefined, handoff?: string, result?: string) {
+  const topic = discoveryTitle(raw)
+  const evidence = handoff || result || ''
+  if (!topic) return evidence
+  const clipped = Array.from(raw || '').length === 40
+  if (!handoff && !clipped && !topic.endsWith('…')) return topic
+  const prefix = topic.replace(/…$/, '').trimEnd()
+  if (prefix && evidence.startsWith(prefix)) return evidence
+  return clipped && !topic.endsWith('…') ? clipTitle(topic, 39) : topic
+}
+
 /** 聊天卡、已处理记录和发现列表共用。只整理显示字段，不改执行快照、按钮动作或回执。 */
 export function discoveryCopy(r: Pick<Row, 'seen' | 'did' | 'why' | 'topic' | 'kind' | 'goal_title'>) {
-  let seen = displayTitle(r.seen)
-  let did = displayTitle(r.did)
+  let seen = discoveryTitle(r.seen)
+  let did = discoveryTitle(r.did)
+  if (r.kind === 'handoff_goal' && handoffIntro.has(did)) did = ''
   if (r.kind === 'staged_effect' || /^\s*(?:muted:\s*)?staged sip_/.test(r.topic ?? '')) {
     seen = seen.replace(/「（这个任务）」$/, '')
     // 仅去掉 Core 附加的同意分级说明。频率、结束条件和实际影响仍需在确认前展示。
@@ -156,21 +178,58 @@ export function discoveryCopy(r: Pick<Row, 'seen' | 'did' | 'why' | 'topic' | 'k
   }
   if (r.kind === 'goal_loop_proposal') seen = tr('持续推进')
   if (r.kind === 'agents_proposal') seen = seen.replace('（我每次开口前都会读的做事规矩）', '').replace(' (the working rules I read before every reply)', '')
-  let title = displayTitle(r.topic) || seen
+  const zh = seen.match(/^你在\s*(.+?)\s*里做到一半的「(.+)」$/)
+    ?? seen.match(/^从\s*(.+?)\s*里发现的「(.+)」做到只差最后一步$/)
+  const en = seen.match(/^“(.+)”, left half done in (.+)$/)
+  const handoff = zh?.[2] || en?.[1]
+  const result = did.match(/^[「『"“](.+?)[」』"”]\s*[:：]\s*/)
+  let title = cardTitle(r.topic, handoff, result?.[1]) || seen
+  let why = familiarName(displaySource(r.why))
+  if (handoff && handoff === title) {
+    seen = ''
+    title = goalText(title)
+    if (!why) why = tr('从 {0} 发现', zh?.[1] || en?.[2])
+  }
+  if (title && (!seen || seen === title)) {
+    const intro = did.match(/^你在\s*(.+?)\s*里做到一半的那件事(?:\s*[—，,：:。]+\s*|$)/)
+    if (intro && (!zh || intro[1] === zh[1])) {
+      did = did.slice(intro[0].length)
+      if (!why) why = tr('从 {0} 发现', intro[1])
+    }
+  }
+  let quote = ''
+  const titled = result && result[1] === title
+  if (titled) did = did.slice(result[0].length)
+  const query = did.match(/^我查了\s*[「『“"]?(.+?)[」』”"]?(?=[：:，,。；;！!\n]|$)/)
+  const repeated = query && query[1] === title
+  if (repeated) did = did.slice(query[0].length).replace(/^[：:，,。；;！!\s]+/, '')
+  if (titled || repeated) {
+    if (seen && seen !== title && seen !== did) { quote = seen; seen = '' }
+  }
   if (!title) {
     const [first, ...rest] = did.split('\n')
     title = first
     did = rest.join('\n')
   }
   const body = [...new Set([seen, did].filter(line => line && line !== title))].join('\n')
-  const source = rowMeta({ why: displaySource(r.why), goal_title: displayTitle(r.goal_title) })
+  const source = rowMeta({ why, goal_title: discoveryTitle(r.goal_title) })
   const origin = source.replace(/^(来自：|From: )/, '')
-  return { title, body, source: [title, seen, did].includes(origin) ? '' : source }
+  return { title, body, source: [title, seen, did, quote].includes(origin) ? '' : source, ...(quote ? { quote } : {}) }
 }
 
 /** proactive_card 的 data.items；多项时卡头一句 */
 export const cardItems = (d: any): ExitItem[] => (Array.isArray(d?.items) ? d.items.filter((x: any) => x && x.item_id && x.button) : [])
-export const cardHeading = (n: number) => tr('今天替你办了 {0} 件事', n)
+export function cardHeading(items: ExitItem[], hidden: ReadonlySet<string>) {
+  const active = items.filter(it => !hidden.has('card:' + it.item_id))
+  const waiting = active.filter(it => it.status === 'new' && !it.progress && isExecute(it.button.action)).length
+  if (waiting && waiting < items.length) return `${tr('共 {0} 条', items.length)} · ${tr('待确认')} ${waiting}`
+  const completed = active.length === items.length && items.every(it =>
+    (it.status === 'new' || it.status === 'acted') && (it.progress
+      ? it.progress.state === 'done' || it.progress.state === 'closed'
+      : it.exit === 'done' && !isExecute(it.button.action)))
+  const label = waiting ? tr('待确认') : completed ? tr('已完成') : tr('主动发现')
+  return `${label} · ${tr('{0} 条', items.length)}`
+}
 
 /** 只有能显示的单项主动卡接管原标签。目标最后一步仍保留上级目标名和整条跳转链。 */
 export function discoveryMessage(ps: Presentation[], label: MsgLabel | null | undefined, disabled: boolean) {
@@ -181,16 +240,16 @@ export function discoveryMessage(ps: Presentation[], label: MsgLabel | null | un
     return { hasCard, label, cardLabel: null }
   }
   const cardTitle = label.kind === 'goal' ? discoveryCopy(cardRow(item)).title : ''
-  const title = cardTitle && displayTitle(label.title) !== cardTitle ? label.title : undefined
+  const title = cardTitle && discoveryTitle(label.title) !== cardTitle ? discoveryTitle(label.title) : undefined
   return { hasCard, label: { ...label, title, status: undefined, tone: undefined, from: undefined }, cardLabel: label }
 }
 
 /** 来源可能只在历史标签里，或者比卡片多一个「来自」前缀。 */
 export function chatCardCopy(row: Row, label: MsgLabel | null) {
   const copy = discoveryCopy(row)
-  const title = copy.title || displayTitle(label?.title)
-  const shown = new Set([title, displayTitle(label?.title), ...copy.body.split('\n')])
-  const sources = [copy.source, displaySource(label?.from)].filter(line => {
+  const title = copy.title || discoveryTitle(label?.title)
+  const shown = new Set([title, discoveryTitle(label?.title), ...copy.body.split('\n')])
+  const sources = [copy.quote || '', copy.source, familiarName(displaySource(label?.from))].filter(line => {
     const origin = line.replace(/^(?:来自：|From:)\s*/, '')
     if (!origin || shown.has(origin)) return false
     shown.add(origin)
@@ -248,7 +307,13 @@ export const __pendingForTest = () => pending // 单测读撤销期 / 收起中�
 export const usePendingDiscovery = () => useSyncExternalStore((s) => { subs.add(s); return () => { subs.delete(s) } }, () => pending, () => pending)
 
 /** 提示条里的标题：超过 16 个字截断并加省略号，免得把词截在半截还像是原文 */
-export const clipTitle = (s: string, max = 16) => { const a = Array.from(s.trim()); return a.length > max ? a.slice(0, max - 1).join('') + '…' : a.join('') }
+export function clipTitle(s: string, max = 16) {
+  const chars = Array.from(s.trim())
+  if (chars.length <= max) return chars.join('')
+  const head = chars.slice(0, max - 1).join('')
+  const whole = /[A-Za-z0-9_./-]/.test(chars[max - 1]) ? head.replace(/[A-Za-z0-9_./-]+$/, '') : head
+  return (whole.trimEnd() || head).replace(/[，、：:；;。/]+$/, '') + '…'
+}
 
 /** onDone 拿到 Core 的回执：卡面按回执里的 item 画（别的设备可能已经点了「去办」），不本地假设成 declined（S31-F1） */
 export function dismissLater(c: Requester, r: Pick<Row, 'key' | 'from' | 'id' | 'button' | 'did' | 'seen' | 'kind' | 'topic'>, onDone?: (res: ActResult) => void) {

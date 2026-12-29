@@ -115,7 +115,9 @@ async def test_deliver_steers_rolls_back_claim_and_message_updates_on_error(app,
     assert state["all_ids"] == [] and ctx.turn == {}
     # 别的回合的待并入行不受这次失败影响
     o = qrow(app, other)
-    assert o["status"] == "queued" and json.loads(o["run"]) == {"steer": True, "steer_turn": "turn_b"}
+    orun = json.loads(o["run"])
+    assert o["status"] == "queued" and orun["steer"] is True and orun["steer_turn"] == "turn_b"
+    assert isinstance(orun.get("intake_seq"), int)  # 入站历史边界随行落库
 
 
 # ---------- recover_for_resume：普通排队 / 定向补充 / Participant 分开 ----------
@@ -170,7 +172,8 @@ async def test_recover_for_resume_without_interrupted_turn_releases_every_steer(
     for mid in (missing, none_target, other):
         row = qrow(app, mid)
         assert row["status"] == "queued" and row["was_queued"] == 1
-        assert "steer" not in json.loads(row["run"])
+        run = json.loads(row["run"])
+        assert "steer" not in run and "steer_turn" not in run
         assert "steer" not in user_meta(app, mid)
 
 
@@ -206,7 +209,8 @@ async def test_resume_after_restart_consumes_only_interrupted_steer_and_keeps_or
     assert qrow(a2, steer)["status"] == "succeeded"
     assert user_meta(a2, steer)["steer"] == {"turn_id": "turn_interrupted", "state": "delivered", "recovered": True}
     assert qrow(a2, ordinary)["status"] == "queued"
-    assert "steer" not in json.loads(qrow(a2, ordinary)["run"])
+    run = json.loads(qrow(a2, ordinary)["run"])
+    assert "steer" not in run and "steer_turn" not in run
 
     await settle(a2)
     assert qrow(a2, ordinary)["status"] == "succeeded"
@@ -298,6 +302,7 @@ def test_steer_target_ignores_non_owner_gate_visible_turn(app):
 # ---------- user_input：普通排队不带 steer_turn，steer 只给可见用户回合 ----------
 
 async def test_ordinary_queue_never_carries_steer_turn_and_steer_is_scoped(app, monkeypatch):
+    """普通排队不带 steer 字段；Steer 新语义：并发已满时高优先级入槽队列并定向抢占最后一个可预占用户 turn。"""
     holder = hold_turn(app.agent, "main", None, visible=True, run={"origin": "chat", "turn_id": "turn_visible"})
     try:
         ordinary = user_input.take(app, "main", "排着的一句", via=user_input.TYPED, busy_mode="queue",
@@ -307,14 +312,30 @@ async def test_ordinary_queue_never_carries_steer_turn_and_steer_is_scoped(app, 
         assert "steer" not in run and "steer_turn" not in run
 
         steered = user_input.take(app, "main", "插入这一轮", via=user_input.TYPED, busy_mode="steer")
-        assert steered["delivery"] == "steer" and steered["steer"] == {"target": {"kind": "turn", "id": "turn_visible"}, "state": "queued"}
+        assert steered["delivery"] == "queue" and steered["queued"] is True and steered["admission"] == "preempt"
+        assert steered["preempted"] == holder.turn_id and holder.cancelled
+        assert steered["steer"]["target"] == {"kind": "turn", "id": holder.turn_id}
         run = json.loads(qrow(app, steered["message_id"])["run"])
-        assert run["steer"] is True and run["steer_turn"] == "turn_visible"
+        assert run["priority"] == "high" and "steer" not in run and "steer_turn" not in run
 
-        monkeypatch.setattr(app.agent.queue, "steer_target", lambda sid: None)
+        monkeypatch.setattr(app.agent.turns, "last_preemptible_handle", lambda sid: None)
         rejected = user_input.take(app, "main", "插不进去", via=user_input.TYPED, busy_mode="steer")
         assert rejected["delivery"] == "queue" and rejected["queued"] is True and rejected["steer"] == {"state": "rejected"}
         run = json.loads(qrow(app, rejected["message_id"])["run"])
         assert "steer" not in run and "steer_turn" not in run
     finally:
         app.agent.turns.finish(holder, "done")
+        await settle(app)
+    for ack in (ordinary, steered, rejected):
+        row = qrow(app, ack["message_id"])
+        assert row["status"] == "succeeded"
+        run = json.loads(row["run"])
+        assert "steer" not in run and "steer_turn" not in run
+    assert not app.agent.busy("main")
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

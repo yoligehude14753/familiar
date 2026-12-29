@@ -8,10 +8,13 @@ import './dom-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { en } from '../src/i18n/en'
-import { runEngineSetup, startEngine } from '../src/components/NoModelEntry'
+import { EngineList, runEngineSetup, startEngine } from '../src/components/NoModelEntry'
+import { CoreCtx } from '../src/lib/core'
 import { RECOVER_MS } from '../src/lib/modelRecovery'
-import { INSTALL_POLL_MS, adoptError, autosetupLine, bareCode, canAdopt, canStart, engineCanPlainStart, engineCanStartAndUse, engineLabel, engineSub, gatePhase, hasEngineSetup, installPollMs, machineLine, noEngineSetup, normalizeProgress, parseEntryInput, progressPercent, reasonLine, searchingLine, sortEngines, stageLabel, startBlocked, startError, startLine, type Engine } from '../src/lib/engineSetup'
+import { INSTALL_POLL_MS, adoptError, autosetupLine, bareCode, canAdopt, canStart, conciseStartReason, engineCanPlainStart, engineCanStartAndUse, engineConnectMode, engineForDiscoveryAction, engineLabel, engineSub, gatePhase, hasEngineSetup, installPollMs, localActionSourceIds, machineLine, noEngineSetup, normalizeProgress, parseEntryInput, progressPercent, reasonLine, searchingLine, sortEngines, stageLabel, startBlocked, startError, startFailClass, startFailure, startLine, type Engine } from '../src/lib/engineSetup'
 import { findCode } from '../src/lib/shareCode'
 const JOIN_PREFIX = 'familiar://join#'
 
@@ -32,8 +35,8 @@ test('autosetup 结果变成一句话', () => {
 
 test('没找到：Core 给了原因就用它，没给按找没找局域网写', () => {
   assert.equal(autosetupLine({ status: 'none', candidates: [], reason: 'Ollama 装了但没在运行' }), 'Ollama 装了但没在运行')
-  assert.equal(autosetupLine({ status: 'none', candidates: [], reason: '' }), '这台机器上没找到在运行的模型引擎')
-  assert.equal(autosetupLine({ status: 'none' }, true), '这台机器和局域网里都没找到在运行的模型引擎')
+  assert.equal(autosetupLine({ status: 'none', candidates: [], reason: '' }), 'Agent Computer 上没找到在运行的模型引擎')
+  assert.equal(autosetupLine({ status: 'none' }, true), 'Agent Computer 和局域网里都没找到在运行的模型引擎')
 })
 
 test('找到了但自检没过：带上原因（reason，没有就取候选的 note）', () => {
@@ -43,8 +46,8 @@ test('找到了但自检没过：带上原因（reason，没有就取候选的 n
 })
 
 test('进行中的那句分本机 / 本机加局域网', () => {
-  assert.equal(searchingLine(false), '正在找这台机器上的模型引擎…')
-  assert.equal(searchingLine(true), '正在找这台机器和局域网里的模型引擎…')
+  assert.equal(searchingLine(false), '正在查找 Agent Computer 上的模型引擎…')
+  assert.equal(searchingLine(true), '正在查找 Agent Computer 和局域网里的模型引擎…')
 })
 
 test('引擎一行：名字 · 本机 / 地址，下面写模型或说明', () => {
@@ -54,10 +57,12 @@ test('引擎一行：名字 · 本机 / 地址，下面写模型或说明', () =
   assert.equal(engineSub(eng()), 'qwen2.5:7b')
   assert.equal(engineSub(eng({ model: null })), '引擎运行中，尚未确认可聊天的模型') // 不再从 models[0] 自推聊天候选
   assert.equal(engineSub(eng({ model: null, models: ['nomic-embed-text'], chat_capable: false })), '引擎运行中，但缺少可聊天的模型')
-  assert.equal(engineSub(eng({ state: 'stopped', models: [], model: null, note: '装了，但没在运行' })), '装了，但没在运行')
+  const stopped = engineSub(eng({ state: 'stopped', models: [], model: null, note: '装了但没在运行（启动：sudo systemctl start vllm.service）；暂未测到模型显存占用，当前空闲 8.5 GB 显存' }))
+  assert.equal(stopped, '已安装，未启动')
+  assert.doesNotMatch(stopped, /sudo|systemctl|docker start|显存占用|当前空闲/)
   assert.equal(engineSub(eng({ state: 'stopped', models: [], model: null })), '已安装，未启动')
   assert.equal(engineSub(eng({ models: [], model: null })), '引擎运行中，尚未确认可聊天的模型')
-  assert.equal(engineSub(eng({ state: 'failed', models: [], model: null })), '没有能用的模型')
+  assert.equal(engineSub(eng({ state: 'failed', models: [], model: null })), '启动失败')
 })
 
 test('能点「接上」：在跑、有模型、还没登记', () => {
@@ -73,6 +78,43 @@ test('列表顺序：本机在前、在跑的在前，其余不动', () => {
   const stopped = eng({ kind: 'llamacpp', name: 'llama.cpp', state: 'stopped' })
   const lan2 = eng({ where: 'lan', host: '192.168.1.35' })
   assert.deepEqual(sortEngines([vllm, stopped, lan2, eng()]).map(engineLabel), ['Ollama · 本机', 'llama.cpp · 本机', 'vLLM · 192.168.1.20', 'Ollama · 192.168.1.35'])
+})
+
+test('platform 是逻辑分组：来源动作不冒充本机，发现行改走精确引擎动作', () => {
+  const platform = eng({ engine_id: 'e:strata:127.0.0.1:18099', source_id: 'platform', registered: true, actions: ['verify_and_use'] })
+  const own = eng({ engine_id: 'e:ollama:127.0.0.1:11434', source_id: 's-own', registered: true, actions: ['verify_and_use'] })
+  const lan = eng({ where: 'lan', source_id: 's-lan' })
+  assert.deepEqual([...localActionSourceIds({ engines: [platform, own, lan] })], ['s-own'])
+  const action = engineForDiscoveryAction(platform, 's-other')
+  assert.equal(action.source_id, null)
+  assert.equal(action.engine_id, platform.engine_id, '动作仍精确绑定发现到的引擎实例')
+  assert.equal(engineForDiscoveryAction(platform, 'platform').source_id, 'platform', '平台已经在用时保留绑定，显示重新验证')
+  const core: any = { info: { state: 'connected' }, request: async () => ({}) }
+  const view: any = {
+    chat_state: 'ready', active_id: 's-other', preferred_id: 's-other', order_rev: 3,
+    recovery: { version: 2, state: 'ready', recommended_action: 'none' },
+    sources: [{ id: 'platform', kind: 'platform', enabled: true, availability: 'ready', actions: ['verify_and_use', 'test'] }],
+  }
+  const html = renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(EngineList, { engines: [action], view })))
+  assert.match(html, />接入并使用<\/button>/)
+  assert.doesNotMatch(html, /切回本机/)
+  const active = { ...view, active_id: 'platform', preferred_id: 'platform' }
+  const row = (model: string) => renderToStaticMarkup(h(CoreCtx.Provider, { value: core },
+    h(EngineList, { engines: [platform], view: { ...active, sources: [{ ...view.sources[0], model }] } })))
+  assert.match(row('deepseek-chat'), />接入并使用<\/button>/)
+  assert.match(row(platform.model!), />重新验证<\/button>/)
+  const exact = engineForDiscoveryAction(platform, 'platform', 'deepseek-chat')
+  assert.equal(exact.engine_id, platform.engine_id)
+  assert.equal(exact.source_id, null)
+})
+
+test('局域网首次接入与本机按钮同名，仍走 adopt', () => {
+  const remote = { ...vllm, engine_id: 'e:vllm:192.168.1.20:8000', actions: ['adopt'], chat_capable: true }
+  const view = { chat_state: 'ready', recovery: { version: 2, state: 'idle' } }
+  assert.equal(engineConnectMode(remote, view), 'adopt')
+  const html = renderToStaticMarkup(h(CoreCtx.Provider, { value: {} as any }, h(EngineList, { engines: [remote], view })))
+  assert.match(html, />接入并使用<\/button>/)
+  assert.doesNotMatch(html, />接上<\/button>/)
 })
 
 test('adopt 没存上的原因：error，没有就取没过的那项检查', () => {
@@ -131,14 +173,8 @@ const PENDING_EN = new Set([
   '没启动，再试一次',
   '这个版本还不能直接启动引擎，先在系统里手动起一下',
   '使用自己的 API Key',
-  '填一个 API Key 就能开始：在 设置 › 模型 里加一条来源，这台电脑不用装任何东西。',
   '没认出算力口令。它是一整条 …/s#… 的算力链接、FAMILIAR- 开头的那串，或 16 位算力口令。',
-  '这台电脑跑不了本机模型',
-  '用这台电脑上现成的模型引擎',
 ])
-// 既有缺口（不是本包引入，基线就是红的）：FirstOpen.tsx 的「点上面的…」和 en.ts 的「点下面的…」不是同一个键。
-// FirstOpen.tsx 不在 W01 的白名单里，只能记在这里；WP-7 补 en.ts 时顺手对齐（改哪一边都行，两边别各写一套）。
-const KNOWN_MISSING = new Set(['这台电脑只能当主机用：点上面的「部署到远程 / 云端主机」拿安装命令。'])
 
 test('新文案在 en.ts 里都有英文（本包新增的列在 PENDING_EN 交 WP-7 落盘）', () => {
   const en = read('src/i18n/en.ts')
@@ -150,7 +186,7 @@ test('新文案在 en.ts 里都有英文（本包新增的列在 PENDING_EN 交 
     const quotedValue = `(?:"(?:[^"\\\\]|\\\\.)+"|'(?:[^'\\\\]|\\\\.)+')`
     return new RegExp(`(?:'${escaped}'|"${escaped}")\\s*:\\s*${quotedValue}`).test(en)
   }
-  const missing = keys.filter((k) => !hasEnglish(k) && !PENDING_EN.has(k) && !KNOWN_MISSING.has(k))
+  const missing = keys.filter((k) => !hasEnglish(k) && !PENDING_EN.has(k))
   assert.deepEqual(missing, [], '新增文案要么在 en.ts 里，要么列进 PENDING_EN 交给 WP-7')
   // 清单不许留空转项：列了却已经不在代码里，说明清单过期了（新增的又漏列时就靠这条兜住）
   assert.deepEqual([...PENDING_EN].filter((k) => !keys.includes(k)), [], 'PENDING_EN 里有过期的键')
@@ -294,16 +330,16 @@ test('契约 4 的识别顺序：加入链接 → 带前缀口令 → 地址 →
 
 // ---- 停着的引擎：启动（models.engine_start）----
 
-test('停着的引擎：Core 说 auto_start 才给「启动」，起不来的原因原样带出来', () => {
+test('停着的引擎：Core 说 auto_start 才给「启动」，起不来的诊断收成一句人话', () => {
   assert.equal(canStart(eng({ state: 'stopped', auto_start: true })), true)
   assert.equal(canStart(eng({ state: 'stopped', auto_start: false })), false)
   assert.equal(canStart(eng({ state: 'stopped' })), false) // 老 Core 没有 auto_start：不给按钮（点了也必失败）
   assert.equal(canStart(eng({ auto_start: true })), false) // 在跑的走「接上」
-  assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, auto_start_reason: '需要约 9 GB 显存，空闲 2 GB' })), '需要约 9 GB 显存，空闲 2 GB')
+  assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, auto_start_reason: '需要约 9 GB 显存，空闲 2 GB' })), '显存不够跑这个模型，换个小一点的')
   assert.equal(startBlocked(eng({ state: 'stopped', auto_start: true })), '')
   assert.equal(startBlocked(eng({ state: 'stopped' })), '')
   assert.equal(startBlocked(eng({ auto_start: false, auto_start_reason: 'x' })), '')
-  assert.equal(startError({ started: false, auto_start_reason: '已经有 Ollama 在运行，不自动再启动一个' }), '已经有 Ollama 在运行，不自动再启动一个')
+  assert.equal(startError({ started: false, auto_start_reason: '已经有 Ollama 在运行，不自动再启动一个' }), '已经有别的引擎在运行，等它停下来再试')
   assert.equal(startError({ started: false, reason: '没有这个引擎' }), '没有这个引擎')
   assert.equal(startError({ started: false }), '')
   assert.equal(startError(null), '')
@@ -320,7 +356,7 @@ test('启动请求：只报是哪一台（停着的引擎 base_url 是空串，�
   assert.equal(await startEngine(c, stopped), '')
   assert.deepEqual(calls.at(-1), ['models.engine_start', { kind: 'ollama' }, 120_000])
   reply = { started: false, auto_start_reason: '需要约 9 GB 显存，空闲 2 GB' } // 资源不够：Core 先拦下来，防 OOM
-  assert.equal(await startEngine(c, stopped), '需要约 9 GB 显存，空闲 2 GB')
+  assert.equal(await startEngine(c, stopped), '显存不够跑这个模型，换个小一点的')
   reply = { started: true, state: 'stopped' } // 回 started 但状态还是停着：按没起来说
   assert.equal(await startEngine(c, stopped), '没启动，再试一次')
   const offline = { request: () => Promise.reject({ code: 'unknown_method' }) } as any
@@ -518,7 +554,7 @@ test('engine_start 结果映射：busy / vram / 其它字符串 各一句话', (
   assert.equal(startLine({ ok: true, starting: true }), '正在启动…')
   assert.equal(startLine({ ok: true }), '正在启动…') // 只回 ok、没回 starting
   // 老 Core 的形状（started / state / auto_start_reason）仍然兜得住
-  assert.equal(startLine({ started: false, auto_start_reason: '已经有 Ollama 在运行，不自动再启动一个' }), '已经有 Ollama 在运行，不自动再启动一个')
+  assert.equal(startLine({ started: false, auto_start_reason: '已经有 Ollama 在运行，不自动再启动一个' }), '已经有别的引擎在运行，等它停下来再试')
   assert.equal(startLine({ started: false }), '没启动，再试一次')
   assert.equal(startLine({ ok: false, reason: '  busy  ' }), '已经有别的引擎在运行，等它停下来再试') // 带空白也认
   assert.equal(startLine(null), '没启动，再试一次')
@@ -551,18 +587,21 @@ test('停着的引擎：start_allowed 放行也给「启动」（auto_start 更�
   assert.equal(canStart(eng({ state: 'stopped', auto_start: true })), true)
 })
 
-test('start_blocked：放行时不写「起不来」，拒绝时优先 Core 那句实测的人话，再退回码换的文案', () => {
+test('start_blocked：放行时不写「起不来」，拒绝时只显示稳定短文案', () => {
   // 手动放行：auto_start_reason 说的是「自动拉起」那条路的事，别再写在行下面
   assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, start_allowed: true, auto_start_reason: '还没扫到权重' })), '')
-  // 拒绝：Core 同时给了带实测数字的话，优先显示它
+  // 拒绝：Core 同时给了探针数字，也只显示稳定原因
   const measured = 'ENTRY 的模型约 9 GB，实测空闲显存 2 GB，放不下'
-  assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, start_allowed: false, start_blocked: 'vram', auto_start_reason: measured })), measured)
+  assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, start_allowed: false, start_blocked: 'vram', auto_start_reason: measured })), '显存不够跑这个模型，换个小一点的')
   // 只有码：换成 i18n 的一句话（英文构建也要有话说）
   assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, start_allowed: false, start_blocked: 'busy' })), '已经有别的引擎在运行，等它停下来再试')
   assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, start_allowed: false, start_blocked: 'vram' })), '显存不够跑这个模型，换个小一点的')
   assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, start_allowed: false, start_blocked: '契约外的理由' })), '契约外的理由')
-  // 老 Core（没有这两个字段）：与改动前一字不差
-  assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, auto_start_reason: '需要约 9 GB 显存，空闲 2 GB' })), '需要约 9 GB 显存，空闲 2 GB')
+  // 老 Core（没有稳定码）：同样收成短原因；命令和“未知占用”不显示
+  assert.equal(startBlocked(eng({ state: 'stopped', auto_start: false, auto_start_reason: '需要约 9 GB 显存，空闲 2 GB' })), '显存不够跑这个模型，换个小一点的')
+  assert.equal(conciseStartReason('启动：sudo systemctl start qwen35-vllm.service'), '')
+  assert.equal(conciseStartReason('docker start paper-ollama-18300'), '')
+  assert.equal(conciseStartReason('暂未测到模型显存占用，当前空闲 8.5 GB 显存'), '')
   assert.equal(startBlocked(eng({ state: 'stopped', auto_start: true })), '')
   assert.equal(startBlocked(eng({ auto_start: false, auto_start_reason: 'x' })), '')
 })
@@ -592,4 +631,43 @@ test('外部引擎普通启动：Core 显式 actions:["start"] 转原 models.eng
   assert.equal(canStart(eng({ state: 'stopped', auto_start: false, start_allowed: true })), true)
   assert.equal(canStart(eng({ state: 'stopped', auto_start: false })), false)
   assert.equal(engineCanPlainStart(eng({ state: 'stopped', auto_start: true })), false)
+})
+
+test('Core 判定手动启动被拦（start_allowed=false）时，即使 actions 里残留 ["start"] 也不放行且显示 busy/vram 原因', () => {
+  const blocked = eng({ state: 'stopped', chat_capable: true, actions: ['start'], start_allowed: false, start_blocked: 'busy' })
+  assert.equal(canStart(blocked), false)
+  assert.equal(engineCanPlainStart(blocked), false)
+  assert.equal(engineConnectMode(blocked), null)
+  assert.equal(startBlocked(blocked), '已经有别的引擎在运行，等它停下来再试')
+  const vram = eng({ state: 'stopped', chat_capable: true, actions: ['start'], start_allowed: false, start_blocked: 'vram' })
+  assert.equal(startBlocked(vram), '显存不够跑这个模型，换个小一点的')
+  assert.equal(engineCanStartAndUse(eng({ state: 'stopped', chat_capable: true, actions: ['start_and_use'], start_allowed: false })), false)
+})
+
+test('内部 reason_code 不直接上屏：adoptError / autosetupLine 把稳定码换成可读原因', () => {
+  assert.equal(adoptError({ saved: false, error: 'no_chat_model' }), '引擎没有可聊天的模型')
+  assert.equal(adoptError({ saved: false, error: 'ambiguous_target' }), '这个引擎里有多个模型，请先选择一个具体模型再接入。')
+  assert.equal(adoptError({ saved: false, error: '这个模型不支持工具调用' }), '这个模型不支持工具调用')
+  assert.equal(autosetupLine({ status: 'failed', candidates: [], reason: 'no_chat_model' }), '找到了但没通过检查：引擎没有可聊天的模型')
+  assert.match(autosetupLine({ status: 'failed', candidates: [], reason: '找到了 Ollama，但没通过检查：no_chat_model' }), /^找到了 Ollama，但没通过检查：引擎没有可聊天的模型$/)
+})
+
+test('启动失败分类：Core 的 unknown 码仍扫原文（crashed 可达），Permission denied 不再被权重名误判成 model', () => {
+  assert.equal(startFailClass('container exited with code 137', 'unknown'), 'crashed')
+  assert.equal(startFailClass('Permission denied: /models/qwen/model.safetensors', 'unknown'), 'permission')
+  assert.equal(startFailClass('CUDA error: out of memory', 'unknown'), 'vram')
+  assert.equal(startFailClass('', 'unknown'), 'unknown')
+  assert.equal(startFailClass('anything', 'missing'), 'model')
+})
+
+test('发现行启动失败只显示分类文案，Docker / CUDA 原文只留在详情', () => {
+  const docker = startFailure({ state: 'stopped', start_error: { code: 'docker', text: 'Cannot connect to the Docker daemon', log: 'Cannot connect to the Docker daemon' } })!
+  assert.equal(docker.line, '容器服务没就绪（Docker 连不上或显卡运行时缺失）。')
+  assert.doesNotMatch(docker.line, /Cannot connect|daemon/)
+  assert.equal(docker.detail, 'Cannot connect to the Docker daemon')
+
+  const vram = startFailure({ state: 'stopped', start_error: { code: 'vram', text: 'CUDA error: out of memory; free 2048 MiB', log: 'CUDA error: out of memory' } })!
+  assert.equal(vram.line, '显存不够放下这个模型。')
+  assert.doesNotMatch(vram.line, /CUDA|MiB|out of memory/)
+  assert.equal(vram.detail, null)
 })

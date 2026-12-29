@@ -203,6 +203,8 @@ async def test_retry_after_running_card_update_uses_current_revision(app, monkey
 
 
 async def test_retry_needs_failed_parent_and_concurrent_retries_make_one_child(app, monkeypatch):
+    # 只测试两次认领竞争同一条排队记录。暂停主聊出队，避免执行线程先将它改成 running。
+    app.agent.queue.hold_queue(app.session_store.main_session_id(), True)
     iid = make_card(app)["item_id"]
     ex = app.proactive_exits
     first = await click(ex, iid, request_id="initial")

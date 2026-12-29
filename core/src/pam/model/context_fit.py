@@ -8,9 +8,9 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 from typing import Any, Callable
 
+from . import context_budget as _budget
 from .tokens import estimate_budget
 
 log = logging.getLogger("pam.context_fit")
@@ -22,17 +22,16 @@ log = logging.getLogger("pam.context_fit")
 # - summary_reserve = clamp(floor(W * 0.08), 1024, 65536)（DSH summary maxTokens = headroom）
 # - 单条工具结果上限 = clamp(floor(W * 0.05), 256, 2048) token（DSH 8192 字符 ≈ 2048 token）
 # - 头尾保留 = 上限的 50% / 12.5%（DSH 4096 : 1024 = 4 : 1）
-KEEP_RECENT_RATIO = 0.16
-KEEP_RECENT_FLOOR_RATIO = 0.02
-RESERVE_WINDOW_RATIO = 0.125
-RESERVE_MIN_TOKENS = 1024
-RESERVE_MAX_TOKENS = 65536
-TRIGGER_RATIO = 0.8
-TRIGGER_HEADROOM_RATIO = 0.02
-SUMMARY_RESERVE_RATIO = 0.08
-SUMMARY_RESERVE_MIN_TOKENS = 1024
-SUMMARY_RESERVE_MAX_TOKENS = 65536
-MIN_OVERHEAD_FLOOR_TOKENS = 256
+KEEP_RECENT_RATIO = _budget.DEFAULT_KEEP_RECENT_RATIO
+KEEP_RECENT_FLOOR_RATIO = _budget.KEEP_RECENT_FLOOR_RATIO
+RESERVE_WINDOW_RATIO = _budget.DEFAULT_RESERVE_RATIO
+RESERVE_MIN_TOKENS = _budget.RESERVE_MIN_TOKENS
+RESERVE_MAX_TOKENS = _budget.RESERVE_MAX_TOKENS
+TRIGGER_RATIO = _budget.DEFAULT_TRIGGER_RATIO
+TRIGGER_HEADROOM_RATIO = _budget.DEFAULT_TRIGGER_HEADROOM_RATIO
+SUMMARY_RESERVE_RATIO = _budget.DEFAULT_SUMMARY_RESERVE_RATIO
+SUMMARY_RESERVE_MIN_TOKENS = _budget.SUMMARY_RESERVE_MIN_TOKENS
+SUMMARY_RESERVE_MAX_TOKENS = _budget.SUMMARY_RESERVE_MAX_TOKENS
 SYSTEM_FIXED_RATIO = 0.55
 TOOL_RESULT_WINDOW_RATIO = 0.05
 TOOL_RESULT_MAX_TOKENS = 2048
@@ -59,17 +58,9 @@ def small_window_profile(window: int, *, fixed: int = 0) -> dict[str, Any]:
                 "summary_reserve": 0, "fixed": fixed_tokens, "fixed_cap": 0,
                 "fixed_overflow": fixed_tokens > 0, "system_budget": 0, "tools_budget": 0,
                 "tool_result_limit": tool_result_limit(0)}
-    reserve = max(RESERVE_MIN_TOKENS, min(RESERVE_MAX_TOKENS, int(math.ceil(w * RESERVE_WINDOW_RATIO))))
-    reserve = min(reserve, max(1, w // 4))  # 极小窗口兜底，和 context_budget.budget_for 同式
-    hard = w - reserve
-    trigger = max(1, min(int(w * TRIGGER_RATIO), hard - int(w * TRIGGER_HEADROOM_RATIO)))
-    summary_reserve = max(SUMMARY_RESERVE_MIN_TOKENS,
-                          min(SUMMARY_RESERVE_MAX_TOKENS, int(w * SUMMARY_RESERVE_RATIO)))
-    summary_reserve = min(summary_reserve, max(1, trigger // 2))
-    room = trigger - fixed_tokens - summary_reserve
-    ratio_keep = int((w - reserve) * KEEP_RECENT_RATIO)
-    keep_recent = max(min(MIN_OVERHEAD_FLOOR_TOKENS, max(0, room)), min(ratio_keep, room))
-    fixed_cap = max(0, trigger - keep_recent - summary_reserve)
+    limits = _budget.budget_limits(w, fixed_tokens=fixed_tokens)
+    reserve, hard, trigger = limits["reserve"], limits["hard"], limits["trigger"]
+    summary_reserve, keep_recent, fixed_cap = limits["summary_reserve"], limits["keep_recent"], limits["fixed_cap"]
     fixed_overflow = bool(fixed_tokens >= trigger - summary_reserve)
     system_budget = int(fixed_cap * SYSTEM_FIXED_RATIO)
     return {"window": w, "reserve": reserve, "hard": hard, "trigger": trigger,

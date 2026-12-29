@@ -16,9 +16,9 @@ import java.io.File
 import java.util.Locale
 import javax.xml.parsers.DocumentBuilderFactory
 
-/** 换库待决恢复（CONTRACT data.recovery.status / data.recovery.decide，同 web pages/DataControls.tsx RecoveryPanel）：
+/** 中断后的数据恢复（CONTRACT data.recovery.status / data.recovery.decide，同 web pages/DataControls.tsx RecoveryPanel）：
  *  认 pending、说清为什么停下、能回到哪份备份；两条路（保留现在的数据 / 用这份备份恢复）都要明确二选一 + 二次确认 + 系统验证。
- *  文案与 web 逐句一致；中文口径按 CONTRACT（保留现在的数据 / 用这份备份恢复）。 */
+ *  中文口径按 CONTRACT（保留现在的数据 / 用这份备份恢复）。 */
 class RecoveryCopyTest {
     private val root: File = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "android/app/src/main/res/values").exists() }
     private fun load(dir: String): Map<String, String> {
@@ -76,30 +76,39 @@ class RecoveryCopyTest {
         val legacy = RecoveryCopy.what(RecoveryPending(true, "import", "applying", "legacy_ambiguous", "bak_ab12"))
         assertEquals(R.string.rcv_what_legacy, legacy.res)
         assertNull(legacy.phaseRes)
-        assertEquals("上次换库没做完，留下一条旧版本的记录。当时有没有换过库、有没有取消之后又收下的新内容，都没法确认，所以 Familiar 不会自己回退。",
+        assertEquals("无法确认上次是否已替换数据，请选择要保留的数据。",
             whatText(RecoveryPending(true, "import", "applying", "legacy_ambiguous", "bak_ab12")))
         // 回退也失败：带阶段名
         assertEquals(R.string.rcv_what_rollback_phase_fmt, RecoveryCopy.what(RecoveryPending(false, "restore", "applying", "rollback_failed", "bak_ab12")).res)
         assertEquals(R.string.rcv_phase_applying, RecoveryCopy.what(RecoveryPending(false, "restore", "applying", "rollback_failed", "bak_ab12")).phaseRes)
-        assertEquals("上次换库（正在换库）失败，回退也没做成。现在的数据和开始前的备份都还在，要你选一条。",
+        assertEquals("上次停在「正在恢复数据」，未能自动恢复到操作前的状态。",
             whatText(RecoveryPending(false, "restore", "applying", "rollback_failed", "bak_ab12")))
         // 认不出阶段也要给一句完整的
-        assertEquals("上次换库失败，回退也没做成。现在的数据和开始前的备份都还在，要你选一条。",
+        assertEquals("未能自动恢复到操作前的状态，请选择要保留的数据。",
             whatText(RecoveryPending(false, "restore", "weird", "rollback_failed", "bak_ab12")))
-        assertEquals("上次换库没有得出结论。要你选一条。", whatText(RecoveryPending(false, "import", "", "", "")))
-        assertEquals("上次换库停在「换完了、还没收尾」，没有得出结论。要你选一条。",
+        assertEquals("请选择要保留的数据。", whatText(RecoveryPending(false, "import", "", "", "")))
+        assertEquals("上次停在「已替换数据」，请选择要保留的数据。",
             whatText(RecoveryPending(false, "import", "committed", "", "")))
     }
 
     @Test fun saysWhatIsClosedAndWhichBackupItCanGoBackTo() {
         val st = state(status)
-        assertEquals("在选好之前，写数据的入口是关着的：聊天、记忆、文件现在只能读。", text(RecoveryCopy.heldLine(st)))
+        assertEquals("选择前，聊天、记忆和文件暂时只能查看。", text(RecoveryCopy.heldLine(st)))
         assertNull(RecoveryCopy.heldLine(state("""{"pending":{"op":"import"},"held":{},"backup":null}""")))
         // 备份那一句：什么时候打的 · 多大
         val line = text(RecoveryCopy.backupLine(st))!!
-        assertTrue(line, line.startsWith("可以回到的备份：") && line.endsWith(" · 121 KB"))
-        assertEquals("这条残留里没有能用的备份，只能选保留现在的数据。",
+        assertTrue(line, line.startsWith("可用备份 ") && line.endsWith(" · 121 KB"))
+        assertEquals("没有可用的备份，只能保留现在的数据。",
             text(RecoveryCopy.backupLine(state("""{"pending":{"op":"import"},"held":{},"backup":null}"""))))
+    }
+
+    @Test fun incompleteBackupDetailsNeverInventADateOrSize() {
+        val idOnly = state("""{"pending":{"backup_id":"bak_ab12"},"backup":null}""")
+        assertEquals(listOf(RecoveryCopy.KEEP, RecoveryCopy.RESTORE), RecoveryCopy.actions(idOnly))
+        assertEquals("暂时读不到备份详情", text(RecoveryCopy.backupLine(idOnly)))
+        val noDate = state("""{"pending":{},"backup":{"size":123456}}""")
+        assertEquals("可用备份 121 KB", text(RecoveryCopy.backupLine(noDate)))
+        assertEquals(R.string.rcv_confirm_restore_any, RecoveryCopy.confirm(noDate, RecoveryCopy.RESTORE).body.first().res)
     }
 
     @Test fun bothPathsOnlyWhenABackupExists() {
@@ -117,18 +126,18 @@ class RecoveryCopyTest {
         assertEquals("保留现在的数据？", text(keep.title))
         assertEquals("保留现在的数据", text(keep.ok))
         assertEquals(2, keep.body.size)
-        assertTrue(text(keep.body[0])!!.contains("数据库里的任何一行都不动"))
-        assertTrue(text(keep.body[1])!!.contains("取消之后又收下的聊天和记录都会留着"))
+        assertEquals("新收到的消息和其他现有数据都会保留，原备份不变。", text(keep.body[0]))
+        assertEquals("Familiar 会清理临时文件并重新载入。", text(keep.body[1]))
 
         val restore = RecoveryCopy.confirm(st, RecoveryCopy.RESTORE)
         assertEquals("用这份备份恢复？", text(restore.title))
         assertEquals("用这份备份恢复", text(restore.ok))
         // 恢复这条路必须说清「备份之后的变化会丢掉」，并且说清覆盖前会先自动备份
         assertTrue(text(restore.body[0])!!.endsWith("备份之后的变化会丢掉。"))
-        assertTrue(text(restore.body[1])!!.contains("自动备份当前状态"))
+        assertTrue(text(restore.body[1])!!.contains("自动备份当前数据"))
         // 没有备份 createdAt 时也要有一句
         val restoreNoBackup = RecoveryCopy.confirm(state("""{"pending":{"op":"import","backup_id":"bak_ab12"},"held":{},"backup":null}"""), RecoveryCopy.RESTORE)
-        assertEquals("用残留里记下的那份旧备份覆盖现在的数据，备份之后的变化会丢掉。", text(restoreNoBackup.body[0]))
+        assertEquals("用这份备份覆盖现在的数据，备份之后的变化会丢掉。", text(restoreNoBackup.body[0]))
     }
 
     @Test fun decidesWithConfirmAndDeviceVerification() {
@@ -141,11 +150,19 @@ class RecoveryCopyTest {
         assertEquals("true", restore["confirm"]!!.jsonPrimitive.content)
     }
 
+    @Test fun issueReportMentionsDeviceDetailsOnce() {
+        assertEquals("报告包含应用版本、机型和系统信息。", zh.getValue("ri_privacy"))
+        assertEquals("The report includes the app version, phone model and system information.", en.getValue("ri_privacy"))
+        for (key in listOf("ri_logs_desc", "ri_upload_desc", "ri_privacy_upload")) {
+            assertFalse(key in zh || key in en)
+        }
+    }
+
     @Test fun englishCopyIsThereToo() {
         // ignoreCase：StringsParityAllTest 管全量与占位符，这里只看这两句的口径
         assertEquals("Keep current data", en.getValue("rcv_keep"))
         assertEquals("Restore from this backup", en.getValue("rcv_restore"))
-        assertTrue(en.getValue("rcv_confirm_restore_fmt").contains("changes made after that backup are lost"))
+        assertTrue(en.getValue("rcv_confirm_restore_fmt").contains("Changes made after that backup will be lost."))
         assertFalse(en.getValue("rcv_done_keep").isBlank())
     }
 }

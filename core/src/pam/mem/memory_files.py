@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from ..chat import user_text
 from ..store.db import now
 from ..store.events import MEMORY_UPDATED
-from .memory import KIND_SECTION as MEM_KIND_SECTION, NOTE_KINDS, strip_markers
+from .memory import KIND_SECTION as MEM_KIND_SECTION, NOTE_KINDS, display_brand, strip_markers
 from .memory_guard import new_hits, secret_sweep
 from . import memory_commit as mc
 from . import memory_source
@@ -110,7 +110,7 @@ def display_text(text: str, lang: str = "zh", *, stripped: bool = False) -> str:
     stripped=True：调用方已经 strip_markers 过，跳过重复的记号清理。"""
     words = PLAIN.get(lang, PLAIN["zh"])
     s = (text or "") if stripped else strip_markers(text or "")
-    s = _API.sub(words["api"], s)
+    s = _API.sub(words["api"], display_brand(s))
     s = _CODE.sub(lambda m: words["cmd"] if _CMDLIKE.search(m.group(1).strip()) else m.group(1), s)
     s = _PATH.sub(lambda m: m.group(1), s)
     if lang == "zh":  # 换进去的「一条命令」「系统接口」两边原来的空格
@@ -431,12 +431,23 @@ def profile_body(text: str) -> str:
         return next((x.strip() for x in lines[i + 1:] if x.strip()), "")
 
     kept = []
+    interests = False
     for i, ln in enumerate(lines):
         s = ln.strip()
         if _template_note(s) or _AVATAR.match(s):
             continue
         if _EMPTY_LABEL.match(s) and not _LIST_START.match(nxt(i)):  # 后面跟着列表的「标签：」是引子，保留
             continue
+        if re.match(r"^#+\s", s):
+            interests = s.lstrip("#").strip() in ("他在意的事", "你在意的事")
+            if interests:
+                ln = ln.replace("他在意的事", "你在意的事")
+        elif interests:  # 只处理模板小节内的同名标签，保留列表符号和正文原话
+            label = re.match(r"^(\s*(?:(?:[-*+]|\d+[.)])\s+)?)[他你]在意的事\s*[:：]\s*(.*)$", ln)
+            if label:
+                if not label[2]:
+                    continue
+                ln = label[1] + label[2]
         kept.append(ln)
     out: list[str] = []  # 倒着走：小标题下面直到下一个同级或更高标题都没有正文就丢掉
     has = False
@@ -490,8 +501,8 @@ def memory_list(app: "App") -> dict:
     entries = []
     for e in file_entries(snap["content"]):
         o = e["line"] in orphan
-        entries.append({**e, "text": (shown.get(str(e["line"])) or e["text"]) if o else e["text"], "orphan": o})
-    body = profile_body(snapshot(app, "USER.md")["content"])
+        entries.append({**e, "text": shown.get(str(e["line"])) or display_brand(e["text"]), "orphan": o})
+    body = display_brand(profile_body(snapshot(app, "USER.md")["content"]))
     ay = app.about_you.get()  # AI 每天写的那段，和用户手写的 profile 分开：{text, updated_at, auto, sentences}
     return {"hash": snap["hash"], "profile": {"text": body, "empty": not body}, "about": ay, "entries": entries}
 
@@ -849,7 +860,10 @@ def routes(app) -> "list[Route]":
                 raise ValueError("这一行不是记忆条目")
             raise RpcError("conflict", "这条记忆刚刚被改过了")
         mc.record(app, res, f"client: forget {rel}:{idx + 1}")
-        app.memory.reindex()
+        if rel == "MEMORY.md":
+            app.memory.reindex_files({rel})
+        else:  # USER.md 不在 reindex_files 支持的文件里
+            app.memory.reindex()
         c = cascade_forget(rel, str(box.get("old") or lines[idx]))  # 连带撤回 claim、删日记同句、来源消息进遗忘围栏（B:memory-design M-FGT-10）
         app.portrait.clear()  # 画像可能改写了被删条目，不能按字面匹配判断是否相关
         files_changed(app, rel)

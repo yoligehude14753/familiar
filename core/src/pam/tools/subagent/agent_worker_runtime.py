@@ -19,6 +19,12 @@ from ...guard import subproc
 
 log = logging.getLogger("pam.tools.subagent.agent_worker_runtime")
 
+DSH_CAPABILITY = "agent.computer.dsh"
+CODEX_CAPABILITY = "agent.computer.codex"
+EXECUTOR_CAPABILITIES = (DSH_CAPABILITY, CODEX_CAPABILITY)
+EXECUTOR_DSH = "dsh"
+EXECUTOR_CODEX = "codex"
+
 # 受限 headless：官方默认预设里只选 workspace-write，并在无人值守时 fail-closed；不暴露 danger-full-access / ask。
 RESTRICTED_PERMISSION_MODE = "workspace-write"
 RESTRICTED_APPROVAL_POLICY = "never"
@@ -176,11 +182,12 @@ class SpawnFn(Protocol):
 @dataclass(frozen=True)
 class RunnerConfig:
     worker_id: str
-    max_concurrency: int = 1
+    max_concurrency: int | None = None
     heartbeat_interval: float = 10.0
     terminate_grace: float = 2.0
     poll_interval: float = 0.05
     dsh_command: tuple[str, ...] = ("dsh",)
+    codex_command: tuple[str, ...] | None = None
     permission_mode: str = RESTRICTED_PERMISSION_MODE
     approval_policy: str = RESTRICTED_APPROVAL_POLICY
     workdir: str | None = None
@@ -189,20 +196,30 @@ class RunnerConfig:
     def __post_init__(self) -> None:
         if not isinstance(self.worker_id, str) or not self.worker_id.strip():
             raise ValueError("worker_id 必须是非空字符串")
-        if isinstance(self.max_concurrency, bool) or not isinstance(self.max_concurrency, int) or self.max_concurrency < 1:
-            raise ValueError("max_concurrency 必须是 >=1 的整数")
+        if self.max_concurrency is not None and (type(self.max_concurrency) is not int or self.max_concurrency < 1):
+            raise ValueError("max_concurrency 必须是正整数或 null")
         for name, allow_zero in (("heartbeat_interval", False), ("terminate_grace", True), ("poll_interval", False)):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"{name} 必须是数字")
             if not math.isfinite(float(value)) or (float(value) < 0 if allow_zero else float(value) <= 0):
                 raise ValueError(f"{name} 取值不合法")
-        if not isinstance(self.dsh_command, (tuple, list)) or not self.dsh_command:
-            raise ValueError("dsh_command 不能为空")
+        if not isinstance(self.dsh_command, (tuple, list)):
+            raise ValueError("dsh_command 必须是字符串数组")
         command = tuple(self.dsh_command)
         if not all(isinstance(part, str) and part for part in command):
             raise ValueError("dsh_command 每项必须是非空字符串")
+        codex_command: tuple[str, ...] | None = None
+        if self.codex_command is not None:
+            if not isinstance(self.codex_command, (tuple, list)):
+                raise ValueError("codex_command 必须是字符串数组或 None")
+            codex_command = tuple(self.codex_command)
+            if not codex_command or not all(isinstance(part, str) and part for part in codex_command):
+                raise ValueError("codex_command 每项必须是非空字符串")
+        if not command and codex_command is None:
+            raise ValueError("dsh_command 不能为空")
         object.__setattr__(self, "dsh_command", command)
+        object.__setattr__(self, "codex_command", codex_command)
         if self.permission_mode not in ALLOWED_PERMISSION_MODES:
             raise ValueError(f"permission_mode 仅允许受限预设：{sorted(ALLOWED_PERMISSION_MODES)}")
         if self.approval_policy not in ALLOWED_APPROVAL_POLICIES:
@@ -317,35 +334,25 @@ class AgentWorkerRuntime:
                     except _TRANSPORT_ERRORS as exc:
                         log.warning("worker task crashed: %s", type(exc).__name__)
 
-                free = self.config.max_concurrency - len(workers)
-                claimed_any = False
-                blocked = False
-                while free > 0 and not stop_event.is_set():
+                limit = self.config.max_concurrency
+                while not stop_event.is_set() and (limit is None or len(workers) < limit):
                     try:
                         claimed = await self._api.claim(self.config.worker_id)
                     except asyncio.CancelledError:
                         raise
                     except _TRANSPORT_ERRORS as exc:
                         log.warning("worker %s claim failed: %s", self.config.worker_id, type(exc).__name__)
-                        blocked = True
                         break
                     if claimed is None:
-                        blocked = True
                         break
                     if not isinstance(claimed, ClaimedTask):
                         log.warning("worker %s refused invalid claim without task_id/attempt/fence", self.config.worker_id)
-                        blocked = True
                         break
                     workers.add(asyncio.create_task(self.process(claimed)))
-                    claimed_any = True
-                    free -= 1
 
                 if stop_event.is_set():
                     break
-                if len(workers) >= self.config.max_concurrency:
-                    await self._wait_or_stop(workers, stop_event, self.config.poll_interval)
-                elif blocked or not claimed_any:
-                    await self._wait_or_stop(workers, stop_event, self.config.poll_interval)
+                await self._wait_or_stop(workers, stop_event, self.config.poll_interval)
         finally:
             for task in list(workers):
                 if not task.done():
@@ -398,6 +405,31 @@ class AgentWorkerRuntime:
 
     def _build_argv(self, claimed: ClaimedTask) -> list[str]:
         # 任务正文只走 stdin，不进入 argv/日志。项目目录只能来自本机 transport 注入的映射。
+        executor = self._executor_of(claimed)
+        session_id = _session_id_of(claimed.context)
+        if executor == EXECUTOR_CODEX:
+            command = self.config.codex_command
+            if not command:
+                raise ValueError("codex executor is not configured")
+            argv = [
+                *command,
+                "exec",
+                "--json",
+                "--skip-git-repo-check",
+                "--color",
+                "never",
+                "--sandbox",
+                self.config.permission_mode,
+                "-c",
+                f'approval_policy="{self.config.approval_policy}"',
+            ]
+            if claimed.execution_workdir is not None:
+                argv.extend(["--add-dir", claimed.execution_workdir])
+            if session_id is not None:
+                argv.extend(["resume", session_id, "-"])
+            else:
+                argv.append("-")
+            return [str(part) for part in argv]
         argv = [
             *self.config.dsh_command,
             "--profile",
@@ -410,14 +442,30 @@ class AgentWorkerRuntime:
         ]
         if claimed.execution_workdir is not None:
             argv.extend(["--add-dir", claimed.execution_workdir])
-        session_id = _session_id_of(claimed.context)
         if session_id is not None:
             argv.extend(["--session-id", session_id])
         argv.append("-")
         return [str(part) for part in argv]
 
     @staticmethod
-    def _build_payload(claimed: ClaimedTask) -> bytes:
+    def _executor_of(claimed: ClaimedTask) -> str:
+        required = claimed.capability.get("required") if isinstance(claimed.capability, Mapping) else None
+        if isinstance(required, str):
+            if required == CODEX_CAPABILITY or required.startswith(f"{CODEX_CAPABILITY}."):
+                return EXECUTOR_CODEX
+            if required == DSH_CAPABILITY or required.startswith(f"{DSH_CAPABILITY}."):
+                return EXECUTOR_DSH
+        return EXECUTOR_DSH
+
+    def _build_payload(self, claimed: ClaimedTask) -> bytes:
+        if self._executor_of(claimed) == EXECUTOR_CODEX:
+            instruction = claimed.task.get("instruction")
+            if isinstance(instruction, str) and instruction.strip():
+                return (instruction.rstrip("\n") + "\n").encode("utf-8")
+            return (
+                json.dumps(dict(claimed.task), ensure_ascii=False, allow_nan=False, sort_keys=True,
+                           separators=(",", ":")) + "\n"
+            ).encode("utf-8")
         payload = {
             "task": dict(claimed.task),
             "capability": dict(claimed.capability),
@@ -430,6 +478,10 @@ class AgentWorkerRuntime:
     async def _execute(self, run: _ActiveRun) -> TaskOutcome:
         claimed = run.claimed
         task_id, attempt = claimed.task_id, claimed.attempt
+        executor = self._executor_of(claimed)
+        if executor == EXECUTOR_CODEX and not self.config.codex_command:
+            log.warning("worker task %s attempt %s codex executor unavailable", task_id, attempt)
+            return await self._fail_unknown(run, "executor_unavailable")
         argv = self._build_argv(claimed)
         payload = self._build_payload(claimed)
         proc: Any = None
@@ -457,7 +509,7 @@ class AgentWorkerRuntime:
             log.info("worker task %s attempt %s started pid=%s", task_id, attempt, getattr(proc, "pid", None))
             exit_task = asyncio.create_task(proc.wait())
             heartbeat_task = asyncio.create_task(self._heartbeat_loop(run))
-            out_task = asyncio.create_task(self._read_stdout(proc, task_id, attempt))
+            out_task = asyncio.create_task(self._read_stdout(proc, task_id, attempt, executor=executor))
             err_task = asyncio.create_task(self._drain(proc.stderr))
             await self._write_stdin(proc, payload)
             await self._report_progress(run, {"phase": "started", "pid": getattr(proc, "pid", None)})
@@ -784,7 +836,8 @@ class AgentWorkerRuntime:
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
-    async def _read_stdout(self, proc: Any, task_id: str, attempt: int) -> _StreamResult:
+    async def _read_stdout(self, proc: Any, task_id: str, attempt: int,
+                           *, executor: str = EXECUTOR_DSH) -> _StreamResult:
         stream = getattr(proc, "stdout", None)
         if stream is None:
             return _StreamResult(session_id=None)
@@ -818,6 +871,43 @@ class AgentWorkerRuntime:
                     parse_error = parse_error or "stdout_malformed"
                     continue
                 etype = event.get("type")
+                if executor == EXECUTOR_CODEX:
+                    if etype in ("thread.started", "thread.resumed", "session.created"):
+                        sid = event.get("thread_id") or event.get("session_id") or event.get("id")
+                        if isinstance(sid, str) and sid:
+                            session_id = sid
+                    elif etype == "item.completed":
+                        item = event.get("item") if isinstance(event.get("item"), dict) else event
+                        itype = item.get("type") if isinstance(item, dict) else None
+                        if itype in ("agent_message", "assistant_message", "message"):
+                            text = item.get("text")
+                            if not isinstance(text, str) and isinstance(item.get("content"), list):
+                                text = "".join(
+                                    str(part.get("text") or "") for part in item["content"]
+                                    if isinstance(part, dict) and isinstance(part.get("text"), str)
+                                )
+                            if isinstance(text, str):
+                                final_text = text
+                                has_final = True
+                                final_reason_kind = "completed"
+                    elif etype in ("final", "response.completed"):
+                        has_final = True
+                        text = event.get("text")
+                        if isinstance(text, str):
+                            final_text = text
+                        final_reason_kind = "completed"
+                    elif etype in ("agent_message", "assistant_message"):
+                        text = event.get("text") or event.get("message")
+                        if isinstance(text, str):
+                            final_text = text
+                            has_final = True
+                            final_reason_kind = "completed"
+                    elif etype in ("turn.failed", "error", "stream_error"):
+                        parse_error = parse_error or "codex_turn_failed"
+                        final_reason_kind = "failed"
+                    elif etype == "turn.completed" and has_final:
+                        final_reason_kind = "completed"
+                    continue
                 if etype == "session":
                     sid = event.get("sessionId")
                     if isinstance(sid, str) and sid:

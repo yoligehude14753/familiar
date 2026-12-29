@@ -1,0 +1,35 @@
+/* 动态列表和阅读详情。由 Feed.tsx 加载，使用现有卡片和主题变量。
+   在 web 目录启动 Vite 后打开动态页查看。
+   要点通过共享卡片的 children 插入，阅读顺序为摘要、要点、来源、操作。 */
+.feed-page .feed-points {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-inline-start: 1.2em;
+  font: var(--type-body);
+}
+.feed-page .feed-points li::marker { color: var(--text-tertiary); }
+.feed-page .fcard .fcard-src { order: 1; margin-top: auto; padding-top: 4px; white-space: normal; }
+.feed-page .fcard footer { order: 2; }
+.feed-page .fcard .fcard-src + footer { margin-top: 0; }
+.feed-page .fcard .react-receipt { order: 3; }
+.feed-page .fcard :is(.fcard-title, .fcard-open, .fcard-sum) { display: block; }
+.feed-page .fcard .fcard-open,
+.dialog.unit-detail .dialog-head h2 {
+  text-wrap: balance;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
+.dialog.unit-detail .ud-body { overflow-wrap: anywhere; }
+.dialog.unit-detail > .fm-hero { flex: none; }
+.dialog.unit-detail > .fm-hero > img { min-height: 175px; max-height: 280px; object-fit: contain; }
+/* 期刊缩略图占用标题区右侧，正文、来源和操作仍按共享卡片的纵向布局排列。 */
+@media (min-width: 641px) {
+  .feed-page .fcard:has(> .fm-hero) { position: relative; }
+  .feed-page .fcard > .fm-hero { position: absolute; inset: 20px 20px auto auto; width: 88px; margin: 0; }
+  .feed-page .fcard:has(> .fm-hero) > :is(.fcard-tags, .fcard-title) { margin-inline-end: 100px; }
+  .feed-page .fcard:not(:has(> .fcard-tags)) > .fm-hero + .fcard-title { min-height: 50px; }
+}
+@media (max-width: 640px) {
+  .feed-page .fcard, .dialog.unit-detail { padding: 16px; }
+}

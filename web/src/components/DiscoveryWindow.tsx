@@ -6,7 +6,6 @@ import { useModule } from '../lib/modules'
 import { openArtifact } from '../lib/artifactNav'
 import { openIdea } from '../lib/ideaNav'
 import { copyNow } from '../lib/clipboard'
-import { displayTitle } from '../lib/labelText'
 import { Icon } from './Icon'
 import { CardFrame } from './CardFrame'
 import { Loading, toast } from './ui'
@@ -14,7 +13,7 @@ import { lang, t as tr } from '../lib/i18n'
 import { usePendingDismiss } from '../lib/ideaDismiss'
 import { GOAL_DISCOVERY_METHOD, goalDiscoveryItems, goalDiscoveryParams } from '../lib/goalLoop'
 import type { Idea } from '../lib/types'
-import { DISCOVERY_EVENTS, EXITS, FIX_PAGE, actRow, reviewCard, fromCard, dismissLater, discoveryCopy, mergeRows, openTarget, usePendingDiscovery, type ActResult, type ExitItem, type Row } from '../lib/discovery'
+import { DISCOVERY_EVENTS, EXITS, FIX_PAGE, actRow, reviewCard, fromCard, dismissLater, clipTitle, discoveryCopy, discoveryTitle, mergeRows, openTarget, usePendingDiscovery, type ActResult, type ExitItem, type Row } from '../lib/discovery'
 
 export function useDiscoveryRows() {
   const on = useModule('proactive')
@@ -113,16 +112,16 @@ export function DiscoveryRow({ r, onChanged }: { r: Row; onChanged: () => void }
     if (offset < 0) page.scrollTop += offset
   }, [expanded])
   const idea = r.from === 'idea'
-  const { title, body, source } = idea
-    ? { title: displayTitle(r.did) || tr('点子'), body: r.seen === r.did ? '' : displayTitle(r.seen), source: r.why }
+  const { title, body, source, quote } = idea
+    ? { title: discoveryTitle(r.did) || tr('点子'), body: r.seen === r.did ? '' : discoveryTitle(r.seen), source: r.why, quote: '' }
     : discoveryCopy(r)
-  const titlePreview = Array.from(title).slice(0, 42).join('')
-  const preview = Array.from(body).slice(0, 72).join('')
-  const heading = !expanded && titlePreview !== title ? `${titlePreview}…` : title
+  const titlePreview = clipTitle(title, 43)
+  const preview = clipTitle(body, 73)
+  const heading = expanded ? title : titlePreview
   const clipped = preview !== body || titlePreview !== title
   const more = !!source || clipped
   const readFirst = clipped && !expanded && !idea && !r.review && (r.button.action === 'confirm' || r.button.action === 'go')
-  const copy = () => copyNow([title, body, source].filter(Boolean).join('\n'))
+  const copy = () => copyNow([title, quote, body, source].filter(Boolean).join('\n'))
     .then(() => toast(tr('已复制到剪贴板')), () => toast(tr('未能复制到剪贴板'), { tone: 'bad' }))
   const target = openTarget(r)
   const review = async () => { // 历史卡：Core 按现在的事实建第 1 版，列表重拉后按新版本显示，再由他点确认
@@ -148,7 +147,8 @@ export function DiscoveryRow({ r, onChanged }: { r: Row; onChanged: () => void }
         {heading && <h3 className="dw-title">{idea || target
           ? <button type="button" className="dw-open" disabled={busy} onClick={primary}>{heading}<Icon name="chev" size={16} /></button>
           : heading}</h3>}
-        {body && <p className="dw-did">{!expanded && preview !== body ? `${preview}…` : body}</p>}
+        {quote && <p className="t-caption dw-meta">{tr('来源：')}{quote}</p>}
+        {body && <p className="dw-did">{expanded ? body : preview}</p>}
         {expanded && source && <p className="t-caption dw-meta">{source}</p>}
         {(more || r.button.label || r.dismiss) && <div className="dw-actions">
           {!readFirst && r.button.label && (r.review

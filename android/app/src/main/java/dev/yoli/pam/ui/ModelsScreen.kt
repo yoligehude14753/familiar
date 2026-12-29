@@ -110,10 +110,39 @@ internal object LocalEngineLogic {
     fun running(plan: JsonObject?): Boolean =
         plan != null && (plan.bool("already_running") == true || plan.obj("progress")?.str("state") == "done")
 
-    /** 装不了时说一句为什么（reason + 下一步）；Core 没给就不说 */
-    fun unavailable(plan: JsonObject?): String =
-        listOfNotNull(plan?.str("reason")?.takeIf { it.isNotBlank() }, plan?.str("fail_text")?.takeIf { it.isNotBlank() })
-            .joinToString(" ")
+    fun unavailableRes(plan: JsonObject?): Int = when (plan?.str("fail_code")) {
+        "disk" -> R.string.mdl_install_disk
+        "network" -> R.string.mdl_install_network
+        "permission" -> R.string.mdl_install_permission
+        "gpu_unsupported" -> R.string.mdl_install_gpu
+        "os_version" -> R.string.mdl_install_os
+        "memory" -> R.string.mdl_install_memory
+        "memory_untested" -> R.string.mdl_install_untested
+        "manual_model" -> R.string.mdl_install_manual
+        "startup" -> R.string.mdl_install_startup
+        "cancelled" -> R.string.mdl_install_cancelled
+        else -> if (plan?.str("state") == "failed") R.string.mdl_install_failed else R.string.mdl_local_unavailable
+    }
+
+    fun progressText(progress: JsonObject?): String {
+        val stage = when (progress?.str("stage") ?: progress?.str("step")) {
+            "detect" -> R.string.mdl_stage_detect
+            "plan" -> R.string.mdl_stage_plan
+            "terminal", "download" -> R.string.mdl_stage_download
+            "model" -> R.string.mdl_stage_model
+            "unit" -> R.string.mdl_stage_unit
+            "wait" -> R.string.mdl_stage_wait
+            else -> null
+        }
+        val percent = progress?.dbl("percent")
+        val done = progress?.dbl("done_gb")
+        val total = progress?.dbl("total_gb")
+        return listOfNotNull(
+            stage?.let { tr(it) },
+            if (done != null && total != null) tr(R.string.mdl_progress_gb_fmt, trimGb(done), trimGb(total)) else null,
+            percent?.let { tr(R.string.mdl_rate_fmt, it) },
+        ).joinToString(" · ")
+    }
 
     /** 按钮上的那句（分钟 / 占多少 GB 都由 Core 的计划给，端上不自己算）：装失败换成「重试安装」 */
     fun title(plan: JsonObject?): String {
@@ -260,7 +289,9 @@ private fun LocalComputePanel(onDone: () -> Unit, onPick: (String) -> Unit, shar
         LocalEngineLogic.running(plan) && !LocalEngineLogic.canInstall(plan) ->
             Text(tr(R.string.mdl_local_running), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(bottom = 8.dp))
         LocalEngineLogic.canInstall(plan) || runningNow -> {
-            Text(progress?.str("text")?.takeIf { it.isNotBlank() } ?: tr(R.string.mdl_local_desc), style = MuseType.caption, color = Muse.textSecondary)
+            if (runningNow) LocalEngineLogic.progressText(progress).takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MuseType.caption, color = Muse.textSecondary)
+            }
             Pill(
                 if (runningNow) tr(R.string.mdl_local_installing) else LocalEngineLogic.title(plan),
                 {
@@ -274,13 +305,13 @@ private fun LocalComputePanel(onDone: () -> Unit, onPick: (String) -> Unit, shar
                 Modifier.fillMaxWidth().padding(top = 4.dp), kind = PillKind.Primary, large = true,
                 enabled = !runningNow,
             )
-            if (plan?.bool("ok") == false && !LocalEngineLogic.unavailable(plan).isBlank()) {
-                Text(LocalEngineLogic.unavailable(plan), style = MuseType.caption.copy(color = Muse.warn), modifier = Modifier.padding(top = 8.dp))
+            if (!runningNow && live == "failed") {
+                Text(tr(LocalEngineLogic.unavailableRes(progress)), style = MuseType.caption.copy(color = Muse.warn), modifier = Modifier.padding(top = 8.dp))
             }
         }
         // 确实装不了（没显卡 / 系统太旧 / 内存不够…）才说原因
         else -> Text(
-            LocalEngineLogic.unavailable(plan).ifBlank { tr(R.string.mdl_local_unavailable) },
+            tr(LocalEngineLogic.unavailableRes(plan)),
             style = MuseType.caption.copy(color = Muse.textSecondary), modifier = Modifier.padding(bottom = 8.dp),
         )
     }
@@ -288,7 +319,8 @@ private fun LocalComputePanel(onDone: () -> Unit, onPick: (String) -> Unit, shar
     engines.filter { it.str("state") == "running" && !it.str("base_url").isNullOrBlank() }.take(3).forEach { e ->
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(e.str("name").orEmpty().ifBlank { e.str("kind").orEmpty() }, style = MuseType.body)
+                val name = e.str("name")?.takeUnless { it.isBlank() || e.str("kind") == "strata" }
+                Text(name ?: tr(R.string.mdl_local), style = MuseType.body)
                 Text(e.str("model").orEmpty(), style = MuseType.caption)
             }
             Pill(tr(R.string.mdl_local_attach), { adopt(e) }, compact = true, enabled = !adopting && !runningNow)
@@ -507,7 +539,7 @@ private fun FreeComputeRow(fc: JsonObject?) {
                 busy = true
                 scope.launch {
                     runCatching { g.client.request("models.free_compute.use", timeoutMs = 60_000) }
-                        .onSuccess { r -> snack.show(if (r.bool("ok") == true) tr(R.string.mdl_free_done) else r.str("error") ?: tr(R.string.mdl_paid_save_failed)) }
+                        .onSuccess { r -> snack.show(if (r.bool("ok") == true) tr(R.string.mdl_free_done) else tr(R.string.mdl_paid_save_failed)) }
                         .onFailure { snack.show(userMessage(it)) }
                     busy = false
                 }
@@ -820,7 +852,7 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
     // 已存的 key 只发往存它时的地址：改了地址就要重填（Core 也会拒）
     val moved = cur != null && cur.bool("has_key") == true && url.trim().trimEnd('/') != cur.str("base_url").orEmpty()
     val ready = url.isNotBlank() && model.isNotBlank() && ((isNew && preset != "custom") || moved).let { !it || key.isNotBlank() }
-    var plainAsk by remember { mutableStateOf<Pair<String, String>?>(null) } // (kind, Core 给的说明)
+    var plainAsk by remember { mutableStateOf<String?>(null) }
     var bgAsk by remember { mutableStateOf(false) } // 只有付费 key、第一次配好：问一次后台也用不用（models.set 回 ask_bg_paid）
     fun answerBg(on: Boolean) = scope.launch {
         bgAsk = false
@@ -840,7 +872,7 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
         val p = if (kind == "full") JsonObject(params(plain) + ("level" to kotlinx.serialization.json.JsonPrimitive("full"))) else params(plain)
         runCatching { g.client.request(if (kind == "save") "models.set" else "models.test", p, timeoutMs = if (kind == "full") FULL_MS else TEST_MS) }
             .onSuccess { r ->
-                if (r.str("needs_confirm") == "plain_http") plainAsk = kind to r.str("error").orEmpty()
+                if (r.str("needs_confirm") == "plain_http") plainAsk = kind
                 else { res = r; if (kind == "save" && r.bool("saved") == true) { snack.show(tr(R.string.saved)); if (r.bool("ask_bg_paid") == true) bgAsk = true else onBack() } }
             }
             .onFailure { snack.show(userMessage(it)) }
@@ -897,7 +929,7 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
             CHECKS.forEachIndexed { i, (cid, label) ->
                 if (i > 0) HorizontalDivider(color = Muse.divider, thickness = 1.dp)
                 val ck = r?.objs("checks")?.firstOrNull { it.str("id") == cid }
-                val st = when { r == null -> "run"; ck == null -> "skip"; ck.bool("ok") == true -> "ok"; ck.bool("required") == false -> "warn"; else -> "bad" }
+                val st = when { r == null -> "run"; ck == null || ck.str("state") == "skipped" -> "skip"; ck.bool("ok") == true -> "ok"; ck.bool("required") == false -> "warn"; else -> "bad" }
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val (mark, color) = when (st) { "ok" -> "✓" to Muse.success; "bad" -> "✕" to Muse.destructive; "warn" -> "!" to Muse.warn; else -> "–" to Muse.textTertiary }
                     Text(mark, style = MuseType.cardTitle.copy(color = color), modifier = Modifier.width(24.dp))
@@ -911,7 +943,7 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
         }
         val engine = r?.objs("checks")?.filter { c -> EngineChecks.IDS.any { it.first == c.str("id") } }.orEmpty()
         if (busy == "test" || busy == "full" || engine.isNotEmpty()) {
-            // 引擎自检四项（Core models.test 第 4–7 项）：不是必过项，不通过只提醒；每项下面一句 Core 给的原因
+            // 检查结果按本包语言展示，未通过的可选项不挡保存。
             Text(tr(R.string.mdl_eng_title), style = MuseType.section, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             MuseCard(padding = PaddingValues(0.dp)) {
                 EngineChecks.IDS.forEachIndexed { i, (cid, label) ->
@@ -923,7 +955,7 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
                         Text(if (st == null) "–" else EngineChecks.mark(st), style = MuseType.cardTitle.copy(color = color), modifier = Modifier.width(24.dp))
                         Column(Modifier.weight(1f)) {
                             Text(tr(label), style = MuseType.body)
-                            ck?.str("detail")?.takeIf { it.isNotBlank() }?.let { Text(it, style = MuseType.caption) }
+                            ck?.let(EngineChecks::summary)?.let { Text(it, style = MuseType.caption) }
                         }
                         Text(when {
                             ck == null -> if (r == null) tr(R.string.mdl_testing) else tr(R.string.mdl_not_run)
@@ -936,13 +968,10 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
                 }
             }
         }
-        val err = r?.str("error")
-        if (r != null && r.bool("ok") == false && !err.isNullOrBlank()) {
+        if (r?.bool("ok") == false) {
+            val failure = r.objs("checks").firstOrNull { it.bool("ok") == false && it.bool("required") != false && it.str("state") != "skipped" }
             MuseCard(modifier = Modifier.padding(top = 10.dp)) {
-                // 新 Core：error 是按类型的说明，原始错误在 error_detail（收进「详情」）；旧 Core：error 就是原始错误
-                val detail = r.str("error_detail")
-                if (detail.isNullOrBlank()) Text(tr(R.string.mdl_raw_error), style = MuseType.caption.copy(color = Muse.destructive))
-                FailExplain(err, detail)
+                Text(tr(EngineChecks.errorRes(r.str("error_kind") ?: failure?.str("error_kind"))), style = MuseType.body.copy(color = Muse.destructive))
             }
         }
     }
@@ -960,11 +989,11 @@ private fun ModelEdit(id: String, onBack: () -> Unit, onOpen: (String) -> Unit, 
             }
         }
     }
-    plainAsk?.let { (kind, msg) ->
+    plainAsk?.let { kind ->
         AlertDialog(
             onDismissRequest = { plainAsk = null },
             title = { Text(tr(R.string.mdl_plain_title)) },
-            text = { Text(msg, modifier = Modifier.verticalScroll(rememberScrollState())) },
+            text = { Text(tr(R.string.mdl_plain_body), modifier = Modifier.verticalScroll(rememberScrollState())) },
             dismissButton = { TextButton({ plainAsk = null }) { Text(tr(R.string.cancel)) } },
             confirmButton = { TextButton({ plainAsk = null; call(kind, plain = true) }) { Text(tr(R.string.mdl_plain_go), color = Muse.destructive) } },
         )

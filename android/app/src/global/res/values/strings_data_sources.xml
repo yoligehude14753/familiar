@@ -11,12 +11,12 @@
     <string name="ds_pf_android">Phone</string>
     <string name="ds_pf_macos">Mac</string>
     <string name="ds_pf_windows">Windows</string>
-    <string name="ds_pf_core">Familiar on this computer</string>
+    <string name="ds_pf_core">Connected Familiar</string>
     <string name="ds_pf_other">Other devices</string>
     <string name="ds_read">Read</string>
     <string name="ds_read_fmt">Read %1$s</string>
     <string name="ds_read_device_fmt">On %1$s: read %2$s</string>
-    <string name="ds_device_off">Off on this device, what was read before is kept</string>
+    <string name="ds_device_off">Reading is off on this device</string>
     <string name="ds_st_unavailable">Not available on this device</string>
     <string name="ds_st_read_off">Reading is off</string>
     <string name="ds_st_perm">Access not allowed yet</string>
@@ -41,7 +41,7 @@
     <string name="ds_forgot_fmt">Deleted what was read from %1$s, along with memories drawn only from it: %2$s</string>
     <string name="ds_forgot_kept_fmt">. %1$s more were also seen elsewhere and were kept</string>
     <!-- 读图交给谁（docs/design/portrait.md §A.1） -->
-    <string name="ds_img_shared">You\'re using compute shared by a friend: background image reading doesn\'t use your friend\'s quota. Image reading starts once you add your own model or key.</string>
+    <string name="ds_img_shared">Connect your own model to read images in the background.</string>
     <string name="ds_img_own_blind">Your model can\'t see images, so screenshots and photos are read from the text your device extracted</string>
     <string name="ds_img_cloud_blind">The model you set up can\'t see images, so screenshots and photos are read from the text your device extracted</string>
     <string name="ds_img_cloud_on">Screenshots and photos are read by the model service you set up</string>
@@ -49,7 +49,7 @@
     <string name="ds_img_switch">Send images to the model service</string>
     <string name="ds_media_text">Turn recordings and videos into text</string>
     <string name="ds_recordings_permission">Read recording files</string>
-    <string name="ds_recordings_permission_desc">Reading existing recordings needs a separate permission. It does not record from your microphone. Photo and video access does not include recording files.</string>
+    <string name="ds_recordings_permission_desc">Reading saved recordings requires separate permission.</string>
     <string name="ds_recordings_grant">Allow access to recording files</string>
     <string name="ds_media_text_desc">When you\'re not using me, I listen to new recordings and videos and note what\'s said in them, and let you know if something is worth mentioning. For long ones I only listen to the beginning, and I stop as soon as you start talking.</string>
 </resources>

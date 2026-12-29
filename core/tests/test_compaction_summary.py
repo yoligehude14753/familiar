@@ -152,7 +152,7 @@ async def test_summarize_first_time_uses_compaction_prompt(app, fake_calls, monk
     assert "<previous-summary>" not in system
     assert "steps/compaction" in templates and "steps/compaction_update" not in templates
     assert "<conversation>\n[用户]: 退款 #A-1024\n</conversation>" in user
-    assert "max_tokens" not in call["kwargs"]
+    assert call["kwargs"]["max_tokens"] == summary_module.SUMMARY_OUTPUT_MAX_TOKENS
 
 
 async def test_summarize_with_previous_summary_uses_update_prompt(app, fake_calls):
@@ -168,7 +168,7 @@ async def test_summarize_segments_are_incremental(app, fake_calls, monkeypatch):
     third = dict(full_structured_result(), goal=["第三段目标"])
     fake = fake_calls([json_result(first), json_result(second), json_result(third)])
     async def small_budget(app, previous_summary):
-        return 60
+        return 30
 
     monkeypatch.setattr(summary_module, "_segment_budget", small_budget)
     items = [f"[用户]: 第{index}条 " + "内容" * 15 for index in range(3)]
@@ -245,7 +245,7 @@ async def test_summarize_empty_intermediate_segment_raises_immediately_and_keeps
     fake = fake_calls([json_result(empty), json_result(second)])
 
     async def small_budget(app, previous_summary):
-        return 60
+        return 30
 
     monkeypatch.setattr(summary_module, "_segment_budget", small_budget)
     items = [f"[用户]: 第{index}条 " + "内容" * 15 for index in range(3)]

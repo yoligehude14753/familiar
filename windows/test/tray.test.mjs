@@ -49,7 +49,7 @@ test('托盘图标：Windows 用 .ico，其它平台用 png', () => {
 test('托盘菜单文案跟界面语言，默认中文', () => {
   const { update, ...zh } = trayLabels('zh')
   assert.deepEqual(zh, { open: '打开 Familiar', newSide: '新旁聊', settings: '设置…', quit: '退出' })
-  assert.equal(update('0.4.0.3'), '重启更新到 0.4.0.3')
+  assert.equal(update('0.4.0.3'), '重启并更新到 0.4.0.3')
   assert.equal(trayLabels('en').update('0.4.0.3'), 'Restart to update to 0.4.0.3')
   for (const l of ['zh', 'en']) assert.doesNotMatch(trayLabels(l).update('1'), /Core|takeover|接管|本机核|服务端/)
   assert.equal(trayLabels(undefined).newSide, '新旁聊')

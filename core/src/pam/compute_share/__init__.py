@@ -142,11 +142,11 @@ class ComputeShare:
         return self.model_name or self.cfg.base_model_for("chat")
 
     def model_ready(self) -> bool:
-        """这台电脑有没有能接朋友请求的模型（分享用的那个模型有可用的后端；朋友分享给我的不算）。
+        """Agent Computer 有没有能接朋友请求的模型（分享用的那个模型有可用的后端；朋友分享给我的不算）。
 
         注意用户来源（设置 › 模型 里自己加的）注册成 `src:<id>`，serve 的模型名与 chat 的 `base_model_for("chat")`
         不同名，所以 `providers_for(chat_model)` 看不见它们 —— 真机实测：只有用户来源时 `share.create` 恒 400
-        「这台电脑现在没有能分享出去的模型」，而同一台机 `models.set` 自检全绿。这里放宽成「cfg 里存在任何非分享进来的后端」。"""
+        「Agent Computer 还没有能分享出去的模型」，而同一台机 `models.set` 自检全绿。这里放宽成「cfg 里存在任何非分享进来的后端」。"""
         if any(not str(p.name).startswith("share:") for p in self.cfg.providers_for(self.model())):
             return True
         return any(not str(p.name).startswith("share:") for p in self.cfg.providers)
@@ -263,7 +263,7 @@ class ComputeShare:
     def create(self, label: str, limits: dict, mode: str = "quota", scope: str = "public", allow=None,
                display_name: str = "") -> dict:
         if not self.model_ready():
-            raise ValueError("这台电脑现在没有能分享出去的模型，朋友兑换了也用不了。等这台电脑的模型能用了再来分享。")
+            raise ValueError("Connect a model to the Agent Computer before sharing." if self.cfg.language == "en" else "Agent Computer 还没有能分享出去的模型，请先连接模型。")
         s = self.store.create(label, check_limits(limits, mode, scope, allow, self.unlimited_cap()), display_name)
         self.link.push({"t": "share.put", "share": self.share_frame(s)})
         self.bus.emit(EVENT, {"share_id": s["share_id"]})
@@ -380,17 +380,18 @@ def routes(app) -> "list[Route]":
     from ..base.rpc_base import RpcError, need
 
     svc: ComputeShare = app.compute_share
+    en = app.cfg.language == "en"
 
     def sid(p) -> str:
         need(p, "share_id")
         if not isinstance(p["share_id"], str):
-            raise RpcError("bad_request", "share_id 必须是字符串")
+            raise RpcError("bad_request", "Choose a share to manage." if en else "请选择要管理的分享。")
         return p["share_id"]
 
     def display(p) -> str | None:
         v = p.get("display_name")
         if v is not None and (not isinstance(v, str) or len(v.strip()) > 20):
-            raise RpcError("bad_request", "display_name 必须是 20 字以内的字符串")
+            raise RpcError("bad_request", "Use a display name of up to 20 characters." if en else "显示名称不能超过 20 个字。")
         return None if v is None else v.strip()
 
     def owner(msg: str):
@@ -402,13 +403,13 @@ def routes(app) -> "list[Route]":
             return wrapped
         return deco
 
-    @owner("只有已登录的设备能新建共享")
+    @owner("Sign in to create a share." if en else "只有已登录的设备能新建共享")
     async def create(p, conn):
         label = p.get("label") or ""
         if p.get("password"):
-            raise RpcError("bad_request", "共享算力不设单独密码，口令就是唯一密钥")
+            raise RpcError("bad_request", "Use the compute link without a separate password." if en else "使用算力链接即可，无需另设密码。")
         if not isinstance(label, str) or len(label) > 40:
-            raise RpcError("bad_request", "label 必须是 40 字以内的字符串")
+            raise RpcError("bad_request", "Use a share name of up to 40 characters." if en else "分享名称不能超过 40 个字。")
         mode, scope = p.get("mode") or "quota", p.get("scope") or "public"
         try:
             limits = create_limits(p.get("limits"), mode, scope)  # 默认一次性（人数 1）+ 30 天到期；显式 null 才是不限 / 长期
@@ -416,13 +417,13 @@ def routes(app) -> "list[Route]":
             raise RpcError("bad_request", str(e)) from None
         return svc.create(label.strip(), limits, mode, scope, p.get("allow"), display(p) or "")
 
-    @owner("只有已登录的设备能修改共享")
+    @owner("Sign in to edit a share." if en else "只有已登录的设备能修改共享")
     async def update(p, conn):
         label = p.get("label")
         if label is not None and (not isinstance(label, str) or len(label) > 40):
-            raise RpcError("bad_request", "label 必须是 40 字以内的字符串")
+            raise RpcError("bad_request", "Use a share name of up to 40 characters." if en else "分享名称不能超过 40 个字。")
         if p.get("allow") is not None and not isinstance(p["allow"], list):
-            raise RpcError("bad_request", "allow 必须是设备 id 数组")
+            raise RpcError("bad_request", "Choose who to share with from the device list." if en else "请从设备列表中选择共享对象。")
         return svc.update(sid(p), label.strip() if label else None, p.get("limits"), p.get("allow"), display(p))
 
     async def listing(p, conn):
@@ -431,16 +432,16 @@ def routes(app) -> "list[Route]":
     async def usage(p, conn):
         return svc.usage(sid(p))
 
-    @owner("只有已登录的设备能撤销共享")
+    @owner("Sign in to stop sharing." if en else "只有已登录的设备能撤销共享")
     async def revoke(p, conn):
         return svc.revoke(sid(p))
 
-    @owner("只有已登录的设备能移出共享成员")
+    @owner("Sign in to remove members." if en else "只有已登录的设备能移出共享成员")
     async def kick(p, conn):
         need(p, "member_id")
         return svc.kick(sid(p), str(p["member_id"]))
 
-    @owner("只有已登录的设备能删除共享")
+    @owner("Sign in to delete a share." if en else "只有已登录的设备能删除共享")
     async def delete(p, conn):
         return svc.delete(sid(p))
 

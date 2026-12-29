@@ -20,7 +20,7 @@ from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
-from ..base import oscompat
+from ..base import oscompat, locale as i18n
 from ..base.outcome import best_effort
 from ..phone import phone_tasks
 from ..identity import trust
@@ -892,6 +892,11 @@ def validate(zpath: Path) -> dict:
                     ac = sqlite3.connect(f"file:{adb}?mode=ro", uri=True)
                     try:
                         afound = int(ac.execute("PRAGMA user_version").fetchone()[0])
+                        atables = {r[0] for r in ac.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                        if not set(AGENT_TABLE_NAMES) <= atables:
+                            raise Unsupported("agent_sessions.db 缺少必要的表")
+                        if [tuple(r) for r in ac.execute("PRAGMA quick_check").fetchall()] != [("ok",)]:
+                            raise Unsupported("agent_sessions.db 校验失败")
                     finally:
                         ac.close()
                 except sqlite3.DatabaseError as e:
@@ -959,6 +964,14 @@ def _reinit(app: "App") -> None:
     app.db.kv_del("identity_hash")
     app.db.kv_set("core.epoch", new_id("ep"))
     app.init()
+    tasks = getattr(app, "tasks", None)
+    if tasks is not None and callable(getattr(tasks, "_migrate_automation_v1", None)):
+        tasks._migrate_automation_v1()
+
+
+def _archive_unzipped_size(zpath: Path) -> int:
+    with zipfile.ZipFile(zpath) as z:
+        return sum(i.file_size for i in z.infolist())
 
 
 def _finish(app: "App", msg: str) -> None:
@@ -1258,21 +1271,27 @@ def wipe(app: "App", finish: bool = True, trash: Path | None = None, keep_source
     if adb is not None:
         t_obs, t_bodies, t_files, t_sources = AGENT_TABLE_NAMES
         with adb.write() as ac:
-            if keep_sources:
-                app.ingest.reset_imports_agent(c=ac)  # 在 pam 事务提交之后才写 agent 库
             ac.execute(f"DELETE FROM {t_obs}")
             ac.execute(f"DELETE FROM {t_bodies}")
             if keep_sources:
-                ac.execute(f"UPDATE {t_files} SET observations=0")
+                from ..agent_ingest.scanner import scrub_ingest_state
+                scrub_ingest_state(ac)
                 ac.execute(f"UPDATE {t_sources} SET items_count=0, error=NULL")
             else:
                 ac.execute(f"DELETE FROM {t_files}")
                 ac.execute(f"DELETE FROM {t_sources}")
+        # 数据版本自增放到释放 agent 写锁之后（锁序统一 pam.db -> agent_sessions.db，避免 ABBA 死锁）。
+        try:
+            from ..agent_ingest.scanner import bump_data_revision
+            bump_data_revision(app.db)
+        except (ImportError, AttributeError, TypeError, ValueError, RuntimeError, sqlite3.DatabaseError, OSError):
+            log.debug("重置后更新数据版本失败", exc_info=True)
         with best_effort("重置数据时清理 agent_sessions.db 升级副本失败不挡整库重置", log):
             adb.drop_upgrade_copies()
         adb.scrub(vacuum=True)
     app.db.drop_upgrade_copies()
     app.db.scrub(vacuum=True)  # 重置：整库重写、WAL 截断，删掉的聊天原文不留在空闲页 / WAL / 全文索引段里
+    app.agent_salvaged = None  # 内存里的旧抢救结果跟着清掉（备份页不再显示重置前的抢救记录）
     app.sentinel.drop_orphans()
     _restore_diary(app, None)
     _clear_dir(app.ws.root, SKIP_WS - {".git"})
@@ -1418,9 +1437,6 @@ def _roll_back(app: "App", op: str, backup_id: str) -> None:
     _rebuild_ws(app, f"data: {op} rolled back")
 
 
-OP_NAME = data_operations.OP_NAME
-
-
 def _rollback_note(app: "App", op: str, backup_id: str, why: str) -> str:
     """记下这次自动回退，在主聊天说一句，返回同一句话（RPC 失败时也给端上）。"""
     meta = {}
@@ -1428,9 +1444,18 @@ def _rollback_note(app: "App", op: str, backup_id: str, why: str) -> str:
         meta = json.loads((_dir(app, "backups") / f"{backup_id}.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
-    when = time.strftime("%m-%d %H:%M", time.localtime((meta.get("created_at") or now() * 1000) / 1000))
-    text = (f"刚才的{OP_NAME.get(op, op)}没有做完（{why}），数据已经回到{OP_NAME.get(op, op)}之前的样子。"
-            f"用的是 {when} 自动做的那份备份，在 设置 › 数据控制 › 自动备份 里能看到，也可以再用它恢复。")
+    lang = i18n.effective(app)
+    when = time.strftime("%m-%d %H:%M", time.localtime(meta["created_at"] / 1000)) if meta.get("created_at") else ""
+    if lang == "en":
+        reason = {"请求被取消": "was cancelled", "超时": "timed out", "Familiar 中途停了": "was interrupted"}.get(why, "didn't finish")
+        stamp = f" from {when}" if when else ""
+        text = (f"The {op} {reason}. Your data was restored from the automatic backup{stamp}. "
+                "You can find it in Settings › Backup & reset › Automatic backups.")
+    else:
+        name = data_operations.OP_NAME[op]
+        stamp = f" {when} 的" if when else ""
+        text = (f"{name}没有做完（{why}），数据已回到{name}之前的状态。"
+                f"你可以在「设置 › 备份与重置 › 自动备份」查看{stamp}备份。")
     app.db.kv_set(ROLLBACK_KV, json.dumps({"op": op, "backup_id": backup_id, "at": int(now() * 1000), "why": why}, ensure_ascii=False))
     try:
         app.session_store.post_agent_message(app.session_store.main_session_id(), text, meta={"source": "data_controls"})
@@ -1704,6 +1729,12 @@ USER_DATA_PROBES: tuple[tuple[str, str, str], ...] = (
     ("media_refs", "", "收进来的照片和录音"),
 )
 
+_DATA_NAMES_EN = {
+    "聊天": "messages", "会话": "chats", "记忆": "memories", "作品": "files", "目标": "goals",
+    "定时任务和提醒": "scheduled tasks and reminders", "待办清单": "to-do lists", "上传的文件": "uploads",
+    "收进来的照片和录音": "photos and recordings", "其他 AI 工具会话": "chats from other AI tools", "记忆文件": "memory files",
+}
+
 
 def _incoming_package(app: "App", row: dict, ignore: frozenset[str]) -> bool:
     """这一行上传是不是「等着导进来的 Familiar 导出包」：没挂会话（聊天附件一定带 session_id，见 web/lib/resumable.ts 的
@@ -1765,9 +1796,12 @@ def user_data_probe(app: "App", *, ignore_uploads: tuple[str, ...] = ()) -> Call
     if found is None:
         adb = getattr(app, "agent_db", None)
         if adb is not None:
-            for table, label in (("agent_observations", "其他 AI 工具会话"), ("agent_ingest_files", "其他 AI 工具会话")):
+            for table, where, label in (
+                ("agent_observations", "WHERE kind<>'agent.toolchain'", "其他 AI 工具会话"),
+                ("agent_ingest_files", "WHERE observations>0", "其他 AI 工具会话"),
+            ):
                 try:
-                    if adb.one(f'SELECT 1 AS x FROM "{table}" LIMIT 1'):
+                    if adb.one(f'SELECT 1 AS x FROM "{table}" {where} LIMIT 1'):
                         found = label
                         break
                 except (sqlite3.OperationalError, AttributeError) as e:
@@ -1806,9 +1840,14 @@ def routes(app) -> "list[Route]":
 
     from ..mem import forget_block
 
+    def _text(zh: str, en: str) -> str:
+        return en if i18n.effective(app) == "en" else zh
+
     def _own(conn) -> None:
         """导出、下载备份、恢复、重置只给本人的设备（R3-37）：混合模式对端（platform=core）、内部登录（auth_tokens.internal，VNC 查看器等）不行。"""
-        trust.require(trust.who_of(conn), "owner_device", msg="这个登录不能做这件事：只有你自己的设备能导出、下载备份、恢复和重置")
+        trust.require(trust.who_of(conn), "owner_device",
+                      msg="Use your own device to export data, download backups, restore or reset." if i18n.effective(app) == "en"
+                      else "请用你自己的设备导出数据、下载备份、恢复或重置。")
 
     def _verified(p, conn, op: str, package: str | None = None) -> None:
         """恢复、导入、重置前的身份验证（R3-37）。verify:{device:true} = Mac / Android 壳已弹过系统验证（只认这两种连接，平台是端上自报的，见 account-data.md 已知限制）；
@@ -1839,9 +1878,13 @@ def routes(app) -> "list[Route]":
         if found is not None:
             # 非空目标又被拦下：端上要能显示「为什么没写进去」——不是验证方式不对，是这台已经有东西、导入会整库覆盖它。
             # reason=target_not_empty 给端上单拎这一种（旧的 verify_required 还留着，认它的端照旧走「不覆盖」那一路）。
-            raise RpcError("verify_required", f"这台电脑上已经有数据（{found}），导入会整库覆盖它；先验证身份再继续",
-                           reason="target_not_empty", op="import", what=found)
-        raise RpcError("verify_required", "恢复和重置前要先验证身份")
+            en = i18n.effective(app) == "en"
+            what = _DATA_NAMES_EN[found] if en else found
+            message = (f"Importing will overwrite all data on the Agent Computer, including {what}. Verify your identity to continue." if en
+                       else f"导入会覆盖 Agent Computer 上的全部数据，包括{what}。请先验证身份。")
+            raise RpcError("verify_required", message, reason="target_not_empty", op="import", what=what)
+        raise RpcError("verify_required", "Verify your identity before restoring or resetting." if i18n.effective(app) == "en"
+                       else "恢复和重置前要先验证身份")
 
     def _node(conn) -> str:
         return (conn.who.get("node_id") or "") if conn is not None else ""
@@ -1890,7 +1933,7 @@ def routes(app) -> "list[Route]":
     async def export(p, conn):
         _own(conn)
         if _held():
-            raise RpcError("busy", "正在处理另一项数据操作")
+            raise RpcError("busy", _text("正在处理另一项数据操作", "Another data operation is in progress."))
         # 导出只要执行归属、不写恢复记录：请求超时 / 断开不再放开锁，第二个导出也不会在第一个还在构建时并行清旧
         dop = _ops().start("export", body=_export_body, resources=(), journalised=False, freeze=False)
         try:
@@ -1899,10 +1942,10 @@ def routes(app) -> "list[Route]":
             raise RpcError("disk_full", str(e)) from e
 
     async def _swap_body(op: data_operations.DataOperation, *, kind: str, apply: Callable[[], dict]) -> dict:
-        """换库本体（维护准入已关、备份已做、prepared 已落盘）：改数据（事件循环线程，和原来一样）→ 真实线程里重建工作区
+        """换库本体（维护准入已关、备份已做、prepared 已落盘）：真实线程里改数据 → 重建工作区
         → 收回旧读池与工作区旧句柄 → 恢复后的收尾 → 重新初始化 → 按禁用表把包里还带着的忘掉内容删一遍。
         任何一步失败都往上抛，由操作自己按备份回退；这里不自己决定成败，也不删记录。"""
-        got = apply()
+        got = await op.run_sync(apply)
         await op.run_sync(_rebuild_ws, app, f"data: {kind}")  # git 子进程放线程：真实跑完才往下
         app.db.reopen_readers()  # 旧读连接不进新代
         app.ws.invalidate()  # 工作区属主：旧 revision 的缓存结果作废
@@ -1927,16 +1970,23 @@ def routes(app) -> "list[Route]":
 
         return run
 
+    def _backup_failure(kind: str) -> str:
+        if i18n.effective(app) == "en":
+            return (f"The automatic backup failed, so the {kind} didn't start. "
+                    "Try again or export your data in Settings › Backup & reset.")
+        return f"自动备份失败，未开始{data_operations.OP_NAME[kind]}。请重试，或先到「设置 › 备份与重置」导出数据。"
+
     def _guard() -> None:
         if data_operations.of(app).pending is not None:
-            raise RpcError("recovery_pending", "上次换库还没确定结论（见 设置 › 数据控制）：先处理这份残留，再做别的")
+            raise RpcError("recovery_pending", "Finish the previous operation in Settings › Backup & reset first." if i18n.effective(app) == "en"
+                           else "请先到「设置 › 备份与重置」处理上次未完成的操作。")
         if _held() or _busy(app) or app.freeze.on():
-            raise RpcError("busy", "Familiar 正在忙，稍后再试")
+            raise RpcError("busy", _text("Familiar 正在忙，稍后再试", "Familiar is busy. Please try again later."))
 
     def _shares(p) -> str | None:
         v = p.get("shares") or None
         if v not in (None, "move", "leave"):
-            raise RpcError("bad_request", "shares 只能是 move 或 leave")
+            raise RpcError("bad_request", _text("请选择是否迁移分享链接。", "Choose whether to move your shared links."))
         return v
 
     async def _verified_space(zpath: Path) -> dict:
@@ -1945,8 +1995,7 @@ def routes(app) -> "list[Route]":
             m = await asyncio.to_thread(validate, zpath)
         except Unsupported as e:
             raise RpcError("unsupported_archive", str(e)) from e
-        with zipfile.ZipFile(zpath) as z:
-            unzipped = sum(i.file_size for i in z.infolist())
+        unzipped = await app.job_manager.thread(_archive_unzipped_size, zpath, kind="data_controls", name="data.archive_size")
         try:  # 解开的包 + 拷进数据目录的一份 + 恢复前的自动备份
             await asyncio.to_thread(lambda: ensure_space(app.cfg.data_dir, 2 * unzipped + archive_need(app), "恢复"))
         except NoSpace as e:
@@ -1963,9 +2012,9 @@ def routes(app) -> "list[Route]":
         if shares is None:  # 没选：这台自己的备份照常恢复分享，别人的不搬
             shares = "move" if await asyncio.to_thread(_same_host, app, zpath) else "leave"
         if _busy(app):  # 校验包的那几秒里刚开的回合：冻结之后不会再有新的，这里一并拒掉
-            raise RpcError("busy", "Familiar 正在忙，稍后再试")
+            raise RpcError("busy", _text("Familiar 正在忙，稍后再试", "Familiar is busy. Please try again later."))
         if pending is None and _held():
-            raise RpcError("busy", "正在处理另一项数据操作")
+            raise RpcError("busy", _text("正在处理另一项数据操作", "Another data operation is in progress."))
         got: dict = {}
         box: dict = {}
 
@@ -2002,7 +2051,7 @@ def routes(app) -> "list[Route]":
         except NoSpace as e:  # 先备份才动数据：备份不下就不恢复 / 重置
             raise RpcError("disk_full", str(e)) from e
         except BackupBad as e:  # 备份读不回来就不换：数据一点没动
-            raise RpcError("backup_failed", f"换之前的自动备份没做好（{e}），为了保住你的数据，没有{OP_NAME.get(kind, kind)}。再试一次，还不行请先在 设置 › 数据控制 导出一份") from e
+            raise RpcError("backup_failed", _backup_failure(kind)) from e
         if (svc := getattr(app, "compute_share", None)) is not None:
             svc.resync()  # 分享表可能整张换过：发给中继，表里没有的撤掉，朋友立即看到原因
         if got.get("shares"):
@@ -2017,7 +2066,7 @@ def routes(app) -> "list[Route]":
         fid = str(p.get("file_id") or "")
         f = app.uploads.get(fid) if fid else None
         if not f or not (src := app.ws.path(f["path"])).is_file():
-            raise RpcError("not_found", "导入包不存在")
+            raise RpcError("not_found", _text("导入包不存在", "The import file was not found."))
 
         def peek() -> dict:
             m = validate(src)
@@ -2033,17 +2082,17 @@ def routes(app) -> "list[Route]":
 
     async def do_import(p, conn):
         if p.get("confirm") is not True:
-            raise RpcError("bad_request", "需要 confirm: true")
+            raise RpcError("bad_request", _text("请先确认这项操作。", "Confirm this operation to continue."))
         fid = str(p.get("file_id") or "")
         _verified(p, conn, "import", package=fid)  # 包本身不算已有数据（见 _verified 的说明）
         f = app.uploads.get(fid) if fid else None
         if not f:
-            raise RpcError("not_found", "导入包不存在")
+            raise RpcError("not_found", _text("导入包不存在", "The import file was not found."))
         shares = _shares(p)
         _guard()
         src = app.ws.path(f["path"])
         if not src.is_file():
-            raise RpcError("not_found", "导入包不存在")
+            raise RpcError("not_found", _text("导入包不存在", "The import file was not found."))
         try:  # 导入前先自动备份：备份不下就不导入，导入包还留在原处
             await asyncio.to_thread(room_for_backup, app)
         except NoSpace as e:
@@ -2064,7 +2113,7 @@ def routes(app) -> "list[Route]":
         失败就自己收——原来 restore.zip 每失败一次就多留一份在临时目录里。"""
         src = _dir(app, "backups") / f"{bid}.zip"
         if not src.is_file():
-            raise RpcError("not_found", "备份不存在")
+            raise RpcError("not_found", _text("备份不存在", "Backup not found."))
         stage = Path(tempfile.mkdtemp(prefix="pam-restore-", dir=_tmp_root(app)))
         z = stage / "restore.zip"
         try:
@@ -2089,11 +2138,11 @@ def routes(app) -> "list[Route]":
     async def backups_restore(p, conn):
         """备份列表里「用这份恢复」：不用先下载再上传。"""
         if p.get("confirm") is not True:
-            raise RpcError("bad_request", "需要 confirm: true")
+            raise RpcError("bad_request", _text("请先确认这项操作。", "Confirm this operation to continue."))
         _verified(p, conn, "restore")
         bid = str(p.get("backup_id") or "")
         if not _ID.match(bid) or not bid.startswith("bak_"):
-            raise RpcError("not_found", "备份不存在")
+            raise RpcError("not_found", _text("备份不存在", "Backup not found."))
         shares = _shares(p)
         _guard()
         return await _restore_backup(bid, shares)
@@ -2112,14 +2161,14 @@ def routes(app) -> "list[Route]":
         """把待决残留变成一条**明确**的结论：keep_current = 保留现在的数据只做一致性收尾；
         restore_backup = 明确用那份旧备份覆盖（会舍弃备份之后的变化），作为一条新格式的恢复操作执行并留存结论。"""
         if p.get("confirm") is not True:
-            raise RpcError("bad_request", "需要 confirm: true")
+            raise RpcError("bad_request", _text("请先确认这项操作。", "Confirm this operation to continue."))
         _verified(p, conn, "restore")
         choice = p.get("choice")
         if choice not in ("keep_current", "restore_backup"):
-            raise RpcError("bad_request", "choice 只能是 keep_current 或 restore_backup")
+            raise RpcError("bad_request", _text("请选择保留当前数据或从备份恢复。", "Choose whether to keep the current data or restore a backup."))
         pend = data_operations.of(app).pending
         if not pend:
-            raise RpcError("not_found", "没有待决的恢复")
+            raise RpcError("not_found", _text("没有待处理的恢复操作。", "There is no pending recovery."))
         if choice == "keep_current":
             data_operations.resolve_keep(app)
             _reinit(app)  # 换一代：端上整页重拉
@@ -2127,7 +2176,7 @@ def routes(app) -> "list[Route]":
             return {"choice": choice, "epoch": app.epoch}
         bid = str(pend.get("backup_id") or "")
         if not bid:
-            raise RpcError("bad_request", "这份残留没有记下用哪份备份：只能选保留当前数据")
+            raise RpcError("bad_request", _text("没有找到对应的备份，只能保留当前数据。", "No backup was recorded. You can only keep the current data."))
         # 备份在不在、包读不读得回、空间够不够、副本拷没拷成，都在这份隔离里先做完；
         # 写入口与残留只在操作把资源接过去的那一刻一起交出去（预检失败 = 什么都没变，可以再来一次）
         r = await _restore_backup(bid, None, pending=pend)
@@ -2135,11 +2184,11 @@ def routes(app) -> "list[Route]":
 
     async def reset(p, conn):
         if str(p.get("confirm_name") or "") != agent_name(app):
-            raise RpcError("confirm_mismatch", "输入的名字和助理名字不一致")
+            raise RpcError("confirm_mismatch", _text("输入的名字和助理名字不一致", "The name you entered does not match your assistant's name."))
         _verified(p, conn, "reset")
         sources = p.get("sources") or "reread"
         if sources not in ("reread", "keep"):
-            raise RpcError("bad_request", "sources 只能是 reread 或 keep")
+            raise RpcError("bad_request", _text("请选择是否重新读取已有数据。", "Choose whether to read existing data again."))
         delete_backups = p.get("delete_backups") is True
         _guard()
         trash = app.cfg.data_dir / TRASH
@@ -2151,7 +2200,7 @@ def routes(app) -> "list[Route]":
             """冻结、锁、准入都到手之后才动这两样：先确认确实没有在途回合，再关浏览器窗口（不写回登录态）与清上次的垃圾。
             原来这两个 await（关窗口最长要等十几秒）在冻结之前：期间新回合照常开起来，回来也不复查忙状态。"""
             if _busy(app):
-                raise RpcError("busy", "Familiar 正在忙，稍后再试")
+                raise RpcError("busy", _text("Familiar 正在忙，稍后再试", "Familiar is busy. Please try again later."))
             oscompat.rmtree(trash, ignore_errors=True)
             if browser is not None:  # 开着的云浏览器窗口先关、不写回登录态，再删 browser/（原则 28）
                 await browser.discard_all()
@@ -2172,7 +2221,7 @@ def routes(app) -> "list[Route]":
         except NoSpace as e:
             raise RpcError("disk_full", str(e)) from e
         except BackupBad as e:
-            raise RpcError("backup_failed", f"换之前的自动备份没做好（{e}），为了保住你的数据，没有{OP_NAME.get('reset')}。再试一次，还不行请先在 设置 › 数据控制 导出一份") from e
+            raise RpcError("backup_failed", _backup_failure("reset")) from e
         return {"backup": None if delete_backups else dop.backup_info, "epoch": app.epoch}
 
     async def reset_info(p, conn):
@@ -2203,7 +2252,7 @@ def routes(app) -> "list[Route]":
         try:
             r = await bg.current().thread(upload_report, app, str(p.get("report_id") or ""), kind="data_controls", name="reports.upload", settle=True)
         except KeyError:
-            raise RpcError("not_found", "报告不存在") from None
+            raise RpcError("not_found", _text("报告不存在", "Report not found.")) from None
         return {"report_id": r.get("report_id"), "upload_configured": r.get("upload_configured"),
                 "upload_status": r.get("upload_status"), "error": r.get("error")}
 
@@ -2233,7 +2282,7 @@ def routes(app) -> "list[Route]":
         """备份列表里「下载」：先做一份和导出一样全面遮过密钥的副本，回 url（GET /v1/exports/{backup_id}）。"""
         _own(conn)
         if _held():
-            raise RpcError("busy", "正在处理另一项数据操作")
+            raise RpcError("busy", _text("正在处理另一项数据操作", "Another data operation is in progress."))
 
         async def body(op: data_operations.DataOperation) -> dict:
             return await op.run_sync(backup_download, app, str(p.get("backup_id") or ""))
@@ -2242,20 +2291,20 @@ def routes(app) -> "list[Route]":
         try:
             return await dop.wait()
         except KeyError:
-            raise RpcError("not_found", "备份不存在") from None
+            raise RpcError("not_found", _text("备份不存在", "Backup not found.")) from None
         except NoSpace as e:
             raise RpcError("disk_full", str(e)) from e
 
     async def backups_delete(p, conn):
         _own(conn)
         if _lock.locked():
-            raise RpcError("busy", "正在处理另一项数据操作")
+            raise RpcError("busy", _text("正在处理另一项数据操作", "Another data operation is in progress."))
         delete_backup(app, str(p.get("backup_id") or ""))
         return {"backup_id": p["backup_id"]}
 
     def _idle() -> None:
         if _lock.locked():
-            raise RpcError("busy", "正在处理另一项数据操作")
+            raise RpcError("busy", _text("正在处理另一项数据操作", "Another data operation is in progress."))
 
     async def imports_paste(p, conn):
         _idle()
@@ -2267,7 +2316,7 @@ def routes(app) -> "list[Route]":
         fid = str(p.get("file_id") or "")
         f = app.uploads.get(fid) if fid else None
         if not f:
-            raise RpcError("not_found", "上传的文件不存在")
+            raise RpcError("not_found", _text("上传的文件不存在", "The uploaded file was not found."))
         _idle()
         async with _lock:  # ChatGPT / Claude / Gemini 导出自动识别，不截会话数
             try:

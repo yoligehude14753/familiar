@@ -7,6 +7,7 @@ import json
 
 from ..datalife import app_latest
 from ..identity import trust
+from ..jobs import bg as jobs_bg
 from .approvals_rpc import approval_of
 from ..identity.auth import ABSENT, AuthError, PAIRING_TTL_MAX_S, PAIRING_TTL_S, UNKNOWN_BUILD, join_payload, join_web_link, share_code_of
 from ..store.events import DEVICES_UPDATED
@@ -15,6 +16,7 @@ import logging
 from ..base.outcome import best_effort
 from ..base.rpc_base import Route, RpcError, need
 from ..base.timeconv import ms
+from ..runtime import capabilities as runtime_capabilities
 
 log = logging.getLogger("pam.entry.nodes")
 
@@ -31,6 +33,49 @@ def _reported_epoch(p: dict) -> int:
     """端在 node.register 里报的 core_epoch（老端不报 = CORE_EPOCH）。只认整数：写坏的字 / true 都不认，按 CORE_EPOCH 算。"""
     v = p.get("core_epoch", CORE_EPOCH)
     return v if isinstance(v, int) and not isinstance(v, bool) else CORE_EPOCH
+
+
+def _save_device_hardware(app, node_id: str, raw) -> dict | None:
+    """设备登记带的可选 hardware：校验后按 node_id 持久化；没有有效字段就不写、保留上次值。"""
+    hw = runtime_capabilities.normalize_hardware(raw)
+    if hw is None or not isinstance(node_id, str) or not node_id:
+        return None
+    try:
+        # 沿用 U25 已登记的键值前缀（rendering: / data_sources: 同属设备能力），本模块与属主同单元。
+        app.db.kv_set(f"rendering:{node_id}:hardware", json.dumps(hw, ensure_ascii=False))
+    except (AttributeError, OSError, TypeError, ValueError):
+        log.warning("设备硬件落库失败 node=%s", node_id)
+    return hw
+
+
+def _load_device_hardware(app, node_id: str) -> dict | None:
+    if not isinstance(node_id, str) or not node_id:
+        return None
+    db = getattr(app, "db", None)
+    if db is None:
+        return None
+    try:
+        raw = db.kv_get(f"rendering:{node_id}:hardware")
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+    if not raw:
+        return None
+    try:
+        return runtime_capabilities.normalize_hardware(json.loads(raw))
+    except (TypeError, ValueError):
+        return None
+
+
+def _delete_device_hardware(app, node_id: str) -> None:
+    if not isinstance(node_id, str) or not node_id:
+        return
+    db = getattr(app, "db", None)
+    if db is None:
+        return
+    try:
+        db.kv_del(f"rendering:{node_id}:hardware")
+    except (AttributeError, OSError, TypeError, ValueError):
+        pass
 
 
 def _self_node(claimed: str, conn, *, field: str = "node_id", bind: bool = False) -> str:
@@ -128,7 +173,11 @@ def routes(app, bg, gw) -> "list[Route]":
             if not isinstance(perms, dict) or any(not isinstance(k, str) or v not in PERMISSION_STATES for k, v in perms.items()):
                 raise RpcError("bad_request", f"permissions 必须是 {{项: {'/'.join(PERMISSION_STATES)}}}")
         app.nodes.register(node_id, p.get("display_name") or "", _platform(p, conn), cmds, perms)
+        if p.get("hardware") is not None:
+            _save_device_hardware(app, node_id, p.get("hardware"))
         if conn is not None:
+            if gw is not None and not conn.can_register_node(gw):
+                return {}  # 保留已接收的登记写入，失效会话不能接管命令或触发重连恢复。
             conn.node_ids.add(node_id)  # 运行态：这条连接登记了哪个节点的发送能力；授权只认 trust.subject_of
             app.nodes.attach(node_id, conn.send)
         if p.get("state") in NODE_STATES:
@@ -183,7 +232,8 @@ def routes(app, bg, gw) -> "list[Route]":
         if perms is None and isinstance(p.get("enabled_permissions"), list):  # Muse 格式：只列已开的项
             perms = {str(k): "granted" for k in p["enabled_permissions"]}
         return await node_register({"node_id": node_id, "display_name": p.get("display_name"), "platform": platform,
-                                         "commands": cmds, "permissions": perms}, conn)
+                                         "commands": cmds, "permissions": perms,
+                                         "hardware": p.get("hardware")}, conn)
 
     async def invoke_result(p: dict, conn) -> dict:
         need(p, "invoke_id")
@@ -208,19 +258,39 @@ def routes(app, bg, gw) -> "list[Route]":
         online = gw.online_nodes() if gw else {}
         perms = {n["node_id"]: n.get("permissions") or {} for n in public_nodes_of(app.nodes)}
         latest = app_latest.latest(app.cfg.data_dir)
+        device_rows = await jobs_bg.current().thread(app.auth.devices, kind="control_read", name="devices.list")
+        hardware_by_device = {d["node_id"]: _load_device_hardware(app, d["node_id"]) for d in device_rows}
+        overview = runtime_capabilities.device_task_overview(
+            app,
+            device_ids=[d["node_id"] for d in device_rows],
+            online={d["node_id"]: d["node_id"] in online for d in device_rows},
+            hardware=hardware_by_device,
+        )
         out = []
-        for d in app.auth.devices():
+        for d in device_rows:
             nid = d["node_id"]
             last = max(d["last_seen_at"] or 0, online.get(nid, 0)) or None
             behind, latest_version = app_latest.behind(d.get("build"), d["platform"], latest)
+            activity = overview["devices"].get(nid) or {}
             out.append({"node_id": nid, "name": d["name"], "device_family": d["device_family"] or "computer", "platform": d["platform"],
                         "online": nid in online, "last_seen_at": ms(last) if last else None, "permissions": perms.get(nid, {}),
                         # 端上报的原值；端没报（老记录是 NULL，新记录是 "unknown"）一律显式给 unknown，界面不显示成「没有这一项」
                         "build": d.get("build") or UNKNOWN_BUILD, "route": d.get("route") or None, "seen_route": d.get("seen_route") or None,
                         "connected_at": ms(d["connected_at"]) if d.get("connected_at") else None,
                         "behind": behind, "latest_version": latest_version,
-                        "approved": approval_of(app, d)})
-        return {"this_node_id": conn.who.get("node_id") if conn is not None else None, "devices": out}
+                        "approved": approval_of(app, d),
+                        "hardware": activity.get("hardware"),
+                        "agents": activity.get("agents") or [],
+                        "running_tasks_count": int(activity.get("running_tasks_count") or 0),
+                        "queued_tasks_count": int(activity.get("queued_tasks_count") or 0),
+                        "active_tasks": activity.get("active_tasks") or []})
+        return {
+            "this_node_id": conn.who.get("node_id") if conn is not None else None,
+            "devices": out,
+            "host": overview["host"],
+            "unassigned_tasks": overview["unassigned_tasks"],
+            "orchestration_unlimited": overview["orchestration_unlimited"],
+        }
 
     async def devices_rename(p: dict, conn) -> dict:
         need(p, "node_id")
@@ -327,6 +397,7 @@ def routes(app, bg, gw) -> "list[Route]":
         app.auth.event("device_removed", node_id=nid, name=app.auth._device_label(nid), platform=(d or {}).get("platform") or "", by=actor, actor=actor, notify=False)
         app.auth.remove_device(nid)
         app.nodes.detach(nid)
+        _delete_device_hardware(app, nid)
         if getattr(app, "apns", None) is not None:  # 移除的 iPhone 不再收推送
             app.apns.unregister(nid)
         if gw:

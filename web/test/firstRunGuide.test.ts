@@ -24,7 +24,11 @@ import {
   tourBlocksUnderlying, tourFinish, tourNext,
   tourOwnsPhoneCard, tourState,
 } from '../src/lib/onboarding'
-import { FirstRunGuide, GuideBubble, UNIFIED_GAP, UNIFIED_PAD, bubbleWidth, landingMode, markedDone, scrollBlockFor, tourPlacement, unifiedLayout } from '../src/components/FirstRunGuide'
+import { FirstRunGuide, GuideBubble, landingMode, markedDone, tourPadding, tourPlacement } from '../src/components/FirstRunGuide'
+import { DataSources } from '../src/pages/DataSources'
+import { CoreCtx } from '../src/lib/core'
+import { cacheKey, queryCache } from '../src/lib/jobs'
+import { LIST_PARAMS } from '../src/lib/sources'
 import type { HostRoute } from '../src/lib/onboarding'
 
 const noop = () => {}
@@ -96,7 +100,7 @@ test('接线：这一层不读模型、不过门就不读状态，guest 早返�
   // 不再拿 gateOpen 单飞；稳定窗口用 lib/onboarding 的常量，窗口到了能重新判定。
   assert.ok(guide.includes('gateStart('), '起局走 gateStart：三道门之外再要「主界面稳定上屏」')
   assert.ok(guide.includes('TOUR_SETTLE_MS') && guide.includes('settledEnough('), '稳定窗口用 lib/onboarding 的常量与纯函数，不在组件里另写一套')
-  assert.ok(/\[open, startable, off, tour\.phase, replaying, layersOpen\]/.test(guide), '起局 effect 依赖 startable（窗口到了 / 前台空了要重新判定）')
+  assert.ok(/\[open, eligible, off, tour\.phase, replaying, layersOpen\]/.test(guide), '窗口到期或前台空闲时重新判定能否开始')
   assert.ok(guide.includes('completeOnboarding(') && guide.includes("go('chat')"), '收尾写 onboarding.complete 并回主聊天')
   assert.ok(guide.indexOf('finishTour(') < guide.indexOf('completeOnboarding('), '先撤预制态，再写 Core（D4 的「立刻卸载」）')
   assert.ok(guide.includes("kind: 'dialog'") && guide.includes("routePolicy: 'persist'"), 'Esc 走统一的浮层栈（交给 LayerManager）')
@@ -122,8 +126,8 @@ test('接线：安装 / 弹窗 / 搬家 / 首屏任一在跑先不起局（判�
   assert.ok(/settled: settled && inst !== 'pending'/.test(code), 'pending 那几帧不算「准备好起局」')
   assert.ok(code.includes('gateStart('), '起局仍走 lib/onboarding 的 gateStart')
   assert.equal((code.match(/beginTour\(/g) ?? []).length, 1, '起局只有一个入口，没有旁路能绕过仲裁器')
-  // 安装结束（完成 / 取消 / 失败）后必须真的会起局：foreground 一变 startable 就变，这条 effect 依赖里有它
-  assert.ok(/\[open, startable, off, tour\.phase, replaying, layersOpen\]/.test(code), 'startable 变了要重新求值（被挡过一次不会再也不起）')
+  // 安装结束后 foreground 改变，必须按 gateStart 的新结果重新判定。
+  assert.ok(/\[open, eligible, off, tour\.phase, replaying, layersOpen\]/.test(code), 'eligible 变了要重新求值（被挡过一次不会再也不起）')
   assert.ok(code.indexOf('watchInstall(') < code.indexOf('beginTour()'), '先订上安装进度，再谈起局')
 })
 
@@ -133,14 +137,13 @@ test('组件级：guest 时服务端渲染输出空串（连那行「没读出�
   assert.equal(out, '', '访客路由上这一层不该出现在任何 DOM 里')
 })
 
-// ---------- ② 三步卡片逐字（P13：图标 + 步数胶囊 + ≤8 字粗体标题 + ≤25 字一句说明 + 预览块 + 底部操作栏）----------
+// ---------- ② 三步卡片逐字（P13：图标 + 步数胶囊 + ≤8 字粗体标题 + ≤25 字一句说明 + 底部操作栏）----------
 
-test('第 1/3 步：1/3 +「对话汇总在这」+ 一句说明 + 跳过｜下一步（没有上一步）', () => {
+test('第 1/3 步：1/3 +「AI 工具会话」+ 一句说明 + 跳过｜下一步（没有上一步）', () => {
   const t = bubble(0)
   assert.ok(t.includes('1/3'), '步数胶囊里是 1/3')
-  assert.ok(t.includes('对话汇总在这'), '粗体短标题')
-  assert.ok(t.includes('已经连上，Claude Code 的对话都在这'), '一句说明（≤25 字）')
-  assert.ok(t.includes('按工具、按天分组'), '预览块的第一条要点')
+  assert.ok(t.includes('AI 工具会话'), '粗体短标题')
+  assert.ok(t.includes('常用 AI 工具的对话自动汇总'), '一句说明（≤25 字）')
   assert.ok(t.includes('跳过') && t.includes('下一步'))
   assert.ok(!t.includes('上一步'), '第 1 步没有上一步')
   assert.ok(!t.includes('开始使用'), '「开始使用」只在第 3 步')
@@ -150,8 +153,7 @@ test('第 2/3 步：2/3 +「没做完接着做」+ 一句说明 + 上一步｜�
   const t = bubble(1)
   assert.ok(t.includes('2/3'))
   assert.ok(t.includes('没做完接着做'))
-  assert.ok(t.includes('上次没做完的，会自动接着做'))
-  assert.ok(t.includes('要你拿主意时标「等你定」'), '预览块把「等你定」这条抓手摆出来')
+  assert.ok(t.includes('上次停下的事会自动继续，需要确认时标「等你定」'))
   assert.ok(t.includes('上一步') && t.includes('跳过') && t.includes('下一步'))
   assert.ok(!t.includes('开始使用'))
 })
@@ -160,13 +162,13 @@ test('第 3/3 步：3/3 +「直接说就行」+ 一句说明 + 上一步｜跳�
   const t = bubble(2)
   assert.ok(t.includes('3/3'))
   assert.ok(t.includes('直接说就行'))
-  assert.ok(t.includes('想做什么，就在这说一句'))
+  assert.ok(t.includes('想查进度、改方向或派新任务，直接发消息'))
   assert.ok(t.includes('上一步') && t.includes('跳过') && t.includes('开始使用'))
   assert.ok(!t.includes('下一步'), '最后一步不再有下一步')
 })
 
 // 卡片化（P13）不是「换了个 class 名」：结构每一块都得真的在，而且标题必须粗体、说明必须短。
-test('卡片化结构：图标 / 步数胶囊 / 粗体短标题 / 一句说明 / 预览块 / 底部操作栏，一个都不少', () => {
+test('卡片化结构：图标 / 步数胶囊 / 粗体短标题 / 一句说明 / 底部操作栏，一个都不少', () => {
   for (let i = 0; i < TOUR_STEPS.length; i++) {
     const step = TOUR_STEPS[i]
     const html = renderToStaticMarkup(h(GuideBubble, { step, onBack: noop, onSkip: noop, onNext: noop, onStart: noop }))
@@ -175,7 +177,8 @@ test('卡片化结构：图标 / 步数胶囊 / 粗体短标题 / 一句说明 /
     assert.ok(html.includes('tour-card-pill') && html.includes(`>${step.progress}<`), `第 ${i + 1} 步的步数胶囊不对`)
     assert.ok(html.includes('tour-card-title') && html.includes(step.title), `第 ${i + 1} 步没有短标题`)
     assert.ok(html.includes('tour-card-note') && html.includes(step.body), `第 ${i + 1} 步没有一句说明`)
-    assert.ok(html.includes('tour-card-points') && html.includes('<li>'), `第 ${i + 1} 步没有预览块`)
+    assert.doesNotMatch(html, /tour-card-points|<li>|示例|演示|仅用于展示|Sample|preview/i)
+    assert.equal(html.split('tour-card-note').length - 1, 1)
     assert.ok(html.includes('tour-actions'), `第 ${i + 1} 步没有底部操作栏`)
     // 字数上限由 lib/onboarding 的常量给出（另一份逐字对账在 test/onboarding.test.ts）
     assert.ok(step.title.length <= TOUR_TITLE_MAX, `第 ${i + 1} 步标题超 ${TOUR_TITLE_MAX} 字`)
@@ -183,12 +186,12 @@ test('卡片化结构：图标 / 步数胶囊 / 粗体短标题 / 一句说明 /
   }
   const css = readFileSync('src/components/onboarding.css', 'utf8')
   assert.ok(/\.tour-root \.tour-card-title\s*\{[^}]*font-weight:\s*600/.test(css), '标题是粗体（卡片化要有一眼可见的主次）')
-  assert.ok(css.includes('.tour-card-points') && css.includes('.tour-card-pill'), '预览块 / 步数胶囊的样式在 onboarding.css（不改 styles.css）')
+  assert.ok(css.includes('.tour-card-pill') && !css.includes('.tour-card-points'))
 })
 
 // 用户实机反馈：「有一个什么『还有 familiar 主机』，这种绝对不应该出现的文本也是无法接受的」。
-// 三步卡片是用户第一次读到 Familiar 的地方：标题、说明、要点、气泡 aria 里一个内部词都不许有（docs/design/glossary.md 的「禁用」栏）。
-test('三步卡片（标题 + 说明 + 要点 + aria）里没有内部词，且第 1 步先把「已经连上」交代清楚', () => {
+// 三步卡片是用户第一次读到 Familiar 的地方：标题、说明、气泡 aria 里一个内部词都不许有（docs/design/glossary.md 的「禁用」栏）。
+test('三步卡片（标题 + 说明 + aria）只讲功能，无内部词或演示说明', () => {
   const BANNED = ['主机', 'Core', 'core', '中继', '配对码', '接入码', '本机核', '数据空间', 'token', 'Token']
   for (let i = 0; i < TOUR_STEPS.length; i++) {
     const shown = text(renderToStaticMarkup(h(GuideBubble, { step: TOUR_STEPS[i], onBack: noop, onSkip: noop, onNext: noop, onStart: noop })))
@@ -196,11 +199,8 @@ test('三步卡片（标题 + 说明 + 要点 + aria）里没有内部词，且�
     for (const bad of BANNED) {
       assert.ok(!TOUR_STEPS[i].body.includes(bad), `第 ${i + 1} 步说明里出现了内部词「${bad}」`)
       assert.ok(!TOUR_STEPS[i].title.includes(bad), `第 ${i + 1} 步标题里出现了内部词「${bad}」`)
-      for (const p of TOUR_STEPS[i].points) assert.ok(!p.includes(bad), `第 ${i + 1} 步要点里出现了内部词「${bad}」`)
     }
   }
-  // 用户说「应该是先加入电脑，后面几步出现这个 spotlight」：第一句先承认这台已经连上了，导览才有上下文
-  assert.ok(TOUR_STEPS[0].body.startsWith('已经连上'), '第 1 步第一句先交代「已经连上」，不让 spotlight 凭空盖上来')
   const first = renderToStaticMarkup(h(GuideBubble, { step: TOUR_STEPS[0], onBack: noop, onSkip: noop, onNext: noop, onStart: noop }))
   assert.ok(first.includes('aria-label="上手引导"'), '气泡的 aria 叫「上手引导」，与设置里「重新看一遍引导」同一个词')
   assert.ok(!first.includes('aria-label="功能导览"'), '旧的「功能导览」不再出现')
@@ -215,6 +215,7 @@ test('三步的锚点真的挂在对应页面上（data-tour 与 TOUR_STEPS 一�
     assert.ok(file, `没登记 ${step.anchor} 属于哪一页`)
     const src = readFileSync(file, 'utf8')
     assert.ok(src.includes(`data-tour="${step.anchor}"`), `${file} 里缺锚点 data-tour="${step.anchor}"`)
+    assert.doesNotMatch(src, /TOUR_SAMPLE|tour-chip/)
     assert.ok(src.includes('demoAt('), `${file} 按 demoAt 决定是否渲染预制态`)
     assert.ok(src.includes("from '../lib/tourPreview'"), `${file} 的预制数据来自 lib/tourPreview.ts（纯只读）`)
   }
@@ -227,7 +228,7 @@ test('三步路由就是真实路由：settings?p=data-sources / goals?v=handoff
   assert.deepEqual(TOUR_STEPS.map((s) => s.route), ['#/settings?p=data-sources', '#/goals?v=handoff', '#/chat'])
 })
 
-test('数据源页：演示态可达的 4 个 Switch 全都带 disabled（含设备行那一个，审计必修 1）', () => {
+test('数据源页：每类开关都支持禁用，演示行锁定且不接入任何写操作', () => {
   const ds = codeOf('src/pages/DataSources.tsx')
   const switches = jsxTags(ds, 'Switch')
   assert.ok(switches.length >= 4, `至少 4 个开关（来源行 / 设备行 / 读图 / 录音转文字），实际 ${switches.length}`)
@@ -241,8 +242,8 @@ test('数据源页：演示态可达的 4 个 Switch 全都带 disabled（含设
   assert.ok(row!.includes('disabled={locked ||'), '来源行开关同样吃锁')
   const forget = jsxTags(ds, 'button').find((x) => x.includes('onForget'))
   assert.ok(forget && forget.includes('locked'), '「删除读到的内容」在演示态也禁用（它的 onClick 会发 sources.forget）')
-  assert.ok(ds.includes('locked={demo}'), '真实列表在演示态也设成只读')
-  assert.ok(ds.includes('locked onRead={() => {}}'), '预制行的手柄是空函数')
+  assert.match(ds, /!locked && \(hasRead\(s\) \|\| !!s\.items_count\)/, '锁定时不显示删除按钮')
+  assert.ok(ds.includes('locked onRead={() => {}} onDeviceRead={() => {}} onForget={() => {}}'), '演示行的所有写操作都是空函数')
 })
 
 test('目标页 / 聊天页的演示态按钮与输入框全部禁用（不靠遮罩，键盘也走不动）', () => {
@@ -256,241 +257,103 @@ test('目标页 / 聊天页的演示态按钮与输入框全部禁用（不靠�
   assert.ok(area && /\breadOnly\b/.test(area) && /\bdisabled\b/.test(area), '演示态输入框只占位、不接收输入')
 })
 
-// ---------- ③.5 气泡落点（审计必修 2：锚点缺失时不能把气泡顶出视口）----------
+// 高光、正文、说明卡在同一视口内。坐标按 CSS 像素保留小数，避免半像素边缘漂移。
+for (const [vw, vh, pageTop, pageBottom, x, y, width, heights, cards] of [
+  [1440, 900, 45, 888, 460, 153, 760, [299, 223.5, 339], [94, 94, 94]],
+  [1280, 800, 45, 788, 380, 153, 760, [299, 223.5, 339], [94, 94, 94]],
+  [1280, 760, 45, 748, 380, 153, 760, [299, 223.5, 339], [94, 94, 94]],
+  [1024, 700, 45, 688, 284, 153, 696, [239, 223.5, 321], [94, 94, 94]],
+  [393, 851, 33, 795, 20, 125, 353, [299, 250.5, 339], [140, 140, 140]],
+  [320, 568, 33, 512, 20, 125, 280, [400, 282, 363], [180, 180, 160]],
+] as const) {
+  test(`Spotlight ${vw}×${vh}：三步不压住正文、不越过顶栏或底部导航，左右边缘精确对齐`, () => {
+    for (const i of [0, 1, 2]) {
+      const chat = i === 2
+      const w = chat ? Math.min(680, width) : width
+      const box = { left: x + (width - w) / 2, top: chat ? (vw > 760 ? 125 : 153) : y, width: w, height: heights[i] }
+      const { hole, card, limit } = tourPlacement(box, pageTop + (chat ? 92 : 44), pageBottom - 8, cards[i], 0, tourPadding(box, vw))
+      const [px, py] = vw > 760 ? [24, 20] : [12, 12]
+      assert.equal(hole.top, box.top - py)
+      assert.equal(hole.left, box.left - px)
+      assert.equal(hole.width, w + 2 * px)
+      assert.equal(hole.height, Math.min(heights[i], limit) + 2 * py)
+      if (vw >= 393) assert.ok(limit >= heights[i], '三步原文应能完整展示')
+      assert.ok(hole.left >= 8 && hole.left + hole.width <= vw - 8)
+      assert.ok(hole.top >= pageTop && hole.height > 2 * py)
+      assert.equal(card.top - (hole.top + hole.height), 16)
+      assert.equal(card.left, hole.left)
+      assert.equal(card.width, hole.width)
+      assert.ok(card.top + cards[i] <= pageBottom - 8)
+    }
+  })
+}
 
-test('没有锚点 / 锚点在视口外 / 上下都放不下：一律落在视口正中（绝不越界）', () => {
-  assert.deepEqual(tourPlacement(null, 1280, 900), { where: 'center' })
-  const box = { top: 300, left: 200, width: 400, height: 120 }
-  // 锚点整个在视口下方（真实源多时 core 分组被排到下面）：不能贴着它算，否则气泡在屏幕外
-  assert.deepEqual(tourPlacement({ ...box, top: 1200 }, 1280, 900), { where: 'center' }, '锚点在视口下方 → center')
-  assert.deepEqual(tourPlacement({ ...box, top: -400 }, 1280, 900), { where: 'center' }, '锚点在视口上方 → center')
-  // 上下都放不下（气泡约 220 高）：居中看得见可点，好过贴边把按钮切掉
-  assert.equal(tourPlacement({ top: 200, left: 20, width: 300, height: 500 }, 1280, 900).where, 'center')
-  // 尺寸还没量到（懒加载 / display:none）
-  assert.equal(tourPlacement({ top: 300, left: 20, width: 0, height: 0 }, 1280, 900).where, 'center')
-  const css = readFileSync('src/styles.css', 'utf8')
-  assert.ok(/\.tour-anchor\.center\s*\{[^}]*top:\s*50%/.test(css), 'CSS 里有居中落点（box=null 时全靠它定位）')
+test('左右空间不等时按较窄的一边收敛，仍与说明卡齐边，保留 8px 屏幕边距', () => {
+  for (const [left, width, padX] of [[20, 700, 12], [46, 700, 14], [21.5, 700, 13.5]]) {
+    const box = { top: 153, left, width, height: 216 }
+    const { hole, card } = tourPlacement(box, 129, 680, 117, 0, tourPadding(box, 768))
+    assert.equal(hole.left, left - padX)
+    assert.equal(hole.width, width + 2 * padX)
+    assert.ok(hole.left >= 8 && hole.left + hole.width <= 760)
+    assert.equal(card.left, hole.left)
+    assert.equal(card.width, hole.width)
+  }
 })
 
-test('有锚点：贴下沿 / 上沿，水平按锚点中心居中，且始终留在视口内', () => {
-  const box = { top: 300, left: 200, width: 400, height: 120 }
-  const below = tourPlacement(box, 1280, 900)
-  assert.equal(below.where, 'below')
-  assert.equal(below.style?.top, 432, '贴着锚点下沿 + 12')
-  assert.equal(below.style?.left, 220, '水平居中：锚点中心 400 - 气泡 360/2')
-  const nearBottom = tourPlacement({ ...box, top: 700, height: 100 }, 1280, 900)
-  assert.equal(nearBottom.where, 'above', '下面放不下 → 改贴上面')
-  assert.equal(nearBottom.style?.top, 688, '上面的 top = 锚点上沿 - 12（translateY(-100%) 之后仍在视口内）')
-  const edge = tourPlacement({ ...box, left: 1200 }, 390, 844)
-  assert.equal(edge.style?.left, 16, '窄屏右边贴边：居中后夹回 16')
-  assert.ok((edge.style?.left ?? 0) + bubbleWidth(390) <= 390, '气泡宽度按窄屏算过，不会横着溢出')
+test('低磁盘条消失时正文与高光同时上移 33px，顶栏高度只计一次', () => {
+  const at = (dy: number) => {
+    const box = { top: 125 + dy, left: 420, width: 680, height: 339 }
+    return tourPlacement(box, 97 + dy, 740, 94, 0, tourPadding(box, 1280))
+  }
+  for (const dy of [-33, 32, 0]) {
+    assert.equal(at(dy).hole.top, 105 + dy)
+    assert.equal(at(dy).card.top, 500 + dy)
+  }
 })
 
-// ---------- ③.7 W4：第 3/3 步「直接说就行」统一单框 + 呼吸留白 ----------
-//
-// 用户原话：「这个spotlight 也不太对，就是不要有这种没有 留白的两个框，而是一个框圈出来就行」。
-// 旧结构：.tour-hole 只圈住 data-tour="chat-aha" 的示例回复（橙色描边），下方 .tour-anchor > .tour-card
-// 是另一个自带边框 + 阴影的独立白卡，两者零间距压边相贴。W4 用 unifiedLayout 把外框扩成
-// 「锚点 + UNIFIED_GAP 留白 + 导览区」的唯一连续圆角外框，导览区退化为外框内的下部分区。
-
-test('W4 统一外框：包住示例消息 + 导览区，中间恒留 18px 呼吸间距，且外框只有一个边界', () => {
-  assert.equal(UNIFIED_GAP, 18, '留白口径落在 16–20px 区间')
-  assert.ok(UNIFIED_GAP >= 16 && UNIFIED_GAP <= 20)
-  const box = { top: 120, left: 200, width: 545, height: 260 }
-  const layout = unifiedLayout(box, 1440, 900, 205)
-  assert.ok(layout, '桌面常规尺寸应得到统一外框布局')
-  assert.equal(layout!.where, 'below')
-  assert.equal(layout!.gap, UNIFIED_GAP)
-  const { frame, card } = layout!
-  // 外框是一个连续矩形，完整包住示例消息与导览区
-  assert.ok(frame.top <= box.top && frame.left <= box.left, '外框左上包住锚点')
-  assert.ok(frame.left + frame.width >= box.left + box.width, '外框右边包住锚点')
-  assert.ok(frame.top + frame.height >= card.top + card.height, '外框下边包住导览区')
-  assert.ok(card.top - (box.top + box.height) === UNIFIED_GAP, '示例回复与导览区之间是明确的 18px 留白（不贴边）')
-  // 导览区是同一外框内的下部分区：左右 / 底部内边距都够，不是第二张独立卡片
-  assert.ok(card.left - frame.left >= UNIFIED_PAD, '导览区左侧有外框内边距')
-  assert.ok(frame.left + frame.width - (card.left + card.width) >= UNIFIED_PAD, '导览区右侧有外框内边距')
-  assert.ok(frame.top + frame.height - (card.top + card.height) >= UNIFIED_PAD, '导览区底部有外框内边距')
-  assert.equal(card.width, box.width, '导览区与示例消息同宽（同一容器内的分区）')
-  // 视口内不溢屏
-  assert.ok(frame.left >= 0 && frame.left + frame.width <= 1440)
-  assert.ok(frame.top >= 0 && frame.top + frame.height <= 900)
+test('下方不够时可放在上方，与高光仍隔 16px，不挤进 sticky 页头', () => {
+  const box = { top: 285, left: 20, width: 353, height: 238 }
+  const above = tourPlacement(box, 84, 560, 160)
+  assert.equal(above.card.top + 160 + 16, above.hole.top)
+  assert.equal(above.hole.height, 262)
+  const tight = tourPlacement(box, 130, 560, 160)
+  assert.equal(tight.card.top, tight.hole.top + tight.hole.height + 16)
+  assert.equal(tight.card.top + 160, 560)
 })
 
-test('W4 统一外框：窄窗自适应内边距 / 宽度且不横向溢屏，导览区按钮完整留在视口内', () => {
-  const box = { top: 80, left: 20, width: 330, height: 360 }
-  const layout = unifiedLayout(box, 390, 844, 230)
-  assert.ok(layout, '390 宽窄窗也能得到统一外框')
-  const { frame, card } = layout!
-  assert.equal(layout!.where, 'below')
-  assert.equal(card.top - (box.top + box.height), UNIFIED_GAP, '窄窗同样保留呼吸留白')
-  assert.ok(frame.left >= 0 && frame.left + frame.width <= 390, '外框横向不溢屏')
-  assert.ok(frame.top >= 0 && frame.top + frame.height <= 844, '外框纵向不溢屏')
-  assert.ok(card.left >= frame.left && card.left + card.width <= frame.left + frame.width, '导览区完全在外框内')
-  assert.ok(card.top + card.height <= frame.top + frame.height, '底部按钮不被外框裁掉')
-  // 宽锚点贴右：外框夹回视口内仍要包住锚点，同时尽量留边距
-  const edge = unifiedLayout({ top: 120, left: 700, width: 80, height: 100 }, 800, 900, 200)
-  assert.ok(edge)
-  assert.ok(edge!.frame.left >= 0 && edge!.frame.left + edge!.frame.width <= 800, '贴右锚点不外溢')
-  assert.ok(edge!.frame.left <= 700 && edge!.frame.left + edge!.frame.width >= 780, '夹紧后仍完整包住锚点')
+test('实测高度变化只影响可展示高度，卡片永远在高光之外', () => {
+  const box = { top: 122.25, left: 41.5, width: 610.75, height: 332.5 }
+  for (const h of [80, 120.5, 205, 260]) {
+    const { hole, card } = tourPlacement(box, 80, 692, h, 0, tourPadding(box, 1024))
+    assert.equal(hole.top, 102.25)
+    assert.equal(card.top, Math.min(490.75, 692 - h))
+    assert.equal(card.left, 17.5)
+    assert.equal(card.width, 658.75)
+  }
 })
 
-test('W4 统一外框：下方放不下时改放上方（仍是同一外框），顶部条高度也计入', () => {
-  const box = { top: 640, left: 200, width: 400, height: 120 }
-  const above = unifiedLayout(box, 1440, 900, 200)
-  assert.ok(above)
-  assert.equal(above!.where, 'above')
-  assert.equal(above!.gap, UNIFIED_GAP)
-  assert.equal(box.top - (above!.card.top + above!.card.height), UNIFIED_GAP, '上方落点同样有 18px 呼吸留白')
-  assert.ok(above!.frame.top >= 0 && above!.frame.top + above!.frame.height <= 900)
-  // 顶部条（sticky 页头）压住的区域：外框不许钻进去
-  const nearTop = unifiedLayout({ top: 55, left: 100, width: 300, height: 80 }, 1200, 800, 180, 52)
-  assert.ok(nearTop)
-  assert.ok(nearTop!.frame.top >= 52, '外框下沿不越过顶部条下沿')
-  // 锚点缺失 / 完全在视口外：返回 null，调用方回退到原居中落点（不越界）
-  assert.equal(unifiedLayout(null, 1280, 900, 200), null)
-  assert.equal(unifiedLayout({ top: 1200, left: 20, width: 300, height: 100 }, 1280, 900, 200), null)
-  assert.equal(unifiedLayout({ top: -400, left: 20, width: 300, height: 100 }, 1280, 900, 200), null)
-  assert.equal(unifiedLayout({ top: 200, left: 20, width: 0, height: 0 }, 1280, 900, 200), null)
-})
-
-test('W4 接线：仅第 3/3 步启用统一外框；导览卡去掉独立边框 / 阴影，外层压暗保留', () => {
-  const guide = codeOf('src/components/FirstRunGuide.tsx')
-  assert.ok(guide.includes("step.id === 'chat' && box ? unifiedLayout("), '只有第 3/3 步走统一外框，第 1/2 步落点保持原样')
-  assert.ok(guide.includes('const hole = unified?.frame ??'), '挖孔 / 外框用统一布局的 frame（只有这一个外框）')
-  assert.ok(guide.includes("anchorClass = unified ? 'unified' : place.where"), '统一态用 unified 落点，不再叠加 above/below 位移')
-  assert.ok(guide.includes("(unified ? ' is-unified' : '')"), '覆盖层根节点带 is-unified 供 CSS 收敛第二层边框')
-  assert.ok(guide.includes('UNIFIED_GAP = 18'), '留白常量 18px')
-  const css = readFileSync('src/components/onboarding.css', 'utf8')
-  const holeRule = /\.tour-root\.is-unified \.tour-hole\s*\{([^}]*)\}/.exec(css)
-  assert.ok(holeRule, '统一外框的圆角外框样式在 onboarding.css')
-  assert.ok(/border-radius:\s*var\(--r-20/.test(holeRule![1]), '统一外框用连续大圆角')
-  const cardRule = /\.tour-root\.is-unified \.tour-bubble\.tour-card\s*\{([^}]*)\}/.exec(css)
-  assert.ok(cardRule, '统一态下导览区的去边框样式在 onboarding.css')
-  assert.ok(/border:\s*0/.test(cardRule![1]), '导览区不再有自己的边框（避免双层描边）')
-  assert.ok(/box-shadow:\s*none/.test(cardRule![1]), '导览区不再有自己的阴影（不再像第二张独立卡片）')
-  assert.ok(/padding:\s*0/.test(cardRule![1]), '导览区内边距交给统一外框几何，避免贴边')
-  assert.ok(/background:\s*var\(--bg-primary\)/.test(cardRule![1]), '导览区底色与框内底色一致，形成连续一个容器')
-  // 外层压暗聚焦效果仍是 tour-hole 的 box-shadow 挖孔（styles.css 未改）
-  const styles = readFileSync('src/styles.css', 'utf8')
-  assert.ok(/\.tour-hole\s*\{[^}]*box-shadow:\s*0 0 0 200vmax/.test(styles), '外层压暗聚焦保留')
-  assert.ok(/\.tour-hole\s*\{[^}]*border:\s*2px solid var\(--accent\)/.test(styles), '唯一外框仍是 accent 描边')
-})
-
-// P12 的 102px：第 3/3 步实测锚点 left 652、气泡 544 宽，旧实现（left = clamp(box.left)）让气泡左边缘去贴锚点左边缘，
-// 于是气泡中心永远比锚点中心偏 102px。现在按中心对齐 + 夹紧，偏移必然是 0（或被视口夹住时是有意的边界值）。
-test('P12：气泡按锚点中心水平居中，102px 固定偏移消失（夹紧只在贴边时发生）', () => {
-  const anchor = (left: number, width: number, vw = 1440) => tourPlacement({ top: 200, left, width, height: 120 }, vw, 900)
-  const wide = anchor(652, 544)
-  assert.equal(wide.where, 'below')
-  assert.equal(wide.style?.left, 744, 'left = 锚点中心 924 - 气泡 360/2')
-  assert.equal((wide.style?.left ?? 0) + bubbleWidth(1440) / 2, 652 + 544 / 2, '气泡中心与锚点中心重合（偏移 0）')
-  assert.notEqual(wide.style?.left, 652, '不再拿气泡左边缘去贴锚点左边缘（那就是 102px 的来源）')
-  // 居中之后被视口夹住的两端：夹紧边界是有意为之，不是偏移
-  assert.equal(anchor(0, 120).style?.left, 16, '贴左边：夹回 16')
-  assert.equal(anchor(1100, 300).style?.left, 1440 - 360 - 16, '贴右边：夹到 vw - 气泡宽 - 16')
-  assert.equal(anchor(180, 200, 390).style?.left, 16, '390 宽窄窗：358 宽的气泡居中后夹回 16')
-  assert.equal(bubbleWidth(390), 358)
-  assert.equal(bubbleWidth(1440), 360, '宽窗封顶 360，与 CSS 的 min(360px, 100vw - 32px) 同口径')
-  // 极窄窗：JS 下限 240，CSS 是 100vw-32；夹紧用 max(16, …) 兜住，气泡照样在视口内
-  assert.ok((tourPlacement({ top: 100, left: 0, width: 100, height: 60 }, 240, 600).style?.left ?? 0) >= 16)
-})
-
-// P12：顶部条（页内 sticky 页头）压住的那一段要算进落点，否则气泡会钻到不透明的页头底下看不见。
-test('P12：顶部条高度算进落点（ceiling = topInset + 8；上方放不下就回正中）', () => {
-  const box = { top: 120, left: 200, width: 300, height: 100 }
-  assert.equal(tourPlacement(box, 1280, 900, 120, 0).style?.top, 232, '没有顶部条：贴锚点下沿 + 12')
-  assert.equal(tourPlacement(box, 1280, 900, 120, 52).style?.top, 232, '顶部条更高但没挡住这条锚点时，落点不变')
-  // 锚点紧贴顶部条下面：below 的 top 不许被顶进页头里
-  const tight = tourPlacement({ top: 60, left: 200, width: 300, height: 8 }, 1280, 900, 120, 52)
-  assert.equal(tight.style?.top, 80, 'max(锚点下沿 + 12, 页头下沿 + 8)')
-  // 同一格：算上页头之后「上方放不下」→ 回正中；不算页头就会贴上去（藏在页头底下）
-  const tall = { top: 180, left: 200, width: 300, height: 600 }
-  assert.equal(tourPlacement(tall, 1280, 900, 120, 0).where, 'above', '不算页头时上方放得下')
-  assert.equal(tourPlacement(tall, 1280, 900, 120, 52).where, 'center', '算上页头就不够高 → 回正中，别藏在页头底下')
-})
-
-test('锚点缺失时的服务端渲染（行为断言）：气泡是居中落点，进度与按钮都在 DOM 里', () => {
-  beginTour() // 让覆盖层真的渲染（真实流程里由门禁触发）
+test('首帧未测量时隐藏按钮，气泡和高光都没有坐标过渡', () => {
+  beginTour()
   try {
-    const core = { info: { state: 'connected' }, start: noop, stop: noop, on: () => () => {}, onState: () => () => {}, request: async () => ({}) }
-    const html = renderToStaticMarkup(h(FirstRunGuide, { client: core as never, hostRoute: 'owner' as HostRoute }))
-    assert.ok(html.includes('tour-root'), '覆盖层在')
-    assert.ok(html.includes('tour-anchor center'), '没有锚点 → center 落点，不是 above')
-    assert.ok(!html.includes('tour-anchor above'), '绝不能是 above（translateY(-100%) 会把气泡顶到视口外）')
-    assert.ok(!/class="tour-anchor center" style="[^"]*translateY/.test(html), '居中是 CSS 给的，不写内联 top/left')
-    const t = text(html)
-    assert.ok(t.includes('1/3') && t.includes('跳过') && t.includes('下一步'), '用户看得见进度、也点得到按钮（不会只剩半屏黑遮罩）')
-    assert.ok(html.includes('tour-scrim'), '遮罩还在（演示态照样禁点）')
+    const { core } = noModelCore()
+    const html = renderToStaticMarkup(h(FirstRunGuide, { client: core as never }))
+    assert.match(html, /class="tour-root no-hole is-measuring"/)
+    assert.ok(text(html).includes('1/3') && text(html).includes('下一步'))
+    const css = codeOf('src/styles.css')
+    assert.match(css, /\.tour-root\.is-measuring [^{]*\{ visibility: hidden;/)
+    assert.match(css, /\.tour-hole \{[^}]*box-shadow: 0 0 0 200vmax[^}]*border: 2px solid var\(--accent\)/)
+    assert.doesNotMatch(css, /\.tour-(?:hole|anchor)\s*\{[^}]*transition:/)
   } finally { resetTour() }
 })
 
-// ---------- ③.6 落点用实测气泡高度 + 高锚点贴顶（P3-1 / P3-2）----------
-
-test('P3-1 落点用实测气泡高度：下方余量 234 时，120px 的气泡贴下沿，260px 的才回正中', () => {
-  // 1440×900 第 1 步实测：锚点 top:34 h:545、视口 813（下方余量 234，实际气泡只有 ~120）
-  const anchor1 = { top: 34, left: 200, width: 900, height: 545 }
-  const small = tourPlacement(anchor1, 1440, 813, 120)
-  assert.equal(small.where, 'below', '真实高度 120 → 下方放得下，贴下沿（不再压住 DSH 行）')
-  assert.equal(small.style?.top, 591, '锚点下沿 579 + 12')
-  assert.equal(tourPlacement(anchor1, 1440, 813, 260).where, 'center', '气泡真到 260 时上下都放不下 → 正中')
-  // 兜底常量偏大：量之前宁可居中，也不切掉按钮
-  assert.equal(tourPlacement(anchor1, 1440, 813).where, 'center', '默认 BUBBLE_H（220）走的是保守分支')
-  // 英文文案更长（约 180）+ 窄窗：余量不够就居中
-  assert.equal(tourPlacement({ top: 34, left: 20, width: 300, height: 545 }, 800, 620, 180).where, 'center')
-  // 同一颗锚点在宽窗里仍贴下沿
-  assert.equal(tourPlacement({ top: 34, left: 20, width: 300, height: 545 }, 1440, 900, 180).where, 'below')
-})
-
-test('P3-1 接线：组件量真实气泡高度（ref + ResizeObserver），连同顶部条高度一起喂给 tourPlacement', () => {
-  const guide = codeOf('src/components/FirstRunGuide.tsx')
-  assert.ok(guide.includes('ref={bubbleRef}'), '气泡根节点挂了 ref')
-  assert.ok(guide.includes('new ResizeObserver('), '字号 / 文案变化会重量（英文更长、换步文案不同）')
-  assert.ok(guide.includes('getBoundingClientRect().height'), '量的是真实高度，不是固定常量')
-  assert.ok(guide.includes('tourPlacement(box, vw, vh, bubbleH, topInset)'), '实测高度 + 顶部条高度一起传进落点判定')
-  assert.ok(guide.includes('useState(BUBBLE_H)'), '量到之前用常量兜底')
-})
-
-// P12 的「换步连跳 3 次」：旧代码 scroll / MutationObserver / resize 各量一次、量到中间态就 setBox。
-// 现在只有一个测量管道，而且只提交**收敛后**的矩形。
-test('P12 接线：ResizeObserver + MutationObserver + rAF 收敛后只提交一次', () => {
-  const guide = codeOf('src/components/FirstRunGuide.tsx')
-  assert.ok(guide.includes('window.requestAnimationFrame(') && guide.includes('window.cancelAnimationFrame('), '走 rAF 收敛，卸载时取消')
-  assert.ok(guide.includes('sameBox(prev, r)'), '收敛判据 = 连续两帧量到同一矩形（不再每量一次就写坐标）')
-  assert.ok(guide.includes('MEASURE_MAX_FRAMES'), '收敛有上限：动画一直在变也要落定，绝不无限等')
-  assert.ok(guide.includes('ro.observe(node)'), '锚点自己改尺寸（列表换行 / 字体到位）也重新收敛')
-  assert.ok(guide.includes('new MutationObserver(() => schedule(120))'), '页面内容替换（预制行 → 真实列表）重新收敛')
-  assert.ok(guide.includes("getElementById('page')"), '只盯页面容器：覆盖层在 #page 外面，不会被自己的渲染惊动')
-  assert.ok(guide.includes("window.addEventListener('scroll', onView, true)"), '滚动也重新收敛（捕获阶段，内部滚动容器也算）')
-  assert.ok(guide.includes('setTopInset('), '顶部条高度单独量一份')
-  assert.ok(guide.includes("(ready ? '' : ' is-measuring')"), '收敛前不上屏（is-measuring），用户看不到「先错位再挪正」')
-  assert.ok(guide.includes('MEASURE_FALLBACK_MS'), '锚点一直不出现也要落正中，不让人对着空白遮罩')
-  const eff = guide.slice(guide.indexOf('const anchor = step?.anchor'), guide.indexOf('const z = useLayer('))
-  assert.equal((eff.match(/setBox\(/g) ?? []).length, 2, `setBox 只该出现在「换步清空」和 resolve 里，实际 ${(eff.match(/setBox\(/g) ?? []).length} 处`)
-  assert.ok(eff.includes('if (!node) {'), '找不到锚点时先落正中，再继续等它出现')
-  assert.ok(eff.indexOf('setBox(null)') < eff.indexOf('const resolve'), '换步先清旧矩形，再开始量')
-})
-
-test('P12：顶部条高度的来源是真贴住视口顶端的那几条 sticky / fixed（普通流顶栏的高度已经在 rect 里，不重复扣）', () => {
-  const guide = codeOf('src/components/FirstRunGuide.tsx')
-  assert.ok(guide.includes('export function topInsetOf('), '有可测的顶部条测量函数')
-  assert.ok(guide.includes("cs.position !== 'sticky' && cs.position !== 'fixed'"), '只认 sticky / fixed')
-  assert.ok(guide.includes("parseFloat(cs.top || '0')"), '只有 top ≤ 8 的那几条才算「贴在顶上」')
-  assert.ok(guide.includes('getComputedStyle'), '按真实计算样式判断，不写死 .topbar')
-})
-
-test('P3-2 高锚点贴顶（start），矮锚点居中；没有锚点不滚', () => {
-  assert.equal(scrollBlockFor({ height: 545 }, 513), 'start', '800×600：卡片比视口高 → 贴顶，标题行不会被切掉')
-  assert.equal(scrollBlockFor({ height: 200 }, 513), 'center', '矮锚点居中')
-  assert.equal(scrollBlockFor({ height: 417 }, 513), 'center', '正好等于 vh-96 不算高（边界取等号）')
-  assert.equal(scrollBlockFor({ height: 418 }, 513), 'start', '超过 vh-96 就贴顶')
-  assert.equal(scrollBlockFor(null, 513), null, '没有锚点不调用 scrollIntoView')
-  assert.equal(scrollBlockFor({ height: 0 }, 513), null, '尺寸还没量到也不滚')
-  assert.equal(scrollBlockFor({ height: 300 }, 0), null, '视口高度未知不滚')
-  const guide = codeOf('src/components/FirstRunGuide.tsx')
-  assert.ok(guide.includes('const block = scrollBlockFor(first, vh)'), '量锚点前先按高度选对齐方式')
-  assert.ok(guide.includes('scrollIntoView({ block })'), '用选出来的 block，不再写死 center')
-  assert.ok(!guide.includes("scrollIntoView({ block: 'center' })"), '写死的 center 已经去掉')
+test('矮窗右侧停靠，卡片和长列表之间保留 16px', () => {
+  const box = { left: 20, top: 109, width: 252, height: 400 }
+  const { hole, card, limit } = tourPlacement(box, 85, 256, 143, 260, tourPadding(box, 568, 260))
+  assert.equal(card.left, hole.left + hole.width + 16)
+  assert.equal(card.left + card.width, 560)
+  assert.equal(hole.top + hole.height, 256)
+  assert.ok(limit > 100)
+  assert.ok(card.top >= 85 && card.top + 143 <= 256)
 })
 
 // ---------- ④ 收尾与扫码卡 ----------
@@ -561,32 +424,37 @@ test('复审 1：进第 1、2 步各写一次 answered，第 3 步不写；写�
     const bad = { request: async (): Promise<never> => { throw Object.assign(new Error('offline'), { code: 'offline' }) } }
     assert.equal(await recordStep(bad, 'goals'), false, '写失败不抛（不阻塞导览）')
     assert.equal(await recordStep(bad, 'goals'), false)
-    assert.equal(w.lines.filter((l) => l.includes('导览进度')).length, 1, '同一步只 warn 一次')
+    assert.deepEqual(w.lines, ['[pam] Could not save onboarding progress: offline'], '同一步只 warn 一次，并保留失败原因')
   } finally { w.restore() }
   const guide = codeOf('src/components/FirstRunGuide.tsx')
   assert.ok(guide.includes('recordStep(client, step.id)'), '组件在切步时真的调它')
   assert.ok(guide.includes('recorded.current.has(step.id)'), '同一轮同一步不重复写')
 })
 
-test('复审 2：换步 / 换锚点先清旧矩形，只有拿到收敛后的真实矩形才写 box', () => {
-  const guide = codeOf('src/components/FirstRunGuide.tsx')
-  const eff = guide.slice(guide.indexOf('const anchor = step?.anchor'), guide.indexOf('const z = useLayer('))
-  assert.ok(eff.indexOf('setBox(null)') < eff.indexOf('const resolve'), '先把旧矩形清掉再开始量')
-  assert.ok(eff.includes('if (!node) {'), '找不到锚点也清（否则贴在上一步的坐标上）')
-  assert.ok(eff.includes('if (!scrolled &&'), '视口外先滚再量')
-  assert.ok(eff.includes('scrollBlockFor(first, vh)'), '按锚点高度选对齐方式（高锚点贴顶、矮锚点居中）')
-  assert.ok(eff.includes('scrollIntoView({ block })'), '替用户滚过去（遮罩挡着它自己滚不了）')
-  assert.ok(eff.includes('first.top < Math.max(8, inset)'), '「在视口外」也要把顶部条算进去（否则被页头盖住还以为可见）')
-  assert.ok(eff.includes('MutationObserver'), '页面内容替换（预制行 → 真实列表）也重量')
-  assert.ok(eff.includes("getElementById('page')"), '只盯页面容器：覆盖层在 #page 外面，不会被自己的渲染惊动')
+test('翻步按实际按钮序列双向穿过三页，每一步只有一个演示目标', () => {
+  resetTour()
+  try {
+    beginTour()
+    const moves = [noop, nextTour, nextTour, backTour, backTour, nextTour, nextTour]
+    const expected = [0, 1, 2, 1, 0, 1, 2]
+    moves.forEach((move, i) => {
+      move()
+      const step = currentStep(tourState())!
+      assert.equal(step, TOUR_STEPS[expected[i]])
+      assert.equal(step.progress, (expected[i] + 1) + '/3')
+      assert.deepEqual(GUIDE_STEPS.filter(id => demoAt(tourState(), id)), [step.id])
+    })
+  } finally { resetTour() }
 })
 
-test('复审 3：锚点在视口外不会把气泡带出屏幕（纯函数 + SSR）', () => {
-  const vw = 1280, vh = 800
-  const below = tourPlacement({ top: vh + 400, left: 20, width: 300, height: 100 }, vw, vh)
-  assert.deepEqual(below, { where: 'center' }, '锚点在视口下方 → center，不越界')
-  const above = tourPlacement({ top: -300, left: 20, width: 300, height: 100 }, vw, vh)
-  assert.deepEqual(above, { where: 'center' }, '锚点在视口上方 → center')
+test('只测当前路由、当前页锚点，换步不继承旧坐标、不写 padding 或滚动整页', () => {
+  const guide = codeOf('src/components/FirstRunGuide.tsx')
+  assert.match(guide, /key=\{step.id\} ref=\{rootRef\}/)
+  assert.match(guide, /if \(!root \|\| !page \|\| !step \|\| !same\) return/)
+  assert.doesNotMatch(guide, /\.style\.paddingTop|\.scrollIntoView\(|unifiedLayout|sourceGuideLayout|setBubbleH/)
+  assert.match(guide, /new MutationObserver\(measure\)/)
+  assert.match(guide, /ro\.disconnect\(\)/)
+  assert.match(guide, /mo\.disconnect\(\)/)
 })
 
 test('复审 4：浏览器后退视为退出（popstate → 收尾），导览内部翻步用 replace 不堆历史', () => {
@@ -702,11 +570,30 @@ test('旧的 5 屏配置弹窗一个都不剩：没有 NamingForm / ModelScreen 
   assert.ok(/<FirstRunGuide client=\{client\} hostRoute=\{hostRouteOf\(route\.page\)\} \/>/.test(main), 'main.tsx 只传 client + hostRoute（旧 5 屏的 store / bound 已经不需要）')
 })
 
-test('第 1 步：真实源里没有 core 组时仍然走预制行（macOS 上满地浏览器/通讯录源，不能让导览没锚点）', () => {
-  const src = codeOf('src/pages/DataSources.tsx')
-  assert.ok(src.includes("const hasCoreSources = list.some((s) => s.platform === 'core')"), '判据要按 core 组，不是 list.length')
-  assert.ok(src.includes('const preview = demo && !hasCoreSources'), 'preview 要由 hasCoreSources 决定')
-  assert.ok(!src.includes('const preview = demo && list.length === 0'), '别退回「有任何真实源就不预演」的老写法')
+test('第 1 步：换电脑的首帧就有四行只读会话，不能显示上一台的缓存', () => {
+  const key = cacheKey('sources.list', JSON.stringify(LIST_PARAMS))
+  const client = { session: { host_id: 'b' }, info: { state: 'connected' }, onState: () => noop }
+  queryCache.set(key, { sources: [{ source: 'agent.codex', label: 'A 的会话', platform: 'core' }] })
+  beginTour()
+  try {
+    const html = renderToStaticMarkup(h(CoreCtx.Provider, { value: client as never }, h(DataSources)))
+    assert.doesNotMatch(html, /A 的会话|删除读到的内容/)
+    assert.match(html, /data-tour="ds-agents"/)
+    assert.equal((html.match(/class="set-row ds-row"/g) ?? []).length, 4)
+    assert.equal((html.match(/role="switch"[^>]*disabled/g) ?? []).length, 4)
+  } finally { queryCache.delete(key); resetTour() }
+})
+
+test('第 1 步：引导条件满足即开始，数据源请求和推送刷新只在设置页生效', () => {
+  const guide = codeOf('src/components/FirstRunGuide.tsx')
+  assert.match(guide, /const eligible = gateStart\(/)
+  assert.match(guide, /canBeginTour\(\{ open: eligible, off, layers: layerManager\.hasOpenLayers\(\) \}\)/)
+  assert.doesNotMatch(guide, /prepareSources|sourceError|useQuery\(|没能读到数据源/)
+  assert.match(guide, /引导没读出来，连上后再试一次/)
+  const ds = codeOf('src/pages/DataSources.tsx')
+  assert.ok(ds.includes("useQuery<SourcesPage>('sources.list', LIST_PARAMS, [], !demo)"))
+  assert.match(ds, /useEvents\(SOURCES_UPDATED, .*if \(!demo && alive\.current\)/)
+  assert.doesNotMatch(ds, /tourSourceView|hasCoreSources|latched/)
 })
 
 // ---------- ⑤.5 挂载顺序：先加入电脑 / 连已有电脑，才轮到导览 ----------
@@ -835,10 +722,11 @@ test('收尾接线：先撤预制态 → 本地 completed → 写 onboarding.com
     '两种落法都指向 #/chat，绝不停在设置页 / 目标页 / 空白页')
   assert.ok(body.includes('clearGuideReplay()'), '走完就清「重新看一遍」的标记，别再重放')
 
-  // 覆盖层消失只有两条理由（访客页 / 旧 Core）：不许再多出「没模型就不出」这种早返回
+  // 覆盖层消失只有这些理由（访客页 / 模块关闭 / 旧 Core）：不许再多出「没模型就不出」这种早返回
   const render = guide.slice(guide.indexOf("if (hostRoute === 'guest') return null"))
   const bails = [...render.matchAll(/if \(([^)]+)\) return null/g)].map((m) => m[1].trim())
-  assert.deepEqual(bails, ["hostRoute === 'guest'", 'off'], `覆盖层消失的理由只有这两条，实际：${bails.join(' / ')}`)
+  assert.deepEqual(bails, ["hostRoute === 'guest'", '!moduleOn', 'off', '!step'], `覆盖层消失的理由只有这四条，实际：${bails.join(' / ')}`)
+  assert.ok(guide.includes("useModule('onboarding')"), 'onboarding 模块关掉时整层不出')
 
   // 收尾这条路上一个模型字段都不碰：既不会「没有可用项」时按下标取值抛掉，也没有任何拿模型可用与否做的判定
   assert.ok(!guide.includes('models'), '收尾不看模型：谁都不该在「走完落回哪一页」上掺模型条件')

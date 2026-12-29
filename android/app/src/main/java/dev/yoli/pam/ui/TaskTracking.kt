@@ -170,7 +170,7 @@ object TaskLogic {
     }
 
     /** 运行状态（C6，M44 统一词）：Core 只发 queued / running / succeeded / failed / cancelled，细分在 reason_code
-     *  （failed + timeout = 超时，succeeded + nothing_to_do = 无事可做）；认不出写“未知” */
+     *  （failed + timeout = 超时，succeeded + nothing_to_do = 无事可做）；认不出的状态不展示内部代码 */
     fun statusLabel(s: String?, reason: String? = null) = tr(when {
         s == "failed" && reason == "timeout" -> R.string.tt_st_timeout
         s == "succeeded" && reason == "nothing_to_do" -> R.string.run_nothing_to_do

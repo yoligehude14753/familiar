@@ -34,18 +34,49 @@ enum CoreError: Error, LocalizedError {
     case deviceLimit
     var errorDescription: String? {
         switch self {
-        case .http(let c, let m): return "HTTP \(c)：\(m)"
-        case .bad(let m): return m
-        case .remote(let c, let m): return "\(c)：\(m)"
-        case .deviceRemoved: return "device_removed"
-        case .lanOnly: return "lan_only"
-        case .tooMany: return "too_many"
-        case .wrongCore: return "wrong_core"
-        case .notPrimary: return "not_primary"
-        case .nodeTaken: return "node_taken"
-        case .deviceLimit: return "device_limit"
+        case .http(401, _), .remote("unauthorized", _), .remote("token_expired", _),
+             .remote("token_revoked", _), .remote("token_invalid", _): return L("请重新登录 Familiar。")
+        case .http(403, _), .remote("forbidden", _), .remote("denied", _): return L("你没有执行这项操作的权限。")
+        case .http(429, _), .remote("too_many", _), .tooMany: return L("请求过于频繁，请稍后重试。")
+        case .remote("timeout", _): return L("请求超时")
+        case .remote("too_large", _): return L("数据量太大，请减少内容后重试。")
+        case .remote("text_too_long", _): return L("消息太长，请把内容存成文件，用附件发送。")
+        case .remote("backup_failed", _): return L("自动备份失败，操作未开始。请先导出数据再重试。")
+        case .remote("rolled_back", _): return L("操作未完成，数据已恢复到操作前的状态。")
+        case .remote("disk_full", _): return L("Agent Computer 的磁盘空间不足，请腾出空间后重试。")
+        case .remote("cancelled", _), .bad("cancelled"): return L("请求已取消")
+        case .http, .remote: return L("Agent Computer 暂时无法完成请求，请稍后重试。")
+        case .bad("closed"): return L("连接已关闭")
+        case .bad("login"): return L("登录未完成，请重新登录。")
+        case .bad(let detail):
+            // 本机安装和连接也用 bad 传递已翻译的提示。只显示能与本地文案完全匹配的内容。
+            if let message = Self.localMessages.first(where: { $0 == detail }) { return message }
+            if let digits = detail.split(whereSeparator: { !$0.isNumber }).first, let seconds = Int(digits) {
+                for failure in [CoreBootDiagnosis.Failure.notReady, .timeout] {
+                    let message = CoreBootDiagnosis.message(failure, seconds: seconds)
+                    if detail == message { return message }
+                }
+            }
+            NSLog("Core request failed: %@", detail)
+            return L("请求未完成，请重试。")
+        case .deviceRemoved: return L("这台 Mac 已被移除，请从已登录的设备上重新添加")
+        case .lanOnly: return L("请连接到 Agent Computer 所在的局域网。")
+        case .wrongCore: return L("连接的 Agent Computer 与预期不符，请核对后重试。")
+        case .notPrimary: return L("Agent Computer 正在切换，请稍后重试。")
+        case .nodeTaken: return L("这台 Mac 已连接过这台 Agent Computer，请先在它的设备列表中移除旧连接")
+        case .deviceLimit: return L("已达到设备数量上限，请先移除一台设备。")
         }
     }
+
+    private static let localMessages = [
+        L("请求超时"), L("连接已断开"), L("连接已关闭"), L("请检查 Agent Computer 的地址。"),
+        L("登录未完成，请重新登录。"), L("无法保存登录信息"), L("无法确认服务器身份，请重新连接"),
+        L("未能连接这台 Mac 上的 Familiar，请重试。"), L("请先退出这台 Mac 上另一个正在运行的 Familiar，再重试。"),
+        L("安装文件不完整，请重新安装 Familiar。"), L("未能安装 Familiar，请重试。"),
+        CoreBootDiagnosis.message(.portBusy, seconds: 0), CoreBootDiagnosis.message(.serviceDown, seconds: 0),
+        L("未能建立文件传输连接，请重试。"), L("无法连接到 Agent Computer，请检查网络后重试。"),
+        L("这台 Mac 暂时无法执行任务。"), L("任务已中断。"), L("数据量太大，请减少内容后重试。"),
+    ]
 }
 
 extension CoreError {
@@ -128,19 +159,21 @@ enum CoreHTTPError: Error, Equatable {
     }
     var message: String {
         switch self {
-        case .status(let s): return "HTTP \(s)"
-        case .size: return "文件大小和 Content-Length 不一致"
-        case .network: return "网络请求失败"
-        case .cancelled: return "请求已取消"
-        case .offline: return "连接已断开"
-        case .other(let m): return m
+        case .status(404): return L("文件已不存在。")
+        case .status(let s): return CoreError.http(s, "").localizedDescription
+        case .size: return L("文件下载不完整，请重试。")
+        case .network: return L("网络请求失败")
+        case .cancelled: return L("请求已取消")
+        case .offline: return L("连接已断开")
+        case .other(L("地址不对")), .other("origin_not_allowed"): return L("地址不对")
+        case .other: return L("无法传输文件，请重试。")
         }
     }
 }
 
 enum CoreHTTP {
     static func post(_ base: String, _ path: String, _ body: [String: Any], timeout: TimeInterval = 10) async throws -> [String: Any] {
-        guard let url = URL(string: base + path) else { throw CoreError.bad(L("地址无效：%@", base)) }
+        guard let url = URL(string: base + path) else { throw CoreError.bad(L("请检查 Agent Computer 的地址。")) }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -186,7 +219,7 @@ enum CoreHTTP {
         // 空串和缺失同样不可接受：空令牌一旦落盘会把有效的 session.json 覆写成无令牌文件。
         guard let a = o["access_token"] as? String, !a.isEmpty,
               let r = o["refresh_token"] as? String, !r.isEmpty else {
-            throw CoreError.bad(L("登录响应缺少令牌"))
+            throw CoreError.bad(L("登录未完成，请重新登录。"))
         }
         let roster = (o["roster"] as? [[String: Any]] ?? []).compactMap { e -> RosterEntry? in
             guard let id = e["core_id"] as? String, let u = e["url"] as? String else { return nil }
@@ -227,15 +260,16 @@ enum CoreHTTP {
         }
         let request = LocalAuth.apply(URLRequest(url: ws), base: url)
         let transport = WebSocketClaimTransport(task: SslipHost.webSocketTask(request, base: url))
-        let hello: [String: Any] = ["type": "hello", "node_id": nodeID, "platform": "macos", "last_seq": 0,
-                                    "connection_role": "control", "proto": CoreClient.proto,
-                                    "access_token": auth.access, "bound": auth.hostID]
+        var hello = CoreClient.readerHello(nodeID: nodeID, lastSeq: 0)
+        hello["access_token"] = auth.access
+        hello["bound"] = auth.hostID
         let reply: [String: Any]
         do {
             reply = try await ClaimLogin.handshake(corePub: auth.corePub, hello: hello, transport: transport,
                                                    timeout: CoreClient.helloTimeout(url))
         } catch let error as ClaimLoginError {
-            throw CoreError.bad(L("本机连接失败（%@）", error.code))
+            NSLog("Local verification failed: %@", error.code)
+            throw CoreError.bad(L("未能连接这台 Mac 上的 Familiar，请重试。"))
         }
         guard reply["host_id"] as? String == auth.hostID, reply["core_id"] as? String == SoloIdentity.nodeID,
               ["primary", "local", "hybrid"].contains(reply["role"] as? String ?? ""),
@@ -282,8 +316,8 @@ final class CoreClient {
     let entry: RosterEntry
     /// 统一原生传输桥（WebView / AppState 共用）；nil 时只作为原生直接连接（冒烟 / 离线脚本）。
     weak var transport: ShellTransportBridge?
-    /// 收到 hello_ok 原文（AppState 转成 transport.hello 推给网页）。
-    var onHello: (([String: Any]) -> Void)?
+    /// 最近一次 hello_ok 原文：只有 AppState 在入口竞速中胜出并提交为当前连接后，才取它发布 transport.hello。
+    private(set) var helloFrame: [String: Any]?
     /// 这条连接 hello 用的凭据（收到 hello_ok.auth 后换成新访问令牌；4401 时换成设备凭据）
     private var helloAuth: HelloAuth
     /// 换刷新令牌时一次性回退用的设备凭据（AppState 从钥匙串读出来传进来；没有就不回退）
@@ -317,6 +351,9 @@ final class CoreClient {
     /// 最近一次 hello_ok.seq（连上那一刻 Core 的最大 seq）：seq 不大于它的事件是重连补推来的（PushGate.replaySkips）；onReady 之前设好
     private(set) var helloSeq = 0
     var onEvent: ((String, [String: Any]) -> Void)?
+    /// 顶层业务推送帧（stream.frame / stream.snapshot / voice.transcript / voice.error 及未来新增 type）：
+    /// 不落事件表、无 seq，原样转给 Web
+    var onFrame: (([String: Any]) -> Void)?
     var onClose: ((DisconnectReason) -> Void)?   // 断开原因（枚举，DisconnectReason.swift）
     var onTopology: ((CoreTopology) -> Void)?
     var onPong: ((TimeInterval?) -> Void)?    // 心跳回音，参数是往返时间（AppState 记进 RouteStats）
@@ -385,11 +422,16 @@ final class CoreClient {
         return out
     }
 
+    /// Core 在网页登记渲染能力前就开始补推，reader 必须在握手时声明按需加载。
+    static func readerHello(nodeID: String, lastSeq: Int) -> [String: Any] {
+        ["type": "hello", "node_id": nodeID, "platform": "macos", "last_seq": lastSeq,
+         "proto": proto, "connection_role": "reader", "stream_modes": ["v2"], "lazy_widget_html": true]
+    }
+
     /// build / route / tz（proto/CONTRACT.md「WebSocket 帧」）：CFBundleVersion、这次连上的路线和设备时区；没有就不带，老 Core 忽略
     /// proto：协议版本（proto/CONTRACT.md「协议版本」，同 web net.ts PROTO）；epoch：上次 hello_ok 的数据纪元
     private var hello: [String: Any] {
-        var h: [String: Any] = ["type": "hello", "node_id": Store.nodeID, "platform": "macos", "last_seq": Store.lastSeq,
-                                "proto": Self.proto, "connection_role": "control"]
+        var h = Self.readerHello(nodeID: Store.nodeID, lastSeq: Store.lastSeq)
         helloAuth.apply(to: &h, displayName: Store.displayName)
         if !Store.dataEpoch.isEmpty { h["epoch"] = Store.dataEpoch }
         if !Store.boundHost.isEmpty { h["bound"] = Store.boundHost }  // 设备加入的那台 Familiar：不是这台 Core 回 wrong_core（4412）
@@ -435,7 +477,7 @@ final class CoreClient {
     private func openSocket() {
         var s = entry.url
         if s.hasPrefix("https://") { s = "wss://" + s.dropFirst(8) } else if s.hasPrefix("http://") { s = "ws://" + s.dropFirst(7) }
-        guard let url = URL(string: s + (pin == nil ? "/v1/ws" : "/v1/noise")) else { finish(.failure("地址无效")); return }
+        guard let url = URL(string: s + (pin == nil ? "/v1/ws" : "/v1/noise")) else { finish(.failure(L("地址不对"))); return }
         // *.sslip.io 本地解析、绕过 fake-IP（SslipDns.swift）；本机核的握手带本机回环口令（B1 Mac / 契约第 1 条）
         let t = SslipHost.webSocketTask(LocalAuth.apply(URLRequest(url: url), base: entry.url), base: entry.url)
         task = t
@@ -462,7 +504,10 @@ final class CoreClient {
             try await t.send(.data(try hs.write(h)))
             (noiseTx, noiseRx) = hs.split()
             receiveLoop(gen)
-        } catch { finish(.failure("Noise 握手失败：\(error)")) }
+        } catch {
+            NSLog("Noise handshake failed: %@", String(describing: error))
+            finish(.failure(L("未能建立安全连接，请重试。")))
+        }
     }
 
     /// 契约 2：hello 带 refresh_token 被 4401 打回（刷新令牌也过期，或上一次旋转的回包丢在路上）→ 换设备凭据再握一次。
@@ -472,6 +517,7 @@ final class CoreClient {
         usedSecretFallback = true
         helloAuth = .secret(secret)
         ready = false
+        helloFrame = nil
         noiseTx = nil; noiseRx = nil; noiseBuf = Data()
         task?.cancel(with: .goingAway, reason: nil)
         openSocket()
@@ -546,14 +592,14 @@ final class CoreClient {
                 block.append(data.subdata(in: i..<end))
                 guard let ct = try? tx.encrypt(Data(), block) else { return false }
                 task?.send(.data(ct)) { [weak self] err in
-                    if let err { Task { @MainActor in self?.finish(.failure("发送失败：\(err.localizedDescription)")) } }
+                    if let err { Task { @MainActor in self?.sendFailed(err) } }
                 }
                 i = end
             } while i < data.count
             return true
         }
         task?.send(.data(data)) { [weak self] err in
-            if let err { Task { @MainActor in self?.finish(.failure("发送失败：\(err.localizedDescription)")) } }
+            if let err { Task { @MainActor in self?.sendFailed(err) } }
         }
         return true
     }
@@ -647,9 +693,9 @@ final class CoreClient {
     /// 中继路径 `/h/<id>/v1/...` 去掉 `/h/<id>` 拼到中继根（TunnelURLProtocol 只拦 host 相同且 path 以 /v1/ 开头的请求）；
     /// 绝对地址只允许配置过的 Familiar 入口（调用方已做路径白名单，这里再兜一层防令牌外泄）。
     static func resolveHTTPTarget(path raw: String, entry: RosterEntry) throws -> (URL, String) {
-        guard !ControlCharGuard.hasCRorLFOrNul(raw) else { throw CoreHTTPError.other("地址无效") }
+        guard !ControlCharGuard.hasCRorLFOrNul(raw) else { throw CoreHTTPError.other(L("地址不对")) }
         let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !path.isEmpty else { throw CoreHTTPError.other("地址无效") }
+        guard !path.isEmpty else { throw CoreHTTPError.other(L("地址不对")) }
         func stripReflectPrefix(_ p: String) -> String {
             if let r = p.range(of: #"^/h/[a-z2-7]{16}(?=/v1/)"#, options: .regularExpression) {
                 return String(p[r.upperBound...])
@@ -667,21 +713,21 @@ final class CoreClient {
                   comps.user == nil, comps.password == nil,
                   !Self.componentsHaveForbiddenAuth(comps),
                   Self.safeHTTPPath(comps.percentEncodedPath), Self.safeHTTPPath(comps.path),
-                  let first = URL(string: path), let origin = urlOrigin(first) else { throw CoreHTTPError.other("地址无效") }
+                  let first = URL(string: path), let origin = urlOrigin(first) else { throw CoreHTTPError.other(L("地址不对")) }
             guard configuredCoreOrigins().contains(origin) else { throw CoreHTTPError.other("origin_not_allowed") }
             comps.path = stripReflectPrefix(comps.path)
-            guard let url = comps.url else { throw CoreHTTPError.other("地址无效") }
+            guard let url = comps.url else { throw CoreHTTPError.other(L("地址不对")) }
             return (url, first.absoluteString)
         }
         let base = root(entry.url)
         let direct = path.hasPrefix("/") ? path : "/" + path
         let rawPathPart = direct.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? direct
-        guard Self.safeHTTPPath(rawPathPart) else { throw CoreHTTPError.other("地址无效") }
+        guard Self.safeHTTPPath(rawPathPart) else { throw CoreHTTPError.other(L("地址不对")) }
         if let comps = URLComponents(string: "http://placeholder" + direct), Self.componentsHaveForbiddenAuth(comps) {
-            throw CoreHTTPError.other("地址无效")
+            throw CoreHTTPError.other(L("地址不对"))
         }
         let rel = stripReflectPrefix(direct)
-        guard let url = URL(string: base + rel) else { throw CoreHTTPError.other("地址无效") }
+        guard let url = URL(string: base + rel) else { throw CoreHTTPError.other(L("地址不对")) }
         return (url, entry.url)
     }
 
@@ -751,11 +797,16 @@ final class CoreClient {
         send(["type": "req", "id": "m\(nextID)", "method": method, "params": params])
     }
 
+    private func sendFailed(_ error: Error) {
+        NSLog("WS send failed: %@", String(describing: error))
+        finish(.failure(L("发送失败")))
+    }
+
     private func send(_ obj: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: obj),
               let s = String(data: data, encoding: .utf8) else { return }
         let done: @Sendable (Error?) -> Void = { [weak self] err in
-            if let err { Task { @MainActor in self?.finish(.failure("发送失败：\(err.localizedDescription)")) } }
+            if let err { Task { @MainActor in self?.sendFailed(err) } }
         }
         if pin != nil {  // Noise：握手完成前不发；每块首字节 bit0 = 末块
             guard let tx = noiseTx else { return }
@@ -763,7 +814,7 @@ final class CoreClient {
             repeat {
                 let end = min(i + NoiseXX.chunk, data.count)
                 var block = Data([end >= data.count ? 1 : 0]); block.append(data.subdata(in: i..<end))
-                guard let ct = try? tx.encrypt(Data(), block) else { finish(.failure("加密失败")); return }
+                guard let ct = try? tx.encrypt(Data(), block) else { finish(.failure(L("无法安全发送数据。"))); return }
                 task?.send(.data(ct), completionHandler: done)
                 i = end
             } while i < data.count
@@ -790,10 +841,10 @@ final class CoreClient {
 
     /// Noise 收到一块：解密、拼帧；拼完返回文本（二进制帧丢掉）
     private func noiseOpen(_ ct: Data) -> String? {
-        guard let rx = noiseRx, let pt = try? rx.decrypt(Data(), ct), let flag = pt.first else { finish(.failure("解密失败")); return nil }
+        guard let rx = noiseRx, let pt = try? rx.decrypt(Data(), ct), let flag = pt.first else { finish(.failure(L("无法读取收到的数据。"))); return nil }
         if flag & 4 != 0 { tunnel?.onFrame(Data(pt.dropFirst())); return nil }  // HTTP 流帧（Tunnel.swift）
         noiseBuf.append(pt.dropFirst())
-        if noiseBuf.count > NoiseXX.maxFrame { finish(.failure("帧太大")); return nil }
+        if noiseBuf.count > NoiseXX.maxFrame { finish(.failure(L("收到的数据太大。"))); return nil }
         guard flag & 1 == 1 else { return nil }
         defer { noiseBuf = Data() }
         return flag & 2 == 0 ? String(data: noiseBuf, encoding: .utf8) : nil
@@ -825,10 +876,12 @@ final class CoreClient {
                 }
                 // 令牌被拒（401 / 4401）：必须报成 helloRejected（不能落成普通 failure 被当成入口故障无限重连），
                 // AppState 才能按 HTTP 401 同一口径清掉失效令牌并转「需要重新加入」
-                finish(.helloRejected(code: "unauthorized", message: "令牌被拒（4401）"))
+                NSLog("WS authorization rejected (4401)")
+                finish(.helloRejected(code: "unauthorized", message: L("请重新登录 Familiar。")))
                 return
             }
-            finish(code == 4503 ? .notPrimary : code == 4409 ? .dataReplaced : code == 4412 ? .wrongCore : code == 4403 ? .lanOnly : .failure(e.localizedDescription))
+            NSLog("WS receive failed (%d): %@", code ?? 0, String(describing: e))
+            finish(code == 4503 ? .notPrimary : code == 4409 ? .dataReplaced : code == 4412 ? .wrongCore : code == 4403 ? .lanOnly : .failure(Self.disconnectedReason))
         case .success(let msg):
             lastPong = Date()
             var text: String?
@@ -844,7 +897,8 @@ final class CoreClient {
         }
     }
 
-    private func handle(_ f: [String: Any]) {
+    /// 帧分发（internal 供单测直接投喂，生产经 receiveLoop → received → handle）。
+    func handle(_ f: [String: Any]) {
         switch f["type"] as? String {
         case "hello_ok":
             ready = true
@@ -877,8 +931,8 @@ final class CoreClient {
                 // 大文件没有直连入口时另开第二条加密连接（BulkConn.swift）：怎么开（同一个入口、同一把 Core 公钥）和怎么取票（在这条聊天连接上）交给它
                 if let pin {
                     BulkConn.shared.bind(.init(url: entry.url, pin: pin, nodeID: Store.nodeID) { [weak self] in
-                        guard let self else { throw CoreError.bad("连接已关闭") }
-                        guard let ticket = try await self.request("bulk.ticket", [:])["ticket"] as? String else { throw CoreError.bad("没有拿到传输连接的票据") }
+                        guard let self else { throw CoreError.bad(L("连接已关闭")) }
+                        guard let ticket = try await self.request("bulk.ticket", [:])["ticket"] as? String else { throw CoreError.bad(L("未能建立文件传输连接，请重试。")) }
                         return ticket
                     })
                 }
@@ -886,7 +940,7 @@ final class CoreClient {
             if let cid = f["core_id"] as? String, !cid.isEmpty { coreID = cid }
             startPinger()
             Task { await self.registerNode() }
-            onHello?(f)
+            helloFrame = f
             onReady?(f["core_id"] as? String ?? entry.core_id)
         case "bye":  // Core 要重启 / 停服：接下来的断开不记成入口坏了（AppState 看 sawBye）
             sawBye = true
@@ -895,6 +949,9 @@ final class CoreClient {
             lastPong = Date()
             onPong?(pingAt.map { Date().timeIntervalSince($0) })
             pingAt = nil
+        case "ping":
+            // Core 侧探活帧：已由 received() 计入存活，控件帧不透传给页面
+            break
         case "res":
             replied = true
             guard let id = f["id"] as? String, let c = pending.removeValue(forKey: id) else { return }
@@ -935,9 +992,16 @@ final class CoreClient {
                 finish(.notPrimary)
                 return
             }
-            finish(.helloRejected(code: e["code"] as? String ?? "", message: e["message"] as? String ?? ""))
+            let code = e["code"] as? String ?? ""
+            NSLog("WS hello rejected (%@): %@", code, e["message"] as? String ?? "")
+            finish(.helloRejected(code: code, message: L("Agent Computer 拒绝了连接。")))
         default:
-            break
+            // 协议无关透传：任何非控制帧且带非空 type 字符串的服务端推送都原样交给 Web，
+            // 将来 Core 新增 future.push 等顶层帧 Mac 零改动即可透传（不推进持久事件游标 lastSeq）
+            if let type = f["type"] as? String,
+               !type.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                onFrame?(f)
+            }
         }
     }
 
@@ -958,10 +1022,12 @@ final class CoreClient {
                 }
             }
         }
+        let hardware = await Task.detached(priority: .utility) { SystemInfo.hardware() }.value
         do {
             _ = try await request("node.register", [
                 "node_id": Store.nodeID, "display_name": Store.displayName,
                 "platform": "macos", "commands": NodeCommands.specs, "permissions": perms,
+                "hardware": hardware,
                 "state": ScreenLock.isLocked ? "locked" : "active",
             ])
             NodeRuns.shared.attached(self)
@@ -1032,8 +1098,8 @@ final class CoreClient {
     /// 握手限时：局域网 6 s，其余一律 20 s（三端同一个值，ConnTimings.swift）；请求默认 30 s。原来中继 25 s、https 20 s、其余 15 s
     static func helloTimeout(_ url: String) -> TimeInterval { ConnTimings.helloTimeout(url) }
     nonisolated static let requestTimeout: TimeInterval = 30
-    nonisolated static let requestTimeoutReason = "请求超时"
-    nonisolated static let disconnectedReason = "连接已断开"
+    nonisolated static let requestTimeoutReason = L("请求超时")
+    nonisolated static let disconnectedReason = L("连接已断开")
     /// hello_ok.started_at（Core 进程启动时刻 ms）：重连后变了就是 Core 重启过
     private(set) var startedAt: Int64?
     /// 收到过 bye（Core 要重启 / 停服）
@@ -1043,6 +1109,7 @@ final class CoreClient {
     private func finish(_ why: DisconnectReason) {
         guard !closed else { return }
         closed = true
+        helloFrame = nil
         agentWorker?.stop()
         agentWorker = nil
         workerRestartPending = false
@@ -1054,7 +1121,7 @@ final class CoreClient {
         pinger?.cancel()
         task?.cancel(with: .goingAway, reason: nil)
         if let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
-        failPending(why.text)
+        failPending(Self.disconnectedReason)
         onClose?(why)
     }
 }

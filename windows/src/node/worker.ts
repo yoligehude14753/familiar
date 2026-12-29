@@ -3,12 +3,30 @@
 // (`rpc` frames from worker → transport.rpc → `reply` frames back), and forwards project roots computed locally.
 import { spawn, ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import * as os from 'node:os'
 import { PassThrough } from 'node:stream'
+import { RpcResponseError, TransportError } from '../transport/contract'
 import { workerRuntimeEnv, LocalModelOptions } from './local-model'
+
+/** 与 Core 的 host_cli_max_concurrency 同序，未配置正整数时不限定并发。 */
+export function resolveWorkerMaxConcurrency(o: {
+  env?: Record<string, string | undefined>
+  platform?: string
+} = {}): number | undefined {
+  const env = o.env ?? process.env
+  const platformKeys = (o.platform ?? process.platform) === 'linux'
+    ? ['PAM_LINUX_WORKER_MAX_CONCURRENCY']
+    : ['PAM_WIN_WORKER_MAX_CONCURRENCY', 'PAM_WINDOWS_WORKER_MAX_CONCURRENCY']
+  for (const key of ['PAM_HOST_WORKER_MAX_CONCURRENCY', ...platformKeys, 'PAM_WORKER_MAX_CONCURRENCY', 'PAM_DSH_WORKER_MAX_CONCURRENCY']) {
+    const raw = env[key]?.trim()
+    if (!raw || !/^\+?\d+$/.test(raw)) continue
+    const n = Number(raw)
+    if (Number.isSafeInteger(n) && n > 0) return n
+  }
+}
 
 export interface WorkerTransportLike {
   rpc(id: string, method: string, params: Record<string, unknown>, timeoutMs?: number): Promise<unknown>
+  canSendRpc?(): boolean
 }
 
 export interface AgentWorkerOptions {
@@ -74,10 +92,10 @@ export class AgentWorkerProcess {
   private readonly opts: AgentWorkerOptions
   private child: ChildProcess | null = null
   private running = false
-  private stopping = false
+  private detached = false
   private requests = 0
   private startedAt = 0
-  private pending = new Set<Promise<void>>()
+  private unregisterRequest: Promise<unknown> | null = null
   private exitPromise: Promise<void> | null = null
 
   constructor(opts: AgentWorkerOptions) {
@@ -120,7 +138,8 @@ export class AgentWorkerProcess {
     }
     this.child = child
     this.running = true
-    this.stopping = false
+    this.detached = false
+    this.unregisterRequest = null
     this.startedAt = Date.now()
     let stdoutBuffer = ''
     const onLine = (line: string) => {
@@ -130,9 +149,8 @@ export class AgentWorkerProcess {
       try { frame = JSON.parse(line) } catch { return }
       if (!frame || typeof frame !== 'object') return
       if (frame.type === 'rpc') {
-        const task = this.handleRpc(frame)
-        this.pending.add(task)
-        void task.finally(() => { this.pending.delete(task) })
+        // A child detached at logout must never use the next session's socket.
+        if (!this.detached && this.child === child) void this.handleRpc(frame)
       } else if (frame.type === 'log' || frame.type === 'progress') {
         if (typeof frame.message === 'string') this.opts.onLog?.(frame.message.slice(0, 400))
       }
@@ -149,21 +167,26 @@ export class AgentWorkerProcess {
     })
     child.stderr?.on('data', () => { /* worker stderr never contains task bodies; keep quiet */ })
     child.on('exit', (code, signal) => {
+      if (this.child !== child) return
       this.running = false
       this.child = null
       this.opts.onExit?.(code, signal)
     })
     child.on('error', () => {
+      if (this.child !== child) return
       this.running = false
       this.child = null
+      this.opts.onExit?.(null, null)
     })
+    // 重启时上游可能还留着旧数值，只按本次子进程的环境组帧。
+    const maxConcurrency = resolveWorkerMaxConcurrency({ env, platform })
     const startFrame = {
       type: 'start',
       worker_id: this.opts.workerId,
       dsh_command: this.opts.dshCommand && this.opts.dshCommand.length ? this.opts.dshCommand : ['dsh'],
       workspace: this.opts.workspace,
       project_roots: this.opts.projectRoots ?? {},
-      max_concurrency: this.opts.maxConcurrency ?? 1,
+      ...(maxConcurrency !== undefined ? { max_concurrency: maxConcurrency } : {}),
     }
     try {
       child.stdin?.write(JSON.stringify(startFrame) + '\n')
@@ -171,6 +194,21 @@ export class AgentWorkerProcess {
       await this.stop()
       throw new Error(`failed to write worker start frame: ${e instanceof Error ? e.message : String(e)}`)
     }
+  }
+
+  // Python sends this in finally. A process exit can overtake its reply.
+  unregister(): Promise<unknown> {
+    if (this.unregisterRequest) return this.unregisterRequest
+    if (this.opts.transport.canSendRpc?.() === false) return Promise.reject(new TransportError('disconnected'))
+    const id = `worker-unregister-${randomBytes(6).toString('hex')}`
+    this.unregisterRequest = this.opts.transport.rpc(id, 'agent_worker.unregister', {}).catch((error) => {
+      // The old socket can no longer acknowledge cleanup. A Core rejection still matters.
+      if (error instanceof TransportError && !(error instanceof RpcResponseError)
+        && (error.code === 'cancelled' || error.code === 'disconnected')
+        && this.opts.transport.canSendRpc?.() === false) return
+      throw error
+    })
+    return this.unregisterRequest
   }
 
   private async handleRpc(frame: { id?: unknown; method?: unknown; params?: unknown }): Promise<void> {
@@ -182,7 +220,9 @@ export class AgentWorkerProcess {
     this.requests++
     const rpcId = `worker-${randomBytes(6).toString('hex')}`
     try {
-      const result = await this.opts.transport.rpc(rpcId, method, params, 30_000)
+      const result = method === 'agent_worker.unregister'
+        ? await this.unregister()
+        : await this.opts.transport.rpc(rpcId, method, params, 30_000)
       this.writeReply({ type: 'reply', id, ok: true, result: result ?? {} })
     } catch (e) {
       const err = e as { code?: unknown; message?: unknown; raw?: unknown }
@@ -198,7 +238,7 @@ export class AgentWorkerProcess {
 
   private writeReply(frame: Record<string, unknown>): void {
     try {
-      if (this.child?.stdin && !this.child.stdin.destroyed) {
+      if (this.child?.stdin && !this.child.stdin.destroyed && !this.child.stdin.writableEnded) {
         this.child.stdin.write(JSON.stringify(frame) + '\n')
       }
     } catch { /* exit race */ }
@@ -210,7 +250,6 @@ export class AgentWorkerProcess {
       this.running = false
       return
     }
-    this.stopping = true
     try {
       if (child.stdin && !child.stdin.destroyed) {
         child.stdin.write(JSON.stringify({ type: 'stop' }) + '\n')
@@ -222,7 +261,6 @@ export class AgentWorkerProcess {
       const done = () => { if (!settled) { settled = true; resolve() } }
       child.once('exit', done)
       const timer = setTimeout(done, graceMs)
-      if (typeof timer.unref === 'function') timer.unref()
       this.exitPromise = new Promise<void>((r) => { child.once('exit', () => { clearTimeout(timer); r() }) })
     })
     await waitForExit
@@ -231,8 +269,8 @@ export class AgentWorkerProcess {
     }
     this.child = null
     this.running = false
-    // Wait briefly for in-flight RPC proxying to settle (never reject tasks here).
-    await Promise.allSettled([...this.pending])
+    // Only the final unregister needs the socket. Pending claims end with the connection.
+    if (this.unregisterRequest) await this.unregisterRequest
   }
 
   /** Signal stop and schedule a forced kill without blocking the caller (logout ack must not wait for grace). */
@@ -242,7 +280,7 @@ export class AgentWorkerProcess {
       this.running = false
       return
     }
-    this.stopping = true
+    this.detached = true
     try {
       if (child.stdin && !child.stdin.destroyed) {
         child.stdin.write(JSON.stringify({ type: 'stop' }) + '\n')

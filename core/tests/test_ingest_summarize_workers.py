@@ -204,11 +204,11 @@ async def test_summary_writeback_runs_on_db_writer_and_cancel_settles_once(app, 
     entered, release = asyncio.Event(), threading.Event()
     workers: list[int] = []
 
-    def slow(origin, obs, specs, looks_secret):
+    def slow(origin, obs, specs, looks_secret, *, source):
         workers.append(threading.get_ident())
         loop.call_soon_threadsafe(entered.set)
         assert release.wait(5)
-        return real(origin, obs, specs, looks_secret)
+        return real(origin, obs, specs, looks_secret, source=source)
 
     monkeypatch.setattr(ing, "_write_items", slow)
     task = asyncio.create_task(ing.observations_to_items())

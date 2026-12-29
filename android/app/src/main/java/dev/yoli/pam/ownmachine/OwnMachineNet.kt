@@ -40,7 +40,7 @@ class HttpRelayApi(http: OkHttpClient, override val baseUrl: String = OwnMachine
         http.newCall(req).execute().use { r ->
             val code = runCatching { (FrameCodec.json.parseToJsonElement(r.body?.string().orEmpty()) as JsonObject).str("code") }.getOrNull()
             if (r.code != 200 || code == null || !OwnMachineInstaller.validCode(code))
-                throw InstallFailure.Relay(if (r.code == 429) tr(R.string.oms_msg_join_rate) else tr(R.string.oms_msg_join_fail_fmt, r.code))
+                throw InstallFailure.Relay(if (r.code == 429) tr(R.string.oms_msg_join_rate) else tr(R.string.oms_msg_join_fail))
             code
         }
     }
@@ -59,14 +59,14 @@ class HttpRelayApi(http: OkHttpClient, override val baseUrl: String = OwnMachine
             val o = runCatching { FrameCodec.json.parseToJsonElement(body) as JsonObject }.getOrNull()
             return when (o?.str("status")) {
                 "ready" -> {
-                    val h = o.str("host_id")?.takeIf { Regex("^[a-z2-7]{16}$").matches(it) } ?: throw InstallFailure.Relay(tr(R.string.oms_msg_wait_fail_fmt, status))
+                    val h = o.str("host_id")?.takeIf { Regex("^[a-z2-7]{16}$").matches(it) } ?: throw InstallFailure.Relay(tr(R.string.oms_msg_wait_fail))
                     RelayWait.Ready(h, o.str("core_pub") ?: o.str("pubkey") ?: "")
                 }
                 "pending" -> RelayWait.Pending
                 "expired" -> RelayWait.Expired
                 "not_found" -> RelayWait.NotFound
-                "error" -> RelayWait.Error(o.str("reason")?.takeIf { it.isNotBlank() } ?: tr(R.string.oms_msg_wait_fail_fmt, status))
-                else -> if (status == 404) RelayWait.NotFound else throw InstallFailure.Relay(tr(R.string.oms_msg_wait_fail_fmt, status))
+                "error" -> RelayWait.Error(o.str("reason")?.takeIf { it.isNotBlank() } ?: tr(R.string.oms_msg_wait_fail))
+                else -> if (status == 404) RelayWait.NotFound else throw InstallFailure.Relay(tr(R.string.oms_msg_wait_fail))
             }
         }
     }
@@ -161,6 +161,6 @@ object ClaimLogin {
     fun claimText(code: String): String = when (code) {
         "unauthorized" -> tr(R.string.oms_claim_unauthorized)
         "pin_mismatch", "host_mismatch" -> tr(R.string.oms_msg_host_id)
-        else -> tr(R.string.oms_claim_failed_fmt, code)
+        else -> tr(R.string.oms_err_claim)
     }
 }

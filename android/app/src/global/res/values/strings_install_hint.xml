@@ -6,7 +6,7 @@
     <string name="ih_share_link">Send to computer</string>
     <string name="ih_shared">Follow these steps on your computer</string>
     <string name="ih_no_link">Couldn\'t make a join link, so only the download link was included</string>
-    <string name="ih_send_text">Set up Familiar on my computer and connect it to the Familiar on my phone:\n1. Open %1$s in the computer\'s browser and install Familiar.\n2. Open it, paste the join link below and click \"Connect\".\n%2$s\nThe link works once and expires in 24 hours. Don\'t share it.</string>
+    <string name="ih_send_text">On your computer, open %1$s and install Familiar.\nSelect “Connect to my existing Agent Computer” and paste this join link.\n%2$s\nThe link works once and expires in 24 hours.</string>
     <string name="ih_send_text_no_link">Set up Familiar on my computer: open %1$s in the computer\'s browser and install Familiar. Then tap \"Send to computer\" on this card in Familiar on the phone again to get a join link.</string>
     <string name="ih_no_thanks">No thanks</string>
 </resources>

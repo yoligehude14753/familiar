@@ -67,6 +67,11 @@ def test_issues_empty_when_within_limits_and_lists_each_overrun():
     assert "summary is 200 characters, the limit is 120" in feed_card.issues({**GOOD, "kicker": "Travel", "summary": "x" * 200}, "en")[0]
 
 
+def test_repair_citation_is_not_part_of_the_article():
+    assert feed_card.strip_cites("修复了缓存问题（见 c28 材料），建议更新。") == "修复了缓存问题，建议更新。"
+    assert feed_card.strip_cites("查看 C3 型号和 c28 材料的对照表。") == "查看 C3 型号和 c28 材料的对照表。"
+
+
 def test_settle_shortens_on_boundaries_strips_cite_ids_and_caps_points():
     u = {**GOOD, "summary": "引用 [c12] 显示上海飞东京的机票比上周便宜三成。这是第二句而且写得特别特别特别特别特别特别特别特别长。",
          "points": ["一", "二", "三", "四"], "why_did_i_see_this": "你计划五月去东京 [c3]。"}
@@ -80,6 +85,35 @@ def test_settle_shortens_on_boundaries_strips_cite_ids_and_caps_points():
 def test_present_new_row_is_card_layer():
     row = {"kicker": "出行", "summary": "一句结论。", "points": json.dumps(["要点一", "要点二"]), "body_md": "很长的全文。" * 20}
     assert feed_card.present(row) == {"summary": "一句结论。", "points": ["要点一", "要点二"], "tags": ["出行"], "layer": "card"}
+
+
+@pytest.mark.parametrize("lang,lead,expected", [
+    ("zh", "已发布；", "已发布。"),
+    ("zh", "已发布;", "已发布。"),
+    ("zh", "更新了文档、", "更新了文档。"),
+    ("en", "Available now;", "Available now."),
+    ("zh", "已发布；下周开放。", "已发布；下周开放。"),
+])
+def test_feed_card_summary_closes_only_trailing_separators(lang, lead, expected):
+    assert feed_card.settle({**GOOD, "summary": lead}, lang)["summary"] == expected
+    assert feed_card.present({"summary": lead}, lang)["summary"] == expected
+    assert feed_card.present({"body_md": lead}, lang)["summary"] == expected
+    assert measure(expected, lang) <= feed_card.limits(lang)["summary_max_chars"]
+
+
+def test_feed_card_full_width_stop_stays_within_budget():
+    lead = "图" * 39 + "A"
+    assert measure(lead + ";") == 40 and measure(lead + "。") == 41
+    assert feed_card.settle({**GOOD, "summary": lead + ";"})["summary"] == lead
+    assert feed_card.present({"summary": lead + ";"})["summary"] == lead
+    assert feed_card.present({"body_md": lead + ";"})["summary"] == lead + "。"
+
+
+def test_feed_card_summary_closes_clause_after_shortening():
+    lead = "T3 Code 官网引用 DHH 的评价，称 Omarchy 计划提供 T3 Code 安装器"
+    long = lead + "；" + "后续细节" * 20
+    assert feed_card.settle({**GOOD, "summary": long})["summary"] == lead + "。"
+    assert feed_card.present({"body_md": long})["summary"] == lead + "。"
 
 
 def test_present_old_row_falls_back_without_touching_storage():
@@ -144,7 +178,7 @@ def test_prompts_carry_no_hardcoded_lengths_and_render_fully():
 # ---------- 整条生成 ----------
 def _unit(cid: str, **over) -> dict:
     return {"beat": "出行", "kicker": "出行", "title": "东京机票降到一千二", "summary": GOOD["summary"], "points": GOOD["points"], "body_md": "这是全文，背景和数字都在这里。" * 6,
-            "source_ids": [cid], "why_did_i_see_this": "你计划五月去东京。", "verify_hint": "价格是否含税待核对。", "stake_type": "money", "act_by": "", **over}
+            "source_ids": [cid], "why_did_i_see_this": "你计划五月去东京。", "verify_hint": "购票前确认价格是否含税。", "stake_type": "money", "act_by": "", **over}
 
 
 def _responder(units_of, seen: dict, repaired=None):
@@ -179,11 +213,11 @@ async def test_generated_unit_stores_both_layers_and_lists_card_layer(app, fake_
     assert row["summary"] == GOOD["summary"] and json.loads(row["points"]) == GOOD["points"] and row["body_md"].startswith("这是全文")
     u = unit_out(app.feed.show(days=1)[0]["units"][0])
     assert u["layer"] == "card" and u["summary"] == GOOD["summary"] and u["points"] == GOOD["points"] and u["tags"] == ["出行"]
-    assert u["body"].startswith("这是全文") and u["verify_hint"]  # 后台层照旧下发，界面按 layer 决定画不画
+    assert u["body"].startswith("这是全文") and u["verify_hint"] == "购票前确认价格是否含税。"  # 后台层照旧下发，界面按 layer 决定画不画
     # 点「讨论」：他读到的那层和后台层都进这次会话的上下文
     sid = app.feed.discuss_session(u["unit_id"])
     extra = json.loads(app.db.one("SELECT context FROM sessions WHERE session_id=?", (sid,))["context"])["extra"]
-    assert "他在卡片上读到的：\n" + GOOD["summary"] + "\n- " + GOOD["points"][0] in extra and "这是全文，背景和数字都在这里。" in extra and "价格是否含税待核对" in extra
+    assert "他在卡片上读到的：\n" + GOOD["summary"] + "\n- " + GOOD["points"][0] in extra and "这是全文，背景和数字都在这里。" in extra and "购票前确认价格是否含税" in extra
 
 
 @pytest.mark.cfg(modules={"feed": True})

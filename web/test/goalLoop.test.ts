@@ -97,8 +97,8 @@ test('这一圈的结果：partial 是「下一圈接着做」不是失败', () 
 test('做到哪：有 progress 用它；系统预设目标没有就按段拼，认得的段名换成人话', () => {
   assert.equal(loopProgress(loop({ progress: '看完 3 家', segments: { images: { progress: 'x' } } })), '看完 3 家')
   const l = loop({ segments: { images: { progress: '读到 10月', next: '接着读 11月', updated_at: 1 }, mystery: { progress: '第 2 批' }, notes: { progress: '' } } })
-  assert.equal(loopProgress(l), '截图和照片：读到 10月；mystery：第 2 批')
-  assert.deepEqual(segmentList(l).map((s) => s.name), ['截图和照片', 'mystery', '笔记'])
+  assert.equal(loopProgress(l), '截图和照片：读到 10月；其他内容：第 2 批')
+  assert.deepEqual(segmentList(l).map((s) => s.name), ['截图和照片', '其他内容', '笔记'])
   assert.equal(loopProgress(null), '')
 })
 
@@ -159,9 +159,9 @@ test('云端 key 每日上限的几档：当前值不在档里就补进去，不
   assert.deepEqual(capOptions(0), [500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 0])
 })
 
-test('预设卡的段名：agent_sessions 显示成人话，认不出的原样', () => {
+test('预设卡的段名：agent_sessions 显示成人话，认不出的回退通用人话、不原样上屏技术 key', () => {
   assert.equal(segmentName('agent_sessions'), 'AI 工具里的会话')
-  assert.equal(segmentName('xyz'), 'xyz')
+  assert.equal(segmentName('xyz'), '其他内容')
 })
 
 test('后台总暂停只标 Familiar 自己的目标：Core 的 display.state=bg_held 才写后台已暂停', () => {

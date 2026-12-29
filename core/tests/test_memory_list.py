@@ -18,6 +18,17 @@ def test_profile_body_matches_cases(c):
     assert profile_body(c["text"]) == c["expected"]
 
 
+def test_memory_files_interests_heading_only_strips_its_own_labels():
+    text = ("# USER\n## 他在意的事\n他在意的事：周末爬山\n- 你在意的事: 看书\n"
+            "他说他在意的事：睡眠\n## 朋友\n他在意的事：跑步")
+    assert profile_body(text) == ("## 你在意的事\n周末爬山\n- 看书\n"
+                                  "他说他在意的事：睡眠\n## 朋友\n他在意的事：跑步")
+    assert profile_body("## 你在意的事\n1. 他在意的事：旅行") == "## 你在意的事\n1. 旅行"
+    assert profile_body("## 他在意的事\n他在意的事：") == ""
+    assert profile_body("## 他在意的事\n- 他在意的事：\n- 跑步") == "## 你在意的事\n- 跑步"
+    assert profile_body("## 他在意的事\n爬山\n# 访谈\n他在意的事：孩子") == "## 你在意的事\n爬山\n# 访谈\n他在意的事：孩子"
+
+
 @pytest.mark.parametrize("c", CASES["entries"], ids=lambda c: c["name"])
 def test_entries_match_cases(c):
     assert file_entries(c["text"]) == c["expected"]

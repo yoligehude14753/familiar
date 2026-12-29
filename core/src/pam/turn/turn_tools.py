@@ -344,13 +344,26 @@ class ToolExecutor:
                 self._step.pop(ctx.session_id, None)
                 progress.emit_status(ctx.session_id)
 
+    async def _emit_tool_event(self, kind: str, payload: dict) -> None:
+        """事件一旦开始提交，等写入与派发结算后再传递取消，避免半对事件。"""
+        task = asyncio.create_task(self.bus.emit_async(kind, payload))
+        cancelled = None
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        task.result()
+        if cancelled is not None:
+            raise cancelled
+
     async def _exec_tool(self, call_id: str, name: str, args: dict, ctx: ToolContext, message_id: str, tool: Any, progress: TurnProgress | None) -> dict:
         try:
             return await self.exec_tool_body(call_id, name, args, ctx, message_id, tool, progress)
         except asyncio.CancelledError:
             rt = ctx.turn.get("running_tool") or {}
             if ctx.origin != "workflow" and rt.get("id") == call_id:  # 已发过 tool_started、没跑完就被停下：补一个 cancelled，端上不把它当成成功（K9）
-                self.bus.emit(DELTA_TOOL_COMPLETED, {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": rt.get("name"),
+                await self._emit_tool_event(DELTA_TOOL_COMPLETED, {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": rt.get("name"),
                                                      "status": "cancelled", "summary": i18n.t("tool.cancelled", i18n.effective(self.app))})
             raise
 
@@ -498,14 +511,17 @@ class ToolExecutor:
             env = toolresult.Envelope(business_status=toolresult.SUCCEEDED)
         return toolresult.stamp(result, env)
 
-    def _remote_exit(self, call_id: str, cname: str, record: dict, ctx: ToolContext, shown_args: dict, message_id: str) -> dict:
-        """远端回包的出口分支：与本地回包共用 `_seal_exit`（同一个封章），正文已经是字符串、不再脱敏重排（hybrid 回包
-        自己已按它的脱敏器处理过），也不再重复发工具事件（hybrid 那边已经发过 started / completed）。"""
+    async def _remote_exit(self, call_id: str, cname: str, record: dict, ctx: ToolContext, shown_args: dict, message_id: str, quiet: bool) -> dict:
+        """远端正文已经处理过。工具事件与本机一样由执行器配对，参数以本机发起调用时的安全副本为准。"""
         out = self._seal_exit(cname, record, whole=True)
         ctx.turn.pop("running_tool", None)
-        if isinstance(out, dict) and not out.get("id"):
-            out = {**out, "id": call_id}
-        return out
+        if not quiet:
+            await self._emit_tool_event(DELTA_TOOL_COMPLETED, {"session_id": ctx.session_id, "message_id": message_id,
+                                           "tool_call_id": call_id, "name": cname, "status": out.get("status", "error"),
+                                           "summary": str(out.get("content", ""))[:300]})
+            if self._turn_tool.get(ctx.session_id, ("", ""))[1] == call_id:
+                self._turn_tool.pop(ctx.session_id, None)
+        return {**out, "id": out.get("id") or call_id, "args": shown_args}
 
     async def exec_tool_body(self, call_id: str, name: str, args: dict, ctx: ToolContext, message_id: str, tool: Any, progress: TurnProgress | None) -> dict:
         cname = tool.name if tool else self.app.tools.display(name, args)  # 显示名 工具.动作（file.read）：事件、审批、活动显示都用它
@@ -521,20 +537,6 @@ class ToolExecutor:
         # 替换任务闸放在**远端转发之前**（C5-14）：混合模式以前在这一步直接 return，本机登记的「能力不在」缺口远端看不见，
         # 模型照样换一个工具把同一件事做掉。现在本地 / 远端走同一个判定点，远端不是旁路。
         sub_block = substitution.check(self.app, tool, args, ctx, cname) if scope_err is None else None
-        remote: dict | None = None  # 远端回包（已成形的工具记录）：正文已是字符串，出口只盖封章，不再序列化一遍
-        hybrid = getattr(self.app, "hybrid", None)
-        if not ctx.turn.get("project_id") and not early and scope_err is None and sub_block is None and tool and hybrid and hybrid.should_remote(tool, args, ctx):
-            from ..hybrid.remote import RemoteError
-            if bound.bound:  # 远端 Core 拿不到这里的受控环境变量：带密钥的调用不跨节点执行（宁可换本机，也不发明文）
-                early = ("denied", {"error": "这次调用要用密钥代号，跨节点执行拿不到受控真值通道：改在本机执行，或让用户重新给值",
-                                    "code": "secret_remote_refused", "not_run": True,
-                                    "user_wording": "这一步要用密钥，跨设备执行拿不到密钥，所以没有执行；改成在这台机器上做就行。",
-                                    "hint": "不要换一种说法再调一次：跨节点拿不到受控真值通道，改用本机同类工具。"})
-            else:
-                try:
-                    remote = await hybrid.execute(call_id, tool, args, ctx, message_id)
-                except RemoteError as e:
-                    early = ("error", {"error": f"{e.code}: {e}"})
         quiet = ctx.origin == "workflow" or self.silent(name, args)  # avatar.*、chat.react：不发工具事件，不进任何活动显示
         shown_args = self.app.redactor.redact_obj(args, i18n.effective(self.app))  # S-PV-10：推到端上和返回入库的参数遮掉已知密钥值
         # shell_warn 只是**界面风险标注**（卡上 / 事件里的一句提示），不再充当安全闸门：真正的闸门是审批（exec_ask_all 默认每条弹窗）
@@ -547,22 +549,41 @@ class ToolExecutor:
             ctx.turn["running_tool"] = {"id": call_id, "name": cname, "args": shown_args}  # 停止汇报写“停下时正在做”；正常返回时清掉，被取消时留着
             doing = ctx.turn.pop("doing", "")  # 在哪台设备上跑什么、第几次（loopguard.doing）：工具卡上显示，不只「正在处理…」
             say = steplabel.label(cname, shown_args, web=web, lang=i18n.effective(self.app), device=self._device_name(args) or "")  # 一行人话：正在搜索：…
-            self.bus.emit(DELTA_TOOL_STARTED, {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": cname,
+            # 同步 emit 在写锁忙时会排队，快速工具可能先落下完成事件。
+            await self._emit_tool_event(DELTA_TOOL_STARTED, {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": cname,
                                                "args": preview_args_whole(shown_args), **({"warnings": warns} if warns else {}), **({"doing": doing} if doing else {}),
                                                **({"web": web} if web else {}), "label": say, **({"step": ctx.turn["step_no"]} if "step_no" in ctx.turn else {})})
             if progress:
                 self._turn_tool[ctx.session_id] = (say, call_id)
-                progress.turn_phase(ctx.session_id, "tool", say, call_id)  # 事件推给所有端并留在 events 表：长参数只给预览，全文在 chat.history
+                progress.turn_phase(ctx.session_id, "tool", say, call_id)
         status, result, extra = "ok", None, {}
         # 评测沙箱（PAM_TEST_MODE=1 且 PAM_TEST_NO_WEB=1）：UI / 出网类工具直接回结构化的 unsupported_in_sandbox，
         # 不执行、不重试、不换别的工具顶替。非测试模式 unsupported_tool_result() 恒 None，这条分支一次都不进。
         sandbox_blocked = test_sandbox.unsupported_tool_result(self.app, cname, args)
+        remote: dict | None = None  # 远端回包（已成形的工具记录）：正文已是字符串，出口只盖封章，不再序列化一遍
+        hybrid = getattr(self.app, "hybrid", None)
+        if sandbox_blocked is None and not ctx.turn.get("project_id") and not early and scope_err is None and sub_block is None and tool and hybrid and hybrid.should_remote(tool, args, ctx):
+            from ..hybrid.remote import RemoteError
+            if bound.bound:  # 远端 Core 拿不到这里的受控环境变量：带密钥的调用不跨节点执行（宁可换本机，也不发明文）
+                early = ("denied", {"error": "这次调用要用密钥代号，跨节点执行拿不到受控真值通道：改在本机执行，或让用户重新给值",
+                                    "code": "secret_remote_refused", "not_run": True,
+                                    "user_wording": "这一步要用密钥，跨设备执行拿不到密钥，所以没有执行；改成在这台机器上做就行。",
+                                    "hint": "不要换一种说法再调一次：跨节点拿不到受控真值通道，改用本机同类工具。"})
+            else:
+                try:
+                    remote = await hybrid.execute(call_id, tool, args, ctx, message_id)
+                except asyncio.CancelledError:
+                    if hybrid.sleeping:  # 休眠交给云端继续执行，不发本机取消结果。
+                        ctx.turn.pop("running_tool", None)
+                    raise
+                except RemoteError as e:
+                    early = ("error", {"error": f"{e.code}: {e}"})
         if early is not None:  # 带密文代号的拒绝（R5）：不是失败，是没做；照样从出口出去（business_status=not_run）
             status, result = early
         elif sandbox_blocked is not None:
             status, result = "error", sandbox_blocked
         elif remote is not None:  # 远端回包：同一个封章函数，远端「ok:true + result.outcome:failed」不再被判成功（X2-04 / R5）
-            return self._remote_exit(call_id, cname, remote, ctx, shown_args, message_id)
+            return await self._remote_exit(call_id, cname, remote, ctx, shown_args, message_id, quiet)
         elif tool is None:
             # 用不了 / 没有它：由注册表说清是哪一种（没注册 / 模块关 / 模块没开放 / 工具开关 / 受众），不再压成一句「未知工具」（R4）
             _, why = self.app.tools.resolve_fail(name, ctx, args, modules=self.app.modules)
@@ -754,15 +775,15 @@ class ToolExecutor:
             extra["web"] = web
         if cname == "phone.use" and (ph := phone_card.final(self.app, raw)):  # 手机任务卡这次调用结束时的样子（同 web，刷新后照它画）
             extra["phone"] = self.app.redactor.redact_obj(ph, lang)
+        ctx.turn.pop("running_tool", None)
         if not quiet:
             done_say = steplabel.label(cname, shown_args, status=status, why=steplabel.reason(result) if status == "error" else "",  # 没做成：说没做成什么、原因一句话
                                        web=extra.get("web"), lang=lang, device=self._device_name(args) or "")
-            self.bus.emit(DELTA_TOOL_COMPLETED, {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": cname,
+            await self._emit_tool_event(DELTA_TOOL_COMPLETED, {"session_id": ctx.session_id, "message_id": message_id, "tool_call_id": call_id, "name": cname,
                                              "status": status, "summary": summary, **extra, "label": done_say})
             if self._turn_tool.get(ctx.session_id, ("", ""))[1] == call_id:
                 self._turn_tool.pop(ctx.session_id, None)
         ctx.turn.pop("approved_dispatch", None)
-        ctx.turn.pop("running_tool", None)
         known = {"_device": dev} if (dev := outcome.device_of(raw)) and raw.get("online") is not False else {}
         if outcome.is_unknown(raw):
             known["outcome"] = raw["outcome"]

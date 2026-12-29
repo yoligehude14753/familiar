@@ -56,9 +56,10 @@ test('运行中引擎点接入：渲染「接入并使用」并走 verify_and_us
   assert.ok(html.includes('接入并使用'), html)
   assert.ok(!html.includes('>接上</button>'), '新版不再显示同步 models.adopt 的「接上」按钮')
   const lan = eng({ ...running, where: 'lan', host: '192.168.1.9', base_url: 'http://192.168.1.9:8000/v1' })
+  assert.equal(engineConnectMode(lan, preciseView), 'adopt', '局域网引擎保持显式 adopt，不走只认本机实例的 verify_and_use')
   const lanHtml = render([lan], preciseView)
-  assert.ok(lanHtml.includes('>接上</button>'), lanHtml)
-  assert.ok(!lanHtml.includes('接入并使用'), '局域网引擎不能显示会失败的精确验证按钮')
+  assert.ok(lanHtml.includes('接入并使用'), lanHtml)
+  assert.ok(!lanHtml.includes('>接上</button>'), '按钮文案统一为「接入并使用」')
   assert.deepEqual(targetVerifyRequest({ engineId: 'e1', model: 'qwen3', rev: 3 }), { action: 'verify_and_use', engine_id: 'e1', model: 'qwen3', rev: 3 })
 })
 

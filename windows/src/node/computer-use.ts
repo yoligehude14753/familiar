@@ -346,19 +346,30 @@ $bytes = $ms.ToArray()
       return { png_base64: parsed.png_base64, width: Number(parsed.width) || 0, height: Number(parsed.height) || 0 }
     }
     // Linux X11: write a temp file with whichever screenshot tool is installed.
-    const tool = support.screenshotTool || ['gnome-screenshot', 'scrot', 'import'].find((n) => this.which(n))
+    const x = rect.x !== undefined ? Math.round(rect.x) : 0
+    const y = rect.y !== undefined ? Math.round(rect.y) : 0
+    const w = rect.width !== undefined ? Math.round(rect.width) : 0
+    const h = rect.height !== undefined ? Math.round(rect.height) : 0
+    const region = w > 0 && h > 0
+    const tool = (region ? ['scrot', 'import'].find((n) => this.which(n)) : undefined)
+      || support.screenshotTool
+      || (region ? undefined : ['gnome-screenshot', 'scrot', 'import'].find((n) => this.which(n)))
+      || (region ? 'gnome-screenshot' : undefined)
     if (!tool) throw new NodeCommandError('unsupported', 'no screenshot tool available (install gnome-screenshot / scrot / imagemagick)')
     const dir = mkdtempSync(path.join(this.tempRoot, 'fam-shot-'))
     const file = path.join(dir, 'shot.png')
     try {
-      const x = rect.x !== undefined ? Math.round(rect.x) : 0
-      const y = rect.y !== undefined ? Math.round(rect.y) : 0
-      const w = rect.width !== undefined ? Math.round(rect.width) : 0
-      const h = rect.height !== undefined ? Math.round(rect.height) : 0
+      let outFile = file
       if (tool === 'gnome-screenshot') {
-        const args = ['-f', file]
-        if (w > 0 && h > 0) args.unshift('-a', `${x},${y},${w},${h}`)
-        await this.runChecked(this.which(tool) || tool, args, ctx)
+        // gnome-screenshot -a 是交互式框选，会卡死等待用户拖框；非交互只拍全屏，区域图再用 ImageMagick 裁剪。
+        await this.runChecked(this.which(tool) || tool, ['-f', file], ctx)
+        if (region) {
+          const crop = this.which('magick') || this.which('convert')
+          if (crop) {
+            outFile = path.join(dir, 'shot-crop.png')
+            await this.runChecked(crop, [file, '-crop', `${w}x${h}+${x}+${y}`, '+repage', outFile], ctx)
+          }
+        }
       } else if (tool === 'scrot') {
         const args = [file]
         if (w > 0 && h > 0) args.unshift('-a', `${x},${y},${w},${h}`)
@@ -371,7 +382,7 @@ $bytes = $ms.ToArray()
       } else {
         throw new NodeCommandError('unsupported', `unsupported screenshot tool: ${tool}`)
       }
-      const buf = readFileSync(file)
+      const buf = readFileSync(outFile)
       const size = pngSize(buf)
       return { png_base64: buf.toString('base64'), width: size.width, height: size.height }
     } finally {
@@ -444,25 +455,29 @@ Start-Sleep -Milliseconds 50
   }
 
   private async scroll(params: Record<string, unknown>, ctx: NodeCommandContext): Promise<unknown> {
-    const x = numberOf(params, 'x')!
-    const y = numberOf(params, 'y')!
+    const x = numberOf(params, 'x')
+    const y = numberOf(params, 'y')
     const direction = String(params.direction || 'down').toLowerCase()
     const amount = Math.max(1, Math.round(numberOf(params, 'amount') ?? 1))
+    const hasPosition = x !== undefined && y !== undefined
     if (this.platform === 'windows') {
-      const delta = direction === 'up' ? 120 * amount : direction === 'down' ? -120 * amount : 0
-      const hdelta = direction === 'right' ? 120 * amount : direction === 'left' ? -120 * amount : 0
+      const delta = direction === 'up' ? 120 : direction === 'down' ? -120 : 0
+      const hdelta = direction === 'right' ? 120 : direction === 'left' ? -120 : 0
+      const position = hasPosition ? `[void][FamNative]::SetCursorPos(${Math.round(x)}, ${Math.round(y)})` : ''
       const script = `${PS_ADD_TYPES}
-[void][FamNative]::SetCursorPos(${Math.round(x)}, ${Math.round(y)})
+${position}
 for ($i = 0; $i -lt ${amount}; $i++) {
-  ${delta ? `[FamNative]::mouse_event(0x0800, 0, 0, [uint32](${delta}), [UIntPtr]::Zero)` : ''}
-  ${hdelta ? `[FamNative]::mouse_event(0x01000, 0, 0, [uint32](${hdelta}), [UIntPtr]::Zero)` : ''}
+  ${delta ? `[FamNative]::mouse_event(0x0800, 0, 0, [uint32](${delta >>> 0}), [UIntPtr]::Zero)` : ''}
+  ${hdelta ? `[FamNative]::mouse_event(0x01000, 0, 0, [uint32](${hdelta >>> 0}), [UIntPtr]::Zero)` : ''}
 }
 `
       await this.powershell(script, ctx)
       return OK_RESULT
     }
     const btn = direction === 'up' ? 4 : direction === 'down' ? 5 : direction === 'left' ? 6 : 7
-    const args = ['mousemove', '--sync', String(Math.round(x)), String(Math.round(y)), 'click', '--repeat', String(amount), '--delay', '25', String(btn)]
+    const args = hasPosition
+      ? ['mousemove', '--sync', String(Math.round(x)), String(Math.round(y)), 'click', '--repeat', String(amount), '--delay', '25', String(btn)]
+      : ['click', '--repeat', String(amount), '--delay', '25', String(btn)]
     await this.xdotool(args, ctx)
     return OK_RESULT
   }

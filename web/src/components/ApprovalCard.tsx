@@ -36,6 +36,27 @@ export const money = (minor: number | null | undefined, cur: string, amount?: nu
   return f.format(v)
 }
 
+const isSchedule = (c: ApprovalCardData) => c.category === '定时任务' || c.category === 'Scheduled task'
+
+// 历史审批读的是建卡时的快照。对齐 schedule_card.py 的品牌边界和跟进指令，只处理展示文字。
+function scheduleText(value: string): string {
+  const text = value.replace(/(?<![A-Za-z0-9_./@+\\-])Puse(?=\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$)/g, 'Familiar')
+    .replace(/^\s*这是\s+(?:Puse|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。\s*/is, '')
+    .replace(/日志出现\s*\[(\d+)\/\1\]\s*全部跑完/g, '全部 $1 项跑完')
+    .replace(/读到某项\s*rc\s*非\s*0\s*并已告诉他/gi, '有一项执行失败且已通知你')
+  if (!/nothing_to_do|device_id\s*=|\btail\s|\.log\b/i.test(text)) return text
+  return text.split(/(?<=[。！？!?;；])|(?<=\.)\s+|\r?\n+/)
+    // 有些快照把路径写在命令前（…上看 /tmp/xxx.log：tail 看最后几行…）。
+    .filter(part => !/\bnothing_to_do\b|\.log\s*[:：]\s*tail\b/i.test(part))
+    .map(part => part.trim()
+      .replace(/(?:\bon\s+|在\s*)?\bdevice_id\s*=\s*[^\s,，;；。!?）)]+(?:\s*上)?/gi, '')
+      .replace(/(?:^|(?:执行|运行|run|execute)\s+)tail\s+(?:-\S+\s+|\d+\s+)*(?:[~/.]|[A-Za-z]:[\\/])[^\s。！？!?;；]*/gi, '')
+      .replace(/(?:[A-Za-z]:[\\/]|~?\/|\.\.?\/)[^\s。！？!?;；，,]*?\.log\b/gi, tr('日志'))
+      .trim())
+    .filter(part => !/^(?:执行|运行|run|execute|check|inspect)?[\s。！？!?;.；]*$/i.test(part))
+    .join(' ').replace(/\s+/g, ' ').trim()
+}
+
 /** 卡片标题：(类别, 一句话)。取不到收件人 / 商户 / 站点时换成不带对象的句子，不出现残缺句 */
 export function titleOf(c: ApprovalCardData, name: string): [string, string] {
   if (c.kind === 'payment') {
@@ -43,7 +64,7 @@ export function titleOf(c: ApprovalCardData, name: string): [string, string] {
     const s = payStageText(c.stage, name, m || '')
     return [s.cat, s.head]
   }
-  if (c.headline) return [c.category || tr('服务操作'), c.headline]
+  if (c.headline) return [c.category || tr('服务操作'), isSchedule(c) ? scheduleText(c.headline) : c.headline]
   const who = c.recipient_display || c.recipient || ''
   switch (c.channel) {
     case 'email': return [tr('发邮件'), who ? tr('{0} 想给 {1} 发一封邮件', name, who) : tr('{0} 想发一封邮件', name)]
@@ -217,6 +238,9 @@ function SendApprovalCard({ a, onDecide }: { a: Approval; onDecide: OnDecide }) 
   const [cat, head] = titleOf(c, name)
   const who = c.recipient_display || c.recipient || ''
   const st = statusLine(a, name)
+  const schedule = isSchedule(c)
+  const fields = schedule ? c.fields?.filter(f => pending || (f.label !== '下一次' && f.label !== 'Next run'))
+    .map(f => ({ ...f, value: scheduleText(f.value) })).filter(f => f.value) : c.fields
   // 放权按钮直接摆在卡上（一次点击）：以后发给这个人 / 以后这个渠道 / 这个网站 / 这个服务都直接做；付款没有。
   // 「这次允许」本身就覆盖这件事余下的部分（这一轮、这个浏览器任务、和同一个人的连续往来），所以聊天来源不再有「只对这个任务允许」。
   // 更多选项：定时任务 / 点子 / 动态来源的「对这个…始终允许」，以及始终拒绝（与允许共存时拒绝优先）。
@@ -288,13 +312,13 @@ function SendApprovalCard({ a, onDecide }: { a: Approval; onDecide: OnDecide }) 
           {c.channel === 'email' && !!c.subject && <div><dt>{tr('主题')}</dt><dd>{c.subject}</dd></div>}
           {/* 浏览器提交：要做的事和每一项分行显示（tools-subagent-prompts §6.3），有了就不再显示拼好的 body */}
           {!!c.intent && <div><dt>{tr('要做的事')}</dt><dd>{c.intent}</dd></div>}
-          {c.fields?.map((f, i) => <div key={i}><dt>{f.label}</dt><dd className="ap-text">{f.value}</dd></div>)}
+          {fields?.map((f, i) => <div key={i}><dt>{f.label}</dt><dd className="ap-text">{f.value}</dd></div>)}
           {!c.fields?.length && !c.intent && !!(c.body || c.edited_body) && (
             <div>
               <dt>{tr('正文')}{changed && pending && <span className="ap-edited">{tr('已改写')}</span>}</dt>
               {editing
                 ? <dd><textarea ref={ta} className="textarea sq" value={body} onChange={(e) => setBody(e.target.value)} aria-label={tr('改写要发送的正文')} /></dd>
-                : <Body text={body} />}
+                : <Body text={schedule ? scheduleText(body) : body} />}
             </div>
           )}
           {!!c.attachments?.length && <div><dt>{tr('附件')}</dt><dd>{c.attachments.map((x) => x.name).join(tr('，'))}</dd></div>}

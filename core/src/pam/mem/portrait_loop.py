@@ -10,6 +10,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..base import locale as i18n
+from ..store.db import write_off_loop
 
 if TYPE_CHECKING:
     from ..app import App
@@ -70,11 +71,11 @@ async def images_segment(app: "App", rnd: "Round") -> str:
     if ing is None or summ is None or not ing.on():
         rnd.wake("new_data")
         return ""
-    before = counts(app)
+    before = await write_off_loop(counts, app)
     pending = sum(c["pending"] for c in before.values())
     if pending and await rnd.pause_point():
         await summ.run_now()
-    after = counts(app)
+    after = await write_off_loop(counts, app)
     left = sum(c["pending"] for c in after.values())
     done = sum(c["read"] + c["skipped"] for c in after.values()) - sum(c["read"] + c["skipped"] for c in before.values())
     prev = (rnd.state.get("cursor") or {}).get("sources")

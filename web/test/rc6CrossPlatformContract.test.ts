@@ -130,9 +130,9 @@ test('年报授权跨层：Core 访客通道只读获授权的单份年报 HTML�
   const annualPlugin = read('core/src/pam/annual_report/plugin.py')
   has(annualPlugin, 'def can_guest_view(self, row: dict, meta: dict) -> bool:', '年报插件声明访客产物边界')
   has(annualPlugin, 'return row.get("kind") == "html" and meta.get("delivery_owner") == OWNER', '只认 annual_report 的 html')
-  has(annualPlugin, 'def guest_html(self, body: bytes) -> bytes | None:', '年报插件提供访客正文 hook')
-  has(annualPlugin, 'html = guest_html(body, include_full_letter=False)', '访客 HTML 强制隐藏完整长信')
-  has(annualPlugin, 'if bytes(html) == bytes(body) and b"pam-wrapped-data" in bytes(body):', '已识别年报注入点不得原样回流原始字节')
+  has(annualPlugin, 'def guest_html(self, body: bytes, *, include_full_letter: bool = False) -> bytes | None:', '旧分享链接默认只展示来信摘录')
+  has(annualPlugin, 'html = guest_html(body, include_full_letter=include_full_letter is True)', '仅显式授权时让 render.guest_html 渲染完整来信')
+  has(annualPlugin, 'if not isinstance(html, (bytes, bytearray)) or not html:', '重渲染失败或损坏时拒发空内容')
   has(annualPlugin, 'artifacts_mod.register_delivery_owner(OWNER, owner_hooks)', '年报插件登记通用交付 owner hooks')
 
   const handlerTests = read('core/tests/test_annual_view.py')

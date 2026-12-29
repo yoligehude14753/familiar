@@ -195,6 +195,22 @@ def test_muted_frequent_conversation_hinted_once(app, clock):
     assert len(hints(app)) == 1
 
 
+def test_english_notification_cards_and_source_notes(app, clock):
+    app.cfg.language = "en"
+    app.modules.set("phone", True)
+    put(app, hidden(T - 1200, app_name="WeChat"))
+    for d in range(3):
+        clock["t"] = T + d * 86400
+        put(app, watch_chat("Tennis", f"Day {d}", clock["t"]), src="android.app_watch")
+    cards = hints(app)
+    assert len(cards) == 2 and "WeChat › Me › Settings" in cards[0]["did"]
+    assert "Tennis" in cards[1]["seen"] and "muted" in cards[1]["seen"]
+    notes = app.im_patrol.notes("android.notifications") + app.im_patrol.notes("android.app_watch")
+    assert len(notes) == 2 and "message previews" in notes[0] and "Tennis" in notes[1]
+    for line in notes + [card[field] for card in cards for field in ("seen", "did")]:
+        assert not any("\u4e00" <= c <= "\u9fff" for c in line)
+
+
 # ---------- 通知与副屏去重 ----------
 def test_notification_and_app_watch_same_line_stored_once(app, clock):
     app.modules.set("phone", True)

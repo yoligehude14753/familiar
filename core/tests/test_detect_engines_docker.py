@@ -7,7 +7,7 @@
 ③ 只看镜像名里有没有 `sglang` 就认成聊天引擎：`fastvideo` 这类视频 / 语音 / 嵌入容器被当成聊天服务报出来。
 
 桩的做法：脚本的引擎发现只走 PATH 上的可执行文件，这里放一个假 docker，
-`docker ps -a --format '{{json .}}'` 直接吐 rows.jsonl，`docker inspect -f '<模板>' <容器>` 按**模板里键出现的
+`docker ps -a --no-trunc --format '{{json .}}'` 直接吐 rows.jsonl，`docker inspect -f '<模板>' <容器>` 按**模板里键出现的
 顺序**把夹具目录里的 JSON 拼回去（和真 docker 的 -f 行为一致）。模板顺序被真的尊重，所以脚本要是把
 Entrypoint 和 Cmd 拼反了，拼出来的命令立刻对不上，model_hint 就掉成 None —— 断言能抓住。
 宿主机隔离：脚本还会调 `ss` / `systemctl`，真 Linux 验收机上它们会把宿主机碰巧在跑的 Strata / 装过的
@@ -120,7 +120,9 @@ class Docker:
         (d / "Config.Env.json").write_text(dump(env, []))
         (d / "Mounts.json").write_text(dump(mounts, []))
         (d / "HostConfig.PortBindings.json").write_text(json.dumps(portbindings or {}))
-        row = {"Names": name, "Image": image, "State": state, "Status": status, "Ports": ports}
+        command = " ".join((entrypoint or []) + (cmd or []))
+        row = {"Names": name, "Image": image, "State": state, "Status": status, "Ports": ports,
+               "Command": f'"{command}"'}
         with (self.data / "rows.jsonl").open("a") as f:
             f.write(json.dumps(row) + "\n")
         return d
@@ -321,3 +323,107 @@ def test_old_docker_template_falls_back(tmp_path):
     e = only(c.run(), "vllm")
     assert e["model_hint"] == "/models/x"   # 老模板里只剩 Cmd，靠 --model 拿到路径
     assert e["start_cmd"] == "docker start old-docker"
+
+
+def test_monitoring_and_clients_never_claim_engine_ports(tmp_path):
+    c = Docker(tmp_path)
+    # 端口、容器名、镜像标签、连接目标和环境变量都不是推理进程的身份证明。
+    for name, image, exe in [
+        ("vllm-prometheus-1", "prom/prometheus:latest", "/bin/prometheus"),
+        ("vllm-grafana-1", "grafana/grafana:11", "/run.sh"),
+        ("sglang-mysql", "mysql:8", "mysqld"),
+        ("llama-clickhouse", "clickhouse/clickhouse-server:24", "/entrypoint.sh"),
+        ("dify", "langgenius/dify-api:vllm", "/bin/bash"),
+        ("ollama-langfuse", "langfuse/langfuse:3", "node"),
+        ("webui", "ghcr.io/open-webui/open-webui:ollama", "bash"),
+        ("metrics", "registry:5000/vllm/vllm-exporter:latest", "vllm-exporter"),
+    ]:
+        c.container(name, image=image, state="running", status="Up 3 days",
+                    ports="0.0.0.0:8000->9090/tcp", entrypoint=[exe],
+                    cmd=["--url", "http://vllm:8000", "--model", "meta-llama/Llama-3"],
+                    env=["OLLAMA_HOST=http://ollama:11434", "CMD=vllm serve demo"])
+    c.container("vllm", image="grafana/grafana", entrypoint=["/run.sh"])
+    c.container("pull", image="ollama/ollama:latest", entrypoint=["/bin/ollama"], cmd=["pull", "muse"])
+    c.container("bench", entrypoint=["vllm"], cmd=["bench", "serve", "--model", "muse"])
+    c.container("chat-client", image="team/python", entrypoint=["vllm"], cmd=["chat", "muse"])
+    curl = c.bin / "curl"
+    curl.write_text('#!/bin/bash\ntouch "$FAKE_DOCKER_DATA/probed"\nexit 1\n')
+    curl.chmod(0o755)
+    for no_python in (False, True):
+        if no_python:
+            c.no_python()
+        assert c.run()["engines"] == []
+        assert not (c.data / "probed").exists()
+
+
+def test_inference_images_and_custom_launch_commands_survive_mixed_scan(tmp_path):
+    c = Docker(tmp_path)
+    for name, image, port, entrypoint, args in [
+        ("vllm-prometheus", "prom/prometheus", 9090, ["/bin/prometheus"], []),
+        ("vllm-grafana", "grafana/grafana", 3000, ["/run.sh"], []),
+        ("chat", "vllm/vllm-openai:latest", 18000, ["vllm"], ["serve", "Qwen"]),
+        ("gpu", "lmsysorg/sglang:latest", 30000, ["python3"], ["-m", "sglang.launch_server"]),
+        ("local", "ollama/ollama:latest", 11435, ["/bin/ollama"], ["serve"]),
+        ("custom", "registry:5000/team/gpu:1", 18001, ["/opt/bin/vllm"], ["serve", "Model"]),
+        ("custom2", "team/python:3", 30001, ["python3"], ["-m", "sglang.launch_server"]),
+        ("venv", "team/python:3", 18888, ["/usr/bin/env"],
+         ["CUDA_VISIBLE_DEVICES=0", "/venv/bin/python3", "/venv/bin/vllm", "serve", "Muse"]),
+        ("cpp", "team/cuda:latest", 9931, ["/opt/llama-server"], ["-m", "q.gguf"]),
+    ]:
+        c.container(name, image=image, state="running", status="Up 5 seconds",
+                    ports=f"0.0.0.0:{port}->{port}/tcp", entrypoint=entrypoint, cmd=args, args=args)
+    curl = c.bin / "curl"
+    curl.write_text('''#!/bin/bash
+case "${@: -1}" in
+  */api/tags) echo '{"models":[{"name":"muse"}]}' ;;
+  *:18000/v1/models|*:30000/v1/models) echo '{"data":[{"id":"muse"}]}' ;;
+  *) exit 1 ;;
+esac
+''')
+    curl.chmod(0o755)
+    for no_python in (False, True):
+        if no_python:
+            c.no_python()
+        assert [(e["kind"], e["state"], e["base_url"], e["models"]) for e in c.run()["engines"]] == [
+            ("vllm", "running", "http://127.0.0.1:18000/v1", ["muse"]),
+            ("sglang", "running", "http://127.0.0.1:30000/v1", ["muse"]),
+            ("ollama", "running", "http://127.0.0.1:11435/v1", ["muse"]),
+            ("vllm", "starting", "http://127.0.0.1:18001/v1", []),
+            ("sglang", "starting", "http://127.0.0.1:30001/v1", []),
+            ("vllm", "starting", "http://127.0.0.1:18888/v1", []),
+            ("llamacpp", "starting", "http://127.0.0.1:9931/v1", []),
+        ]
+
+
+def test_systemd_and_ss_require_an_engine_executable_or_server_module(tmp_path):
+    c = Docker(tmp_path)
+    (c.bin / "systemctl").write_text('''#!/bin/bash
+[ "$1" = --user ] || exit 0
+shift
+case "$1" in
+  list-unit-files) echo "vllm-prometheus.service enabled enabled"
+                   echo "ollama-dashboard.service disabled enabled"
+                   echo "sglang-worker.service disabled enabled"
+                   echo "llama-exporter.service disabled enabled" ;;
+  is-active) echo inactive; exit 3 ;;
+  show) case "${@: -1}" in
+    vllm-prometheus.service) echo '{ path=/bin/prometheus ; argv[]=/bin/prometheus --config.file=/etc/vllm.yml ; }' ;;
+    ollama-dashboard.service) echo '{ argv[]=/usr/bin/node ui.js --url http://ollama:11434 ; }' ;;
+    sglang-worker.service) echo '{ argv[]=/opt/bin/python3 -m sglang.launch_server --model-path Qwen ; }' ;;
+    llama-exporter.service) echo '{ argv[]=/usr/bin/llama-exporter --model llama ; }' ;;
+  esac ;;
+esac
+''')
+    (c.bin / "ss").write_text('''#!/bin/bash
+echo 'LISTEN 0 128 127.0.0.1:18181 0.0.0.0:* users:(("vllm-exporter",pid=99000001,fd=4))'
+echo 'LISTEN 0 128 127.0.0.1:19931 0.0.0.0:* users:(("llama-server",pid=99000002,fd=4))'
+''')
+    curl = c.bin / "curl"
+    curl.write_text("""#!/bin/bash
+echo '{"data":[{"id":"Muse"}]}'
+""")
+    curl.chmod(0o755)
+    engines = c.run()["engines"]
+    assert [(e["kind"], e["state"]) for e in engines] == [("llamacpp", "running"), ("sglang", "stopped")]
+    assert engines[1]["start_cmd"] == "systemctl --user start sglang-worker.service"
+    assert engines[1]["model_hint"] == "Qwen"

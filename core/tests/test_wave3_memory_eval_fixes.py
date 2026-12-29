@@ -224,10 +224,18 @@ def test_memory_vectors_removed_and_embed_kept():
 
 # ---------- 5) memory snippet / top_k 按窗口比例对齐 ----------
 def test_recall_limits_scale_with_context_window(app, monkeypatch):
+    from pam.conf.config import Provider
+
     assert app.memory.recall_budget_tokens(32768) == 983
     assert app.memory.recall_budget_tokens(262144) == 4000
     assert app.memory.recall_budget_tokens(1048576) == 4000
-    assert app.memory.recall_limits() == (10, 500)  # 默认 256K 档位保持配置值
+    # 默认 Qwen 没有引擎自报时用家族窗口。引擎明确报告 256K 时才吃满档位预算。
+    assert app.memory.context_window_tokens() == 131072
+    assert app.memory.recall_limits() == (10, 492)
+    provider = Provider("local", "http://127.0.0.1:1/v1", None, [app.cfg.model_for("chat")], engine_ctx=262144)
+    monkeypatch.setattr(app.cfg, "providers", [provider])
+    assert app.memory.context_window_tokens() == 262144
+    assert app.memory.recall_limits() == (10, 500)
     monkeypatch.setattr(app.memory, "context_window_tokens", lambda: 32768)
     assert app.memory.recall_limits() == (3, 123)
     assert app.memory.recall_limits(top_k=2) == (2, 123)  # 显式条数保留，只缩片段长度

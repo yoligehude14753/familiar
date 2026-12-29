@@ -9,6 +9,7 @@ import { clearWebSessionStorageForLogout, deviceVerify, hasDeviceVerify, signOut
 import { bootClear } from '../lib/bootCache'
 import { stopBootSaves } from '../lib/chat'
 import { stamp } from '../lib/format'
+import { secondsForRepeatedMinutes } from '../lib/devices'
 import { eventText, visibleEvents, type EventsList } from '../lib/loginEvents'
 import { Dialog, toast } from './ui'
 import { Icon } from './Icon'
@@ -115,14 +116,15 @@ export function LoginEvents() {
   if (!q.data) return null
   const list = visibleEvents(q.data.events)
   const shown = all ? list : list.slice(0, 5)
+  const seconds = secondsForRepeatedMinutes(shown.map((e) => e.at))
   return (
     <>
       <h2 className="t-section">{t('登录记录')}</h2>
       <div className="list-rows sq set-group sec-events">
-        {shown.length ? shown.map((e) => (
+        {shown.length ? shown.map((e, i) => (
           <div key={e.id} className="sec-event">
             <span className="t-body">{eventText(e)}</span>
-            <span className="t-caption sec-event-time">{stamp(e.at)}</span>
+            <span className="t-caption sec-event-time">{stamp(e.at)}{seconds[i]}</span>
           </div>
         )) : <div className="set-row dev-none t-body">{t('还没有记录')}</div>}
       </div>

@@ -1,7 +1,7 @@
 // 干什么：CORE-105 —— 消息操作栏只剩一个「⋯」（components/MessageActions 的 .msg-rail），
 //   所以 --msg-rail-w 不该再按三颗按钮的 88px 预留：它参与 --bubble-max 的 calc(100% - var(--msg-rail-w))，
 //   多扣的每一像素都是气泡白少了的一截。这里钉住：① 收紧后的取值与单按钮实测宽的关系；
-//   ② 触屏（hover: none）那一行仍是 0；③ --bubble-max 的公式没被绕开；④ 这个量只活在 styles.css 里（JS/TS 不按数值读它）。
+//   ② 触屏为图标留足横向点击区；③ --bubble-max 的公式没被绕开；④ 这个量只活在 styles.css 里（JS/TS 不按数值读它）。
 // 怎么跑：bash test/run_all.sh msgRail
 // 需要：只读仓库里的文件，不连 Core。
 import { test } from 'node:test'
@@ -43,8 +43,12 @@ test('基础样式里那颗 ··· 的宽度没被顺手改大（24 点击区 + 
   assert.ok(px('msg-rail-w') > 24, '至少要比一颗按钮的点击区宽')
 })
 
-test('触屏（hover: none）那一行照旧是 0：操作栏移到气泡下方，不再占宽', () => {
-  assert.match(css, /@media \(hover: none\) \{ :root \{ --msg-rail-w: 0px; \} \}/)
+test('触屏两种气泡都在原行保留 44px 点击区和横屏列间距，收起时不拦截点击', () => {
+  assert.match(css, /@media \(hover: none\) \{ :root \{ --msg-rail-w: 48px; \} \}/)
+  assert.match(css, /\.msg-rail \{[^}]*opacity: 0; pointer-events: none;/)
+  assert.match(css, /\.msg-rail\.open, \.msg-rail\.revealed \{ opacity: 1; pointer-events: auto;/)
+  assert.match(css, /\.msg-rail \.icon-btn \{ width: 44px; height: 44px;/)
+  assert.doesNotMatch(css, /message-action-label|\.msg\.assistant \.bubble-row \{ flex-direction: column|\.msg\.user \.msg-rail \{ display: none/)
 })
 
 test('--bubble-max 仍然按操作栏宽扣（气泡变宽来自这里，不是别处偷偷改了上限）', () => {

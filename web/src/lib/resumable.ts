@@ -20,7 +20,7 @@ export async function cancelUploadSession(c: CoreClient, uploadId: string): Prom
   if (!id) return false
   if (typeof (c as unknown as { deleteUpload?: unknown }).deleteUpload === 'function') {
     try { return await (c as CoreClient).deleteUpload(id) }
-    catch (e) { console.warn('[pam] 取消上传失败:', e); return false }
+    catch (e) { console.warn('[pam] Upload cancellation failed:', e); return false }
   }
   const path = `/v1/uploads/${encodeURIComponent(id)}`
   const headers = typeof (c as unknown as { httpAuthHeaders?: unknown }).httpAuthHeaders === 'function'
@@ -38,7 +38,7 @@ export async function cancelUploadSession(c: CoreClient, uploadId: string): Prom
     const r = await httpFetch(route.url, { method: 'DELETE', headers })
     return r.ok || r.status === 404
   } catch (e) {
-    console.warn('[pam] 取消上传失败:', e)
+    console.warn('[pam] Upload cancellation failed:', e)
     return false
   }
 }
@@ -80,6 +80,13 @@ export async function uploadResumable(c: CoreClient, file: File, o: { uploadId?:
   // 开头的 status / begin 直连就连不上（TLS、跨域被拒、混合内容）：马上换回隧道再来一次
   const open = async (p: string, init: RequestInit = {}, abortable = true) => { try { return await req(p, init, abortable) } catch (e) { if (!fo.off) throw e; fo.toTunnel(); return req(p, init, abortable) } }
   const alive = o.alive || (() => true)
+  const wait = (ms: number) => new Promise<void>((res) => {
+    if (o.signal?.aborted) { res(); return }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const done = () => { if (timer !== undefined) clearTimeout(timer); o.signal?.removeEventListener('abort', done); res() }
+    timer = setTimeout(done, ms)
+    o.signal?.addEventListener('abort', done, { once: true })
+  })
   let uploadId = o.uploadId
   try {
     let off = 0, chunk = 8 * 1024 * 1024
@@ -106,18 +113,25 @@ export async function uploadResumable(c: CoreClient, file: File, o: { uploadId?:
       }
     }
     for (let tries = 0, empty = file.size === 0; off < file.size || empty;) { // 0 字节：PUT 一个空块就传满
-      if (!alive()) return { ok: false, err: 'gone' }
+      if (o.signal?.aborted || !alive()) return { ok: false, err: 'gone' }
       let r: Response | null = null
       const body = file.slice(off, off + chunk), sum = await chunkSha256(body)
       try { r = await req(`/v1/uploads/${uploadId}?offset=${off}`, { method: 'PUT', headers: sum ? { 'x-chunk-sha256': sum } : {}, body }) } catch { r = null }
       if (r && (r.status === 409 || r.status === 422)) { off = (await r.json()).offset; o.onProgress?.(off / (file.size || 1)); if (r.status === 422 && ++tries > 5) return { ok: false, err: 'failed' }; continue } // 409 收到的和我们以为的不一样、422 内容没对上：按 Core 给的 offset 来
       if (r && r.status === 404) { o.onUploadId?.(undefined); return { ok: false, err: 'failed' } }
       // 同时写块的太多（不是网络坏）：等 Retry-After 原地重试同一块，不换路、不算失败（S07-F1）
-      if (r && r.status === 429) { await new Promise((res) => setTimeout(res, busyWaitMs(r!.headers.get('retry-after')))); continue }
+      if (r && r.status === 429) {
+        // 同时写块的太多（不是网络坏）：等 Retry-After 原地重试同一块；必须可中止、有上限，不能无限空转
+        if (o.signal?.aborted || !alive()) return { ok: false, err: 'gone' }
+        if (++tries > 5) return { ok: false, err: 'failed' }
+        await wait(busyWaitMs(r!.headers.get('retry-after')))
+        continue
+      }
       if (!r || !r.ok) {
         fo.failed() // 直连连续两次失败：下一轮起走隧道
         if (++tries > 5) return { ok: false, err: 'failed' }
-        await new Promise((res) => setTimeout(res, 1000 * Math.min(8, 2 ** (tries - 1))))
+        await wait(1000 * Math.min(8, 2 ** (tries - 1)))
+        if (o.signal?.aborted || !alive()) return { ok: false, err: 'gone' }
         const st = await req('/v1/uploads/' + uploadId).catch(() => { fo.failed(); return null }) // 断在半块：问清楚收到多少
         if (st?.ok) {
           const b = await st.json()

@@ -57,10 +57,13 @@ def bump_data_revision(db: Any) -> None:
         log.debug("agent_ingest：data_revision 自增跳过", exc_info=True)
 
 
-def _revision_db(db: Any, sink: Any) -> Any:
-    """Scanner 的写库可能是 agent_sessions.db（无 kv 表）：从 sink 的宿主对象取 pam.db；测试桩无则 None。"""
+def _revision_db(db: Any, sink: Any, revision_db: Any = None) -> Any:
+    """Scanner 的写库可能是 agent_sessions.db（无 kv 表）：优先用调用方显式传的 pam.db（锁序：pam -> agent），
+    旧调用没有显式传参时再从 sink 的宿主对象取 pam.db；测试桩无则 None。"""
     host = getattr(sink, "__self__", None)
     candidates: list[Any] = []
+    if revision_db is not None:
+        candidates.append(revision_db)
     if host is not None:
         candidates.append(getattr(host, "db", None))
         candidates.append(getattr(getattr(host, "app", None), "db", None))
@@ -217,13 +220,16 @@ def _lines(buf: bytes) -> list[dict]:
 class Scanner:
     def __init__(self, db, sink: Sink, *, h: Path | None = None, plat: str | None = None, device_id: str | None = None,
                  now: Callable[[], float] = time.time, enabled: Callable[[str], bool] | None = None, prefix: str = "",
-                 batch_masker: Callable[[], Callable[[Any], Any]] | None = None):
+                 batch_masker: Callable[[], Callable[[Any], Any]] | None = None, revision_db: Any = None):
         self.db, self.sink, self.h, self.plat, self.device_id, self.now = db, sink, h, plat, device_id, now
         self.batch_masker = batch_masker
         self.enabled = enabled or (lambda agent: True)
         self.prefix = prefix  # 本机读盘为空；客户端推来的是 node:<设备>:
-        self._revision_db = _revision_db(db, sink)
+        self._revision_db = _revision_db(db, sink, revision_db)
         db.ensure(SCHEMA)
+
+    def _bump_revision(self) -> None:
+        bump_data_revision(self._revision_db)
 
     # ---------- 状态 ----------
     def _get(self, path: str) -> dict | None:
@@ -252,7 +258,6 @@ class Scanner:
                   "error=excluded.error, seen_at=excluded.seen_at, updated_at=excluded.updated_at",
                   (key, src.id, src.agent, int(nxt["size"]), float(nxt["mtime"]), int(nxt["offset"]),
                    json.dumps(nxt["state"], ensure_ascii=False), int(bool(nxt["closed"])), int(added), error, t, t))
-        bump_data_revision(self._revision_db)
 
     def _diagnose(self, path: str, src: Source, error: str, size: int = 0, mtime: float = 0.0, *, settled: bool = False) -> None:
         """只写诊断字段（出了什么错），不动已提交的 offset / 解析状态 / closed，也不用这次没处理成的 size/mtime
@@ -265,13 +270,14 @@ class Scanner:
                       "VALUES(?,?,?,?,?,0,'{}',?,0,?,?,?) ON CONFLICT(path) DO UPDATE SET error=excluded.error, "
                       + ("closed=excluded.closed, " if settled else "") + "seen_at=excluded.seen_at, updated_at=excluded.updated_at",
                       (self.prefix + path, src.id, src.agent, int(size), float(mtime), int(settled), error, t, t))
-            bump_data_revision(self._revision_db)
+        self._bump_revision()
 
     def _put(self, path: str, src: Source, size: int, mtime: float, offset: int, st: dict, closed: bool, added: int, error: str | None = None) -> None:
         """直接写一行水位：只给历史数据修复和造历史记录的测试用（线上旧版本留下的 too_large / 没有 capped 的行）。
         正常路径一律走 commit_chunk / commit_page / _diagnose，不经过这里。"""
         with self.db.write() as c:
             self._write(c, path, src, {"size": size, "mtime": mtime, "offset": offset, "state": st, "closed": closed}, added, error)
+        self._bump_revision()
 
     # ---------- 批次提交 ----------
     def _sync_session_meta(self, c: Any, src: Source, path: str, st: dict, *, added: int = 0) -> None:
@@ -368,6 +374,7 @@ class Scanner:
             sync_path = path.split("#", 1)[0] if src.fmt == "sqlite" else path
             self._sync_session_meta(c, src, sync_path, nxt.get("state") or {}, added=res.added)
             self._write(c, key, src, nxt, res.added, error)
+        self._bump_revision()
         return Receipt("committed", res.added, nxt)
 
     def commit_page(self, src: Source, head: str, expected: dict, parts: list[tuple[str, dict, list[dict], dict]], nxt_head: dict) -> Receipt:
@@ -399,6 +406,7 @@ class Scanner:
                 self._write(c, head_key, src, nxt_head, 0)  # 库的 cursor / more 与这一页一起提交：半页不会让游标先跑
         except _PageDeferred as exc:
             return Receipt("deferred", 0, expected, exc.reason)
+        self._bump_revision()
         return Receipt("committed", added, nxt_head)
 
     # ---------- 发现 ----------
@@ -565,6 +573,7 @@ class Scanner:
         cp 是解析起点（截短 / 被重写时可能是重置过的），expected 是解析前读到的库里的 checkpoint（默认同一个）：
         并发比对按 expected，解析在副本上做，deferred / stale 时丢弃副本，已提交状态不被就地改掉。"""
         st = copy.deepcopy(cp["state"])
+        st["_fallback_ts"] = float(mtime)
         if src.agent == "grok" and not st.get("cwd"):
             st["cwd"] = parse.grok_cwd(path)
         msgs = [m for o in _lines(buf) for m in parse.parse_line(src.agent, o, st)]
@@ -586,7 +595,7 @@ class Scanner:
         committed = cp  # 最后一次已提交的水位：每块提交时的并发比对按它
         origin = cp  # 解析起点（归档被重写时从这里重置，不动已提交的水位）
         for _ in range(2):
-            with _zst_stream(path) as r:
+            with _zst_stream(path, check_exit=True) as r:
                 if r is None:
                     self._diagnose(path, src, "zstd_unavailable", size, mtime)  # 没有解压器：不推进水位
                     return added
@@ -634,6 +643,7 @@ class Scanner:
         不靠 size/mtime 相同去推断。"""
         offset = cp["offset"]
         st = copy.deepcopy(cp["state"])
+        st["_fallback_ts"] = float(mtime)
         meta: dict = {}
         msgs = parse.parse_json_doc(src.agent, doc, meta)
         for k, v in meta.items():
@@ -797,9 +807,31 @@ class Scanner:
     def forget(self, agent: str) -> int:
         with self.db.write() as c:
             removed = c.execute("DELETE FROM agent_ingest_files WHERE agent=?", (agent,)).rowcount
-            if removed:
-                bump_data_revision(self._revision_db)
-            return removed
+        if removed:
+            self._bump_revision()
+        return removed
+
+
+_INGEST_CONTENT_BLANKS = {"title": "", "files": [], "turns": 0, "tools": {}, "pending": [],
+                          "privacy_files": [], "cwd": "", "branch": ""}
+
+
+def scrub_ingest_state(c: Any) -> None:
+    """保留来源时清掉 agent_ingest_files.state 里读到的内容，只留读取进度（offset 列不动）。"""
+    have = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+    if "agent_ingest_files" not in have:
+        return
+    for path, raw in c.execute("SELECT path, state FROM agent_ingest_files").fetchall():
+        try:
+            st = json.loads(raw or "{}")
+        except (TypeError, ValueError):
+            st = {}
+        if not isinstance(st, dict):
+            st = {}
+        for k, blank in _INGEST_CONTENT_BLANKS.items():
+            st[k] = blank
+        c.execute("UPDATE agent_ingest_files SET state=?, observations=0 WHERE path=?",
+                  (json.dumps(st, ensure_ascii=False), path))
 
 
 def _active_at(st: dict) -> float:

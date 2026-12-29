@@ -134,7 +134,7 @@ export function Sidebar({ nav, mainId, pending, onReorder, onNewSide, onSearch, 
   const current = (p: string) => p === 'chat' ? page === 'chat' && !onSide : navCurrent(p, page, q)
   const openTab = (p: string) => {
     onNavigate?.()
-    if (!current(p) || p === 'chat' || isSubPage(page, q)) transition(() => openNav(p))
+    if (!current(p) || p === 'chat' || p === 'devices' || isSubPage(page, q)) transition(() => openNav(p))
   }
   // 菜单、确认框自行处理 Tab。只在抽屉位于栈顶时把首尾两个焦点连起来。
   const drawerTab = (e: React.KeyboardEvent<HTMLElement>) => {

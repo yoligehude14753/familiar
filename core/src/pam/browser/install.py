@@ -216,6 +216,16 @@ def serve(root: Path) -> http.server.ThreadingHTTPServer:
     return srv
 
 
+def _stop_server(srv: http.server.ThreadingHTTPServer) -> None:
+    srv.shutdown()  # 等 serve_forever 退出，不能占住事件循环
+    srv.server_close()
+
+
+async def _clear_downloads(root: Path) -> None:
+    # 清理结束再释放安装锁，避免取消后旧线程删掉下一轮的下载。
+    await bg.current().thread(lambda: oscompat.rmtree(root, ignore_errors=True), kind="browser_start", name="browser.cleanup", settle=True)
+
+
 def _mirrors(policy: dict) -> list[str]:
     own = os.environ.get("PLAYWRIGHT_CHROMIUM_DOWNLOAD_HOST") or os.environ.get("PLAYWRIGHT_DOWNLOAD_HOST")
     return [own] if own else [str(m) for m in policy.get("browser_mirrors") or [] if m]
@@ -254,11 +264,11 @@ async def _install(data_dir: Path, argv: list[str] | None, timeout: float) -> st
         _write(data_dir, "failed:缺少 playwright")
         return "failed"
     # 还要下的包；Chromium 在、但有包没装完（上次解压到一半被停）也算没装好，用已下的包再装一次
-    paths = await asyncio.to_thread(plan, env) if mirrors else []
+    paths = await bg.current().thread(plan, env, kind="browser_start", name="browser.plan") if mirrors else []
     if have and not paths:
         if status.exists() and status.read_text(encoding="utf-8").strip() != "done":
             _write(data_dir, "done")  # 上次失败 / 中断后用户自己装好了
-        oscompat.rmtree(root, ignore_errors=True)
+        await _clear_downloads(root)
         return "present"
     _state.update(running=True, done=0, total=0)
     _write(data_dir, "installing")
@@ -267,7 +277,8 @@ async def _install(data_dir: Path, argv: list[str] | None, timeout: float) -> st
         stop = threading.Event()
         tick = asyncio.create_task(_report(data_dir))
         try:
-            await asyncio.to_thread(fetch, paths, root, mirrors, policy, stop)
+            # 下载自身按连接和速度换源，不套用 browser_start 的 120 秒总时限。
+            await bg.current().thread(fetch, paths, root, mirrors, policy, stop, kind="browser_start", name="browser.fetch", timeout_s=float("inf"))
         except RuntimeError as e:
             _write(data_dir, f"failed:{e}，已下的 {_mb(_state['done'])} MB 留着，重开 Familiar 或再叫浏览器时接着下")
             log.warning("本机核云电脑：Chromium 下载没成：%s", e)
@@ -287,8 +298,13 @@ async def _install(data_dir: Path, argv: list[str] | None, timeout: float) -> st
         return await _run(data_dir, argv or [sys.executable, "-m", "playwright", "install", "chromium"], env, timeout, root if paths else None)
     finally:
         if srv:
-            srv.shutdown()
-            srv.server_close()
+            # 即使取消恰好赶在线程取件前，也必须关掉已监听的端口再放开安装锁。
+            closing = asyncio.create_task(bg.current().thread(_stop_server, srv, kind="browser_start", name="browser.stop_server", settle=True))
+            try:
+                await asyncio.shield(closing)
+            except asyncio.CancelledError:
+                await closing
+                raise
 
 
 async def _report(data_dir: Path) -> None:
@@ -319,7 +335,7 @@ async def _run(data_dir: Path, argv: list[str], env: dict[str, str], timeout: fl
         _write(data_dir, "done")
         log.info("本机核云电脑：Chromium 装好了")
         if root:
-            oscompat.rmtree(root, ignore_errors=True)
+            await _clear_downloads(root)
         return "done"
     _write(data_dir, f"failed:下载 Chromium 失败（{tail[0][:160] or f'退出码 {rc}'}），检查网络后重启 Familiar 再试")
     log.warning("本机核云电脑：Chromium 安装失败 rc=%s %s", rc, tail[0][:300])

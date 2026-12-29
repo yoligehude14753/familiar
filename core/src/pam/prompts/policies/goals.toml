@@ -40,6 +40,8 @@ probe_max = 4               # 自动暂停后最多试几次，都失败就停�
 # 后台自建的「跟一件事」任务（C4，tasks.track）：主动工作 / 计划步骤 / 投递回合建的。出处：Hermes cron.allow_agent_scheduling（默认关）+「watch X, tell me once, then stop」，数值自定
 background_min_interval_m = 5  # 后台建的、运行中自己改的 interval@ 最短间隔（分钟），更密的拒绝；只防把自己排成一直在跑，多久看一次由模型定
 finished_visible_days = 7   # 条件达成 / 到期结束的任务在列表里留几天（state=done，带 finished_reason），之后不再返回
+ephemeral_past_event_days = 7   # 无截止的时间敏感助手跟进任务超过明确事件日期这么多天后自动过期（finished_reason=expired）
+ephemeral_max_age_days = 14     # 无截止的时间敏感助手跟进任务超过创建这么久后自动过期（不碰用户自建提醒与工程监控）
 
 [bookkeeping]
 # 目标记账管线（P2-3，goals_bookkeeping.py；依据 Muse self_improvement/goals_bookkeeping 改写）
@@ -52,7 +54,8 @@ chunk_messages = 40         # 每块几条消息、一块一次提议。出处�
 message_chars = 800         # 每条消息截多长。自定
 session_kinds = ["main", "side", "goal"]  # 读哪些会话；task 运行会话不读（结果已发进主聊天）
 max_ops = 10                # 一次最多写几个操作（不含 pulse）。自定
-pulse_limit = 30            # pulse 最多看几个进行中的目标。自定
+pulse_limit = 30            # pulse 每次轮转最多看几个进行中的目标（按上次刷新时间 LRU 轮转，避免饿死）。自定
+ephemeral_grace_days = 3    # 一次性出行/订票/住宿/预约目标在结束日期超过这么多天后自动归档为 retired。自定
 ledger_limit = 40           # 提议、评估看到的账本最多几条（按最近更新）。自定
 description_chars = 200     # 账本里每条说明截多长。自定
 

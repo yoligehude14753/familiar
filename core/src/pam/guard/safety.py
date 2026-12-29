@@ -506,6 +506,7 @@ class Redactor:
         self._vault: dict[str, str] | None = None  # 代号 -> 原值
         self._by_value: dict[str, str] = {}
         self._spread: set[str] = set()  # 这一版按格式认出来的值（老版本误封进去的普通单词不在这里，见 redact 的扩散那一段）
+        self._strong: set[str] = set()  # 强上下文赋值认出来的值（即使长得像路径 / slug 也要在别处扩散遮罩）
         self._secret_sources: list[Callable[[Path], list[Path]]] = []
         self._files_cache: tuple[tuple, tuple[list[Path], list[Path]]] | None = None
 
@@ -650,10 +651,17 @@ class Redactor:
                 import json
 
                 try:
-                    refs = {r for r in json.loads(marked) if isinstance(r, str)}
+                    doc = json.loads(marked)
                 except (ValueError, TypeError):
-                    refs = set()
+                    doc = None
+                if isinstance(doc, dict):
+                    refs = {r for r in doc.get("spread") or [] if isinstance(r, str)}
+                    strong_refs = {r for r in doc.get("strong") or [] if isinstance(r, str)}
+                else:
+                    refs = {r for r in doc or [] if isinstance(r, str)}
+                    strong_refs = set()
                 self._spread = {self._vault[r] for r in refs if r in self._vault}
+                self._strong = {self._vault[r] for r in strong_refs if r in self._vault}
         return self._vault
 
     def _save_vault(self, vault: dict[str, str]) -> None:
@@ -665,18 +673,26 @@ class Redactor:
             return
         try:
             db.kv_set(VAULT_KV, json.dumps({r: ms._seal(r, v) for r, v in vault.items()}))
-            db.kv_set(VAULT_SPREAD_KV, json.dumps(sorted(self._by_value[v] for v in self._spread if v in self._by_value)))
+            db.kv_set(VAULT_SPREAD_KV, json.dumps({
+                "spread": sorted(self._by_value[v] for v in self._spread if v in self._by_value),
+                "strong": sorted(self._by_value[v] for v in self._strong if v in self._by_value),
+            }))
         except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 封存失败：本次进程内代号仍可用
             pass
 
-    def _ref_for(self, value: str, *, detected: bool = False) -> str:
+    def _ref_for(self, value: str, *, detected: bool = False, strong: bool = False) -> str:
         import hmac
 
         vault = self._load_vault()
+        changed = False
         if detected and value not in self._spread:  # 按格式认出来的（不是老版本误封的）：之后它在哪儿出现都换
             self._spread.add(value)
-            if value in self._by_value:
-                self._save_vault(vault)
+            changed = True
+        if strong and value not in self._strong:
+            self._strong.add(value)
+            changed = True
+        if changed and value in self._by_value:
+            self._save_vault(vault)
         if value in self._by_value:
             return self._by_value[value]
         ms = self._sealer()
@@ -693,6 +709,7 @@ class Redactor:
             gone = vault.pop(old)
             self._by_value.pop(gone, None)
             self._spread.discard(gone)
+            self._strong.discard(gone)
         self._save_vault(vault)
         return ref
 
@@ -838,7 +855,7 @@ class Redactor:
         return self._redact(text, mask(lang), forms, self._short, stash=stash)
 
     def _redact(self, text: str, m: str, forms: tuple[str, ...], short: re.Pattern | None, *, stash: bool) -> str:
-        from .credentials import looks_non_secret_path_or_slug, replace_spans, secret_spans, secretish
+        from .credentials import looks_non_secret_path_or_slug, replace_spans, secret_spans, secretish, strong_secret_values
 
         for form in forms:  # 原值，以及 JSON 字符串里的转义形式（值里有引号、反斜杠、非 ASCII 时两者不同）
             if form in text:
@@ -852,14 +869,25 @@ class Redactor:
         # （key: search 的 search）或历史误封存的工作区路径 / 代码文件名不算：它们在哪儿出现都原样留着。
         # 前后不连着字母数字的限制照旧。
         spread = self._spread if vault else ()
-        for v in sorted(self._by_value, key=len, reverse=True) if vault else []:
-            if v in text and not looks_non_secret_path_or_slug(v) and (v in spread or secretish(v)):
-                text = re.sub(rf"(?<!{_WORD}){re.escape(v)}(?!{_WORD})", lambda _m, r=(self._by_value[v] if stash else m): r, text)
+        strong_vals = strong_secret_values(text)
+        candidates = set(self._by_value) | strong_vals if vault or strong_vals else set()
+        for v in sorted(candidates, key=len, reverse=True):
+            if not v or v not in text:
+                continue
+            strong_hit = v in self._strong or v in strong_vals
+            known = v in self._by_value
+            if not (strong_hit or (known and not looks_non_secret_path_or_slug(v) and (v in spread or secretish(v)))):
+                continue
+            if stash:
+                rep = self._by_value.get(v) or self._ref_for(v, detected=True, strong=strong_hit)
+            else:
+                rep = m
+            text = re.sub(rf"(?<!{_WORD}){re.escape(v)}(?!{_WORD})", lambda _m, r=rep: r, text)
 
         def one(v: str) -> str | None:
             if v == m or _REF_ONLY.fullmatch(v) or v in (mask("zh"), mask("en")):
                 return None
-            return self._ref_for(v, detected=True) if stash else m
+            return self._ref_for(v, detected=True, strong=v in strong_vals) if stash else m
 
         return replace_spans(text, secret_spans(text), one)
 

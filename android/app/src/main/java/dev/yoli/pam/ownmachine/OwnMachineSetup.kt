@@ -4,7 +4,10 @@
 package dev.yoli.pam.ownmachine
 
 import dev.yoli.pam.Graph
+import dev.yoli.pam.R
+import dev.yoli.pam.net.AuthApi
 import dev.yoli.pam.proto.str
+import dev.yoli.pam.tr
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +21,7 @@ import kotlinx.serialization.json.booleanOrNull
 
 object OwnMachineSetup {
     enum class Phase { IDLE, RUNNING, FAILED, READY }
-    /** hostKeyChanged：ssh 主机指纹和上次记的不一样（多半是重装了系统）——界面说明风险后给「这是我重装的，继续」（[trustNewHostKey]） */
+    /** hostKeyChanged：SSH 主机密钥变化，由用户核对后决定是否继续（[trustNewHostKey]） */
     data class State(val phase: Phase = Phase.IDLE, val progress: InstallProgress? = null, val hostId: String? = null, val hostKeyChanged: Boolean = false)
 
     private val _state = MutableStateFlow(State())
@@ -28,7 +31,7 @@ object OwnMachineSetup {
     private var lastArgs: (() -> Unit)? = null
     /** 进度页正显示着（SshProgress 写）：正看着就不再发系统通知 */
     @Volatile var watching = false
-    /** 指纹变了停下时留着这次的参数，用户确认后原样再装；密码只在内存，reset 时丢掉 */
+    /** 主机密钥变了停下时留着这次的参数，用户确认后原样再装；密码只在内存，reset 时丢掉 */
     private var again: (() -> Unit)? = null
 
     @Synchronized fun start(g: Graph, host: String, port: Int, user: String, password: String) {
@@ -65,7 +68,7 @@ object OwnMachineSetup {
         }
     }
 
-    /** 「这是我重装的，继续」：忘掉这台服务器记下的旧指纹，用同样的地址、账号、密码从头接着装 */
+    /** 用户确认服务器身份后，忘掉这台服务器的旧密钥，用同样的地址、账号、密码从头接着装 */
     @Synchronized fun trustNewHostKey() { val f = again ?: return; again = null; job = null; f() }
 
     /** 回到表单（重试 / 离开就绪页）：还在跑就停掉；内存里的密码参数一起丢掉 */
@@ -101,8 +104,8 @@ object OwnMachineSetup {
     private fun notifyFailed(g: Graph, p: InstallProgress?) {
         if (watching && g.isForeground()) return
         if (!dev.yoli.pam.service.NotifyPrefs.allowed(g.app) || !dev.yoli.pam.service.NotifyPrefs.pushes(g.app, "blocked")) return
-        val why = InstallSteps.errorTextRes(p?.code)?.let { dev.yoli.pam.tr(it) } ?: p?.error.orEmpty()
-        runCatching { g.notifier.installFailed(dev.yoli.pam.tr(dev.yoli.pam.R.string.oms_notify_failed), why) }
+        val why = p?.error ?: tr(InstallSteps.errorTextRes(p?.code) ?: R.string.oms_msg_failed)
+        runCatching { g.notifier.installFailed(tr(R.string.oms_notify_failed), why) }
     }
 
     /** 预填进表单的「用户@地址[:端口]」 */
@@ -133,7 +136,14 @@ sealed interface ReadyLine {
 
 /** models.autosetup 候选里的一台引擎：就绪页显示 [label] 和默认模型，「接上」时把 base_url / model 原样交给 models.adopt */
 data class EngineChoice(val name: String, val host: String, val baseUrl: String, val model: String?) {
-    val label: String get() = listOf(name, host).filter { it.isNotBlank() }.joinToString(" · ")
+    val label: String get() {
+        val title = when {
+            name.equals("strata", ignoreCase = true) -> tr(R.string.mdl_platform)
+            name.isBlank() -> tr(R.string.mdl_model)
+            else -> name
+        }
+        return if (host.isBlank() || AuthApi.urlKind(baseUrl) == "local") title else "$title · $host"
+    }
 }
 
 /** models.autosetup 回包。status：already / ok = 有可用来源了；choose = 局域网里找到候选，要用户点一下；none / failed = 没接上，reason 是原因 */
@@ -159,7 +169,7 @@ object ReadyChecks {
         return AutoSetup(status, v.str("reason").orEmpty().trim(), cands)
     }
 
-    /** models.adopt 回包 → null 表示接上了（saved）；否则是 Core 给的原因（没给就是空串，界面换成通用的一句） */
+    /** models.adopt 回包 → null 表示接上了（saved）；其余保留诊断原因，界面按渠道显示。 */
     fun adoptError(v: JsonObject): String? = if (v.bool("saved") == true) null else v.str("error").orEmpty().trim()
 
     /** 同 Core model_sources.usable（Mac ModelSetupEntry.usable）：开着、key 解得开；平台组要有 provider；共享来源没被踢 / 撤销 / 过期 */
@@ -176,15 +186,13 @@ object ReadyChecks {
         return u to ((v["share"] as? JsonObject)?.bool("available") ?: false)
     }
 
-    /** GET /v1/browser/selfcheck → 云电脑一行：只有 200 且 status 是 ok / failed / unverified 才照搬，其余都算未验证（同 Mac BrowserSelfCheck.parse） */
+    /** GET /v1/browser/selfcheck → 云电脑一行：仅使用状态，说明由当前渠道提供 */
     fun browser(code: Int, body: String, unparsed: String, failedDefault: String): ReadyLine {
-        if (code != 200) return ReadyLine.Unverified("HTTP $code")
+        if (code != 200) return ReadyLine.Unverified(unparsed)
         val o = runCatching { dev.yoli.pam.proto.FrameCodec.json.parseToJsonElement(body) as JsonObject }.getOrNull()
-        val reason = o?.str("reason").orEmpty()
         return when (o?.str("status")) {
             "ok" -> ReadyLine.Ok
-            "failed" -> ReadyLine.Failed(reason.ifEmpty { failedDefault })
-            "unverified" -> ReadyLine.Unverified(reason.ifEmpty { unparsed })
+            "failed" -> ReadyLine.Failed(failedDefault)
             else -> ReadyLine.Unverified(unparsed)
         }
     }

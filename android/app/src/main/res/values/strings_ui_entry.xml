@@ -10,11 +10,11 @@
     <string name="mg_appearance">外观与人格</string>
     <!-- 功能开关的用途组与实验组（T-524，ui/Modules.kt） -->
     <string name="mg_experiment">实验</string>
-    <string name="mg_experiment_note">这些不在支持范围内，可能不完整。</string>
-    <string name="mg_experiment_page_note">这些不在支持范围内，可能不完整。全部默认关闭。</string>
+    <string name="mg_experiment_note">还在打磨中的新功能。</string>
+    <string name="mg_experiment_page_note">还在打磨中的新功能，默认关闭。</string>
     <string name="mg_ask_title_fmt">打开「%1$s」？</string>
     <string name="mg_ask_also_fmt">一并打开：%1$s</string>
-    <string name="mg_ask_note">这个功能不在支持范围内，可能不完整。</string>
+    <string name="mg_ask_note">这个功能还在打磨中。</string>
     <string name="mg_ask_scope_fmt">本次打开%1$s，不打开其他实验项。</string>
     <string name="mg_ask_scope_deps_fmt">本次打开%1$s和它需要的%2$s，不打开其他实验项。</string>
     <string name="mg_ask_open">打开</string>

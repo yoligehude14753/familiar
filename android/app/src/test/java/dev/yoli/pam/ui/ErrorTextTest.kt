@@ -36,9 +36,12 @@ class ErrorTextTest {
         }
     }
 
-    @Test fun backupFailedShowsCoreMessage() {
-        val e = RpcException("backup_failed", "备份没做成，什么都没动。", shown = "x")
-        assertEquals("备份没做成，什么都没动。", dataOpErrorText(e, "失败", "不支持"))
+    @Test fun dataOperationsUseLocalCopyForServerErrors() {
+        fun message(code: String) = dataOpError(RpcException(code, "OSError /tmp/data", shown = "x"), R.string.dc_reset_failed)
+        assertEquals(R.string.dc_backup_failed, message("backup_failed"))
+        assertEquals(R.string.dc_disk_full, message("disk_full"))
+        assertEquals(R.string.dc_recovery_pending, message("recovery_pending"))
+        assertEquals(R.string.dc_reset_failed, message("internal"))
     }
 
     @Test fun deleteCodesMapToResources() {

@@ -79,7 +79,7 @@ object ShellContract {
     /** 本壳声明的能力（proto/shell_transport.json shell 能力名）。 */
     val CAPABILITIES: List<String> = listOf(
         "native_transport", "node_projects", "files", "custom_entry", "share_code",
-        "app_lock", "first_run", "own_machine_ssh", "device_verify", "native_notify",
+        "app_lock", "first_run", "own_machine_ssh", "device_verify", "native_notify", "mic",
     )
 
     /** 合约 v1 的页面 → 原生消息（T2 契约表）。 */

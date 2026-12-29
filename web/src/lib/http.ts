@@ -6,7 +6,7 @@
 //         绝不清登录态、绝不跳配对页、绝不触发重新登录（不然用户以为被踢出去了，其实只是没这个权限）。
 // 判据是错误码优先、HTTP 状态兜底：Core 的 WS res 帧只有 code 没有状态码，HTTP 端点两样都有。
 // 兜底红线：没有 code 的 5xx（502 / 503 / 504）永远不算 AuthN——它是对面坏了或正在重启，按「稍后重试」处理。
-import { t } from './i18n'
+import { lang, t } from './i18n'
 
 /** 三分类：authn（要重新配对）/ authz（就地提示）/ other（网络、5xx、业务错，两样都不是） */
 export type FailureClass = 'authn' | 'authz' | 'other'
@@ -46,9 +46,9 @@ export function authzText(code?: string): string {
   switch (code) {
     case 'fence_denied': return t('这个位置不在你能访问的项目目录里，换项目里的文件再试。')
     case 'role_insufficient': return t('你现在只能看这个项目，改动要项目拥有者给你开权限。')
-    case 'os_permission_denied': return t('这台电脑的系统权限不允许动这个文件。')
-    case 'cloud_review_disabled': return t('这个项目关着云端检视，换成在这台电脑上跑的模型再发起。')
-    case 'policy_locked': return t('这项设置被这台电脑的全局策略锁住了，改不了。')
+    case 'os_permission_denied': return lang === 'en' ? 'The Agent Computer denied access to this file.' : 'Agent Computer 的系统权限不允许操作这个文件。'
+    case 'cloud_review_disabled': return lang === 'en' ? 'Cloud review is off for this project. Choose a model running on the Agent Computer.' : '此项目已关闭云端检视，请选用在 Agent Computer 上运行的模型。'
+    case 'policy_locked': return lang === 'en' ? 'A policy on the Agent Computer locks this setting.' : 'Agent Computer 的全局策略已锁定这项设置。'
     case 'project_frozen': return t('这个项目已经冻结（从它派生出了新的一条线），不能再改。')
     case 'readonly_admin_violation': return t('管理员模式只能看，不能改别人的东西。')
     case 'device_limit': return DEVICE_LIMIT_TEXT

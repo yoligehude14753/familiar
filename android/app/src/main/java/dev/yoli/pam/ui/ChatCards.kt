@@ -67,6 +67,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionOnScreen
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
+import dev.yoli.pam.hands.MainShare
+import dev.yoli.pam.proto.obj
 import dev.yoli.pam.proto.objs
 import dev.yoli.pam.proto.str
 import kotlinx.coroutines.launch
@@ -290,6 +292,7 @@ private fun OptionRows(modifier: Modifier, more: (() -> Unit)?, choices: @Compos
 /** 短回复同排，长回复换行。选中状态同时显示勾选标志和浅色背景。 */
 @Composable
 private fun OptionCard(p: Presentation, vm: ChatViewModel, modifier: Modifier, more: (() -> Unit)?) {
+    val phoneLabels = if (p.data.obj("phone") != null) MainShare.optionLabels(p.options) else emptyList()
     val sel = p.selectedIndex?.minus(1) ?: p.selectedText?.let { t -> p.options.indexOf(t).takeIf { it >= 0 } }
     val pending = p.state?.str("pending") == "true"
     val decided = p.selectedText != null
@@ -319,7 +322,7 @@ private fun OptionCard(p: Presentation, vm: ChatViewModel, modifier: Modifier, m
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(t, style = MuseType.list, color = when { isSel -> Muse.link; enabled -> Muse.text; else -> Muse.textSecondary },
+                Text(phoneLabels.getOrNull(i)?.let { tr(it) } ?: t, style = MuseType.list, color = when { isSel -> Muse.link; enabled -> Muse.text; else -> Muse.textSecondary },
                     modifier = Modifier.weight(1f, fill = false))
                 if (isSel && pending) CircularProgressIndicator(Modifier.padding(start = 8.dp).size(14.dp), strokeWidth = 1.5.dp, color = Muse.accent)
                 else if (isSel) Icon(FamiliarIcons.check, null, Modifier.padding(start = 8.dp).size(16.dp), tint = Muse.accent)

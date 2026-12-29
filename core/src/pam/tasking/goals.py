@@ -11,9 +11,11 @@ import logging
 
 from ..base import design, locale as i18n
 from ..base.goal_kind import is_user_goal
+from .temporal import evaluate_ephemeral_goal
 from ..works.artifacts import slug as slugify
 from ..store.db import dumps, missing_table, new_id, now
 from ..store.events import GOAL_UPDATED, SESSIONS_UPDATED, TASKS_UPDATED
+from ..mem.history_loop import present_handoff_goals
 from ..mem.memory import query_terms
 
 if TYPE_CHECKING:
@@ -254,6 +256,46 @@ class Goals:
             out["plans"] += int(inner.get("plans") or 0)
             out["sub_goals"] += inner.get("sub_goals") or []
         return out
+
+    def sweep_expired(self, at: float | None = None, *, grace_days: int | None = None, dry_run: bool = False) -> list[dict]:
+        """自动归档已过期或已明确作废的一次性时间敏感目标（出行、票务、住宿、预约、待支付单）。
+        绝不触碰长期工程/代码项目（含接手目标）与常青个人目标。先处理根目标，利用 end_attached 一并收尾子目标与绑定任务。"""
+        t = float(at) if at is not None else now()
+        grace = int(design.policy("goals").get("bookkeeping.ephemeral_grace_days", 3)) if grace_days is None else int(grace_days)
+        tz = self.app.tasks.tz
+        lang = self._lang()
+        rows = sorted(self.list("active"), key=lambda g: (bool(g.get("parent_id")), float(g.get("created_at") or 0)))
+        archived: list[dict] = []
+        seen_done: set[str] = set()
+        for g in rows:
+            gid = g["goal_id"]
+            if gid in seen_done:
+                continue
+            verdict = evaluate_ephemeral_goal(g, now_ts=t, tz=tz, grace_days=grace)
+            if verdict is None:
+                continue
+            note = verdict.note(lang)
+            entry = {
+                "goal_id": gid, "parent_id": g.get("parent_id"), "title": g["title"],
+                "kind": verdict.kind, "reason": verdict.reason,
+                "event_end": verdict.event_end.isoformat() if verdict.event_end else None,
+                "note": note,
+            }
+            seen_done.add(gid)
+            if dry_run:
+                archived.append(entry)
+                continue
+            cur = self.db.one("SELECT status FROM goals WHERE goal_id=?", (gid,))
+            if not cur or cur["status"] != "active":
+                continue
+            updated = self.update(gid, status="retired", momentum=note, celebrate=False)
+            self.add_update(gid, verdict.update_title(lang), note, source="proactive")
+            ended = updated.get("ended") or {}
+            for sub in ended.get("sub_goals") or []:
+                seen_done.add(sub["goal_id"])
+            entry["ended"] = ended
+            archived.append(entry)
+        return archived
 
     def stop_plans(self, goal_id: str) -> int:
         """这个目标名下还在跑的自动推进计划都停下，返回停了几个。目标完成 / 放弃（end_attached）和目标被删（delete）走同一处：
@@ -533,7 +575,9 @@ class Goals:
         else:
             where.append(f"COALESCE(source,'user_goal')<>'{SYSTEM}'")
         w = (" WHERE " + " AND ".join(where)) if where else ""
-        return self.db.all(f"SELECT * FROM goals{w} ORDER BY position, created_at", tuple(args))
+        rows = self.db.all(f"SELECT * FROM goals{w} ORDER BY position, created_at", tuple(args))
+        present_handoff_goals(self.app, rows)
+        return rows
 
     def own(self, status: str | None = "active") -> list[dict]:
         """用户自己的目标（is_user_goal）：夜间学习、点子、信息流、工作图归一这类「替用户想事」的管线只用这个。
@@ -565,6 +609,7 @@ class Goals:
 
     def get(self, goal_id: str) -> dict:
         g = self._row(goal_id)
+        present_handoff_goals(self.app, [g])
         g["acceptance_rules"] = json.loads(g["acceptance_rules"] or "[]")
         g["children"] = self.db.all(
             "SELECT g.goal_id, g.title, g.status, g.momentum_status, g.momentum, g.summary, g.description,"

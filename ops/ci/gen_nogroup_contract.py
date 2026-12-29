@@ -4,19 +4,18 @@
   唯一的区别是「哪几行不在无 Group 版里」。core/tests/test_nogroup_contract.py 逐项对账（nogroup == 全集 − group，报差集）。
 
 规则怎么算出来的（零硬编码：不抄任何方法名 / 路由 / 事件名）：
-  Group 模块集合  GROUP_MODULES 五个 id → 读 core/src/pam/modules/REGISTRY.toml 的 [[module]]。[module.owns]
+  Group 模块集合  复用 pam.conf.group_variant.GROUP_MODULES，读取同一份 REGISTRY.toml 的 [module.owns]。
   Group RPC       owns.rpc 展开：以 "." 结尾的按前缀匹配 proto/methods.json，其余精确匹配。写了一个 methods.json 里
                   没有的名字、或某个模块一条都没展开出来 → 退出码 2（规则写空 / 名字写错必须当场炸，不许静默跳过）。
   Group 事件      owns.events 原样，每个都必须在 proto/events.json 里，缺一条同上报错。
-  Group HTTP      owns.http。这五个模块这一栏**是空的、而且必须保持空**（REGISTRY 里 share_sync 那段注释：前缀裁决
+  Group HTTP      owns.http。Group 模块这一栏**是空的、而且必须保持空**（REGISTRY 里 share_sync 那段注释：前缀裁决
                   会把 0.6.1 的产物分享一起 404，所以访客端点按「代码里注册、开关在处理器里判」）。因此：
                     · 无 Group 版的路由表和全集**一样**，一条都不减（http.nogroup.json 与 http.json 逐字相同）；
                     · 带 Group 分支的那三条访客路由（/v1/shared/{token}、/{token}/、/{token}/{tail}）在
                       entry/shared_router.py 里无条件注册，开关在处理器里（is_group_link 查 share_sync），
                       **装配无 Group 版时不许注销它们**，否则 0.6.1 的产物分享链接一起 404。--report 会打出这份清单。
 
-与 core 线共用同一份口径（变体契约的唯一真源）：PAM_GROUP=0 时 Core 就是不装配这五个域模块
-（pam.entry.rpc.DOMAINS 里的 team.rpc / project.rpc / iteration.rpc / review.rpc / share_sync.rpc），
+PAM_GROUP=0 时 Core 不装配 GROUP_MODULES 对应的 RPC 域，
 装配出来的方法集合必须**等于** methods.nogroup.json 的集合；PAM_GROUP=1（默认）必须等于全集。
 
 怎么用：
@@ -36,14 +35,10 @@ from pathlib import Path
 CI = Path(__file__).resolve().parent
 REPO = CI.parents[1]
 sys.path.insert(0, str(CI))
+sys.path.insert(0, str(REPO / "core/src"))
 
 import contract_export as ce  # noqa: E402  同格式的 dump_* / load：产物格式只有这一处定义
-
-REGISTRY = REPO / "core/src/pam/modules/REGISTRY.toml"
-
-# 变体契约（docs/design/nogroup-variant.md）：无 Group 版拿掉的就是这五个域模块。
-# 这是**变体定义**本身，不是从代码里推出来的清单：模块被改名 / 删掉时下面 resolve_modules() 会报错，不静默放过。
-GROUP_MODULES = ("team", "project", "iteration", "review", "share_sync")
+from pam.conf.group_variant import GROUP_MODULES, TABLE as REGISTRY  # noqa: E402
 
 # 契约里点名的 9 个前缀（Group RPC 的「前缀口径」）。它**不参与**产物计算，只给 --report 和守卫测试做口径审计：
 # 前缀口径与 REGISTRY 归属口径的差集必须每次都打出来（前缀会顺手把 0.6.1 云电脑页的 projects.list / versions / rekey
@@ -65,7 +60,7 @@ def registry() -> dict[str, dict]:
 
 
 def resolve_modules() -> dict[str, dict]:
-    """五个 Group 模块的登记项；少一个 / 改了 id 直接报错（变体契约依赖它们）。"""
+    """Group 模块的登记项；少一个 / 改了 id 直接报错（变体契约依赖它们）。"""
     mods = registry()
     missing = [i for i in GROUP_MODULES if i not in mods]
     if missing:
@@ -89,7 +84,7 @@ def expand(names: list[str], universe: set[str], *, what: str, module_id: str) -
 
 
 def group_rpc(methods: dict[str, dict] | None = None) -> set[str]:
-    """Group 方法集合：五个模块 owns.rpc 的并集（现算，不抄名单）。"""
+    """Group 方法集合：各模块 owns.rpc 的并集（现算，不抄名单）。"""
     universe = set((methods if methods is not None else ce.load_methods()))
     out: set[str] = set()
     for mid, mod in resolve_modules().items():
@@ -98,7 +93,7 @@ def group_rpc(methods: dict[str, dict] | None = None) -> set[str]:
 
 
 def group_events(events: list[dict] | None = None) -> set[str]:
-    """Group 事件集合：五个模块 owns.events 的并集；每一条都必须在 events.json 里。"""
+    """Group 事件集合：各模块 owns.events 的并集；每一条都必须在 events.json 里。"""
     universe = {e["name"] for e in (ce.load("events.json")["events"] if events is None else events)}
     out: set[str] = set()
     for mid, mod in resolve_modules().items():
@@ -118,7 +113,7 @@ def group_http_face(routes: list[dict] | None = None) -> list[dict]:
 
 
 def group_http(routes: list[dict] | None = None) -> set[str]:
-    """owns.http 展开后要拿掉的路由（"GET /v1/x" 这种键）。五个模块这一栏现在是空的、也必须保持空；
+    """owns.http 展开后要拿掉的路由（"GET /v1/x" 这种键）。Group 模块这一栏现在是空的、也必须保持空；
     真写了前缀就在这里按前缀展开，命不中任何一条照样报错。"""
     universe = ce.load("http.json")["routes"] if routes is None else routes
     out: set[str] = set()
@@ -223,7 +218,7 @@ def _report() -> str:
         f"Group RPC（REGISTRY owns.rpc 展开）：{audit['registry_count']} 条 → methods.nogroup.json {len(json.loads(built['methods'][0])['methods'])} 条",
         f"Group 事件（REGISTRY owns.events）：{len(built['events'][1])} 条 → events.nogroup.json {len(json.loads(built['events'][0])['events'])} 条",
         f"Group HTTP（owns.http）：{len(built['http'][1])} 条 → http.nogroup.json {len(json.loads(built['http'][0])['routes'])} 条"
-        "（五个模块的 owns.http 是空的且必须保持空：路由照常注册，Group 分支在处理器里判）",
+        "（Group 模块的 owns.http 是空的且必须保持空：路由照常注册，Group 分支在处理器里判）",
         f"带 Group 分支的访客路由（不删）：{', '.join(r['method'] + ' ' + r['path'] for r in face)}",
         f"口径审计：契约点名的 9 个前缀命中 {audit['prefix_count']} 条；"
         f"只有前缀口径算进来：{', '.join(audit['prefix_only']) or '无'}；"
@@ -254,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     for name, (text, drop) in built.items():
+        if OUT[name].is_file() and OUT[name].read_bytes() == text.encode("utf-8"):
+            continue
         OUT[name].write_text(text, encoding="utf-8")
         print(f"已写 {OUT[name].relative_to(REPO)}（拿掉 {len(drop)} 条）")
     return 0

@@ -557,16 +557,16 @@ export class NoiseTunnel {
       if (body != null) {
         void this.sendSid(sid, BODY, body).then(() => {
           if (!done && this.sinks.has(sid)) this.sock.sendStream(this.frame(sid, END))
-        }).catch((e) => {
+        }).catch(() => {
           if (done) return
           cleanup()
-          handlers.error?.(e instanceof Error ? e.message : String(e))
+          handlers.error?.('network')
         })
       }
-    } catch (e) {
+    } catch {
       if (!done) {
         cleanup()
-        handlers.error?.(e instanceof Error ? e.message : String(e))
+        handlers.error?.('network')
       }
     }
     return { cancel: () => cancel(true) }

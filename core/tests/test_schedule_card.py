@@ -40,7 +40,7 @@ def test_followup_card_readable_zh():
     assert f["为什么设"] == "为了帮你盯着目标「北京到三亚」。"
     assert f["什么时候运行"] == "每隔 4 小时一次" and f["下一次"] == "今天 17:00"
     assert "达成「出票成功」就自动停止" in f["什么时候停"] and "11 月 27 日之后不再运行" in f["什么时候停"]
-    assert "取消" in f["取消或修改"] and "目标" in f["取消或修改"]
+    assert set(f) == {"要做什么", "为什么设", "什么时候运行", "下一次", "什么时候停", "到点后"}
     assert not LEAK.search("\n".join([c["headline"], *f.values()]))
 
 
@@ -49,7 +49,7 @@ def test_followup_card_en():
     c = sc.build("cron.add", a, "en", TZ, now=NOW)
     assert c["category"] == "Scheduled task" and c["headline"].startswith("Set up a scheduled task “Watch G1063”: every 4 hours")
     labels = [x["label"] for x in c["fields"]]
-    assert "When" in labels and "Cancel or change" in labels and "Why" in labels
+    assert set(labels) == {"What it does", "Why", "When", "Next run", "When it stops"}
     assert not re.search(r"[\u4e00-\u9fff]", _text({**c, "body": ""}))
 
 
@@ -64,6 +64,31 @@ def test_update_pause_card():
                  job={"title": "三亚行提醒", "schedule_key": "daily@09:00", "prompt": "提醒他订票"}, now=NOW)
     assert c["headline"] == "暂停定时任务「三亚行提醒」"
     assert not LEAK.search(c["headline"] + "".join(x["value"] for x in c["fields"]))
+
+
+def test_legacy_worker_prompt_is_cleaned_for_display():
+    prompt = ("这是 Puse 自己建的跟进：只去看「服务」现在有没有变化，没有他需要知道的就调用 nothing_to_do，不发消息。"
+              "不写提醒、问候、汇总。\n\n"
+              "在 device_id=mac-a 上检查服务。\n"
+              "执行 tail -n 100 /tmp/service.log。\n"
+              "让 Puse 确认服务是否恢复。")
+    c = sc.build("cron.add", {"title": "Puse 服务检查", "prompt": prompt, "schedule_key": "daily@09:00",
+                              "done_when": "Puse 确认服务恢复"}, "zh", TZ, goal_title="Puse 服务", now=NOW)
+    f = {x["label"]: x["value"] for x in c["fields"]}
+    text = "\n".join([c["headline"], *f.values()])
+    assert c["headline"].startswith("设一个定时任务「Familiar 服务检查」")
+    assert f["要做什么"] == "检查服务。 让 Familiar 确认服务是否恢复。"
+    assert f["为什么设"] == "为了帮你盯着目标「Familiar 服务」。"
+    assert "Familiar 确认服务恢复" in f["什么时候停"]
+    assert not re.search(r"Puse|nothing_to_do|device_id\s*=|\btail\s", text, re.I)
+    assert "为什么先问你" not in f and "取消或修改" not in f
+    assert sc._display_text("/Applications/Puse.app CompuServe Puse", 100) == "/Applications/Puse.app CompuServe Familiar"
+    assert sc._display_text("Ask Puse. Then keep Puse.example.", 100) == "Ask Familiar. Then keep Puse.example."
+
+    en = sc.build("cron.add", {"title": "Check service", "prompt": "Check device_id=mac-a. Tell me when it recovers. Track tail latency.",
+                                  "schedule_key": "daily@09:00"}, "en", TZ, now=NOW)
+    what = {x["label"]: x["value"] for x in en["fields"]}["What it does"]
+    assert what == "Tell me when it recovers. Track tail latency."
 
 
 def test_outside_card_real_args_no_leak():
@@ -96,7 +121,8 @@ async def test_gate_card_through_sentinel(app):
     await asyncio.wait_for(t, 5)
     assert card["headline"] == "设一个定时任务「盯订单」：每隔 4 小时一次" and card["category"] == "定时任务"
     f = {x["label"]: x["value"] for x in card["fields"]}
-    assert "取消或修改" in f and "为什么先问你" in f and "什么时候运行" in f
+    assert {"要做什么", "为什么设", "什么时候运行", "下一次", "什么时候停"} <= set(f)
+    assert "取消或修改" not in f and "为什么先问你" not in f
     if g:
         assert "北京到三亚" in f["为什么设"]
     assert not LEAK.search(card["body"]) and "interval@" not in json.dumps(card["fields"], ensure_ascii=False)

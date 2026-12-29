@@ -23,7 +23,7 @@ _NOTES = {"zh": {"over": "{name} 现在 {now} 字，上限 {max}，重写得更�
           "en": {"over": "{name} is {now} characters, the limit is {max}; rewrite it shorter", "no_summary": "summary is missing: add one sentence, at most {max} characters",
                  "kicker": "kicker should be a category label of {min}–{max} characters"}}
 _IMG = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_CITE = re.compile(r"(?:引用|来源|见|据)?\s*[\[【]\s*c\d+(?:\s*[,，、]\s*c\d+)*\s*[\]】]\s*(?:显示|指出|称|提到)?\s*")
+_CITE = re.compile(r"[（(]\s*见\s*c\d+\s*材料\s*[）)]|(?:引用|来源|见|据)?\s*[\[【]\s*c\d+(?:\s*[,，、]\s*c\d+)*\s*[\]】]\s*(?:显示|指出|称|提到)?\s*")
 
 
 def limits(lang: str = "zh") -> dict[str, int]:
@@ -44,6 +44,14 @@ def spec(lang: str = "zh") -> str:
     """写作提示里「给用户看的」那一段（steps/card_layer）；数字都来自 limits。"""
     lim = limits(lang)
     return prompts.render(tpl("steps/card_layer", lang), **{k.removesuffix("_chars"): v for k, v in lim.items()}).strip()
+
+
+def write_prompt(name: str, lang: str, **kw: object) -> str:
+    """期刊和搜集卡都只写有依据的内容。填入用户指令和材料前移除旧模板的核验要求。"""
+    template = re.sub(r"(?m)^- verify_hint\b.*$", "", prompts.load(tpl(name, lang)))
+    rule = ("Omit unsupported claims from the title, summary, points and body. Do not add verification disclaimers."
+            if lang == "en" else "标题、摘要、要点和正文都删去无法证实的说法，不附核验说明。")
+    return prompts.fill(template, kw) + "\n" + rule
 
 
 def strip_cites(s: str) -> str:
@@ -91,11 +99,23 @@ def tag_ok(kicker, lang: str = "zh") -> bool:
     return lim["tag_min_chars"] <= measure(str(kicker or "").strip(), lang) <= lim["tag_max_chars"]
 
 
+def _finish_summary(text: str, lang: str, limit: int) -> str:
+    # fit 会在分号后收短。新卡入库和旧卡展示都要在这里收句。
+    text = text.rstrip()
+    if not text.endswith(("；", ";", "、")):
+        return text
+    body = text.rstrip("；;、 \t\n")
+    if not body or body.endswith(("。", ".", "！", "!", "？", "?", "…")) or measure(body, lang) >= limit:
+        return body
+    return body + ("." if lang == "en" else "。")
+
+
 def settle(u: dict, lang: str = "zh") -> dict:
     """入库的值：去掉编号和记号，超限的按句子、分句边界收短。summary 为空表示模型没交这一层（端上按旧帖兜底）。"""
     lim = limits(lang)
+    summary_max = lim["summary_max_chars"]
     return {"title": fit(_title(u), lim["title_max_chars"], lang) or str(u.get("title") or "").strip(),
-            "summary": fit(_text(u.get("summary")), lim["summary_max_chars"], lang),
+            "summary": _finish_summary(fit(_text(u.get("summary")), summary_max, lang), lang, summary_max),
             "points": [x for x in (fit(p, lim["point_max_chars"], lang) for p in _points(u)[: lim["points_max"]]) if x],
             "why_did_i_see_this": fit(_text(u.get("why_did_i_see_this")), lim["why_max_chars"], lang)}
 
@@ -107,14 +127,16 @@ def present(row: dict, lang: str = "zh") -> dict:
     tags：类目词（kicker）合长度才给，最多一个；不合的不截，直接不给。"""
     kicker = str(row.get("kicker") or "").strip()
     tags = [kicker] if tag_ok(kicker, lang) else []
+    lim = limits(lang)
     if row.get("summary"):
         try:
             points = json.loads(row.get("points") or "[]")
         except ValueError:
             points = []
-        return {"summary": row["summary"], "points": [str(p) for p in points if p] if isinstance(points, list) else [], "tags": tags, "layer": "card"}
-    lim = limits(lang)
-    return {"summary": fit(_text(row.get("body_md")), lim["fallback_summary_max_chars"], lang, lim["fallback_summary_max_sentences"]),
+        return {"summary": _finish_summary(row["summary"], lang, lim["summary_max_chars"]),
+                "points": [str(p) for p in points if p] if isinstance(points, list) else [], "tags": tags, "layer": "card"}
+    summary = fit(_text(row.get("body_md")), lim["fallback_summary_max_chars"], lang, lim["fallback_summary_max_sentences"])
+    return {"summary": _finish_summary(summary, lang, lim["fallback_summary_max_chars"]),
             "points": [], "tags": tags, "layer": "body"}
 
 

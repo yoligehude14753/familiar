@@ -3,6 +3,8 @@
 // 需要：web/node_modules；不连 Core，用假 client。
 import './env-stub'
 import './dom-stub'
+import './purify-stub'
+import { stripTypeScriptTypes } from 'node:module'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -12,6 +14,16 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { canMoveQueuedToSide, ChatStore, keepFailed, mergeQueue, moveQueued, queueLabel, type QueueItem } from '../src/lib/chat'
 import { steerNote } from '../src/lib/steer'
 import { QueueTray } from '../src/components/QueueTray'
+import { shownMsg } from '../src/lib/chatPresentation'
+
+// Chat 整页依赖 Vite 的 SVG 加载器。直接运行页面中的回合判定，保留真实 ChatStore 的通知顺序。
+const chatSource = readFileSync(resolve('src/pages/Chat.tsx'), 'utf8')
+const tracker = chatSource.match(/function stoppedTurnId\([^]*?\n\}/)?.[0]
+assert.ok(tracker)
+const stoppedTurnId = Function('return ' + stripTypeScriptTypes(tracker))()
+const helpers = chatSource.match(/function hasStoppedFooter\([^]*?function standaloneStops\([^]*?\n\}/)?.[0]
+assert.ok(helpers)
+const { standaloneStops, stoppedFooters, hasStoppedFooter } = Function(stripTypeScriptTypes(helpers) + '\nreturn { standaloneStops, stoppedFooters, hasStoppedFooter }')()
 
 function make(reply: (m: string, p: any) => any = () => ({})) {
   let fn: (e: any) => void = () => {}
@@ -25,6 +37,172 @@ function make(reply: (m: string, p: any) => any = () => ({})) {
   const busy = (sid: string) => (store as any).touch(sid, (s: any) => { s.streaming = true; s.messages.push({ message_id: 'a1', role: 'assistant', text: '在做', presentations: [], created_at: 1, streaming: true }) })
   return { store, calls, busy, ev: (event: string, payload: any) => fn({ type: 'event', event, payload, seq: 0, ts_ms: Date.now() }) }
 }
+
+test('没有正文就停止，紧接着出队也只在原用户消息下显示一次', () => {
+  const { store, ev } = make()
+  const start = (id: string, extra = {}) => ev('delta.message_start', { session_id: 's1', role: 'user', message_id: id, text: id, ...extra })
+  start('u1')
+  start('u2', { queued: true })
+  const done = { session_id: 's1', turn_id: 'u1', status: 'cancelled', origin: 'chat', how: 'user' }
+  ev('delta.turn_done', done)
+  const id = stoppedTurnId(store, 's1', done)
+  start('u2', { dequeued: true })
+  assert.equal(store.get('s1').note, null)
+  assert.deepEqual(store.get('s1').messages.map(m => m.message_id), ['u1', 'u2'])
+  assert.equal(id, 'u1')
+  assert.match(chatSource, /useEvents\(\['delta.turn_done'\][^]*?stoppedTurnId\(store, sid, payload\)[^]*?setStopped\(prev => new Set\(prev\).add\(id\)\)/)
+  assert.match(chatSource, /stoppedAfter\(m\) && <div[^>]+><StoppedNote/)
+  assert.doesNotMatch(chatSource, /st\.note\?\.kind === 'stopped' && st\.note\.after === visible\[/)
+})
+
+test('并发时只标被停的那一条，转向或其他会话不留标记', () => {
+  const { store, ev } = make()
+  for (const id of ['u1', 'u2']) ev('delta.message_start', { session_id: 's1', role: 'user', message_id: id, text: id })
+  const done = { session_id: 's1', turn_id: 'u1', status: 'cancelled', origin: 'chat', how: 'user' }
+  ev('delta.turn_done', done)
+  assert.equal(stoppedTurnId(store, 's1', done), 'u1')
+  assert.equal(stoppedTurnId(store, 'other', done), undefined)
+  for (const how of ['follow_up', 'interrupt']) assert.equal(stoppedTurnId(store, 's1', { ...done, how }), undefined)
+})
+
+test('旁聊停止后补回半截回复，只留该轮回复的页脚，未收到回复的轮次仍显示独立提示', async () => {
+  const reply = { role: 'assistant', message_id: 'a2', text: '花瓣是很薄的那种粉，对着', status: 'interrupted', presentations: [] }
+  const user = { role: 'user', message_id: 'u2', text: '樱花', presentations: [] }
+  const { store, ev } = make(() => ({ messages: [user, reply] }))
+  const start = (id: string, extra = {}) => ev('delta.message_start', { session_id: 's1', role: 'user', message_id: id, text: id, ...extra })
+  start('u2')
+  start('u3', { queued: true })
+  start('u4', { queued: true })
+  const done = { session_id: 's1', user_message_id: 'u2', status: 'cancelled', how: 'user' }
+  ev('delta.turn_done', done)
+  const stopped = new Set([stoppedTurnId(store, 's1', done)])
+  const turns = new Map([['a2', 'u2']])
+  assert.deepEqual([...standaloneStops(store.get('s1').messages, turns, stopped)], ['u2'])
+  await store.load('s1')
+  start('u3', { dequeued: true })
+  const visible = store.get('s1').messages
+  assert.deepEqual(visible.filter(hasStoppedFooter).map(m => m.message_id), ['a2'])
+  assert.deepEqual([...standaloneStops(visible, turns, stopped)], [])
+  assert.deepEqual([...standaloneStops(visible, turns, stopped, 'u3')], ['u3'])
+  assert.deepEqual([...standaloneStops([{ ...reply, reply_to: 'u3' }], turns, stopped, 'u3')], ['u2'])
+  assert.deepEqual([...standaloneStops([{ ...reply, reply_to: { message_id: 'u3' } }], turns, stopped, 'u3')], ['u3'])
+  assert.deepEqual([...standaloneStops([{ ...reply, streaming: true }], turns, stopped)], ['u2'])
+  assert.deepEqual([...stopped], ['u2'])
+  assert.match(chatSource, /const stopRows = standaloneStops\(visible, turnMids, stopped,[^\n]+\n\s*const stoppedAfter = .*stopRows\.has\(m\.message_id\)/)
+  assert.match(chatSource, /const stopped = hasStoppedFooter\(m\)/)
+  assert.match(chatSource, /<MessageView [^>]*stopped=\{footerIds\.has\(m\.message_id\)\}/)
+})
+
+for (const body of ['', '梨花刚开']) test('A 继续输出、C D 排队，B 停止后到重开始终只标一次，正文字数 ' + body.length, async () => {
+  const session_id = 'side'
+  const identity = (id: string) => ({ session_id, epoch: 'e', turn_id: id, message_id: 'reply_' + id, generation: 'g' + id })
+  const user = (id: string) => ({ session_id, message_id: id, role: 'user', text: id, presentations: [] })
+  const history = [user('A'), { ...user('B'), stopped: true },
+    ...(body ? [{ role: 'assistant', message_id: 'reply_B', text: body, status: 'interrupted', reply_to_message_id: 'B' }] : []),
+    { role: 'assistant', message_id: 'reply_A', text: '云层', reply_to_message_id: 'A' }, user('C'), user('D')]
+  const { store, ev, calls } = make((method, p) => {
+    if (method === 'chat.stream.snapshot') {
+      const id = p.message_id === 'reply_A' ? 'A' : 'B'
+      const text = id === 'A' ? '云' : body
+      return { ...identity(id), request_id: p.request_id, type: 'stream.snapshot', state: 'streaming', channels: {
+        text: { text, end: Buffer.byteLength(text) }, 'reasoning:r': { text: '构思', end: 6 } } }
+    }
+    if (method === 'chat.cancel') return { stopped: true, how: 'user', turn_id: 'internal_B' }
+    if (method === 'chat.history') return { messages: history }
+  })
+  const expectOne = (chat: ChatStore, remembered = new Set<string>()) => {
+    const { messages, note } = chat.get(session_id)
+    const visible = messages.filter(m => shownMsg(m, new Map()))
+    const turns = new Map([['reply_A', 'B'], ['reply_B', 'A']]) // 相邻用户故意与实际归属相反
+    const rows = standaloneStops(visible, turns, remembered, note?.kind === 'stopped' ? note.after : undefined)
+    assert.deepEqual([...rows], body ? [] : ['B'])
+    assert.deepEqual([...stoppedFooters(visible, turns)], body ? [['B', 'reply_B']] : [])
+  }
+  for (const id of ['A', 'B']) ev('delta.message_start', user(id))
+  for (const id of ['A', 'B']) ev('delta.message_start', { ...identity(id), role: 'assistant', reply_to_message_id: id })
+  for (const id of ['C', 'D']) ev('delta.message_start', { ...user(id), queued: true })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(store.get(session_id).queue.length, 2)
+  assert.equal(store.get(session_id).messages.find(m => m.message_id === 'reply_B')?.reasoning?.[0].text, '构思')
+  const stopping = store.cancel(session_id)
+  expectOne(store)
+  await stopping
+  expectOne(store)
+  const request_id = calls.find(c => c.m === 'chat.stream.snapshot' && c.p.message_id === 'reply_A')!.p.request_id
+  ev('stream.frame', { ...identity('A'), type: 'stream.frame', request_id, channel: 'text', text: '层', start: 3, end: 6 })
+  expectOne(store)
+  ev('delta.message_done', { ...identity('B'), status: 'cancelled' })
+  const done = { session_id, turn_id: 'B', status: 'cancelled', how: 'user', origin: 'chat' }
+  ev('delta.turn_done', done)
+  const remembered = new Set<string>()
+  const id = stoppedTurnId(store, session_id, done)
+  if (id) remembered.add(id)
+  const a = store.get(session_id).messages.find(m => m.message_id === 'reply_A')!
+  assert.equal(a.text, '云层')
+  assert.equal(a.streaming, true)
+  assert.equal(a.status, undefined)
+  expectOne(store, remembered)
+  for (const id of ['C', 'D']) {
+    ev('delta.message_start', { ...user(id), dequeued: true })
+    ev('delta.turn_done', { session_id, turn_id: id, status: 'done' })
+    expectOne(store, remembered)
+  }
+  ev('delta.turn_done', { session_id, turn_id: 'A', status: 'done' })
+  await new Promise(resolve => setImmediate(resolve))
+  expectOne(store, remembered)
+  const reopened = make(() => ({ messages: history })).store
+  await reopened.load(session_id)
+  expectOne(reopened)
+})
+
+test('分段中断只在最后一段显示一次，引用另一轮不改变停止归属', () => {
+  const visible = [{ role: 'user', message_id: 'A', stopped: true }, { role: 'user', message_id: 'B', stopped: true },
+    { role: 'assistant', message_id: 'b1', status: 'interrupted', text: '第一段', reply_to: 'B' },
+    { role: 'assistant', message_id: 'b2', status: 'interrupted', text: '第二段', reply_to_message_id: 'B', reply_to: { message_id: 'A' } }]
+  assert.deepEqual([...standaloneStops(visible, new Map(), new Set())], ['A'])
+  assert.deepEqual([...stoppedFooters(visible, new Map())], [['B', 'b2']])
+})
+
+test('另一个端停下尚未开流的 B，不收掉 A，也不把已插入的补充消息算成一轮', () => {
+  const { store, ev } = make()
+  const session_id = 'side'
+  for (const id of ['A', 'B']) ev('delta.message_start', { session_id, message_id: id, role: 'user', text: id })
+  ev('delta.message_start', { session_id, message_id: 'a1', turn_id: 'A', role: 'assistant' })
+  ev('delta.message_start', { session_id, message_id: 'more', role: 'user', text: '补充', dequeued: true,
+    steer: { target: { kind: 'turn', id: 'internal_B' }, state: 'delivered' } })
+  ev('delta.turn_done', { session_id, turn_id: 'B', status: 'cancelled', how: 'user' })
+  const st = store.get(session_id)
+  assert.deepEqual(st.note, { kind: 'stopped', after: 'B' })
+  assert.deepEqual([...standaloneStops(st.messages, new Map(), new Set())], ['B'])
+  assert.equal(st.messages.find(m => m.message_id === 'a1')?.streaming, true)
+  ev('delta.turn_done', { session_id, turn_id: 'A', status: 'done' })
+  assert.equal(store.busy(session_id), 'idle')
+})
+
+test('取消回执明确未停下时，撤去乐观的独立提示和页脚', async () => {
+  for (const body of ['', '已写完']) {
+    const { store, ev } = make(() => ({ stopped: false, turn_id: null }))
+    ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u1', text: '提问' })
+    ev('delta.message_start', { session_id: 's1', role: 'assistant', message_id: 'a1', turn_id: 'u1' })
+    store.get('s1').messages[1].text = body
+    await store.cancel('s1')
+    assert.equal(store.get('s1').note, null)
+    assert.equal(store.get('s1').messages.some(hasStoppedFooter), false)
+  }
+})
+
+test('正常完成先于停止失败时不保留乐观标记', async () => {
+  let reject!: (e: Error) => void
+  const { store, ev } = make(() => new Promise((_, fail) => { reject = fail }))
+  ev('delta.message_start', { session_id: 's1', role: 'user', message_id: 'u1', text: '第一条' })
+  const request = store.cancel('s1')
+  const done = { session_id: 's1', turn_id: 'u1', status: 'done', origin: 'chat' }
+  ev('delta.turn_done', done)
+  assert.equal(stoppedTurnId(store, 's1', done), undefined)
+  reject(new Error('offline'))
+  await request
+  assert.equal(store.get('s1').note, null)
+})
 
 test('回复进行中发送：进排队列表、不画进聊天；ack 后换成 Core 的 id', async () => {
   const { store, busy, calls } = make((m) => (m === 'chat.stream' ? { message_id: 'u2', session_id: 's1', queued: true } : {}))

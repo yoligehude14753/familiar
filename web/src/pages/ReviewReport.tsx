@@ -4,7 +4,7 @@
 //
 // 数据契约（FIX-06：后端是权威，前端不编字段）：
 //   reviews.get 回 {review, iteration, state, report_md}——review 就是 `.familiar/reviews/<it>/review.json` 原文，
-//   所以这里读 r.verdict / r.findings / r.cost.wall_ms / r.model.id 这些**真实产出**的键；
+//   所以这里读 r.verdict / r.findings / r.cost.wall_ms 这些**真实产出**的键；
 //   产品没存的（status / rules_only / updated_at / appeals）一律不读、按缺失降级，不兜底猜、不补默认值。
 //   没检视过 = review=null + state="not_reviewed"（合法回执，不是错误）。
 // 任务流（异步）：`reviews.start` 只建任务就回，报告页靠 review.updated 推进状态 ——
@@ -106,7 +106,7 @@ export function ReviewReport({ pid, it }: { pid: string; it: string }) {
   return (
     <GroupShell
       title={t('检视报告')}
-      sub={r && !running && !stopped ? [fmtWhen(r.created_at), r.profile, modelSucceeded(r) && r.model?.id].filter(Boolean).join(' · ') : null}
+      sub={r && !running && !stopped ? fmtWhen(r.created_at) : null}
       onBack={back}
       actions={<button className="btn sm ghost" onClick={q.refetch}><Icon name="refresh" size={14} />{t('刷新')}</button>}
     >
@@ -242,7 +242,7 @@ function modelSucceeded(r: Review): boolean {
 }
 
 function axesLine(r: Review): string {
-  if (modelSucceeded(r)) return t('这次是规则轴 + 模型轴：模型另给了 {0} 条结论。', r.axes?.model?.findings ?? 0)
+  if (modelSucceeded(r)) return t('模型在规则检查之外还给出了 {0} 条结论。', r.axes?.model?.findings ?? 0)
   return t('本次结论仅依据规则检查。')
 }
 
@@ -252,9 +252,9 @@ function degradedLine(r: Review): string {
   const reason = r.degraded_reason || r.axes?.model?.reason || ''
   if (reason === 'no_model') return t('原因：没有可用的检视模型（去项目检视设置里选一个）。')
   if (reason === 'timeout') return t('原因：模型调用超时。')
-  if (reason === 'bad_output') return t('原因：模型的回答里取不到结构化结论。')
-  if (reason.startsWith('provider_error')) return t('原因：模型调用失败（{0}）。', reason)
-  return reason ? t('原因：{0}', reason) : ''
+  if (reason === 'bad_output') return t('无法从模型回复中提取结论。')
+  if (reason.startsWith('provider_error')) return t('模型调用失败，请稍后再试。')
+  return ''
 }
 
 /** 一条问题：哪一类问题 + 说了什么 + 依据（文件:位置 + 原文）+ 建议怎么改 */

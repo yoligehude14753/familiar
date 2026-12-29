@@ -3,12 +3,12 @@
 // models.engine_plan / engine_install / engine_progress（本机装 Strata，见文件下半段）。旧的 models.autosetup 只剩「让 Familiar 帮我配」用，进聊闸门不用它。
 // 一次真实请求 5–60 秒，调用超时 ENGINE_MS。旧 Core 没有这些方法：models.list 里没有 autosetup 一项，界面不出现这些入口（hasEngineSetup）。
 // 这里只放类型和纯逻辑，web/test/engineSetup.test.ts 直接测；组件在 components/NoModelEntry.tsx、pages/Models.tsx、components/FirstOpen.tsx。
-import { t } from './i18n'
+import { lang, t } from './i18n'
 import { installFailure } from './installFail'
 import { findJoinLink, parseJoinLink } from './join'
 import { BODY_LEN } from './codes.generated'
 import { findCode, formatCode, normalizeCode } from './shareCode'
-import { availabilityText, hasPreciseRecovery, type ModelRecoveryView } from './modelRecovery'
+import { availabilityText, displayReason, hasPreciseRecovery, type ModelRecoveryView } from './modelRecovery'
 
 export type Engine = {
   kind: string; name: string; base_url: string; where: 'local' | 'lan'; host: string; state: EngineState
@@ -85,19 +85,27 @@ export const engineKindLabel = (kind: string) => {
 /** 「Ollama · 本机」/「vLLM · 192.0.2.20」。本机 = Core 所在的那台机器 */
 export const engineLabel = (e: Pick<Engine, 'name' | 'kind' | 'where' | 'host'>) => `${e.name || engineKindLabel(e.kind)} · ${e.where === 'local' ? t('本机@@engine') : e.host}`
 
+/** 只投影到本次操作对应的引擎，不能用同机的另一行替它显示进度。 */
+export function engineInRecovery(e: Engine, view?: ModelRecoveryView | null) {
+  const r = view?.recovery
+  if (r?.state !== 'running') return false
+  return r.engine_id ? r.engine_id === e.engine_id : !!r.source_id && r.source_id === e.source_id
+}
+
 /** 引擎下面那行小字：在跑且有 Core 认可的聊天模型才写模型名。
  *  不再退回 models[0]——Core 可能只返回 embedding / rerank / 语音等非聊天模型，或明确 chat_capable=false。 */
 export function engineSub(e: Pick<Engine, 'state' | 'models' | 'model' | 'note'> & Pick<Partial<Engine>, 'chat_capable'>): string {
   const model = e.model || ''
   if (e.state === 'running' && model) return model
   if (e.state === 'running' && e.chat_capable === false) return t('引擎运行中，但缺少可聊天的模型')
-  if (e.state === 'running') return e.note || t('引擎运行中，尚未确认可聊天的模型')
+  if (e.state === 'running') return modelMessage(e.note) || t('引擎运行中，尚未确认可聊天的模型')
   if (e.state === 'starting') return t('正在启动，加载模型要一两分钟…')
   if (e.state === 'installing') return t('正在安装引擎和模型…')
   if (e.state === 'no_chat_model') return t('引擎运行中，但缺少可聊天的模型')
-  if (e.state === 'unknown' || e.state === 'not_ready') return e.note || t('暂时无法确认引擎状态')
-  if (e.state === 'stopped') return e.note || t('已安装，未启动')
-  return e.note || t('没有能用的模型')
+  if (e.state === 'unknown' || e.state === 'not_ready') return t('暂时无法确认引擎状态')
+  // stopped.note 在旧 Core 里混有 systemctl/docker 命令和显存探针原文；停机行只展示稳定状态。
+  if (e.state === 'stopped') return t('已安装，未启动')
+  return e.state === 'failed' ? t('启动失败') : t('暂时无法确认引擎状态')
 }
 
 /** 正在起（P11）：容器已经 Up、端口还没就绪，或者模型还在加载。这个挡位下不给「启动」按钮，也不催——Core 会发 models.updated。 */
@@ -120,7 +128,8 @@ export const canAdopt = (e: Pick<Engine, 'state' | 'models' | 'model' | 'registe
  *  老 Core 没有 start_allowed（也没有 models.engine_start）：退回只看 auto_start，免得点了必失败 */
 export const canStart = (e: Pick<Engine, 'state' | 'auto_start' | 'start_allowed'> & Pick<Partial<Engine>, 'actions' | 'chat_capable' | 'engine_id'>) => {
   // 新 Core 显式给 start_and_use 走恢复；外部 systemctl / docker 的合法手动启动给 actions:["start"]，转原启动 RPC。
-  if (Array.isArray(e.actions)) return (e.actions.includes('start_and_use') || e.actions.includes('start')) && e.chat_capable !== false
+  // Core 明确判过手动启动这条路（start_allowed=false，例如忙/显存不够）时，即使动作表里残留 start 也不放行。
+  if (Array.isArray(e.actions)) return e.start_allowed !== false && (e.actions.includes('start_and_use') || e.actions.includes('start')) && e.chat_capable !== false
   return (e.state === 'stopped' || e.state === 'failed') && (e.auto_start === true || e.start_allowed === true)
 }
 
@@ -131,42 +140,52 @@ export function reasonLine(code: string | null | undefined): string {
   if (c === 'busy') return t('已经有别的引擎在运行，等它停下来再试')
   if (c === 'vram') return t('显存不够跑这个模型，换个小一点的')
   if (c === 'port_conflict') return t('这个端口被别的服务占用，先关掉占用端口的程序再试')
-  return c
+  return modelMessage(c)
+}
+
+/** Core 的启动诊断只用于判定，界面只保留用户能采取行动的短原因。 */
+export function conciseStartReason(raw: string | null | undefined): string {
+  const s = typeof raw === 'string' ? raw.trim() : ''
+  if (!s) return ''
+  const stable = reasonLine(s)
+  if (stable !== s) return stable
+  if (/\b(?:sudo\s+(?:-n\s+)?)?systemctl\b|\bdocker\s+start\b|暂未测到模型显存占用/i.test(s)) return ''
+  if (/不自动再启动|已经有.+(?:在运行|正在加载)|已有.+(?:在运行|正在加载)/.test(s)) return reasonLine('busy')
+  if (/放不下|显存不够|显存不足|需要约.+显存|实测空闲显存|out of memory|\boom\b/i.test(s)) return reasonLine('vram')
+  return modelMessage(s)
 }
 
 /** 停着、而且 Core 说这台机器现在起不来：把原因写在那一行下面（显存不够 / 已经有别的在跑 / 得先挑权重）。在跑的返回空串。
- *  新 Core 判过手动启动这条路（start_allowed）：放行就不写「起不来」（那些话只对自动拉起成立）；拒绝就优先用它同时给的
- *  auto_start_reason（带实测数字，如「约 9 GB，实测空闲显存 2 GB」），没有才按 start_blocked 的码换一句。
- *  老 Core 没有 start_allowed：口径与之前一字不改（auto_start !== true 才写 auto_start_reason）。 */
+ *  新 Core 判过手动启动这条路（start_allowed）：放行就不写「起不来」；拒绝优先按 start_blocked 稳定码说。
+ *  老 Core 没有稳定码时从 auto_start_reason 只提取 busy / vram，执行命令和探针数字不上屏。 */
 export function startBlocked(e: Pick<Engine, 'state' | 'auto_start' | 'auto_start_reason' | 'start_allowed' | 'start_blocked'>): string {
   // failed 也算「没在跑」：上次起失败了，能不能再试还是 Core 说了算（下次点「启动」它自己会重新判资源）
   if (e.state !== 'stopped' && e.state !== 'failed') return ''
-  // 新 Core 若已经明确给出动作列表，有 start_and_use 就是放行，没有就按 Core 的原因/阻塞码说
-  if (Array.isArray((e as Pick<Partial<Engine>, 'actions'>).actions)) {
-    const acts = (e as Pick<Partial<Engine>, 'actions'>).actions!
-    if (acts.includes('start_and_use') || acts.includes('start')) return ''
-    const detail = (e.auto_start_reason ?? '').trim()
-    const code = typeof e.start_blocked === 'string' ? e.start_blocked : ''
-    return detail || reasonLine(code)
-  }
-  if (e.start_allowed === true) return ''
   const detail = (e.auto_start_reason ?? '').trim()
   const code = typeof e.start_blocked === 'string' ? e.start_blocked : ''
-  if (e.start_allowed === false) return detail || reasonLine(code)
-  return e.auto_start !== true ? detail || reasonLine(code) : ''
+  const acts = (e as Pick<Partial<Engine>, 'actions'>).actions
+  // start_allowed=false 是 Core 实测后拦下来的结论；哪怕 actions 里还留着旧的 ["start"]，也要把原因说出来。
+  if (e.start_allowed === false) return reasonLine(code) || conciseStartReason(detail)
+  // 新 Core 若已经明确给出动作列表，有 start_and_use 就是放行，没有就按 Core 的原因/阻塞码说
+  if (Array.isArray(acts)) {
+    if (acts.includes('start_and_use') || acts.includes('start')) return ''
+    return reasonLine(code) || conciseStartReason(detail)
+  }
+  if (e.start_allowed === true) return ''
+  return e.auto_start !== true ? reasonLine(code) || conciseStartReason(detail) : ''
 }
 
-/** 点「启动」没起来时给人看的原因：Core 拦下来的 auto_start_reason 优先，其次 reason；都没有就是空串（端上补通用一句） */
-export const startError = (r: EngineStartResult | null | undefined) => r?.auto_start_reason || r?.reason || ''
+/** 点「启动」没起来时给人看的原因：auto_start_reason / reason 都经过同一层用户文案收敛。 */
+export const startError = (r: EngineStartResult | null | undefined) => conciseStartReason(r?.auto_start_reason) || conciseStartReason(r?.reason)
 
 /** 点「启动」的结果变成一句话（EngineList 的「启动」按钮下面那行）。新契约的 reason 是枚举码、不是句子，所以按码换文案：
  *  busy / vram 各一句（这两条用户能自己做点什么），其余字符串是 Core 自己写的说明，原样用（不翻译、不改写）。
  *  起来了回「正在启动…」：拉起是异步的，真正在跑由 Core 发 models.updated 后重问 discover 才知道。
- *  老 Core 没有 ok / starting，release 前的老形状（started / state / auto_start_reason）走 startError 兜底，一句话都不丢。 */
+ *  老 Core 没有 ok / starting，release 前的老形状（started / state / auto_start_reason）也走同一层收敛。 */
 export function startLine(r: EngineStartResult | null | undefined): string {
   if (!r) return t('没启动，再试一次')
   if (r.ok === true && r.starting !== false) return t('正在启动…')
-  const code = reasonLine(r.reason) // busy / vram 换成人话；其余字符串原样
+  const code = conciseStartReason(r.reason) // busy / vram 换成人话；执行命令和探针原文不上屏
   if (code) return code
   if (r.ok === true) return t('正在启动…') // 只回 ok、没回 starting 的 Core：按起来了算
   return startError(r) || t('没启动，再试一次')
@@ -178,6 +197,22 @@ export function sortEngines<T extends Pick<Engine, 'where' | 'state'>>(list: T[]
   return list.map((e, i) => ({ e, i })).sort((a, b) => rank(a.e) - rank(b.e) || a.i - b.i).map((x) => x.e)
 }
 
+/** 来源列表里的“本机”只指独立用户来源；platform 是逻辑分组，即使它恰好绑定本机 Provider 也不叫“切回本机”。 */
+export function localActionSourceIds(discover: Pick<DiscoverResult, 'engines'> | null | undefined): Set<string> {
+  const out = new Set<string>()
+  for (const e of discover?.engines ?? []) {
+    if (e.where === 'local' && e.source_id && e.source_id !== 'platform') out.add(e.source_id)
+  }
+  return out
+}
+
+/** 发现行操作的是精确 engine_id。未在用的本机 platform Provider 用“接入并使用”，不把逻辑分组误写成物理“切回本机”。 */
+export function engineForDiscoveryAction(e: Engine, activeId: string | null | undefined, platformModel?: string): Engine {
+  if (e.where !== 'local' || e.source_id !== 'platform') return e
+  const active = activeId === 'platform' && (!platformModel || platformModel === e.model)
+  return active ? e : { ...e, source_id: null }
+}
+
 /** autosetup 的结果变成一句话。lan：这次有没有把局域网也找一遍（只影响「没找到」那句） */
 export function autosetupLine(r: AutosetupResult, lan = false): string {
   const n = r.candidates?.length ?? 0
@@ -185,16 +220,24 @@ export function autosetupLine(r: AutosetupResult, lan = false): string {
     case 'ok': return r.adopted ? t('接上了「{0}」', [r.adopted.name, r.adopted.model].filter(Boolean).join(' · ')) : t('接上了一个模型引擎')
     case 'already': return t('已经有可用的模型')
     case 'choose': return n === 1 ? t('局域网里找到 {0} 个模型引擎，点一下接上@@one', n) : t('局域网里找到 {0} 个模型引擎，点一下接上', n)
-    case 'failed': { const why = r.reason || r.candidates?.find((c) => c.note)?.note; return why ? t('找到了但没通过检查：{0}', why) : t('找到了模型引擎，但没通过检查') }
-    default: return r.reason || (lan ? t('这台机器和局域网里都没找到在运行的模型引擎') : t('这台机器上没找到在运行的模型引擎'))
+    case 'failed': {
+      const why = displayReason(modelMessage(r.reason)) || displayReason(modelMessage(r.candidates?.find((c) => c.note)?.note))
+      if (/^(找到了|Found )/.test(why)) return why
+      return why ? t('找到了但没通过检查：{0}', why) : t('找到了模型引擎，但没通过检查')
+    }
+    default: return displayReason(modelMessage(r.reason)) || (lan
+      ? lang === 'en' ? 'No running model engine found on the Agent Computer or local network.' : 'Agent Computer 和局域网里都没找到在运行的模型引擎'
+      : lang === 'en' ? 'No running model engine found on the Agent Computer.' : 'Agent Computer 上没找到在运行的模型引擎')
   }
 }
 
 /** 进行中的那句 */
-export const searchingLine = (lan: boolean) => (lan ? t('正在找这台机器和局域网里的模型引擎…') : t('正在找这台机器上的模型引擎…'))
+export const searchingLine = (lan: boolean) => lan
+  ? lang === 'en' ? 'Searching the Agent Computer and local network…' : '正在查找 Agent Computer 和局域网里的模型引擎…'
+  : lang === 'en' ? 'Searching the Agent Computer for model engines…' : '正在查找 Agent Computer 上的模型引擎…'
 
 /** adopt 没存上时给人看的原因：Core 的 error，没有就取第一项没过的检查 */
-export const adoptError = (r: AdoptResult) => r.error || r.checks?.find((c) => !c.ok && c.error)?.error || t('没接上，再试一次')
+export const adoptError = (r: AdoptResult) => displayReason(modelMessage(r.error)) || displayReason(modelMessage(r.checks?.find((c) => !c.ok && c.error)?.error)) || t('没接上，再试一次')
 
 /** 机器一行：显卡 · 核数 · 内存（有什么写什么） */
 export const machineLine = (m: Machine | null | undefined) => (!m ? '' : [m.gpu_info, m.cpu_cores ? t('{0} 核', m.cpu_cores) : '', m.mem_gb ? t('{0} GB 内存', Math.round(m.mem_gb)) : ''].filter(Boolean).join(' · '))
@@ -247,18 +290,18 @@ export function parseEntryInput(text: string | null | undefined): EntryInput {
 export type StartFailClass = 'vram' | 'port' | 'model' | 'docker' | 'permission' | 'timeout' | 'crashed' | 'unknown'
 
 const START_FAIL_RULES: [StartFailClass, RegExp][] = [
-  ['vram', /out of memory|oom|insufficient (gpu )?memory|not enough (gpu )?memory|CUDA error: out of memory|ValueError.*memory|显存/i],
+  ['vram', /out of memory|\boom\b|insufficient (gpu )?memory|not enough (gpu )?memory|CUDA error: out of memory|ValueError.*memory|显存/i],
   ['port', /address already in use|port is already allocated|bind.*failed|EADDRINUSE|端口/i],
-  ['model', /no such file|not found.*(weight|model)|failed to load (the )?model|config\.json|safetensors|权重/i],
   ['docker', /cannot connect to the docker daemon|docker: (error|not found)|permission denied while trying to connect to the docker|nvidia-container|runtime.*not found/i],
   ['permission', /permission denied|operation not permitted|EACCES|read-only file system/i],
+  ['model', /no such file|not found.*(weight|model)|failed to load (the )?model|config\.json|safetensors|权重/i],
   ['timeout', /timed out|timeout|deadline exceeded|没在预期时间内/i],
   ['crashed', /exited with code|container .* is not running|terminated|killed|restart/i],
 ]
 
 /** Core 自己分好的码 → 同一套类别（W03 的 start_error.code：missing 就是我们这里的 model） */
 const CORE_START_CODES: Record<string, StartFailClass> = {
-  vram: 'vram', port: 'port', docker: 'docker', missing: 'model', permission: 'permission', timeout: 'timeout', unknown: 'unknown',
+  vram: 'vram', port: 'port', docker: 'docker', missing: 'model', permission: 'permission', timeout: 'timeout',
 }
 
 /** 从原始报错里认出类别：**先认 Core 分好的码**（它已经按同一套关键词分过一遍，我们不重复猜），
@@ -302,7 +345,7 @@ function startErrParts(e: { start_error?: EngineStartError | string | null }): {
 }
 
 /** 启动失败卡的两部分（P11：几秒内看到真原因，而不是盲等 3 分钟）：
- *  line = 分类好的中文原因（+ Core 提炼的那一句），detail = 原始尾部日志（只放进「查看详情」）。
+ *  line = 分类好的用户文案，detail = Core 原文与日志（只放进「查看详情」）。
  *  没有 start_error 返回 null——state 是 failed 但 Core 没给原因时，界面只说「没启动起来」，不编。 */
 export function startFailure(e: Pick<Engine, 'state' | 'start_error'> | null | undefined): { line: string; detail: string | null } | null {
   if (!e) return null
@@ -314,8 +357,7 @@ export function startFailure(e: Pick<Engine, 'state' | 'start_error'> | null | u
   if (!text && !log && !code) return null
   const cls = startFailClass([text, log].filter(Boolean).join('\n'), code)
   const cause = startFailCause(cls)
-  const line = text && !text.includes(cause) ? `${cause} ${text}`.trim() : cause
-  return { line, detail: log || text || null }
+  return { line: cause, detail: modelMessage(log || text) || null }
 }
 
 /** 从 models.updated 的 payload 里抠出安装进度（P11 第二段）：Core 可能把进度放在 payload 本身、payload.progress、
@@ -366,6 +408,8 @@ export type InstallProgress = {
 export const EMPTY_PROGRESS: InstallProgress = { state: 'idle', step: '', text: '' }
 export type EnginePlan = {
   ok: boolean; label?: string; download_gb?: number; minutes?: number; disk_need_gb?: number; gpu?: string; vram_gb?: number; mem_gb?: number
+  vram_need_gb?: number | null; vram_used_gb?: number | null; vram_free_gb?: number | null
+  vram_busy?: boolean; vram_warning?: string
   already_running?: boolean; text?: string; reason?: string; progress?: InstallProgress
   /** 推荐模型（安装确认与 models.recover install_and_use 使用）；旧 Core / 旧计划可能没有。 */
   model?: string; model_id?: string
@@ -479,6 +523,71 @@ export function showInstall(p: EnginePlan | null | undefined): boolean {
   return p.ok
 }
 
+/** 安装卡接管本次安装的进度及重试。保留需要用户挑选的真实模型。 */
+export function installInFocus(plan: EnginePlan | null, view?: ModelRecoveryView | null): boolean {
+  if (!showInstall(plan) && !canForceInstall(plan)) return false
+  const r = view?.recovery
+  if (r?.state === 'running') return r.action === 'install_and_use' || r.stage === 'installing'
+  if (r?.choices?.some((ch) => ch.model && ch.action === 'verify_and_use')) return false
+  return plan?.progress?.state === 'running' || plan?.progress?.state === 'failed'
+    || (r?.action === 'install_and_use' && (r.state === 'failed' || r.state === 'cancelled'))
+}
+
+export function installEngineRows(rows: Engine[], focused: boolean): Engine[] {
+  return sortEngines(rows).filter((e) => !focused || !!e.model || !!e.source_id)
+}
+
+/** 能直接接入的本机引擎优先。没有聊天模型、未获准接入的行不能挡住安装。 */
+export function localEngineToConnect(rows: Engine[], view?: ModelRecoveryView | null) {
+  return rows.find((e) => {
+    if (e.where !== 'local' || e.state !== 'running' || e.chat_capable === false) return false
+    const mode = engineConnectMode(e, view)
+    return mode === 'adopt' || (mode === 'verify_and_use' && !!(e.engine_id || e.source_id))
+  })
+}
+
+export function installPlanLine(p: EnginePlan): string {
+  const name = p.label || enginePlanModel(p)
+  const free = toCount(p.vram_free_gb)
+  const need = toCount(p.vram_need_gb)
+  const busy = !p.unified_memory && (p.vram_busy || (free != null && need != null && free < need))
+  // 旧计划的警告把下载量当成了显存，使用独立的容量字段重新排版。
+  if (busy || p.vram_warning || (lang === 'en' && !modelMessage(p.text))) {
+    const en = lang === 'en'
+    const amounts = [
+      name,
+      p.download_gb && (en ? `Download ~${p.download_gb} GB` : `下载约 ${p.download_gb} GB`),
+      p.disk_need_gb && (en ? `Disk ${p.disk_need_gb} GB` : `磁盘需 ${p.disk_need_gb} GB`),
+      p.minutes && t('约 {0} 分钟', p.minutes),
+    ].filter(Boolean).join(' · ')
+    const short = p.vram_gb != null && need != null && p.vram_gb < need
+    if (!busy && !p.vram_warning) return amounts || installTitle(p, p.progress?.state)
+    const warning = short ? t('显存不够跑这个模型，换个小一点的')
+      : en ? 'GPU memory is in use. Free some before installing.' : '显存当前被占用，请先释放显存再安装。'
+    const numbers = [free != null && (en ? `${free} GB free` : `空闲 ${free} GB`),
+      need != null && (en ? `~${need} GB needed` : `预计需 ${need} GB`)].filter(Boolean).join(' · ')
+    return [amounts, numbers, warning].filter(Boolean).join(' · ')
+  }
+  const text = installMessage(p.text) || installTitle(p, p.progress?.state)
+  return name && !text.includes(name) ? `${name} · ${text}` : text
+}
+
+/** 旧版 Core 曾把异常、响应体和配置说明拼进面向用户的字段。 */
+export function modelMessage(value?: string | null): string {
+  const text = typeof value === 'string' ? value.trim() : ''
+  if (lang === 'en' && /[\u3400-\u9fff]/.test(text)) return ''
+  if (/[\r\n{}]|\b(?:\w+(?:Error|Exception)|Traceback)\b|\berror\s*:|Expecting value: line|database is locked|\[Errno \d+\]|Incorrect API key provided|\bsk-[\w-]+|\bHTTP\s+\d{3}\b|所有模型\/provider/i.test(text)) return ''
+  if (/(?:^|\s)at \S+ \(|(?:^|[\s（:："'])(?:\/(?:[^/\s]+\/)+|[a-z]:[\\/])|\.toml\b|familiar\.env|token_file|finish_reason|max_tokens|keep_alive|PAM_CONTEXT_TIER|first_token_timeout_s|JSON Schema/i.test(text)) return ''
+  if (/引擎自报 未知|资源租约|资源协调器|凭据文件|shared resource lease|credential file|resource authority/i.test(text)) return ''
+  return text
+}
+
+/** 安装器旧日志中可能包含命令、环境变量和下载地址，不能用作界面文案。 */
+export function installMessage(value?: string | null): string {
+  const text = modelMessage(value)
+  return /install_engine[.]sh|--allow-untested|[a-z][a-z0-9+.-]*:\/\/|www\./i.test(text) || /\b(?:STRATA|ENGINE|HF|XDG|MODELSCOPE|HTTPS?|ALL|NO)_[A-Z0-9_]+\b/i.test(text) ? '' : text
+}
+
 /** 装不了、但值得告诉用户为什么：机器上有显卡 / 是 Mac / 是系统太旧等有明确原因的。
  *  一块显卡都没有的机器（普通云主机）不显示——那里本来就不是跑本机模型的地方，只留填 API key / 口令 */
 export function showUnavailable(p: EnginePlan | null | undefined): boolean {
@@ -507,8 +616,9 @@ export const canForceInstall = (p: EnginePlan | null | undefined) => !!p && !p.o
 /** 装失败时给人看的：原因，加上「接下来怎么办」（Core 按失败分类写好） */
 export function failureLine(p: Pick<InstallProgress, 'text' | 'error' | 'fail_text'> | null | undefined): string {
   if (!p) return ''
-  const why = p.error || p.text || ''
-  return p.fail_text && !why.includes(p.fail_text) ? `${why} ${p.fail_text}`.trim() : why
+  const why = installMessage(p.error || p.text)
+  const next = installMessage(p.fail_text)
+  return next && !why.includes(next) ? `${why} ${next}`.trim() : why
 }
 
 /** 失败分类对应的「原因」半句（下一步由 Core 按分类写好，见 install_engine.sh next_for） */
@@ -517,7 +627,7 @@ export function failCause(cls: FailClass | null | undefined): string {
     case 'network': return t('下载没完成。')
     case 'disk': return t('磁盘空间不够。')
     case 'permission': return t('没有权限写安装位置。')
-    case 'gpu_unsupported': return t('这台机器跑不了本机引擎。')
+    case 'gpu_unsupported': return lang === 'en' ? 'The Agent Computer cannot run this engine.' : 'Agent Computer 无法运行这个引擎。'
     case 'os_version': return t('系统版本太旧。')
     case 'memory': return t('内存不够放下这个模型。')
     case 'memory_untested': return t('内存比官方测过的小。')
@@ -532,18 +642,25 @@ export function failCause(cls: FailClass | null | undefined): string {
  *  分类只认 Core 给的 fail_code、下一步只认 fail_text；Core 没分出类别（unknown / 没给）时 line 是通用一句，端上不按原文猜 */
 export function failureView(p: Pick<InstallProgress, 'text' | 'error' | 'fail_text' | 'fail_code'> | null | undefined): { line: string; detail: string | null } {
   if (!p) return { line: '', detail: null }
-  const raw = (p.error || p.text || '').trim()
-  if (p.fail_code && p.fail_code !== 'unknown' && p.fail_text) return { line: `${failCause(p.fail_code)} ${p.fail_text}`.trim(), detail: raw || null }
+  const raw = installMessage(p.error || p.text)
+  const next = installMessage(p.fail_text)
+  if (p.fail_code === 'cancelled') return { line: '', detail: null }
+  if (p.fail_code && p.fail_code !== 'unknown') {
+    const cause = failCause(p.fail_code)
+    const line = next.includes(cause) ? next : [cause, next].filter(Boolean).join(' ')
+    const detail = raw && !line.includes(raw) && !raw.includes(line) && (!next || !raw.includes(next)) ? raw : null
+    return { line, detail }
+  }
   const f = installFailure(raw)
-  return { line: p.fail_text && !f.line.includes(p.fail_text) ? `${f.line} ${p.fail_text}`.trim() : f.line, detail: f.detail }
+  return { line: next && !f.line.includes(next) ? `${f.line} ${next}`.trim() : f.line, detail: f.detail }
 }
 
 /** 装不了那一行的小字：原因 + 下一步。
  *  WP-2（修 D5 / D10 的重复句）：Core 的 reason（硬件事实）和 fail_text（下一步）有时说的是同一件事，
  *  直接拼会出「这台机器跑不动 Strata 这台机器跑不了 Strata」——两段互相包含时只说一次。 */
 export function unavailableLine(p: EnginePlan): string {
-  const why = (p.reason ?? '').trim()
-  const next = (p.fail_text ?? '').trim()
+  const why = installMessage(p.reason)
+  const next = installMessage(p.fail_text)
   if (!why || !next) return why || next
   return why.includes(next) || next.includes(why) ? why : `${why} ${next}`
 }
@@ -571,18 +688,19 @@ export function engineStatus(e: Pick<Engine, 'state' | 'chat_capable' | 'install
   }
   if (e.state === 'running' && e.chat_capable !== false && e.model) return { label: t('引擎运行中'), tone: 'ok' }
   if (e.state === 'running') return { label: t('引擎运行中，尚未确认'), tone: 'warn' }
-  if (e.state === 'unknown' || e.state === 'not_ready') return { label: t('暂时无法确认引擎状态'), tone: 'warn' }
-  return { label: e.state || t('状态未知'), tone: 'warn' }
+  return { label: t('暂时无法确认引擎状态'), tone: 'warn' }
 }
 
 /** 新 Core 给 actions 时只按 actions；旧 Core 没有 actions 时不冒充新动作。 */
 export function engineCanStartAndUse(e: Engine): boolean {
+  if (e.start_allowed === false) return false
   if (Array.isArray(e.actions)) return e.actions.includes('start_and_use') && e.chat_capable !== false
   return false // 旧 Core 没有 start_and_use 恢复动作：走普通 models.engine_start（canStart 那一路）
 }
 
 /** 外部引擎的普通启动：Core 显式给 actions:["start"] 时转到原 models.engine_start({kind})。 */
 export function engineCanPlainStart(e: Engine): boolean {
+  if (e.start_allowed === false) return false
   return Array.isArray(e.actions) && e.actions.includes('start') && e.chat_capable !== false
 }
 

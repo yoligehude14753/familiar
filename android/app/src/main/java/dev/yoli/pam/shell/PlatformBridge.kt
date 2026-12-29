@@ -5,7 +5,6 @@ package dev.yoli.pam.shell
 
 import android.Manifest
 import android.app.Activity
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,6 +19,8 @@ import dev.yoli.pam.BuildConfig
 import dev.yoli.pam.BuildStamp
 import dev.yoli.pam.Graph
 import dev.yoli.pam.R
+import dev.yoli.pam.awaitClipboardFocus
+import dev.yoli.pam.clipboardText
 import dev.yoli.pam.data.Session
 import dev.yoli.pam.net.AuthApi
 import dev.yoli.pam.net.ConnState
@@ -53,7 +54,7 @@ interface ShellRuntime {
     suspend fun fileDeliver(mode: String, path: String, name: String, mime: String): JsonObject
     fun fileReveal(path: String): Boolean
     fun fileEvict(ids: List<String>): Boolean
-    fun clipboardShareCode(): JsonObject
+    suspend fun clipboardShareCode(): JsonObject
     fun sharePendingSet(code: String): JsonObject
     fun sharePendingClear(code: String?): JsonObject
     fun entryCustomSet(entry: JsonObject?): JsonObject
@@ -86,9 +87,13 @@ object ShellPlatformLogic {
             is Updater.Check.Downloading -> { put("state", "downloading"); put("version", check.version) }
             is Updater.Check.DownloadFailed -> { put("state", "failed"); put("version", check.version) }
             Updater.Check.Failed -> put("state", "failed")
-            is Updater.Check.Off -> { put("state", "off"); put("reason", "no_channel") }
+            is Updater.Check.Off -> { put("state", "off"); put("reason", check.reason) }
             is Updater.Check.WaitingWifi -> { put("state", "downloading"); put("version", check.version) }
-            is Updater.Check.NewerInstalled -> { put("state", "off"); put("reason", "dev_build") }
+            is Updater.Check.NewerInstalled -> {
+                put("state", "newer_installed")
+                put("installed", check.installed)
+                put("latest", check.latest)
+            }
             is Updater.Check.InstallFailed -> {
                 put("state", "install_failed")
                 put("reason", when (check.reason) {
@@ -248,11 +253,11 @@ class AndroidShellRuntime(
         return true
     }
 
-    override fun clipboardShareCode(): JsonObject {
-        val text = runCatching {
-            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()
-        }.getOrNull()
+    override suspend fun clipboardShareCode(): JsonObject {
+        val text = activityProvider()?.let { activity ->
+            activity.window.decorView.awaitClipboardFocus()
+            activity.clipboardText()?.toString()
+        }
         val code = ShareCode.find(text)?.takeIf { !ShareCode.dismissed(ctx, it) }
         val from = code?.let { ShareCode.findFrom(text) }
         return buildJsonObject {

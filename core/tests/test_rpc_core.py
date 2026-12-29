@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 
@@ -193,9 +194,21 @@ async def test_call_goals_list_returns_list(app):
     assert "goals" in r and isinstance(r["goals"], list)
 
 
-async def test_call_devices_list_returns_list(app):
+async def test_call_devices_list_returns_list(app, monkeypatch):
     rpc = Rpc(app, background=lambda c: asyncio.ensure_future(c))
+    app.auth.note_node("mac1", "macos", "书房")
+    main = threading.get_ident()
+    reads = []
+    devices = app.auth.devices
+
+    def read_devices():
+        reads.append(threading.get_ident())
+        return devices()
+
+    monkeypatch.setattr(app.auth, "devices", read_devices)
     r = await rpc.call("devices.list", {})
     assert "devices" in r and isinstance(r["devices"], list)
+    assert any(d["node_id"] == "mac1" and d["name"] == "书房" for d in r["devices"])
+    assert len(reads) == 1 and reads[0] != main
 
 

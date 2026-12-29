@@ -26,17 +26,17 @@ const pending: RecoveryStatus = {
   backup,
 }
 
-test('为什么有这块面板：旧版本的记录 Core 不自己回退（怕丢掉取消之后又收下的东西）', () => {
+test('为什么有这块面板：旧版记录无法确认恢复进度 Core 不自己回退（怕丢掉取消之后又收下的东西）', () => {
   const legacy = recoveryWhat(pending.pending!)
-  assert.match(legacy, /旧版本的记录/)
-  assert.match(legacy, /不会自己回退/) // 不跟用户说「Core 已经替你选好了」
-  assert.match(recoveryWhat({ why: 'rollback_failed', phase: 'applying' }), /回退也没做成/)
-  assert.match(recoveryWhat({ phase: 'committed' }), /换完了、还没收尾/) // 阶段说人话，不出现 committed
-  assert.equal(recoveryWhat({}), '上次换库没有得出结论。要你选一条。')
+  assert.match(legacy, /旧版记录无法确认恢复进度/)
+  assert.match(legacy, /请选择要保留的数据/) // 不跟用户说「Core 已经替你选好了」
+  assert.match(recoveryWhat({ why: 'rollback_failed', phase: 'applying' }), /也没能还原/)
+  assert.match(recoveryWhat({ phase: 'committed' }), /已恢复数据，尚未清理临时文件/) // 阶段说人话，不出现 committed
+  assert.equal(recoveryWhat({}), '请选择要保留的数据。')
 })
 
-test('待决期间写入口关着：说清现在只能读，不摆 Core 内部的资源名', () => {
-  assert.match(recoveryHeldLine(pending.held)!, /现在只能读/)
+test('待决期间写入口关着：说清只能查看，不摆 Core 内部的资源名', () => {
+  assert.match(recoveryHeldLine(pending.held)!, /只能查看/)
   assert.doesNotMatch(recoveryHeldLine(pending.held)!, /workspace|recover:legacy/)
   assert.equal(recoveryHeldLine({}), null)
   assert.equal(recoveryHeldLine(null), null)
@@ -55,14 +55,14 @@ test('二次确认：各说各的后果，按钮用同一句话', () => {
   const keep = recoveryConfirm(pending, 'keep_current')
   assert.equal(keep.title, '保留现在的数据？')
   assert.equal(keep.ok, '保留现在的数据')
-  assert.match(keep.body.join(''), /任何一行都不动/)
+  assert.match(keep.body.join(''), /保留现有数据和恢复前的备份/)
   const restore = recoveryConfirm(pending, 'restore_backup')
   assert.equal(restore.title, '用这份备份恢复？')
   assert.equal(restore.ok, '用这份备份恢复')
   const body = restore.body.join('')
   assert.match(body, /备份之后的变化会丢掉/) // 破坏性后果必须先说
   assert.match(body, /2026/)
-  assert.match(body, /自动备份当前状态/)
+  assert.match(body, /自动备份当前数据/)
   // 没有备份对象时不说具体时间，也不编一个
   assert.doesNotMatch(recoveryConfirm({ pending: { backup_id: 'bak_9' }, backup: null }, 'restore_backup').body.join(''), /2026/)
 })
@@ -80,7 +80,7 @@ test('待决期间的写操作被关着：recovery_pending 有自己的说法，
 test('面板：待决时出现，两条路都在，备份和时间写清；二次确认要先点才出', () => {
   const html = render(pending)
   const t = textOf(html)
-  for (const s of ['上次换库没有做完', '旧版本的记录', '现在只能读', '可以回到的备份', '3 MB', '2026']) assert.ok(t.includes(s), `缺「${s}」`)
+  for (const s of ['上次数据恢复没有完成', '旧版记录无法确认恢复进度', '只能查看', '可以回到的备份', '3 MB', '2026']) assert.ok(t.includes(s), `缺「${s}」`)
   assert.deepEqual(buttons(html), ['保留现在的数据', '用这份备份恢复'])
   assert.doesNotMatch(t, /备份之后的变化会丢掉/) // 点之前不弹二次确认
 })

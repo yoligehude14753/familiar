@@ -1330,14 +1330,22 @@ class ProactiveWork:
         if not isinstance(f, dict) or not str(f.get("title") or "").strip():
             return None
         from ..tools.cron import cron_until
+        from ..tasking.temporal import infer_ephemeral_task_until
 
         t = w["trigger"]
         src = {"by": "proactive_work", "work_id": w["work_id"], "trigger_kind": t.get("kind") or "", "trigger_ref": t.get("ref") or "",
                "trigger_summary": str(t.get("summary") or "")[:200], "plan": (w["brief"].get("plan") or {}).get("plan_id"), "claim_ids": w["claim_ids"][:10]}
+        title = str(f["title"]).strip()[:120]
+        prompt = str(f.get("prompt") or f["title"])
+        schedule_key = str(f.get("schedule_key") or "")
+        done_when = str(f.get("done_when") or "")
+        object_key = str(f.get("object_key") or "")
         try:
-            r = self.app.tasks.track(str(f["title"]).strip()[:120], str(f.get("prompt") or f["title"]), str(f.get("schedule_key") or ""),
-                                     done_when=str(f.get("done_when") or ""), object_key=str(f.get("object_key") or ""),
-                                     until_at=cron_until(self.app, f.get("until")), goal_id=goal["goal_id"] if goal else None, source=src, announce=False)
+            until_at = cron_until(self.app, f.get("until"))
+            if until_at is None:
+                until_at, _ = infer_ephemeral_task_until(title, prompt, done_when, object_key, schedule_key=schedule_key, created_at=now(), tz=self.app.tasks.tz)
+            r = self.app.tasks.track(title, prompt, schedule_key, done_when=done_when, object_key=object_key,
+                                     until_at=until_at, goal_id=goal["goal_id"] if goal else None, source=src, announce=False)
         except (ValueError, KeyError) as e:
             wf.code("follow", {"error": str(e)}, status="failed")
             self._log(wf.run_id, w["work_id"], "follow_failed", str(e))

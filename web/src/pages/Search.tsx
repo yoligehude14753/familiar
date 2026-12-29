@@ -32,6 +32,7 @@ const FIRST = { chat: 5, side: 5 } as Record<string, number> // 其余组先显�
 const FIRST_DEFAULT = 3
 const MORE_PAGE = 20
 const MAX_PAGE = 50 // Core search limit 上限
+export const SEARCH_MATCH_BEFORE = 12
 
 type Item = {
   type: string; id: string; title: string; snippet: string; ts: number | null
@@ -62,13 +63,48 @@ function remember(q: string) {
   const a = [s, ...loadRecent().filter((x) => x !== s)].slice(0, RECENT_MAX); saveRecent(a); return a
 }
 
+function normalizedSearchText(text: string): { source: string; rawOffsets: number[] | null } | null {
+  const normalized = text.normalize('NFKC').toLowerCase()
+  if (normalized.length === text.length) return { source: normalized, rawOffsets: null }
+  const clusters: { start: number; text: string }[] = []
+  let raw = 0
+  for (const char of text) {
+    if (/\p{M}/u.test(char) && clusters.length) clusters[clusters.length - 1].text += char
+    else clusters.push({ start: raw, text: char })
+    raw += char.length
+  }
+  const parts: string[] = [], rawOffsets: number[] = []
+  for (const cluster of clusters) {
+    const part = cluster.text.normalize('NFKC').toLowerCase()
+    parts.push(part)
+    for (let i = 0; i < part.length; i++) rawOffsets.push(cluster.start)
+  }
+  const source = parts.join('')
+  return source === normalized ? { source, rawOffsets } : null
+}
+
 /** 在文字里把所有 terms 的出现包成 <mark>（NFKC + 忽略大小写；重叠/相邻合并）。在客户端做，避免 Python 与 UTF-16 下标不一致 */
 export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   if (!text || !terms.length) return <>{text}</>
-  const low = text.normalize('NFKC').toLowerCase()
-  const src = low.length === text.length ? low : text.toLowerCase() // NFKC 改了长度时退回逐字小写，保证下标对齐
+  const mapped = normalizedSearchText(text)
+  if (!mapped) return <>{text}</>
+  const { source, rawOffsets } = mapped
   const spans: [number, number][] = []
-  for (const w of terms) { if (!w) continue; let i = src.indexOf(w); while (i >= 0) { spans.push([i, i + w.length]); i = src.indexOf(w, i + w.length) } }
+  for (const w of terms) {
+    const needle = w.normalize('NFKC').toLowerCase()
+    if (!needle) continue
+    let i = source.indexOf(needle)
+    while (i >= 0) {
+      if (!rawOffsets) spans.push([i, i + needle.length])
+      else {
+        const start = rawOffsets[i]
+        let endAt = i + needle.length
+        while (endAt < rawOffsets.length && rawOffsets[endAt] === start) endAt++
+        spans.push([start, endAt < rawOffsets.length ? rawOffsets[endAt] : text.length])
+      }
+      i = source.indexOf(needle, i + needle.length)
+    }
+  }
   if (!spans.length) return <>{text}</>
   spans.sort((a, b) => a[0] - b[0])
   const merged: [number, number][] = []
@@ -77,6 +113,21 @@ export function Highlight({ text, terms }: { text: string; terms: string[] }) {
   merged.forEach(([a, b], k) => { if (a > p) out.push(text.slice(p, a)); out.push(<mark key={k}>{text.slice(a, b)}</mark>); p = b })
   if (p < text.length) out.push(text.slice(p))
   return <>{out}</>
+}
+
+/** 两行摘录从匹配词附近开始，避免窄屏的 CSS 截断先藏掉命中文字。 */
+export function focusSearchSnippet(text: string, terms: string[]): string {
+  if (!text || !terms.length) return text
+  const mapped = normalizedSearchText(text)
+  if (!mapped) return text
+  const { source, rawOffsets } = mapped
+  const positions = terms.map((term) => source.indexOf(term.normalize('NFKC').toLowerCase())).filter((p) => p >= 0)
+  const matched = positions.length ? Math.min(...positions) : -1
+  if (matched < 0) return text
+  const pos = rawOffsets ? rawOffsets[matched] : matched
+  const prefix = Array.from(text.slice(0, pos))
+  if (prefix.length <= SEARCH_MATCH_BEFORE) return text
+  return '…' + prefix.slice(-SEARCH_MATCH_BEFORE).join('') + text.slice(pos)
 }
 
 /** 时间：今天/昨天 + 24 小时制时分，其余月日 + 时分（同 Android whenText / fmtDay，英文也用 24 小时制） */
@@ -399,7 +450,7 @@ function SearchPanel({ palette = false }: { palette?: boolean }) {
                         onMouseMove={hover(idx)} onClick={() => pick(it)}>
                         <span className="as-ic">{it.type === 'artifact' ? <FileBadge ext={it.ext || ''} size={20} /> : <Icon name={meta.icon} size={20} />}</span>
                         <span className="as-txt">
-                          <span className={`t-body as-a ${l.clamp ? 'clamp2' : 'ellipsis'}`}><Highlight text={l.a} terms={terms} /></span>
+                          <span className={`t-body as-a ${l.clamp ? 'clamp2' : 'ellipsis'}`}><Highlight text={l.clamp ? focusSearchSnippet(l.a, terms) : l.a} terms={terms} /></span>
                           {l.b && l.a !== l.b && <span className="t-caption as-b ellipsis">{l.hb ? <Highlight text={l.b} terms={terms} /> : l.b}</span>}
                         </span>
                       </div>

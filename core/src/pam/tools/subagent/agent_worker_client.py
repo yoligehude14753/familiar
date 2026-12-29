@@ -11,11 +11,13 @@ import json
 import logging
 import os
 import re
+import shutil
 import sys
 import threading
 from collections.abc import Mapping
 from typing import Any
 
+from ...runtime.capabilities import host_cli_max_concurrency
 from .agent_worker_runtime import (
     AgentWorkerRuntime,
     ClaimedTask,
@@ -27,15 +29,16 @@ from .agent_worker_runtime import (
 
 log = logging.getLogger("pam.tools.subagent.agent_worker_client")
 MAX_FRAME_BYTES = 2 * 1024 * 1024
-WORKER_CAPABILITIES = ("agent.computer.dsh",)
-PROJECT_SCOPE_ERROR = (
-    "local_project_unavailable: 这台电脑没有可用的本机项目目录映射，"
-    "Worker 未启动 DSH，也没有接收或上传项目路径。"
-)
-ATTACHMENT_SCOPE_ERROR = (
-    "local_attachment_unavailable: 远程 DSH Worker 不接收本机附件路径，"
-    "请在本机执行该任务。"
-)
+DSH_CAPABILITY = "agent.computer.dsh"
+CODEX_CAPABILITY = "agent.computer.codex"
+MAX_CAPABILITIES = 64
+NODE_HEARTBEAT_INTERVAL_S = 20.0
+PROJECT_SCOPE_ERROR = "这台电脑找不到对应的项目文件夹，请先选择项目目录。"
+ATTACHMENT_SCOPE_ERROR = "另一台设备无法读取本地附件，请在附件所在的设备上运行任务。"
+SCOPE_ERRORS_EN = {
+    PROJECT_SCOPE_ERROR: "Select the matching project folder on the device running this task.",
+    ATTACHMENT_SCOPE_ERROR: "Run the task on the device where the attachments are stored.",
+}
 
 
 class WorkerTransportError(RuntimeError):
@@ -54,6 +57,10 @@ class StdioRpcBridge:
         self._next_id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self.stop = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._queue: asyncio.Queue[str | None] | None = None
+        self._reader_started = False
+        self._reader_thread: threading.Thread | None = None
 
     def _write(self, frame: Mapping[str, Any]) -> None:
         raw = json.dumps(dict(frame), ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -61,8 +68,8 @@ class StdioRpcBridge:
             self._output.write(raw + "\n")
             self._output.flush()
 
-    async def request(self, method: str, params: Mapping[str, Any]) -> dict:
-        if self.stop.is_set():
+    async def request(self, method: str, params: Mapping[str, Any], *, allow_stopped: bool = False) -> dict:
+        if self.stop.is_set() and not allow_stopped:
             raise WorkerTransportError("offline", "主机连接已断开")
         loop = asyncio.get_running_loop()
         self._next_id += 1
@@ -78,10 +85,50 @@ class StdioRpcBridge:
             raise WorkerTransportError("bad_reply", "RPC reply must be an object")
         return reply
 
+    def _push_line(self, line: str | None) -> None:
+        queue = self._queue
+        if queue is not None:
+            queue.put_nowait(line)
+
+    def _start_reader_thread(self, loop: asyncio.AbstractEventLoop) -> None:
+        if self._reader_started:
+            return
+        self._reader_started = True
+        self._loop = loop
+        self._queue = asyncio.Queue()
+
+        def _reader() -> None:
+            try:
+                while not self.stop.is_set():
+                    line = self._input.readline()
+                    if not line:
+                        break
+                    try:
+                        loop.call_soon_threadsafe(self._push_line, line)
+                    except RuntimeError:
+                        return
+            except (OSError, ValueError, RuntimeError):
+                pass
+            finally:
+                try:
+                    loop.call_soon_threadsafe(self._push_line, None)
+                except RuntimeError:
+                    pass
+
+        thread = threading.Thread(target=_reader, name="pam-worker-stdio-reader", daemon=True)
+        self._reader_thread = thread
+        thread.start()
+
     async def read_replies(self) -> None:
-        """One reader resolves concurrent heartbeats and terminal RPC replies."""
+        """One daemon reader resolves concurrent heartbeats and terminal RPC replies; close() wakes it up."""
+        loop = asyncio.get_running_loop()
+        self._start_reader_thread(loop)
+        queue = self._queue
+        assert queue is not None
         while not self.stop.is_set():
-            line = await asyncio.to_thread(self._input.readline)
+            line = await queue.get()
+            if self.stop.is_set():
+                return
             if not line:
                 self.close()
                 return
@@ -119,9 +166,19 @@ class StdioRpcBridge:
                     future.set_exception(WorkerTransportError("remote_error", str(error or "remote error")))
 
     def close(self) -> None:
-        if self.stop.is_set():
-            return
         self.stop.set()
+        close_input = getattr(self._input, "close", None)
+        if callable(close_input):
+            try:
+                close_input()
+            except (AttributeError, OSError, RuntimeError, ValueError):
+                pass
+        loop, queue = self._loop, self._queue
+        if loop is not None and queue is not None:
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, None)
+            except RuntimeError:
+                pass
         for future in tuple(self._pending.values()):
             if not future.done():
                 future.set_exception(WorkerTransportError("offline", "主机连接已断开"))
@@ -266,34 +323,119 @@ def _integer(row: dict, key: str) -> int:
     return value
 
 
+def _command_available(command: list[str] | tuple[str, ...], *, which=None) -> bool:
+    """真实检测可执行文件（绝对路径 / 带目录分隔符检查文件可执行，裸命令查 PATH）。"""
+    if not command or not isinstance(command[0], str) or not command[0]:
+        return False
+    resolver = shutil.which if which is None else which
+    executable = command[0]
+    if os.path.sep in executable or (os.path.altsep and os.path.altsep in executable):
+        return os.path.isfile(executable) and os.access(executable, os.X_OK)
+    return resolver(executable) is not None
+
+
+def _resolve_executor_commands(start: dict) -> tuple[tuple[str, ...] | None, tuple[str, ...] | None]:
+    raw_dsh = start.get("dsh_command")
+    dsh_command: tuple[str, ...] | None = None
+    if raw_dsh is not None:
+        if not isinstance(raw_dsh, list) or not all(isinstance(x, str) and x for x in raw_dsh):
+            raise ValueError("dsh_command must be a string array")
+        if raw_dsh and _command_available(raw_dsh):
+            dsh_command = tuple(raw_dsh)
+    raw_codex = start.get("codex_command")
+    enabled = start.get("codex_enabled", start.get("enable_codex"))
+    if enabled is None and isinstance(start.get("codex"), bool):
+        enabled = start.get("codex")
+    executors = start.get("executors")
+    if enabled is None and isinstance(executors, (list, tuple)):
+        enabled = any(str(item) in ("codex", CODEX_CAPABILITY) for item in executors)
+    codex_command: tuple[str, ...] | None = None
+    if raw_codex is not None:
+        if not isinstance(raw_codex, list) or not raw_codex or not all(isinstance(x, str) and x for x in raw_codex):
+            raise ValueError("codex_command must be a non-empty string array")
+        if enabled is not False and _command_available(raw_codex):
+            codex_command = tuple(raw_codex)
+    elif enabled:
+        if _command_available(["codex"]):
+            codex_command = ("codex",)
+    return dsh_command, codex_command
+
+
+def _worker_capability_list(
+    dsh_command: tuple[str, ...] | None,
+    codex_command: tuple[str, ...] | None,
+    project_roots: Mapping[str, str],
+) -> list[str]:
+    capabilities: list[str] = []
+    for base, command in ((DSH_CAPABILITY, dsh_command), (CODEX_CAPABILITY, codex_command)):
+        if command is None:
+            continue
+        capabilities.append(base)
+        capabilities.extend(f"{base}.project:{project_id}" for project_id in project_roots)
+    if len(capabilities) > MAX_CAPABILITIES:
+        raise ValueError(f"total capabilities must not exceed {MAX_CAPABILITIES}")
+    return capabilities
+
+
+async def _node_heartbeat_loop(bridge: Any, *, interval: float | None = None) -> None:
+    step = NODE_HEARTBEAT_INTERVAL_S if interval is None else interval
+    while not bridge.stop.is_set():
+        try:
+            await asyncio.wait_for(bridge.stop.wait(), timeout=step)
+            return
+        except asyncio.TimeoutError:
+            pass
+        if bridge.stop.is_set():
+            return
+        try:
+            await bridge.request("agent_worker.heartbeat", {})
+        except asyncio.CancelledError:
+            raise
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError, WorkerTransportError) as exc:
+            log.warning("worker node heartbeat failed: %s", type(exc).__name__)
+
+
 async def _run(start: dict) -> int:
     worker_id = start.get("worker_id")
-    dsh_command = start.get("dsh_command")
     workspace = start.get("workspace")
     project_roots = _validate_project_roots(start.get("project_roots", {}))
-    max_concurrency = start.get("max_concurrency", 1)
+    max_concurrency = start["max_concurrency"] if "max_concurrency" in start else host_cli_max_concurrency()
     if not isinstance(worker_id, str) or not worker_id:
         raise ValueError("worker_id is required")
-    if not isinstance(dsh_command, list) or not dsh_command or not all(isinstance(x, str) and x for x in dsh_command):
-        raise ValueError("dsh_command must be a non-empty string array")
     if not isinstance(workspace, str) or not workspace:
         raise ValueError("workspace is required")
-    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or not 1 <= max_concurrency <= 4096:
-        raise ValueError("max_concurrency must be an integer between 1 and 4096")
+    if max_concurrency is not None and (type(max_concurrency) is not int or max_concurrency < 1):
+        raise ValueError("max_concurrency must be a positive integer or null")
+    dsh_command, codex_command = _resolve_executor_commands(start)
+    if dsh_command is None and codex_command is None:
+        raise ValueError("no available agent executor (dsh/codex)")
+    capabilities = _worker_capability_list(dsh_command, codex_command, project_roots)
     bridge = StdioRpcBridge()
     reader = asyncio.create_task(bridge.read_replies())
+    heartbeat_task: asyncio.Task | None = None
+    registered = False
     try:
-        capabilities = [*WORKER_CAPABILITIES, *(f"agent.computer.dsh.project:{pid}" for pid in project_roots)]
-        await bridge.request("agent_worker.register", {
+        register_reply = await bridge.request("agent_worker.register", {
             "capabilities": capabilities,
             "max_concurrency": max_concurrency,
         })
+        registered = True
+        node = register_reply.get("node") if isinstance(register_reply, dict) else None
+        lease_seconds = node.get("lease_seconds") if isinstance(node, dict) else None
+        interval = (
+            float(lease_seconds) / 3.0
+            if isinstance(lease_seconds, (int, float)) and not isinstance(lease_seconds, bool)
+            and float(lease_seconds) > 0
+            else None
+        )
+        heartbeat_task = asyncio.create_task(_node_heartbeat_loop(bridge, interval=interval))
         runtime = AgentWorkerRuntime(
             MacWorkerApi(bridge, project_roots),
             RunnerConfig(
                 worker_id=worker_id,
                 max_concurrency=max_concurrency,
-                dsh_command=tuple(dsh_command),
+                dsh_command=dsh_command or (),
+                codex_command=codex_command,
                 workdir=workspace,
                 poll_interval=0.5,
             ),
@@ -301,6 +443,18 @@ async def _run(start: dict) -> int:
         await runtime.run(bridge.stop)
         return 0
     finally:
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
+            await asyncio.gather(heartbeat_task, return_exceptions=True)
+        if registered:
+            try:
+                try:
+                    pending = bridge.request("agent_worker.unregister", {}, allow_stopped=True)
+                except TypeError:
+                    pending = bridge.request("agent_worker.unregister", {})
+                await asyncio.wait_for(pending, timeout=1.0)
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError, asyncio.TimeoutError):
+                pass
         bridge.close()
         await asyncio.gather(reader, return_exceptions=True)
 

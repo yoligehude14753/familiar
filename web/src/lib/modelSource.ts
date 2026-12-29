@@ -10,12 +10,12 @@ export interface PaidAsk { source: { id: string; name: string }; primary?: { id:
 export type PaidPolicy = 'ask' | 'allow' | 'never'
 export interface FreeCompute { state: 'on' | 'off'; name?: string; id?: string | null; in_order?: boolean }
 
-/** W2-T4：本地自有来源绑定的物理资源（models.list.sources[].resource） */
+/** W2-T4：本地自有来源绑定的并发资源（models.list.sources[].resource） */
 export interface SourceResource { resource_id: string; max_inflight: number; auto?: boolean }
 export const MAX_INFLIGHT_MIN = 1
-export const MAX_INFLIGHT_MAX = 64
+export const MAX_INFLIGHT_MAX = 4096
 
-/** 可选物理并发上限输入：1–64 整数；空 / 非法返回 null（按自动，不给 Core 发）。 */
+/** 可选并发上限输入：1–4096 整数（对齐 Core 的范围）；空 / 非法返回 null（按自动，不给 Core 发）。 */
 export function parseMaxInflight(raw: string | number | null | undefined): number | null {
   if (raw == null) return null
   if (typeof raw === 'string' && !raw.trim()) return null

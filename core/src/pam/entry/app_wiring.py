@@ -162,6 +162,13 @@ def jobs(app: "App") -> None:
     gate = app.job_manager.gate
     gate.on_free(app.background._hand_over, ("proactive_work", "loop"))
     gate.on_free(partial(app.proactive.kick, 0), ("proactive_judge",))
+
+    def _ingest_free() -> None:
+        s = getattr(app, "ingest_summarizer", None)
+        if s is not None:
+            s.on_slot_free()
+
+    gate.on_free(_ingest_free, ("ingest",))
     gate.attach()
     gate.hooks["proactive_work"] = app.proactive_work.cancel_queued
     gate.hooks["proactive_judge"] = app.proactive.cancel_waiting

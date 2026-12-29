@@ -17,8 +17,10 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { FirstOpen, finishShellFirstOpen, OwnMachineRunner, OwnMachineSetup, OwnMachineSetupView, agentDeployPrompt, clipStateOf, computeWelcomeLine, copyAgentDeployPrompt, looksLikeApiKey, stashForShell, type OwnPhase } from '../src/components/FirstOpen'
+import { FirstOpen, finishShellFirstOpen, joinHelp, OwnMachineRunner, OwnMachineSetup, OwnMachineSetupView, agentDeployPrompt, clipStateOf, computeWelcomeLine, installComputeCode, copyAgentDeployPrompt, looksLikeApiKey, stashForShell, type OwnPhase } from '../src/components/FirstOpen'
 import { installCommand, join } from '../src/lib/ownMachine'
+import { en } from '../src/i18n/en'
+import { dismissCode, isDismissed } from '../src/lib/shareCode'
 
 /** node 的 navigator.userAgent 只有 getter：整块换掉一个可写的替身，渲染完再换回来 */
 const realNavigator = (globalThis as any).navigator
@@ -40,13 +42,81 @@ test('桌面首屏：1+N 标题 + 一句人话同位语，零常驻输入框（�
   const html = render('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15')
   const text = textOf(html)
   assert.ok(text.includes('设置你的 Agent Computer'), '标题按 1+N 说人话')
-  assert.ok(text.includes('Agent Computer 是 24 小时不间断为你服务的电脑'), '首次出现配一句人话同位语（P1 定稿文案）')
+  assert.ok(text.includes('Agent Computer 是 24 小时不间断为你服务的电脑，它帮你运行所有助手服务，并且替你管理各端的设备。'), '首次出现配完整的人话同位语')
+  assert.doesNotMatch(text, /Agent 服务/)
   assert.ok(text.includes('将这台电脑设为我的 Agent Computer'), '主按钮：把「1」定在这台电脑上')
+  assert.ok(text.includes('在哪里获取加入链接？'))
+  assert.equal(en['在哪里获取加入链接？'], 'Where do I get a join link?')
+  assert.equal(en['设置你的 Agent Computer'], 'Set up your Agent Computer')
+  assert.equal(en['将这台电脑设为我的 Agent Computer'], 'Make this computer my Agent Computer')
+  assert.equal(en['连接我已有的 Agent Computer'], 'Connect my existing Agent Computer')
   assert.ok(text.includes('连接我已有的 Agent Computer'), '次按钮：连已有的那台「1」')
   assert.ok(text.includes('部署到远程 / 云端主机'), '底部弱化入口：部署到远程 / 云端主机')
   assert.ok(!html.includes('<input'), '零常驻输入框：一进来一个输入框都不画（点开次按钮才出）')
   assert.ok(!text.includes('扫码加入'), '桌面不是手机：不给扫码主按钮')
   assert.ok(!text.includes('相册'), '相册只在扫码取景层里，不在首屏')
+})
+
+test('Mac 首帧按已过滤的口令一次画出欢迎卡和安装按钮，空剪贴板和已处理口令保持普通首屏', () => {
+  const g = globalThis as any
+  const { webkit, __PAM_NATIVE__ } = g
+  const seen = localStorage.getItem('pam.share.seen')
+  const code = 'FAMILIAR-7KQ2-7KQ2-7KQ2-7KQ2'
+  const firstPaint = (clipboard: string | null, pending: string | null = null) => {
+    g.__PAM_NATIVE__ = { platform: 'macos', group: false, firstOpen: true, session: null, session_pending: false,
+      capabilities: ['local_core'], first_open_clipboard_code: clipboard, pending_share_code: pending }
+    return textOf(render('Macintosh'))
+  }
+  try {
+    g.webkit = { messageHandlers: { pam: { postMessage() {} } } }
+    localStorage.removeItem('pam.share.seen')
+    const plain = firstPaint(null)
+    assert.match(plain, /将这台电脑设为我的 Agent Computer/)
+    assert.doesNotMatch(plain, /剪贴板里有一条算力链接|安装并自动接上算力|Mac 版/)
+    assert.equal(firstPaint(null, code), plain, '深链暂存不冒充剪贴板')
+    const linked = firstPaint(code)
+    assert.match(linked, /剪贴板里有一条算力链接/)
+    assert.match(linked, /安装并自动接上算力/)
+    assert.doesNotMatch(linked, /将这台电脑设为我的 Agent Computer/)
+    for (const invalid of ['null', '{}', '"string"', '42']) {
+      localStorage.setItem('pam.share.seen', invalid)
+      assert.equal(firstPaint(code), linked, '损坏的已处理列表不能阻止首屏渲染')
+    }
+    localStorage.setItem('pam.share.seen', JSON.stringify([null, false, {}, 'other', code]))
+    assert.equal(isDismissed(code), true)
+    dismissCode(code)
+    assert.deepEqual(JSON.parse(localStorage.getItem('pam.share.seen')!), [code, 'other'])
+    localStorage.setItem('pam.share.seen', JSON.stringify([code]))
+    assert.equal(firstPaint(code), plain)
+  } finally {
+    if (seen === null) localStorage.removeItem('pam.share.seen')
+    else localStorage.setItem('pam.share.seen', seen)
+    Object.assign(g, { webkit, __PAM_NATIVE__ })
+  }
+})
+
+test('确认粘贴 B 后，首帧 A 和迟到的剪贴板检查均不能改写交给壳的口令', async () => {
+  const g = globalThis as any
+  const { webkit, __PAM_NATIVE__ } = g
+  const a = 'FAMILIAR-7KQ2-7KQ2-7KQ2-7KQ2', b = 'FAMILIAR-R3WB-R3WB-R3WB-R3WB'
+  const clip = { code: a, state: 'unknown', label: '' } as const
+  const writes: string[] = []
+  try {
+    g.__PAM_NATIVE__ = { platform: 'macos', firstOpen: true, capabilities: ['local_core', 'share_code'] }
+    g.webkit = { messageHandlers: { pam: { postMessage(m: any) { if (m.type === 'share.pending.set') writes.push(m.code) } } } }
+    assert.equal(installComputeCode('', clip), a)
+    const late = Promise.resolve({ ...clip, state: 'online' as const })
+    assert.equal(stashForShell(installComputeCode(b, clip)), true)
+    assert.equal(installComputeCode(b, await late), b)
+    assert.equal(installComputeCode(b, { ...clip, state: 'invalid' }), b)
+    assert.equal(installComputeCode('', { ...clip, state: 'invalid' }), '')
+    assert.deepEqual(writes, [b])
+    const s = src()
+    assert.match(s, /savePendingCode\(code\)\s+setChosenCode\(code\)/)
+    assert.doesNotMatch(s.slice(s.indexOf('const keepCompute'), s.indexOf('const copyForApp')), /stashForShell/)
+    assert.match(s, /const installCode = installComputeCode\(chosenCode, clip\)/)
+    assert.match(s, /r.interrupted && !resumeTried.current.*void install\(\)/)
+  } finally { Object.assign(g, { webkit, __PAM_NATIVE__ }) }
 })
 
 test('桌面壳不带本机 Core 时可以连接已有主机，不出现扫码或安装本机按钮', () => {
@@ -81,6 +151,14 @@ test('壳拒绝完成首启时能重试，桥无响应也能退出，重试不�
   } finally { Object.assign(g, { webkit, __PAM_NATIVE__ }) }
 })
 
+test('桌面与手机展开粘贴框后只指向可见输入框，保留加入链接的生成路径和有效期', () => {
+  assert.match(joinHelp(false), /点「连接我已有的 Agent Computer」粘贴进来/)
+  assert.equal(joinHelp(true), '已经有 Familiar 了？在它的 设置 › 设备 › 添加手机或电脑 里生成一条加入链接（有效期最长 24 小时，只能用一次），粘贴到上面。')
+  assert.doesNotMatch(joinHelp(true), /连接我已有的 Agent Computer|终端|服务器/)
+  assert.match(src(), /joinHelp\(joinOpen \|\| pasteOpen\)/)
+  assert.match(textOf(render('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')), /在哪里找到二维码？在电脑的 Familiar 里打开 设置 › 设备 › 添加手机或电脑/)
+})
+
 test('手机首屏：只有 [扫码加入] + 一行「粘贴加入链接」，同样零常驻输入框', () => {
   const html = render('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15')
   const text = textOf(html)
@@ -100,8 +178,8 @@ test('D3：挂载时调壳的 clipboard.share_code（+ share.check），亮欢�
   assert.match(s, /\{ type: 'share\.check', code \}/, '再有分享通道时问一次 share.check（署名 / 分享人是否在线）')
   assert.match(s, /setClip\(\{ code, label/, '识别到就亮欢迎卡')
   assert.match(s, /t\('剪贴板里有一条算力链接（\{0\}）', shortCode\(compute\.code\)\)/, '欢迎卡写明是哪条算力链接')
-  assert.match(s, /const setupLabel = compute \? t\('在这台电脑上安装并自动接上算力'\)/, '主按钮随剪贴板切换（只看能用的码）')
-  assert.match(s, /<RunHere autoStart=\{startHere\} computeCode=\{compute\?\.code \?\? ''\} \/>/, '壳里带本机核：主按钮由 RunHere 画，装完自动接上算力')
+  assert.match(s, /const setupLabel = installCode \? t\('在这台电脑上安装并自动接上算力'\)/, '主按钮随剪贴板切换（只看能用的码）')
+  assert.match(s, /<RunHere autoStart=\{startHere\} computeCode=\{installCode\} \/>/, '壳里带本机核：主按钮由 RunHere 画，装完自动接上算力')
   assert.match(s, /const idle = computeCode \? t\('安装并自动接上算力'\) : t\('将这台电脑设为我的 Agent Computer'\)/, 'RunHere 里同一套切换')
   const mountEffect = (s.match(/useEffect\(\(\) => \{\n\s+if \(phone\) return[\s\S]*?\n  \}, \[phone\]\)/) || [''])[0]
   assert.ok(mountEffect, '挂载时的识别是一段独立 effect（只跑一次，[phone] 变了重来）')
@@ -132,8 +210,8 @@ test('P1 复审 3 + B09-002：share.check 的回包——确切失效码才是�
   // 无效不进欢迎卡主路径：主按钮不切「自动接上算力」，只把原因说清
   const s = src()
   assert.match(s, /const compute = clip && clip.state !== 'invalid' \? clip : null/, '无效码不参与主路径')
-  assert.match(s, /!phone && clip\?\.state === 'invalid' && \(/, '无效码单独一句提示')
-  assert.match(s, /const setupLabel = compute \? t\('在这台电脑上安装并自动接上算力'\)/, '主按钮只看能用的码')
+  assert.match(s, /!phone && !chosenCode && clip\?\.state === 'invalid' && \(/, '无效码单独一句提示')
+  assert.match(s, /const setupLabel = installCode \? t\('在这台电脑上安装并自动接上算力'\)/, '主按钮只看能用的码')
 })
 
 test('B09-002：手动粘贴的算力链接先预检（share.check），失效就地说明、不触安装；预检没验成照常往下走', () => {
@@ -170,7 +248,7 @@ test('P1-a：点「安装并自动接上算力」先把识别到的码写进壳�
   assert.ok(runHere.includes('stashForShell(computeCode)'), 'RunHere 的安装按钮先把码交给壳')
   assert.match(runHere, /const run = async \(\) => \{\n\s+stashForShell\(computeCode\)/, '在 localcore.install 之前')
   assert.match(runHere, /addEventListener|localcore\.install/, '装本身还是那条既有 IPC')
-  assert.match(s, /<RunHere autoStart=\{startHere\} computeCode=\{compute\?\.code \?\? ''\} \/>/, '页面把剪贴板里那条码传进去（不是一个布尔）')
+  assert.match(s, /<RunHere autoStart=\{startHere\} computeCode=\{installCode\} \/>/, '页面把最终选中的口令交给安装按钮')
 })
 
 test('D6：误粘算力链接 / sk-… API Key 都在弹窗里纠偏，一键转本机装（不在框下留一句看不出所以然的话）', () => {
@@ -187,14 +265,15 @@ test('D6：误粘算力链接 / sk-… API Key 都在弹窗里纠偏，一键转
   assert.match(s, /onClick=\{\(\) => installWithCompute\(misuse\)\}/, '点主按钮仍走 installWithCompute：暂存算力链接并直接触发本机安装/下载')
   assert.match(s, /t\('在这台电脑上装 Familiar'\)/, 'API Key：先装 Familiar，装好再填')
   // 一键转本机装：壳里直接开装；浏览器里把算力链接写进剪贴板再开下载页（D2）
-  assert.match(s, /if \(installsHere\) \{ setStartHere\(true\); return \}/, '壳里带本机核：立刻进入本机安装流程（autoStart）')
+  assert.match(s, /if \(installsHere\) \{ setStartHere\(n => n \+ 1\); return \}/, '每次明确选择都交给本机安装流程')
+  assert.match(s, /if \(busy\) \{ stashForShell\(computeCode\); return \}/, '正在安装时改选只换口令，不发第二次安装')
   assert.match(s, /if \(text\) copyForApp\(text, t\('算力链接已复制到剪贴板，装好 Familiar 后会自动接上。'\)\)/, '浏览器里先把算力链接写进系统剪贴板（走带失败分支的 copyForApp）')
   assert.match(s, /window\.open\(downloadHref\(\), '_blank'\)/, '再打开下载页，别让人以为什么都没发生')
 })
 
 test('D2：浏览器带算力链接点下载 → 先把算力链接写进系统剪贴板，桌面 App 首屏从剪贴板续接', () => {
   const s = src()
-  assert.match(s, /const download = \(\) => \{\n\s+if \(compute\) copyForApp\(compute\.code,/, '主按钮：有算力链接就先复制（走带失败分支的 copyForApp）')
+  assert.match(s, /const download = \(\) => \{\n\s+if \(installCode\) copyForApp\(installCode,/, '主按钮：有算力链接就先复制（走带失败分支的 copyForApp）')
   assert.match(s, /installWithCompute/, '弹窗那条路同一套')
   // 粘贴框里粘算力链接（FirstRunGuide 还在用的 PasteAny）：复制成功才敢说「装好会自动接上」
   assert.match(s, /void copyNow\(text\)\.then\(\(\) => setMsg\(installsHere/, 'PasteAny：复制成功才承诺自动接上')
@@ -292,8 +371,8 @@ test('第二页（部署到远程 / 云端主机）：标题明确覆盖 Agent C
   assert.ok(!s.includes('entry-alternative'), '不再渲染 details.entry-alternative 备用方案')
   assert.ok(!s.includes("const [share, setShare] = useState('')"), '备用粘贴框的局部状态 share 移除')
   assert.ok(!s.includes('INSTALL_URL'), 'FirstOpen 不再引用 INSTALL_URL')
-  assert.ok(s.includes("t('在哪里找到加入链接？')"), '首屏「在哪里找到加入链接？」保留')
-  assert.ok(s.includes('pam pair'), '首屏 pam pair 说明保留')
+  assert.ok(s.includes("t('在哪里获取加入链接？')"), '首屏指引使用「在哪里获取加入链接？」')
+  assert.doesNotMatch(s, /pam pair|无界面服务器/, '首屏加入帮助不再要求使用命令行')
   assert.ok(s.includes('<details className="entry-hint">'), '首屏说明折叠保留')
   assert.ok(s.includes('<JoinBox '), '首屏主粘贴框 JoinBox 保留')
 })

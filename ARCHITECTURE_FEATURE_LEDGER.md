@@ -20,12 +20,13 @@
 
 | 能力 | 当前状态与主要缺口 | 详情 |
 |---|---|---|
-| 对话与并行执行 | Plan 1B 主管+多后台并行、`task_steer`、异步 `/compact` 与全端实机通过；无已知阻塞 | `core/src/pam/turn/session_loop.py`、`core/src/pam/jobs/task_steer.py`、`core/src/pam/turn/turn_queue.py` |
+| 首次使用导览 | Web 与 Android 三步各保留一个标题和一句说明。聊天高亮整轮问答，三张只读进展卡沿用目标页顺序，退出后不留下消息或文件。Web 已做无头浏览器实测，Android 已核对双语资源，原生界面待真机复验。 | [三步导览与验收标准](docs/design/first-run-guide.md) |
+| 对话与并行执行 | Plan 1B 主管和多后台并行、`task_steer`、异步 `/compact` 已通过全端实测。Web 消息菜单可换行显示完整型号，已在无头 Chromium 验证，待新包在 K20 复验。 | `core/src/pam/turn/session_loop.py`、`core/src/pam/jobs/task_steer.py`、`core/src/pam/turn/turn_queue.py`、`web/src/components/MessageActions.tsx` |
 | 模型接入与额度 | 五大引擎与通用 OAI 统一走 recovery、`reply`→`tools` 快失败；唯一「无限模式」开关与付费防火墙（含 `kind_call`/`AUTO_EXPANDED`）全绿 | `core/src/pam/model/recovery.py`、`core/src/pam/model/kind_call.py`、`core/src/pam/model/llm.py`、`core/src/pam/conf/edition.py` |
-| 单核与多端执行 | 单权威 Core；五机物理网 + Redmi K20 Pro Android 11 实机 `Noise_XX` 联调与跨端执行全绿 | `core/src/pam/entry/agent_workers.py`、`core/src/pam/mesh/nodes.py`、`core/src/pam/base/tool_api.py` |
-| 上下文与记忆 | DSH 式 `ContextAssembler` 行级 O(1) 裁剪 + `segments` O(N) 分段；单口径 bigram `memory_fts`；`MEMORY.md`/`USER.md` 可编辑；`PrivacyScope`+`Forget` 双库磁盘零残留 | `core/src/pam/turn/context_assembler.py`、`core/src/pam/model/segments.py`、`core/src/pam/mem/memory.py`、`core/src/pam/mem/forget_run.py` |
-| 数据与存储 | `SCHEMA_VERSION=3` + `AGENT_SCHEMA_VERSION=1`；强制成对备份、原子回滚、7 天快照自动清理与 pre-rename 双库保护 | `core/src/pam/store/db.py`、`core/src/pam/store/agent_sessions.py`、`core/src/pam/conf/pre_rename_migration.py` |
-| 年报与交付 | 竖版六屏（横版已删）；默认自包含，外置渲染仅可选加速；`no_options` 不给选项；45 枚图标=41 枚官方矢量+4 枚自绘（`source`/`license` 留库内）；fixture 注入 `12 + 3`；6 画像实连 Strata 全绿 | `core/src/pam/annual_report/render.py`、`core/src/pam/annual_report/billing.py`、`core/src/pam/annual_report/brand_marks.py` |
+| 单核与多端执行 | 单权威 Core，五机物理网与 Redmi K20 Pro 的 `Noise_XX` 已联调。已修复断线后工作线程无法复用、会话删除后上下文滞留。Linux 网关限制 glibc 分配区。daheng-cf 隔离核 25 轮重连通过，第 10–25 轮 RSS 增速降至 0.34 MiB/轮，长时真库复验未完成。 | `core/src/pam/jobs/bg.py`、`core/src/pam/turn/turn_compaction.py`、`core/tests/test_session_memory_lifetime.py` |
+| 上下文与记忆 | DSH 式 `ContextAssembler` 行级 O(1) 裁剪、`segments` O(N) 分段，统一使用 bigram `memory_fts`。`MEMORY.md` 和 `USER.md` 可编辑，`PrivacyScope` 与 `Forget` 双库磁盘零残留。Web 首次同时显示画像和「关于你」，无头 Chromium 模拟画像晚到时「编辑」位置稳定，待新包在 K20 复验。 | `core/src/pam/turn/context_assembler.py`、`core/src/pam/model/segments.py`、`core/src/pam/mem/memory.py`、`core/src/pam/mem/forget_run.py`、`web/src/pages/Memory.tsx` |
+| 数据与存储 | `SCHEMA_VERSION=3` + `AGENT_SCHEMA_VERSION=1`。保留成对备份、原子回滚、7 天快照清理与 pre-rename 双库保护。v2 升级按会话回填消息序号，避免更新触发器导致反复扫描。达恒 9.66 GB 内存副本中仅回填耗时 0.57 秒。 | `core/src/pam/store/db.py`、`core/src/pam/store/agent_sessions.py`、`core/src/pam/conf/pre_rename_migration.py` |
+| 年报与交付 | 竖版六屏（横版已删）；默认自包含，外置渲染仅可选加速；`no_options` 不给选项；45 枚图标=41 枚官方矢量+4 枚自绘（`source`/`license` 留库内）；fixture 注入 `12 + 3`；6 画像实连 Strata 全绿。Web 年报轮播热区至少 44×44px，动态详情头图完整显示，高度 175–280px。已在 Chromium 桌面和触屏视口验证，待统一打包。 | `core/src/pam/annual_report/render.py`、`core/src/pam/annual_report/billing.py`、`core/src/pam/annual_report/brand_marks.py`、`web/src/components/annual-reader.css`、`web/src/pages/feed.css` |
 | 自动化与外壳 | Goals/Tasks/Loop 共享准入与迁移；四端 Contract v1（Web/Mac/Win11/Linux/Android K20）全绿 | `core/src/pam/tasking/goals.py`、`core/src/pam/tasking/tasks.py`、`docs/design/DECISIONS_AND_BOUNDARIES.md` |
 
 ## 当前阻塞与下一步

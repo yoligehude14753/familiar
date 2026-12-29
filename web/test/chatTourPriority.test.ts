@@ -122,6 +122,15 @@ test('⑥ TourChat 本体纯只读：不查数据、不碰 store、不摆闸门'
     assert.ok(!body.includes(forbidden), `TourChat 里出现了 ${forbidden}：预制态得能脱网、脱模型、脱会话单独成立`)
   }
   assert.ok(body.includes('data-tour="chat-aha"'), '第 3 步的 Spotlight 锚点没了')
+  assert.doesNotMatch(body, /TOUR_SAMPLE|tour-chip|TOUR_CHAT_HEAD|TOUR_CHAT_REPLY\.join|onClick|onKeyDown/)
+  assert.match(body, /data-tour="chat-aha"[\s\S]*TOUR_CHAT_USER[\s\S]*TOUR_CHAT_REPLY[\s\S]*TOUR_GOALS\.map/)
+  for (const part of ['card-slot', 'bubble card-host', 'pcard sq file-card', '<FileBadge', 'file-name', 'card.status']) {
+    assert.ok(body.includes(part), '只读卡缺少 ' + part)
+  }
+  const styles = readFileSync(resolve(process.cwd(), 'src/styles.css'), 'utf8')
+  assert.doesNotMatch(styles, /tour-chip|tour-card-points|tour-card-note[^}]*display:\s*none/)
+  assert.ok(!styles.includes('body:has(.tour-chat)'), '说明随当前步骤变化，不依赖上一页是否卸载')
+  assert.match(styles, /\.tour-chat \.tour-bubble-text\s*\{[^}]*animation: none;/, '示例文字使用静态布局')
   assert.ok(body.includes('readOnly') && body.includes('disabled'), '演示态输入框必须只占位')
 })
 

@@ -18,7 +18,7 @@ from aiohttp import web
 from aiohttp.abc import AbstractAccessLogger
 
 from .. import edition
-from ..base import limits
+from ..base import limits, locale as i18n
 from ..conf import group_variant
 from ..identity import trust
 from ..identity.auth import AuthError, ip_kind
@@ -45,8 +45,14 @@ STATIC_SUFFIXES = frozenset({".js", ".mjs", ".css", ".map", ".wasm", ".woff", ".
 # 名字没 hash 的（favicon.ico 这种）不加，否则换了图标浏览器一年不认。
 HASHED_ASSET = re.compile(r"-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$")
 IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
-PLACEHOLDER = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>pam</title></head>
-<body><main><h1>Familiar</h1><p>web 前端还没构建（{web_dir} 不存在）。网关正常：WebSocket 在 <code>/v1/ws</code>。</p></main></body></html>"""
+
+
+def _web_unavailable(lang: str) -> web.Response:
+    language = "en" if lang == "en" else "zh-CN"
+    message = ("Familiar isn't ready yet. Refresh this page or reinstall Familiar." if lang == "en"
+               else "Familiar 界面还没准备好。请刷新页面，或重新安装 Familiar。")
+    return web.Response(text=f'<!doctype html><html lang="{language}"><head><meta charset="utf-8"><title>Familiar</title></head>'
+                             f'<body><main><h1>Familiar</h1><p>{message}</p></main></body></html>', content_type="text/html")
 
 
 def static_cache_headers(f: Path, root: Path) -> dict[str, str]:
@@ -400,7 +406,8 @@ class EdgeMixin:
 
     def _health_busy(self, req: web.Request, who: Who) -> web.Response:
         self._audit_health(req, who.origin, who, status=503)
-        return web.json_response({"error": {"code": "busy", "message": "暂时无法读取健康状态，请稍后再试"}}, status=503)
+        message = "Status is temporarily unavailable. Try again later." if i18n.effective(self.app) == "en" else "暂时无法读取健康状态，请稍后再试"
+        return web.json_response({"error": {"code": "busy", "message": message}}, status=503)
 
     async def h_health(self, req: web.Request) -> web.Response:
         """/v1/health：网关只给连接自己的几个键，其余各段由 entry_parts.HEALTH 登记的域各自决定给不给；
@@ -571,7 +578,7 @@ class EdgeMixin:
                                 content_type="text/plain", charset="utf-8")
         root = self.web_dir
         if not root or not root.is_dir():
-            return web.Response(text=PLACEHOLDER.format(web_dir=root), content_type="text/html")
+            return _web_unavailable(i18n.effective(self.app))
         root = root.resolve()
         f = (root / tail).resolve() if tail else root / "index.html"
         if root not in f.parents and f != root:
@@ -585,7 +592,7 @@ class EdgeMixin:
                 return self.err(404, "not_found", f"没有 /{tail}")
             f = root / "index.html"  # SPA 路由回退
             if not f.is_file():
-                return web.Response(text=PLACEHOLDER.format(web_dir=root), content_type="text/html")
+                return _web_unavailable(i18n.effective(self.app))
         # 缓存头见表（static_cache_headers）：入口页 no-cache、assets/ 下带 hash 的产物 immutable、其余不写。
         headers = static_cache_headers(f, root)
         if f.suffix.lower() == ".webp":  # aiohttp 在部分 Python 版本未内置 WebP 类型

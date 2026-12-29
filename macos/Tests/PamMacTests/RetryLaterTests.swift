@@ -11,6 +11,15 @@ final class RetryLaterTests: XCTestCase {
         XCTAssertEqual(CoreError.retryLaterCodes, ["timeout", "too_large", "overloaded"])
     }
 
+    func testSetupMessagesKeepDiagnosticsOutOfView() {
+        let body = "HTTP 500 /Users/example/private.log"
+        XCTAssertEqual(CoreError.http(500, body).localizedDescription, "Agent Computer 暂时无法完成请求，请稍后重试。")
+        XCTAssertEqual(CoreHTTPError.other(body).message, "无法传输文件，请重试。")
+        XCTAssertEqual(CoreBootDiagnosis.message(.timeout, seconds: 45), "Familiar 在 45 秒内未能启动，请重试。")
+        XCTAssertEqual(InstallFailureText.message(for: URLError(.timedOut)), "连接超时，请稍后重试。")
+        XCTAssertEqual(InstallFailureText.message(for: CoreError.wrongCore("0123456789abcdef")), "连接的 Agent Computer 与预期不符，请核对后重试。")
+    }
+
     func testOnlyPlainReadsAreRetried() {
         for m in ["goals.list", "goals.get", "chat.history", "core.status"] { XCTAssertTrue(CoreError.isReadMethod(m), m) }
         for m in ["chat.stream", "data.export", "goals.update", "node.register", "sources.publish", "approval.decide"] { XCTAssertFalse(CoreError.isReadMethod(m), m) }

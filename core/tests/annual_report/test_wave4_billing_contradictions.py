@@ -50,8 +50,9 @@ def test_a_unsplit_input_keeps_known_subtotal_and_withholds_complete_formula():
     assert view["total"]["known_sum"] == 105
     assert view["total"]["display"] == "105"
     assert view["caption"] != billing.VIEW_LABELS["zh"]["caption_complete"]
-    assert billing.VIEW_LABELS["zh"]["note_unsplit"] in view["note"]
-    assert "未拆分" in view["accessible"]
+    assert view["note"] == "" and view["cost"]["note"] == ""
+    for phrase in ("部分分项未上报", "用量账单未完整上报", "金额不当作完整账单", "有未计价模型", "正文估算不计入", "未拆分输入已计入"):
+        assert phrase not in view["note"] and phrase not in view["accessible"]
 
 
 def test_b_ratio_specs_use_integer_counts_and_treat_zero_denominator_unavailable():
@@ -107,7 +108,7 @@ def test_c_cost_completeness_predicate_shared_by_flags_and_present():
     assert zview["cost"]["available"] is True and zview["cost"]["amount"] == 0.0
     assert zview["cost"]["display"] == "$0.00"
 
-    # missing / unpriced / estimated 是不同状态，不能互相折叠成 $0.00。
+    # 有已知正金额（estimated / partial）时展示真实折算总额；纯 missing / unpriced 不给 $0.00。
     for status, shape in (
         ("missing", {}),
         ("unpriced", {"status": "unpriced", "available": False, "priced": False}),
@@ -117,10 +118,15 @@ def test_c_cost_completeness_predicate_shared_by_flags_and_present():
         flags_s = billing.bill_flags(tokens, shape)
         view_s = billing.present(tokens, shape, lang="zh", year=2026)
         assert flags_s["cost"] is False, status
-        assert view_s["cost"]["available"] is False, status
-        assert view_s["cost"]["amount"] is None, status
         assert view_s["cost"]["display"] != "$0.00", status
         assert view_s["cost"]["status"] == status, status
+        if status in ("estimated", "partial"):
+            assert view_s["cost"]["available"] is True, status
+            assert view_s["cost"]["amount"] == 1.2, status
+            assert view_s["cost"]["display"] == "$1.20", status
+        else:
+            assert view_s["cost"]["available"] is False, status
+            assert view_s["cost"]["amount"] is None, status
 
 
 def test_d_narrative_billing_never_overrides_census_and_legacy_unavailable_is_none():
@@ -138,7 +144,8 @@ def test_d_narrative_billing_never_overrides_census_and_legacy_unavailable_is_no
     legacy_census = {"year": 2026, "tokens": legacy_tokens, "cost": legacy_cost}
     legacy_view = rpc._billing_summary(legacy_census, {"billing": {"total": {"value": 777, "available": True}}}, "zh")
     assert legacy_view["total"]["available"] is False
-    assert legacy_view["cost"]["available"] is False
+    assert legacy_view["cost"]["available"] is True
+    assert legacy_view["cost"]["display"] == "$888.00" and legacy_view["cost"]["amount"] == 888.0
     assert rpc._tokens_total_from_billing(legacy_census, legacy_view) is None
     assert rpc._cost_usd_from_billing(legacy_census, legacy_view) is None
 
@@ -156,7 +163,8 @@ def test_e_coverage_incomplete_marks_cost_incomplete_but_keeps_known_subtotal():
     assert cost["status"] == "partial"
     assert cost["usd"] > 0 and cost["by_model"]
     view = billing.present(tokens, cost, lang="zh", year=2026)
-    assert view["cost"]["available"] is False and view["cost"]["amount"] is None
+    assert view["cost"]["available"] is True and view["cost"]["amount"] == cost["usd"]
+    assert view["cost"]["display"] == view["cost"]["known_subtotal_display"] != "—"
     assert view["cost"]["known_subtotal"] == cost["usd"]
     assert view["cost"]["known_subtotal_display"].startswith("$")
 

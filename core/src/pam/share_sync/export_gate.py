@@ -1,4 +1,4 @@
-# 显式导出/打包脱敏闸（REV-03 保留段 + REV-07 收口 / WP-06 ⑥）：`ExportRedactionGate`。
+# 导出和打包前的敏感内容检查（REV-03 保留段 + REV-07 收口 / WP-06 ⑥）：`ExportRedactionGate`。
 #
 # 为什么单独一层：`SensitiveGate`（share_sync/sensitive_gate.py）管的是**三条流共同的**敏感面——归档、
 # 账本入账、打包上传都过它，L1 路径 / L2 正文 / L3 工具参数三档，命中就记审计。它回答的是
@@ -11,7 +11,7 @@
 # 所以这里不重写正则（R-06 明令禁止各处各写一套）：密钥/令牌/私钥的**特征表直接取** `DEFAULT_TEXT_RULES`，
 # 本模块只补一条导出场景独有的、SensitiveGate 里没有的规则——**绝对家目录路径**（`/Users/<user>/…`、
 # `/home/<user>/…`、`C:\Users\<user>\…`）：它不一定机密，但它把「这台机器上是谁」连同用户名带出本机，
-# 而导出包最终会落到别人机器上，路径毫无用处、只会泄漏本机结构。脱敏成 `<user>` 就够定位了。
+# 而导出包最终会落到别人机器上，路径毫无用处、只会泄漏本机结构。替换成 `<user>` 就够定位了。
 #
 # 裁决三档（与 SensitiveGate 的 clean/block/redact 同名，便于审计表统一）：
 #   clean  —— 包里没有疑似凭据 / 家目录路径；
@@ -20,7 +20,7 @@
 #             并把替换记录写进 `manifest["export_redactions"]`（谁被换了几处，可按规则追）。
 #
 # 用法：
-#   gate = ExportRedactionGate.for_publish()           # 用户发布默认脱敏，组织可以强制拒发
+#   gate = ExportRedactionGate.for_publish()           # 用户发布时默认隐藏敏感内容，组织可以强制拒发
 #   decision = gate.inspect(root, manifest)            # 只看不动作（预览「这个包发不发得出去」）
 #   manifest = gate.enforce(root, manifest)            # block 档命中 → raise；干净 → 原样回
 #   gate = ExportRedactionGate(mode="redact")
@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..base import design
 from ..conf import enterprise_policy
 from ..group_core.errors import GroupError
 from .sensitive_gate import BINARY_HEAD, MAX_SCAN_BYTES, QUOTE_MAX, DEFAULT_TEXT_RULES, _looks_binary
@@ -112,6 +113,10 @@ class ExportDecision:
                 "hits": [h.to_dict() for h in self.hits]}
 
 
+def export_error(zh: str, en: str) -> GroupError:
+    return GroupError(ERROR_CODE, en if design._state["lang"] == "en" else zh)
+
+
 def _clip(text: str) -> str:
     text = " ".join(text.split())
     return text if len(text) <= QUOTE_MAX else text[: QUOTE_MAX - 1] + "…"
@@ -124,7 +129,7 @@ def _redact_user(match: re.Match[str]) -> str:
 
 
 class ExportRedactionGate:
-    """显式导出/打包脱敏闸。实例无状态累积（每次 inspect / enforce 只读入参）。"""
+    """导出和打包前的敏感内容检查。实例无状态累积（每次 inspect / enforce 只读入参）。"""
 
     def __init__(self, *, mode: str = "block", max_scan_bytes: int = MAX_SCAN_BYTES,
                  secret_rules: Iterable[tuple[str, re.Pattern[str]]] | None = None,
@@ -140,15 +145,15 @@ class ExportRedactionGate:
 
     @classmethod
     def for_publish(cls, requested: str = "redact") -> ExportRedactionGate:
-        """发布默认脱敏。用户或组织要求拦截时取更严格的一档，策略读取失败则不发布。"""
+        """发布时默认隐藏敏感内容。用户或组织要求拦截时取更严格的一档，策略读取失败则不发布。"""
         if requested not in MODES:
             raise ValueError("export_mode 只能是 redact 或 block")
         try:
             forced = enterprise_policy.load().raw.get("export_mode")
         except enterprise_policy.PolicyError:
-            raise GroupError(ERROR_CODE, "无法读取组织导出策略，已停止导出") from None
+            raise export_error("无法读取组织的导出设置，已停止导出。", "Export stopped because the organization’s export settings could not be read.") from None
         if forced is not None and forced not in MODES:
-            raise GroupError(ERROR_CODE, "组织导出策略无效，已停止导出")
+            raise export_error("组织的导出设置无效，已停止导出。", "Export stopped because the organization’s export settings are invalid.")
         return cls(mode="block" if forced == "block" else requested)
 
     # -- 扫描 ---------------------------------------------------------------
@@ -188,24 +193,24 @@ class ExportRedactionGate:
                     return []
                 size = p.stat().st_size
                 if size > self.max_scan_bytes:
-                    raise GroupError(ERROR_CODE, "文本超出可完整扫描的大小，请拆分后再导出")
+                    raise export_error("文件过大，请拆分后再导出。", "The file is too large to check. Split it before exporting.")
                 raw = head + fh.read(max(0, size + 1 - len(head)))
                 if len(raw) != size:
-                    raise GroupError(ERROR_CODE, "扫描期间文件已更改，请重新导出")
+                    raise export_error("检查期间文件已更改，请重新导出。", "The file changed during the check. Export again.")
                 text = raw.decode("utf-8")
         except (OSError, UnicodeDecodeError, ValueError):
-            raise GroupError(ERROR_CODE, "无法完整读取待导出的文本，已停止导出") from None
+            raise export_error("无法读取完整文件，已停止导出。", "Export stopped because the entire file could not be read.") from None
         return self.scan_text(text, rel_path)
 
     def redact_text(self, text: str, path: str = "") -> tuple[str, list[ExportHit]]:
-        """脱敏正文：密钥换 `hsurr:<规则>`、家目录用户名换 `<user>`；返回（替身版正文，命中清单）。"""
+        """隐藏正文中的敏感内容：密钥换 `hsurr:<规则>`、家目录用户名换 `<user>`；返回（替身版正文，命中清单）。"""
         hits = self.scan_text(text, path)
         # 这里只能识别私钥头，不能把余下的密钥正文当作普通文本发出去。
         if any(h.rule == "private_key_block" for h in hits):
             text = re.sub(r"-----BEGIN ((?:RSA |EC |DSA |OPENSSH |PGP )?PRIVATE KEY)-----.*?"
                           r"-----END \1-----", f"{SURROGATE}private_key_block", text, flags=re.DOTALL)
             if any(h.rule == "private_key_block" for h in self.scan_text(text, path)):
-                raise GroupError(ERROR_CODE, "私钥内容不完整，无法安全脱敏")
+                raise export_error("密钥不完整，无法隐藏全部敏感内容。请先移除密钥。", "The key is incomplete. Remove it before exporting.")
         out = text
         for rule, rx in self._secret_rules:
             out = rx.sub(f"{SURROGATE}{rule}", out)
@@ -253,12 +258,12 @@ class ExportRedactionGate:
                     raw = (Path(root) / rel).read_bytes()
                     text = raw.decode("utf-8")
                 except (OSError, UnicodeDecodeError):
-                    raise GroupError(ERROR_CODE, "无法读取脱敏副本，已停止导出") from None
+                    raise export_error("无法读取已隐藏敏感内容的副本，已停止导出。", "Export stopped because the copy with sensitive information hidden could not be read.") from None
                 if not item.get("redacted") and item.get("sha256") and _sha256(raw) != item["sha256"]:
-                    raise GroupError(ERROR_CODE, "扫描期间文件已更改，请重新导出")
+                    raise export_error("检查期间文件已更改，请重新导出。", "The file changed during the check. Export again.")
                 new_text, _hits = self.redact_text(text, rel)
                 if self.scan_text(new_text, rel):
-                    raise GroupError(ERROR_CODE, "脱敏副本复扫未通过，已停止导出")
+                    raise export_error("副本中仍有敏感内容，已停止导出。", "Export stopped because the copy still contains sensitive information.")
                 data = new_text.encode("utf-8")
                 self.redacted_bytes[rel] = data
                 item["sha256"] = _sha256(data)

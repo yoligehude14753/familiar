@@ -1,41 +1,52 @@
-// 任务理解条（docs/design/intent.md §4.4、CONTRACT「任务理解」）：输入框上方一条「正在按这个理解做 …」，只在这件事正在做的那一轮里有
-// （Core 的 brief.get / brief.updated 在回合结束时给 null），不挡输入、不等确认。样子同聊天里的活动行（微光小字 + 内容），是状态不是待发送的建议。
+// 任务理解条（docs/design/intent.md §4.4）：每个前台回合一行，按输入消息独立展开和编辑。
+// brief.get 和 brief.updated 都是当前会话全部前台回合的快照。
 // 点开看交付物 / 怎么算做完 / 约束 / 默认值（标「默认」）；「改一下」改目的、默认值或补一句 → brief.revise（先停这一轮再按新理解重来）。
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCore, useEvents } from '../lib/core'
-import { editOf, revisePatch, type Brief, type BriefEdit } from '../lib/brief'
+import { briefsOf, editOf, revisePatch, type Brief, type BriefEdit, type BriefSnapshot } from '../lib/brief'
 import { t as tr } from '../lib/i18n'
 import { userMessage } from '../lib/errors'
 import { Icon } from './Icon'
 import { toast } from './ui'
 
+type OnRevise = (patch: Record<string, unknown>, goal: string) => Promise<void>
+
 export function BriefBar({ sessionId, isMine, online, onRevise }: {
   sessionId: string | null // 请求用：主聊天传 null
   isMine: (sid: string) => boolean // 事件里的 session_id 是不是这个会话（主聊天的真实 id 由 ChatStore.key 认）
   online: boolean
-  onRevise: (patch: Record<string, unknown>, goal: string) => Promise<void>
+  onRevise: OnRevise
 }) {
   const c = useCore()
-  const [brief, setBrief] = useState<Brief | null>(null)
+  const [briefs, setBriefs] = useState<Brief[]>([])
+  const seq = useRef(0)
+  useEffect(() => { setBriefs([]) }, [sessionId])
+  useEffect(() => {
+    if (!online) return
+    const request = ++seq.current
+    c.request<BriefSnapshot>('brief.get', sessionId ? { session_id: sessionId } : {}).then((r) => {
+      if (seq.current === request) setBriefs(briefsOf(r))
+    }).catch(() => {})
+    return () => { seq.current++ }
+  }, [c, sessionId, online])
+  useEvents(['brief.updated'], (e) => {
+    const p = e.payload as BriefSnapshot & { session_id?: string }
+    if (!p?.session_id || !isMine(p.session_id)) return
+    seq.current++ // 后到的旧查询不能覆盖新事件
+    setBriefs(briefsOf(p))
+  })
+  if (!briefs.length) return null
+  return (
+    <div className="brief-row" style={briefs.length > 1 ? { maxHeight: '40vh', overflowY: 'auto' } : undefined}>
+      {briefs.map((brief, i) => <BriefItem key={brief.input_message_id} brief={brief} spaced={i > 0} onRevise={onRevise} />)}
+    </div>
+  )
+}
+
+function BriefItem({ brief, spaced, onRevise }: { brief: Brief; spaced: boolean; onRevise: OnRevise }) {
   const [open, setOpen] = useState(false)
   const [edit, setEdit] = useState<BriefEdit | null>(null)
   const [sending, setSending] = useState(false)
-  const forSid = useRef(sessionId)
-  const load = useCallback(() => {
-    if (!online) return
-    const want = sessionId
-    c.request<{ brief: Brief | null }>('brief.get', want ? { session_id: want } : {}).then((r) => { if (forSid.current === want) setBrief(r.brief) }).catch(() => {})
-  }, [c, sessionId, online])
-  useEffect(() => { forSid.current = sessionId; setBrief(null); setOpen(false); setEdit(null) }, [sessionId])
-  useEffect(() => { load() }, [load])
-  useEvents(['brief.updated'], (e) => {
-    const p = e.payload as { session_id?: string; brief?: Brief | null }
-    if (!p?.session_id || !isMine(p.session_id)) return
-    setBrief(p.brief ?? null)
-    if (!p.brief) { setOpen(false); setEdit(null) }
-  })
-  if (!brief) return null
-
   const patch = edit ? revisePatch(brief, edit) : null
   const submit = async () => {
     if (!patch || sending) return
@@ -46,8 +57,7 @@ export function BriefBar({ sessionId, isMine, online, onRevise }: {
   }
   const rows: [string, string[]][] = [[tr('要交付'), brief.deliverables], [tr('怎么算做完'), brief.acceptance], [tr('约束'), brief.constraints]]
   return (
-    <div className="brief-row">
-      <div className={`brief-bar ${open ? 'open' : ''}`} role="status" aria-live="polite">
+      <div className={`brief-bar ${open ? 'open' : ''}`} style={spaced ? { marginTop: 6 } : undefined} role="status" aria-live="polite">
         <div className="brief-head">
           <button className="brief-toggle" onClick={() => { setOpen(!open); if (open) setEdit(null) }} aria-expanded={open} title={open ? tr('收起详情') : tr('展开详情')}>
             <span className="brief-main">
@@ -92,6 +102,5 @@ export function BriefBar({ sessionId, isMine, online, onRevise }: {
           </div>
         )}
       </div>
-    </div>
   )
 }

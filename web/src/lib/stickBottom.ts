@@ -26,6 +26,9 @@ export class BottomFollow {
   stick = true
   private chasing = false
   private pinned: number | null = null // 上次贴底设到的 scrollTop
+  private lastScrollHeight = 0
+  private lastTop: number | null = null
+  private pendingPin = true
   private sentId: string | null = null
   private viewport?: { width: number; height: number; progress: number }
   /** 转屏可能先派发 scroll 再通知 ResizeObserver。贴底时跟随新底部，翻历史时保留阅读进度。 */
@@ -44,22 +47,46 @@ export class BottomFollow {
     if (top !== b.scrollTop) b.scrollTop = top
   }
   /** 自己刚发的消息（id）：每条只让它贴底一次 */
-  sent(id: string) { if (id !== this.sentId) { this.sentId = id; this.stick = true } }
+  sent(id: string) { if (id !== this.sentId) { this.sentId = id; this.stick = this.pendingPin = true } }
   /** scroll 事件；返回现在是否在底部附近（「跳到最新」按钮显不显示） */
   scrolled(b: Box) {
     const near = isNear(b)
+    // 小幅上滚仍在 80px 内。离开后只有往回滚才能重新跟随，原位的 scroll 不能撤销上滚意图。
+    const returning = this.lastTop != null && b.scrollTop > this.lastTop
+    this.lastTop = b.scrollTop
     if (near) this.chasing = false
-    if (!this.chasing) this.stick = near || (this.stick && this.pinned != null && b.scrollTop >= this.pinned - 2) // 2px：缩放屏上 scrollTop 有小数
-    if (!this.stick) this.pinned = null
+    if (!this.chasing) {
+      const grew = b.scrollHeight > this.lastScrollHeight
+      const atOldBottom = grew && this.stick && this.pinned != null && b.scrollTop >= this.pinned - 2 // 缩放屏的小数误差
+      this.stick = (near && (this.stick || returning)) || atOldBottom
+    }
+    if (!this.stick) { this.pinned = null; this.pendingPin = false }
     return near
   }
   /** 「跳到最新」：滚到真正的底部为止都算贴底 */
-  jump() { this.stick = true; this.chasing = true }
+  jump() { this.stick = this.chasing = this.pendingPin = true }
   /** 用户自己动了滚动 */
   userMoved() { this.chasing = false }
-  /** 内容 / 容器尺寸变了、或重渲染了：贴底时返回要设的 scrollTop，否则 null */
+  userWheel(deltaY: number, b: Box) {
+    // 短会话上滚不会产生 scroll 事件，不能让它取消接下来长出首屏时的跟随。
+    if (deltaY < 0 && b.scrollTop <= 0 && b.scrollHeight <= b.clientHeight + 1) return
+    this.userMoved()
+    if (deltaY < 0) {
+      // 后续小于一像素的滚轮事件可能没有对应 scroll，保留已离底的位置供回滚判断。
+      if (this.stick) this.lastTop = null
+      this.stick = false
+      this.pinned = null
+      this.pendingPin = false
+    }
+  }
+  /** 暂停跟随后要看末尾是否真的可见，不能套用恢复跟随的 80px 范围。 */
+  isAtBottom(b: Box) { return b.scrollHeight - b.clientHeight - b.scrollTop <= 1 }
+  /** 首屏、发送和跳转各贴一次。其余只在内容高度变化时写入，避免打断触控板惯性。 */
   resized(b: Box): number | null {
-    if (!this.stick) return null
+    const changed = b.scrollHeight !== this.lastScrollHeight
+    this.lastScrollHeight = b.scrollHeight
+    if (!this.stick || (!this.pendingPin && !changed)) return null
+    this.pendingPin = false
     this.pinned = Math.max(0, b.scrollHeight - b.clientHeight)
     return b.scrollHeight
   }

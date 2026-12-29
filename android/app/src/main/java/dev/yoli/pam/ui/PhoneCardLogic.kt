@@ -3,6 +3,9 @@
 // 卡面在 PhoneCard.kt。
 package dev.yoli.pam.ui
 
+import dev.yoli.pam.hands.handoverQuestion
+import dev.yoli.pam.hands.MainShare
+import dev.yoli.pam.tr
 import dev.yoli.pam.proto.arr
 import dev.yoli.pam.proto.bool
 import dev.yoli.pam.proto.long
@@ -81,8 +84,12 @@ object PhoneCards {
         p.kind == "option" && p.data.obj("phone")?.str("run_id")?.let { it in latest } == true
 
     /** 去掉收进手机卡里的选项卡 */
-    fun strip(m: ChatMsg, latest: Map<String, String>): ChatMsg =
-        if (m.presentations.none { absorbed(it, latest) }) m else m.copy(presentations = m.presentations.filterNot { absorbed(it, latest) })
+    fun strip(m: ChatMsg, latest: Map<String, String>): ChatMsg {
+        val text = if (m.source == "phone" && m.presentations.any { it.data.obj("phone")?.str("kind") == "handover" })
+            handoverQuestion(m.text) else m.text
+        if (text == m.text && m.presentations.none { absorbed(it, latest) }) return m
+        return m.copy(text = text, presentations = m.presentations.filterNot { absorbed(it, latest) })
+    }
 
     /** 聊天列表里显示不显示：只有这次 phone.use、没有正文的那步也要显示（画卡） */
     fun shown(m: ChatMsg, latest: Map<String, String>): Boolean = ChatLogic.shown(strip(m, latest)) || toolsOf(m, latest).isNotEmpty()
@@ -97,7 +104,13 @@ object PhoneCards {
      *  这些卡不单独画、嵌在手机卡里，所以卡进行中和结束后都要留着，点开能看回原文 */
     fun decided(runId: String, approvals: List<Approval>, msgs: List<ChatMsg>): Pair<List<Pair<String, String>>, List<Approval>> {
         val asked = msgs.flatMap { it.presentations }.filter { it.kind == "option" && it.data.obj("phone")?.str("run_id") == runId && !it.selectedText.isNullOrBlank() }
-            .map { it.data.str("prompt").orEmpty() to it.selectedText!! }
+            .map { p ->
+                val raw = p.data.str("prompt").orEmpty()
+                val prompt = if (p.data.obj("phone")?.str("kind") == "handover") handoverQuestion(raw) else raw
+                val picked = p.selectedText!!
+                val label = MainShare.optionLabels(p.options).getOrNull(p.options.indexOf(picked))
+                prompt to (label?.let { tr(it) } ?: picked)
+            }
         return asked to approvals.filter { it.card.phoneRun == runId && it.status != "pending" }.sortedBy { it.createdAt }
     }
 

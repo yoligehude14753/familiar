@@ -7,8 +7,8 @@ enum SoloIdentity {
     static let nodeID = "mac-solo"
 
     /// 端口上答话的 Core 不是本机核：返回给用户看的原因；是本机核返回 nil
-    static func occupied(_ coreID: String, port: Int) -> String? {
-        coreID == nodeID ? nil : L("端口 %d 被另一个 Familiar（%@）占用，没能接上它。先停掉那个 Familiar 再点一次。", port, coreID.isEmpty ? L("不知道是哪一个") : coreID)
+    static func occupied(_ coreID: String, port _: Int) -> String? {
+        coreID == nodeID ? nil : L("请先退出这台 Mac 上另一个正在运行的 Familiar，再重试。")
     }
 }
 

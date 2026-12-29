@@ -4,7 +4,7 @@
 import Foundation
 
 enum DisconnectReason: Equatable {
-    /// hello 被 Core 拒绝（令牌过期等）：code / message 是 Core 回的原话，只作显示
+    /// hello 被拒绝。按稳定码判断是否需要重新登录，显示时不拼接远端消息。
     case helloRejected(code: String, message: String)
     /// 这台设备在设备页被移除了（AppState 据此停止重连）
     case removed
@@ -31,26 +31,29 @@ enum DisconnectReason: Equatable {
     /// 其余（收发失败、系统错误等）：只有文案，一律按入口故障记
     case failure(String)
 
-    /// 日志 / 报错文案（原来各处的中文串）
     var text: String {
         switch self {
-        case .helloRejected(let code, let message): return "hello 被拒：\(code) \(message)"
-        case .removed: return "device_removed"
-        case .notPrimary: return "not_primary"
-        case .pinMismatch: return "Familiar 的公钥对不上"
-        case .wrongCore: return "wrong_core"
-        case .clientTooOld: return "client_too_old"
-        case .coreTooOld: return "core_too_old"
-        case .dataReplaced: return "data_replaced"
-        case .lanOnly: return "lan_only"
-        case .closedByUs: return "连接已关闭"
-        case .wake: return "挂起后连接已断"
-        case .cloudRecovered: return "云端已恢复"
-        case .localStandby: return "本地核已待命"
-        case .localHybridReady: return "本地 hybrid 已就绪"
-        case .heartbeatTimeout: return "心跳超时"
-        case .helloTimeout: return "握手超时"
-        case .failure(let s): return s
+        case .helloRejected:
+            return isUnauthorizedHello ? L("请重新登录 Familiar。") : L("Agent Computer 拒绝了连接。")
+        case .removed: return L("这台 Mac 已被移除，请从已登录的设备上重新添加")
+        case .notPrimary: return L("Agent Computer 正在切换，请稍后重试。")
+        case .pinMismatch: return L("无法确认服务器身份，请重新连接")
+        case .wrongCore: return L("连接的 Agent Computer 与预期不符，请核对后重试。")
+        case .clientTooOld: return L("请先更新这台 Mac 上的 Familiar 再登录")
+        case .coreTooOld: return L("请先更新 Agent Computer 上的 Familiar。")
+        case .dataReplaced: return L("Agent Computer 的数据已更换，请重新连接。")
+        case .lanOnly: return L("请连接到 Agent Computer 所在的局域网。")
+        case .closedByUs: return L("连接已关闭")
+        case .wake: return L("这台 Mac 唤醒后连接已断开。")
+        case .cloudRecovered: return L("已恢复云端连接。")
+        case .localStandby: return L("这台 Mac 上的 Familiar 正在待命。")
+        case .localHybridReady: return L("这台 Mac 上的 Familiar 已就绪。")
+        case .heartbeatTimeout: return L("Agent Computer 长时间没有回应。")
+        case .helloTimeout: return L("连接超时，请稍后重试。")
+        case .failure(let detail):
+            let messages = [L("地址不对"), L("未能建立安全连接，请重试。"), L("发送失败"),
+                            L("无法安全发送数据。"), L("无法读取收到的数据。"), L("收到的数据太大。")]
+            return messages.first { $0 == detail } ?? L("连接已断开")
         }
     }
 

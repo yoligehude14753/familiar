@@ -47,7 +47,8 @@ internal object TourPreview {
      * 第 2 步：3 行目标（1 游戏 + 1 生活旅游 + 1 投资）。
      * [doing] = 正在推进（真实 `GoalStateLine` 走 `lp_running`「正在做…」）；false = 已停下、等你定（走 `ls_waiting`「等你定」）。
      */
-    data class GoalRow(val title: Int, val doing: Boolean, val tool: String, val project: String, val day: Int) {
+    data class GoalRow(val title: Int, val doing: Boolean, val tool: String, val project: String, val day: Int,
+                       val ext: String, val progress: Int, val ready: Boolean = false) {
         /** 装成真实 `Goal`（`goals.list` 的行形状）：有 loop.display 才有状态词，有 loop.handoff 才有出处 */
         fun goal(): kotlinx.serialization.json.JsonObject = buildJsonObject {
             put("goal_id", "tour-" + project)
@@ -73,9 +74,12 @@ internal object TourPreview {
     }
 
     val GOALS: List<GoalRow> = listOf(
-        GoalRow(R.string.guide_goal_1, true, "Claude Code", "pixel-rogue", R.string.guide_goal_day_1),
-        GoalRow(R.string.guide_goal_2, false, "Antigravity", "kansai-trip", R.string.guide_goal_day_2),
-        GoalRow(R.string.guide_goal_3, true, "DSH", "portfolio-2026", R.string.guide_goal_day_3),
+        GoalRow(R.string.guide_goal_1, true, "Claude Code", "pixel-rogue", R.string.guide_goal_day_1,
+            "json", R.string.guide_card_pixel),
+        GoalRow(R.string.guide_goal_2, false, "Antigravity", "kansai-trip", R.string.guide_goal_day_2,
+            "html", R.string.guide_card_kansai, ready = true),
+        GoalRow(R.string.guide_goal_3, true, "DSH", "portfolio-2026", R.string.guide_goal_day_3,
+            "xlsx", R.string.guide_card_portfolio),
     )
 
     /** 目标上记的「接过来的那天」（毫秒）：只给真实 loop.handoff 用（界面上的日期走 [GoalRow.day] 那份文案） */
@@ -88,20 +92,12 @@ internal object TourPreview {
         return java.time.LocalDate.of(2026, m, d).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
     }
 
-    /** 第 3 步：1 条用户气泡 + 1 条 Familiar 气泡（5 段，逐字照抄计划） */
+    /** 第 3 步的卡片按 GOALS 原顺序显示，消息本身只保留一问一答。 */
     val USER_BUBBLE: Int = R.string.guide_chat_user
-    val ASSISTANT_PARAGRAPHS: List<Int> = listOf(
-        R.string.guide_chat_a1, R.string.guide_chat_a2, R.string.guide_chat_a3,
-        R.string.guide_chat_a4, R.string.guide_chat_a5,
-    )
+    val ASSISTANT_REPLY: Int = R.string.guide_chat_reply
 
-    /** 装成真实 `ChatMsg`（喂真实 MessageItem）：一段一段之间空行，跟真实回复的段落排版一致 */
     fun userMsg(): ChatMsg = ChatMsg(id = "tour-user", role = "user", text = tr(USER_BUBBLE))
-
-    fun assistantMsg(): ChatMsg = ChatMsg(
-        id = "tour-assistant", role = "assistant",
-        text = ASSISTANT_PARAGRAPHS.joinToString("\n\n") { tr(it) },
-    )
+    fun assistantMsg(): ChatMsg = ChatMsg(id = "tour-assistant", role = "assistant", text = tr(ASSISTANT_REPLY))
 
     /** 三步各自的进度分母（严格 3 步，`1/3`…`3/3`） */
     val TOTAL: Int get() = Guide.ORDER.size

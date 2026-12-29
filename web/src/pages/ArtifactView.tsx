@@ -3,7 +3,7 @@
 // 文本、CSV、JSON、音视频、office 与其他（文件块 + 下载）。状态：加载骨架、没加载出来、已删除、连接断开、内容为空、只显示开头。
 // media-file-render（specs/media-file-render.md）：#/artifacts?f=<file_id> = 用户在聊天里发的文件（MFR-03），内容从 /v1/files/{id} 取，没有删除；
 // 代码 / JSON / log 左侧行号（MFR-06）；macOS 壳里 ⋯ 多“用其他应用打开 / 快速查看 / 分享”（原生 file.open，MFR-04）。
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import DOMPurify from 'dompurify'
 import { go, useConn, useCore, useEvents } from '../lib/core'
 import { router } from '../lib/router'
@@ -63,6 +63,7 @@ const KIND_EXT: Record<string, string> = { markdown: 'md', md: 'md', letter: 'md
 type Mode = 'site' | 'html' | 'image' | 'pdf' | 'audio' | 'video' | 'office' | 'archive' | 'other' | 'md' | 'csv' | 'json' | 'code' | 'text'
 const TEXT_MODES = new Set<Mode>(['md', 'csv', 'json', 'code', 'text'])
 const COLUMN_MODES = new Set<Mode>(['md', 'csv', 'json', 'code', 'text', 'other', 'archive'])
+const FULL_PREVIEW_STYLE = { minHeight: 'min(720px, calc(100dvh - 180px))' }
 
 // Core 找不到磁盘文件时 size 和 mtime 都是 0。空文件仍有 mtime，托管网页不依赖本地文件。
 const missingFile = (mode: Mode, file: FileInfo) => mode !== 'site' && !file.size && !file.mtime
@@ -311,7 +312,7 @@ export function ArtifactView({ id, upload = false, member }: { id: string; uploa
     <div className="ap-page">
       <header className="ap-top">
         <button className="icon-btn ap-round" onClick={back} aria-label={t('返回')} title={t('返回')}><Icon name="back" /></button>
-        <h1 className="t-card-title ap-title ell" title={title}>{title}</h1>
+        <h1 className="t-card-title ap-title" title={title}>{title}</h1>
         <div className="ap-top-end">
           {a && <Menu label={t('「{0}」的更多操作', title)} btnClass="icon-btn ap-round" items={[
             mode === 'site' && { label: t('在浏览器打开'), onSelect: () => file && openSite(c.httpUrl.bind(c), file) },
@@ -330,7 +331,8 @@ export function ArtifactView({ id, upload = false, member }: { id: string; uploa
         </div>
       </header>
       {a?.source && !upload && !member && <SourceLine s={a.source} />}
-      <div className={`ap-body ${column ? 'col' : 'full'}${st.kind === 'gone' || st.kind === 'offline' || st.kind === 'error' ? ' state' : ''}`}>
+      <div className={`ap-body ${column ? 'col' : 'full'}${st.kind === 'gone' || st.kind === 'offline' || st.kind === 'error' ? ' state' : ''}`}
+        style={column ? undefined : FULL_PREVIEW_STYLE}>
         {/* 整个预览区的状态：整页居中态（PageState）；内容块内部失败（下方各 Viewer 的 Msg）仍居左 */}
         {st.kind === 'gone' ? <PageState kind="info" graceMs={0} title={upload || member ? t('这个文件已经不在了') : t('这个产物已删除')} action={t('返回')} onAction={back} />
           : st.kind === 'offline' ? <PageState kind="offline" title={t('现在连不上 Familiar，连上后会自动刷新。')} />
@@ -380,7 +382,8 @@ export function VersionBody({ id, n }: { id: string; n: number }) {
   const mode: Mode = m === 'archive' ? 'other' : m
   const column = needsColumnLayout(mode, file)
   return (
-    <div className={`ap-body ${column ? 'col' : 'full'}${st.kind === 'ok' || st.kind === 'loading' ? '' : ' state'}`}>
+    <div className={`ap-body ${column ? 'col' : 'full'}${st.kind === 'ok' || st.kind === 'loading' ? '' : ' state'}`}
+      style={column ? undefined : FULL_PREVIEW_STYLE}>
       {st.kind === 'gone' ? <PageState kind="info" graceMs={0} title={t('这一版已经拿不到了')} />
         : st.kind === 'offline' ? <PageState kind="offline" title={t('现在连不上 Familiar，连上后会自动刷新。')} />
         : st.kind === 'error' ? <ErrorState page onRetry={() => setK((x) => x + 1)} />
@@ -411,7 +414,7 @@ function Content({ a, mode, ext, file, onGone, src }: { a: Artifact & { truncate
   const more = a.truncated ? <p className="t-caption ap-pv-note">{t('文件较大，只显示了开头。完整内容请下载。')}</p> : null
   switch (mode) {
     case 'site': return <SiteFrame file={file} title={a.title} />
-    case 'html': return <HtmlFrame file={file} fallback={a.truncated ? '' : content} title={a.title} slides={file.page_unit === 'slides' ? file.pages ?? 0 : 0} onGone={onGone} />
+    case 'html': return <HtmlFrame key={fileKey(file)} file={file} fallback={a.truncated ? '' : content} title={a.title} slides={file.page_unit === 'slides' ? file.pages ?? 0 : 0} onGone={onGone} />
     case 'image': return <ImageView file={file} title={a.title} />
     case 'pdf': return <PdfView file={file} title={a.title} onGone={onGone} />
     case 'audio': return <MediaView file={file} video={false} key={file.mtime} />
@@ -517,7 +520,7 @@ function rep(p){if(p&&p!==cur){cur=p;P.postMessage({pam:"page",n:p},"*")}}
 var tm=0;function later(){clearTimeout(tm);tm=setTimeout(function(){rep(detect())},120)}
 function moved(d){setTimeout(function(){rep(detect()||Math.min(N,Math.max(1,cur+d)));setTimeout(function(){rep(detect())},450)},60)}
 function clear(el){if(!el)return true;var c=getComputedStyle(el).backgroundColor;return c==="transparent"||/^rgba\\(.*,\\s*0\\)/.test(c)}
-addEventListener("DOMContentLoaded",function(){var d=document.documentElement;if(clear(d)&&clear(document.body))d.style.backgroundColor="Canvas"});
+addEventListener("DOMContentLoaded",function(){var d=document.documentElement;if(clear(d)&&clear(document.body))d.style.backgroundColor="Canvas";P.postMessage({pam:"preview-ready"},"*")});
 addEventListener("keydown",function(e){if(e.key==="Escape"||syn||N<2)return;var d={ArrowRight:1,ArrowDown:1,PageDown:1," ":1,ArrowLeft:-1,ArrowUp:-1,PageUp:-1}[e.key];if(d)moved(d)},true);
 // Esc 只监听冒泡阶段并尊重页内 preventDefault：保存面板/其它页内层先消费的 Esc 不再同时触发外层返回。
 addEventListener("keydown",function(e){if(e.key!=="Escape"||e.defaultPrevented)return;P.postMessage({pam:"esc"},"*")});
@@ -580,33 +583,44 @@ const releaseFocus = (e: PointerEvent<HTMLElement>) => {
  *  取不到时用 artifacts.get 给的完整内容兜底。打开即聚焦，桌面 ←/→ 直接翻页，Esc 经桥报给外面 */
 function HtmlFrame({ file, fallback, title, slides, onGone }: { file: FileInfo; fallback: string; title: string; slides: number; onGone: () => void }) {
   const c = useCore()
+  const { val: html, err, pct, retry } = useFile(c, file, readText, onGone)
+  const src = previewSource(html, err, fallback)
+  usePreviewResult(src == null && err ? false : undefined)
+  if (src == null && err === 'offline') return <Msg text={t('现在连不上 Familiar，连上后会自动刷新。')} />
+  if (src == null && err) return <Msg text={t('没加载出来')} action={t('重试@@加载')} onAction={retry} />
+  if (src == null) return <Loading pct={pct} />
+  return <HtmlDocument src={src} title={title} slides={slides} />
+}
+
+// 每版文档挂载时初始化。WKWebView 可能在被动 effect 之前发出 load，不能再把就绪状态清掉。
+function HtmlDocument({ src, title, slides }: { src: string; title: string; slides: number }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [ready, setReady] = useState(false)
   const [page, setPage] = useState(1)
-  const { val: html, err, pct, retry } = useFile(c, file, readText, onGone)
-  const src = previewSource(html, err, fallback)
-  const report = usePreviewResult(src == null && err ? false : undefined)
-  const doc = useMemo(() => (src == null ? '' : withPreviewBridge(src, slides)), [src, slides])
-  useEffect(() => { setReady(false); setPage(1) }, [doc])
+  const doc = useMemo(() => withPreviewBridge(src, slides), [src, slides])
+  usePreviewResult(ready ? !!src.trim() : undefined)
   useEffect(() => {
-    if (slides < 2) return
+    if (!ready) return
+    ref.current?.focus()
+    ref.current?.contentWindow?.focus()
+  }, [ready])
+  useLayoutEffect(() => {
     // 页内桥报的是当前显示的第几页（不是增量），按钮禁用状态跟着它走
     const on = (e: MessageEvent) => {
-      if (e.source !== ref.current?.contentWindow || e.data?.pam !== 'page') return
+      if (!e.source || e.source !== ref.current?.contentWindow) return
+      if (e.data?.pam === 'preview-ready') return setReady(true)
+      if (slides < 2 || e.data?.pam !== 'page') return
       const n = Number(e.data.n)
       if (n >= 1 && n <= slides) setPage(n)
     }
     window.addEventListener('message', on); return () => window.removeEventListener('message', on)
   }, [slides])
   const step = (dir: number) => { ref.current?.contentWindow?.postMessage({ pam: 'slide', dir }, '*'); ref.current?.focus() }
-  if (src == null && err === 'offline') return <Msg text={t('现在连不上 Familiar，连上后会自动刷新。')} />
-  if (src == null && err) return <Msg text={t('没加载出来')} action={t('重试@@加载')} onAction={retry} />
-  if (src == null) return <Loading pct={pct} />
   return (
     <div className="ap-stage">
       {!ready && <div className="ap-skel block skel" aria-hidden="true" />}
       <iframe ref={ref} className={`ap-frame html ${ready ? '' : 'hidden'}`} title={t('{0}的预览', title)} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-        srcDoc={doc} onLoad={() => { setReady(true); report(!!src.trim()); ref.current?.focus(); ref.current?.contentWindow?.focus() }} />
+        srcDoc={doc} onLoad={() => setReady(true)} />
       {slides > 1 && ready && (
         <div className="ap-slides" role="group">
           <button className="icon-btn ap-round" onClick={() => step(-1)} disabled={page <= 1} aria-label={t('上一页@@演示')} title={t('上一页@@演示')}><Icon name="back" /></button>
@@ -619,9 +633,24 @@ function HtmlFrame({ file, fallback, title, slides, onGone }: { file: FileInfo; 
 }
 
 /** 网页产物（create_web_static）：托管地址是能力地址，不带访问令牌；服务端同样加 CSP sandbox */
+function useSiteSrc(c: CoreClient, url: string): string {
+  const [src, setSrc] = useState('')
+  useEffect(() => {
+    let alive = true
+    let objectUrl: string | null = null
+    if (!url) { setSrc(''); return }
+    if (!c.usesRelayHttp()) { setSrc(stripToken(c.httpUrl(url, { mode: 'none' }))); return }
+    // 中继不转普通 HTTP：经壳 / 隧道取回 Blob 再给 iframe，避免直接打中继地址 404
+    void c.httpFetchAuth(url).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('http ' + r.status))))
+      .then((b) => { if (!alive) return; objectUrl = URL.createObjectURL(b); setSrc(objectUrl) })
+      .catch(() => { if (alive) setSrc('') })
+    return () => { alive = false; if (objectUrl) { URL.revokeObjectURL(objectUrl); objectUrl = null } }
+  }, [c, url])
+  return src
+}
 function SiteFrame({ file, title }: { file: FileInfo; title: string }) {
   const c = useCore()
-  const src = useMemo(() => stripToken(c.httpUrl(file.site_url || '', { mode: 'none' })), [c, file.site_url])
+  const src = useSiteSrc(c, file.site_url || '')
   return <div className="ap-stage" onPointerLeave={releaseFocus}><iframe className="ap-frame" title={t('{0}的预览', title)} sandbox="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads" src={src} /></div>
 }
 
@@ -697,8 +726,8 @@ function FileBlock({ file, note }: { file: FileInfo; note?: string }) {
       <div className="ap-file-row">
         <FileBadge ext={(file.ext || name.split('.').pop() || '').toLowerCase()} size={48} />
         <div className="grow" style={{ minWidth: 0 }}>
-          <div className="t-card-title ell">{name}</div>
-          <div className="t-caption ell">{fileMeta(file)}</div>
+          <div className="t-card-title">{name}</div>
+          <div className="t-caption">{fileMeta(file)}</div>
         </div>
       </div>
       {summary && <p className="t-body ap-file-sum">{summary}</p>}

@@ -62,7 +62,8 @@ function Recent({ onRestored }: { onRestored: () => void }) {
 }
 
 function SkillRow({ s, busy, onToggle, onDelete }: { s: Skill; busy: boolean; onToggle: (v: boolean) => void; onDelete: () => void }) {
-  const marks = skillMarks(s)
+  const marks = skillMarks({ ...s, delisted: false })
+  if (s.delisted) marks.push(t('已从灵感库移除，本机仍保留'))
   return (
     <div className="mem-row">
       <span className="grow mem-text">

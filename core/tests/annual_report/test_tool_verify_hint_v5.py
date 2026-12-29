@@ -15,7 +15,7 @@ from pam.tools.annual_report import annual_report_tool
 # 契约 §0 / §3.2 的禁用词（硬锁含「会话」这四个旧卡片名）：工具文案里一个都不许出现。
 BANNED = ("会话", "损友锐评", "离谱夸夸榜", "《人物》侧写", "年度确诊单",
           "AI 分身", "数字分身", "热敏小票", "跨平台武器库", "武器库", "邮票", "指挥句式", "含估算来源",
-          "含代理价", "置信度", "硅谷 VC", "VC 尽调", "深夜咨询师", "确诊病历体", "Bonjour", "6 屏")
+          "含代理价", "置信度", "硅谷 VC", "VC 尽调", "深夜咨询师", "确诊病历体", "Bonjour", "5 屏")
 
 DIGEST_KEYS = {"tokens_total", "sessions_total", "projects_count", "projects_unnamed",
                "agents_count", "range", "long_context_sessions"}
@@ -134,7 +134,7 @@ def test_tool_description_says_display_names_and_has_no_banned_words():
     texts = [tool.description, tool.summary] + [a.description for a in tool.actions.values()]
     hits = sorted({w for w in BANNED for t in texts if w in t})
     assert hits == [], f"工具文案里有禁用词：{hits}"
-    assert "5 屏" in tool.description, "v3.3 的「5 屏」这句不许被顺手改掉"
+    assert "6 屏" in tool.description, "工具描述应与实际报告页数一致"
 
 
 # ───────────────────────── ⑤ latest：只读这条也能核对 ─────────────────────────

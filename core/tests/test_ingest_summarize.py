@@ -234,7 +234,10 @@ async def test_concurrency_cap_from_runs_policy_and_no_daily_cap(app, fake_llm):
     fake_llm.responder = lambda m, r, t: rows_reply(("一条", ("o1",)))
     got = await s.summarize(app, [obs(i) for i in range(60)])
     assert len(got) == 60 and len(fake_llm.calls) == 60  # 不设条数上限
-    assert s.concurrency() == 8 and s.peak == 8
+    from pam.model import concurrency
+
+    cap = max(1, int(concurrency.derived_limits(app)["summarize"]))  # 并发由当前模型容量派生（无自有后端回落 runs.summarize）
+    assert s.concurrency() == cap and s.peak == cap
 
 
 async def test_share_limits(app, fake_llm, monkeypatch):

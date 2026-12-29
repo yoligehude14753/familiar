@@ -1514,23 +1514,6 @@ def _match_sessions(refs: Any, rows: list[dict]) -> int:
     return total
 
 
-def _names_a_project(title: str, rows: list[dict]) -> bool:
-    """英文模型给的标题里若带汉字，只有在它确实对应某个项目名时才放行（用户项目名原样保留）。
-
-    纯代码在英文模式下的标题由 _title / _quote_themes 生成，不走这里；这条闸只挡「模型无视
-    英文要求、把中文摘要当标题」的回包，避免中文又印回 P4。
-    """
-    probe = _flat(title)
-    if not probe:
-        return False
-    for row in rows:
-        for raw in [row.get("title"), *(row.get("names") or ())]:
-            name = _flat(raw)
-            if name and (probe in name or name in probe):
-                return True
-    return False
-
-
 _WORD_OR_CJK_LEFT_RE = re.compile(r"([A-Za-z][A-Za-z0-9_-]{1,}|[\u4e00-\u9fff]{1,4})\s*$")
 _WORD_OR_CJK_RIGHT_RE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_-]{1,}|[\u4e00-\u9fff]{1,4})")
 
@@ -1640,6 +1623,10 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
     total = _session_total(census, rows)
     corpus_mode = _corpus_mode(census, semantic, language)
     allowed_digits = _allowed_theme_digit_corpus(census, rows)
+    if language == "en":
+        from .narrative import _verbatim_quotes, language_allow_terms
+        names = language_allow_terms(census, language=language)
+        messages = _verbatim_quotes(census, language=language)
     out: list[dict] = []
     seen: set[str] = set()
     for item in items:
@@ -1651,7 +1638,9 @@ def _stitch(payload: dict, census: dict, semantic: dict, language: str = "zh") -
             continue
         if not _title_ok(title, language) or not _summary_ok(summary, language):
             continue
-        if language == "en" and _CJK.search(title) and not _names_a_project(title, rows):
+        if language == "en" and any(
+                not localization.field_language_ok(field, language, allowed_terms=names, quote_pool=messages)
+                for field in (title, summary)):
             continue
         # 模型自造的数字（Session 数 / 百分比 / 日期）一律不采信；只有逐字出现在项目名或原话样本里的数字可保留
         if not _theme_digits_supported(title, allowed_digits) or not _theme_digits_supported(summary, allowed_digits):

@@ -4,7 +4,7 @@ import { go, useCore, useQuery } from '../lib/core'
 import { copyNow } from '../lib/clipboard'
 import { stopNote, stopSharing } from '../lib/artifactShare'
 import { locale, t } from '../lib/i18n'
-import { SHARED_LINK_UNAVAILABLE_NOTE, copyFreshSharedLink, sharedLinkUrlOf } from '../lib/annualReportShare'
+import { copyFreshSharedLink, sharedLinkUnavailableNote, sharedLinkUrlOf } from '../lib/annualReportShare'
 import { Icon } from './Icon'
 import { toast } from './ui'
 
@@ -43,9 +43,9 @@ export function SharedLinks({ disabled }: { disabled?: boolean }) {
               <button className="row" style={{ flex: '1 1 272px', minWidth: 0, minHeight: 44, gap: 12, textAlign: 'start' }} onClick={() => go('artifacts', { a: s.artifact_id })}>
                 <Icon name="share" size={20} />
                 <span className="grow">
-                  <span className="t-body ell">{s.title}</span>
-                  <span className="t-caption sna-desc" style={{ textWrap: 'balance' }}>
-                    {link ? t('{0} · 有链接即可免登录查看', when(s.shared_at)) : `${when(s.shared_at)} · ${SHARED_LINK_UNAVAILABLE_NOTE}`}
+                  <span className="t-body" style={{ overflowWrap: 'anywhere' }}>{s.title}</span>
+                  <span className="t-caption sna-desc">
+                    {link ? t('{0} · 有链接即可免登录查看', when(s.shared_at)) : `${when(s.shared_at)} · ${sharedLinkUnavailableNote(s.unavailable)}`}
                   </span>
                 </span>
               </button>

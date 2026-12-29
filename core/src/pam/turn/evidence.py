@@ -1,5 +1,5 @@
 # 证据落地（CORE-EVIDENCE-LAND）：模型这一轮**已经把事实读进了上下文**（tool_calls 的成功回包、这轮注进来的屏 / 消息原文），
-# 回复里却没写出来 —— 只在这条回复的末尾追加**一句**带出处的话，把读到的硬事实落到正文里。
+# 只有明确要求读回且能对应到回复的完整字段，才在末尾加带出处的括注。
 #
 # 这不是「让模型多说点」：7K ds 线（rules only）L1 失败里最大一类是 fact:* 缺失，抽查的 11 条「证据未落地」中有 9 条
 # 事实就躺在同一行的 tool_calls[].result_text 里（读了、没写）。这里补的就是那一格。
@@ -56,6 +56,8 @@ LABELS = (
     ("context.", "这轮的记录"),
 )
 
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}月\d{1,2}日")
+
 # 原子种类：(种类, 正则, 取第几组, 权重)。权重大的先补：单号 / 地址 / 科室 / 机构 / 人 / 单据 是「他说了半天缺的那句」，
 # 裸时刻和裸日期最不值钱（满屏都是），排最后。正则只认**形状**，不放任何用例词。
 ATOM_KINDS: tuple[tuple[str, re.Pattern, int, int], ...] = (
@@ -74,7 +76,7 @@ ATOM_KINDS: tuple[tuple[str, re.Pattern, int, int], ...] = (
                        r"(?:(?:体检|调查|审计|评估|验收|结算|年度|季度|月度|技术|产品|需求|投标|招标|采购|维修|财务|研究|测试))?"
                        r"(?:白皮书|报告|方案|清单|合同|发票|说明书|指南|标书|报价单|纪要)"), 0, 4),
     ("state", re.compile(r"派件中|运输中|已签收|已送达|已取消|已暂停|待付款|待发货|待收货|进行中|已完成|待评价"), 0, 4),
-    ("date", re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}月\d{1,2}日"), 0, 2),
+    ("date", _DATE, 0, 2),
     ("time", re.compile(r"(?<![\d:])\d{1,2}:\d{2}(?![\d:])"), 0, 2),
 )
 KIND_WEIGHT = {k: w for k, _, _, w in ATOM_KINDS}
@@ -331,6 +333,9 @@ def _self_check(head: str, items: list[dict]) -> str | None:
     if not body_n:
         return "self_echo:no_body"
     for m in items:
+        # 标点可能来自截断的实体或引文；不猜缺失的另一半，也不把它拼进外层括号。
+        if re.search(r"""["'“”‘’「」『』《》()（）\[\]【】{}<>…]""", str(m.get("atom") or "")):
+            return "self_echo:fragment"
         k = _norm(m.get("atom") or "")
         if len(k) < 2:
             return "self_echo:atom_too_short"
@@ -433,9 +438,9 @@ def _target_items(reads: list[dict], targets: list[str], written: str, seen: set
             if npos < 0 or any(a <= npos and npos + len(_norm(t)) <= b for a, b in spans):
                 continue
             box = _cell(text, pos, pos + len(t))
-            atom = text[box[0]:box[1]].strip() if box else t  # 整格值（原文照抄）
-            if not (ATOM_MIN <= len(atom) <= ATOM_MAX):
-                atom = t.strip()  # 整格太长 / 太短：退回命中到的那个值本身
+            if not box:
+                continue
+            atom = text[box[0]:box[1]].strip()
             if not (ATOM_MIN <= len(atom) <= ATOM_MAX) or atom in GENERIC:
                 continue
             k = _key(atom)
@@ -630,6 +635,85 @@ def asks_fact(user_text: str) -> bool:
     return True
 
 
+def _requested_fields(user: str, reply: str, reads: list[dict], targets: list[str]) -> list[dict]:
+    """形状只用来找候选。只读回用户明确要的字段，不从检索片段推断回复缺了什么。"""
+    if targets:
+        return _target_items(reads, targets, _key(reply), set())
+    body = _split_tail(reply)[0].strip()
+    if not body or _ANN.search(body) or re.search(r"没找到|未找到|没有记录|没查到|无法确认|不确定|[?？]$", body):
+        return []
+    if re.search(r"哪天|哪一天|几月几[号日]|日期", user):
+        # 单值查询或同一主题的表格可读回日期。年份重合、多个日期、已答过日期均不算。
+        if _DATE.search(body) or re.search(r"[今明昨前后]天|周[一二三四五六日天][的了。]|[0-9]+[月号日]", body):
+            return []
+        matches = {}
+        for item in reads:
+            source = item["text"].strip()
+            if not source or item["label"] == MEMORY_LABEL:
+                continue
+            if _DATE.fullmatch(source):
+                # 只有屏幕或用量查询返回单个日期时，才允许按明确的记录日期请求读回。
+                if ("记录日期" not in user or not (_grams(user) & _grams(body))
+                        or not (item["label"] == "手机屏幕" or item["name"].endswith(".usage"))):
+                    continue
+            else:
+                title = source.split()[0]
+                if (len(title) < 2 or title.isdigit() or title not in user or title not in body
+                        or not re.search(r"(?:日期|更新时间)[:：]?\s*\n", source)):
+                    continue
+            values = _DATE.findall(source)
+            if len(values) == 1 and values[0] in source.splitlines():
+                matches.setdefault((item["label"], source), item)
+        if len(matches) != 1:
+            return []
+        return [m for m in missing_facts(body, list(matches.values()), user=user) if m["kind"] == "date"]
+
+    # 屏幕读回：回复明确确认看过哪份记录，屏幕标题及请求必须指向同一个对象。
+    if not re.search(r"看(?:过)?了|查(?:过)?了|已(?:经)?(?:看|查|打开)", body):
+        return []
+    read_back = re.search(r"念|读给|读出", user)
+    location = re.search(r"在哪(?:里|儿)?取|取件地址|取件点", user)
+    if not (read_back or location):
+        return []
+    if re.search(r"医生|大夫|科室|[\u4e00-\u9fff]科(?:挂号|号|门诊|[，。 、]|$)|\d+\s*号", user + " " + body):
+        return []  # 已指定人、科室或地址，不能擅自从另一条记录补字段
+    screens = {}
+    for it in reads:
+        if it["label"] != "手机屏幕":
+            continue
+        title = it["text"].splitlines()[0].strip()
+        subject = re.sub(r"^(?:我的|当前|待)", "", title)
+        if len(subject) < 2 or subject not in body.splitlines()[-1]:
+            continue
+        if (location and subject == "取件") or (read_back and subject in user):
+            screens[it["text"]] = it
+    if len(screens) != 1:
+        return []
+    screen = next(iter(screens.values()))
+    fields = missing_facts(body, [screen], user=user)
+    selected = []
+    for field in sorted(fields, key=lambda m: m["at"]):
+        if field["share"] != 1 or field["kind"] not in (("addr", "amount") if location else ("dept", "who")):
+            continue
+        if any(prev["kind"] == field["kind"] for prev in selected):
+            break  # 下一条记录不能与上一条拼在一起
+        source, at = field["source_text"], field["at"]
+        start, end = _cell(source, at, at + 1)
+        value = source[start:end].strip()
+        if field["kind"] == "amount":
+            if not selected or not re.fullmatch(r"(?:运费|配送费|取件费)[:：]?\s*" + re.escape(field["atom"]), value):
+                continue
+            field["atom"] = value
+        elif field["kind"] == "addr":
+            if not value.endswith(field["atom"]) or len(value) > ATOM_MAX:
+                continue
+            field["atom"] = value
+        elif value != field["atom"]:
+            continue
+        selected.append(field)
+    return selected
+
+
 def apply_segments(segs: list[tuple[str, str]], *, ctx: Any, state: dict | None = None,
                    pol: Any = None, max_sentences: int = 0,
                    targets: list[str] | tuple[str, ...] | None = None,
@@ -665,7 +749,7 @@ def apply_segments(segs: list[tuple[str, str]], *, ctx: Any, state: dict | None 
         return segs
     want = targets if targets is not None else turn.get(fact_targets.KEY)
     want = want if want and targets_on(pol) else []
-    miss = missing_facts(whole, items, max_items=conf["max_items"], user=user, targets=want)
+    miss = _requested_fields(user, whole, items, fact_targets.accept(want))[:conf["max_items"]]
     if not miss:
         return segs
     got = land(whole, miss, conf["max_extra_chars"], max_sentences=max_sentences, pol=pol)

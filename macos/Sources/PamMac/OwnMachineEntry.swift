@@ -21,8 +21,18 @@ enum OwnMachineEntry {
 
     static func load(_ d: UserDefaults = .standard) -> AdoptedMachine? {
         if d === UserDefaults.standard { return ShellBinding.current.adopted }
+        return legacyAdoption(d)
+    }
+
+    private static func legacyAdoption(_ d: UserDefaults) -> AdoptedMachine? {
         guard let data = d.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(AdoptedMachine.self, from: data)
+    }
+
+    /// v0.6.3 换到远端时，本机服务若已停机，旧偏好仍可能留着 mac-solo。
+    static func clearLegacySolo(_ d: UserDefaults) {
+        guard let adopted = legacyAdoption(d), allowsLocalCore(adopted: adopted) else { return }
+        d.removeObject(forKey: key)
     }
 
     static func save(_ m: AdoptedMachine, _ d: UserDefaults = .standard) {
@@ -72,9 +82,14 @@ enum OwnMachineEntry {
         return s
     }
 
-    /// 接管后的连接顺序：上次成功地址 → 这台 Core 下发的名册（剔除出厂 bootstrap，保持原 priority）→ 中继入口 <relayURL>/h/<hostId>。
+    /// 本机绑定只走当前渠道的回环。名册里的 LAN 地址供其他设备使用，不能和本机回环竞速。
+    /// 远端接管后的连接顺序：上次成功地址 → 这台 Core 下发的名册（剔除出厂 bootstrap，保持原 priority）→ 中继入口 <relayURL>/h/<hostId>。
     /// 出厂地址任何情况下都不放进来；按地址去重。没接管过原样返回 roster，老用户行为不变。
-    static func connectionPlan(adopted: AdoptedMachine?, roster: [RosterEntry], bootstrap: [String]) -> [RosterEntry] {
+    static func connectionPlan(adopted: AdoptedMachine?, roster: [RosterEntry], bootstrap: [String],
+                               boundLocal: Bool = false, variant: AppVariant = .current) -> [RosterEntry] {
+        if ownsLocalCore(adopted: adopted, boundLocal: boundLocal) {
+            return [RosterEntry(core_id: adopted?.coreId ?? soloHostID, url: variant.soloURL, priority: 0, kind: "local")]
+        }
         guard let a = adopted else { return roster }
         let factory = Set(bootstrap.map(norm))
         let cid = a.coreId ?? "own-\(a.hostId)"
@@ -108,57 +123,48 @@ enum OwnMachineEntry {
         return a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == soloHostID
     }
 
-    /// 是否存在「外部绑定」：明确绑过外部 Familiar（bound_host 非空且不是仅本机 bound_local），
-    /// 或保存的 roster 里含非 loopback 外部入口，或自选入口 custom_entry 非空。
+    static func ownsLocalCore(adopted: AdoptedMachine?, boundLocal: Bool) -> Bool {
+        adopted == nil ? boundLocal : allowsLocalCore(adopted: adopted)
+    }
+
+    /// 外部主机和自选入口都要保留。归属未确认时，非回环地址和中继也要保留。
     /// 无凭据时这类状态更像令牌丢失而不是本机空态残骸：必须保留 roster / bound_host / core_pub / last_seq / node_id
     /// 并进入 reverify，绝不能调用 Store.forgetCore()。
-    static func hasExternalBinding(boundHost: String, boundLocal: Bool, rosterURLs: [String], hasCustomEntry: Bool) -> Bool {
+    static func hasExternalBinding(boundHost: String, boundLocal: Bool, rosterURLs: [String], hasCustomEntry: Bool,
+                                   adopted: AdoptedMachine? = nil) -> Bool {
         let host = boundHost.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !host.isEmpty, !boundLocal { return true }
-        if hasCustomEntry { return true }
+        if hasCustomEntry || (!host.isEmpty && !boundLocal) { return true }
+        if let adopted { return !allowsLocalCore(adopted: adopted) }
+        if !host.isEmpty { return !Binding.valid(host) }
         return rosterURLs.contains { url in
             let u = url.trimmingCharacters(in: .whitespacesAndNewlines)
-            return !u.isEmpty && !RosterEntry.isLoopback(u)
+            return !u.isEmpty && (!RosterEntry.isLoopback(u) || RosterEntry.isRelay(u))
         }
     }
 
-    /// 只有真正空态残骸才进首次：无会话、无刷新令牌、无设备凭据、无外部绑定、本机核不在、公开包无 bootstrap。
-    /// 老用户保护：有刷新令牌或设备凭据（可恢复凭据），或接管的是本机核且数据目录 / plist 还在 → 保持非首次。
-    /// 无凭据但存在外部绑定 → 也保持非首次（交给 AppState 置 reverify，保留外部绑定等待重新验证）。
-    /// 公开包（bootstrap 为空）下只剩本机 loopback / 无凭据 mac-solo 接管记录且本机核不在，才是干净首次态。
-    /// bootstrap 省略 = 当公开包（老测试沿用）；localCorePresent = 本机核数据目录或 plist 存在 / 本机核已装。
+    /// 本机核已删除时，只有明确属于它的凭据才失效。来源不明的凭据仍可恢复。
+    /// 名册即使只有回环地址，也不能证明凭据属于这台 Mac。
     static func isFirstRun(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?,
                            bootstrap: [String] = [], localCorePresent: Bool = false,
-                           hasDeviceSecret: Bool = false, hasExternalBinding: Bool = false) -> Bool {
-        guard bootstrap.isEmpty else { return false }
-        if hasSession || hasRefreshToken || hasDeviceSecret { return false }
-        if hasExternalBinding { return false }
-        if let a = adopted {
-            if a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == soloHostID {
-                // 本机核数据目录 / plist 还在：老用户的本机核，保持正常启动；否则是悬挂记录，进首启
-                return !localCorePresent
-            }
-            // 外部自有机器接管记录：保持原有非首次（不把它当成本机核残骸清掉）
-            return false
-        }
-        // 没有接管记录：本机核还在（数据 / plist）就不算干净首次；否则无论是否只剩旧 roster 都进首次
-        return !localCorePresent
+                           hasDeviceSecret: Bool = false, hasExternalBinding: Bool = false, boundLocal: Bool = false) -> Bool {
+        guard bootstrap.isEmpty, !hasExternalBinding, !localCorePresent, allowsLocalCore(adopted: adopted) else { return false }
+        if ownsLocalCore(adopted: adopted, boundLocal: boundLocal) { return true }
+        return !hasSession && !hasRefreshToken && !hasDeviceSecret
     }
 
-    /// 启动期是否需要静默清理「悬挂的 mac-solo 接管 / 本机 loopback 旧 roster / 无凭据残骸」：
-    /// 公开包 + 无会话 + 无刷新令牌 + 无设备凭据 + 无外部绑定 + 本机核不在 + 至少残留 roster 或 mac-solo 接管记录。
-    /// 有可恢复凭据 / 外部绑定 / 外部自有机器接管记录都不清（外部绑定保留给 reverify）。
+    /// 真正的新安装没有旧绑定可清。清理与首次分流共用同一组保护条件。
     static func shouldCleanDanglingStartup(hasSession: Bool, hasRefreshToken: Bool, hasRoster: Bool, adopted: AdoptedMachine?,
                                            bootstrap: [String] = [], localCorePresent: Bool = false,
-                                           hasDeviceSecret: Bool = false, hasExternalBinding: Bool = false) -> Bool {
-        guard bootstrap.isEmpty, !hasSession, !hasRefreshToken, !hasDeviceSecret, !hasExternalBinding, !localCorePresent else { return false }
-        if let a = adopted, a.hostId.trimmingCharacters(in: .whitespacesAndNewlines) != soloHostID { return false }
-        return hasRoster || adopted != nil
+                                           hasDeviceSecret: Bool = false, hasExternalBinding: Bool = false, boundLocal: Bool = false) -> Bool {
+        guard hasRoster || adopted != nil || boundLocal else { return false }
+        return isFirstRun(hasSession: hasSession, hasRefreshToken: hasRefreshToken, hasRoster: hasRoster, adopted: adopted,
+                          bootstrap: bootstrap, localCorePresent: localCorePresent, hasDeviceSecret: hasDeviceSecret,
+                          hasExternalBinding: hasExternalBinding, boundLocal: boundLocal)
     }
 
     // MARK: 情况 D「在这台 Mac 上运行」：独立本机核 mac-solo 当成「已接管的自有机器」
 
-    /// 独立核的 host_id 占位（没有中继、没有配对）；AppState 据此只连 lastOkURL，不起 HA 本地核、不回退出厂地址
+    /// 独立核的 host_id 占位。宿主 Mac 只连当前渠道的回环，不使用上次的网络地址。
     static let soloHostID = "mac-solo"
 
     static func adoptSolo(url: String, _ d: UserDefaults = .standard) {

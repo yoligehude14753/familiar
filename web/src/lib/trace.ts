@@ -14,7 +14,13 @@ export interface Reasoning {
 }
 
 /** turn.status（以及 agent.status / hello_ok.status 里的 turn）：这一轮此刻在做什么，工具阶段使用可见动作名 */
-export interface TurnStatus { phase: 'thinking' | 'writing' | 'tool' | 'approval' | 'idle' | string; text: string; since?: number; tool_call_id?: string }
+export interface TurnStatus {
+  phase: 'thinking' | 'writing' | 'tool' | 'approval' | 'idle' | string
+  text: string
+  since?: number
+  tool_call_id?: string
+  running?: ToolCall // 后台通知插到最后时，由 ChatStore 从前面的消息找回正在执行的工具
+}
 
 export type TraceItem = { kind: 'think'; r: Reasoning } | { kind: 'tool'; t: ToolCall }
 
@@ -92,10 +98,14 @@ const ACTIONS: Record<string, string> = {
   annual_report: tr('年度总结'),
 }
 
-/** 同一动作可能来自 cron.view，或来自 cron.use 的 action 字段。不能把 list 误写成已设置。 */
-export function stepAction(tool: ToolCall): string {
+function toolAction(tool: Pick<ToolCall, 'name' | 'args'>) {
   const [group, verb] = tool.name.replace(/^pam(?:__|\.)/, '').replace(/^memory_/, 'memory.').split('.')
-  const action = tool.args?.action ?? verb
+  return { group, action: tool.args?.action ?? verb }
+}
+
+/** 同一动作可能来自 cron.view，或来自 cron.use 的 action 字段。不能把 list 误写成已设置。 */
+export function stepAction(tool: Pick<ToolCall, 'name' | 'args' | 'web'>, includeTarget = true): string {
+  const { group, action } = toolAction(tool)
   if (group === 'cron' || group === 'tasks') {
     switch (action) {
       case 'view': case 'get': case 'list': case 'status': return tr('查看定时任务')
@@ -116,12 +126,12 @@ export function stepAction(tool: ToolCall): string {
       case 'reangle': case 'restyle': return tr('切换年报视角')
     }
   }
-  if (group === 'web_search' || tool.web?.kind === 'search' || tool.name === 'browser.search') {
-    const query = publicTarget(tool.web?.query ?? tool.args?.query)
+  if (group === 'web_search' || tool.web?.kind === 'search' || (group === 'browser' && action === 'search')) {
+    const query = includeTarget && publicTarget(tool.web?.query ?? tool.args?.query)
     return query ? tr('{0}：{1}', tr('搜索'), query) : tr('搜索')
   }
-  if (group === 'read' || tool.name === 'file.read') {
-    const filename = publicTarget(tool.args?.path ?? tool.args?.file).split(/[\\/]/).pop()
+  if (group === 'read' || (group === 'file' && action === 'read')) {
+    const filename = includeTarget && publicTarget(tool.args?.path ?? tool.args?.file).split(/[\\/]/).pop()
     return filename ? tr('{0}：{1}', tr('读取文件'), filename) : tr('读取文件')
   }
   return ACTIONS[group] ?? tr('操作')
@@ -135,12 +145,74 @@ export function stepOutcome(tool: ToolCall): string {
   return tr('没成功')
 }
 
-/** 状态栏只使用阶段、工具活动名和公开文件名，避免把待执行命令或工具内部动作直接发到聊天里。 */
+// 进行中只说动作。展开历史时才由 stepAction 加入公开的搜索词和文件名。
+const PROGRESS = new Map([
+  [tr('执行命令'), tr('正在执行命令…')], [tr('日历'), tr('正在查看日历…')],
+  [tr('读取文件'), tr('正在读取文件…')], [tr('修改文件'), tr('正在修改文件…')],
+  [tr('搜索'), tr('正在搜索…')], [tr('浏览网页'), tr('正在浏览网页…')],
+  [tr('搜索记忆'), tr('正在查询记忆…')], [tr('查看文件'), tr('正在查看文件…')],
+  [tr('电脑'), tr('正在操作电脑…')], [tr('手机'), tr('正在用手机…')], [tr('聊天记录'), tr('正在翻聊天记录…')],
+  [tr('邮件'), tr('正在查看邮件…')], [tr('联系人'), tr('正在查看联系人…')], [tr('消息'), tr('正在准备消息…')],
+  [tr('查看定时任务'), tr('正在查看定时任务…')], [tr('设置定时任务'), tr('正在设置定时任务…')],
+  [tr('调整定时任务'), tr('正在调整定时任务…')], [tr('取消定时任务'), tr('正在取消定时任务…')],
+  [tr('查看运行记录'), tr('正在查看运行记录…')], [tr('查看设备'), tr('正在查看你的设备…')],
+  [tr('生成年度总结'), tr('正在生成年度总结…')], [tr('统计年度用量'), tr('正在统计年度用量…')],
+  [tr('读取年度总结'), tr('正在读取年度总结…')], [tr('切换年报视角'), tr('正在切换年报视角…')],
+])
+
+// Core 的步骤摘要可能拼入命令、路径、收件人等。只接受完整匹配的公开动作，绝不拼接原文。
+const PUBLIC_ACTIONS = new Map(PROGRESS)
+for (const label of [...PROGRESS.values(), tr('正在生成文件…'), tr('正在核对日期…'), tr('正在打开网页…'),
+  tr('正在更新日历…'), tr('正在运行定时任务…'), tr('正在查看后台进度…'), tr('正在发送消息…'),
+  tr('正在更新联系人…'), tr('正在发送邮件…'), tr('正在写邮件…'), tr('正在整理邮件…')]) {
+  const action = label.replace(/…$/, '')
+  PUBLIC_ACTIONS.set(action, label)
+  PUBLIC_ACTIONS.set(action.replace(/^正在/, ''), label)
+}
+PUBLIC_ACTIONS.set('正在跑命令', tr('正在执行命令…'))
+PUBLIC_ACTIONS.set('正在做文件', tr('正在生成文件…'))
+PUBLIC_ACTIONS.set('正在翻记忆', tr('正在查询记忆…'))
+PUBLIC_ACTIONS.set('正在操作手机', tr('正在用手机…'))
+PUBLIC_ACTIONS.set('正在看你的定时任务', tr('正在查看定时任务…'))
+PUBLIC_ACTIONS.set('正在看这个定时任务', tr('正在查看定时任务…'))
+PUBLIC_ACTIONS.set('正在看运行记录', tr('正在查看运行记录…'))
+PUBLIC_ACTIONS.set('Checking memory', tr('正在查询记忆…'))
+PUBLIC_ACTIONS.set('Making a file', tr('正在生成文件…'))
+PUBLIC_ACTIONS.set('Using the phone', tr('正在用手机…'))
+
+function runningAction(tool: ToolCall, fallback?: (t: ToolCall) => string): string | undefined {
+  const { group, action } = toolAction(tool)
+  if (group === 'date') return tr('正在核对日期…')
+  if (group === 'calendar' && ['create', 'update', 'delete', 'reminders_set', 'reminders_remove'].includes(action)) return tr('正在更新日历…')
+  if (group === 'artifact' && (!action || action === 'create' || action === 'create_file')) return tr('正在生成文件…')
+  if (group === 'memory') return action === 'note' ? tr('正在记下来…') : tr('正在查询记忆…')
+  if (group === 'contacts' && ['create', 'update', 'delete'].includes(action)) return tr('正在更新联系人…')
+  if (group === 'message' && action === 'send') return tr('正在发送消息…')
+  if (group === 'mail') {
+    if (action === 'draft') return tr('正在写邮件…')
+    if (['send', 'reply', 'forward'].includes(action)) return tr('正在发送邮件…')
+    if (action === 'move' || action === 'mark') return tr('正在整理邮件…')
+  }
+  if ((group === 'browser' || group === 'web_fetch') && action === 'open') return tr('正在打开网页…')
+  if ((group === 'cron' || group === 'tasks') && action === 'run') return tr('正在运行定时任务…')
+  const progress = PROGRESS.get(stepAction(tool, false))
+  if (progress) return progress
+  const activity = fallback?.(tool)
+  return typeof activity === 'string' && activity !== tr('正在处理…') ? activity : undefined
+}
+
 export function statusText(st: TurnStatus | null | undefined, running?: ToolCall, fallback?: (t: ToolCall) => string): string {
   if (st?.phase === 'approval') return tr('等你确认')
-  if (st?.phase === 'thinking') return tr('正在思考…')
-  if (st?.phase === 'writing') return tr('整理回复')
-  if (running) return fallback?.(running) || stepAction(running)
-  if (st?.phase === 'tool') return tr('正在处理…')
-  return tr('正在思考…')
+  running ??= st?.running
+  if (running || st?.phase === 'tool') {
+    const action = running && runningAction(running, fallback)
+    if (action) return action
+    if (st?.phase === 'tool' && (!running || !st.tool_call_id || st.tool_call_id === running.tool_call_id)) {
+      const text = st.text?.trim().replace(/(?:…|\.{3})$/, '')
+      const label = PUBLIC_ACTIONS.get(text)
+      if (label) return label
+    }
+    return tr('正在执行操作…')
+  }
+  return st?.phase === 'writing' ? tr('正在生成回复…') : tr('正在分析需求…')
 }

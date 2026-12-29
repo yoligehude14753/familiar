@@ -282,7 +282,8 @@ def settings(app: "App") -> dict:
     from . import proactive_ledger as ledger
 
     cds = ledger.cooldowns(app)
-    t = datetime.now().timestamp()
+    t = now()
+    dont = [r for r in proactive_dont.view(app.db, app.cfg.language == "en") if r.get("until") is None or r["until"] > t * 1000]
 
     def cat(k: str, v: bool) -> dict:
         cd = cds.get(k) or {}
@@ -308,7 +309,7 @@ def settings(app: "App") -> dict:
         # 从哪些地方主动（T-205）：[{key, enabled}]，key ∈ message / order / file / photo / calendar / outside；iPhone 不显示 message
         "sources": [{"key": k, "enabled": v} for k, v in proactive_dont.sources().items()],
         # 你说过不要的事：[{id, what, scope: kind|one, said, type, at, until}]（毫秒，until null = 不到期），新的在前；dont_withdraw 撤回
-        "dont": proactive_dont.view(app.db, app.cfg.language == "en"),
+        "dont": dont,
     }
 
 

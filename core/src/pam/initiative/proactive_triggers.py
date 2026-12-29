@@ -285,6 +285,7 @@ class Triggers:
         self._held = False  # 给用户看得见的回合让过路：那一轮结束（turn_done）就接着判
         self._lock = asyncio.Lock()
         self._loop_defer = threading.local()  # 工作线程批量准备时暂存需回到事件循环执行的 book / dispatch
+        self._tick_receipts: tuple[list[str], list[str]] = ([], [])  # _tick_prepare 的 book / dispatch 回执：取消 / 异常也要回到循环执行
         self._judging = False  # jobs.card.workers：card_judge 同一时刻只有一个在判（见 process）
         self._cols: dict[str, set[str]] = {}
         self.judging: set[str] = set()  # 正在判的触发：这时同一会话新到的话另起一条（proactive_events.on_event），不并进这条被吞掉
@@ -1158,19 +1159,31 @@ class Triggers:
             found = self.collect(self._scan_sources()) if self.enabled() else 0
             return found, has_waiting, book, dispatch
         finally:
+            # 线程里已经写库 / 改了触发的 book / dispatch 回执先收在实例上：即使写线程被取消 / 抛异常，主循环也能补执行。
+            pending_book, pending_dispatch = self._tick_receipts
+            pending_book.extend(book)
+            pending_dispatch.extend(dispatch)
             self._loop_defer.book = None
             self._loop_defer.dispatch = None
+
+    def _flush_tick_receipts(self) -> None:
+        book, dispatch = self._tick_receipts
+        self._tick_receipts = ([], [])
+        for tid in dict.fromkeys(book):
+            self._book(tid)
+        for wid in dict.fromkeys(dispatch):
+            self._dispatch(wid)
 
     async def tick(self) -> dict:
         """扫一遍 + 处理待判的触发（事件去抖后、每小时主动推送前、「立即运行」各跑一次）；最后做出口的例行事：
         节制挡下、现在能发的卡发出去，到期 / 没动静的自建跟进收掉，模型出问题说一声（proactive_exits.housekeep）。"""
         async with self._lock:
             self.bus.bind_loop()
-            found, has_waiting, book, dispatch = await write_off_loop(self._tick_prepare)
-            for tid in dict.fromkeys(book):
-                self._book(tid)
-            for wid in dict.fromkeys(dispatch):
-                self._dispatch(wid)
+            self._tick_receipts = ([], [])
+            try:
+                found, has_waiting, book, dispatch = await write_off_loop(self._tick_prepare)
+            finally:
+                self._flush_tick_receipts()
             if has_waiting:
                 unified_wait.merge_waiting(self)  # 等待中内容完全一样的并进最早那条
                 self.expire_waiting()
@@ -2158,8 +2171,12 @@ class Triggers:
         with self.db.write() as c:
             c.execute(f"UPDATE proactive_work SET {', '.join(sets)} WHERE work_id=?", (*args, wid))
         self.work_changed(wid, status, w["status"], error=error, was=w)
-        if status == QUEUED and w["status"] != QUEUED:
-            self._dispatch(wid)
+        if (status or w["status"]) == QUEUED:
+            pw = getattr(self.app, "proactive_work", None)
+            if pw is not None:
+                pw._maybe_queued = True  # 同步置位：下一次事件循环 tick / pump 才会重新开这张排着的工单
+            if status == QUEUED and w["status"] != QUEUED:
+                self._dispatch(wid)
         return self.get_work(wid)
 
     def work_changed(self, wid: str, status: str | None, prev: str, *, error: str | None = None, was: dict | None = None) -> None:

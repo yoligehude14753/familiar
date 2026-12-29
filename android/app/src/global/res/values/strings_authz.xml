@@ -4,7 +4,7 @@
 <resources>
     <string name="authz_fence_denied">This project is outside what\'s shared with you</string>
     <string name="authz_role_insufficient">You don\'t have write access</string>
-    <string name="authz_os_permission_denied">This computer\'s system permissions won\'t allow touching that file</string>
+    <string name="authz_os_permission_denied">Your Agent Computer does not have permission to access this file</string>
     <string name="authz_cloud_review_disabled">Cloud review is turned off</string>
     <string name="authz_policy_locked">This setting is locked by company policy</string>
     <string name="authz_project_frozen">This project is frozen and can\'t be changed</string>

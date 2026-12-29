@@ -32,16 +32,54 @@ trim() {
 
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
-# 从进程名/命令行/单元名/镜像名里认引擎；strata 可能包着 vllm，所以先认 strata；ollama 要在 llama 前面
-kind_from_text() {
+# 只匹配完整程序名、镜像仓库末段或服务端自报的 owned_by。项目名、标签和模型名不能证明引擎身份。
+kind_from_name() {
   case "$1" in
-    *strata*) echo strata ;;
-    *sglang*) echo sglang ;;
-    *vllm*) echo vllm ;;
-    *ollama*) echo ollama ;;
-    *lmstudio*|*lm-studio*|*lm_studio*|*"lm studio"*) echo lmstudio ;;
-    *llama*) echo llamacpp ;;
-    *text-generation*|*tgi*) echo tgi ;;
+    strata|strata-serve|strata-server) echo strata ;;
+    sglang|sglang-server) echo sglang ;;
+    vllm|vllm-openai|vllm-openai-cpu|vllm-openai-rocm) echo vllm ;;
+    ollama) echo ollama ;;
+    lmstudio|lm-studio|lm_studio|"lm studio") echo lmstudio ;;
+    llama-server|llama.cpp|llama-cpp|llama_cpp|llamacpp) echo llamacpp ;;
+    text-generation-inference|text-generation-launcher|text-generation-server|tgi) echo tgi ;;
+  esac
+}
+
+kind_from_image() {
+  local repo="${1##*/}"
+  repo="${repo%%@*}"
+  kind_from_name "${repo%%:*}"
+}
+
+# 只检查启动入口。返回 2 表示明确是客户端子命令，即便使用官方镜像也不算引擎。
+kind_from_command() {
+  local line="$1" exe rest module
+  read -r exe rest <<< "$line"
+  case "${exe##*/}" in
+    vllm|ollama|sglang)
+      case "${rest%% *}" in
+        ''|serve|-*) kind_from_name "${exe##*/}" ;;
+        *) return 2 ;;
+      esac ;;
+    python|python[0-9]|python[0-9].*)
+      # 通过 Python shebang 启动的控制台程序，/proc 中第一个参数是入口脚本路径。
+      case "$rest" in /*) kind_from_command "$rest"; return ;; esac
+      module='^(-[uBOEIsS]+[[:space:]]+)*-m[[:space:]]+([^[:space:];]+)'
+      [[ "$rest" =~ $module ]] || return
+      case "${BASH_REMATCH[2]}" in
+        vllm.entrypoints.openai.api_server|vllm.entrypoints.api_server|vllm.entrypoints.cli.main) echo vllm ;;
+        sglang.launch_server|sglang.srt.entrypoints.http_server) echo sglang ;;
+        llama_cpp.server) echo llamacpp ;;
+      esac ;;
+    sh|bash)
+      [[ "$rest" == -c\ * || "$rest" == -lc\ * ]] && kind_from_command "${rest#* }" ;;
+    env)
+      while [[ "$rest" =~ ^[a-zA-Z_][a-zA-Z0-9_]*=[^[:space:]]*[[:space:]]+ ]]; do
+        rest="${rest#"${BASH_REMATCH[0]}"}"
+      done
+      kind_from_command "$rest" ;;
+    exec) kind_from_command "$rest" ;;
+    *) kind_from_name "${exe##*/}" ;;
   esac
 }
 
@@ -222,7 +260,9 @@ collect_ss() {
       name="${BASH_REMATCH[1]}"; pid="${BASH_REMATCH[2]}"
       text="$name"
       if [ -r "/proc/$pid/cmdline" ]; then
-        while IFS= read -r -d '' a; do text="$text $a"; done 2>/dev/null < "/proc/$pid/cmdline"
+        text=""
+        while IFS= read -r -d '' a; do text="${text:+$text }$a"; done 2>/dev/null < "/proc/$pid/cmdline"
+        [ -n "$text" ] || text="$name"
       fi
     fi
     SS_PORT+=("$port"); SS_ADDR+=("$addr"); SS_TEXT+=("$text")
@@ -241,7 +281,7 @@ ss_text_for_port() {
 
 probe() {  # 猜的kind 端口 [地址]
   local kind="$1" port="$2" host="${3:-$HOST}" k path body parsed owned models
-  k="$(kind_from_text "$(ss_text_for_port "$port")")"
+  k="$(kind_from_command "$(ss_text_for_port "$port")")"
   [ -n "$k" ] && kind="$k"
   if [ "$kind" = ollama ]; then path=/api/tags; else path=/v1/models; fi
   body="$(http_get "http://$host:$port$path")" || return 0
@@ -255,7 +295,7 @@ probe() {  # 猜的kind 端口 [地址]
   owned="${parsed%%"$TAB"*}"
   models="${parsed#*"$TAB"}"
   if [ -z "$k" ]; then
-    k="$(kind_from_text "$owned")"
+    k="$(kind_from_name "$owned")"
     [ -n "$k" ] && kind="$k"
   fi
   add_engine "$kind" "http://$host:$port/v1" "$models" running ""
@@ -273,7 +313,7 @@ scan_running() {
   for i in "${!SS_PORT[@]}"; do
     port="${SS_PORT[$i]}"
     [[ "$probed" == *" $port "* ]] && continue
-    kind="$(kind_from_text "${SS_TEXT[$i]}")"
+    kind="$(kind_from_command "${SS_TEXT[$i]}")"
     [ -n "$kind" ] || continue
     probed="$probed$port "
     addr="${SS_ADDR[$i]}"; host="$HOST"
@@ -301,8 +341,11 @@ scan_systemd() {
       [[ "$u" == *@.service ]] && continue
       [[ "$seen" == *" $u "* ]] && continue
       seen="$seen$u "
-      kind="$(kind_from_text "$u")"
-      [ -n "$kind" ] || continue
+      # 单元名只用于减少 systemctl 调用；监控、代理等同名前缀必须再核实 ExecStart。
+      case "$u" in
+        *strata*|*sglang*|*vllm*|*llama*|*lmstudio*|*lm-studio*|*lm_studio*|*text-generation*|*tgi*) ;;
+        *) continue ;;
+      esac
       st="$(systemctl "${args[@]}" is-active "$u" 2>/dev/null)"
       st="$(trim "$st")"
       case "$st" in active|activating|reloading|refreshing) continue ;; esac
@@ -313,9 +356,12 @@ scan_systemd() {
       else
         cmd="sudo systemctl start $u"
       fi
-      [[ "$SEEN_KINDS" == *" $kind "* ]] && continue
-      # ExecStart 只取一次：hint 和显示名（model_alias）都从这条真实命令行里读，不再各查一遍 systemd
       starts="$(systemctl "${args[@]}" show -p ExecStart --value "$u" 2>/dev/null)"
+      starts="${starts#*argv\[\]=}"
+      kind="$(kind_from_command "$starts")"
+      [ -n "$kind" ] || continue
+      [[ "$SEEN_KINDS" == *" $kind "* ]] && continue
+      if ! include_non_chat && not_chat_service "$starts"; then continue; fi
       hint="$(hint_from_args "$starts")"
       [ -n "$hint" ] || hint="$(hint_from_args "$(systemctl "${args[@]}" show -p Environment --value "$u" 2>/dev/null)")"
       add_engine "$kind" "" "" stopped "$cmd" "$hint" "$(alias_from_args "$starts")"
@@ -330,14 +376,14 @@ json_field() {  # key 一行JSON
   [[ "$2" =~ $re ]] && printf '%s' "${BASH_REMATCH[1]}"
 }
 
-# docker ps -a --format '{{json .}}' 的每一行 → 「名字<TAB>镜像<TAB>State<TAB>Status<TAB>Ports」。
+# docker ps -a --no-trunc --format '{{json .}}' 的每一行。用非空白分隔符保留空 State / Ports 的位置。
 # HAVE_PY=1 时整份交给 python3 解（一行一个 JSON，坏的跳过）：容器名里有逗号（多个名字）、Command / Labels / Mounts 里带转义引号、
 # 字段顺序变了都不会把停着的容器漏掉；没有 python3 才退回上面的 json_field 正则。
 docker_rows() {
   if [ "$HAVE_PY" = 1 ]; then
     printf '%s' "$1" | python3 -c '
 import json, sys
-clean = lambda s: str(s or "").replace("\t", " ").replace("\n", " ").replace("\r", " ")
+clean = lambda s: str(s or "").replace("\t", " ").replace("\n", " ").replace("\r", " ").replace("\x1e", " ")
 for raw in sys.stdin.read().split("\n"):
     raw = raw.strip()
     if not raw:
@@ -349,7 +395,8 @@ for raw in sys.stdin.read().split("\n"):
     if not isinstance(d, dict):
         continue
     names = clean(d.get("Names"))
-    print("\t".join((names.split(",")[0], clean(d.get("Image")), clean(d.get("State")), clean(d.get("Status")), clean(d.get("Ports")))))
+    print("\x1e".join((names.split(",")[0], clean(d.get("Image")), clean(d.get("State")), clean(d.get("Status")),
+                       clean(d.get("Ports")), clean(d.get("Command")).strip("\""))))
 ' 2>/dev/null
     return 0
   fi
@@ -358,7 +405,7 @@ for raw in sys.stdin.read().split("\n"):
     [ -n "$(trim "$line")" ] || continue
     name="$(json_field Names "$line")"; image="$(json_field Image "$line")"; state="$(json_field State "$line")"
     status="$(json_field Status "$line")"; ports="$(json_field Ports "$line")"
-    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$image" "$state" "$status" "$ports"
+    printf '%s%s%s%s%s%s%s%s%s\n' "$name" "$US" "$image" "$US" "$state" "$US" "$status" "$US" "$ports"
   done <<< "$1"
 }
 
@@ -489,10 +536,7 @@ json_words() {
   printf '%s' "$(trim "$s")"
 }
 
-# 把 Entrypoint / Cmd / Args / Env 拼成一条能真实复现的启动命令：
-#   * Entrypoint 在前、Cmd 在后（反了就复现出一条这个容器从没跑过的命令，hint 也跟着错）；
-#   * 在跑的容器优先用顶层 .Args：那是 docker 真正交给进程的 argv，docker run 覆盖过的 Cmd 只体现在这里；
-#   * .Config.Env 里常有 MODEL_ID= 这类线索，接在最后（优先级低于命令行里的路径，所以不往前放）。
+# 输出两段：实际启动命令、带环境变量的模型线索。仅第一段参与引擎识别。
 docker_cmd_line() {  # 容器名
   local raw rest p n=0 p1="" p2="" p3="" p4="" entry="" cmd="" args="" env="" out=""
   raw="$(docker_cmd_raw "$1")"
@@ -517,9 +561,10 @@ docker_cmd_line() {  # 容器名
     # 没有分隔符（老版本桩 / 老 docker）：整段抹平。模板本来就是 Entrypoint 在前，顺序不会反。
     cmd="$(json_words "$raw")"
   fi
-  if [ -n "$args" ]; then out="$args"; else out="$entry $cmd"; fi
-  [ -n "$env" ] && out="$out $env"
-  printf '%s' "$(trim "$out")"
+  out="$(trim "$entry $cmd")"
+  # Docker 的 .Args 不含可执行文件 (.Path)，不能直接用它替换整条命令。
+  if [ -n "$args" ]; then out="${out%% *} $args"; fi
+  printf '%s%s%s' "$out" "$US" "$(trim "$out $env")"
 }
 
 # 真路径（解开符号链接、去掉尾斜杠）：readlink -f 优先；macOS 自带的 BSD readlink 老版本没有 -f，
@@ -618,21 +663,17 @@ include_non_chat() {
 }
 
 # 镜像名本身像模型（不是 vllm/ollama 这类引擎镜像）时才拿来当 hint
-docker_model_hint() {  # 容器名 镜像 [已解析的启动命令]
-  local t="${3:-}" h last
-  [ -n "$t" ] || t="$(docker_cmd_line "$1")"
-  h="$(hint_from_args "$t")"
-  if [ -z "$h" ] && [ -n "$2" ]; then
-    last="${2##*/}"
-    [ -n "$(kind_from_text "$last")" ] || h="$2"
-  fi
+docker_model_hint() {  # 镜像 已解析的模型线索
+  local h
+  h="$(hint_from_args "$2")"
+  if [ -z "$h" ] && [ -z "$(kind_from_image "$1")" ]; then h="$1"; fi
   printf '%s' "$h"
 }
 
 scan_docker() {
   have docker || return 0
   local out rows
-  out="$(docker ps -a --format '{{json .}}' 2>/dev/null)" || return 0
+  out="$(docker ps -a --no-trunc --format '{{json .}}' 2>/dev/null)" || return 0
   [ -n "$out" ] || return 0
   rows="$(docker_rows "$out")"
   [ -n "$rows" ] || return 0
@@ -644,19 +685,27 @@ scan_docker() {
 }
 
 docker_scan_pass() {  # 容器行 1=只收在跑/加载中 0=只收停着的
-  local rows="$1" want="$2" name image state status ports kind port url hint alias cmdline mapped frac up body parsed models err
-  while IFS="$TAB" read -r name image state status ports; do
+  local rows="$1" want="$2" name image state status ports command kind launch port url hint alias cmdline clues mapped frac up body parsed models err path
+  while IFS="$US" read -r name image state status ports command; do
     [ -n "$name" ] || continue
     up=0
     case "$state" in running) up=1 ;; "") case "$status" in Up*) up=1 ;; esac ;; esac
     [ "$up" = "$want" ] || continue
-    kind="$(kind_from_text "$image $name")"
+    # Compose 项目名会出现在整组容器上。只认引擎镜像或真正执行的服务端命令。
+    # ps 没有完整命令时，从 inspect 还原；否则先排除无关容器，避免逐个 inspect。
+    if [ -z "$command" ]; then
+      IFS="$US" read -r cmdline clues <<< "$(docker_cmd_line "$name")"
+    fi
+    launch="$(kind_from_command "${command:-$cmdline}")" || { [ "$?" = 2 ] && continue; }
+    kind="$(kind_from_image "$image")"
+    kind="${kind:-$launch}"
     [ -n "$kind" ] || continue
-    # 真实启动命令只解析一次：hint、别名、非聊天过滤、路径映射都吃这一份
-    cmdline="$(docker_cmd_line "$name")"
+    if [ -n "$command" ]; then
+      IFS="$US" read -r cmdline clues <<< "$(docker_cmd_line "$name")"
+    fi
     # 镜像名里带 sglang 不等于它在提供 /v1/chat/completions（sglang 的 fastvideo 这类变体是视频/多模态生成），
     # 所以按「能看到的真实命令」排除，而不是只看镜像名
-    if ! include_non_chat && not_chat_service "$cmdline $image"; then
+    if ! include_non_chat && not_chat_service "$cmdline $command $image"; then
       continue
     fi
     # 在跑的容器不再跳过（原来这一步就是 P11 的病根：SGLang 的 10814 明明在提供 /v1/models，前端却什么都看不到）：
@@ -664,7 +713,7 @@ docker_scan_pass() {  # 容器行 1=只收在跑/加载中 0=只收停着的
     port="$(docker_engine_port "$name" "$cmdline" "$ports")"
     url=""
     [ -n "$port" ] && url="http://$HOST:$port/v1"
-    hint="$(docker_model_hint "$name" "$image" "$cmdline")"
+    hint="$(docker_model_hint "$image" "$clues")"
     alias="$(alias_from_args "$cmdline")"
     frac="$(arg_mem_fraction "$cmdline")"
     # hint 是容器内路径（/models/x）时先按 .Mounts 映射回宿主机，再用宿主机路径去算 hf_dir_bytes
@@ -674,7 +723,8 @@ docker_scan_pass() {  # 容器行 1=只收在跑/加载中 0=只收停着的
     fi
     if [ "$want" = 1 ]; then
       body=""; parsed=""; models=""
-      [ -n "$url" ] && body="$(http_get "${url%/v1}/v1/models")"
+      if [ "$kind" = ollama ]; then path=/api/tags; else path=/v1/models; fi
+      [ -n "$url" ] && body="$(http_get "${url%/v1}$path")"
       if [ -n "$body" ]; then
         parsed="$(parse_models "$kind" "$body")" && models="${parsed#*"$TAB"}"
       fi

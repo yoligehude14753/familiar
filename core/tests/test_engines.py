@@ -198,7 +198,7 @@ async def test_autosetup_connects_local_engine_then_reports_already(fleet, app):
 
 async def test_autosetup_none_says_where_it_looked(fleet, app):
     r = await engines.autosetup(app)
-    assert r == {"status": "none", "candidates": [], "reason": "这台机器上没有找到在运行的模型引擎。"}
+    assert r == {"status": "none", "candidates": [], "reason": "Agent Computer 上没有找到在运行的模型引擎。"}
     assert "局域网" in (await engines.autosetup(app, lan=True))["reason"]
 
 
@@ -237,7 +237,8 @@ async def test_stopped_engine_from_detect_script_is_reported_with_start_command(
     d = await engines.discover(app)
     run, stop = d["engines"]
     assert run["model"] == "big"  # 启动参数里配的那个模型优先
-    assert stop["state"] == "stopped" and stop["start_cmd"] == "sudo systemctl start vllm.service" and "没在运行" in stop["note"]
+    assert stop["state"] == "stopped" and stop["start_cmd"] == "sudo systemctl start vllm.service"
+    assert stop["note"] == "已安装，未启动" and "systemctl" not in stop["note"]
     assert d["machine"]["gpu_info"] == "2× RTX 5090 (32 GB)" and d["machine"]["gpus"] == [{"index": 0}]
 
 
@@ -259,9 +260,13 @@ def test_lan_scan_never_leaves_private_networks(monkeypatch):
     assert engines.lan_hosts() == []  # 公网机器不扫（文档网段在 ipaddress 里算 is_private，也不能扫）
     monkeypatch.setattr(engines.socket, "socket", lambda *a: Sock("100.90.1.2"))
     assert engines.lan_hosts() == []  # tailnet 地址不扫
-    for ip in ("172.16.5.9", "172.19.0.4", "172.31.255.2"):  # 172.16/12 网卡：白名单之外，不构造任何扫描目标
+    for ip in ("172.15.255.9", "172.21.0.4", "172.21.255.2", "172.32.0.1"):  # 私网之外和保留网段都不构造目标
         monkeypatch.setattr(engines.socket, "socket", lambda *a, ip=ip: Sock(ip))
         assert engines.lan_hosts() == []
+    for ip in ("172.16.5.9", "172.19.0.4", "172.31.255.2"):  # CONTRACT.md models.discover：仅限本机所在 /24，排除自身
+        monkeypatch.setattr(engines.socket, "socket", lambda *a, ip=ip: Sock(ip))
+        prefix = ip.rsplit(".", 1)[0]
+        assert engines.lan_hosts() == [f"{prefix}.{i}" for i in range(1, 255) if f"{prefix}.{i}" != ip]
     monkeypatch.setattr(engines.socket, "socket", lambda *a: Sock("192.168.1.20"))
     hosts = engines.lan_hosts()
     assert len(hosts) == 253 and "192.168.1.20" not in hosts and hosts[0] == "192.168.1.1"
@@ -620,6 +625,7 @@ async def test_discover_tells_clients_how_to_start_a_stopped_engine(fleet, app, 
     assert run["kind"] == "ollama" and "start_cmd" not in run and "auto_start" not in run  # 在跑的不带这些
     assert stop["start_cmd"] == "sudo systemctl start vllm.service" and stop["auto_start"] is False
     assert stop["auto_start_reason"] == "本机没有找到 vLLM 能用的模型权重"
+    assert stop["note"] == "已安装，未启动" and "systemctl" not in stop["note"]
     # 两条路分开给端上：自动拉起说不（没扫到权重），手动点启动这里说不行是因为已经有 Ollama 在跑
     assert stop["start_allowed"] is False and stop["start_blocked"] == "busy"
 
@@ -765,7 +771,7 @@ def test_user_source_view_distinguishes_local_vs_lan_where(tmp_path):
     assert by["scld"]["where"] == "cloud" and by["scld"]["local"] is False
 
 
-async def test_stopped_ollama_note_has_no_sglang_mem_fraction_flag(tmp_path, monkeypatch):
+async def test_stopped_ollama_note_has_no_command_or_vram_probe_jargon(tmp_path, monkeypatch):
     assert "--mem-fraction-static" not in engines.START_FAIL_NEXT
     monkeypatch.setattr(engines, "PORTS", ())
     monkeypatch.setattr(engines, "lan_hosts", lambda: [])
@@ -780,8 +786,8 @@ async def test_stopped_ollama_note_has_no_sglang_mem_fraction_flag(tmp_path, mon
     try:
         res = await engines.discover(app)
         row = next(e for e in res["engines"] if e.get("kind") == "ollama")
-        assert "--mem-fraction-static" not in str(row.get("note") or "")
-        assert "暂未测到模型显存占用" in str(row.get("note") or "")
+        assert row["note"] == "已安装，未启动"
+        assert not any(raw in row["note"] for raw in ("docker start", "显存占用", "当前空闲", "--mem-fraction-static"))
     finally:
         await app.llm.aclose()
         await app.close()

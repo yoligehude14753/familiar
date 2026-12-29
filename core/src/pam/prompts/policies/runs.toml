@@ -315,6 +315,11 @@ where = "thread"
 resource = "thread"
 replay = "never"
 
+[work.kinds.context_compaction]    # 上下文计量与压缩读写共用已有工作线程
+where = "thread"
+resource = "thread"
+replay = "never"
+
 [work.kinds.ingest_view]           # 数据源页（sources.list / set / register）一次拼整页：整源计数、整表聚合、逐行解析 state（ingest/rpc.py），线上库上几百毫秒到几秒；多个客户端会同时轮询
 where = "thread"
 resource = "ingest_view"

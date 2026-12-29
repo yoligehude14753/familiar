@@ -27,7 +27,7 @@ from ..chat import sidechat
 from ..jobs import task_steer
 from . import reactions as rx
 from ..store.db import dumps, now
-from ..mem.memory import UNMERGED, alignment_for_prompt, memory_recall_hit, section_body, section_names
+from ..mem.memory import UNMERGED, alignment_for_prompt, display_brand, memory_recall_hit, section_body, section_names
 from ..chat.persona import model_display, user_call_name
 from ..guard.safety import sanitize, wrap_user_context
 from ..chat.sessions import meta_of
@@ -174,7 +174,7 @@ def _leading_turn_context(text: str) -> str:
 
 def with_turn_context(rows: list[dict], uid: str, text: str, *, fold: bool = False) -> list[dict]:
     """本轮上下文放在这一轮输入前面，只进发给模型的消息、不入库。
-    fold=False：作为一条隐藏 user 行插在 uid 前（默认；兼容所有 OpenAI 兼容服务商）。
+    fold=False：作为一条隐藏 user 行插在 uid 前（默认；适用于所有 OpenAI 风格服务商）。
     fold=True：把带 `<turn-context>` 标签的本轮上下文并进当前用户消息正文最前面，不产生连续 user 角色；
     标签之后的用户原文逐字不变。更早的轮次不带它，历史部分每轮原样不动，前缀缓存才接得上。"""
     if not text:
@@ -328,6 +328,8 @@ class PromptBuilder:
             else:
                 raw = identity_body(ws.read(rel)) if name == "IDENTITY.md" else ws.read(rel)  # 旋钮 frontmatter 不给模型看（陪伴层 §1.2）
                 text = strip_comments(raw) if strip else raw.strip()
+                if name in ("USER.md", "MEMORY.md"):
+                    text = display_brand(text)
             if not text:
                 continue
             parts.append(_file_block(rel, text, i18n.effective(self.app)))
@@ -363,7 +365,7 @@ class PromptBuilder:
             out.append(("## 整体了解（按主题整理）\n" if zh else "## Overall picture (by theme)\n") + portrait)
         else:
             cap, rows, size, more, sec = int(mp.get("inject.fallback_chars", 1200) * factor), [], 0, 0, ""
-            for raw in md.splitlines():
+            for raw in display_brand(md).splitlines():
                 ln = raw.strip()
                 if ln.startswith("## "):
                     sec = ln[3:].strip()
@@ -667,7 +669,7 @@ class PromptBuilder:
                     note = _CONNECTOR_STATE_NOTES.get(state, "")
                     return f"{row.get('name') or row.get('id')}（{row.get('id')}）={state}{note}"
 
-                lines.append("连接器此刻的连接状态：" + "；".join(
+                lines.append("外部服务此刻的连接状态：" + "；".join(
                     _state_text(c) for c in rows))
         try:
             nodes = public_nodes_of(app.nodes)
@@ -697,10 +699,19 @@ class PromptBuilder:
         turn_ref：这一轮的输入消息 id（ctx.turn["input_id"]），注入留痕按它挂在轮上；不给就按会话最后一条用户消息算。"""
         if origin == "participant":
             # 不读 Owner workspace、memory、goals 或 session-bound prompt variables。
-            system = prompts.assemble("participant_chat", {"identity_name": "Familiar"})
+            lang = i18n.effective(self.app)
+            participant_vars = {
+                "identity_name": "Familiar",
+                "crisis_line": safety.crisis_line(lang),
+                "max_bubbles": reply.max_segments(),
+                "long_task_ack": prompts.render("blocks/shared/long_task_ack_text").strip(),
+            }
+            rendered_system = tuple(prompts.rendered("participant_chat", participant_vars, set(), context=False))
+            system = "\n\n".join(text for _, text in rendered_system)
             assembly = self.assembler.assemble(TurnContext(
-                layout="participant_chat", origin=origin, lang=i18n.effective(self.app),
-                vars={"identity_name": "Familiar"}, system_text=system,
+                layout="participant_chat", origin=origin, lang=lang,
+                vars=participant_vars, system_text=system, rendered_system=rendered_system,
+                rendered_turn=(),
                 extra={"session_id": sid, "fold_turn_context": fold_turn_context},
             ))
             if not preview:
@@ -746,7 +757,7 @@ class PromptBuilder:
                                              gl.scope_brief(tuple(g["goal_id"] for g in goals), int(gp.get("goals.brief_limit", 20)))) if x) or "（无）",
             "tracking": gl.tracking_context(tuple(g["goal_id"] for g in goals)) or "（无）",  # 只在 tracking.enabled 时有块用它
             "todo": self.todo_text(sid),
-            "brief": app.briefs.text(sid),  # 任务理解（docs/design/intent.md）
+            "brief": app.briefs.text(sid, turn_ref),
             "task_title_max": gp.get("tasks.title_max_chars", 120),
             "extra": s["context"].get("extra") or "", "turn_extra": extra,
             "depth": depth,
@@ -812,7 +823,8 @@ class PromptBuilder:
             "tz_fixed_note": "",
         }
         system_kw = {**kw, **sys_time}
-        system = prompts.assemble(layout, system_kw, skip=skip or None)
+        rendered_system = tuple(prompts.rendered(layout, system_kw, skip or None, context=False))
+        system = "\n\n".join(text for _, text in rendered_system)
         extra_system: list[str] = []
         inp_src = self._input_source(sid, turn_ref)
         # shared/input_actions 只在用户点了卡 / 从浏览器窗口插话时才需要（普通打字输入省掉 ~1.2k 字符）。
@@ -890,18 +902,13 @@ class PromptBuilder:
             td += "\n- " + i18n.lang_instruction("en")  # 和 output_language_system 同向（固定英文），直接对话不加，免得和“跟着他”打架
         if inp_actions:
             td = f"{td}\n\n{inp_actions}" if td else inp_actions
-        turn = tag_turn_context(prompts.context(layout, kw, skip=skip or None, directives=td))
-        live_text = kw.get("runtime_context") or ""
-        sections = {
-            "capability-manifest": kw.get("capability_manifest") or "",
-            "runtime-context": live_text,
-            "supervisor-snapshot": kw.get("supervisor_snapshot") or "",
-            "system-extras": "\n\n".join(extra_system),
-        }
+        rendered_turn = tuple(prompts.rendered(layout, kw, skip or None, context=True))
+        turn_body = "\n\n".join(x for x in ("\n\n".join(text for _, text in rendered_turn), td) if x)
+        turn = tag_turn_context((prompts.load("blocks/context/head").strip() + "\n\n" + turn_body) if turn_body else "")
         assembly = self.assembler.assemble(TurnContext(
             layout=layout, origin=origin, lang=lang, vars=kw, system_vars=system_kw,
-            skip=frozenset(skip), directives=td, sections=sections,
-            system_text=system, turn_text=turn, plan=plan,
+            skip=frozenset(skip), directives=td, system_extras="\n\n".join(extra_system),
+            system_text=system, turn_text=turn, rendered_system=rendered_system, rendered_turn=rendered_turn, plan=plan,
             extra={"session_id": sid, "fold_turn_context": fold_turn_context, "turn_ref": turn_ref, "model": model},
         ))
         if not preview:
@@ -1038,26 +1045,103 @@ class PromptBuilder:
         # 工具结果紧跟调用；停止 / 重启 / 接管时没结果的调用补 interrupted；孤立 tool 消息（compaction 边界）丢掉
         return pair_tool_calls(out, lang)
 
+    def _filter_intake_rows(self, rows: list[dict], uid: str, intake_seq: int | None, turn_id: str | None = None) -> list[dict]:  # default-ok: None = 未按 turn_id 附加过滤（老调用方与按边界过滤的测试）
+        """并发入站历史边界（D1）：只保留入站水位（session_seq <= intake_seq）之前的历史，外加本轮自己的输入、
+        回复、工具往返与并入指令；并发兄弟请求晚于该边界才落库的未完成/新消息不继承。"""
+        if intake_seq is None or not rows or not any("session_seq" in r for r in rows):
+            return rows
+        own_ids: set[str] = {str(uid)} if uid else set()
+
+        def _meta(row: dict) -> dict:
+            try:
+                return meta_of(row)
+            except (ValueError, TypeError, AttributeError):
+                return {}
+
+        own_calls: set[str] = set()
+        uid_seq: int | None = None
+        for r in rows:
+            if uid and r.get("message_id") == uid:
+                try:
+                    uid_seq = int(r.get("session_seq"))
+                except (TypeError, ValueError):
+                    uid_seq = None
+                break
+        # 迭代到不动点：本轮输入 -> 助手回复（reply_to）-> 工具结果（tool_call_id）-> 后续回复。
+        changed = True
+        while changed:
+            changed = False
+            for r in rows:
+                rid = r.get("message_id")
+                if rid in own_ids and r.get("tool_calls"):
+                    try:
+                        calls = json.loads(r["tool_calls"]) if isinstance(r["tool_calls"], str) else r["tool_calls"]
+                    except (ValueError, TypeError):
+                        calls = []
+                    for call in calls if isinstance(calls, list) else []:
+                        if isinstance(call, dict) and isinstance(call.get("id"), str) and call["id"] not in own_calls:
+                            own_calls.add(call["id"])
+                            changed = True
+                if rid in own_ids:
+                    continue
+                meta = _meta(r)
+                steer = meta.get("steer") if isinstance(meta.get("steer"), dict) else None
+                own_hidden = bool(meta.get("reaction_note") or meta.get("subagent_send")
+                                  or meta.get("runtime") in ("credential_masked",))
+                if (r.get("reply_to") in own_ids
+                        or (isinstance(r.get("tool_call_id"), str) and r["tool_call_id"] in own_calls)
+                        or (turn_id and isinstance(steer, dict) and steer.get("turn_id") == turn_id)
+                        or own_hidden):
+                    own_ids.add(str(rid))
+                    changed = True
+        out: list[dict] = []
+        for r in rows:
+            try:
+                seq = int(r.get("session_seq") or 0)
+            except (TypeError, ValueError):
+                seq = 0
+            if seq <= int(intake_seq):
+                out.append(r)
+                continue
+            if r.get("message_id") in own_ids:
+                out.append(r)
+                continue
+            # 本轮输入准备阶段写入的隐藏说明（表情回应摘录）紧邻 uid 之前，属于这一轮自己的输入上下文。
+            if uid_seq is not None and seq < uid_seq and _meta(r).get("reaction_note"):
+                out.append(r)
+        return out
+
     # 出处：nanoMuse nanomuse/agent/core.py context_messages（GPL-3.0-or-later）；改为读库行，本轮输入掉出窗口时从本轮输入起全取（T-163）
-    def step_rows(self, sid: str, uid: str) -> list[dict]:
+    def step_rows(self, sid: str, uid: str, *, intake_seq: int | None = None, turn_id: str | None = None) -> list[dict]:  # default-ok: None = 未按 turn_id 附加过滤（老调用方与按边界过滤的测试）
         """每步发给模型的历史：最近 window.max_context_messages 条（policies/context.toml，默认 80）。
         窗口被截断时不从工具交互中间开始：起点往后推到下一条用户消息。
-        一轮里工具调用多到本轮输入掉出窗口时，改从本轮输入起全取（输入不能丢，T-163）。"""
+        一轮里工具调用多到本轮输入掉出窗口时，改从本轮输入起全取（输入不能丢，T-163）。
+        intake_seq：本轮入站历史边界（D1）；给了就过滤并发兄弟请求晚于边界落库的消息，本轮自己的消息始终保留。"""
         window_size = int(design.policy("context").get("window.max_context_messages", 80))
-        rows = self.app.session_store.history(sid, limit=window_size)
+        fetch_limit = window_size
+        if intake_seq is not None:
+            try:
+                extra = self.db.one("SELECT COUNT(*) AS n FROM messages WHERE session_id=? AND compacted=0 AND session_seq>?",
+                                    (sid, int(intake_seq)))
+                fetch_limit = window_size + int((extra or {}).get("n") or 0)
+            except (sqlite3.DatabaseError, OSError, TypeError, ValueError):
+                fetch_limit = window_size
+        rows = self.app.session_store.history(sid, limit=fetch_limit)
         if not uid or any(r["message_id"] == uid for r in rows):
             if len(rows) < window_size:
-                return rows
+                return self._filter_intake_rows(rows, uid, intake_seq, turn_id)
             first_user = next((i for i, r in enumerate(rows) if r["role"] == "user"), None)
             if first_user is not None:
-                return rows[first_user:]
+                return self._filter_intake_rows(rows[first_user:], uid, intake_seq, turn_id)
             # 窗口里没有用户消息（只发生在不带本轮输入的调用）：至少不以孤立的工具结果开头
             first_non_tool = next((i for i, r in enumerate(rows) if r["role"] != "tool"), len(rows))
-            return rows[first_non_tool:]
+            return self._filter_intake_rows(rows[first_non_tool:], uid, intake_seq, turn_id)
         u = self.db.one("SELECT created_at FROM messages WHERE message_id=?", (uid,))
         if not u:
-            return rows
-        return self.db.all("SELECT * FROM messages WHERE session_id=? AND compacted=0 AND created_at>=? ORDER BY created_at, rowid", (sid, u["created_at"]))
+            return self._filter_intake_rows(rows, uid, intake_seq, turn_id)
+        return self._filter_intake_rows(
+            self.db.all("SELECT * FROM messages WHERE session_id=? AND compacted=0 AND created_at>=? ORDER BY created_at, rowid", (sid, u["created_at"])),
+            uid, intake_seq, turn_id)
 
     def unload_idle_groups(self, sid: str, kept: list) -> None:
         """聊天会话压缩时把加载过的工具组卸掉，只留压缩后还留着的那几轮里用过的组，其余之后用到再 tool_search 加载。

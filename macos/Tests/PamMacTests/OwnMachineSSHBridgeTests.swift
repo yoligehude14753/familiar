@@ -35,7 +35,12 @@ class OwnMachineSSHBridgeTests: XCTestCase {
         XCTAssertEqual(BrowserSelfCheck.parse(status: 200, body: Data(#"{"status":"failed","reason":"缺 x11vnc"}"#.utf8)).status, .failed)
         XCTAssertEqual(BrowserSelfCheck.parse(status: 200, body: Data(#"{"status":"unverified","reason":"未验证"}"#.utf8)).status, .unverified)
         XCTAssertEqual(BrowserSelfCheck.parse(status: 200, body: Data(#"{"status":"weird"}"#.utf8)).status, .unverified)
-        XCTAssertEqual(BrowserSelfCheck.parse(status: 404, body: Data()).status, .unverified)
+        XCTAssertEqual(BrowserSelfCheck.parse(status: 404, body: Data()), BrowserCheck(status: .unverified, reason: "暂时无法确认服务器状态，请稍后重试"))
+        XCTAssertEqual(BrowserSelfCheck.parse(status: 403, body: Data()), BrowserCheck(status: .unverified, reason: "请重新登录后再检查"))
+        XCTAssertEqual(BrowserSelfCheck.parse(status: 200, body: Data(#"{"status":"failed","reason":"missing /private/path"}"#.utf8)),
+                       BrowserCheck(status: .failed, reason: "云电脑未能启动，请检查服务器上的安装情况"))
+        XCTAssertEqual(BrowserSelfCheck.parse(status: 200, body: Data(#"{"status":"unverified","reason":"正在安装云电脑依赖（raw）"}"#.utf8)),
+                       BrowserCheck(status: .unverified, reason: "云电脑正在安装，可以先聊天"))
         XCTAssertEqual(BrowserSelfCheck.parse(status: 200, body: Data("not json".utf8)).status, .unverified)
     }
 
@@ -98,6 +103,17 @@ class OwnMachineSSHBridgeTests: XCTestCase {
         XCTAssertEqual(unknownSkip["ok"] as? Bool, false)
 
         // 手动测试模型 + 完成
+        let success = fake.testReply
+        let reason = "这个模型没有按要求调用工具，请换用支持工具调用的模型。"
+        fake.testReply = ["ok": false, "error": reason, "checks": [["id": "tools", "ok": false, "error": reason]]]
+        let failure = await bridge.testModel(key: "http://10.0.0.9:8000/v1", model: "my-model")
+        let result = failure["result"] as? [String: Any]
+        XCTAssertEqual(failure["passed"] as? Bool, false)
+        XCTAssertEqual(result?["ok"] as? Bool, false)
+        XCTAssertEqual((result?["checks"] as? [[String: Any]])?.first?["detail"] as? String, reason)
+        XCTAssertNil(result?["error"])
+        XCTAssertTrue(fake.calls("models.set").isEmpty)
+        fake.testReply = success
         let test = await bridge.testModel(key: "http://10.0.0.9:8000/v1", model: "my-model")
         XCTAssertEqual(test["ok"] as? Bool, true)
         XCTAssertEqual(test["passed"] as? Bool, true)
@@ -108,6 +124,28 @@ class OwnMachineSSHBridgeTests: XCTestCase {
         let done = await bridge.finish()
         XCTAssertEqual(done["ok"] as? Bool, true)
         XCTAssertEqual(fake.finished, 1)
+    }
+
+    @MainActor func testModelRefreshPublishesExplicitNullUntilListArrives() async {
+        let fake = FakeDeps(), remote = MockRemote()
+        fake.listReply = listNotUsable
+        await remote.set(outputs: scriptOutput(detect: detectNoEngineGPU))
+        var model: OwnMachineModel?
+        var ready: [[String: Any]] = []
+        let bridge = OwnMachineSSHBridge(emit: { event in
+            if let payload = event["payload"] as? [String: Any], payload["phase"] as? String == "ready" { ready.append(payload) }
+        }, deps: fake.deps, makeInstaller: { host in
+            model = host as? OwnMachineModel
+            return OwnMachineInstaller(host: host, remote: remote, relay: MockRelay(), script: fakeScript, engineScript: fakeScript,
+                                       claimGen: { testClaim }, waitDeadline: 5, retryDelayNs: 1_000_000)
+        })
+        _ = await bridge.start(host: "h", port: 22, user: "u", password: "p")
+        await until { model?.phase == .engines }
+        model?.continueWithoutModel()
+        XCTAssertTrue(bridge.status()["model_ready"] is NSNull)
+        XCTAssertTrue(ready.first?["model_ready"] is NSNull)
+        await until { model?.modelReady == false }
+        XCTAssertEqual(ready.last?["model_ready"] as? Bool, false)
     }
 
     @MainActor func testBusyAndInvalidInput() async throws {

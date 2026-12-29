@@ -137,6 +137,17 @@ async def test_once_reminder_body_says_home_time(app, clock, fake_llm, monkeypat
     assert m["content"] == "该喝水了\n\n（按北京时间 10 点定的）"
 
 
+def test_english_reminder_keeps_original_local_time(app, clock, monkeypatch):
+    _devices(app)
+    app.cfg.language = "en"
+    monkeypatch.setattr(location, "_online", lambda app: {"phone1"})
+    location.report(app, "phone1", "Asia/Shanghai")
+    task = app.tasks.create("Call", "Call", "runonce@2026-11-14T09:30", remind="plain")
+    assert app.tasks._zone_note(task, "Call") == "Call"
+    location.report(app, "phone1", "Asia/Tokyo")
+    assert app.tasks._zone_note(task, "Call") == "Call\n\n(Originally set for 09:30 Shanghai time)"
+
+
 
 
 def test_learn_quiet_uses_each_message_zone(app, clock, monkeypatch):

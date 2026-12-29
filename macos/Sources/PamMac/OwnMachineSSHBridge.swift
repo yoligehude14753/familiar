@@ -103,14 +103,14 @@ final class OwnMachineSSHBridge {
     }
 
     func start(host: String, port: Int?, user: String?, password: String) async -> [String: Any] {
-        if model.phase == .installing && model.installInProgress { return error("busy", "已经在进行了，等这次完成再试") }
-        guard !ControlCharGuard.hasCRorLFOrNul(host) else { return error("badInput", "服务器地址或端口不对") }
-        if let rawUser = user { guard !ControlCharGuard.hasCRorLFOrNul(rawUser) else { return error("badInput", "用户名不对") } }
-        guard !ControlCharGuard.hasCRorLFOrNul(password) else { return error("badInput", "密码里不能有换行") }
+        if model.phase == .installing && model.installInProgress { return error("busy", L("已经在进行了，等这次完成再试")) }
+        guard !ControlCharGuard.hasCRorLFOrNul(host) else { return error("badInput", L("服务器地址或端口不对")) }
+        if let rawUser = user { guard !ControlCharGuard.hasCRorLFOrNul(rawUser) else { return error("badInput", L("用户名不对")) } }
+        guard !ControlCharGuard.hasCRorLFOrNul(password) else { return error("badInput", L("密码里不能有换行")) }
         let raw = host.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty, let parsed = OwnMachineTarget.parse(raw) else { return error("badInput", "服务器地址或端口不对") }
+        guard !raw.isEmpty, let parsed = OwnMachineTarget.parse(raw) else { return error("badInput", L("服务器地址或端口不对")) }
         let targetPort: Int? = port ?? parsed.port
-        if let p = targetPort, !(1...65535).contains(p) { return error("badInput", "服务器地址或端口不对") }
+        if let p = targetPort, !(1...65535).contains(p) { return error("badInput", L("服务器地址或端口不对")) }
         let configured = OwnMachineTarget.isConfigured(parsed.host, in: OwnMachineTarget.userSSHHosts())
         let targetUser: String? = user ?? parsed.user ?? (configured ? nil : OwnMachineTarget.defaultUser)
         model.start(host: parsed.host, port: targetPort, user: targetUser, password: password)
@@ -123,14 +123,14 @@ final class OwnMachineSSHBridge {
     }
 
     func retry() async -> [String: Any] {
-        guard model.canRetry else { return error("no_retry", "现在没有可以重试的安装") }
+        guard model.canRetry else { return error("no_retry", L("现在没有可以重试的安装")) }
         model.retry()
         return ["ok": true, "status": status()]
     }
 
     func trustNewHostKey() async -> [String: Any] {
         guard model.error?.code == "hostFingerprintMismatch" else {
-            return error("not_needed", "服务器的身份指纹没有变化")
+            return error("not_needed", L("服务器身份没有变化"))
         }
         model.trustNewHostKey()
         return ["ok": true, "status": status()]
@@ -142,14 +142,14 @@ final class OwnMachineSSHBridge {
         var out: [String: Any] = ["ok": plan != nil, "status": status()]
         out["plan"] = planValue
         if plan == nil {
-            out["error"] = ["code": "engineStartFailed", "message": "装引擎脚本没给出计划（输出看不懂）"]
+            out["error"] = ["code": "engineStartFailed", "message": L("没能获取模型安装计划，请重试")]
         }
         return out
     }
 
     func installEngine() async -> [String: Any] {
-        if case .running = model.engineInstall { return error("busy", "已经在进行了，等这次完成再试") }
-        guard let plan = model.enginePlan, plan.ok else { return error("no_plan", "这台机器现在不能安装推理引擎") }
+        if case .running = model.engineInstall { return error("busy", L("已经在进行了，等这次完成再试")) }
+        guard let plan = model.enginePlan, plan.ok else { return error("no_plan", L("这台机器现在不能安装推理引擎")) }
         model.installEngine()
         return ["ok": true, "status": status()]
     }
@@ -160,13 +160,13 @@ final class OwnMachineSSHBridge {
     }
 
     func startEngine(key: String) async -> [String: Any] {
-        guard model.engineStates[key] != nil else { return error("unknown_engine", "检测结果里没有这个引擎") }
+        guard model.engineStates[key] != nil else { return error("unknown_engine", L("检测结果里没有这个引擎")) }
         model.startEngine(key: key)
         return ["ok": true, "status": status()]
     }
 
     func skipEngine(key: String) async -> [String: Any] {
-        guard model.engineStates[key] != nil else { return error("unknown_engine", "检测结果里没有这个引擎") }
+        guard model.engineStates[key] != nil else { return error("unknown_engine", L("检测结果里没有这个引擎")) }
         model.skipEngine(key: key)
         return ["ok": true, "status": status()]
     }
@@ -174,13 +174,14 @@ final class OwnMachineSSHBridge {
     func testModel(key: String, model: String) async -> [String: Any] {
         let r = await self.model.testModel(key: key, model: model)
         let checks: [[String: Any]] = r.checks.map { c in
-            var o: [String: Any] = ["name": c.name, "ok": c.ok]
+            var o: [String: Any] = ["name": c.name, "ok": c.ok, "required": c.required]
+            if c.skipped { o["state"] = "skipped" }
             if let ms = c.ms { o["ms"] = ms }
             if let d = c.detail { o["detail"] = d }
             return o
         }
         var result: [String: Any] = ["ok": r.ok, "checks": checks]
-        if let e = r.error { result["error"] = e }
+        if let e = r.summaryError { result["error"] = e }
         var out = snapshot()
         out["ok"] = true
         out["result"] = result
@@ -188,6 +189,29 @@ final class OwnMachineSSHBridge {
         out["checks"] = checks
         if let e = r.error { out["error"] = e }
         return out
+    }
+
+    private func linkModel(_ body: [String: Any]) async -> [String: Any] {
+        if body["skip"] as? Bool == true {
+            guard model.phase == .engines else { return error("model_link_failed", L("当前版本不支持这个操作")) }
+            model.continueWithoutModel()
+        } else if body["base_url"] != nil {
+            guard case .choose(let candidates) = model.modelLink,
+                  let url = body["base_url"] as? String,
+                  let candidate = candidates.first(where: { $0.baseURL == url && $0.model == (body["model"] as? String ?? "") })
+            else { return error("model_link_failed", L("请重新查找推理引擎")) }
+            model.adoptEngine(candidate)
+        } else if model.phase == .engines {
+            model.linkModel()
+            guard model.modelLink.isLinking else { return error("model_link_failed", L("请先启动推理引擎")) }
+        } else if model.phase == .ready, model.modelReady == nil {
+            await model.refreshModels()
+        } else if model.phase == .ready, model.modelReady == false {
+            model.autoSetupModel()
+        } else {
+            return error("model_link_failed", L("还没连上这台机器"))
+        }
+        return ["ok": true, "status": status()]
     }
 
     func finish() async -> [String: Any] {
@@ -208,7 +232,7 @@ final class OwnMachineSSHBridge {
         case "ownmachine.ssh.status":
             return status()
         case "ownmachine.ssh.start":
-            guard let host = body["host"] as? String else { return error("badInput", "服务器地址或端口不对") }
+            guard let host = body["host"] as? String else { return error("badInput", L("服务器地址或端口不对")) }
             let port = (body["port"] as? NSNumber)?.intValue
             let rawUser = body["user"] as? String
             let user: String? = (rawUser?.isEmpty ?? true) ? nil : rawUser
@@ -227,14 +251,16 @@ final class OwnMachineSSHBridge {
         case "ownmachine.ssh.engine_cancel":
             return await cancelEngineInstall()
         case "ownmachine.ssh.engine_start":
-            guard let key = body["key"] as? String else { return error("badInput", "缺少引擎") }
+            guard let key = body["key"] as? String else { return error("badInput", L("请选择推理引擎")) }
             return await startEngine(key: key)
         case "ownmachine.ssh.engine_skip":
-            guard let key = body["key"] as? String else { return error("badInput", "缺少引擎") }
+            guard let key = body["key"] as? String else { return error("badInput", L("请选择推理引擎")) }
             return await skipEngine(key: key)
+        case "ownmachine.ssh.model_link":
+            return await linkModel(body)
         case "ownmachine.ssh.model_test":
             guard let key = body["key"] as? String, let modelName = body["model"] as? String else {
-                return error("badInput", "缺少引擎地址或模型名")
+                return error("badInput", L("缺少引擎地址或模型名"))
             }
             return await testModel(key: key, model: modelName)
         case "ownmachine.ssh.finish":
@@ -242,7 +268,7 @@ final class OwnMachineSSHBridge {
         case "ownmachine.ssh.forget_pending":
             return await forgetPending()
         default:
-            return error("unsupported", "未知消息")
+            return error("unsupported", L("当前版本不支持这个操作"))
         }
     }
 
@@ -260,7 +286,7 @@ final class OwnMachineSSHBridge {
     /// payload 用蓝图/契约的 snake_case 状态形状；WebView 会把 payload 摊平后交给 onOwnMachine。
     private func eventPayload() -> [String: Any] {
         var payload = snapshot()
-        for key in ["code", "error", "detect", "detect_result", "online", "pending", "model_ready", "engine_plan", "browser"] {
+        for key in ["code", "error", "detect", "detect_result", "online", "pending", "engine_plan", "browser"] {
             if payload[key] is NSNull { payload.removeValue(forKey: key) }
         }
         return ["type": "ownmachine", "event": "ownmachine.ssh.event", "payload": payload]
@@ -349,8 +375,7 @@ final class OwnMachineSSHBridge {
         switch s {
         case .idle: return ["state": "idle"]
         case .linking(let name):
-            var o: [String: Any] = ["state": "linking", "name": name, "text": enginesLinkingText(name)]
-            return o
+            return ["state": "linking", "name": name, "text": enginesLinkingText(name)]
         case .choose(let candidates):
             return ["state": "choose", "candidates": candidates.map { c -> [String: Any] in
                 ["name": c.name, "host": c.host, "base_url": c.baseURL, "model": c.model]
@@ -369,13 +394,12 @@ final class OwnMachineSSHBridge {
     }
 
     private func planPayload(_ p: EnginePlan) -> [String: Any] {
-        var o: [String: Any] = [
+        [
             "ok": p.ok, "model": p.model, "label": p.label, "download_gb": p.downloadGB,
             "minutes": p.minutes, "gpu": p.gpu, "vram_gb": p.vramGB, "reason": p.reason,
-            "text": p.text, "class": p.failClass, "next": p.next, "platform": p.platform,
-            "button_title": p.buttonTitle, "unavailable_text": p.unavailableText,
+            "text": p.text, "class": p.failClass, "next": "", "platform": p.platform,
+            "button_title": p.buttonTitle, "unavailable_text": p.reason,
         ]
-        return o
     }
 
     private func detectPayload(_ d: DetectResult?) -> Any? {

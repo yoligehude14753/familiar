@@ -127,10 +127,12 @@ async def test_cli_in_core_pair_and_refuses_second_core(app):
     assert fr[-1]["exit"] == 1 and "至少 16" in fr[-1]["error"] and app.auth.claim_pending()
 
 
-async def test_cli_chat_queues_when_session_busy(app):
-    """统一收话口（user_input.run）：会话正忙，命令行这一句排在这一轮后面，不再直接退出报「正在回复」。"""
+async def test_cli_chat_queues_when_session_busy(app, monkeypatch):
+    """主聊天名额已满时，命令行返回排队回执。"""
     from conftest import hold_turn
+    from pam.model import concurrency
 
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)
     sid = app.session_store.main_session_id()
     blocker = asyncio.get_running_loop().create_future()
     holder = hold_turn(app.agent, sid, blocker)

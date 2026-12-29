@@ -520,7 +520,9 @@ async def with_bot_ids(app, r: dict) -> dict:
     """history 结果里每条消息带上 meta.bot_id（群聊里区分是哪个 bot 说的）。"""
     ids = [m["message_id"] for m in r.get("messages", [])]
     if ids:
-        rows = app.db.all(f"SELECT message_id, {jsonx.sql_meta('meta', '$.bot_id')} AS b FROM messages WHERE message_id IN ({','.join('?' * len(ids))})", ids)
+        sql = f"SELECT message_id, {jsonx.sql_meta('meta', '$.bot_id')} AS b FROM messages WHERE message_id IN ({','.join('?' * len(ids))})"
+        control_read = getattr(getattr(app, "db", None), "control_read", None)
+        rows = await control_read(app.db.all, sql, ids) if callable(control_read) else app.db.all(sql, ids)
         bmap = {x["message_id"]: x["b"] for x in rows if x["b"]}
         for m in r["messages"]:
             if m["message_id"] in bmap:

@@ -15,6 +15,7 @@ from __future__ import annotations
 import sqlite3
 import struct
 import sys
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -146,6 +147,47 @@ def _wal_commits(db_path: Path) -> tuple[int, int]:
 
 def _cold_open(data_dir: Path) -> App:
     return App.open(data_dir, llm=FakeLLM())
+
+
+def test_startup_preparation_leaves_sqlite_writer_free(tmp_path, monkeypatch):
+    """创建模型客户端、读模块清单和加载恢复服务时，别的连接能立即拿到主库写锁。"""
+    import pam.app as app_mod
+    from pam import modules
+    from pam.base import lifecycle
+
+    data_dir = tmp_path / "pam"
+    original_collect = lifecycle.collect
+    original_registry = modules.load_registry
+    seen = []
+
+    def check_writer(stage):
+        with closing(sqlite3.connect(data_dir / "pam.db", timeout=0)) as other:
+            other.execute("BEGIN IMMEDIATE")
+            other.rollback()
+        seen.append(stage)
+
+    def load_registry():
+        check_writer("modules")
+        return original_registry()
+
+    def make_llm(cfg, *, sources, usage):
+        check_writer("llm")
+        # 配置校验也读清单，只观察此后装配阶段的调用。
+        monkeypatch.setattr(modules, "load_registry", load_registry)
+        return FakeLLM()
+
+    def collect():
+        check_writer("services")
+        return original_collect()
+
+    monkeypatch.setattr(app_mod, "LLMClient", make_llm)
+    monkeypatch.setattr(lifecycle, "collect", collect)
+    app = App.open(data_dir)
+    try:
+        assert seen == ["llm", "modules", "services"]
+        assert not app.db.in_write() and not app.db.conn.in_transaction
+    finally:
+        close_app(app)
 
 
 # ---------------------------------------------------------------- 1. 提交笔数
@@ -308,6 +350,26 @@ def test_cold_init_rollback_on_app_assembly_failure(tmp_path, monkeypatch):
         db.close()
 
 
+def test_cold_init_rolls_back_after_wiring(tmp_path, monkeypatch):
+    """在实际建表之后失败，不能留下已装好的部分模块。"""
+    import pam.app as app_mod
+
+    wire = app_mod.wire
+    table = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='history_projects'"
+
+    def fail_after_wire(app):
+        wire(app)
+        assert app.db.in_write() and app.db.one(table)
+        raise RuntimeError("wire failed")
+
+    monkeypatch.setattr(app_mod, "wire", fail_after_wire)
+    data_dir = tmp_path / "pam"
+    with pytest.raises(RuntimeError, match="wire failed"):
+        _cold_open(data_dir)
+    with closing(sqlite3.connect(data_dir / "pam.db")) as db:
+        assert db.execute(table).fetchone() is None
+
+
 # ---------------------------------------------------------------- 4. WAL 自动检查点的交接
 
 def test_wal_autocheckpoint_restored_after_cold_init(tmp_path):
@@ -341,6 +403,59 @@ def test_cold_init_is_reentrant_single_commit(tmp_path, monkeypatch):
         assert db.kv_get("cold.nested") == "1"
     finally:
         db.close()
+
+
+@pytest.mark.parametrize("caught", [False, True])
+def test_nested_cold_failure_rolls_back_owner(tmp_path, caught):
+    with closing(DB(tmp_path / "pam.db")) as db:
+        callbacks = []
+        try:
+            with db.cold_init() as outer:
+                db.kv_set("outer", "1")
+                db.after_commit(lambda: callbacks.append(1))
+                try:
+                    with db.cold_init():
+                        db.kv_set("inner", "2")
+                        raise ValueError("inner failed")
+                except ValueError:
+                    assert db._cold is outer and db._cold_depth == 1
+                    if not caught:
+                        raise
+        except ValueError as exc:
+            assert not caught and str(exc) == "inner failed"
+        assert outer._cm is None and db._cold is None and db._cold_depth == 0
+        assert not db.conn.in_transaction and not callbacks
+        assert db.conn.execute("PRAGMA wal_autocheckpoint").fetchone()[0] == 1000
+        assert db.kv_get("outer") is None and db.kv_get("inner") is None
+        db.kv_set("next", "ok")
+        assert db.kv_get("next") == "ok"
+
+
+@pytest.mark.parametrize("phase", ["recover", "init"])
+def test_failed_recovery_releases_both_databases(tmp_path, monkeypatch, phase):
+    from pam.base import lifecycle
+    from pam.datalife import data_controls
+
+    opened = []
+    recover = data_controls.recover_interrupted
+
+    def observe(app):
+        opened.append(app)
+        if phase == "recover":
+            raise RuntimeError("interrupted")
+        return recover(app)
+
+    monkeypatch.setattr(data_controls, "recover_interrupted", observe)
+    (tmp_path / "workspace").mkdir()
+    (tmp_path / "workspace" / "memory").touch()
+    with pytest.raises(RuntimeError if phase == "recover" else lifecycle.StartFailed,
+                       match="interrupted" if phase == "recover" else "workspace.init"):
+        App.open(tmp_path, llm=FakeLLM(), recover=True)
+    app, = opened
+    assert app not in lifecycle._registry
+    assert app.db._close_done and app.agent_db.conn is None and app.diary.store._closed
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        app.db.conn.execute("SELECT 1")
 
 
 if __name__ == "__main__":  # 直接跑这个文件也能看数（pytest 下是上面的用例）

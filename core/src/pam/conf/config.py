@@ -85,9 +85,9 @@ connect_timeout_s = 10
 read_timeout_s = 120
 total_timeout_s = 300
 max_retries = 2
-# 还有备用路时：发出请求后这么久没收到第一块就换下一条路（本机 Strata 被停到一半、排队卡住）；只剩一条路时不限，由 read_timeout_s 管
+# 有备用来源时，发出请求到第一块的时限。已确认的本机引擎聊天另计长输入的预填时间。
 first_token_timeout_s = 60
-# 用户当面等着、只剩一条路时：这么久没收到第一块（连同限流等待、连接重试）就照实报模型不可用；0 = 不限
+# 前台只剩一个来源时的首块时限（共享和本机取两者较大值，0 = 不单独限首块）。
 solo_first_token_timeout_s = 30
 
 [models]

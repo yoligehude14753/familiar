@@ -453,6 +453,7 @@ class Lane:
     def __init__(self, key: str, prov: Any):
         self.key = key
         self.prov = prov
+        self.retired = False
         self.resource = explicit_resource(prov)
         self.inflight: list[Entry] = []
         self.waiting: list[tuple[int, int, float]] = []  # (档, 先后, 进队时刻)；谁排第一按 ModelGate.head（排久了往前挪）
@@ -579,11 +580,15 @@ class Lane:
 
 
 def explicit_resource(prov: Any) -> ModelResource | None:
-    """只认显式绑定。来源名、URL 和并发建议值不能证明两条路属于同一物理引擎。"""
+    """只认显式绑定。来源名、URL 和并发建议值不能证明两条路属于同一物理引擎。
+    合法并发范围与 model_sources.RANGE_MAX_INFLIGHT 同一份（1..4096，不再用 64 截断把大上限资源判成未绑定）。"""
+    from .model_sources import RANGE_MAX_INFLIGHT
+
     resource = getattr(prov, "resource", None)
     if isinstance(resource, ModelResource):
         rid, cap = resource.resource_id, resource.max_inflight
-        if isinstance(rid, str) and rid and rid == rid.strip() and type(cap) is int and 1 <= cap <= 64:
+        if (isinstance(rid, str) and rid and rid == rid.strip() and type(cap) is int
+                and RANGE_MAX_INFLIGHT[0] <= cap <= RANGE_MAX_INFLIGHT[1]):
             return resource
     return None
 
@@ -591,6 +596,7 @@ def explicit_resource(prov: Any) -> ModelResource | None:
 class ModelGate:
     def __init__(self, capacity: Callable[[Any], int] = capacity_of):
         self.lanes: dict[str | tuple[str, str], Lane] = {}
+        self._providers: dict[str | tuple[str, str], Any] | None = None  # None 表示尚未同步过来源
         self._capacity = capacity
         self._seq = itertools.count()
         self.preempted = 0
@@ -609,6 +615,7 @@ class ModelGate:
         self.on_call: Callable[[str], Any] | None = None
         self.resource_leases: Any = None
         self._lease_instance_id = uuid.uuid4().hex
+        self.on_release: Callable[[], Any] | None = None
 
     def _mark(self, e: "Entry") -> None:
         e.preempted = True
@@ -639,13 +646,17 @@ class ModelGate:
                 group.append(other)
         return tuple(group)
 
-    def _hard_ok(self, ln: Lane) -> bool:
+    def _physical_room(self, ln: Lane) -> int | None:
         """已发取消但未真正退出的请求仍占物理槽。热切换时对仍在用的旧额度取较小值。"""
         if ln.resource is None:
-            return True
+            return None
         group = self._active_resource_group(ln)
         limit = min(other.resource.max_inflight for other in group if other.resource is not None)
-        return sum(len(other.inflight) for other in group) < limit
+        return max(0, limit - sum(len(other.inflight) for other in group))
+
+    def _hard_ok(self, ln: Lane) -> bool:
+        room = self._physical_room(ln)
+        return room is None or room > 0
 
     def _wake_group(self, ln: Lane) -> None:
         for other in self._resource_lanes(ln):
@@ -694,15 +705,54 @@ class ModelGate:
         t = self.clock()
         return min(ln.waiting, key=lambda w: (self.tier_now(w, t), w[1]))
 
-    def lane(self, prov: Any) -> Lane:
+    @staticmethod
+    def _lane_key(prov: Any) -> str | tuple[str, str]:
         key = getattr(prov, "name", None) or str(prov)
         resource = explicit_resource(prov)
-        idx = (key, resource.resource_id) if resource else key  # 显式资源纳入内部索引：同名 provider 换资源也不共用 Lane
+        # 平台偏好生成的 engine:<名称> 和未设上限是同一条路。切到另一显式资源仍分开。
+        return (key, resource.resource_id) if resource and resource.resource_id != f"engine:{key}" else key
+
+    def bind_providers(self, providers: list) -> None:
+        """同步已用通道的配置。排队、收尾和自检持有的旧 Provider 不能把新上限覆盖回去。"""
+        self._providers = {self._lane_key(p): p for p in providers}
+        for idx, ln in list(self.lanes.items()):
+            ln.retired = idx not in self._providers
+            if ln.retired:
+                self._prune_retired(ln)
+            else:
+                ln.prov = self._providers[idx]
+                ln.resource = explicit_resource(ln.prov)
+                ln.wake()
+
+    def _prune_retired(self, ln: Lane) -> None:
+        # 已进门的请求和排队者仍持有此对象，最后一位退出前必须参与同资源的硬槽计数。
+        if ln.retired and not ln.inflight and not ln.waiting:
+            idx = self._lane_key(ln.prov)
+            if self.lanes.get(idx) is ln:
+                del self.lanes[idx]
+
+    def bound_capacity(self, providers: Iterator[Any] | None) -> int | None:
+        """只看当前绑定且在聊天链里的来源。首次调用前也能读到新来源的容量。"""
+        if not self._providers:
+            return None
+        keys = self._providers.keys() if providers is None else {self._lane_key(p) for p in providers}
+        return max((self.effective_cap(self.lane(self._providers[key])) for key in keys if key in self._providers),
+                   default=None)
+
+    def lane(self, prov: Any) -> Lane:
+        idx = self._lane_key(prov)
+        if self._providers is not None:
+            prov = self._providers.get(idx, prov)
         ln = self.lanes.get(idx)
         if ln is None:
-            ln = self.lanes[idx] = Lane(key, prov)  # Lane.key 仍展示原始名字
-        ln.resource = resource
-        ln.prov = prov  # 来源同步后 Provider 对象会换新（concurrency 可能变了）
+            key = idx[0] if isinstance(idx, tuple) else idx
+            ln = Lane(key, prov)
+            ln.retired = self._providers is not None and idx not in self._providers
+            if not ln.retired:
+                self.lanes[idx] = ln
+        else:
+            ln.resource = explicit_resource(prov)
+            ln.prov = prov
         return ln
 
     def cap(self, ln: Lane) -> int:
@@ -1048,8 +1098,8 @@ class ModelGate:
     async def _user_quiet(self, ln: Lane) -> None:
         """首屏生成开始 / 重做前：等用户这一轮说完，最多 runs.toml model.eager_wait_max_s（他一直在聊也不把首屏饿死）。
         显式资源只看本资源的用户在途 / 排队；未配置资源照旧看全局 user_on。"""
-        t0, cap = self.clock(), float(pol("eager_wait_max_s", 600))
-        while self._user_on_resource(ln) and (cap <= 0 or self.clock() - t0 < cap):
+        t0, cap = self.clock(), max(0.0, float(pol("eager_wait_max_s", 600)))
+        while cap > 0 and self._user_on_resource(ln) and self.clock() - t0 < cap:
             await asyncio.sleep(float(pol("poll_s", 0.5)))
 
     # ---------- 总闸（T-233） ----------
@@ -1070,7 +1120,13 @@ class ModelGate:
             cap = 0
         if cap > 0:
             return cap
-        return sum(max(1, self.effective_cap(ln)) for ln in self.lanes.values())
+        total = 0
+        for ln in self.lanes.values():
+            capacity = self.effective_cap(ln)
+            if ln.retired:  # 旧请求仍计入总在途，但不把删除来源的空闲名额留给新请求。
+                capacity = min(capacity, len(ln.inflight) + len(ln.waiting))
+            total += capacity
+        return total
 
     def total_ok(self) -> bool:
         """所有后端加起来在途的没到总闸（当面也受它管，不冲到连接池上限）。"""
@@ -1081,6 +1137,8 @@ class ModelGate:
         """进门。place：被撤下的那次调用原来的位置，重排时排回原位（升档也照原来的进队时刻算）。
         所有档统一受名额 / 硬槽 / 总闸 / 后台与闲时规则约束；当面与交办先尝试撤让，撤不掉就在队头等真实释放。"""
         ln = self.lane(prov)
+        if ln.retired:  # 临时自检或切换前已取得的引用，只在实际排队和占槽期间登记。
+            self.lanes[self._lane_key(prov)] = ln
         me = (prio, *place) if place is not None else (prio, next(self._seq), self.clock())
         ln.waiting.append(me)
         if FRIEND.get():
@@ -1089,7 +1147,9 @@ class ModelGate:
             ln.waiting_owner[me[1]] = owner
             self._called(owner)  # 排上队也算「开始调模型了」：任务闸门不再把它当刚放行的
         waited_to = 0.0  # 已经为哪一次退避等过（退避又被拉长才再等）
-        request_id = f"{self._lease_instance_id}:{me[1]}"
+        # 同一个排队号被抢占后重做时 attempt 会变（run 里每次重试 +1）：request_id 带上 attempt，
+        # 新租约不与旧租约撞 owner_task/attempt（避免 authority 判 ALREADY_ACTIVE 让整次调用失败）
+        request_id = f"{self._lease_instance_id}:{me[1]}:{attempt}"
         t0, ahead = time.monotonic(), self._ahead(ln) if prio < IDLE else ()  # 闲时档不记日志，热路径上不白算
         with waiting_resource():  # 资源入口：开始排队 / 拿到名额，报给当前这次执行的钟
             e = await self._wait_turn(ln, me, prio, waited_to, request_id=request_id, attempt=attempt)
@@ -1148,28 +1208,48 @@ class ModelGate:
                 if room and self._at_head(ln, me):
                     resource_lease = None
                     resource_lease_deadline = None
-                    if self._resource_lease_managed(ln):
-                        lease_request_started = time.monotonic()
-                        resource_lease = await self.resource_leases.acquire(
-                            ln.resource.resource_id, request_id, attempt
+                    try:
+                        if self._resource_lease_managed(ln):
+                            lease_request_started = time.monotonic()
+                            acquire_task = asyncio.ensure_future(self.resource_leases.acquire(
+                                ln.resource.resource_id, request_id, attempt
+                            ))
+                            try:
+                                resource_lease = await asyncio.shield(acquire_task)
+                            except asyncio.CancelledError:
+                                self._drop_late_lease(acquire_task)
+                                raise
+                            if resource_lease is None:
+                                await asyncio.sleep(float(pol("poll_s", 0.5)))
+                                continue
+                            resource_lease_deadline = lease_request_started + resource_lease.ttl_s
+                            if time.monotonic() >= resource_lease_deadline:
+                                raise ResourceLeaseUnavailable(
+                                    f"shared model resource lease expired before provider request start "
+                                    f"({resource_lease.resource_id})"
+                                )
+                            # 等共享租约期间名额 / 硬槽 / 总闸 / 后台限制可能已变：返回后必须复核，
+                            # 不够就立刻把这个已授予的租约还掉，回到队里重新等。
+                            still = (len(ln.inflight) < self.effective_cap(ln) and self._hard_ok(ln) and self.total_ok()
+                                     and (prio < IDLE or self.idle_room(ln)) and self._background_room(ln, me)
+                                     and self._at_head(ln, me))
+                            if not still:
+                                grant, resource_lease = resource_lease, None
+                                await self._release_grant(grant)
+                                await asyncio.sleep(float(pol("poll_s", 0.5)))
+                                continue
+                        ln.waiting.remove(me)
+                        e = self._entry(
+                            ln, prio, place=(me[1], me[2]), resource_lease=resource_lease,
+                            resource_lease_deadline=resource_lease_deadline,
                         )
-                        if resource_lease is None:
-                            await asyncio.sleep(float(pol("poll_s", 0.5)))
-                            continue
-                        resource_lease_deadline = lease_request_started + resource_lease.ttl_s
-                        if time.monotonic() >= resource_lease_deadline:
-                            raise ResourceLeaseUnavailable(
-                                f"shared model resource lease expired before provider request start "
-                                f"({resource_lease.resource_id})"
-                            )
-                    ln.waiting.remove(me)
-                    e = self._entry(
-                        ln, prio, place=(me[1], me[2]), resource_lease=resource_lease,
-                        resource_lease_deadline=resource_lease_deadline,
-                    )
-                    ln.served[prio] += 1
-                    self._wake_group(ln)  # 名额还有剩时下一个 / 同组别名也该看一眼
-                    return e
+                        resource_lease = None  # 所有权交给 Entry，_run/finally 负责还
+                        ln.served[prio] += 1
+                        self._wake_group(ln)  # 名额还有剩时下一个 / 同组别名也该看一眼
+                        return e
+                    finally:
+                        if resource_lease is not None:
+                            await self._release_grant(resource_lease)
                 fut = asyncio.get_running_loop().create_future()
                 ln.wakers.append(fut)
                 try:
@@ -1184,6 +1264,7 @@ class ModelGate:
             if me in ln.waiting:
                 ln.waiting.remove(me)
                 self._wake_group(ln)
+                self._prune_retired(ln)
 
     def release(self, prov: Any, e: Entry) -> None:
         ln = e.lane if e.lane is not None else self.lane(prov)
@@ -1191,22 +1272,55 @@ class ModelGate:
         if e in ln.inflight:
             ln.inflight.remove(e)
             ln.note(self.clock())
+            self._prune_retired(ln)
         if full:  # 总闸满着时放出的名额别的后端也在等
             for other in self.lanes.values():
                 other.wake()
         else:
             self._wake_group(ln)
+        if self.on_release is not None:
+            try:
+                self.on_release()
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+                log.warning("模型门：释放后通知任务闸门出错", exc_info=True)
+
+    async def _release_grant(self, grant: ResourceLeaseGrant) -> None:
+        if grant is None or self.resource_leases is None:
+            return
+        try:
+            await self.resource_leases.release(grant)
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            # The authority keeps the slot until its lease expires. Never use a local fallback.
+            log.warning("模型门：资源租约释放未确认（%s），等待租约到期回收", grant.resource_id, exc_info=True)
+            raise
+
+    def _drop_late_lease(self, acquire_task: asyncio.Future) -> None:
+        """acquire 在等待中被取消：若后台线程随后仍授予了租约，立即还掉，不让它占着一个槽到 TTL。"""
+        def done(task: asyncio.Future) -> None:
+            if task.cancelled():
+                return
+            exc = task.exception()
+            if exc is not None:
+                return
+            grant = task.result()
+            if grant is None:
+                return
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            loop.create_task(self._release_grant(grant))
+        if acquire_task.done():
+            done(acquire_task)
+        else:
+            acquire_task.add_done_callback(done)
 
     async def _release_resource_lease(self, e: Entry) -> None:
         grant = e.resource_lease
         if grant is None or self.resource_leases is None:
             return
         e.resource_lease = None
-        try:
-            await self.resource_leases.release(grant)
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
-            # The authority keeps the slot until its lease expires. Never use a local fallback.
-            log.warning("模型门：资源租约释放未确认（%s），等待租约到期回收", grant.resource_id, exc_info=True)
+        await self._release_grant(grant)
 
     async def _keep_resource_lease(self, e: Entry, task: asyncio.Future) -> None:
         grant = e.resource_lease
@@ -1310,12 +1424,17 @@ class ModelGate:
                 if not e.preempted or (cur is not None and cur.cancelling()):
                     raise
             finally:
-                if keeper is not None:
-                    keeper.cancel()
-                    await asyncio.gather(keeper, return_exceptions=True)
-                await self._release_resource_lease(e)
-                if e in ln.inflight:
-                    self.release(prov, e)
+                try:
+                    try:
+                        if keeper is not None:
+                            keeper.cancel()
+                            await asyncio.gather(keeper, return_exceptions=True)
+                    finally:
+                        await self._release_resource_lease(e)
+                finally:
+                    # 取消可以落在任一 await 上。本地名额只随本次 Entry 释放，限速重排时已归还。
+                    if e in ln.inflight:
+                        self.release(prov, e)
             redo, place = redo + 1, e.place
             self.preempted += 1
             self.lane(prov).preempted += 1
@@ -1362,6 +1481,8 @@ class ModelGate:
         t = time.monotonic()
         lanes, queued = [], [0] * len(TIERS)
         for ln in self.lanes.values():
+            if ln.retired:
+                continue
             inf, q = [0] * len(TIERS), [0] * len(TIERS)
             for e in ln.inflight:
                 inf[e.prio] += 1
@@ -1375,12 +1496,16 @@ class ModelGate:
                 basis = capacity_source(ln.prov)[1]
             except (AttributeError, KeyError, TypeError, ValueError):
                 basis = "default"
-            eff = self.effective_cap(ln)
-            lanes.append({"backend": ln.key.split("#")[0], "kind": kind_of(ln.prov), "capacity": self.cap(ln),
+            capacity = self.cap(ln)
+            available = max(0, capacity - len(ln.inflight))
+            physical_room = self._physical_room(ln)
+            if physical_room is not None:
+                available = min(available, physical_room)
+            lanes.append({"backend": ln.key.split("#")[0], "kind": kind_of(ln.prov), "capacity": capacity,
                           "capacity_set": max(1, int(self._capacity(ln.prov))), "reduced": ln.why if ln.n is not None else None,
                           "resource_id": ln.resource.resource_id if ln.resource else None,
                           "physical_max": self.physical_max(ln), "capacity_basis": basis,
-                          "available": max(0, eff - len(ln.inflight)),
+                          "available": available,
                           "in_flight": dict(zip(TIERS, inf)), "queued": dict(zip(TIERS, q)),
                           "cooling_s": round(max(0.0, ln.cool_until - t), 1), "errors": ln.errors, "preempted": ln.preempted,
                           "served": dict(zip(TIERS, ln.served)), "active": self._activity(ln)})

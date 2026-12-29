@@ -5,7 +5,7 @@
 import { t as tr } from './i18n'
 import { displayTitle } from './labelText'
 import type { Goal } from './types'
-import { loopOn, loopTone, waitingConfirm, waitingYou, type LastStep } from './goalLoop'
+import { goalText, loopOn, loopTone, waitingConfirm, waitingYou, type LastStep } from './goalLoop'
 
 export type GoalState = 'waiting' | 'confirm' | 'doing' | 'done' | 'closed'
 export type Tone = '' | 'ok' | 'warn' | 'bad' | 'accent'
@@ -54,7 +54,7 @@ export const CARD_EM = 18
 
 /** 旧版接手的目标可能用工作目录作为项目前缀。只简化自动生成的前缀，重命名仍读取原值。 */
 export function goalTitle(g: Pick<Goal, 'title' | 'origin'>): string {
-  const title = displayTitle(g.title) || tr('目标')
+  const title = goalText(displayTitle(g.title)) || tr('目标')
   if (!g.origin) return title
   return title.replace(/^((?:\/(?:Users|home)\/|(?:Users|home)-)[^:：]+)(?=[:：])/, path => {
     if (path.startsWith('/')) return path.split('/').filter(Boolean).at(-1) || tr('项目')
@@ -90,17 +90,17 @@ export function stateTone(g: Pick<Goal, 'status' | 'loop'>): Tone {
 
 /** 一句话摘要：目标自己的 summary，没有就取进展（momentum），再没有取描述第一行；more = 展开后多出来的进展 */
 export function blurb(g: Pick<Goal, 'summary' | 'momentum' | 'description'>): { text: string; more: string } {
-  const sum = collapse(g.summary ?? '')
-  const mom = cleanMomentum(g.momentum)
+  const sum = collapse(goalText(g.summary ?? ''))
+  const mom = cleanMomentum(goalText(g.momentum ?? ''))
   if (sum) return { text: sum, more: mom && mom !== sum ? mom : '' }
   if (mom) return { text: mom, more: '' }
   const first = (g.description ?? '').split('\n').map(collapse).find(Boolean) ?? ''
-  return { text: oneLine(first, 60), more: '' }
+  return { text: oneLine(goalText(first), 60), more: '' }
 }
 
 /** 描述：不长（一行、≤60 字）直接放；长的折叠成「查看全文」 */
 export function descFold(desc: string | null | undefined): { inline: string; folded: boolean } {
-  const d = (desc ?? '').trim()
+  const d = goalText(desc ?? '').trim()
   if (!d) return { inline: '', folded: false }
   return d.length <= 60 && !d.includes('\n') ? { inline: d, folded: false } : { inline: '', folded: true }
 }
@@ -118,6 +118,7 @@ const fileName = (where: string): string => {
 /** 「差一步」：接过来的目标停在最后一步时，做了什么 / 产物 / 最后一步 / 点了会发生什么各一张短卡（标题一行，细节折叠）；点了「替我做」之后只留前三张 */
 export function stepCards(ls: LastStep | null | undefined): StepCard[] {
   if (!ls) return []
+  ls = { ...ls, did: goalText(ls.did || ''), where: goalText(ls.where || ''), step: goalText(ls.step || ''), effect: goalText(ls.effect || '') }
   const out: StepCard[] = []
   if (ls.did?.trim()) out.push({ key: 'did', icon: 'check', title: oneLine(ls.did, CARD_EM), detail: ls.did.trim(), status: 'done', tone: 'ok' })
   if (ls.where?.trim()) out.push({ key: 'where', icon: 'file', title: fileName(ls.where), detail: ls.where.trim(), status: 'ready', tone: 'ok' })
@@ -134,6 +135,6 @@ export function stepCards(ls: LastStep | null | undefined): StepCard[] {
 }
 /** 卡上状态那一行的字：taken 但 Core 还没写进度时写「在做」 */
 export function cardStatus(c: StepCard): string {
-  if (c.status.startsWith('text:')) return c.status.slice(5) || tr('在做')
+  if (c.status.startsWith('text:')) return goalText(c.status.slice(5)) || tr('在做')
   return c.status === 'done' ? tr('做完了') : c.status === 'ready' ? tr('备好了') : c.status === 'waiting' ? tr('等你定') : c.status === 'after_yes' ? tr('点了才做') : tr('你说不要')
 }

@@ -1,12 +1,12 @@
 // 设置 › 备份与重置、报告问题（F55 / D8）。照 Muse（settings-re/muse-android.md §9 §10、muse-desktop.md §13 §16）：
 // 备份与重置 = 下载你的数据（点了就开始，不再确认：data.export → GET /v1/exports/{id}，进度和结果写在这一行里）、从下载的数据恢复（选 zip → 续传会话上传 → 确认 → data.import）、重置（输入助理名字确认 → data.reset）。
-// 自动备份 = 恢复 / 重置前留在主机上的备份：data.backups.list → GET /v1/exports/{bak_id} 下载、data.backups.restore 用这份恢复、data.backups.delete 删除。
+// 自动备份 = 恢复 / 重置前留在这台电脑上的备份：data.backups.list → GET /v1/exports/{bak_id} 下载、data.backups.restore 用这份恢复、data.backups.delete 删除。
 // 恢复完先列出哪些会接着自动跑、哪些先暂停（RestoredDialog），点「好」再重新载入；换库后失败 Core 已自动回到之前（rolled_back），原话照显示。
 // 把记忆导入 Familiar（ImportMemory，照 Muse Import memory：添加记忆 / 导入聊天）= 复制提示词 → 粘贴回答 → data.imports.paste；
 // 上传 ChatGPT 导出 zip → data.imports.chatgpt；已导入的批次 data.imports.list，整批撤销 data.imports.delete。
-// 报告问题 = 描述 + 附件 + 可选运行记录 → reports.create，默认脱敏留档在这台电脑；
-// 主机配了报告上传（reports.config.upload_configured）时，默认勾选「同步上传脱敏日志给 Familiar 团队排查」，
-// 一次性交 reports.create({upload:true})，失败给「重试上传」（reports.upload {report_id}）；没配就只有一行实话：已脱敏保存到本机目录。
+// 报告问题 = 描述 + 附件 + 可选运行记录 → reports.create，默认在这台电脑上留档；
+// 配置了报告上传（reports.config.upload_configured）时，默认勾选「同步上传报告和运行记录给 Familiar 团队排查」，
+// 一次性交 reports.create({upload:true})，失败给「重试上传」（reports.upload {report_id}）；没配时，提交成功后说明报告已保存到这台电脑。
 // 换库待决（data.recovery.status / decide）：上次恢复 / 导入 / 重置没得出结论时，页顶一块恢复面板，写入口关着，
 // 要用户在「保留现在的数据」和「用这份备份恢复」里明确选一条（二次确认后才发，选完整页重载）。
 import { useEffect, useRef, useState } from 'react'
@@ -19,8 +19,8 @@ import { download, fileKey, fmtSize } from '../components/FileCard'
 import { failText, fetchFile, nativeFiles, revealSaved, useFetch } from '../lib/fileFetch'
 import { attach, useDrafts } from '../lib/attach'
 import { appVersion, deviceVerify, hasDeviceVerify, isIosShell, isMacShell, isWindowsShell } from '../lib/bridge'
-import { locale, t } from '../lib/i18n'
-import { confirmParam, confirmReady, dataOpError, markDataOp, rawSkippedNote, recoveryActions, recoveryChoiceLabel, recoveryConfirm, recoveryDecideParams, recoveryHeldLine, recoveryWhat, restoreFitNote, salvageNote, shareAsk, storageVersionsLine, verifyMode, verifyParam, type Confirm, type ExportRaw, type ForgetPending, type RestoreFit, type ImportPreview, type RecoveryChoice, type RecoveryStatus, type Restored, type RestoredItem, type Salvage, type StorageVersions } from '../lib/dataOps'
+import { lang, locale, t } from '../lib/i18n'
+import { confirmParam, confirmReady, dataOpError, markDataOp, rawSkippedNote, recoveryActions, recoveryChoiceLabel, recoveryConfirm, recoveryDecideParams, recoveryHeldLine, recoveryWhat, restoreFitNote, salvageNote, shareAsk, verifyMode, verifyParam, type Confirm, type ExportRaw, type ForgetPending, type RestoreFit, type ImportPreview, type RecoveryChoice, type RecoveryStatus, type Restored, type RestoredItem, type Salvage } from '../lib/dataOps'
 import { Switch } from '../components/ui'
 
 const LONG = 15 * 60_000 // 导出 / 导入 / 重置可能要几分钟
@@ -29,6 +29,7 @@ const IMPORT_KEY = 'data-import'
 // 「下载你的数据」这一行的状态，留在行里直到下一次导出（对话框关掉后也看得到）
 type ExportState = ({ state: 'preparing' } | { state: 'saving'; key: string } | { state: 'saved'; name: string } | { state: 'started'; name: string } | { state: 'failed'; text: string }) & { raw?: ExportRaw; fit?: RestoreFit; size?: number }
 const REPORT_KEY = 'report-issue'
+const restoreNote = t('替换前会先在这台电脑上自动备份当前数据。登录的设备、服务和权限设置不受影响。')
 
 export function DataControls() {
   const c = useCore()
@@ -122,16 +123,16 @@ export function DataControls() {
           <button className="set-row sna-row" disabled={!!busy} onClick={() => void doExport()}>
             <Icon name="down" size={20} />
             <span className="grow"><span className="t-body">{t('下载你的数据')}</span>
-              <span className={'t-caption ' + (exp?.state === 'failed' ? 'dc-danger' : 'sna-desc')} role="status">{expText ?? t('图片和压缩包会原样导出，请妥善保管。')}</span>
+              <span className={'t-caption ' + (exp?.state === 'failed' ? 'dc-danger' : 'sna-desc')} role="status">{expText ?? t('图片和压缩包按原样导出。')}</span>
               {fitNote && <span className="t-caption dc-danger">{fitNote}</span>}
               {rawNote && <span className="t-caption sna-desc">{rawNote}</span>}</span>
           </button>
-          <button className="icon-btn" aria-label={t('导出范围与隐私')} title={t('导出范围与隐私')} aria-haspopup="dialog" onClick={() => setAsk('privacy')}><Icon name="info" size={20} /></button>
+          <button className="icon-btn" aria-label={t('导出包里有什么')} title={t('导出包里有什么')} aria-haspopup="dialog" onClick={() => setAsk('privacy')}><Icon name="info" size={20} /></button>
         </div>
         <button className="set-row sna-row" disabled={!!busy || recPending} onClick={() => pick.current?.click()}>
           <Icon name="unarchive" size={20} />
           <span className="grow"><span className="t-body">{t('从下载的数据恢复')}</span>
-            <span className="t-caption sna-desc">{t('用之前下载的 .zip 替换现在的数据。替换前会先在这台电脑上自动备份当前数据。')}</span></span>
+            <span className="t-caption sna-desc">{t('用之前下载的 .zip 替换当前数据。Familiar 会先在这台电脑上自动备份。')}</span></span>
         </button>
       </div>
       <input ref={pick} type="file" accept=".zip,application/zip" hidden onChange={(e) => { chooseFile(e.target.files); e.target.value = '' }} />
@@ -158,20 +159,21 @@ export function DataControls() {
       </div>
 
       {ask === 'privacy' && (
-        <Dialog title={t('导出范围与隐私')} onClose={() => setAsk(null)}>
-          <p className="t-body">{t('下载聊天、记忆、文件和其他 Familiar 数据的副本。认得出的密码和密钥（API key、私钥这类）会先遮掉，云浏览器里各网站的登录不带；图片、压缩包里的内容原样带上。正在进行的分享会带上分享身份，换电脑后朋友不用重新拿口令。你填的 API key 是加密存放的，解密用的密钥文件和加密后的内容在同一个数据目录里，谁拿到整个目录就能还原。导出包不带这个密钥文件，换电脑后要重新填 API key。')}</p>
+        <Dialog title={t('导出包里有什么')} onClose={() => setAsk(null)}>
+          <p className="t-body">{lang === 'en' ? 'Includes chats, memories, files and active shares.' : '包含聊天、记忆、文件和正在进行的分享。'}</p>
+          <p className="t-body">{lang === 'en' ? 'No decryption key is included. Re-enter your API key on the new computer.' : '不含解密密钥，换电脑需重填 API key。'}</p>
         </Dialog>
       )}
       {ask === 'import' && file && (
         <Dialog title={t('从下载的数据恢复？')} onClose={closeImport}>
           <p className="t-body">{t('现在的聊天记录、记忆、文件、目标和任务会被 {0} 里的内容替换。', file.name)}</p>
-          <p className="t-body">{t('替换前会先在这台电脑上自动备份当前数据。登录的设备、服务和权限设置不受影响。')}</p>
+          <p className="t-body">{restoreNote}</p>
           {shareAsk(peek) === 'ask' && (
             <label className="row t-body"><input type="checkbox" checked={moveShares} disabled={busy === 'import'} onChange={(e) => setMoveShares(e.target.checked)} />
-              {t('把 {0} 个共享算力的分享一起搬到这台，朋友不用重新拿口令', peek!.shares)}</label>
+              {t('把 {0} 个共享算力的分享一起搬到这台电脑，朋友不用重新拿口令', peek!.shares)}</label>
           )}
-          {shareAsk(peek) === 'local' && <p className="t-caption sna-desc">{t('这台已经有自己的共享算力分享，包里的 {0} 个分享不搬过来。', peek!.shares)}</p>}
-          {shareAsk(peek) === 'same' && <p className="t-caption sna-desc">{t('这是这台自己的备份，包里的 {0} 个共享算力分享照常恢复。', peek!.shares)}</p>}
+          {shareAsk(peek) === 'local' && <p className="t-caption sna-desc">{t('这台电脑已有共享算力分享，包里的 {0} 个分享不搬过来。', peek!.shares)}</p>}
+          {shareAsk(peek) === 'same' && <p className="t-caption sna-desc">{t('这是这台电脑的备份，包里的 {0} 个共享算力分享照常恢复。', peek!.shares)}</p>}
           {verify.field(busy === 'import')}
           <p className="t-caption sna-desc">
             {file.status === 'error' ? (file.err || t('没传上去，点一下重试')) : file.status === 'done' ? `${file.name} · ${fmtSize(file.size)}` : t('正在上传… {0}%', Math.round(file.progress * 100))}
@@ -299,7 +301,7 @@ export function RecoveryPanel({ st }: { st: RecoveryStatus }) {
   }
   return (
     <>
-      <h2 className="t-section">{t('上次换库没有做完')}</h2>
+      <h2 className="t-section">{t('上次数据恢复没有完成')}</h2>
       <div className="list-rows sq set-group dc-recovery">
         <div className="set-row sna-row">
           <Icon name="warn" size={20} />
@@ -319,7 +321,7 @@ export function RecoveryPanel({ st }: { st: RecoveryStatus }) {
       </div>
       {ui && choice && (
         <Dialog title={ui.title} onClose={() => !busy && setChoice(null)}>
-          {ui.body.map((x, i) => <p key={i} className="t-body">{x}</p>)}
+          {(choice === 'restore_backup' ? [ui.body[0], restoreNote] : ui.body).map((x, i) => <p key={i} className="t-body">{x}</p>)}
           {verify.field(busy)}
           <div className="row dev-actions">
             <button className="btn" disabled={busy} onClick={() => setChoice(null)}>{t('取消')}</button>
@@ -357,7 +359,7 @@ function ResetDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title={t('重置 Familiar？')} onClose={() => !busy && onClose()}>
       <p className="t-body">{t('这将重置 Familiar 并删除你的数据，包括聊天记录、记忆、文件、目标、点子、正在进行的任务和 mili 学到的技能。')}</p>
-      <p className="t-body">{t('不会删除：登录的设备、服务和权限设置、模型和连接设置。删除前会先在这台电脑上自动备份一份。')}</p>
+      <p className="t-body">{t('重置前会自动备份。已登录的设备、服务、权限、模型和连接设置都会保留。')}</p>
       {sources > 0 && (
         <fieldset className="dc-choice" disabled={busy}>
           <legend className="t-body">{t('已连着的 {0} 个数据来源：', sources)}</legend>
@@ -406,17 +408,15 @@ type StoragePart = { key: string; bytes: number }
 const PART_LABEL: Record<string, string> = { db: t('聊天和记忆'), workspace: t('文件和附件'), raw: t('收进来的图片和原始数据'), backups: t('自动备份'), exports: t('导出') }
 // 存储（D35 §2.4）：Familiar 占用多少、Familiar 那台机器还剩多少（data.storage）；快满时标红
 function Storage() {
-  const q = useQuery<{ used: number; free: number; level: 'ok' | 'low' | 'critical' | 'readonly'; parts: StoragePart[]; versions?: StorageVersions | null }>('data.storage', {})
+  const q = useQuery<{ used: number; free: number; level: 'ok' | 'low' | 'critical' | 'readonly'; parts: StoragePart[] }>('data.storage', {})
   const d = q.data
-  const versionsLine = storageVersionsLine(d?.versions)
   const low = d?.level === 'critical' || d?.level === 'readonly'
   return (
     <div className="list-rows sq set-group">
       <div className="set-row sna-row">
         <Icon name="database" size={20} />
         <span className="grow"><span className="t-body">{t('存储')}</span>
-          <span className={'t-caption ' + (low ? 'dc-danger' : 'sna-desc')} role="status">{d ? t('Familiar 占用 {0}，这台机器还剩 {1}', fmtSize(d.used), fmtSize(d.free)) : q.status === 'error' ? t('没加载出来') : t('正在量占用…')}</span>
-          {versionsLine && <span className="t-caption sna-desc">{versionsLine}</span>}
+          <span className={'t-caption ' + (low ? 'dc-danger' : 'sna-desc')} role="status">{d ? t('Familiar 占用 {0}，这台电脑还剩 {1}', fmtSize(d.used), fmtSize(d.free)) : q.status === 'error' ? t('没加载出来') : t('正在量占用…')}</span>
           {d && <span className="t-caption sna-desc">{d.parts.filter((p) => p.bytes > 0 && PART_LABEL[p.key]).map((p) => `${PART_LABEL[p.key]} ${fmtSize(p.bytes)}`).join(' · ')}</span>}</span>
         {q.status === 'error' && <button className="btn sm ghost" onClick={q.refetch}>{t('重试')}</button>}
       </div>
@@ -488,7 +488,7 @@ function Backups({ disabled, onRestored }: { disabled: boolean; onRestored: (r: 
       {use && (
         <Dialog title={t('用这份备份恢复？')} onClose={() => !restoring && setUse(null)}>
           <p className="t-body">{t('现在的聊天记录、记忆、文件、目标和任务会被 {0} 的备份替换。', when(use.created_at))}</p>
-          <p className="t-body">{t('替换前会先在这台电脑上自动备份当前数据。登录的设备、服务和权限设置不受影响。')}</p>
+          <p className="t-body">{restoreNote}</p>
           {verify.field(restoring)}
           <div className="row dev-actions">
             <button className="btn" disabled={restoring} onClick={() => setUse(null)}>{t('取消')}</button>
@@ -628,27 +628,27 @@ export function ImportMemory() {
   )
 }
 
-/** reports.create / reports.upload 的回包（C11）：本机留档 + 有没有配上传 + 这次上传的结果 */
+/** reports.create / reports.upload 的回包（C11）：这台电脑留档 + 有没有配上传 + 这次上传的结果 */
 export type ReportUpload = { report_id?: string; upload_configured?: boolean; upload_status?: 'uploaded' | 'failed' | 'skipped' | string; error?: string }
 
-/** 提交后面向用户的那一句：上传了 / 上传失败（可重试）/ 只存在本机（自托管，不装样子） */
+/** 提交后面向用户的那一句：上传了 / 上传失败（可重试）/ 只存在这台电脑（自托管，不装样子） */
 export function uploadLine(r: ReportUpload, asked: boolean): { text: string; retry: boolean; local: boolean } {
-  if (r.upload_configured === false) return { text: t('已脱敏保存到本机目录'), retry: false, local: true }
-  if (r.upload_status === 'uploaded') return { text: t('已脱敏上传给 Familiar 团队排查'), retry: false, local: false }
-  if (r.upload_status === 'failed') return { text: t('上传没成功，报告已经脱敏保存在本机'), retry: true, local: true }
-  if (!asked || r.upload_status === 'skipped') return { text: t('这次没有上传，报告已脱敏保存在本机目录'), retry: false, local: true }
+  if (r.upload_configured === false) return { text: t('报告已保存到这台电脑'), retry: false, local: true }
+  if (r.upload_status === 'uploaded') return { text: t('报告已上传给 Familiar 团队排查'), retry: false, local: false }
+  if (r.upload_status === 'failed') return { text: t('上传没成功，报告已保存在这台电脑上'), retry: true, local: true }
+  if (!asked || r.upload_status === 'skipped') return { text: t('这次没有上传，报告已保存在这台电脑上'), retry: false, local: true }
   return { text: t('还没上传，可以再试一次'), retry: true, local: true }
 }
 
-/** 上传开关：只有主机配了报告上传才露（读 reports.config.upload_configured）；没配就说实话，不给假开关 */
+/** 上传开关：只有配置了报告上传才露（读 reports.config.upload_configured）；没配就不画假开关 */
 export function ReportUploadSwitch({ configured, on, disabled, onChange }: { configured: boolean; on: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
-  const label = t('同步上传脱敏日志给 Familiar 团队排查（不含聊天内容与密钥）')
-  if (!configured) return <p className="t-caption sna-foot dc-foot" role="status">{t('已脱敏保存到本机目录')}</p>
+  const label = t('同步上传报告给 Familiar 团队排查')
+  if (!configured) return null
   return (
     <div className="list-rows sq set-group">
       <div className="set-row sna-row">
         <span className="grow"><span className="t-body">{label}</span>
-          <span className="t-caption sna-desc">{t('报告和运行记录先在本机脱敏打包，再上传；上传失败会留在本机。')}</span></span>
+          <span className="t-caption sna-desc">{lang === 'en' ? 'Includes your description, selected logs and attachments that fit within the 20 MB report limit.' : '上传描述、所选运行记录和附件，报告总计不超过 20 MB。'}</span></span>
         <Switch disabled={disabled} on={on} label={label} onChange={onChange} />
       </div>
     </div>
@@ -667,7 +667,7 @@ export function ReportIssue() {
   const files = useDrafts(c, REPORT_KEY)
   const uploading = files.some((f) => f.status !== 'done' || !f.att)
   const ok = desc.trim().length > 0 && !busy && !uploading
-  // 主机配了报告上传才露开关；没加载出来（老 Core 没有这条只读路由）按「没配」处理
+  // 配置了报告上传才露开关；没加载出来（老 Core 没有这条只读路由）按「没配」处理
   const cfg = useQuery<{ upload_configured?: boolean }>('reports.config', {})
   const configured = cfg.data?.upload_configured === true
   const [upload, setUpload] = useState(true) // 默认勾选
@@ -688,7 +688,7 @@ export function ReportIssue() {
     setBusy(false)
   }
 
-  /** 上传失败的重试：报告已经在本机，只补上传那一步 */
+  /** 上传失败的重试：报告已保存在这台电脑上，只补上传那一步 */
   const retry = async () => {
     if (!sent || !reportId) return
     setRetrying(true)
@@ -703,8 +703,7 @@ export function ReportIssue() {
     return (
       <div className="list-rows sq set-group dc-done">
         <div role="status">
-          <span className="grow"><span className="t-card-title">{t('报告已保存')}</span>
-            <span className="t-body sna-desc">{line.text}</span>
+          <span className="grow"><span className="t-card-title">{line.text}</span>
             {line.local && <span className="t-body sna-desc">{t('如需排查，请把报告编号交给帮你排查的人。')}</span>}</span>
         </div>
         <div className="row wrap">
@@ -741,15 +740,11 @@ export function ReportIssue() {
       </div>
       <div className="list-rows sq set-group">
         <div className="set-row sna-row">
-          <span className="grow"><span className="t-body">{t('附上这台电脑最近的运行记录')}</span>
-            <span className="t-caption sna-desc">{t('记录中的已知密码和密钥会被遮盖。')}</span></span>
+          <span className="grow t-body">{t('附上这台电脑最近的运行记录')}</span>
           <Switch disabled={busy} on={logs} label={t('附上这台电脑最近的运行记录')} onChange={setLogs} />
         </div>
       </div>
       {!cfg.loading && <ReportUploadSwitch configured={configured} on={upload} disabled={busy} onChange={setUpload} />}
-      <p className="t-caption sna-foot dc-foot">{configured
-        ? t('描述、附件和运行记录先在本机脱敏打包；上传的内容里不含聊天内容与密钥。')
-        : t('描述、附件、应用版本和系统信息仅保存在这台电脑，不会外发。')}</p>
       <div className="row dev-actions">
         <button className="btn primary" disabled={!ok} onClick={() => void submit()}>{busy ? (configured && upload ? t('正在保存并上传…') : t('正在保存…')) : t('保存报告')}</button>
       </div>

@@ -16,7 +16,9 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from ..app import App
@@ -34,8 +36,6 @@ COST_RANK = {TRUSTED_LOCAL_FREE: 0, FRIEND_SHARE: 1, EXTERNAL_SUBSCRIPTION_AGENT
 
 
 def _host(base_url: str) -> str:
-    from urllib.parse import urlsplit
-
     try:
         host = (urlsplit(str(base_url or "")).hostname or "").lower()
     except ValueError:
@@ -67,8 +67,6 @@ def _is_local_host(host: str) -> bool:
 
 def is_local_url(url: str) -> bool:
     """严格回环主机判断：只认 localhost、127.0.0.0/8、::1（不把 0.0.0.0 或局域网当成本机）。"""
-    from urllib.parse import urlsplit
-
     raw = str(url or "").strip()
     if not raw:
         return False
@@ -97,8 +95,6 @@ def is_local_url(url: str) -> bool:
 
 def _managed_local_marker(base_url: str) -> bool:
     """Familiar 受管引擎安装标记（familiar-install.json）是否与这个本机端点对得上。"""
-    from urllib.parse import urlsplit
-
     try:
         sp = urlsplit(str(base_url or ""))
         host = (sp.hostname or "").lower()
@@ -127,8 +123,15 @@ def _managed_local_marker(base_url: str) -> bool:
 
 
 def _engine_facts_evidence(prov) -> bool:
-    """Provider 上带了引擎自报事实（/v1/status、/props、/get_server_info、/models max_model_len）或
-    经引擎探测确认的本地推理引擎 kind（strata / llamacpp / ollama / vllm / sglang …）：已确认是本机/局域网推理引擎。"""
+    """Provider 上是否有可信的本机推理引擎证据：本机回环地址，或经 /v1/models 之外的特征端点确认过
+    （engine_confirmed：/v1/status、/props、/get_server_info、/metrics、/api/ps、/api/v0/models）。
+    远端 / 私网代理在 /v1/models 里自报 owned_by=vllm/sglang 不算证据。"""
+    base_url = str(getattr(prov, "base_url", "") or "")
+    host = _host(base_url)
+    loopback = _is_loopback(host)
+    confirmed = bool(getattr(prov, "engine_confirmed", False))
+    if not (loopback or confirmed):
+        return False
     kind = str(getattr(prov, "engine_kind", None) or getattr(prov, "engine", None) or "").strip().lower()
     if kind in {"strata", "llamacpp", "llama.cpp", "ollama", "vllm", "sglang", "lmstudio", "tgi"}:
         return True
@@ -137,6 +140,44 @@ def _engine_facts_evidence(prov) -> bool:
         if v not in (None, "", 0, False):
             return True
     return False
+
+
+# 转发标记也会直接拼在引擎名后面，如 OllamaTunnel、SSHForward。
+_NON_LOCAL_NAME_RE = re.compile(r"tunnel|backup|peer|relay|proxy|forward|remote|隧道|转发|代理|远程|备用", re.I)
+
+
+def non_local_source_name(name: str | None) -> bool:
+    return bool(_NON_LOCAL_NAME_RE.search(str(name or "")))
+
+
+def direct_local_endpoint(prov: object) -> tuple[str, int | None] | None:
+    """跨机隧道也监听回环地址，并能透传引擎信息。平台和用户来源都先排除它们。"""
+    if any(non_local_source_name(getattr(prov, attr, None)) for attr in ("name", "id", "source_id")):
+        return None
+    url = str(getattr(prov, "base_url", "") or "").strip()
+    proxy = str(getattr(prov, "proxy", "") or "").strip().lower()
+    if (not is_local_url(url) or proxy not in ("", "direct")
+            or getattr(prov, "type", "") == "share" or getattr(prov, "sign", None)
+            or getattr(prov, "key", None) or getattr(prov, "token_file", None)):
+        return None
+    try:
+        port = urlsplit(url if "://" in url or url.startswith("//") else "//" + url).port
+    except ValueError:
+        return None
+    # deploy_config 的双向隧道和本地转发端口优先于名称、引擎探测和安装记录。
+    if port in (18792, 18098, 9009):
+        return None
+    return url, port
+
+
+def is_verified_local_platform_provider(prov: object) -> bool:
+    endpoint = direct_local_endpoint(prov)
+    name = str(getattr(prov, "name", "") or "").strip().lower()
+    if endpoint is None:
+        return False
+    url, port = endpoint
+    return (port == 18099 or name.startswith("local-") or name.endswith("-local")
+            or _managed_local_marker(url) or _engine_facts_evidence(prov))
 
 
 def _has_credential(prov) -> bool:
@@ -175,7 +216,11 @@ def is_trusted_local_inference(prov) -> bool:
         return False
     if _has_credential(prov):
         return False
-    return bool(_managed_local_marker(base_url) or _engine_facts_evidence(prov))
+    if _managed_local_marker(base_url) or _engine_facts_evidence(prov):
+        return True
+    # 平台组（config.toml / 部署生成，非用户自填）指向本机回环地址：是运维配在本机的后端，
+    # 不是远端 / 私网代理自报；仍要求无凭据（上面已检查）、非出口代理、非共享签名。
+    return bool(_is_loopback(host) and not getattr(prov, "user", False))
 
 
 def is_unlimited_eligible(prov) -> bool:

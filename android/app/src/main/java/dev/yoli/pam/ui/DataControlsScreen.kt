@@ -1,11 +1,11 @@
 // 设置 > 备份与重置、报告问题（F55 + D8），同 web pages/DataControls.tsx。照 Muse（settings-re/muse-android.md §9 §10）：
 // 备份与重置 = 下载你的数据（确认框 → data.export → FileTransfer 下载 → 存进“下载”）、从下载的数据恢复（选 zip → Uploads → 确认 → data.import）、
 // 重置（输入助理名字，完全一致才能点 → data.reset）。恢复、重置前先弹系统验证（DataOps.verify，R3-37），过了才带 verify.device 发请求。恢复 / 重置成功后整个 App 重启，各页按新数据重拉；恢复成功先弹 RestoredDialog
-// 列出哪些会接着自动跑、哪些先暂停（data.import 回的 restored），点「好」再重启。换库后失败 Core 已自动回到之前（rolled_back），原话照显示。
+// 列出哪些会接着自动跑、哪些先暂停（data.import 回的 restored），点「好」再重启。恢复失败时按错误类型提示操作结果。
 // 把记忆导入 Familiar：只做粘贴（复制提示词 → 粘贴别家 AI 的回答 → data.imports.paste）；ChatGPT 导出上传、已导入批次撤销、自动备份列表在 web 数据控制页。
 // 报告问题 = 描述 + 附件 + 「添加记录和诊断信息」开关 → reports.create：Core 把这台手机传上去的脱敏日志（AppLog.bundle）连自己的日志一起打进
 // <data_dir>/reports/<报告号>/report.zip 本地留档；只有这台 Familiar 配了上传地址（reports.config 的 upload_configured）才多出一个默认勾选的
-// 「同步上传脱敏日志给 Familiar 团队排查」开关，提交后回显报告号与上传态，失败可「重试上传」（reports.upload）。没配就老实说「已脱敏保存到本机」。
+// 「发送诊断日志给 Familiar 团队」开关，提交后显示上传状态，失败可「重试上传」（reports.upload）。
 package dev.yoli.pam.ui
 
 import android.app.Activity
@@ -112,9 +112,30 @@ data class RestoredSummary(val auto: List<String>, val paused: List<String>, val
     }
 }
 
-/** 恢复 / 重置失败时给用户的话：rolled_back 时 Core 的原话说了已回到之前、用的哪份备份；其他按 code 给固定文案 */
-fun dataOpErrorText(e: Throwable, fallback: String, unsupported: String): String =
-    ErrorText.raw(e) ?: ErrorText.pick((e as? RpcException)?.code, fallback, mapOf("unsupported_archive" to unsupported))
+/** 保存操作结果的含义。旧主机的原始错误可能包含文件路径或与手机语言不同的文字。 */
+internal fun dataOpError(e: Throwable, fallback: Int): Int = when ((e as? RpcException)?.code) {
+    "backup_failed" -> R.string.dc_backup_failed
+    "rolled_back" -> R.string.dc_rolled_back
+    "disk_full" -> R.string.dc_disk_full
+    "recovery_pending" -> R.string.dc_recovery_pending
+    "unsupported_archive" -> R.string.dc_unsupported
+    else -> fallback
+}
+
+/** 主机占用可由各部分大小合计，缺项时只显示能确定的数字。 */
+internal fun storageSummary(st: JsonObject): Txt {
+    val used = st.long("used") ?: st.arr("parts").takeIf { it.isNotEmpty() }?.let { parts ->
+        val sizes = parts.mapNotNull { (it as? JsonObject)?.long("bytes") }
+        if (sizes.size == parts.size) sizes.sum() else null
+    }
+    val free = st.long("free")
+    return when {
+        used != null && free != null -> Txt(R.string.dc_storage_fmt, listOf(fmtSize(used), fmtSize(free)))
+        used != null -> Txt(R.string.dc_storage_used_fmt, listOf(fmtSize(used)))
+        free != null -> Txt(R.string.dc_storage_free_fmt, listOf(fmtSize(free)))
+        else -> Txt(R.string.dc_storage_unavailable)
+    }
+}
 
 @Composable
 private fun RestoredDialog(r: RestoredSummary, onDone: () -> Unit) {
@@ -180,11 +201,11 @@ fun DataControlsPage() {
                         busy = null
                     }
                 }
-            }.onFailure { e -> busy = null; snack.show(dataOpErrorText(e, tr(R.string.dc_export_failed), tr(R.string.dc_export_failed))) }
+            }.onFailure { e -> busy = null; snack.show(tr(dataOpError(e, R.string.dc_export_failed))) }
         }
     }
 
-    // 换库留下的待决恢复（data.recovery.status）：pending 非空时最显眼地摆出来 —— 用户不选，相关写入口就一直关着，
+    // 中断后的数据恢复（data.recovery.status）：pending 非空时最显眼地摆出来 —— 用户不选，相关写入口就一直关着，
     // 所以待决期间导出 / 导入 / 重置这些入口也一起禁掉（写了也只会回 recovery_pending）
     var recoveryPending by remember { mutableStateOf(false) }
     DataRecoveryPanel { recoveryPending = it }
@@ -196,7 +217,7 @@ fun DataControlsPage() {
         val low = st?.str("level") in setOf("critical", "readonly")
         val retry = storage.error != null && !storage.loading
         val summary = when {
-            st != null -> tr(R.string.dc_storage_fmt, fmtSize(st.long("used") ?: 0), fmtSize(st.long("free") ?: 0))
+            st != null -> storageSummary(st).text()
             retry -> tr(R.string.retry)
             else -> tr(R.string.dc_storage_loading)
         }
@@ -249,7 +270,7 @@ fun DataControlsPage() {
                             .onSuccess { Uploads.discard(IMPORT_KEY); ask = null; restored = RestoredSummary.from(it.obj("restored")) }
                             .onFailure { e ->
                                 Uploads.discard(IMPORT_KEY); ask = null; busy = null; DataOps.mine = false
-                                snack.show(dataOpErrorText(e, tr(R.string.dc_import_failed), tr(R.string.dc_unsupported)))
+                                snack.show(tr(dataOpError(e, R.string.dc_import_failed)))
                             }
                     }
                 }, enabled = ready && busy == null) {
@@ -360,7 +381,7 @@ private fun ResetDialog(onDismiss: () -> Unit) {
                     DataOps.mine = true
                     runCatching { g.client.request("data.reset", jsonOf("confirm_name" to v, "verify" to jsonOf("device" to true)), timeoutMs = LONG_MS) }
                         .onSuccess { snack.show(tr(R.string.dc_reset_done)); delay(800); restartApp(g.app) }
-                        .onFailure { e -> busy = false; DataOps.mine = false; snack.show(dataOpErrorText(e, tr(R.string.dc_reset_failed), tr(R.string.dc_reset_failed))) }
+                        .onFailure { e -> busy = false; DataOps.mine = false; snack.show(tr(dataOpError(e, R.string.dc_reset_failed))) }
                 }
             }, enabled = ok) { Text(tr(if (busy) R.string.dc_resetting else R.string.dc_reset_action), color = if (ok) Muse.destructive else Muse.textTertiary) }
         },
@@ -374,7 +395,7 @@ data class ReportResult(val id: String, val uploadConfigured: Boolean, val uploa
     val uploadFailed get() = uploadConfigured && uploadStatus == "failed"
 }
 
-/** 上传结果那句话：没配上传地址就老实说在本机，配了就按 Core 回的上传态说 */
+/** 上传结果那句话：未配置上传时显示未启用，其余以实际上传状态为准 */
 private fun uploadLine(r: ReportResult): String = when {
     !r.uploadConfigured -> tr(R.string.ri_local_only)
     r.uploadStatus == "uploaded" -> tr(R.string.ri_uploaded)
@@ -460,7 +481,7 @@ fun ReportIssuePage() {
         DcRow(FamiliarIcons.clip, tr(R.string.ri_add_attachment), null, enabled = !busy) { pick.launch() }
     }
     Spacer(Modifier.size(16.dp))
-    MuseCard(padding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+    MuseCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(tr(R.string.ri_logs), style = MuseType.body, modifier = Modifier.weight(1f))
@@ -469,12 +490,11 @@ fun ReportIssuePage() {
                 colors = SwitchDefaults.colors(checkedTrackColor = Muse.accent, checkedThumbColor = Muse.surface, uncheckedTrackColor = Muse.fill,
                     uncheckedBorderColor = Muse.divider, uncheckedThumbColor = Muse.textTertiary))
         }
-        Text(tr(R.string.ri_logs_desc), style = MuseType.caption, color = Muse.textSecondary)
     }
     // D8：只有这台 Familiar 配了接收地址才出这个开关（开源 / 自托管默认没有，也就不假装能上传）
     if (canUpload) {
         Spacer(Modifier.size(12.dp))
-        MuseCard(padding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+        MuseCard(padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(tr(R.string.ri_upload_switch), style = MuseType.body, modifier = Modifier.weight(1f))
@@ -482,10 +502,9 @@ fun ReportIssuePage() {
                     colors = SwitchDefaults.colors(checkedTrackColor = Muse.accent, checkedThumbColor = Muse.surface, uncheckedTrackColor = Muse.fill,
                         uncheckedBorderColor = Muse.divider, uncheckedThumbColor = Muse.textTertiary))
             }
-            Text(tr(R.string.ri_upload_desc), style = MuseType.caption, color = Muse.textSecondary)
         }
     }
-    Text(if (canUpload) tr(R.string.ri_privacy_upload) else tr(R.string.ri_privacy), style = MuseType.caption, color = Muse.textSecondary,
+    Text(tr(R.string.ri_privacy), style = MuseType.caption, color = Muse.textSecondary,
         modifier = Modifier.padding(vertical = 12.dp))
     Pill(tr(if (busy) R.string.ri_saving else R.string.ri_submit), {
         busy = true

@@ -176,6 +176,9 @@ test('接收方没称呼：按兑换先后叫「朋友 N」，不显示设备尾
 
 test('额度一律写 token 数，不说「约几次对话」「万 / 亿」（MW15）', () => {
   const tt = (k: string, ...a: (string | number)[]) => a.reduce<string>((x, v, i) => x.replace(`{${i}}`, String(v)), k)
+  assert.equal(fmtTokens(null), '未提供')
+  assert.equal(fmtTokens(undefined), '未提供')
+  assert.equal(fmtTokens(0), '0')
   assert.deepEqual([10_000_000_000, 100_000_000, 10_000_000, 41_000, 5].map((n) => fmtTokens(n, false)), ['10B', '100M', '10M', '41K', '5'])
   assert.equal(fmtAmount(10_000_000, tt, false), '10M 额度')
   assert.equal(shareStatusLine({ state: 'active', active_shares: 1, today_tokens: 0 }, tt, (n) => fmtAmount(n, tt)), '1 份分享 · 今天共用了 0 额度')

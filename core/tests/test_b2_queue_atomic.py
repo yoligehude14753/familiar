@@ -312,24 +312,21 @@ async def test_click_on_an_idle_card_still_sends_the_click_message(app):
 
 
 # ---------- BUG-47：回执里的 queued 只有一个含义——排在排队列表里等下一轮 ----------
-async def test_steer_ack_is_not_queued_and_does_not_touch_the_queue(app, monkeypatch):
-    """并进当前这一轮的话不是「排着」：回执不带 queued、入库行不带排队标记、不推 chat.queue.updated。
-
-    旧行为把「忙」当 queued：端上按回执留一条排队气泡，同一句话在聊天里就多出来一条（BUG-47 那对对不上的气泡）。"""
+async def test_steer_when_full_queues_high_priority_and_preempts_last_user_turn(app, monkeypatch):
+    """Steer 新语义：并发已满时进高优先级待入槽队列，并定向抢占最后一个可预占用户 turn（槽位真收尾才释放）。"""
     holder = busy_here(app)
-    monkeypatch.setattr(app.agent.queue, "steer_target", lambda sid: "turn_b2")
     r, _ = rpc(app)
     try:
-        before = len(events(app, "chat.queue.updated"))
-        out = await r.call("chat.stream", {"text": "并进这一轮的话", "mode": "steer"})
+        out = await r.call("chat.stream", {"text": "插入这一轮", "mode": "steer"})
     finally:
+        assert holder.cancelled is True
         app.agent.turns.finish(holder, "cancelled")
-    assert out["delivery"] == "steer" and "queued" not in out and out["steer"]["state"] == "queued"
+    assert out["delivery"] == "queue" and out["queued"] is True and out["admission"] == "preempt"
+    assert out["preempted"] == holder.turn_id and out["steer"]["state"] == "queued"
     row = app.db.one("SELECT run, was_queued FROM hybrid_inputs WHERE message_id=?", (out["message_id"],))
-    assert "queued" not in json.loads(row["run"]) and row["was_queued"] == 0
-    assert len(events(app, "chat.queue.updated")) == before  # 没进排队列表，不多推一条队列
-    assert not [e for e in events(app, DELTA_MESSAGE_START) if e.get("message_id") == out["message_id"] and e.get("queued")]
-    assert app.agent.queue.ack_snapshot(out["message_id"]) == {"delivery": "steer", "steer": {"target": {"kind": "turn", "id": "turn_b2"}, "state": "queued"}}
+    run = json.loads(row["run"])
+    assert run["priority"] == "high" and "steer_turn" not in run and row["was_queued"] == 1
+    assert app.agent.queue.ack_snapshot(out["message_id"])["queued"] is True
 
 
 async def test_released_steer_stays_in_the_queue_and_broadcasts(app):
@@ -375,3 +372,10 @@ async def test_phone_card_option_while_busy_steers_with_the_phone_ref(app, monke
     assert out["delivery"] == "steer" and out["queued"] is False
     ref = json.loads(app.db.one("SELECT meta FROM messages WHERE message_id=?", (out["message_id"],))["meta"])["input"]["ref"]
     assert ref["phone"]["run_id"] == "prun_b2" and ref["action"] == "answer"
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

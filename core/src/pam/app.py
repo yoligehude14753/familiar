@@ -61,44 +61,71 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
 
         self.db, self.salvaged = db_salvage.open_db(cfg.db_path)  # 库坏了：挪开坏文件、新建、把读得出的行抢救过去（db_salvage.py）
         self.agent_db, self.agent_salvaged = db_salvage.open_agent_db(cfg.agent_db_path)  # 其他 AI 工具会话拆库（agent_sessions.db）
-        # 冷初始化事务：下面整段装配（二十来个模块各自 ensure 建表）+ wire(self) 合成一笔，最后一行 done() 才 COMMIT。
-        # 原来这些各自是一笔：Windows（NTFS + Defender）每笔 COMMIT 0.5–2.5 s，冷启 STEP:db-init 86 s（db.ColdInit）。
-        # 事务的开 / 合只能落在赋值语句上：__init__ 的语句形状被 core/tests/test_app_wiring.py 钉死（只许给 self 赋值 / import / 一次 wire(self)）。
-        self._cold = self.db.cold_init().begin()
-        self.bus = EventBus(self.db)
+
+        # 首次导入要读磁盘、执行模块代码。仍在构造时按需加载，但不占主库写锁。
         from .runtime.loop_monitor import LoopMonitor
+        from .store.ledger import Ledger
+        from .hybrid.workspace import Workspace as LocalWorkspace
+        from .tasking.bg_paid import AppUsage, BgPaid
+        from .model.model_sources import LazySources, ModelSources
+        from .tools.hooks import Hooks
+        from .runtime.freeze import Freeze
+        from .tasking.background import Background
+        from .runtime.drain import Drain
+        from .mem.memory_guard import MemoryGuard
+        from .ingest.inbox import Inbox
+        from .initiative.proactive_triggers import Triggers
+        from .initiative.proactive_exits import ProactiveExits
+        from .feeds.feed_stream import FeedStream
+        from .tasking.loops import Loops
+        from .turn.brief import Briefs
+        from .chat.search import Search
+        from .ingest.uploads import Uploads
+        from .identity.keys import Keys
+        from .identity.access import Access
+        from .mesh.self_relay import SelfRelay
+        from .feeds.inspiration import Inspiration
+        from .runtime.env import RuntimeEnv
+        from .compute_share import ComputeShare, free_compute
+        from .chat.persona import user_call_name
+        from .jobs import Jobs
+        from .initiative.proactive_work import ProactiveWork
+        from .initiative.proactive_deliver import ProactiveDeliver
+        from .datalife.coldstart import Coldstart
+        from .mem.memory_review import MemoryReview
+        from .ingest import Ingest
+        from .ingest.android import AndroidIngest
+        from .initiative.apns import Apns
+        from .initiative.im_patrol import ImPatrol
+        from .chat.first_screen import FirstScreen
+        from .workflows import Workflows
+        from .agent_ingest import AgentIngest
+        from .comm import Comm
+        from .bots import Bots
+        from .groups import Groups
+        from .tools.mcp.mcp_oauth import MCPOAuth
+        from .hybrid import DesktopHybrid
+
+        self.bus = EventBus(self.db)
 
         # 事件循环卡顿探针 + 压力闸门（loop_monitor.py）：构造时就有，不依赖事件循环；serve() 只负责起 run()。[net] loop_lag_warn_ms = 0 只关告警日志和抓栈
         self.loop_monitor = LoopMonitor(cfg.loop_lag_warn_ms, stall_ms=cfg.loop_stall_stack_ms, hot=True, db_stats=lambda: retention.core_db_stats(self.db))
-        from .store.ledger import Ledger
-
         self.ledger = self._mk(Ledger)  # 统一记账：usage 表是模型用量的唯一权威记录（ledger.py，docs/design/usage-accounting.md）
-        from .hybrid.workspace import Workspace as LocalWorkspace
-
         self.ws = self._mk(LocalWorkspace) if cfg.desktop_runtime == "local" else Workspace(cfg.workspace, cfg.language)
-        from .tasking.bg_paid import AppUsage
-        from .model.model_sources import LazySources
 
         # 模型客户端构造时就带上来源策略和用量去向（端口调用时才去取 model_sources / bg_paid / background，不再事后赋值）；llm_factory 给测试换客户端类
         self.llm = llm or (llm_factory or LLMClient)(cfg, sources=LazySources(self), usage=AppUsage(self))
-        from .modules import Modules
+        self.ingestion = self._ingestion_pipeline()  # 按构建变体加载回合收尾的采集管线
+        self.enterprise_modules = self._assemble_enterprise()  # 标准版不导入企业模块
 
-        self.modules = self._mk(Modules)  # 功能模块开关（pam.modules，docs/design/modules.md）：各处只问 self.modules
+        self._cold, self.modules = self._begin_assembly()
         self.tools = ToolRegistry(gate=self.modules.tool_ok, module_on=self.modules.enabled)
-        from .tools.hooks import Hooks
 
         self.sentinel = Sentinel(self.db, self.bus, timeout_s=cfg.approval_timeout_s, tools=self.tools)
         self.nodes = Nodes(self.db, self.bus)
-        from .runtime.freeze import Freeze
-
         self.freeze = self._mk(Freeze)  # 恢复 / 重置进行中冻结：不起新回合、后台和定时不跑（freeze.py）
-        from .tasking.background import Background
-        from .runtime.drain import Drain
-
         self.drain = self._mk(Drain)  # 计划内重启前的排空（T-294）：不开新回合、在途的做完这一步就停
         self.background = self._mk(Background)  # 后台的活过的同一个闸：前台让路、并发、共享算力限额、总暂停（pam.background）
-        from .mem.memory_guard import MemoryGuard
-
         self.memory_guard = MemoryGuard(self.db, cfg.data_dir)  # 记忆写手的锁和用户改动代数（整理 / 复核 / 画像 / 关系 / 摘要写回前核对）
         self.memory = self._mk(Memory)
         self.forget = self._mk(Forget)  # 遗忘（B:memory-design）
@@ -110,77 +137,44 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         self.soul = self._mk(Soul)  # soul 状态引擎：观察事件总线发 soul.state（pam.soul）
         self.agent_workers = self._mk(AgentWorkers)  # Agent Computer durable queue：Core 子任务 producer 与认证 worker RPC 共用 SQLite 协议
         self.subagents = self._mk(Subagents)
-        from .ingest.inbox import Inbox
-
         self.inbox = self._mk(Inbox)  # 事件入口（主动链路第一层）：观察落库后统一发 event.in，重放 / 注入也走它
-        from .initiative.proactive_triggers import Triggers
-
         self.proactive = self._mk(Triggers)  # 主动链路：触发 + 判断 + 工作单（旧 Proactive 已下线）
-        from .initiative.proactive_exits import ProactiveExits
 
         self.proactive_exits = self._mk(ProactiveExits, session_store=self.session_store)  # 主动出口：做完的 / 差一步的 / 建议 + 一句话通知，主聊天统一一张 proactive_card（主动性设计 §3）
         self.tasks = self._mk(Tasks)
         self.hooks = self._mk(Hooks)  # 事件钩子（T23）：建好时自己挂到事件总线观察者上
         self.feed = self._mk(Feed)
-        from .feeds.feed_stream import FeedStream  # 动态无限流（feed_stream 模块）
         self.feed_stream = self._mk(FeedStream)
         self.ideas = self._mk(Ideas)
         self.goals = self._mk(Goals)
-        from .tasking.loops import Loops
 
         self.loops = self._mk(Loops)  # 目标的 loop：工作状态、三种推进方式、系统预设目标（pam.loops）；由 tasks.Scheduler 每拍推进
-        from .turn.brief import Briefs
-
         self.briefs = self._mk(Briefs)  # 任务理解（docs/design/intent.md）
         self.artifacts = self._mk(Artifacts)
-        from .chat.search import Search
-
         self.search = self._mk(Search)  # 应用内搜索（A1:app-search）
-        from .ingest.uploads import Uploads
 
         self.uploads = self._mk(Uploads)  # 用户附件（POST /v1/files，chat.stream items）
-        from .identity.keys import Keys
-
-        self.keys = Keys(cfg.data_dir)  # Noise 静态密钥与 host_id（中继寻址、客户端钉公钥）
+        self.keys = Keys(cfg.data_dir)  # 首次创建身份文件沿用装配事务的跨进程互斥
         self.auth = self._mk(Auth)
-        from .identity.access import Access
-
         self.access = self._mk(Access)  # 联网方式（只局域网 / 局域网+公网）与新设备登录确认
-        from .mesh.self_relay import SelfRelay
-
         self.self_relay = self._mk(SelfRelay)  # 本机核自助开中继（手机扫码经中继接入）
         self.skills = self._mk(Skills)
-        from .feeds.inspiration import Inspiration
 
         self.inspiration = self._mk(Inspiration)
         self.connectors = self._mk(Connectors)
         self.procs = self._mk(Procs)
-        from .runtime.env import RuntimeEnv
-
         self.runtime_env = self._mk(RuntimeEnv)  # 运行环境管理（docs/design/runtime-environment.md）：登记、对账、池子；开关全在 runtime.toml，默认关
-        from .compute_share import free_compute
-        from .model.model_sources import ModelSources
-        from .chat.persona import user_call_name
 
         self.model_sources = ModelSources(self, free_view=free_compute.state, call_name=lambda: user_call_name(self.ws.read("USER.md")))  # 设置 › 模型：用户自己的 API + key（R24），合进 cfg.providers；Redactor 按 token_file 登记 key
-        from .jobs import Jobs
-
         self.job_manager = self._mk(Jobs)  # LLM 任务管理器（docs/design/task-system.md）：登记表 / 镜像 / 对账 / 池；没有分步开关（M44 已删）
-
-        from .tasking.bg_paid import BgPaid
-
         self.bg_paid = self._mk(BgPaid)  # 后台也用付费 key：开关、所有后台共用的每日上限、按来源的用量（T-066）
         self.relationships = self._mk(Relationships)
         self.alignment = self._mk(Alignment)
         self.studying = self._mk(Studying)
-        from .initiative.proactive_work import ProactiveWork
 
         self.proactive_work = self._mk(ProactiveWork)  # 主动产出后台执行（C1'-2）：工作单 → 真实文件进 artifacts + 挂目标
-        from .initiative.proactive_deliver import ProactiveDeliver
 
         self.proactive_deliver = self._mk(ProactiveDeliver)  # 交付规则：一次性直接交 / 多步自动转目标 + 子目标 + 目标旁聊（design §6.16）
-
-        from .datalife.coldstart import Coldstart
 
         self.coldstart = self._mk(Coldstart)  # 冷启动：画像空时的每日两问、首次打开一屏（C1'-4）
         self.goals_bookkeeping = self._mk(GoalsBookkeeping)
@@ -188,54 +182,34 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         self.diary = self._mk(Diary)
         self.portrait = self._mk(Portrait)  # 记忆页「我了解的你」（G5）
         self.about_you = self._mk(AboutYou, guard=self.memory_guard, portrait=self.portrait)  # 记忆页「关于你」AI 部分，每天一次（mem/about_you.py）
-        from .mem.memory_review import MemoryReview
-
         self.memory_review = self._mk(MemoryReview)  # 长期论证与更新：证据、升降级、变化记录、闲时复核（docs/design/portrait.md §C）
-        from .ingest import Ingest
-
         self.ingest = self._mk(Ingest)  # 数据摄取层（ingest 模块，C0）：数据源、观察记录、水位、摘要钩子、TTL、整源删除
-        from .ingest.android import AndroidIngest
 
         self.ingest_android = self._mk(AndroidIngest)  # 手机（安卓 / iPhone）device.data → observations（C0-2，docs/design/ios-node.md），device.data.publish 同步调
-        from .initiative.apns import Apns
-
         self.apns = self._mk(Apns)  # iPhone 站外通知：push 戳放行的经 APNs 发（docs/design/push.md「iPhone（APNs）」）
-        from .initiative.im_patrol import ImPatrol
-
         self.im_patrol = self._mk(ImPatrol)  # 消息巡检（模块 im_patrol，docs/design/im-patrol.md）：巡检补看消息、通知不显示详情 / 免打扰的提示、手机读未读的安排
-        from .chat.first_screen import FirstScreen
-
         self.first_screen = self._mk(FirstScreen)  # 装完首屏：各源读到多少条 + 固定几条推荐（MVP A3，home.first_screen）
         self.skill_audit = self._mk(SkillAudit)
-        from .workflows import Workflows
-
         self.workflows = self._mk(Workflows)  # 工作流脚本编排（可选模块 workflows，docs/design/collab.md §4）
-        from .compute_share import ComputeShare
-
         self.compute_share = self._mk(ComputeShare)  # 共享算力·分享方（可选模块 compute_share，默认关；CONTRACT「共享算力 v1」）
-        from .agent_ingest import AgentIngest
-
         self.agent_ingest = self._mk(AgentIngest)  # 其他 agent 会话持续摄取 → observations（模块 agent_ingest，C0-4）
-        from .comm import Comm
-
         self.comm = self._mk(Comm)  # 跨会话通信 session_comm（collab.md §2，默认关；开关见 comm.enabled）；工具 comm 在 misc_tools
-        from .bots import Bots
-
         self.bots = self._mk(Bots)  # 多 Bot（可选模块 bots，collab.md §3.2）：关着时只剩主 Bot，拼提示不变
-        from .groups import Groups
-
         self.groups = self._mk(Groups)  # 群聊（可选模块 groups，collab.md §3.3–3.6）
-        self.ingestion = self._ingestion_pipeline()  # 采集管线（Group §2.2 抽象 3 / R-03）：主循环只发「这一轮结束了」
         self.mcp = McpState()
-        from .tools.mcp.mcp_oauth import MCPOAuth
-
         self.mcp_oauth = MCPOAuth(self)  # 远程 MCP 服务的「登录」：令牌存数据目录 mcp_auth/，起服务时自动带上
-        from .hybrid import DesktopHybrid
 
         self.hybrid = self._mk(DesktopHybrid, executor=self.tool_executor)  # 默认关闭；网关启动后才连接云端，不在构造时改运行环境
-        self.enterprise_modules = self._assemble_enterprise()  # 企业版（Enterprise）治理平面：standard 下是 ()，一个 pam.enterprise.* 都不 import
         wire(self)
         self.cold_init_done = self._cold.done()  # 装配全部成功：整段在这里 COMMIT 一次（异常时由 App.open 兜底回滚）
+
+    def _begin_assembly(self):
+        """锁外读模块清单。从 Modules 迁移旧开关到 wire 建表共用一笔事务，失败整体回滚。"""
+        from .modules import Modules, load_registry
+
+        specs = load_registry()
+        cold = self.db.cold_init().begin()
+        return cold, self._mk(Modules, specs=specs)
 
     @classmethod
     def open(cls, data_dir=None, llm=None, recover: bool = True) -> "App":
@@ -271,27 +245,24 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
             raise
         except ValueError as e:  # load_config 里点名键的 ValueError：和 config_check 的一样当配置写错
             raise ConfigError(f"配置写错了：{e}") from e
-        # 两段式构造：装配整段跑在一笔冷初始化事务里（见 __init__ 的 cold_init().begin()），
-        # 中途抛错时手里还拿着 app.db，能把那一笔整体回滚再关库——不然半截建表会留在库里。
+        # 两段式构造让准备失败时也能关库。若已开始建表，先回滚整批装配写入。
         app = cls.__new__(cls)
         try:
             app.__init__(cfg, llm=llm)
+            rolled = None
+            if recover:
+                from .datalife import data_controls
+
+                rolled = data_controls.recover_interrupted(app)
+            app.init(recover=recover)
         except BaseException:
+            lifecycle._registry.pop(app, None)
             db = getattr(app, "db", None)
             if db is not None:
-                db.cold_init_abort()
-                db.close()
-            adb = getattr(app, "agent_db", None)
-            if adb is not None:
-                with best_effort("初始化失败收尾时关闭 agent_sessions.db 失败不掩盖原始异常", log):
-                    adb.close()
+                with best_effort("初始化失败后回滚冷启动事务", log):
+                    db.cold_init_abort()
+            app._close_databases()
             raise
-        rolled = None
-        if recover:  # 上次恢复 / 重置换库到一半被杀：先回到之前，再照常初始化（data_controls.py「换库后失败 / 被杀」）
-            from .datalife import data_controls
-
-            rolled = data_controls.recover_interrupted(app)
-        app.init(recover=recover)
         if rolled:
             data_controls._rollback_note(app, rolled[0], rolled[1], "Familiar 中途停了")
         if app.agent_salvaged is not None:
@@ -349,7 +320,8 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
         """幂等：工作区 + git、主会话、内置心跳任务、记忆索引。
         recover：收拾上个进程留下的半截（回合、工作流、点子、灵感、主动工单）。只有拿到数据目录锁的 Core 进程（pam serve / daemon，core_lock.py）传 True；
         命令行的其余命令（Core 正在跑时经回环交给它，没跑时自己开 App）不做，免得把正在跑的当成上次留下的（T-086）。"""
-        with self.db.cold_init():  # 各服务的恢复步骤（改回合状态、补主会话、建心跳任务、记忆索引）合成一笔，不再逐个 COMMIT
+        lifecycle.of(self)  # 首次收集服务要导入各模块、校验依赖，先在写锁外完成。run 复用同一份登记表。
+        with self.db.cold_init():  # 各服务的恢复写入仍合成一笔
             lifecycle.run(self, ("recover",), recover=recover)
 
     async def _approval_labels(self, card: dict, slots: list[dict], session_id: str | None) -> dict[str, str]:
@@ -420,6 +392,9 @@ class App(assemble.Assembler):  # _mk：按构造参数名注入 app/db/cfg/ws/b
 
         admission.GATE.reset()  # 关掉的进程不该把「资源正在被替换」的门留给同一个进程里的下一个 App
         await self._aclose_probes()  # 关停过程里服务还会调一次 sync（每次模型调用前都调），可能又起了探测：再收一次，别把它留在正要关的循环里
+        self._close_databases()
+
+    def _close_databases(self) -> None:
         db = getattr(self, "db", None)
         if db is not None:
             with best_effort("关停时关闭 pam.db 失败不影响其余收尾", log):

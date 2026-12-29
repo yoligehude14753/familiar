@@ -39,7 +39,7 @@ const ROW_TEXT_SRC: Record<string, { label: string; icon: string }> = {
   notifications: { label: t('通知'), icon: 'bell' }, // 推到系统通知的事（settings-notify-appearance）
   'data-sources': { label: t('数据源'), icon: 'eye' }, // 我在读什么：每个来源的进度、读取开关、删除读到的内容（ingest 模块，pages/DataSources.tsx）
   model: { label: t('模型'), icon: 'cpu' }, // 平台模型 + 自己的 API key（R24，pages/Models.tsx），每个来源的思考模式 / 识图在来源编辑页
-  'own-machine': { label: t('用我自己的机器'), icon: 'monitor' }, // 用自己的机器当运行主机（pages/OwnMachine.tsx，自带页头）：不再占根页一行，从设备页「切换主机」进
+  'own-machine': { label: t('Agent Computer'), icon: 'monitor' }, // 用自己的机器当 Agent Computer（pages/OwnMachine.tsx，自带页头）：不再占根页一行，从设备页「切换设备 ›」进
   permissions: { label: t('权限'), icon: 'hand' }, // 浏览器里也显示：「记住的选择」三端都有，本机能力段只在原生壳里出现
   'app-lock': { label: t('应用锁'), icon: 'house-keyhole' }, // app-lock：原生壳声明 app_lock 能力才显示（hasAppLock）
   'data-controls': { label: t('备份与重置'), icon: 'database' }, // 下载你的数据、恢复、重置（pages/DataControls.tsx，F55）；旧名「数据控制」仍能搜到（WORDS）
@@ -195,7 +195,7 @@ export const visibleGroups = () => visibleSections().map((s) => s.rows)
 const WORDS: Record<string, { zh: string[]; en: string[] }> = {
   connectors: { zh: ['通讯录', '连接', '授权登录'], en: ['contacts', 'connect', 'sign in'] },
   permissions: { zh: ['授权', '记住的选择', '审批', '麦克风', '定位', '相机', '辅助功能'], en: ['grant', 'remembered choices', 'approval', 'microphone', 'location', 'camera', 'accessibility'] },
-  // 设备页现在是「运行主机」的入口（页头「运行主机（Agent Computer）」）：老名字「用我自己的机器」「服务器」「SSH」都在这里能搜到
+  // 设备页是「Agent Computer」的入口：老名字「用我自己的机器」「服务器」「SSH」都在这里能搜到
   devices: { zh: ['配对', '手机', '电脑', 'Mac', '离线', '重命名', '用我自己的机器', '服务器', 'Agent Computer', '常开主机', 'SSH'], en: ['pair', 'phone', 'computer', 'mac', 'offline', 'rename', 'own machine', 'server', 'agent computer', 'ssh'] },
   model: { zh: ['API key', '密钥', '模型来源', '算力', '分享算力', 'DeepSeek', 'OpenAI'], en: ['api key', 'model source', 'provider', 'compute', 'share compute', 'deepseek', 'openai'] },
   notifications: { zh: ['推送', '弹窗', '安静时段', '免打扰'], en: ['push', 'alert', 'quiet hours', 'do not disturb'] },

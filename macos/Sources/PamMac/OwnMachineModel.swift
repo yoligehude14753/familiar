@@ -58,7 +58,7 @@ struct DetectResult: Codable, Equatable {
     let disk_free_gb: Int
     let resources: DetectResources?
     var guide: DetectGuide? = nil
-    /// 新脚本（detect_engines.sh）才有：有没有 Strata 能用的显卡（NVIDIA / AMD / Intel Arc / Apple 芯片）、厂商、是不是统一内存。老脚本只有 has_nvidia
+    /// 新脚本（detect_engines.sh）才有：有没有 内置引擎 能用的显卡（NVIDIA / AMD / Intel Arc / Apple 芯片）、厂商、是不是统一内存。老脚本只有 has_nvidia
     var has_gpu: Bool? = nil
     var gpu_vendor: String? = nil
     var unified_memory: Bool? = nil
@@ -98,8 +98,10 @@ struct OwnMachineError: Equatable {
 }
 
 struct ModelCheck: Equatable {
-    let name: String               // reply / tools / json_schema
+    let name: String
     let ok: Bool
+    let required: Bool
+    let skipped: Bool
     let ms: Int?
     let detail: String?
 }
@@ -108,6 +110,12 @@ struct ModelTestResult: Equatable {
     let ok: Bool
     let checks: [ModelCheck]
     let error: String?
+
+    /// 逐项列出原因时才去重，单独显示接入结果时用完整的 error。
+    var summaryError: String? {
+        guard let error, !checks.contains(where: { $0.detail == error }) else { return nil }
+        return error
+    }
 }
 
 /// Core 在局域网里找到的引擎（models.autosetup 的 candidates），等用户点「接上」
@@ -120,7 +128,9 @@ struct EngineCandidate: Equatable {
     static func parse(_ o: [String: Any]) -> EngineCandidate? {
         guard let u = o["base_url"] as? String, !u.isEmpty else { return nil }
         let host = o["host"] as? String ?? ""
-        return EngineCandidate(name: (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (o["kind"] as? String ?? ""),
+        let kind = o["kind"] as? String ?? ""
+        let name = (o["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? kind
+        return EngineCandidate(name: kind.lowercased() == "strata" || name.lowercased() == "strata" ? L("推理引擎") : name,
                                host: host.isEmpty ? (URL(string: u)?.host ?? u) : host, baseURL: u, model: o["model"] as? String ?? "")
     }
 }
@@ -151,7 +161,7 @@ enum OwnMachinePhase: Equatable {
 
 enum EngineInstallState: Equatable {
     case idle
-    case running(last: String)   // 脚本最近一行输出
+    case running(last: String)   // 本地化的下载进度
     case done(models: [String])
     case failed(String)
 }
@@ -200,15 +210,14 @@ func enginesGuide(_ d: DetectResult?) -> EnginesGuide {
 /// 引擎显示名映射
 func engineDisplayName(_ kind: String) -> String {
     switch kind.lowercased() {
-    case "strata": return "Strata"
+    case "strata", "unknown": return L("推理引擎")
     case "vllm": return "vLLM"
     case "sglang": return "SGLang"
     case "ollama": return "Ollama"
     case "lmstudio": return "LM Studio"
     case "llamacpp": return "llama.cpp"
     case "tgi": return "TGI"
-    case "unknown": return "推理引擎"
-    default: return kind
+    default: return L("推理引擎")
     }
 }
 
@@ -224,7 +233,7 @@ enum BrowserSelfCheck {
 
     static func run(base: URL, accessToken: String, session: URLSession = .shared, timeout: TimeInterval = 10) async -> BrowserCheck {
         guard let url = url(base: base, tunnelHost: Tunnel.current?.host) else {
-            return BrowserCheck(status: .unverified, reason: "经 Familiar 通道时要先建好加密连接")
+            return BrowserCheck(status: .unverified, reason: L("还没连上这台机器"))
         }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
@@ -239,14 +248,14 @@ enum BrowserSelfCheck {
                     return parse(status: (resp as? HTTPURLResponse)?.statusCode ?? 0, body: data)
                 } catch {
                     if Task.isCancelled { return nil }
-                    return BrowserCheck(status: .unverified, reason: "请求失败：\(error.localizedDescription)")
+                    return BrowserCheck(status: .unverified, reason: L("连不上这台机器"))
                 }
             }
             g.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
-                return Task.isCancelled ? nil : BrowserCheck(status: .unverified, reason: "检查超时（\(Int(timeout.rounded())) 秒）")
+                return Task.isCancelled ? nil : BrowserCheck(status: .unverified, reason: L("检查超时"))
             }
-            var out = BrowserCheck(status: .unverified, reason: "检查超时（\(Int(timeout.rounded())) 秒）")
+            var out = BrowserCheck(status: .unverified, reason: L("检查超时"))
             for await r in g { if let r { out = r; break } }
             g.cancelAll()
             return out
@@ -264,18 +273,27 @@ enum BrowserSelfCheck {
         return root.appendingPathComponent(path)
     }
 
-    /// 解析 {status, reason, checked_ms}；只有 HTTP 200 且 status 是 ok / failed / unverified 才照搬，其余都算未验证
+    /// 自检返回的 reason 可能含命令、版本或异常信息，只用已知状态和可识别的原因生成文案。
     static func parse(status code: Int, body: Data) -> BrowserCheck {
-        guard code == 200 else { return BrowserCheck(status: .unverified, reason: "HTTP \(code)") }
-        guard let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any], let s = o["status"] as? String else {
-            return BrowserCheck(status: .unverified, reason: "返回内容无法解析")
+        guard code == 200 else {
+            NSLog("Familiar browser self-check: HTTP %d", code)
+            return BrowserCheck(status: .unverified, reason: code == 401 || code == 403
+                                ? L("请重新登录后再检查") : L("暂时无法确认服务器状态，请稍后重试"))
         }
-        let reason = (o["reason"] as? String) ?? ""
-        switch BrowserStatus(rawValue: s) {
-        case .ok?: return BrowserCheck(status: .ok, reason: reason)
-        case .failed?: return BrowserCheck(status: .failed, reason: reason.isEmpty ? "检查未通过" : reason)
-        case .unverified?: return BrowserCheck(status: .unverified, reason: reason.isEmpty ? "未给出原因" : reason)
-        case nil: return BrowserCheck(status: .unverified, reason: "未知状态 \(s)")
+        guard let o = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              let s = o["status"] as? String, let status = BrowserStatus(rawValue: s) else {
+            return BrowserCheck(status: .unverified, reason: L("暂时无法确认服务器状态，请稍后重试"))
+        }
+        let reason = o["reason"] as? String ?? ""
+        switch status {
+        case .ok: return BrowserCheck(status: .ok, reason: "")
+        case .failed: return BrowserCheck(status: .failed, reason: L("云电脑未能启动，请检查服务器上的安装情况"))
+        case .unverified:
+            let message: String
+            if reason.hasPrefix("正在安装云电脑") { message = L("云电脑正在安装，可以先聊天") }
+            else if reason == "检查超时" || reason.hasPrefix("Chromium --version") { message = L("检查超时") }
+            else { message = L("暂时无法确认服务器状态，请稍后重试") }
+            return BrowserCheck(status: .unverified, reason: message)
         }
     }
 }
@@ -315,7 +333,7 @@ struct OwnMachineDeps {
     /// OwnMachineEntry.markReachable：连上过的地址，下次启动直接用（不再探出厂地址）
     var markReachable: (_ url: String) -> Void
     /// 在新机器上调 RPC（models.list / models.autosetup / models.adopt / models.test / models.set）
-    var rpc: (_ pairing: OwnMachinePairing, _ login: LoginResult, _ method: String, _ params: [String: Any]) async throws -> [String: Any]
+    var rpc: @MainActor (_ pairing: OwnMachinePairing, _ login: LoginResult, _ method: String, _ params: [String: Any]) async throws -> [String: Any]
     /// GET /v1/browser/selfcheck（BrowserSelfCheck.run，客户端 10 s 超时，超时 / 出错都是 unverified）
     var browserSelfcheck: (_ pairing: OwnMachinePairing, _ login: LoginResult) async -> BrowserCheck
     /// FirstRun.done()：首次运行结束，交给 AppState 正常连接
@@ -349,15 +367,15 @@ extension OwnMachineDeps.Pending {
     /// 终态码（P0-2）各自一条：换地址 / 重试都不会变好，文案要说清为什么和下一步，不能笼统说「回应看不懂」
     static func claim(_ e: ClaimLoginError) -> Error {
         switch e {
-        case .unauthorized: return Msg(L("这台机器不认这次的登录凭证（可能已经用过或过期了），重新开始安装"))
-        case .nodeTaken: return Msg(L("这台设备的标识已经在那台 Familiar 上登录着（多半是同一份设置里的旧版 App 还在跑）。登录码还没有被用掉：换一个设备标识后再用同一个登录码重试。"))
-        case .deviceRemoved: return Msg(L("这台设备在那台 Familiar 的设备页被移除了，换个登录码换不回权限。请在已登录的设备上重新添加这台机器，再复制新的登录码。"))
-        case .clientTooOld: return Msg(L("那台 Familiar 要求更新的 App 版本，这次登录被拒了（登录码没有被用掉）。把这台 Mac 上的 Familiar 升级到最新版再试。"))
-        case .wrongCore: return Msg(L("这台 Mac 已经加入了另一台 Familiar，不能再用这个登录码换过去。先在 设置 › 用我自己的 Familiar 里断开原来那台。"))
-        case .refused(let code): return Msg(L("那台 Familiar 拒绝了这次登录（%@），请重新开始安装", code.isEmpty ? "refused" : code))
-        case .badResponse: return Msg(L("这台机器的回应看不懂，可能版本不对"))
-        case .timeout: return Msg(L("20 秒内没等到这台机器回应"))
-        case .network(let x): return Msg(L("连不上这台机器：%@", x.localizedDescription))
+        case .unauthorized: return Msg(L("登录码无效或已过期，请重新开始安装"))
+        case .nodeTaken: return Msg(L("这台 Mac 已连接过这台 Agent Computer，请先在它的设备列表中移除旧连接"))
+        case .deviceRemoved: return Msg(L("这台 Mac 已被移除，请从已登录的设备上重新添加"))
+        case .clientTooOld: return Msg(L("请先更新这台 Mac 上的 Familiar 再登录"))
+        case .wrongCore: return Msg(L("请先在设置的「Agent Computer」中断开原来的连接"))
+        case .refused: return Msg(L("服务器拒绝了这次登录，请重新开始安装"))
+        case .badResponse: return Msg(L("无法确认登录结果，请检查 Agent Computer 上的 Familiar 版本"))
+        case .timeout: return Msg(L("登录超时，请稍后重试"))
+        case .network: return Msg(L("连不上这台机器"))
         }
     }
     struct Msg: Error, LocalizedError { let m: String; init(_ m: String) { self.m = m }; var errorDescription: String? { m } }
@@ -367,7 +385,7 @@ extension OwnMachineDeps.Pending {
 @MainActor
 enum OwnMachineCore {
     static func client(_ p: OwnMachinePairing, _ l: LoginResult) async throws -> CoreClient {
-        guard let pin = NoiseXX.pin(fromB64url: p.corePub) else { throw CoreError.bad(L("core_pub 不对")) }
+        guard let pin = NoiseXX.pin(fromB64url: p.corePub) else { throw CoreError.bad(L("无法确认服务器身份，请重新连接")) }
         let cl = CoreClient(entry: RosterEntry(core_id: p.hostId, url: p.entryURL, priority: -1, kind: "relay"), accessToken: l.access, pin: pin)
         try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
             var done = false
@@ -506,8 +524,8 @@ final class OwnMachineModel: OwnMachineHost {
         guard phase == .installing else { return }
         installGen += 1
         task?.cancel(); task = nil
-        error = OwnMachineError(code: "cancelled", message: "已取消")
-        stepState = .error("已取消")
+        error = OwnMachineError(code: "cancelled", message: L("已取消"))
+        stepState = .error(L("已取消"))
         phase = .form
     }
 
@@ -527,13 +545,17 @@ final class OwnMachineModel: OwnMachineHost {
         // claim 首次登录、存入口：失败算 claimFailed，停在最后一步
         do {
             let l = try await deps.claimLogin(p.hostId, p.corePub, p.relayURL, p.claim)
-            try await deps.saveEntry(p, l)
+            do { try await deps.saveEntry(p, l) }
+            catch {
+                if !Task.isCancelled { fail(OwnMachineError(code: "claimFailed", message: L("无法保存登录信息"))) }
+                return
+            }
             deps.markReachable(p.entryURL)  // claim 登录就是经这个入口连上的
             guard !Task.isCancelled else { return }
             login = l
         } catch {
             if Task.isCancelled { return }
-            fail(OwnMachineError(code: "claimFailed", message: L("首次登录这台机器失败：%@", error.localizedDescription)))
+            fail(OwnMachineError(code: "claimFailed", message: (error as? OwnMachineDeps.Pending.Msg)?.m ?? L("首次登录失败，请重新开始安装")))
             return
         }
         guard !Task.isCancelled else { return }
@@ -635,14 +657,33 @@ final class OwnMachineModel: OwnMachineHost {
         linkVerdict = nil
         modelLink = .linking([engineDisplayName(e.kind), e.modelLabel].compactMap { $0 }.joined(separator: " · "))
         Task { [weak self] in
-            guard let r = try? await deps.rpc(p, l, "models.autosetup", [:]), let self, self.linkGen == gen else { return }
-            if let s = r["status"] as? String, ["failed", "none", "choose"].contains(s) { self.linkVerdict = Self.autoSetupReason(r) }
+            do {
+                let r = try await deps.rpc(p, l, "models.autosetup", [:])
+                guard let self, self.linkGen == gen else { return }
+                switch r["status"] as? String {
+                case "ok", "already": break
+                default: self.linkVerdict = Self.autoSetupReason(r)
+                }
+            } catch CoreError.remote("unknown_method", _) {
+                // 旧版由安装脚本登记，仍以 models.list 为准。
+                return
+            } catch {
+                guard let self, self.linkGen == gen else { return }
+                self.linkVerdict = Self.rpcFailure(error)
+            }
         }
         Task { [weak self] in
             while Date() < end {
-                let v = try? await deps.rpc(p, l, "models.list", [:])
+                let v: [String: Any]
+                do { v = try await deps.rpc(p, l, "models.list", [:]) }
+                catch {
+                    guard let self, self.linkGen == gen else { return }
+                    self.modelLink = .failed(self.linkVerdict ?? Self.rpcFailure(error))
+                    return
+                }
                 guard let self, self.linkGen == gen else { return }
-                if let v, ModelSetupEntry.read(v).usable { self.linked(v); return }
+                if let why = Self.listFailure(v) { self.modelLink = .failed(self.linkVerdict ?? why); return }
+                if ModelSetupEntry.read(v).usable { self.linked(v); return }
                 if let why = self.linkVerdict { self.modelLink = .failed(why); return }
                 try? await Task.sleep(nanoseconds: pollNs)
             }
@@ -662,14 +703,72 @@ final class OwnMachineModel: OwnMachineHost {
         Task { [weak self] in await self?.checkBrowser() }
     }
 
-    /// models.autosetup 没接上时给用户看的原因：Core 给了 reason 用它，没给按 status 说
+    /// Core 给了明确可操作的失败原因就原样透传；真没给才按状态给默认说明。
     static func autoSetupReason(_ r: [String: Any]) -> String {
-        if let why = r["reason"] as? String, !why.isEmpty { return why }
+        if let why = concreteFailureReason(r) { return why }
         switch r["status"] as? String {
-        case "none": return L("这台机器和它的局域网里都没找到在跑的推理引擎")
+        case "none":
+            if let first = (r["candidates"] as? [[String: Any]])?.first {
+                return first["state"] as? String == "running" ? L("请先选择一个聊天模型") : L("请先启动推理引擎")
+            }
+            return L("这台机器和它的局域网里都没找到在跑的推理引擎")
         case "choose": return L("这台机器上没有在跑的推理引擎")
         default: return L("找到了推理引擎，但它没通过自检")
         }
+    }
+
+    /// 旧版可能把 HTTP 状态、内部路径或堆栈当作用户提示返回。
+    private static func modelText(_ value: Any?) -> String? {
+        guard let s = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty,
+              s.range(of: #"(?i)\bHTTP(?:/\d(?:\.\d)?)?\s+\d{3}\b|(?:^|[\s（(：:])(?:/[^\s/]|[a-z]:[\\/])|Traceback|[\r\n]"#,
+                      options: .regularExpression) == nil else { return nil }
+        return s
+    }
+
+    private static func rpcFailure(_ error: Error, fallback: String = L("连不上这台机器")) -> String {
+        switch error {
+        case CoreError.remote("unknown_method", _): return L("当前版本不支持这个操作")
+        case CoreError.remote(_, let message): return modelText(message) ?? error.localizedDescription
+        case CoreError.bad(let message) where !["closed", "login", "cancelled"].contains(message):
+            return modelText(message) ?? fallback
+        default:
+            if let message = modelText((error as NSError).userInfo[NSLocalizedDescriptionKey]) { return message }
+            if error is URLError { return fallback }
+            return modelText((error as? LocalizedError)?.errorDescription) ?? fallback
+        }
+    }
+
+    private static func listFailure(_ v: [String: Any]) -> String? {
+        if v["ok"] as? Bool != false, ModelSetupEntry.read(v).usable { return nil }
+        if let why = concreteFailureReason(v) { return why }
+        if v["ok"] as? Bool == false || (v["usable"] as? Bool == nil && v["sources"] as? [[String: Any]] == nil) {
+            return L("连不上这台机器")
+        }
+        return nil
+    }
+
+    private static func modelChecks(_ r: [String: Any]) -> [[String: Any]] {
+        let test = r["test"] as? [String: Any]
+        return (r["checks"] as? [[String: Any]] ?? []) + (test?["checks"] as? [[String: Any]] ?? [])
+    }
+
+    private static func checkReason(_ c: [String: Any]) -> String? {
+        [c["detail"], c["error"], c["reason"]].compactMap(modelText)
+            .first { !["未通过", "未执行", "Failed", "Skipped"].contains($0) }
+    }
+
+    static func concreteFailureReason(_ r: [String: Any]) -> String? {
+        let test = r["test"] as? [String: Any]
+        let failed = modelChecks(r).filter { $0["ok"] as? Bool != true && $0["state"] as? String != "skipped" }
+        let required = failed.filter { $0["required"] as? Bool != false }
+        if let why = required.compactMap(checkReason).first { return why }
+        let optional = failed.filter { $0["required"] as? Bool == false }.compactMap(checkReason)
+        for value in [r["error"], r["reason"], test?["error"], test?["reason"]] {
+            if let why = modelText(value), !optional.contains(why) { return why }
+        }
+        let candidates = (r["candidates"] as? [[String: Any]]) ?? []
+        return candidates.compactMap { modelText($0["error"]) ?? modelText($0["note"]) ?? modelText($0["detail"]) }
+            .first { !optional.contains($0) }
     }
 
     /// 就绪页「让 Familiar 帮我配」：让 Core 把本机和它局域网里的引擎都找一遍。本机有就直接接上；局域网里的列出来等用户点
@@ -683,11 +782,14 @@ final class OwnMachineModel: OwnMachineHost {
             do { r = .success(try await deps.rpc(p, l, "models.autosetup", ["lan": true])) } catch { r = .failure(error) }
             guard let self, self.linkGen == gen else { return }
             switch r {
-            case .failure(let e): self.modelLink = .failed(e.localizedDescription)
+            case .failure(let error): self.modelLink = .failed(Self.rpcFailure(error))
             case .success(let o):
-                let cands = (o["candidates"] as? [[String: Any]] ?? []).compactMap(EngineCandidate.parse)
+                // choose 也带本机自检失败或未启动的引擎，只有局域网候选能在此确认接入。
+                let cands = (o["candidates"] as? [[String: Any]] ?? [])
+                    .filter { $0["where"] as? String != "local" && ($0["state"] as? String ?? "running") == "running" }
+                    .compactMap(EngineCandidate.parse)
                 switch o["status"] as? String {
-                case "ok", "already": self.modelLink = .idle; self.modelReady = nil; await self.refreshModels()
+                case "ok", "already": self.modelReady = nil; await self.refreshModels()
                 case "choose" where !cands.isEmpty: self.modelLink = .choose(cands)
                 default: self.modelLink = .failed(Self.autoSetupReason(o))
                 }
@@ -707,10 +809,18 @@ final class OwnMachineModel: OwnMachineHost {
             do { r = .success(try await deps.rpc(p, l, "models.adopt", params)) } catch { r = .failure(error) }
             guard let self, self.linkGen == gen else { return }
             switch r {
-            case .failure(let e): self.modelLink = .failed(e.localizedDescription)
+            case .failure(let error): self.modelLink = .failed(Self.rpcFailure(error))
             case .success(let o):
-                if o["saved"] as? Bool == true { self.modelLink = .idle; self.modelReady = nil; await self.refreshModels() }
-                else { self.modelLink = .failed(o["error"] as? String ?? L("这个引擎没通过自检")) }
+                if o["saved"] as? Bool == true { self.modelReady = nil; await self.refreshModels() }
+                else if let why = Self.concreteFailureReason(o) {
+                    self.modelLink = .failed(why)
+                } else {
+                    switch o["reason_code"] as? String {
+                    case "engine_not_found", "engine_mismatch", "ambiguous_target": self.modelLink = .failed(L("请重新查找推理引擎"))
+                    case "no_chat_model", "model_not_found": self.modelLink = .failed(L("请先选择一个聊天模型"))
+                    default: self.modelLink = .failed(L("这个引擎没通过自检"))
+                    }
+                }
             }
         }
     }
@@ -728,14 +838,16 @@ final class OwnMachineModel: OwnMachineHost {
         do {
             r = Self.parseTest(try await deps.rpc(p, l, "models.test", ["base_url": base, "key": "", "model": model]))
         } catch {
-            return ModelTestResult(ok: false, checks: [], error: error.localizedDescription)
+            return ModelTestResult(ok: false, checks: [], error: Self.rpcFailure(error, fallback: L("无法测试模型，请检查连接后重试")))
         }
         guard r.ok else { return r }
         do {
             let s = try await deps.rpc(p, l, "models.set", Self.setParams(base: base, model: model))
-            if s["saved"] as? Bool == false { return ModelTestResult(ok: false, checks: r.checks, error: s["error"] as? String ?? L("没能登记这个模型")) }
+            if s["saved"] as? Bool == false {
+                return ModelTestResult(ok: false, checks: r.checks, error: Self.concreteFailureReason(s) ?? L("测试通过，但未能保存模型设置"))
+            }
         } catch {
-            return ModelTestResult(ok: false, checks: r.checks, error: L("测试通过了，但登记模型失败：%@", error.localizedDescription))
+            return ModelTestResult(ok: false, checks: r.checks, error: Self.rpcFailure(error, fallback: L("测试通过，但未能保存模型设置")))
         }
         linkGen += 1; modelLink = .idle  // 手动接上了：还在等的那一轮不要了
         phase = .ready
@@ -745,14 +857,24 @@ final class OwnMachineModel: OwnMachineHost {
 
     /// Core models.test 回 {ok, checks:[{id|name, ok, ms, detail, error, required?}], error}；required:false 的失败不算失败
     static func parseTest(_ o: [String: Any]) -> ModelTestResult {
-        let raw = o["checks"] as? [[String: Any]] ?? []
-        let checks = raw.map { c in
-            ModelCheck(name: c["id"] as? String ?? c["name"] as? String ?? "", ok: c["ok"] as? Bool ?? false,
-                       ms: c["ms"] as? Int, detail: (c["error_detail"] as? String) ?? (c["error"] as? String) ?? (c["detail"] as? String))
+        let checks = modelChecks(o).map { c in
+            let name: String
+            switch (c["id"] ?? c["name"]) as? String {
+            case "reply": name = L("普通回复")
+            case "tools": name = L("工具调用")
+            case "json_schema": name = L("结构化回复")
+            case "vision": name = L("图片识别")
+            default: name = L("模型检查")
+            }
+            let passed = c["ok"] as? Bool ?? false
+            let skipped = c["state"] as? String == "skipped"
+            let detail = checkReason(c) ?? (skipped ? L("未执行") : L("未通过"))
+            return ModelCheck(name: name, ok: passed, required: c["required"] as? Bool != false,
+                              skipped: skipped, ms: c["ms"] as? Int, detail: passed ? nil : detail)
         }
-        let required = zip(raw, checks).filter { ($0.0["required"] as? Bool) != false }.map(\.1)
-        let ok = (o["ok"] as? Bool ?? false) && required.allSatisfy(\.ok)
-        return ModelTestResult(ok: ok, checks: checks, error: o["error_detail"] as? String ?? o["error"] as? String)
+        let ok = o["ok"] as? Bool == true && checks.allSatisfy { !$0.required || $0.ok }
+        let error: String? = ok ? nil : (concreteFailureReason(o) ?? L("无法测试模型，请检查连接后重试"))
+        return ModelTestResult(ok: ok, checks: checks, error: error)
     }
 
     /// models.set 参数：同 web setParams（source_id 由地址推出，key 留空）
@@ -769,20 +891,31 @@ final class OwnMachineModel: OwnMachineHost {
     func continueWithoutModel() {
         guard phase == .engines else { return }
         linkGen += 1; modelLink = .idle
-        phase = .ready
         modelReady = nil
+        phase = .ready
         Task { [weak self] in
             await self?.refreshModels()
             await self?.checkBrowser()
         }
     }
 
-    private func refreshModels() async {
-        guard let p = pairing, let l = login else { modelReady = false; return }
-        guard let v = try? await deps.rpc(p, l, "models.list", [:]) else { modelReady = false; return }
+    func refreshModels() async {
+        guard let p = pairing, let l = login else { modelLink = .failed(L("还没连上这台机器")); return }
+        let gen = linkGen
+        let v: [String: Any]
+        do { v = try await deps.rpc(p, l, "models.list", [:]) }
+        catch {
+            guard linkGen == gen else { return }
+            modelLink = .failed(Self.rpcFailure(error))
+            return
+        }
+        guard linkGen == gen else { return }
+        if let why = Self.listFailure(v) { modelLink = .failed(why); return }
         let r = ModelSetupEntry.read(v)
-        modelReady = r.usable; shareAvailable = r.share
+        shareAvailable = r.share
         canAutoSetup = v["autosetup"] != nil
+        modelReady = r.usable
+        modelLink = .idle
     }
 
     func setupModel() {
@@ -796,7 +929,7 @@ final class OwnMachineModel: OwnMachineHost {
         enginePlan = try? await installer.enginePlan()
     }
 
-    /// 用户点了「安装推理引擎」：在那台机器上跑 install_engine.sh --yes；装好后把 Strata 补进检测结果（running，带模型），然后等 Core 把它接上
+    /// 用户点了「安装推理引擎」：在那台机器上跑 install_engine.sh --yes；装好后把 内置引擎 补进检测结果（running，带模型），然后等 Core 把它接上
     func installEngine() {
         if case .running = engineInstall { return }
         guard let plan = enginePlan, plan.ok else { return }
@@ -807,13 +940,14 @@ final class OwnMachineModel: OwnMachineHost {
                 guard let self, case .running = self.engineInstall else { return }
                 let t = line.trimmingCharacters(in: .whitespacesAndNewlines)
                 if let p = EnginePlan.progressText(t) { self.engineInstall = .running(last: p) }
-                else if !t.isEmpty, !t.hasPrefix("STEP:"), !t.hasPrefix("PROGRESS:") { self.engineInstall = .running(last: t) }
             }
         }
         Task { [weak self, installer] in
             do {
                 let models = try await installer!.installEngine(onLine: onLine)
                 self?.engineInstalled(models, label: plan.label)
+            } catch is CancellationError {
+                self?.engineInstall = .idle
             } catch {
                 self?.engineInstall = .failed(OwnMachineInstaller.message(error))
             }

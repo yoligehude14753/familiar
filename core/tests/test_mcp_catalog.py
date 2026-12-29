@@ -191,6 +191,23 @@ async def test_cache_overrides_adds_and_retires(app):
     assert "mcp:sequential_thinking" in mcp  # 没提到的包内项还在
 
 
+def test_legacy_brand_is_migrated_from_cached_localized_text(app):
+    legacy = {**QA, "id": "fetch", "name": {"zh": "Puse 网页抓取", "en": "Puse web fetch"},
+              "summary": {"zh": "让 Puse 读取一个网址的内容。", "en": "Let Puse read a web address."},
+              "aliases": ["Puse helper"]}
+    put_cache(app, legacy)
+
+    entry = mcp_catalog.get(app.cfg.data_dir, "fetch")
+    assert entry is not None
+    assert entry["name"] == {"zh": "Familiar 网页抓取", "en": "Familiar web fetch"}
+    assert entry["summary"] == {"zh": "让 Familiar 读取一个网址的内容。", "en": "Let Familiar read a web address."}
+    assert entry["aliases"] == ["Familiar helper"]
+    assert "Puse" not in json.dumps(mcp_catalog.publish_doc(app.cfg.data_dir), ensure_ascii=False)
+    assert mcp_catalog.visible_text("puse-desktop Puse-desktop Puse@example.com Puse+tag@example.com Puse.example Puse147 Puse. Puse") == \
+        "puse-desktop Puse-desktop Puse@example.com Puse+tag@example.com Puse.example Puse147 Familiar. Familiar"
+    assert mcp_catalog.clean({**QA, "name": {"zh": "Puse " * 10}}) is None
+
+
 async def test_broken_cache_falls_back_to_bundled(app):
     (app.cfg.data_dir / mcp_catalog.CACHE_NAME).write_text("{坏的")
     assert "mcp:fetch" in rows(await rpc(app)["connectors.list"]({}, None))

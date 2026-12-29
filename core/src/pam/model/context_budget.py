@@ -25,9 +25,11 @@ log = logging.getLogger("pam.context_budget")
 DEFAULT_TRIGGER_RATIO = 0.8
 DEFAULT_INPUT_RATIO = 0.8
 DEFAULT_RESERVE_RATIO = 0.125
+DEFAULT_RESERVE_TOKENS = 16384
 RESERVE_MIN_TOKENS = 1024
 RESERVE_MAX_TOKENS = 65536
 DEFAULT_KEEP_RECENT_RATIO = 0.16
+DEFAULT_KEEP_RECENT_TOKENS = 20000
 KEEP_RECENT_FLOOR_RATIO = 0.02
 KEEP_RECENT_FLOOR_TOKENS = 256
 DEFAULT_SUMMARY_RESERVE_RATIO = 0.08
@@ -61,33 +63,53 @@ def _policy_number(key: str, default: float) -> float:
     return value if isinstance(value, (int, float)) and value > 0 else default
 
 
-def budget_for(cfg: "Config", model: str, learned_tokens: int | None = None) -> ContextBudget:
-    window = model_profile.context_window(cfg, model, learned_tokens)
-    window = max(1, int(window))
-    # 新比例键优先；老配置里的 compaction.reserve_tokens / keep_recent_tokens 是绝对 token，
-    # 会让 32K 和 1M 共用同一个数（32K 被留掉一半、1M 只留 1.5%），这里不再采信，只按比例算。
-    reserve_ratio = _policy_number("compaction.reserve_ratio", DEFAULT_RESERVE_RATIO)
-    reserve = min(RESERVE_MAX_TOKENS, max(RESERVE_MIN_TOKENS, math.ceil(window * reserve_ratio)))
-    reserve = min(reserve, max(1, window // 4))  # 极小窗口兜底，保证 hard > 0
-    hard = window - reserve
+def budget_limits(window: int, *, fixed_tokens: int = 0) -> dict[str, int]:
+    """所有预算层（context_budget / context_fit / context_assembler）共用的一套推导。
+
+    context.toml 里的 compaction.reserve_tokens / keep_recent_tokens 是收敛上限：
+    小窗口仍按比例自动下调（不会把 32K 的一半窗口留成输出余量），大窗口时它们真正生效
+    （例如 256K 档 reserve=16384、keep_recent=20000，而不是比例算出的 32768/36700）。
+    fixed_tokens 给固定开销（系统提示 + 工具定义）时，keep_recent 会按 trigger 里剩下能放原文的空间收紧。"""
+    w = max(0, int(window or 0))
+    fixed = max(0, int(fixed_tokens or 0))
+    if w <= 0:
+        return {"window": 0, "reserve": 0, "hard": 0, "trigger": 0, "input_max": 0, "keep_recent": 0,
+                "summary_reserve": 0, "fixed_cap": 0, "fixed": fixed}
+    reserve_by_ratio = min(RESERVE_MAX_TOKENS, max(RESERVE_MIN_TOKENS, math.ceil(w * _policy_number("compaction.reserve_ratio", DEFAULT_RESERVE_RATIO))))
+    reserve_tokens = int(_policy_number("compaction.reserve_tokens", DEFAULT_RESERVE_TOKENS))
+    reserve = min(reserve_by_ratio, reserve_tokens)
+    reserve = min(reserve, max(1, w // 4))  # 极小窗口兜底，保证 hard > 0
+    hard = max(0, w - reserve)
     trigger_ratio = _policy_number("compaction.trigger_ratio", DEFAULT_TRIGGER_RATIO)
-    headroom = math.floor(window * _policy_number("compaction.trigger_headroom_ratio", DEFAULT_TRIGGER_HEADROOM_RATIO))
-    trigger = max(1, min(math.floor(window * trigger_ratio), hard - headroom))
+    headroom = math.floor(w * _policy_number("compaction.trigger_headroom_ratio", DEFAULT_TRIGGER_HEADROOM_RATIO))
+    trigger = max(1, min(math.floor(w * trigger_ratio), hard - headroom))
     input_ratio = _policy_number("compaction.input_ratio", DEFAULT_INPUT_RATIO)
-    input_max = max(1, min(math.floor(window * input_ratio), hard))
-    keep_ratio = _policy_number("compaction.keep_recent_ratio", DEFAULT_KEEP_RECENT_RATIO)
-    keep_recent = max(
-        max(KEEP_RECENT_FLOOR_TOKENS, math.floor(window * KEEP_RECENT_FLOOR_RATIO)),
-        math.floor((window - reserve) * keep_ratio),
-    )
+    input_max = max(1, min(math.floor(w * input_ratio), hard))
     summary_reserve = min(
         SUMMARY_RESERVE_MAX_TOKENS,
-        max(SUMMARY_RESERVE_MIN_TOKENS, math.floor(window * _policy_number("compaction.summary_reserve_ratio", DEFAULT_SUMMARY_RESERVE_RATIO))),
+        max(SUMMARY_RESERVE_MIN_TOKENS, math.floor(w * _policy_number("compaction.summary_reserve_ratio", DEFAULT_SUMMARY_RESERVE_RATIO))),
     )
     summary_reserve = min(summary_reserve, max(1, trigger // 2))
+    keep_ratio = _policy_number("compaction.keep_recent_ratio", DEFAULT_KEEP_RECENT_RATIO)
+    keep_tokens = int(_policy_number("compaction.keep_recent_tokens", DEFAULT_KEEP_RECENT_TOKENS))
+    keep_floor = max(KEEP_RECENT_FLOOR_TOKENS, math.floor(w * KEEP_RECENT_FLOOR_RATIO))
+    keep_by_ratio = math.floor((w - reserve) * keep_ratio)
+    keep_recent = min(max(keep_floor, keep_by_ratio), keep_tokens)
+    keep_recent = max(KEEP_RECENT_FLOOR_TOKENS, keep_recent)
+    room = trigger - fixed - summary_reserve
+    floor = min(KEEP_RECENT_FLOOR_TOKENS, max(0, room))
+    keep_recent = max(floor, min(keep_recent, room))
     fixed_cap = max(0, trigger - keep_recent - summary_reserve)
-    return ContextBudget(window=window, reserve=reserve, trigger=trigger, hard=hard, input_max=input_max,
-                         keep_recent=keep_recent, summary_reserve=summary_reserve, fixed_cap=fixed_cap)
+    return {"window": w, "reserve": reserve, "hard": hard, "trigger": trigger, "input_max": input_max,
+            "keep_recent": keep_recent, "summary_reserve": summary_reserve, "fixed_cap": fixed_cap, "fixed": fixed}
+
+
+def budget_for(cfg: "Config", model: str, learned_tokens: int | None = None) -> ContextBudget:
+    window = model_profile.context_window(cfg, model, learned_tokens)
+    limits = budget_limits(window)
+    return ContextBudget(window=limits["window"], reserve=limits["reserve"], trigger=limits["trigger"], hard=limits["hard"],
+                         input_max=limits["input_max"], keep_recent=limits["keep_recent"],
+                         summary_reserve=limits["summary_reserve"], fixed_cap=limits["fixed_cap"])
 
 
 def _meta(row: dict) -> dict:
@@ -98,6 +120,30 @@ def _meta(row: dict) -> dict:
         return json.loads(raw or "{}") or {}
     except ValueError:
         return {}
+
+
+def _context_reported_tokens(usage: dict) -> int:
+    """一次模型请求实际占用的上下文 token：续写（cut_continue）把多次请求的累计计费用量记在
+    prompt_tokens / completion_tokens，这里优先读单次请求的上下文占用字段，不再拿累计和当上下文。"""
+    def _pair(p, c) -> int:
+        # 只报输出量不能代表输入历史。单次用量残缺时也不能改用续写的累计账单。
+        if not isinstance(p, (int, float)) or isinstance(p, bool) or p < 1:
+            return 0
+        return int(p) + (int(c) if isinstance(c, (int, float)) and not isinstance(c, bool) and c > 0 else 0)
+
+    for pk, ck in (("context_prompt_tokens", "context_completion_tokens"),
+                   ("single_prompt_tokens", "single_completion_tokens"),
+                   ("last_prompt_tokens", "last_completion_tokens"),
+                   ("request_prompt_tokens", "request_completion_tokens")):
+        if pk in usage or ck in usage:
+            return _pair(usage.get(pk), usage.get(ck))
+    nested = usage.get("context")
+    if isinstance(nested, dict) and ("prompt_tokens" in nested or "completion_tokens" in nested):
+        return _pair(nested.get("prompt_tokens"), nested.get("completion_tokens"))
+    scalar = usage.get("context_tokens")
+    if isinstance(scalar, int) and not isinstance(scalar, bool) and scalar >= 0:
+        return scalar
+    return _pair(usage.get("prompt_tokens"), usage.get("completion_tokens"))
 
 
 def _route_identities(cfg: "Config | None", model: str | None) -> set[str]:
@@ -172,6 +218,10 @@ def remember_fixed_tokens(db, session_id: str, tokens: int) -> None:
         pass
 
 
+def forget_fixed_tokens(db, session_id: str) -> None:
+    _fixed_cache(db).pop(session_id, None)
+
+
 def cached_fixed_tokens(db, session_id: str) -> int:
     cache = getattr(db, "_context_fixed_tokens", None)
     if not isinstance(cache, dict):
@@ -192,18 +242,28 @@ def measure(rows: list[dict], *, system: str = "", tools: list | None = None, mo
         meta = _meta(rows[index])
         if meta.get("compaction"):
             break
+        if rows[index].get("usage_before_compaction"):
+            continue
         usage = meta.get("usage")
-        if rows[index].get("role") == "assistant" and isinstance(usage, dict) and usage.get("prompt_tokens"):
+        if rows[index].get("role") == "assistant" and isinstance(usage, dict):
+            reported = _context_reported_tokens(usage)
+            if not reported:
+                break
             if model and usage.get("model") and not _anchor_model_matches(usage.get("model"), model, cfg):
                 break
             anchor_index, anchor_usage = index, usage
             break
     if anchor_index is None:
-        estimated = fixed + estimate_rows_budget(rows)
+        # 空历史用于单独计量固定开销，不能再叠加一份空请求的结构开销。
+        estimated = fixed + (estimate_rows_budget(rows) if rows else 0)
         return ContextUsage(tokens=estimated, usage_tokens=0, trailing_tokens=estimated, source="estimate")
-    reported = int(anchor_usage.get("prompt_tokens") or 0) + int(anchor_usage.get("completion_tokens") or 0)
+    anchor_fixed = anchor_usage.get("fixed_tokens", anchor_usage.get("fixed"))
+    if isinstance(anchor_fixed, (int, float)) and not isinstance(anchor_fixed, bool) and anchor_fixed >= 0:
+        fixed_growth = max(0, fixed - int(anchor_fixed))
+    else:
+        fixed_growth = 0
     trailing = estimate_rows_budget(rows[anchor_index + 1:])
-    return ContextUsage(tokens=reported + trailing, usage_tokens=reported, trailing_tokens=trailing, source="usage")
+    return ContextUsage(tokens=reported + trailing + fixed_growth, usage_tokens=reported, trailing_tokens=trailing + fixed_growth, source="usage")
 
 
 def session_context(cfg: "Config", db, session_id: str, llm=None) -> dict:
@@ -219,7 +279,10 @@ def session_context(cfg: "Config", db, session_id: str, llm=None) -> dict:
                 order = "session_seq, rowid"
         except (sqlite3.DatabaseError, AttributeError, TypeError, ValueError, KeyError):
             order = "created_at, rowid"
-    rows = db.all(f"SELECT * FROM messages WHERE session_id=? AND compacted=0 ORDER BY {order}", (session_id,))
+    # 和 Compactor.measure 同一时间边界。摘要排在保留消息之前，正文仍参与估算，旧用量不能再作锚点。
+    rows = db.all(
+        "SELECT *, created_at < (SELECT MAX(created_at) FROM compactions WHERE session_id=?1) AS usage_before_compaction "
+        f"FROM messages WHERE session_id=?1 AND compacted=0 ORDER BY {order}", (session_id,))
     fixed = cached_fixed_tokens(db, session_id)
     usage = measure(rows, model=model, cfg=cfg, fixed_tokens=fixed)
     learned_lookup = getattr(llm, "learned_ctx", None)

@@ -394,7 +394,11 @@ def test_contract_keys(home: Path) -> None:
                                  "long_context_sessions", "service_tiers",
                                  # W11：成本可用性 / 未计价模型 / 价格快照来源
                                  "available", "priced", "status", "price_source", "unpriced_tokens",
-                                 "unpriced_models", "rounding"}
+                                 "unpriced_models", "rounding", "has_priced_usage", "below_cent", "usage_tail"}
+    assert data["cost"]["has_priced_usage"] is True
+    assert type(data["cost"]["below_cent"]) is bool
+    assert set(data["cost"]["usage_tail"]) == {"top", "usd", "below_cent"}
+    assert data["cost"]["usage_tail"]["top"] == [m["id"] for m in data["models"] if m["tokens"]][:3]
     assert set(data["sessions"]) == {"human", "spawned", "total", "with_usage", "estimated"}
     # v4.2 §2：brand_id 由数据层给出（前端只查表，不许拿名字正则猜图标）
     assert set(data["agents"][0]) == {"id", "name", "brand_id", "sessions", "human", "tokens", "usd", "share"}

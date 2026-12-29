@@ -505,7 +505,7 @@ private fun InspirationRunCard(run: JsonObject, onRefresh: () -> Unit, onCancel:
     val status = run.str("status") ?: ""
     MuseCard {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(tr(R.string.insp_status_fmt, when (status) { "queued" -> tr(R.string.insp_st_queued); "running" -> tr(R.string.insp_st_running); "needs_user" -> tr(R.string.insp_st_needs_user); "succeeded" -> tr(R.string.insp_st_succeeded); "failed" -> tr(R.string.insp_st_failed); "cancelled" -> tr(R.string.insp_st_cancelled); else -> tr(R.string.tt_st_unknown) }), style = MuseType.cardTitle)
+            Text(tr(R.string.insp_status_fmt, when (status) { "queued" -> tr(R.string.insp_st_queued); "running" -> tr(R.string.insp_st_running); "needs_user" -> tr(R.string.insp_st_needs_user); "succeeded" -> tr(R.string.insp_st_succeeded); "failed" -> tr(R.string.insp_st_failed); "cancelled" -> tr(R.string.insp_st_cancelled); else -> tr(R.string.insp_status_pending) }), style = MuseType.cardTitle)
             val reasons = run.objs("blockers").mapNotNull { it.str("message")?.takeIf(String::isNotBlank) }.distinct()
             if (status == "failed" && reasons.isEmpty()) Text(tr(R.string.insp_err_generic), style = MuseType.list, color = Muse.destructive)
             reasons.forEach { Text(it, style = MuseType.body) }

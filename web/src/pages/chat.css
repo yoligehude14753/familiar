@@ -147,13 +147,14 @@
 /* 历史消息只在 thread 内滚动。两个入口各占一侧，始终处在消息和输入区之间。 */
 .chat .thread { padding-bottom: 8px; }
 /* 只有仍可滚动的方向才淡出。首尾消息、工具行和输入区都保持清晰。 */
-.chat .thread[data-above] { --edge-top: min(22px, 18%); }
+.chat .thread[data-above] { --edge-top: min(8px, 8%); }
 .chat .thread[data-below] { --edge-bottom: min(20px, 18%); }
 .chat .thread:is([data-above], [data-below]) {
-  --edges: linear-gradient(transparent, #000 var(--edge-top, 0px), #000 calc(100% - var(--edge-bottom, 0px)), transparent);
+  --edges: linear-gradient(#0009, #000 var(--edge-top, 0px), #000 calc(100% - var(--edge-bottom, 0px)), transparent);
   -webkit-mask-image: var(--edges);
   mask-image: var(--edges);
 }
+.chat .thread:has(:focus-visible) { --edges: none; }
 .chat .thread:focus-visible { outline-offset: -2px; }
 .chat .thread-tools {
   display: flex; align-items: center; justify-content: flex-end; gap: 8px;
@@ -211,25 +212,27 @@
 
 :is(.chat, .prechat-main) .composer-wrap {
   flex: none; position: relative;
-  padding: 8px var(--chat-gutter) calc(12px + env(safe-area-inset-bottom));
+  padding: 8px var(--chat-gutter) max(12px, env(safe-area-inset-bottom, 0px));
 }
 :is(.chat, .prechat-main) .composer {
-  display: flex; flex-direction: column; gap: 4px;
-  width: 100%; max-width: var(--chat-max); margin-inline: auto; padding: 12px 10px 8px;
+  display: flex; flex-direction: column; gap: 6px;
+  width: 100%; max-width: var(--chat-max); margin-inline: auto; padding: 14px 10px 8px;
   background: var(--fill-primary);
-  border: 1px solid var(--fill-divider);
+  border: 1px solid color-mix(in srgb, var(--accent-border) 30%, var(--fill-divider));
   border-radius: 20px;
   corner-shape: round;
-  box-shadow: var(--card-shadow);
+  box-shadow: 0 3px 12px -5px var(--black-a100);
   transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out;
 }
 :is(.chat, .prechat-main) .composer:is(:focus-within, .drop-over) {
   border-color: var(--focus-ring);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 7%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 11%, transparent);
 }
+.composer-row button:focus-visible, .chat .thread-tools button:focus-visible { outline-offset: 1px; }
 .chat .composer .quote-preview { margin: 0; animation: none; }
 /* 附件和引文单独滚动，编辑区、操作行始终在同一列内可见。 */
 .composer-context { max-height: min(160px, 22dvh); overflow-y: auto; }
+.composer-context:has(.attach-strip) { max-height: min(320px, 35dvh); }
 .composer-row {
   display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0;
 }
@@ -276,7 +279,7 @@
 }
 @media (max-width: 760px) {
   :is(.chat, .prechat-main) { --chat-gutter: 20px; }
-  :is(.chat, .prechat-main) .composer { padding: 10px 6px 6px; }
+  :is(.chat, .prechat-main) .composer { padding: 12px 8px 6px; gap: 4px; }
   :is(.chat, .prechat-main) .composer textarea { font-size: 16px; }
   .chat .queue-grip { display: none; }
   .chat .queue-row { padding-inline: 2px; }

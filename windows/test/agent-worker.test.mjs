@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { EventEmitter } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { AgentWorkerProcess, NodeService, ProjectMappings, resolveLocalModelFacts, workerRuntimeEnv } from '../dist/node/index.js'
+import { setImmediate as flush } from 'node:timers/promises'
+import { AgentWorkerProcess, NodeService, ProjectMappings, resolveLocalModelFacts, resolveWorkerMaxConcurrency, workerRuntimeEnv } from '../dist/node/index.js'
+import { NativeCoreTransport } from '../dist/transport/native-transport.js'
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 async function until(fn, timeout = 1000) {
@@ -80,7 +82,7 @@ test('ProjectMappings persists per-userData mappings, validates .familiar/projec
     const added = await mappings.add(root)
     assert.equal(added.project_id, 'prj_unicode')
     assert.equal(added.name, '中文项目')
-    assert.equal(added.path, root)
+    assert.equal(added.path, realpathSync(root))
     assert.deepEqual(mappings.roots(), { prj_unicode: added.path })
     assert.equal(mappings.verify('prj_unicode', root), true)
     assert.equal(mappings.verify('prj_other', root), false)
@@ -111,6 +113,22 @@ test('ProjectMappings persists per-userData mappings, validates .familiar/projec
   }
 })
 
+test('Windows and Linux workers only use explicit positive integer limits in Core priority order', () => {
+  for (const platform of ['windows', 'linux']) {
+    const resolve = env => resolveWorkerMaxConcurrency({ platform, env })
+    const key = platform === 'windows' ? 'PAM_WIN_WORKER_MAX_CONCURRENCY' : 'PAM_LINUX_WORKER_MAX_CONCURRENCY'
+    assert.equal(resolve({}), undefined)
+    for (const raw of ['', '0', '-1', '2.9', '1e2', '0x10', 'bad']) {
+      assert.equal(resolve({ [key]: raw }), undefined)
+    }
+    assert.equal(resolve({ PAM_HOST_WORKER_MAX_CONCURRENCY: '7', [key]: '3' }), 7)
+    assert.equal(resolve({ [key]: ' 5000 ', PAM_WORKER_MAX_CONCURRENCY: '4' }), 5000)
+    assert.equal(resolve({ [key]: '2.9', PAM_WORKER_MAX_CONCURRENCY: '4', PAM_DSH_WORKER_MAX_CONCURRENCY: '2' }), 4)
+    assert.equal(resolve({ PAM_DSH_WORKER_MAX_CONCURRENCY: '2' }), 2)
+    assert.equal(resolve({ PAM_WINDOWS_WORKER_MAX_CONCURRENCY: '6' }), platform === 'windows' ? 6 : undefined)
+  }
+})
+
 test('AgentWorkerProcess emits start frame, proxies stdio rpc to transport.rpc and maps structured errors', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'familiar-worker-'))
   try {
@@ -129,9 +147,9 @@ test('AgentWorkerProcess emits start frame, proxies stdio rpc to transport.rpc a
       workspace: dir,
       projectRoots: { prj_a: join(dir, 'proj') },
       dshCommand: ['dsh', '--profile'],
-      maxConcurrency: 2,
+      maxConcurrency: 5, // 旧配置不能覆盖本次启动环境
       python: '/usr/bin/python3',
-      env: { PAM_HOME: join(dir, 'home'), PYTHONPATH: join(dir, 'src') },
+      env: { PAM_HOME: join(dir, 'home'), PYTHONPATH: join(dir, 'src'), PAM_LINUX_WORKER_MAX_CONCURRENCY: '2' },
       platform: 'linux',
       spawn: (cmd, args, opts) => {
         const child = new FakeChild(cmd, args, opts)
@@ -175,6 +193,127 @@ test('AgentWorkerProcess emits start frame, proxies stdio rpc to transport.rpc a
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+function connectedWorker(t) {
+  const userData = mkdtempSync(join(tmpdir(), 'familiar-worker-ws-'))
+  const children = [], frames = []
+  let socket
+  class Socket {
+    constructor() { socket = this }
+    send(data) { frames.push(JSON.parse(data)) }
+    close() { this.readyState = 3 }
+    frame(data) { this.onmessage({ data: JSON.stringify(data) }) }
+  }
+  const transport = new NativeCoreTransport({
+    platform: 'windows', userData, WebSocket: Socket, getWebContents: () => null,
+    onHello() {}, onState() {}, onEvent() {}, onSession() {},
+  })
+  const svc = new NodeService({
+    transport, userData, platform: 'windows', nodeId: 'win-test', displayName: 'Test',
+    localCore: {}, env: {}, workerSpawn: (...args) => {
+      const child = new FakeChild(...args)
+      children.push(child)
+      return child
+    },
+  })
+  t.after(async () => {
+    transport.stopSync()
+    await svc.stop()
+    rmSync(userData, { recursive: true, force: true })
+  })
+  const connect = async () => {
+    const started = transport.start({ base: 'http://localhost:18820', node_id: 'win-test', access_token: 'test' })
+    socket.readyState = 1
+    socket.onopen()
+    socket.frame({ type: 'hello_ok', core_id: 'test', seq: 1 })
+    await started
+    await svc.startAgentWorker()
+    return socket
+  }
+  return { connect, children, svc, transport, requests: () => frames.filter(f => f.type === 'req') }
+}
+
+test('Windows worker removed before quit sends no cleanup RPC and stays stopped until reconnect', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { connect, children, svc, transport, requests } = connectedWorker(t)
+  const ws = await connect()
+  const warn = t.mock.method(console, 'warn', () => {})
+  ws.frame({ type: 'error', error: { code: 'device_removed' } })
+  assert.equal(transport.status().error, 'removed')
+  children[0].line({ type: 'rpc', id: 1, method: 'agent_worker.unregister', params: {} })
+  children[0].emit('exit', 1, null)
+  await flush()
+  t.mock.timers.tick(1000)
+  assert.deepEqual(requests(), [])
+  assert.equal(warn.mock.callCount(), 0)
+  assert.equal(svc.agentWorkerState().running, false)
+  assert.equal(children.length, 1)
+  await connect()
+  assert.equal(children.length, 2)
+})
+
+test('Windows worker and supervisor share one unregister, even if the socket closes before the reply', async t => {
+  const { connect, children, transport, requests } = connectedWorker(t)
+  await connect()
+  const warn = t.mock.method(console, 'warn', () => {})
+  children[0].line({ type: 'rpc', id: 1, method: 'agent_worker.unregister', params: {} })
+  children[0].emit('exit', 1, null)
+  assert.deepEqual(requests().map(({ method, params }) => [method, params]), [['agent_worker.unregister', {}]])
+  transport.stopSync()
+  await flush()
+  assert.equal(warn.mock.callCount(), 0)
+})
+
+test('a socket closed while stopping cannot turn a clean worker exit into an error', async t => {
+  const { connect, children, svc, transport, requests } = connectedWorker(t)
+  await connect()
+  const stopping = svc.stopAgentWorker()
+  children[0].line({ type: 'rpc', id: 1, method: 'agent_worker.unregister', params: {} })
+  assert.deepEqual(requests().map(r => r.method), ['agent_worker.unregister'])
+  transport.stopSync()
+  await stopping
+})
+
+test('an old worker cannot unregister its replacement after logout', async t => {
+  const { connect, children, svc, transport, requests } = connectedWorker(t)
+  await connect()
+  transport.stopSync('logout')
+  await svc.stop()
+  await connect()
+  children[0].line({ type: 'rpc', id: 1, method: 'agent_worker.unregister', params: {} })
+  assert.equal(children.length, 2)
+  assert.deepEqual(requests(), [])
+})
+
+test('Windows worker stop waits for the unregister reply but not an unrelated pending claim', async t => {
+  const { connect, children, svc, requests } = connectedWorker(t)
+  const ws = await connect()
+  children[0].line({ type: 'rpc', id: 0, method: 'agent_worker.claim', params: {} })
+  let stopped = false
+  const stopping = svc.stopAgentWorker().then(() => { stopped = true })
+  children[0].line({ type: 'rpc', id: 1, method: 'agent_worker.unregister', params: {} })
+  await flush()
+  assert.equal(stopped, false)
+  assert.deepEqual(requests().map(r => r.method), ['agent_worker.claim', 'agent_worker.unregister'])
+  const req = requests()[1]
+  assert.deepEqual(req.params, {})
+  ws.frame({ type: 'res', id: req.id, ok: true, result: { unregistered: true } })
+  await flush()
+  assert.equal(stopped, true)
+  await stopping
+  assert.equal(svc.agentWorkerState().running, false)
+})
+
+test('Windows worker cleanup still reports an actual rejection from the connected Core', async t => {
+  const { connect, children, requests } = connectedWorker(t)
+  const ws = await connect()
+  const warn = t.mock.method(console, 'warn', () => {})
+  children[0].emit('exit', 1, null)
+  const [req] = requests()
+  ws.frame({ type: 'res', id: req.id, ok: false, error: { code: 'forbidden', message: 'denied' } })
+  await flush()
+  assert.deepEqual(warn.mock.calls.map(c => c.arguments), [['[pam-node] agent worker unregister failed:', 'denied']])
 })
 
 test('NodeService addProject/list/removeProject and startAgentWorker wiring with local env/project roots', async () => {
@@ -223,6 +362,7 @@ test('NodeService addProject/list/removeProject and startAgentWorker wiring with
     assert.equal(child.cmd, '/opt/familiar/python')
     const startFrame = JSON.parse(child.stdinWrites[0].trim())
     assert.equal(startFrame.worker_id, 'linux-node')
+    assert.equal(Object.hasOwn(startFrame, 'max_concurrency'), false)
     assert.deepEqual(startFrame.project_roots, { prj_work: added.path })
     assert.equal(child.opts.env.PAM_HOME, home)
     assert.equal(child.opts.env.PAM_LOCAL_CORE_URL, 'http://127.0.0.1:18820')
@@ -251,6 +391,8 @@ test('runtime project mapping changes propagate to a running worker via restart'
   try {
     const projectA = makeProject(join(dir, 'repo-a'), 'prj_a', 'A')
     const projectB = makeProject(join(dir, 'repo-b'), 'prj_b', 'B')
+    const rootA = realpathSync(projectA)
+    const rootB = realpathSync(projectB)
     const spawns = []
     const transport = { async rpc() { return {} }, setInvokeHandlers() {} }
     const workerTransport = { async rpc() { return {} } }
@@ -266,13 +408,13 @@ test('runtime project mapping changes propagate to a running worker via restart'
     await svc.addProject(projectA)
     await svc.startAgentWorker()
     assert.equal(spawns.length, 1)
-    assert.deepEqual(JSON.parse(spawns[0].stdinWrites[0].trim()).project_roots, { prj_a: projectA })
+    assert.deepEqual(JSON.parse(spawns[0].stdinWrites[0].trim()).project_roots, { prj_a: rootA })
     await svc.addProject(projectB)
     assert.equal(spawns.length, 2)
-    assert.deepEqual(JSON.parse(spawns[1].stdinWrites[0].trim()).project_roots, { prj_a: projectA, prj_b: projectB })
+    assert.deepEqual(JSON.parse(spawns[1].stdinWrites[0].trim()).project_roots, { prj_a: rootA, prj_b: rootB })
     assert.equal(await svc.removeProject('prj_a'), true)
     assert.equal(spawns.length, 3)
-    assert.deepEqual(JSON.parse(spawns[2].stdinWrites[0].trim()).project_roots, { prj_b: projectB })
+    assert.deepEqual(JSON.parse(spawns[2].stdinWrites[0].trim()).project_roots, { prj_b: rootB })
     await svc.stopAgentWorker()
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -286,11 +428,12 @@ test('worker Python fallback chooses python.exe for platform "windows"', async (
     const worker = new AgentWorkerProcess({
       transport: { async rpc() { return {} } },
       workerId: 'win-node', workspace: dir,
-      platform: 'windows', env: {},
+      platform: 'windows', env: {}, maxConcurrency: 2,
       spawn: (cmd, args, opts) => { const c = new FakeChild(cmd, args, opts); spawns.push(c); return c },
     })
     await worker.start()
     assert.equal(spawns[0].cmd, 'python.exe')
+    assert.equal(Object.hasOwn(JSON.parse(spawns[0].stdinWrites[0]), 'max_concurrency'), false)
     await worker.stop(50)
   } finally {
     rmSync(dir, { recursive: true, force: true })

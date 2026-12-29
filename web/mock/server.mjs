@@ -217,9 +217,11 @@ function emit(event, payload) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 // ---------- 任务理解（CONTRACT「任务理解」）----------
-// 交办一件要做一阵的事（在已有会话里发的消息带「清单 / checklist」）：这一轮里 brief.get / brief.updated 有一份理解，回合结束（做完、被停下）就是 null，同真 Core。
+// 每条带「清单 / checklist」的输入各有一份理解，回合结束时从会话快照移除。
 // 这种回合总共约 MOCK_BRIEF_MS（默认 6000）毫秒，够截图脚本（mock/brief-bar-shot.mjs）展开、点「改一下」。
-const briefs = new Map() // session_id → Brief，只在那一轮里有
+const active = (sid) => [...streams.values()].filter((s) => s.sid === sid && !s.cancelled)
+const snapshot = (sid) => ({ briefs: active(sid).filter((s) => s.brief).map((s) => s.brief) })
+const briefsChanged = (sid) => emit('brief.updated', { session_id: sid, ...snapshot(sid) })
 const EN = process.env.MOCK_LANG === 'en'
 const briefFor = (text) => ({
   kind: 'create', goal: EN ? `A follow-along checklist for: ${text}` : `给出一份照着做的清单：${text}`,
@@ -232,11 +234,10 @@ const briefFor = (text) => ({
 
 // ---------- 流式回复 ----------
 const streamEpoch = nid('epoch')
-const streams = new Map() // session_id → {cancelled, identity?}
+const streams = new Map() // input_message_id → {sid, cancelled, identity?, brief?}
 async function streamReply(sid, text, uid = nid('msg'), brief = null) {
-  const ctl = { cancelled: false }
-  streams.get(sid) && (streams.get(sid).cancelled = true)
-  streams.set(sid, ctl)
+  const ctl = { sid, cancelled: false }
+  streams.set(uid, ctl)
   history[sid] ??= []
   history[sid].push({ message_id: uid, role: 'user', text, presentations: [], created_at: iso(Date.now()) })
   emit('delta.message_start', { session_id: sid, message_id: uid, role: 'user', text })
@@ -283,7 +284,7 @@ async function streamReply(sid, text, uid = nid('msg'), brief = null) {
     return presentation_id
   }
   let ok = true
-  if (brief && !ctl.cancelled) { briefs.set(sid, brief); emit('brief.updated', { session_id: sid, brief }) } // 开工第一步写下理解，接着做
+  if (brief && !ctl.cancelled) { ctl.brief = { ...brief, input_message_id: uid }; briefsChanged(sid) }
   if (brief) {
     const ms = Number(process.env.MOCK_BRIEF_MS || 6000) / 3
     ok = (await tool('pam__web.search', { query: text.slice(0, 30) }, '找到 5 条结果', ms)) && (await tool('pam__files.write', { path: 'checklist.docx' }, '已写入', ms))
@@ -325,11 +326,11 @@ async function streamReply(sid, text, uid = nid('msg'), brief = null) {
     model: 'qwen3.8-flash-next-gyro-gyro-s', model_source: { id: 'platform', kind: 'platform', name: 'platform', paid: false,
       // 「换来源」：排在前面的共享没用上、这条换了来源答（回复下面唯一会出现的来源说明）
       ...(/换来源|fallback/i.test(text) ? { instead_of: { id: 'sh1', name: '老王', code: 'daily_limit', note: process.env.MOCK_LANG === 'en' ? 'Shared source “Lao Wang” has used up today\'s quota, so the platform model answered this one' : '共享来源「老王」今天的额度用完了，这条改用「平台模型」回答' } } : {}) } })
-  if (brief && briefs.get(sid) === brief) { briefs.delete(sid); emit('brief.updated', { session_id: sid, brief: null }) } // 这件事不在做了：理解条收起
-  emit('delta.turn_done', { session_id: sid, status: ctl.cancelled ? 'cancelled' : 'done' })
+  streams.delete(uid)
+  if (ctl.brief) briefsChanged(sid)
+  emit('delta.turn_done', { session_id: sid, turn_id: uid, status: ctl.cancelled ? 'cancelled' : 'done' })
   const s = sessions.find((x) => x.session_id === sid); if (s) s.updated_at = iso(Date.now())
   emit('sessions.updated', { session_id: sid, change: 'turn_done' })
-  if (streams.get(sid) === ctl) streams.delete(sid)
   return ok
 }
 
@@ -639,7 +640,7 @@ const methods = {
     need(pres, '选项卡')
     if (pres.state?.selectedText) throw new RpcError('bad_request', '这张卡已经选过了')
     const sid = session_id || host.sid
-    if (streams.has(sid)) throw new RpcError('busy', '会话正在回复')
+    if (active(sid).length) throw new RpcError('busy', '会话正在回复')
     const opts = pres.data.options || []
     const i = option_id ? opts.findIndex((o) => o.option_id === option_id) : Number(index) - 1
     const o = need(opts[i], '选项')
@@ -649,15 +650,18 @@ const methods = {
     setTimeout(() => streamReply(sid, text), 10)
     return { message_id: nid('msg'), session_id: sid, text, state: pres.state }
   },
-  'chat.cancel': ({ session_id }) => { const s = streams.get(session_id || MAIN); if (s) s.cancelled = true; return {} },
-  'brief.get': ({ session_id }) => ({ brief: briefs.get(session_id || MAIN) ?? null }),
+  'chat.cancel': ({ session_id }) => { const s = active(session_id || MAIN).at(-1); if (s) s.cancelled = true; return {} },
+  'brief.get': ({ session_id }) => snapshot(session_id || MAIN),
   // 卡上改了理解：停下这一轮，按改过的重来（新一轮里条是「按你改的」）
-  'brief.revise': ({ session_id, goal, assumptions, note }) => {
+  'brief.revise': ({ session_id, input_message_id, goal, assumptions, note }) => {
     const sid = session_id || MAIN
-    const old = need(briefs.get(sid), '进行中的任务理解')
+    if (!input_message_id) throw new RpcError('bad_request', '缺少输入消息编号')
+    const turn = need(active(sid).find((s) => s.brief?.input_message_id === input_message_id), '进行中的任务理解')
+    const old = turn.brief
     const b = { ...old, ...(goal ? { goal } : {}), ...(assumptions ? { assumptions } : {}), by: 'user', revision: old.revision + 1, updated_at: Date.now() }
     const text = (EN ? `Redo it with this understanding:\nGoal: ${b.goal}` : `按这个理解重新来：\n目的：${b.goal}`) + (note ? (EN ? `\nAlso: ${note}` : `\n补充：${note}`) : '')
-    briefs.delete(sid); emit('brief.updated', { session_id: sid, brief: null })
+    turn.cancelled = true
+    briefsChanged(sid)
     const uid = nid('msg')
     setTimeout(() => streamReply(sid, text, uid, b), 10)
     return { message_id: uid, session_id: sid, user_text: text }
@@ -684,11 +688,11 @@ const methods = {
     return { messages: out, has_more: whole ? list.length > limit : false, cleared_at: c?.at ?? null, clear_id: c?.id ?? null, undo_left_ms: undoLeft(c) }
   },
   // 清空对话（chat.clear，同 Core chat_clear.py 的形状；没办完的事这里不模拟）
-  'chat.clear.preview': ({ session_id }) => ({ session_id: session_id || MAIN, busy: streams.has(session_id || MAIN), queued: 0, open: 0 }),
+  'chat.clear.preview': ({ session_id }) => ({ session_id: session_id || MAIN, busy: active(session_id || MAIN).length > 0, queued: 0, open: 0 }),
   'chat.clear': ({ session_id }) => {
     const sid = session_id || MAIN
     need(history[sid], '会话')
-    const s = streams.get(sid); if (s) s.cancelled = true
+    for (const s of active(sid)) s.cancelled = true
     const last = Math.max(0, ...history[sid].map((m) => msOf(m.created_at)))
     const prev = clears.get(sid)
     const c = { id: nid('clr'), at: Math.max(Date.now(), last + 1), t: Date.now(), prev: prev ? { ...prev, prev: undefined } : null }

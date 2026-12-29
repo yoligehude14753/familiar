@@ -129,7 +129,7 @@ def test_extract_fences():
 
 def test_extract_think_blocks():
     assert extract('<think>先想想 {"x": 1}</think>\n{"a": 2}') == {"a": 2}  # 想的过程里的括号不算
-    assert extract('<think>{"x": 1}</think>') == {"x": 1}  # 只有想的过程里有 JSON：退回看原文
+    assert extract('<think>{"x": 1}</think>') is None  # 只有思考块，不能把里面的 JSON 当成最终结果
     assert extract("<think>\n多行\n{不是}\n</think>[1]") == [1]
     assert extract('<think>没写完 {"a": 1}') == {"a": 1}  # think 没关：不去掉，照常找
 

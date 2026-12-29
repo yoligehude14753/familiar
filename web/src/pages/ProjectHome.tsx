@@ -139,14 +139,14 @@ export function HealthChips({ iters }: { iters: Iteration[] }) {
 }
 
 /** 时间线一行：版本 · 时间 · 成员 · 摘要 · 改动数 · 徽标 · ⚠️ */
-export function IterationRow({ it, onOpen }: { it: Iteration; onOpen?: () => void }) {
+export function IterationRow({ it, members, onOpen }: { it: Iteration; members?: ProjectMember[]; onOpen?: () => void }) {
   const changes = it.changes ?? []
   const body = (
     <>
       <div className="row" style={{ gap: 8, alignItems: 'baseline' }}>
         <span className="t-card-title">{it.version || t('一版')}</span>
         <span className="t-caption">{fmtWhen(it.at)}</span>
-        {it.by && <span className="t-caption">· {it.by}</span>}
+        {it.by && <span className="t-caption">· {members?.find(m => m.member_id === it.by)?.display_name || t('项目成员')}</span>}
         <span className="grow" />
         <ReviewChip stub={it.review} />
       </div>
@@ -313,7 +313,7 @@ export function ProjectHome({ pid }: { pid: string }) {
               <div className="t-caption" style={{ marginTop: 8 }}>
                 {fmtWhen(p.updated_at ?? items[0]?.at) ? t('最后更新 {0}', fmtWhen(p.updated_at ?? items[0]?.at)) : t('还没有记过版本')}
               </div>
-              <div className="t-caption" style={{ marginTop: 8 }}>{t('项目成员能看到全部版本和会话，包括旧项目中曾标为私有的会话。请在项目外处理个人内容。')}</div>
+              <div className="t-caption" style={{ marginTop: 8 }}>{t('项目成员都能看到全部版本和会话。')}</div>
             </section>
           )}
 
@@ -342,7 +342,7 @@ export function ProjectHome({ pid }: { pid: string }) {
                   <div className="stack" role="list">
                     {items.map((it) => (
                       <div key={it.it_id} role="listitem">
-                        <IterationRow it={it} onOpen={() => go(groupLink.iteration(pid, it.it_id))} />
+                        <IterationRow it={it} members={p?.members} onOpen={() => go(groupLink.iteration(pid, it.it_id))} />
                       </div>
                     ))}
                   </div>
@@ -365,8 +365,8 @@ export function ProjectHome({ pid }: { pid: string }) {
         <SectionTitle>{t('检视与云端')}</SectionTitle>
         <ProjectReviewSettings pid={pid} />
       </section>}
-      {writable && owner && <section>
-        <SectionTitle>{t('Agent Worker')}</SectionTitle>
+      {teamOn && writable && owner && <section>
+        <SectionTitle>{t('允许哪些已配对设备处理这个项目的子任务')}</SectionTitle>
         <ProjectWorkerSettings pid={pid} />
       </section>}
       {canExport && writable && <ProjectExport pid={pid} />}

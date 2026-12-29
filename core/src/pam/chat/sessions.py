@@ -3,10 +3,15 @@
 # 依据：pam-muse-ref/specs/sessions-rpc.md R-01..R-09（Muse 未取证的行为在规格里标“自定”）。
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
+from functools import partial
 from typing import TYPE_CHECKING
+from weakref import WeakValueDictionary
+
+from anyio import from_thread
 
 from ..base import jsonx
 from ..store.db import now
@@ -14,6 +19,7 @@ from . import sidechat
 from ..store.events import SESSIONS_UPDATED
 from ..base.timeconv import ms
 from ..base.rpc_base import Route
+from ..jobs import bg
 
 if TYPE_CHECKING:
     from ..app import App
@@ -102,6 +108,7 @@ def item(app: "App", r: dict) -> dict:
             "status": (st := app.agent.status_of(r["session_id"]))["activity"], "background": st["background"],
             "is_primary": primary, "is_thread": not primary, "snippet": snippet(last_visible(app, r["session_id"])),
             "created_at": ms(r["created_at"]), "updated_at": ms(r["updated_at"]),
+            "archived_at": ms(r.get("archived_at")) if r["archived"] else None,
             "archived": bool(r["archived"]), "pinned": bool(r["pinned"]), "unread_count": unread_of(r),
             # sidechat：parent_id、listed（是否出现在默认列表）、forked_from（分叉来源，分隔行用）
             "parent_id": r.get("parent_id"), "listed": bool(r.get("listed")), **forked_of(r)}
@@ -146,33 +153,52 @@ def sub_sessions(app: "App", sid: str) -> list[str]:
     return out
 
 
-def purge_session(app: "App", sid: str, *, retract_memories: bool = True) -> None:
+def _session_messages(app: "App", ids: list[str]) -> list[dict]:
+    q = ",".join("?" * len(ids))
+    return app.db.all(f"SELECT message_id, session_id, role, content, meta FROM messages WHERE session_id IN ({q})", ids)
+
+
+def _stop_session_tree(app: "App", ids: list[str]) -> None:
+    """停止、取消和浏览器窗口登记都属于调用方的事件循环。"""
+    from ..browser.manager import close_session_windows, drop_session_windows
+    from ..datalife import cascade
+
+    close_session_windows(app, ids)
+    cascade.drop_queued(app, ids)
+    cascade.stop_phone_runs(app, cascade.phone_runs_of(sids=ids), "对话已删除")
+    cascade.void_approvals(app, sids=ids)
+    for s in ids:
+        app.agent.cancel(s)
+    drop_session_windows(app, ids)  # 要在 run 之前：窗口行删了就找不到它的目录了
+
+
+def purge_session(app: "App", sid: str, *, retract_memories: bool = True, prepared: bool = False) -> None:
     """删除会话（R-08）：消息与会话附属数据、子 agent 会话一并删；产物保留（session_id 置空）；pending 审批按 deny 结案。
     补推表 events 里属于这些会话的事件（正文增量、表情、卡片、状态等）一并删，旧 last_seq 重连也补不回正文；
     sessions.updated 留着（客户端靠它重拉列表，删除这条 deleted 随后才发）。
     连带（cascade）：排着的话作废，没被别处用到的附件、手机任务过程文件删掉。默认由模型判断哪些记忆一并撤回，自动到期时跳过。"""
     from ..datalife import cascade
     from ..mem import forget_run
-    from ..browser.manager import close_session_windows, drop_session_windows
 
-    ag = app.agent
-    subs = sub_sessions(app, sid)
-    ids = [sid, *subs]
-    close_session_windows(app, ids)
-    cascade.drop_queued(app, ids)
-    cascade.stop_phone_runs(app, cascade.phone_runs_of(sids=ids), "对话已删除")
-    cascade.void_approvals(app, sids=ids)
-    for s in ids:
-        ag.cancel(s)
-    q = ",".join("?" * len(ids))
-    rows = app.db.all(f"SELECT message_id, session_id, role, content, meta FROM messages WHERE session_id IN ({q})", ids)
+    ids = [sid, *sub_sessions(app, sid)]
+    if not prepared:
+        _stop_session_tree(app, ids)
+    rows = _session_messages(app, ids)
     if retract_memories:
         cascade.remember_forget(app, rows)
     # 各表的清法在属主那里（登记表 tables.py 的 on_session / hook）；这里只点名「删哪些会话」：附件、手机任务、旁聊卡片、补推事件等都在各自的钩子里
     scope = forget_run.ForgetScope(sessions=tuple(ids), files=tuple(sorted(cascade.attachment_ids(rows))))
-    drop_session_windows(app, ids)  # 要在 run 之前：窗口行删了就找不到它的目录了
     forget_run.run(app, scope)
     app.goals.detach_thread(ids)  # goals 表只由 goals.py 写：挂着这些会话的目标清掉讨论线程指针
+    if not prepared:
+        _notify_session_tree_deleted(app, ids)
+
+
+def _notify_session_tree_deleted(app: "App", ids: list[str]) -> None:
+    """删除通知只发给根会话，子任务和工作流的上下文也要释放。"""
+    for child in ids[1:]:
+        app.agent.forget_session_context(child)
+    app.session_store.notify_deleted(ids[0])
 
 
 def _drop_side_cards(app: "App", sids: list[str]) -> None:
@@ -305,7 +331,7 @@ def _delete_message_tx(app: "App", mid: str, cx) -> dict:
     # 遗忘围栏不删：它是「忘过什么」的记录（恢复备份后照它再忘一遍）。各表怎么删在属主（登记表 on_message / hook）；
     # 补推事件的清理（带它正文的 delta.* / message.reaction 删掉、别处引用它的 reply_to 改成 missing）在 events.forget 里，按 request_session 限定会话
     scope = forget_run.ForgetScope(messages=tuple((*gone, *tools)), files=tuple(sorted(cascade.attachment_ids(rows))), request_session=sid)
-    forget_run.run(app, scope)
+    forget_run.run(app, scope, cx=cx)
     log.info("删了一条消息：%s（会话 %s，连带 %d 行）", mid, sid, len(gone) - 1)  # 只记 id：查「这条怎么没了」用
     app.bus.emit(MESSAGE_DELETED, {"session_id": sid, "message_id": mid})
     app.bus.emit(SESSIONS_UPDATED, {"session_id": sid, "change": "message"})  # 侧栏摘要可能是这条
@@ -520,7 +546,8 @@ def routes(app) -> "list[Route]":
     async def sessions_list(p, conn):
         lim = limit_of(p)  # 回包超限时 Rpc 把 limit 减半重跑（shrink="limit"）：这里真去读它，不然减半没效果
         archived = bool(p.get("archived"))
-        rows = list_rows(app, archived=archived, hidden=bool(p.get("include_hidden")), limit=lim + 1)
+        read = partial(list_rows, app, archived=archived, hidden=bool(p.get("include_hidden")), limit=lim + 1)
+        rows = await bg.current().thread(read, kind="history_read", name="sessions.list")
         page = [item(app, r) for r in rows[:lim]]
         more = len(rows) > lim
         # 4 个组合各自返回字面量：契约表的回包键靠静态分析看出来，攒到变量里会让 returns_unseen 变多（S0-01）
@@ -570,16 +597,69 @@ def routes(app) -> "list[Route]":
         return {"title": rename_session(app, s["session_id"], p.get("title"))}
 
     async def delete(p, conn):
-        from ..datalife.cascade import halt
+        from ..datalife import cascade
 
         s = thread(p)
+        sid = s["session_id"]
+        ids = [sid, *sub_sessions(app, sid)]
         # 块4：停不稳就不删。以前 halt 失败也照样往下删（T-154「删除不卡住」），结果是回合收尾写回一个已经没了的会话、
         # 消息删到一半留下半个会话；现在严格中止回 busy，人再点一次。排着的作废、手机任务停掉、回合停稳都在 halt 里做完。
-        if not await halt(app, [s["session_id"], *sub_sessions(app, s["session_id"])]):
+        if not await cascade.halt(app, ids):
             raise RpcError("busy", "这个对话里还有回合没停下来，稍后再删")
-        app.session_store.delete_session(s["session_id"])
-        if not s["context"].get("origin_kind"):  # 删完行就没了，总线认不出测试会话：这里先按删前的行判断
-            emit(s["session_id"], "deleted")
+
+        def session_versions():
+            q = ",".join("?" * len(ids))
+            return app.db.all(f"SELECT session_id, next_message_seq FROM sessions WHERE session_id IN ({q}) ORDER BY session_id", ids)
+
+        def read_snapshot():
+            with app.db.snapshot():
+                return cascade.snapshot(app, _session_messages(app, ids))
+
+        versions = session_versions()  # 派发前定下水位，排队期间的新投递也不能删。
+        snap = await bg.current().thread(read_snapshot, kind="history_read", name="session.delete.snapshot")
+        store = app.session_store
+        started = deleted = False
+
+        def prepare():
+            if not cascade._idle(app, ids):
+                raise RpcError("busy", "这个对话刚有变化，请刷新后再删")
+            app.bus.bind_loop()
+            _stop_session_tree(app, ids)
+            # procs.forget 还会摘除内存中的进程，先在循环里处理，线程只删账。
+            for pid, proc in list(app.procs.items.items()):
+                if proc.get("session_id") in ids:
+                    if proc.get("status") == "running":
+                        app.procs.stop(pid)
+                    app.procs.items.pop(pid, None)
+
+        def purge():
+            nonlocal started, deleted
+            # 与 add_message / new_session 共用写锁，版本核对与禁止新写入之间不能插入投递。
+            # 回事件循环停任务前释放锁，forget_run 仍按原来的分批事务和 WAL 检查点执行。
+            with app.db.write():
+                if (not store.deleting.isdisjoint(ids) or len(versions) != len(ids)
+                        or versions != session_versions() or ids[1:] != sub_sessions(app, sid)):
+                    raise RpcError("busy", "这个对话刚有变化，请刷新后再删")
+                store.deleting.update(ids)
+                started = True
+            from_thread.run_sync(prepare)
+            store.delete_session(sid, retract_memories=False, prepared=True)
+            deleted = True
+
+        try:
+            await bg.current().thread(purge, kind="db_write", name="session.delete.purge", settle=True)
+        finally:
+            if started:
+                store.deleting.difference_update(ids)
+            if deleted:  # settle 等写完才传播取消，已删的会话仍需通知。
+                _notify_session_tree_deleted(app, ids)
+                if snap is not None:
+                    task = bg.spawn(cascade.judge_forget(app, snap), name="session.delete.judge_forget")
+                    if task is not None:
+                        cascade.PENDING.add(task)
+                        task.add_done_callback(cascade.PENDING.discard)
+                if not s["context"].get("origin_kind"):
+                    emit(sid, "deleted")
         return {}
 
     async def delete_preview(p, conn):
@@ -588,31 +668,43 @@ def routes(app) -> "list[Route]":
         s = thread(p)
         return {"doing": busy_lines(app, sids=[s["session_id"], *sub_sessions(app, s["session_id"])])}
 
+    # 同一会话的已读和手动未读按点击先后执行，避免较早的已读查库排队时被后一次点击抢先。
+    seen_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
+
     async def chat_mark_seen(p, conn):
         need(p, "session_id")
         sid = app.session_store.session(p["session_id"])["session_id"]
-        at = None
+        at = now()
         if p.get("message_id"):
             m = app.db.one("SELECT created_at FROM messages WHERE message_id=? AND session_id=?", (p["message_id"], sid))
             if not m:
                 raise KeyError(f"消息不存在：{p['message_id']}")
             at = m["created_at"]
-        before = unread_count(app, sid)
-        mark_seen(app, sid, at)
-        after = unread_count(app, sid)
-        if before != after:
-            emit(sid, "seen")
+
+        def update_seen():
+            before = unread_count(app, sid)
+            mark_seen(app, sid, at)
+            after = unread_count(app, sid)
+            if before != after:
+                from_thread.run_sync(emit, sid, "seen")
+            return after
+
+        async with seen_locks.setdefault(sid, asyncio.Lock()):
+            after = await bg.current().thread(update_seen, kind="db_write", name="chat.mark_seen", settle=True)
         return {"unread_count": after}
 
     async def mark_unread(p, conn):
         need(p, "session_id")
         sid = app.session_store.session(p["session_id"])["session_id"]
-        app.session_store.session_patch(sid, manual_unread=1)
-        emit(sid, "unread")
-        return {"unread_count": unread_count(app, sid)}
+        async with seen_locks.setdefault(sid, asyncio.Lock()):
+            app.session_store.session_patch(sid, manual_unread=1)
+            emit(sid, "unread")
+            count = await bg.current().thread(unread_count, app, sid, kind="history_read", name="session.mark_unread")
+        return {"unread_count": count}
 
     async def chat_unread_count(p, conn):
-        per = {r["session_id"]: unread_of(r) for r in list_rows(app, limit=None)}
+        rows = await bg.current().thread(partial(list_rows, app, limit=None), kind="history_read", name="chat.unread_count")
+        per = {r["session_id"]: unread_of(r) for r in rows}
         per = {k: v for k, v in per.items() if v}
         return {"unread_count": sum(per.values()), "sessions": per}
 
@@ -624,7 +716,7 @@ def routes(app) -> "list[Route]":
     async def sessions_get(p: dict, conn) -> dict:
         """单个会话（隐藏的也返回），旁聊页标题行用它（sidechat S-18）。字段同 sessions.list，另带 listed。"""
         need(p, "session_id")
-        rows = list_rows(app, sid=str(p["session_id"]))
+        rows = await bg.current().thread(partial(list_rows, app, sid=str(p["session_id"])), kind="history_read", name="sessions.get")
         if not rows:
             raise RpcError("not_found", "会话不存在")
         return item(app, rows[0])
@@ -739,6 +831,7 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
     待办清单里写到的条目删掉，「忘掉」计划那次工具调用里的说法换成占位。返回 summaries / messages / todos 三层。"""
     from .chat_clear import todos_replace
     from .session_store import compaction_summary_in, message_patch_in
+    from ..mem.forget_run import REDACTED_QUERY
 
     d = scope.conn(app, cx)  # 备份包副本上 app 可能是 None：这里只用 d，不碰 app
     out: dict[str, int] = {}
@@ -780,14 +873,39 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
                         message_patch_in(d, r["message_id"], tool_calls=new_calls)
                         said += 1
                     continue
-                for tc in calls if isinstance(calls, list) else []:
+                changed = False
+                for tc in calls:
                     fn = tc.get("function") if isinstance(tc, dict) else None
-                    if not isinstance(fn, dict) or str(fn.get("name") or "").startswith("forget"):
-                        continue  # 「忘掉」计划那次调用由下面 request_session 那段换成占位，保留 action
-                    if scope.hit(str(fn.get("arguments") or "")):  # 调用参数里写到它的（记一笔、搜一下）：参数清掉
+                    if not isinstance(fn, dict):
+                        continue
+                    name = str(fn.get("name") or "")
+                    raw_args = fn.get("arguments")
+                    if name.startswith("forget"):
+                        # 遗忘计划 / 整主题遗忘（forget.topic）的工具调用参数里是用户原话：换成占位，保留 action。
+                        try:
+                            args = json.loads(raw_args or "{}")
+                        except (TypeError, ValueError):
+                            args = None
+                        action = str(args.get("action") or "") if isinstance(args, dict) else ""
+                        suffix = name.split(".", 1)[1] if "." in name else (name.split("__", 1)[1] if "__" in name else "")
+                        kind = action or suffix
+                        if kind == "confirm" or suffix == "confirm":
+                            continue  # plan_id 不是原文
+                        if kind in ("plan", "topic") or scope.hit(str(raw_args or "")):
+                            new_args: dict = {"queries": [REDACTED_QUERY]}
+                            if kind in ("plan", "topic"):
+                                new_args["action"] = kind
+                            new_raw = json.dumps(new_args, ensure_ascii=False)
+                            if new_raw != raw_args:
+                                fn["arguments"] = new_raw
+                                changed = True
+                        continue
+                    if scope.hit(str(raw_args or "")):  # 调用参数里写到它的（记一笔、搜一下）：参数清掉
                         fn["arguments"] = json.dumps({"removed": True})
-                message_patch_in(d, r["message_id"], tool_calls=json.dumps(calls, ensure_ascii=False))
-                said += 1
+                        changed = True
+                if changed:
+                    message_patch_in(d, r["message_id"], tool_calls=json.dumps(calls, ensure_ascii=False))
+                    said += 1
             for r in scope.hit_rows(d, "messages", ("meta",), extra=("message_id",)):
                 new_meta, changed = _scrub_meta(r.get("meta"), scope)
                 if changed:

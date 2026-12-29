@@ -19,7 +19,7 @@
     <string name="lp_run_quiet">看过了，没有新东西</string>
     <string name="lp_run_failed">出错了</string>
     <string name="lp_run_cancelled">已中断</string>
-    <string name="lp_run_unknown">未知</string>
+    <string name="lp_run_unknown">暂无运行状态</string>
 
     <string name="lp_trig_start">开始</string>
     <string name="lp_trig_schedule">到了约定时间</string>

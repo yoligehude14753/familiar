@@ -62,7 +62,7 @@ async function connect(t: BulkTarget): Promise<Tunnel | null> {
   let ticket: string
   try { ticket = await t.ticket() } catch (e) {
     if ((e as { code?: string })?.code === 'unknown_method') unsupported = true // 旧 Core：这条聊天连接上不再试
-    console.warn('[pam] 取传输连接票据失败，大文件走聊天连接', (e as { code?: string })?.code ?? e)
+    console.warn('[pam] Transfer ticket unavailable, using chat connection:', (e as { code?: string })?.code ?? e)
     return null
   }
   if (target !== t) return null // 取票期间聊天连接换了
@@ -86,7 +86,7 @@ async function connect(t: BulkTarget): Promise<Tunnel | null> {
       let f: { type?: string; error?: { code?: string } }
       try { f = JSON.parse(m.data) } catch { return }
       if (f.type === 'hello_ok' && !settled) { live = l; opened++; startSweeper(); settle(true) }
-      else if (f.type === 'error') { console.warn('[pam] 传输连接被拒', f.error?.code); try { sock.close(1000) } catch { /* 已关 */ } gone() }
+      else if (f.type === 'error') { console.warn('[pam] Transfer connection rejected:', f.error?.code); try { sock.close(1000) } catch { /* 已关 */ } gone() }
     }
     sock.onclose = gone
     sock.onerror = () => { /* 随后 onclose */ }

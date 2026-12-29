@@ -215,7 +215,7 @@ class OwnMachineInstallerTests: XCTestCase {
     /// SSH 错误：停在第 1 步，error 中文、code 用 SSHError 的名字，不往下走
     func testSSHErrorsTranslated() async throws {
         let cases: [(SSHError, String)] = [(.authFailed, "密码不对"), (.hostUnreachable, "连不上服务器"),
-                                           (.hostFingerprintMismatch, "指纹"), (.permissionDenied, "sudo"), (.needPassword, "请填密码")]
+                                           (.hostFingerprintMismatch, "服务器身份已变化。请核对服务器后再继续。"), (.permissionDenied, "管理员权限"), (.needPassword, "请填密码")]
         for (e, want) in cases {
             let remote = MockRemote(), host = MockHost(), relay = MockRelay()
             await remote.fail(on: "true", e)
@@ -232,20 +232,21 @@ class OwnMachineInstallerTests: XCTestCase {
         }
     }
 
-    /// 脚本中途失败：停在 parser 给的那一步，code=commandFailed，说明带退出码和 STEP:fail 的说明；不去等 /wait
+    /// 脚本中途失败：停在 parser 给的那一步，code=commandFailed，诊断保留退出码和 STEP:fail 原因，页面只给操作提示；不去等 /wait
     func testScriptFailureNamesStep() async throws {
         let remote = MockRemote(), host = MockHost(), relay = MockRelay()
         await remote.set(outputs: ["STEP:start:preflight", "STEP:done:preflight", "STEP:start:download", "STEP:fail:download:git clone 失败"],
                          stderr: ["fatal: could not read Username"])
         await remote.fail(on: "--join", SSHError.commandFailed(3))
-        do { _ = try await makeInstaller(host, remote, relay).start(host: "h", port: 22, user: "u", password: "p"); XCTFail("应抛") } catch {}
+        do { _ = try await makeInstaller(host, remote, relay).start(host: "h", port: 22, user: "u", password: "p"); XCTFail("应抛") }
+        catch { XCTAssertEqual(error as? OwnMachineInstaller.ScriptFailed, .init(exit: 3, detail: "git clone 失败")) }
         let last = await host.events.last
         XCTAssertEqual(last?.step, 2)
         XCTAssertEqual(last?.label, "下载 Familiar")
         XCTAssertEqual(last?.state, "error")
         XCTAssertEqual(last?.code, "commandFailed")
         let msg = last?.error ?? ""
-        XCTAssertTrue(msg.contains("3") && msg.contains("git clone 失败"), msg)
+        XCTAssertEqual(msg, "服务器未能完成安装，请重试")
         XCTAssertTrue(relay.waitCodes.isEmpty)
     }
 
@@ -323,7 +324,7 @@ class OwnMachineInstallerTests: XCTestCase {
         XCTAssertEqual(await remote.polls, 0)
     }
 
-    /// 装引擎可以取消：停这边的 ssh，再到那台机器上按进程组停掉脚本；报 Core 同样的「已取消」说明
+    /// 装引擎可以取消：停这边的 ssh，再到那台机器上按进程组停掉脚本；向上层传递取消状态
     func testEngineInstallCancel() async throws {
         let remote = MockRemote(), host = MockHost()
         let inst = OwnMachineInstaller(host: host, remote: remote, relay: MockRelay(), script: fakeScript, engineScript: fakeScript, claimGen: { testClaim },
@@ -337,7 +338,7 @@ class OwnMachineInstallerTests: XCTestCase {
         XCTAssertTrue(yes?.hasPrefix("echo $$ > /tmp/pam_install_engine.pid; exec bash ") ?? false)
         await inst.cancelEngineInstall()
         do { _ = try await t.value; XCTFail("应抛") }
-        catch { XCTAssertEqual(error as? InstallFailure, .engine(OwnMachineInstaller.engineCancelledText)) }
+        catch { XCTAssertTrue(error is CancellationError) }
         XCTAssertTrue(await remote.calls.contains { $0.command == OwnMachineInstaller.engineCancelCommand })
         XCTAssertTrue(OwnMachineInstaller.engineCancelCommand.contains(#"kill -TERM -- "-$p""#))
     }
@@ -351,7 +352,7 @@ class OwnMachineInstallerTests: XCTestCase {
         let last = await host.events.last
         XCTAssertEqual(last?.step, 4)
         XCTAssertEqual(last?.code, "commandFailed")
-        XCTAssertTrue(last?.error?.contains("18820") ?? false, last?.error ?? "")
+        XCTAssertEqual(last?.error, "服务器上的 Familiar 未能启动，请查看运行日志后重试")
         XCTAssertEqual(await remote.calls.filter { $0.command == OwnMachineInstaller.coreHealthCommand }.count, OwnMachineInstaller.healthTries)
         XCTAssertTrue(relay.waitCodes.isEmpty)
     }
@@ -386,9 +387,9 @@ class OwnMachineInstallerTests: XCTestCase {
     /// /join 失败 / 返回格式不对的接入码（防命令注入）
     func testJoinFailures() async throws {
         let host = MockHost(), relay = MockRelay()
-        relay.joinResult = .failure(InstallFailure.relay("申请接入码失败（500）"))
+        relay.joinResult = .failure(InstallFailure.relay("没能获取加入码，请稍后重试"))
         do { _ = try await makeInstaller(host, MockRemote(), relay).start(host: "h", port: 22, user: "u", password: "p"); XCTFail("应抛") } catch {}
-        XCTAssertEqual(await host.errors, ["申请接入码失败（500）"])
+        XCTAssertEqual(await host.errors, ["没能获取加入码，请稍后重试"])
         XCTAssertEqual(await host.codes, ["relayFailed"])
 
         let host2 = MockHost(), relay2 = MockRelay(), remote2 = MockRemote()
@@ -487,7 +488,7 @@ class OwnMachineInstallerTests: XCTestCase {
         await remote.set(outputs: scriptOutput(detect: det))
         let inst = makeInstaller(host, remote, MockRelay(), engineDeadline: 0.05)
         _ = try await inst.start(host: "h", port: 22, user: "u", password: "pw")
-        for (k, want) in [("http://nope/v1", "没有这个引擎"), ("http://127.0.0.1:11434/v1", "手动启动"), ("sglang run", "没有可检查的地址"),
+        for (k, want) in [("http://nope/v1", "没有这个引擎"), ("http://127.0.0.1:11434/v1", "手动启动"), ("sglang run", "缺少引擎地址"),
                           ("http://127.0.0.1:8000/v1", "没响应")] {
             do { _ = try await inst.startEngine(key: k); XCTFail("应抛 \(k)") } catch {}
             let last = await host.events.last
@@ -543,7 +544,10 @@ class OwnMachineInstallerTests: XCTestCase {
         XCTAssertEqual(try await relay.wait(code: "J-pending0"), .pending)
 
         relay.http = { _ in (Data("forbidden".utf8), 403) }
-        do { _ = try await relay.join(); XCTFail("403 应抛") } catch {}
+        do { _ = try await relay.join(); XCTFail("403 应抛") }
+        catch { XCTAssertEqual(error as? InstallFailure, .relay("没能获取加入码，请稍后重试")) }
+        do { _ = try await relay.wait(code: "J-ready000"); XCTFail("403 应抛") }
+        catch { XCTAssertEqual(error as? InstallFailure, .relay("暂时无法确认服务器是否在线")) }
     }
 
     /// claim：32 字节 base64url 无填充；接入码格式

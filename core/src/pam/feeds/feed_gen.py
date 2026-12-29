@@ -92,6 +92,12 @@ class FeedGen:
                 c.execute("UPDATE harvest_items SET seed_state='doing' WHERE item_id=?", (r["item_id"],))
         try:
             n = await self._run(wf, seeds)
+        except asyncio.CancelledError:
+            # 关停 / 取消不是种子本身失败：退回 todo，下次启动还能接着做，不永久 failed。
+            with self.db.write() as c:
+                for r in seeds:
+                    c.execute("UPDATE harvest_items SET seed_state='todo' WHERE item_id=? AND seed_state='doing'", (r["item_id"],))
+            raise
         except BaseException:
             with self.db.write() as c:
                 for r in seeds:

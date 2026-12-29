@@ -37,7 +37,8 @@ def responder(log):
         if st == "feed_stream/curate":
             return finish(items=[{"id": k, "use": "skip" if k == "m3" else "explore" if int(k[1:]) % 4 == 0 else "push", "reason": "对上了你关注的 AI", "priority": 0.6} for k in ks])
         if st == "feed_stream/lede":
-            return finish(items=[{"id": k, "kicker": "今日", "title": f"T-{k}", "summary": "这条讲了什么。", "points": [], "why_did_i_see_this": "你关注 AI", "verify_hint": "无"} for k in ks])
+            assert "verify_hint" not in task and "verify_hint" not in str(tools)
+            return finish(items=[{"id": k, "kicker": "今日", "title": f"T-{k}", "summary": "这条讲了什么。", "points": [], "why_did_i_see_this": "你关注 AI"} for k in ks])
         return "好的。"
     return r
 
@@ -63,6 +64,18 @@ async def test_harvest_filters_and_pools(stream):
     assert {"dropped", "skipped", "ready"} <= st
     assert r["new"] == 20 and r["ready"] == app.feed_stream.pool_size() == 16  # 20 - 低质 - 敏感 - 重复 - skip
     assert (await app.feed_stream._run())["new"] == 0  # 同一 url 不重复入库
+
+
+@pytest.mark.parametrize("hint", ["无", "消息来自旧文档，尚未证实。"])
+async def test_old_harvest_card_drops_verification_note_before_delivery(stream, hint):
+    app, _, _ = stream
+    await app.feed_stream._run()
+    app.feed_stream._harvested_at = time.time()
+    with app.db.write() as c:
+        c.execute("UPDATE harvest_items SET card=json_set(card,'$.verify',?) WHERE state='ready'", (hint,))
+    out = await rpc(app).call("feedstream.next", {"n": 1})
+    assert out["units"][0]["verify_hint"] == ""
+    assert app.db.one("SELECT verify_hint FROM units WHERE origin='harvest'")["verify_hint"] == ""
 
 
 async def test_next_batches_no_repeat_explore_and_sources(stream):

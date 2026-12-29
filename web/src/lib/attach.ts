@@ -96,29 +96,45 @@ export class AttachStore {
 
   add(k: string, files: FileList | File[]) {
     if (!this.c) return NO_CORE_HINT()   // 没有 Core 上下文：明确不做（不排队、不假装上传）
-    const cur = this.list(k)
-    let room = MAX_COUNT - cur.length
-    const fresh: Draft[] = []
-    for (const f of Array.from(files)) {
-      if (f.size > MAX_BYTES) { toast(t('文件太大，单个不能超过 4 GB'), { tone: 'bad' }); continue }
-      if (room <= 0) { toast(t('一次最多 10 个附件'), { tone: 'bad' }); break }
-      room--
-      // HEIC / AVIF / BMP / TIFF 不少浏览器显示不了：先按文件放（不做 <img> 预览），上传前能解码转成 JPEG / PNG 才改成图片（和 Core kind=image 只认四种一致）
-      const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : 'file'
-      fresh.push({ id: Math.random().toString(36).slice(2), name: f.name || t('文件@@file'), size: f.size, mime: f.type, kind, file: f,
-        preview: kind === 'image' ? URL.createObjectURL(f) : undefined, status: 'waiting', progress: 0 })
+    const next = [...this.list(k)]
+    const incoming = new Map<string, File>()
+    for (const file of Array.from(files)) {
+      if (file.size > MAX_BYTES) { toast(t('文件太大，单个不能超过 4 GB'), { tone: 'bad' }); continue }
+      incoming.set(file.name || t('文件@@file'), file)
     }
+    const fresh: Draft[] = []
+    let full = false
+    for (const [name, f] of incoming) {
+      const at = next.findIndex(d => d.name === name)
+      if (at < 0 && next.length >= MAX_COUNT) { full = true; continue }
+      // HEIC / AVIF / BMP / TIFF 不少浏览器显示不了：先按文件放（不做 <img> 预览），上传前能解码转成 JPEG / PNG 才改成图片，草稿保留原名以便同名替换（和 Core kind=image 只认四种一致）
+      const kind = /^image\/(png|jpeg|webp|gif)$/.test(f.type) ? 'image' : 'file'
+      const draft: Draft = { id: Math.random().toString(36).slice(2), name, size: f.size, mime: f.type, kind, file: f,
+        preview: kind === 'image' ? URL.createObjectURL(f) : undefined, status: 'waiting', progress: 0 }
+      if (at < 0) next.push(draft)
+      else {
+        this.release(k, next[at])
+        next[at] = draft
+      }
+      fresh.push(draft)
+    }
+    if (full) toast(t('一次最多 10 个附件'), { tone: 'bad' })
     if (!fresh.length) return
-    this.drafts.set(k, [...cur, ...fresh]); this.emit()
+    this.drafts.set(k, next); this.emit()
     if (online(this.c)) for (const d of fresh) this.upload(k, d.id)
   }
 
-  remove(k: string, id: string) {
-    const d = this.list(k).find((x) => x.id === id)
-    this.abortDraft(k, id)
-    if (d?.preview && d.status !== 'done') URL.revokeObjectURL(d.preview)
+  private release(k: string, d: Draft) {
+    this.abortDraft(k, d.id)
+    if (d.preview?.startsWith('blob:')) URL.revokeObjectURL(d.preview)
     // 分块上传到一半被移除：先中止本端这一条，再告诉当前连接的 Core 丢掉半截文件（走当前线路 / 中继隧道，失败留 warn；Core 24 小时后也会清）
-    if (d?.uploadId && d.status !== 'done' && this.c) void cancelUploadSession(this.c, d.uploadId)
+    this.cancelDrafts([d])
+  }
+
+  remove(k: string, id: string) {
+    const d = this.list(k).find(x => x.id === id)
+    if (!d) return
+    this.release(k, d)
     this.drafts.set(k, this.list(k).filter((x) => x.id !== id)); this.emit()
   }
 
@@ -177,7 +193,8 @@ export class AttachStore {
     if (!this.list(k).some((x) => x.id === id)) return // shrink 期间已被移除 / 清空：别再发上传
     if (CONVERT.includes(d0.file.type)) {
       const j = await shrink(d0.file)
-      if (j !== d0.file) { file = j; this.patch(k, id, { kind: 'image', file: j, mime: j.type, name: j.name, size: j.size, preview: URL.createObjectURL(j) }) }
+      if (!this.list(k).some(x => x.id === id)) return
+      if (j !== d0.file) { file = j; this.patch(k, id, { kind: 'image', file: j, mime: j.type, size: j.size, preview: URL.createObjectURL(j) }) }
     }
     return this.uploadChunked(k, id, file, d0.uploadId) // 一律走续传会话（整传 POST /v1/files 已删）
   }

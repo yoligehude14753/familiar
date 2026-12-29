@@ -5,14 +5,26 @@
 import { go, useCore } from '../lib/core'
 import { router } from '../lib/router'
 import { when } from '../lib/format'
+import { secondsForRepeatedMinutes } from '../lib/devices'
 import { t } from '../lib/i18n'
 import { Icon } from '../components/Icon'
 import { Empty, ErrorState, Skeleton, toast, transition } from '../components/ui'
 import { FAIL, useSessionActions, useSessionList } from '../components/SessionActions'
 import { useGroups, type Group } from '../lib/bots'
 
+type ArchiveRow = { archived_at?: number | null; updated_at: number | string }
+const archiveAt = ({ archived_at, updated_at }: ArchiveRow) => archived_at && archived_at > 0 ? archived_at : updated_at
+
+export function archiveTime(row: ArchiveRow, seconds = '') {
+  const at = archiveAt(row)
+  const label = at && when(at)
+  if (!label) return ''
+  return row.archived_at && row.archived_at > 0 ? t('归档于 {0}', label + seconds) : t('最后更新 {0}', label + seconds)
+}
+
 export function Archived() {
   const q = useSessionList(true)
+  const seconds = secondsForRepeatedMinutes(q.rows.map(archiveAt))
   const retentionDays = q.data?.personal_retention_days ?? 0
   const a = useSessionActions()
   const core = useCore()
@@ -38,11 +50,12 @@ export function Archived() {
             {q.rows.length > 0 && (
               <div className="archived-list">
                 {retentionDays > 0 && <p className="t-caption archived-retention">{t('个人旁聊归档 {0} 天后自动删除', retentionDays)}</p>}
-                {q.rows.map((s) => (
+                {q.rows.map((s, i) => (
                   <div key={s.session_id} className="archived-row sq">
                     <button className="archived-open grow" onClick={() => transition(() => go('chat', { s: s.session_id }))}>
                       <span className="t-body ellipsis">{s.title || t('未命名')}</span>
-                      {when(s.updated_at) && <span className="t-caption archived-sub ellipsis">{t('最后更新 {0}', when(s.updated_at))}</span>}
+                      <span className="t-caption archived-sub ellipsis">{archiveTime(s, seconds[i])}</span>
+                      {seconds[i] && s.snippet && s.snippet !== s.title && <span className="t-caption archived-sub ellipsis">{s.snippet}</span>}
                     </button>
                     <button className="icon-btn" onClick={() => a.restore(s)} aria-label={t('恢复')} title={t('恢复')}><Icon name="unarchive" size={18} /></button>
                     <button className="icon-btn" onClick={() => a.remove(s)} aria-label={t('删除')} title={t('删除')}><Icon name="trash" size={18} /></button>

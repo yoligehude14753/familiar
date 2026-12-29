@@ -388,15 +388,24 @@ async def test_first_token_timeout_switches_to_backup(tmp_path, monkeypatch):
             await asyncio.sleep(0.4)  # 超过首块时限，但首块已到
             yield b'data: ' + json.dumps(ch({"content": "b"}, "stop")).encode() + b"\n\ndata: [DONE]\n\n"
 
+    hosts = []
+
     def h(req):
-        if req.url.host == "local":
+        hosts.append(req.url.host)
+        if hosts == ["local"]:
             return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=Stall())
         return httpx.Response(200, headers={"content-type": "text/event-stream"}, stream=SlowAfterFirst())
 
     llm = LLMClient(c, transport=httpx.MockTransport(h))
     r = await asyncio.wait_for(llm.chat([{"role": "user", "content": "hi"}], role="chat"), 3)
     assert r.text == "ab" and r.provider == "daheng-qwen-backup"
-    assert llm.down_until("heyi-qwen-local") > 0
+    assert hosts == ["local", "backup"]
+    # 普通首块超时只切本次请求，不能把慢预填判成网络断开（runtime_health.classify_failure）。
+    assert llm.down_until("heyi-qwen-local") == 0
+    again = await llm.chat([{"role": "user", "content": "next"}], role="chat")
+    assert again.text == "ab" and again.provider == "heyi-qwen-local"
+    assert hosts == ["local", "backup", "local"]
+    await llm.aclose()
 
 
 def test_first_token_timeout_default(tmp_path):

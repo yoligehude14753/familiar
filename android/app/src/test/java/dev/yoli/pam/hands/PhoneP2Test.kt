@@ -61,6 +61,8 @@ private class Asks(private vararg val answers: PhoneAsk) {
 private val allow: suspend (RiskClass, String, String?, String, String?, String) -> PhoneApproval = { _, _, _, _, _, _ -> PhoneApproval(true, "") }
 
 class PhoneP2Test {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     /** T-168：截图模式要问用户时出选项、停在原页等，答了在这一页接着做（以前直接结束，下一轮从打开 App 重来）。 */
     @Test fun screenshotModeAsksWithOptionsAndContinuesOnThePage() = runBlocking {
         val port = P2Port(listOf(shot(110), shot(200)))
@@ -107,7 +109,7 @@ class PhoneP2Test {
             assertEquals(pkg, hand, PhoneGuard.check(MikaAction.Tap("@e1", null, null, "待收货"), snap(pkg)))
             assertEquals(pkg, hand, PhoneGuard.check(MikaAction.Type("@e1", "123456", enter = false), snap(pkg)))
         }
-        assertTrue(ObserveRules.CREDENTIAL_NOTE.startsWith("这是密码类 App，请你自己操作"))
+        assertEquals("请在手机上完成这一步，再点「好了」。", ObserveRules.CREDENTIAL_NOTE)
         assertEquals(PhoneGuard.Verdict.Ok, PhoneGuard.check(MikaAction.Back, snap("com.icbc"))) // 退出来不拦
         assertFalse(ObserveRules.credentialApp(PDD))
         assertFalse(ObserveRules.credentialApp("com.eg.android.AlipayGphone"))
@@ -158,7 +160,7 @@ class PhoneP2Test {
             override val name = PhoneEngines.MIKA
             override fun unavailable(sdk: Int): String? = null
             override suspend fun run(req: PhoneTaskRequest, link: PhoneCoreLink, stop: StopSignal) =
-                PhoneTaskResult("failed", PhoneEngines.MIKA, message = StallClock.stuckLine("拼多多 · 订单列表", 7, null), stuck = true)
+                PhoneTaskResult("failed", PhoneEngines.MIKA, message = StallClock.stuckLine("拼多多 · 订单列表", 7), stuck = true)
         }
         val s1 = object : PhoneEngine {
             override val name = PhoneEngines.S1
@@ -173,7 +175,7 @@ class PhoneP2Test {
         val r = PhoneEngines.run("auto", 34, mika, s1, req, link, StopSignal())
         assertFalse(s1Ran)
         assertTrue(r.stuck)
-        assertEquals("在「拼多多 · 订单列表」卡了 5 分钟没有进展，我先收了（停在第 7 步）", r.message)
+        assertEquals("「拼多多 · 订单列表」已停在第 7 步，5 分钟没有进展。", r.message)
     }
 
     /** T-170：同一屏同一个动作原样重试两次还不行就停，卡上报「正在重试」。 */

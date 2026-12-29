@@ -20,7 +20,7 @@ def _call(call_id: str) -> dict:
 def test_size_counts_tokens_not_chars():
     chinese_row = _row("a", "user", "长" * 1000)
     ascii_row = _row("b", "user", "x" * 1000)
-    assert context_fit.size([chinese_row]) >= 1500  # 中日韩字每字 1.5 token
+    assert 700 <= context_fit.size([chinese_row]) < 1500  # 中日韩字按接近真实分词器的比例估算
     assert 250 <= context_fit.size([ascii_row]) < 300  # 其余每 4 字节 1 token，外加少量结构开销
     assert context_fit.size([chinese_row, ascii_row]) == context_fit.size([chinese_row]) + context_fit.size([ascii_row])
     assert not hasattr(context_fit, "IMAGE_CHARS")
@@ -40,10 +40,10 @@ def test_image_counts_as_4096_tokens_without_base64():
 
 def test_fit_limit_is_tokens():
     rows = [_row("old", "user", "旧" * 2000), _row("u", "user", "本轮")]  # 约 3000 + 少量 token；按字数只有 2000 出头
-    kept, dropped, over = context_fit.fit(rows, 2500, pinned={"u"})
+    kept, dropped, over = context_fit.fit(rows, 1400, pinned={"u"})
     assert [r["message_id"] for r in kept] == ["u"] and [r["message_id"] for r in dropped] == ["old"] and over == 0
     assert context_fit.fit(rows, 4000, pinned={"u"}) == (rows, [], 0)
-    _kept, _dropped, over = context_fit.fit(rows, 3500, fixed=1000, pinned={"u"})  # fixed 也是 token
+    _kept, _dropped, over = context_fit.fit(rows, 1600, fixed=1000, pinned={"u"})  # fixed 也是 token
     assert [r["message_id"] for r in _dropped] == ["old"] and over == 0
 
 
@@ -75,7 +75,7 @@ def test_pinned_never_dropped_and_overflow_reported_in_tokens():
     rows = [_row("u", "user", "长" * 4000), _row("a", "assistant", "好")]
     kept, dropped, over = context_fit.fit(rows, 1000, pinned={"u"})
     assert [r["message_id"] for r in kept] == ["u", "a"] and dropped == []
-    assert over == context_fit.size(kept) - 1000 and over > 5000
+    assert over == context_fit.size(kept) - 1000 and over > 1500
 
 
 def _reference_fit(rows, limit, *, fixed=0, pinned=None, measure=None, tools_only=False):

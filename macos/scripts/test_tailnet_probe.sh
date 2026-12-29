@@ -79,7 +79,10 @@ if CommandLine.arguments.count > 1, let u = URL(string: CommandLine.arguments[1]
         eq(code, 200, "实连 GET \(u.path)（\(e.map { "\($0)" } ?? "\(d?.count ?? 0) 字节")）")
         sem.signal()
     }.resume()
-    _ = sem.wait(timeout: .now() + 8)
+    if sem.wait(timeout: .now() + 8) == .timedOut {
+        print("FAIL 实连 GET \(u.path)：8 秒内没有响应（连接卡死）")
+        fails += 1
+    }
 }
 print(fails == 0 ? "全部通过" : "\(fails) 处失败"); exit(fails == 0 ? 0 : 1)
 MAIN

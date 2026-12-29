@@ -2,11 +2,23 @@
 // 怎么跑（web/ 下）：npx rolldown test/shareCard.test.ts --file /tmp/shareCard.test.mjs --platform node --module-types .css=empty && node --test --test-force-exit /tmp/shareCard.test.mjs
 // 需要：web/node_modules；不依赖 Core。
 import './env-stub'
+import './dom-stub'
+import './purify-stub'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { CoreCtx } from '../src/lib/core'
+import { router } from '../src/lib/router'
+import { cacheKey, queryCache } from '../src/lib/jobs'
+import { setModuleTable } from '../src/lib/modules'
+import { ShareCompute } from '../src/pages/ShareCompute'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cardLine, giftTitle, saveCardImage } from '../src/components/ShareCard'
 
 test('额度行写 token 数', () => {
+  assert.equal(cardLine('quota', {}), '额度未提供')
+  assert.equal(cardLine(null, {}), '额度未提供')
+  assert.equal(cardLine('quota', { until: '12-31' }), '额度未提供 · 到 12-31')
   assert.match(cardLine('quota', { total: 10e9 }), /10B/)
   assert.match(cardLine('quota', { total: 10e6, until: '12-31' }), /10M.*12-31/)
   assert.match(cardLine('quota', { daily: 10e6 }), /每天.*10M/)
@@ -54,5 +66,36 @@ test('分享卡图片渲染额度与口令，不添加自建服务器页脚', as
     g.document.body = before.body
     g.getComputedStyle = before.getComputedStyle
     g.setTimeout = before.setTimeout
+  }
+})
+
+test('P0-31：无模式按已有额度推断，缺总量不显示无限，过期链接不显示长期有效', () => {
+  const key = cacheKey('share.list', '{}')
+  const core = { info: { state: 'connected' } } as never
+  setModuleTable({ compute_share: { enabled: true } })
+  router.replace('settings', { p: 'share', s: 'a' })
+  const render = (row: object) => {
+    queryCache.set(key, { shares: [{ share_id: 'a', label: '示例', status: 'active', limits: {}, ...row }] })
+    const html = renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(ShareCompute)))
+    assert.doesNotMatch(html, /—/)
+    return html.replace(/<[^>]*>/g, '')
+  }
+  try {
+    const legacy = render({ limits: { total_tokens: 10000000 }, total_tokens: 2000000 })
+    assert.match(legacy, /方式按额度/)
+    assert.match(legacy, /剩余8M 额度/)
+    assert.match(render({ limits: { daily_tokens: 5000 }, today_tokens: 2000 }), /今天剩余3K 额度/)
+    const missing = render({ mode: 'quota' })
+    assert.match(missing, /剩余额度未提供/)
+    assert.doesNotMatch(missing, /无限额度|总量不限/)
+    assert.match(render({}), /方式未设置/)
+    assert.match(render({ mode: 'unlimited' }), /剩余无限额度/)
+    const expired = render({ status: 'expired' })
+    assert.match(expired, /已过期/)
+    assert.doesNotMatch(expired, /长期有效| 到期/)
+  } finally {
+    queryCache.delete(key)
+    router.replace('chat')
+    setModuleTable({})
   }
 })

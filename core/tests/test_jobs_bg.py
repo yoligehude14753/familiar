@@ -18,6 +18,7 @@ KIND = "heavy_selftest"
 
 @pytest.fixture
 def jm(app):
+    assert app.db.fts_settle()  # 开库的 db.fts_scrub 也登记在这本账里，先等它做完再测线程起停。
     return app.job_manager
 
 
@@ -456,13 +457,13 @@ async def test_serve_registers_every_loop_and_stops_them_all(app, tmp_path):
     assert await jm.stop_all(1) == []
 
 
-async def test_health_runtime_part_reports_bg_counts(app):
+async def test_health_runtime_part_reports_bg_counts(app, jm):
     from pam.entry.entry_parts import Who, _health_runtime
 
     async def forever():
         await asyncio.sleep(999)
 
-    t = app.job_manager.spawn(forever(), name="h")
+    t = jm.spawn(forever(), name="h")
     merged = _health_runtime(app, Who(origin=None, authed=True))
     assert merged["bg"] == {"loops": 0, "tasks": 1, "threads": 0, "failed": 0}
     t.cancel()

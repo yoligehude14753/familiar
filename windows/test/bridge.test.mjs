@@ -200,6 +200,15 @@ test('重置清两份页面存储和历史配置，保留本机节点，防止�
   assert.equal(init.core_base, null)
 })
 
+test('raw setup errors never cross the installation bridge', async t => {
+  const f = fixture(t)
+  const raw = 'EACCES: open C:\\Users\\user\\private.txt'
+  f.ctx.localCore.installAndWait = async () => { throw new Error(raw) }
+  const warn = t.mock.method(console, 'warn', () => {})
+  assert.deepEqual(await f.send('localcore.install'), { ok: false, error: 'Familiar 读不到本机的数据文件夹，请检查文件夹权限后重试。' })
+  assert.equal(warn.mock.calls.at(-1).arguments[1].message, raw)
+})
+
 test('离开安装页面后，迟到的安装结果不会把窗口重新带回本机核', async t => {
   const f = fixture(t)
   let finish

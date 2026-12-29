@@ -4,6 +4,22 @@ import XCTest
 
 @MainActor
 final class AgentProjectDirectoryMappingsTests: XCTestCase {
+    func testProjectLabelsUseNamesInsteadOfPathsOrIdentifiers() {
+        XCTAssertEqual(AgentProjectDirectoryMappings.displayName("Art", folder: "/Users/a/work"), "Art")
+        XCTAssertEqual(AgentProjectDirectoryMappings.displayName("prj_stored", folder: "/Users/a/work"), "work")
+        XCTAssertEqual(AgentProjectDirectoryMappings.displayName("/Users/a/work", folder: "/Users/a/prj_123"), "未命名项目")
+        XCTAssertEqual(AgentProjectDirectoryMappings.displayName("0123456789abcdef", folder: nil), "未命名项目")
+    }
+
+    func testDuplicateProjectsUseDistinctFolderNames() {
+        let labels = AgentProjectDirectoryMappings.menuLabels([
+            ["name": "Site", "display_path": "/Users/alex/Design/Site"],
+            ["name": "Site", "display_path": "/Users/alex/Content/Site"],
+            ["name": "Notes", "display_path": "/Users/alex/projects/Notes"]
+        ])
+        XCTAssertEqual(labels, ["Site · Design", "Site · Content", "Notes"])
+    }
+
     func testSavedBookmarkResolvesOnlyWhileProjectMetadataMatches() throws {
         let suite = "dev.yoli.pam.agent-worker-projects." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

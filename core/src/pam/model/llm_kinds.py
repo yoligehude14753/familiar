@@ -681,7 +681,7 @@ BUILTIN: dict[str, dict[str, Any]] = {
     "chat.vet": {"role": "subagent", "params": {"temperature": 0, "max_tokens": 1800, "timeout_s": 25}, "allowed_tools": _NO_TOOLS, "output": {"mode": "json", "schema_name": "vet"}, "require": ["json_schema"], "retry": {"max": 0},
                  "note": "回复核对：回复里对「做了什么 / 成没成 / 交付了什么」的说法和事实表一致吗（vet.py check；问不到就照常发，不重试）"},
     "chat.subagent": {"role": "subagent", "note": "子任务 / 工作流里 agent 的回合（subagents.py）"},
-    "chat.compaction": {"role": "compaction", "params": {"timeout_s": 120}, "note": "会话太长时压成摘要（agent.py 压缩）"},
+    "chat.compaction": {"role": "compaction", "params": {"timeout_s": 120}, "thinking": "off", "note": "会话太长时压成摘要（agent.py 压缩）"},
     # —— proactive：主动判断、核实、写提议、生成卡片、出卡后的收口 ——
     "proactive.judge": {"role": "proactive_writer", "output": _j("JUDGE"), "note": "触发（事实）进来后判断要不要打扰他，一次一条（proactive_triggers.py 判断）"},
     "proactive.research": {"role": "tasks", "note": "动手前的只读核实：后台 worker 会话里查（手机 / 搜索，proactive_work.py _check）", "output": {"mode": "free"}},

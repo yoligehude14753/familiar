@@ -3,6 +3,7 @@
 // 判通话用 AudioManager.getMode（不要电话权限）。纯 Kotlin 的判定在 [CallGuard]，Android 读数在 [CallState]。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import android.content.Context
 import android.media.AudioManager
 import kotlinx.coroutines.delay
@@ -14,9 +15,9 @@ object CallGuard {
         "com.android.server.telecom", "com.oplus.incallui", "com.coloros.incallui", "com.vivo.incallui",
     )
 
-    const val WAIT_NOTE = "手机来电了，Familiar 先停下，不碰接听和挂断，通话结束后接着做"
-    const val RESUMED = "刚才手机来电 / 在通话，Familiar 停下了，一下都没点；现在通话结束了，页面可能变了，先看这一屏再接着做"
-    const val UNTOUCHABLE = "这是来电 / 通话界面：接听、挂断由你自己决定，Familiar 不碰。通话结束后告诉我，我接着做。"
+    val WAIT_NOTE get() = phoneText(R.string.phone_step_call_wait)
+    val RESUMED get() = phoneText(R.string.phone_step_call_resume)
+    val UNTOUCHABLE get() = phoneText(R.string.phone_step_call)
 
     /** AudioManager 的模式里算在打电话的：响铃、通话中、网络语音通话 */
     fun inCall(mode: Int): Boolean = mode == AudioManager.MODE_RINGTONE || mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION

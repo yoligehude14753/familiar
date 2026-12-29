@@ -106,13 +106,35 @@ async def test_typed_while_main_turn_waits_then_tool_runs_once(app, fake_llm):
     r, aid = await start_waiting_turn(app, fake_llm, decide_call(app), "已发给 bob。")
     b = await r.call("chat.stream", {"text": "好，发吧"})
     assert b["delivery"] == "steer"  # 会话有待批的卡：他的话并入当前这一轮（reply.busy_send 默认是排队，这里不看它）
+    assert b["steer"]["target"]["id"] == row_of(app, aid)["turn_id"] and "queued" not in b
     await idle(app)
     row = row_of(app, aid)
     assert row["status"] == "approved" and by_of(app, aid)["via"] == "message"
     assert outbox(app) == 1  # 模型重新调原来的工具，放行一次
     assert chat_calls(fake_llm) == 3
+    second = [call["messages"] for call in fake_llm.calls if call["role"] == "chat"][1]
+    users = [str(m["content"]) for m in second if m["role"] == "user"]
+    assert any("好，发吧" in s for s in users)
+    assert any("用户在你做事的过程中又发来了消息" in s for s in users)
     res = tool_results(app, "resumes")[0]
     assert res["status"] == "approved" and res["resumes"]["kind"] == "turn" and res["source"] == "message"
+
+
+async def test_approval_reply_does_not_take_a_second_slot(app, fake_llm, monkeypatch):
+    """答复还没被等卡回合认领时立即发另一件事，空槽应留给新请求。"""
+    from pam.model import concurrency
+
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 2)
+    r, aid = await start_waiting_turn(app, fake_llm, decide_call(app), "已发给 bob。")
+    owner = row_of(app, aid)["turn_id"]
+    answer = await r.call("chat.stream", {"text": "好，发吧"})
+    assert answer["delivery"] == "steer" and answer["steer"]["target"]["id"] == owner
+    other = await r.call("chat.stream", {"text": "另一件事", "mode": "interrupt"})
+    assert other["delivery"] == "start" and "preempted" not in other
+    assert app.agent.turns.active_input_ids("main") == {row_of(app, aid)["source_message_id"], other["message_id"]}
+    await idle(app)
+    assert row_of(app, aid)["status"] == "approved" and outbox(app) == 1
+    assert chat_calls(fake_llm) == 4
 
 
 async def test_request_is_one_shot(app):

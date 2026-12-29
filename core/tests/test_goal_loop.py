@@ -425,7 +425,7 @@ async def test_foreground_turn_holds_new_rounds_and_mid_round_steps(app, fake_ll
     monkeypatch.setattr(app.background, "user_busy", lambda: busy["on"])
     seen = []
 
-    async def hook(messages):  # 第一步返回前前台来了回合：第二步要等它结束
+    async def hook(messages):  # 第一步返回前前台来了回合：第二步不再按全局 user_busy 阻塞
         seen.append(now())
         if len(seen) == 1:
             busy["on"] = True
@@ -434,11 +434,12 @@ async def test_foreground_turn_holds_new_rounds_and_mid_round_steps(app, fake_ll
     fake_llm.hook = hook
     fake_llm.push(tool_call("goal.loop_save", progress="查了", next="再查"), "查了。")
     assert await spin(app) == 1
-    assert len(seen) == 2 and seen[1] - seen[0] >= 0.7 and app.background.yields == 1 and app.background.yielded_s >= 0.7
+    # W2-T3：前台在忙只拦新开的一圈；步间的全局 user_busy 让路已移除，已开的一圈继续走模型门（step_yield 不再阻塞）。
+    assert len(seen) == 2 and app.background.yields == 0 and app.background.yielded_s == 0
 
 
 async def test_foreground_turn_does_not_cancel_inflight_loop_model_call(idle, fake_llm, monkeypatch):
-    """T-232：目标 loop 是定时档，他开口时在途的那次调用不撤（撤不撤只由模型门按名额定，只撤后台档）；下一步照样等他说完。"""
+    """T-232：目标 loop 是定时档，他开口时在途的那次调用不撤（撤不撤只由模型门按名额定，只撤后台档）；步间不再按全局 user_busy 阻塞。"""
     app = idle
     gid = start(app)
     busy = {"on": False}
@@ -460,7 +461,7 @@ async def test_foreground_turn_does_not_cancel_inflight_loop_model_call(idle, fa
     fake_llm.push(tool_call("goal.loop_save", progress="查了", next="再查"), "查了。")
     assert await spin(app) == 1
     assert not cancelled and len(seen) == 2  # 没撤、没重做：两步各调一次
-    assert seen[1] - seen[0] >= 0.7  # 第二步开始前等他说完
+    assert app.background.yields == 0 and app.background.yielded_s == 0  # W2-T3：步间不再按全局 user_busy 等前台
     assert app.background.preempted == 0 and app.background.overview()["preempted"] == 0
     assert app.loops.runs(gid)[0]["status"] == "succeeded" and app.loops.state(gid)["progress"] == "查了"
 
@@ -475,12 +476,13 @@ async def test_concurrency_cap(idle, fake_llm, monkeypatch):
         return {"status": "nothing_to_do", "text": "", "reason": "没变"}
 
     monkeypatch.setattr(app.agent, "run_turn", slow)
-    assert await app.loops.tick() == 3  # 并发上限 3（policies/runs.toml runs.background）
-    assert await app.loops.tick() == 0 and len(app.background.active) == 3
+    # W2-T3：runs.background 由模型容量派生（M = 本机默认后端 own_default = 2），不再是 runs.toml 的静态回落值 3。
+    assert await app.loops.tick() == 2
+    assert await app.loops.tick() == 0 and len(app.background.active) == 2
     gate.set()
     await asyncio.gather(*list(app.loops.running))
     assert not app.background.active
-    assert sum(1 for i in ids if app.loops.runs(i)) == 3
+    assert sum(1 for i in ids if app.loops.runs(i)) == 2
 
 
 async def test_own_or_shared_compute_has_no_daily_cap(idle, fake_llm, monkeypatch):
@@ -697,7 +699,7 @@ async def test_loop_rpc_and_background_overview(client, app, fake_llm, monkeypat
     assert [x["goal_id"] for x in (await call("background.status"))["loops"]] == [sysg[0]["goal_id"]]  # 停掉的不列
     await call("goals.loop.update", {"goal_id": gid, "op": "start", "done_when": "物流显示已签收", "first": "2h"})
     st = await call("background.status")
-    assert st["paused"] is False and st["capacity"] == 3 and st["running"] == []
+    assert st["paused"] is False and st["capacity"] == 2 and st["running"] == []  # W2-T3：runs.background = M（测试默认后端 M=2）
     assert {x["goal_id"] for x in st["loops"]} == {gid, sysg[0]["goal_id"]} and [x["system"] for x in st["loops"] if x["goal_id"] == gid] == [False]
     assert st["jobs"] and all(j["kind"] not in ("agent", "heartbeat") for j in st["jobs"]) and {"job_id", "name", "next_run_at", "enabled", "running"} <= set(st["jobs"][0])
     assert (await call("background.pause", {"paused": True})) == {"paused": True} and (await call("background.status"))["paused"] is True
@@ -762,11 +764,11 @@ async def test_one_gate_for_proactive_work_summarize_and_memory(app, monkeypatch
     app.background.set_paused(True)
     assert app.proactive_work.blocked() == "后台已全部暂停"
     app.background.set_paused(False)
-    assert app.background.free() == 3
+    assert app.background.free() == 2  # W2-T3：runs.background 按模型容量派生（测试默认后端 M=2）
     app.background.enter("loop", "goal_x", "盯快递")
-    assert app.background.free() == 2 and app.background.overview()["running"][0]["kind"] == "loop"
+    assert app.background.free() == 1 and app.background.overview()["running"][0]["kind"] == "loop"
     app.background.leave("goal_x")
-    assert app.background.free() == 3
+    assert app.background.free() == 2
 
 
 async def test_chat_updates_running_loop_and_stops_it(idle, fake_llm):
@@ -865,4 +867,3 @@ async def test_image_batch_not_held_by_summarize_debounce(idle, monkeypatch):
     assert await summ.summarize(app, obs) == []
     with pytest.raises(Deferred):
         await summ.summarize(app, [{**obs[0], "kind": "notification", "text": "一条通知"}])
-

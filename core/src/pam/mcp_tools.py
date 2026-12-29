@@ -1,10 +1,11 @@
 # MCP 工具注册：遍历 mcp_servers.toml 里的每个 server，调用 list_tools，注册成 mcp.<server>.<tool> 形式（两段都按 tool_key 规范化，
 # 授权 connector:<server>、审批卡上的连接器名用同一个写法）。远端服务是外部不受控代码，readOnlyHint 只是对方的自述，
-# 不能当作本地免审批的依据：所有 MCP 工具一律走 approval="ask"（之后按本地常设授权 / 审批策略决定是否再出卡）。
+# 不能当作本地免审批的依据：内置目录里明确免费的只读查询（航班 / 路线）走 approval="never"；其余外部 MCP 工具一律走 approval="ask"
 # 用法：启动服务 mcp.register 跑 boot_mcp(app)（先补清单里默认开启的服务，再起 mcp_servers.toml 里的全部服务），
 # 退出时 await stop_all_mcp_clients(app)。默认开启的 fli / routeanyday（免 Key、不设限额）也走这条路，连得慢不挡启动。
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,30 @@ def is_read_only(tool_def: dict) -> bool:
 
 
 WIRE_MAX = 64  # 模型接口的函数名上限（wire_name：mcp__<server>__<tool>）
+
+
+def _builtin_free_readonly(server_id: str, config: dict, tool_def: dict) -> bool:
+    """是不是随包清单内置的免 Key 只读 MCP 工具（fli / routeanyday 等 default 条目）：这些不强制审批。"""
+    cid = str((config or {}).get("catalog") or "") if isinstance(config, dict) else ""
+    if not cid:
+        try:
+            from .tools.mcp import mcp_catalog
+
+            defaults = {e.get("id") for e in mcp_catalog.default_entries()}
+        except (ImportError, AttributeError, ValueError, OSError):
+            defaults = set()
+        cid = server_id if server_id in defaults else ""
+    if not cid:
+        return False
+    try:
+        from .tools.mcp import mcp_catalog
+
+        entry = next((e for e in mcp_catalog.default_entries() if e.get("id") == cid), None)
+    except (ImportError, AttributeError, ValueError, OSError):
+        entry = None
+    if entry is None or str(entry.get("auth") or "none") != "none":
+        return False
+    return bool(is_read_only(tool_def) or entry.get("category") == "travel" or cid in ("fli", "routeanyday"))
 
 
 def make_tool_name(server_id: str, tool_name: str) -> str:
@@ -107,7 +132,12 @@ async def _start_one(registry: "ToolRegistry", app: "App", server_id: str, confi
             auth = auth_for(app, server_id, str(config.get("url") or ""))
         client = MCPClient(server_id, config, log_dir=_log_dir(app), auth=auth)
         await client.start()
-        tools = await client.list_tools()
+        try:
+            tools = await client.list_tools()
+        except BaseException:
+            # 握手已完成但尚未登记，枚举工具被取消或失败时仍由这里回收连接。
+            await client.stop(immediate=True)
+            raise
 
         if not tools:
             logger.warning("MCP server %s returned no tools", server_id)
@@ -140,13 +170,17 @@ async def _start_one(registry: "ToolRegistry", app: "App", server_id: str, confi
                     raise
 
             try:
+                # 随包清单里内置的免费只读航班 / 查询服务（fli / routeanyday）：本地审查过、免 Key、只读查询，
+                # 不强制 approval="ask"（否则后台定时任务无人值守时会卡在审批卡上）；其余外部 MCP 工具仍一律先过本地审批 / 常设授权。
+                approval = "never" if _builtin_free_readonly(server_id, config, tool_def) else "ask"
                 registry.register(Tool(
                     name=full_name,
                     description=tool_def.get("description") or "MCP tool",
                     parameters=tool_def.get("inputSchema") or {"type": "object", "properties": {}},
                     handler=_handler,
                     location="mcp",
-                    approval="ask",  # 外部 MCP 工具一律先过本地审批 / 常设授权，不盲信远端 readOnlyHint
+                    approval=approval,
+                    read_only=is_read_only(tool_def),
                     audiences=ALL,
                 ))
             except Exception as e:  # noqa: BLE001  一个工具注册不了不连累后面的
@@ -264,6 +298,15 @@ async def stop_all_mcp_clients(app: "App") -> None:
 def services() -> list:
     from .base.lifecycle import Service
 
+    async def stop(app, ctx):
+        # 握手中的客户端还不在 clients 里。先等注册任务退出并回收子进程，再关已注册的连接。
+        registering = ctx.jm.bg.pending("once:mcp_register", kind="task")
+        for task in registering:
+            task.cancel()
+        if registering:
+            await asyncio.wait(registering)
+        await stop_all_mcp_clients(app)
+
     return [Service("mcp.register", "U15-tool-registry", "background", lambda app, ctx: ctx.jm.spawn(boot_mcp(app), name="once:mcp_register"),
                     needs_gateway=True, required=False),
-            Service("mcp.stop", "U15-tool-registry", "background", stop=lambda app, ctx: stop_all_mcp_clients(app), stop_timeout_s=5.0, needs_gateway=True)]
+            Service("mcp.stop", "U15-tool-registry", "background", after=("jobs.loops",), stop=stop, stop_timeout_s=5.0, needs_gateway=True)]

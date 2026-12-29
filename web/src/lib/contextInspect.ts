@@ -1,5 +1,5 @@
 // 上下文可观测（W3-T5，DSH 风格）：纯格式化 helper，组件 ContextInspector.tsx / Trace.tsx / Chat.tsx 共用。
-// 只读 context.inspect / context.assembled 的结构化 manifest 与脱敏块，永远不会拿到原始提示词（除非 include_text 且 Core 已脱敏）。
+// 只读 context.inspect / context.assembled 的结构化 manifest 与文本预览块，永远不会拿到原始提示词（除非 include_text 且 Core 已处理）。
 import { t } from './i18n'
 import { coreSessionId } from './chat'
 
@@ -43,10 +43,25 @@ export function inspectRequestParams(o: { sessionId?: string | null; messageId?:
   return params
 }
 
-export const shortHash = (value?: string | null, n = 8): string => {
-  const s = String(value || '')
-  return s.length > n ? s.slice(0, n) : s
-}
+// 对应 Core context_assembler.BLOCK_SPECS。新名称仍保留可辨认的文字。
+const blockNames = new Map([
+  ['core-identity', t('核心身份')],
+  ['core-rules', t('核心规则')],
+  ['time-policy', t('时间规则')],
+  ['capability-manifest', t('能力清单')],
+  ['skill-catalog', t('技能目录')],
+  ['standing-context', t('常驻信息')],
+  ['system-extras', t('系统补充信息')],
+  ['time-context', t('当前时间')],
+  ['memory-context', t('相关记忆')],
+  ['runtime-context', t('运行环境')],
+  ['work-context', t('工作进展')],
+  ['session-context', t('会话信息')],
+  ['supervisor-snapshot', t('运行概览')],
+  ['turn-directives', t('本轮指令')],
+])
+
+export const blockNameLabel = (name: string): string => blockNames.get(name) ?? name.replace(/[-_]+/g, ' ')
 
 export const blockScopeLabel = (scope: string | null | undefined): string => {
   switch (scope) {
@@ -69,7 +84,7 @@ export const blockSkipText = (reason: string | null | undefined): string => {
 }
 
 export const blockStateLabel = (b: Pick<ContextInspectBlock, 'included' | 'skip_reason'>): string =>
-  b.included ? t('已注入') : t('已跳过') + (b.skip_reason ? ` · ${blockSkipText(b.skip_reason)}` : '')
+  b.included ? t('已载入') : t('已跳过') + (b.skip_reason ? ` · ${blockSkipText(b.skip_reason)}` : '')
 
 export const inspectTotals = (blocks: ContextInspectBlock[] | null | undefined) => {
   let included = 0, chars = 0, tokens = 0
@@ -86,10 +101,8 @@ export const inspectSummary = (r: ContextInspectResult | null | undefined): stri
   if (!r?.manifest) return t('还没有上下文记录')
   const tot = inspectTotals(r.blocks)
   const bits = [
-    r.layout ? t('布局 {0}', r.layout) : '',
-    t('{0} 个块已注入', tot.included),
-    t('{0} token', tot.tokens),
-    r.manifest_sha256 ? t('指纹 {0}', shortHash(r.manifest_sha256)) : '',
+    t('已载入 {0} 项', tot.included),
+    t('{0} 字', tot.chars),
   ].filter(Boolean)
   return bits.join(' · ')
 }
@@ -125,5 +138,5 @@ export const storageVersionItems = (v: StorageVersionsLike | null | undefined): 
 export const storageVersionsLine = (v: StorageVersionsLike | null | undefined): string | null => {
   const items = storageVersionItems(v)
   if (!items.length) return null
-  return items.map((it) => it.key === 'main' ? t('主库 v{0}', it.version) : t('Agent 会话库 v{0}', it.version)).join(' · ')
+  return items.map((it) => it.key === 'main' ? `数据版本 ${it.version}` : `会话版本 ${it.version}`).join(' · ')
 }

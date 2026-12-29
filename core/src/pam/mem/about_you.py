@@ -17,9 +17,10 @@ from .. import prompts
 from ..base import design, schedule as sch
 from ..jobs.pipeline import NO_CHANGE, S, Workflow, obj
 from ..store.events import MEMORY_UPDATED
+from ..store.db import write_off_loop
 from ..base.textsim import overlap
 from . import memory_commit as mc
-from .memory import sensitivity_of
+from .memory import display_brand, sensitivity_of
 from .memory_portrait import HYP, Portrait, clip
 
 if TYPE_CHECKING:
@@ -81,7 +82,8 @@ class AboutYou:
         sents = [s for s in m.get("sentences") or [] if isinstance(s, dict)]
         if "".join(str(s.get("text") or "") for s in sents) != text.replace("\n", ""):
             sents = []  # 正文被手改过 / 对不上：不给依据
-        return {"text": text, "updated_at": int(m["updated_ms"]) if text and m.get("updated_ms") else None, "auto": bool(m.get("auto", True)), "sentences": sents}
+        shown = [{**s, "text": display_brand(s["text"]), "lines": [display_brand(ln) for ln in s.get("lines") or []]} for s in sents]
+        return {"text": display_brand(text), "updated_at": int(m["updated_ms"]) if text and m.get("updated_ms") else None, "auto": bool(m.get("auto", True)), "sentences": shown}
 
     def today(self) -> str:
         return datetime.now(sch.get_tz(self.cfg.timezone or None)).strftime("%Y-%m-%d")
@@ -182,7 +184,7 @@ class AboutYou:
         return ""
 
     async def run_if_due(self, trigger: str = "review") -> dict:
-        why = self.due()
+        why = await write_off_loop(self.due)
         if not why:
             return {"outcome": "idle", "summary": "", "why": ""}
         return {**(await self.run(trigger=trigger)), "why": why}
@@ -201,8 +203,9 @@ class AboutYou:
             return wf.end("already_today", "今天已经写过")
         from .memory_files import profile_body
 
-        mine = profile_body(self.ws.read("USER.md") or "")  # 他自己手写的：给模型当「不要重复也不要矛盾」的参照，不被覆盖
-        user, mem, chat = self.memory_lines("USER.md"), self.memory_lines("MEMORY.md"), self.chat_lines()
+        mine = display_brand(profile_body(self.ws.read("USER.md") or ""))  # 他自己手写的：给模型当「不要重复也不要矛盾」的参照，不被覆盖
+        user, mem, chat = await write_off_loop(
+            lambda: (self.memory_lines("USER.md"), self.memory_lines("MEMORY.md"), self.chat_lines()))
         wf.code("collect", {"user_chars": len(user), "memory_chars": len(mem), "chat_lines": chat.count("\n") + bool(chat)})
         body = "".join(ln for ln in (user + "\n" + mem + "\n" + chat).splitlines() if not ln.lstrip().startswith("#"))
         if len(re.sub(r"[\-*+\s（）()：:]", "", body)) < int(pol("page.about_min_chars", 20)):

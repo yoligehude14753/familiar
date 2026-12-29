@@ -13,6 +13,7 @@
 // 纯 Kotlin，测试：hands/ForegroundGuardTest.kt
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import dev.yoli.pam.hands.mika.ActResult
 import dev.yoli.pam.hands.mika.MikaAction
 import dev.yoli.pam.hands.mika.MikaPort
@@ -54,8 +55,8 @@ class ForegroundGuard(
         data object Ok : Verdict()
         /** 前台不是目标：先把 [pkg] 拉回前台（调用方做完要 [pulled]），原动作不做 */
         data class Pull(val pkg: String) : Verdict()
-        /** 前台不是目标且拉不了：不做，交回；[reason] 里 {fg} {target} 是包名占位，由调用方换成用户看得懂的名字 */
-        data class Stop(val reason: String) : Verdict()
+        /** 前台不是目标且拉不了，交给用户切回目标应用。 */
+        data class Stop(val target: String?) : Verdict()
     }
 
     private val declared: Set<String> = declared.filter { it.isNotBlank() && it !in config.never }.toCollection(LinkedHashSet())
@@ -84,13 +85,13 @@ class ForegroundGuard(
         if (foreground != null && foreground in ok) return Verdict.Ok
         val target = pullTarget()
         if (target != null && pulls < config.maxPulls) return Verdict.Pull(target)
-        return handBack(foreground)
+        return handBack()
     }
 
     /** 停下交回：他答复回来后重新给拉回的机会，不把次数耗在同一次交回上 */
-    @Synchronized fun handBack(foreground: String?): Verdict.Stop {
+    @Synchronized fun handBack(): Verdict.Stop {
         pulls = 0
-        return Verdict.Stop(stopReason(foreground, pullTarget()))
+        return Verdict.Stop(pullTarget())
     }
 
     @Synchronized fun pulled() { pulls++ }
@@ -99,13 +100,6 @@ class ForegroundGuard(
     @Synchronized fun opened(pkg: String?) {
         if (pkg.isNullOrBlank() || pkg in config.never || pkg in config.systemAllow) return
         opened += pkg
-    }
-
-    private fun stopReason(foreground: String?, target: String?): String {
-        val fg = foreground?.let { "「{fg}」" } ?: "别的界面（读不到是哪个 App）"
-        return if (target != null) "手机现在停在$fg，不是这件任务要操作的「{target}」。为了不误操作你正在用的 App，Familiar 没有点任何东西。" +
-            "你用完后告诉我，我会把{target}拉回前台接着做。"
-        else "手机现在停在$fg，而这件任务还没有打开过要操作的 App（也没有指定是哪个）。Familiar 没有点任何东西；告诉我要在哪个 App 里做，我再接着做。"
     }
 
     companion object {
@@ -127,26 +121,30 @@ internal suspend fun guardedAct(
     guard: ForegroundGuard, a: MikaAction, foreground: suspend () -> String?, name: (String) -> String,
     note: suspend (String) -> Unit, act: suspend (MikaAction) -> ActResult,
 ): ActResult {
-    fun shown(text: String, fg: String?, target: String?) = text.replace("{fg}", fg?.let(name) ?: "未知").replace("{target}", target?.let(name) ?: "目标 App")
-    suspend fun stop(fg: String?, v: ForegroundGuard.Verdict.Stop): ActResult {
-        val q = shown(v.reason, fg, guard.targets.firstOrNull())
-        note("前台核对：$q")
+    fun stop(v: ForegroundGuard.Verdict.Stop): ActResult {
+        val target = v.target
+        val label = target?.let(name)
+        val q = when {
+            target == null -> phoneText(R.string.phone_step_choose_app)
+            label == target -> phoneText(R.string.phone_step_return_app)
+            else -> phoneText(R.string.phone_step_switch_back, phoneAppName(label))
+        }
         return ActResult(true, true, handoff = q)
     }
     val fg = foreground()
     when (val v = guard.check(a, fg)) {
         ForegroundGuard.Verdict.Ok -> {}
-        is ForegroundGuard.Verdict.Stop -> return stop(fg, v)
+        is ForegroundGuard.Verdict.Stop -> return stop(v)
         is ForegroundGuard.Verdict.Pull -> {
             guard.pulled()
-            note("前台核对：现在是「${fg?.let(name) ?: "别的界面"}」，不是要操作的「${name(v.pkg)}」，没有点；把它拉回前台一次")
+            note(phoneText(R.string.phone_step_switching, phoneAppName(name(v.pkg))))
             val r = act(MikaAction.OpenApp(v.pkg))
             if (r.handoff != null) return r // 拉回时又弹出系统确认：照它交给用户
             val after = if (r.ok) foreground() else null
             if (after != null && guard.check(a, after) == ForegroundGuard.Verdict.Ok) {
-                return ActResult(true, true, "刚才前台不是「${name(v.pkg)}」，原来那一步没有做；已把它拉回前台，请按现在这一屏重新决定下一步")
+                return ActResult(true, true, phoneText(R.string.phone_step_recovered_screen, phoneAppName(name(v.pkg))))
             }
-            return stop(after, guard.handBack(after))
+            return stop(guard.handBack())
         }
     }
     val r = act(a)

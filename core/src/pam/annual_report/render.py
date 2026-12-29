@@ -1,6 +1,6 @@
 # 年度报告渲染层（v3）：把一份 census 与叙事 / 语义 / 主题 / 视角注入「自包含 6 屏 HTML」。
 # 口径（渲染契约见 docs/design/annual-report.md；五屏结构由 narrative 给出，这里只做纯展示）：
-#   - 6 屏：p1 年度账单 · p2 年度搭档 · p3 时间节律 · p4 年度人格 · p5 年度硬件 · p6 岁末来信；
+#   - 6 屏：p1 年度账单 · p2 年度搭档 · p3 时间节律 · p4 年度人格 · p5 Agent Computer · p6 岁末来信；
 #     没有脱敏开关、没有雷达图、没有置信度；
 #   - templates/wrapped.html 是唯一渲染源：纯自包含、零外链、零 `<script src=`；
 #   - 唯一注入点是 `<script id="pam-wrapped-data" type="application/json">__PAM_WRAPPED_DATA__</script>`，
@@ -27,9 +27,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from . import localization
+from . import localization, privacy, semantics
 from .billing import public_price_source
 from .brand_marks import has_mark, mark_for
+from .census import UNNAMED_PROJECT_LABEL, _strip_harness_injected, _year_days
 from .pricing import BRAND_UNKNOWN, agent_brand_id, model_brand_id
 from .privacy import PROMPT_EVENT_INDEX_KEY
 from .themes import is_english_prompt
@@ -71,22 +72,26 @@ QUOTE_SOURCES = ("user", "fact")
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "wrapped.html"
 ASSETS_PATH = Path(__file__).resolve().parent / "assets"
 
-# 静态 WebP 资源占位符（模板里每个占位符只放一次，渲染时全部替换成 data URI）。
+# 静态 WebP 资源占位符。机身图按 P5 的实际机型只内嵌一张。
 _ASSET_PLACEHOLDERS: tuple[tuple[str, str], ...] = (
     ("__PAM_ASSET_MILI_2X2__", "mili_sprite_2x2.webp"),
     ("__PAM_ASSET_MILI_EXTRA__", "mili_extra_3x1.webp"),
     ("__PAM_ASSET_MILI_PEEK__", "mili_peek.webp"),
     ("__PAM_ASSET_MILI_DUO__", "mili_duo.webp"),
     ("__PAM_ASSET_DEVICE_MILI__", "device_mili.webp"),
+    ("__PAM_ASSET_DEVICE_LONG_MILI__", "device_long_mili.webp"),
 )
 
 
 @lru_cache(maxsize=1)
 def _load_v3_assets() -> dict[str, str]:
-    """读取 5 张静态 WebP 并转成 `data:image/webp;base64,...`（模板零外链）。"""
+    """内嵌静态 WebP，长机身插图尚未随包提供时沿用紧凑机身。"""
     assets: dict[str, str] = {}
     for placeholder, filename in _ASSET_PLACEHOLDERS:
-        raw = (ASSETS_PATH / filename).read_bytes()
+        path = ASSETS_PATH / filename
+        if filename == "device_long_mili.webp" and not path.is_file():
+            path = ASSETS_PATH / "device_mili.webp"
+        raw = path.read_bytes()
         assets[placeholder] = "data:image/webp;base64," + base64.b64encode(raw).decode("ascii")
     return assets
 
@@ -225,24 +230,41 @@ def _brand_marks_of(rows: Any, kind: str) -> dict[str, Any]:
     return table
 
 
-def _brands_block(data: dict[str, Any]) -> dict[str, Any]:
+def _brands_block(data: dict[str, Any], *, ranking: str = "all") -> dict[str, Any]:
     """`{agent: {…}, model: {…}}`：两侧命名空间分开，键是 brand_id 原样。
 
     挂在 `census.brands` 而不是 payload 顶层：payload 的顶层键集是冻结契约（`{census, narrative,
     semantics, themes, angles, lang, theme}` 七个，`test_render*` 都在断言它），图标表是渲染期查表用的
     数据，跟 census 一起走这块，不另开顶层键。
     """
-    return {
-        "agent": _brand_marks_of(data.get("agents"), "agent"),
-        "model": _brand_marks_of(data.get("models"), "model"),
-    }
+    def marks(key: str, kind: str) -> dict[str, Any]:
+        rows = data.get(key)
+        if ranking == "all" or not isinstance(rows, list):
+            return _brand_marks_of(rows, kind)
+        # paint2 先滤掉无效行，再按可用的统计量排名。旧版无账单视图，保留两种榜首。
+        ranked = []
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            names = {str(value or "").strip().lower() for value in (row.get("name"), row.get("id") or row.get("model"))}
+            if names == {""} or names & {"unknown", "synthetic", "<synthetic>", "未标注模型"}:
+                continue
+            if _number(row, "tokens") > 0 or _number(row, "sessions") > 0:
+                ranked.append(row)
+        ranked.sort(key=lambda row: _number(row, "sessions"), reverse=True)
+        selected = ranked[:5] if ranking != "tokens" else []
+        if ranking != "sessions":
+            ranked.sort(key=lambda row: _number(row, "tokens"), reverse=True)
+            selected.extend(ranked[:5])
+        return _brand_marks_of(selected, kind)
+
+    return {"agent": marks("agents", "agent"), "model": marks("models", "model")}
 
 
 def _census(value: Any) -> dict[str, Any]:
     """归一化 census：非映射就当空盘，并补齐 `empty` 布尔位 + 热力图档位。
 
-    `generated_at` 是页面“扫描开始于”的唯一时间来源：旧报告 / 手工夹具缺这个键时保留空串，
-    页面省略时间——渲染 / 重新出图没有发生新采集，不能用当前时钟冒充采集时间。
+    `generated_at` 保留原始采集时间供核对和来信落款使用，缺失时不补当前时钟。
     """
     data: dict[str, Any] = dict(value) if isinstance(value, Mapping) else {}
     raw_generated = data.get("generated_at")
@@ -252,6 +274,12 @@ def _census(value: Any) -> dict[str, Any]:
     flag = data.get("empty")
     data["empty"] = flag if isinstance(flag, bool) else _looks_empty(data)
     data = _brands(_with_heatmap_levels(_finite(_scrub(data))))
+    # 访客重渲染直接读取旧 HTML，未经过本版 census 的事件筛选。
+    activity = data.get("activity")
+    night = activity.get("latest_night") if isinstance(activity, dict) else None
+    if isinstance(night, dict) and "text" in night:
+        text = _strip_harness_injected(night["text"])
+        night["text"] = "" if privacy.is_non_evidence_text(text) else text
     data["brands"] = _brands_block(data)
     return data
 
@@ -321,6 +349,20 @@ def _with_heatmap_levels(data: dict[str, Any]) -> dict[str, Any]:
     quantiles = activity.get("heatmap_quantiles")
     cuts = list(quantiles) if isinstance(quantiles, (list, tuple)) else []
     patched = dict(activity)
+    # 旧版报告可能只保存了逐日数据。沿用采集时的口径：按场次计活跃，按用量选最忙日。
+    daily = {cell["date"]: (count, usage) for cell, count, usage in zip(heatmap, sessions, tokens)
+             if isinstance(cell, Mapping) and isinstance(cell.get("date"), str) and cell["date"]}
+    active = sorted(day for day, (count, _) in daily.items() if count > 0)
+    if active:
+        from .census import _longest_run
+        if not patched.get("days_active"):
+            patched["days_active"] = len(active)
+        if not patched.get("streak_days"):
+            patched["streak_days"] = len(_longest_run(active))
+    if daily and not (patched.get("busiest_day") or {}).get("date"):
+        busiest = min(daily, key=lambda day: (-daily[day][1], day))
+        if daily[busiest][1] > 0:
+            patched["busiest_day"] = {"date": busiest}
     patched["heatmap_quantiles"] = [_finite(float(c)) for c in cuts if isinstance(c, (int, float))] or \
         [_quantile_point(sorted(t for t in tokens if t > 0), q) for q in QUANTILES]
     patched["heatmap_levels"] = _heatmap_levels(tokens, patched["heatmap_quantiles"], sessions)
@@ -382,7 +424,7 @@ def _theme(value: Any) -> str:
 def _ensure_v3_angles(angles_block: dict[str, Any], census_block: Mapping[str, Any],
                       semantic_block: Mapping[str, Any], topics: Mapping[str, Any],
                       language: str) -> None:
-    """补齐 P4 年度人格 / P5 年度硬件的展示层数据。
+    """补齐 P4 年度人格 / P5 Agent Computer 的展示层数据。
 
     优先复用调用方已有的 `angles["persona_v3"]` / `angles["hardware_v3"]`，其次退回
     `census` 里同名键；都缺失且盘面非空时用确定性构建器补齐（不调用 LLM）。
@@ -393,6 +435,53 @@ def _ensure_v3_angles(angles_block: dict[str, Any], census_block: Mapping[str, A
             existing = census_block.get(key)
         if isinstance(existing, Mapping):
             angles_block[key] = _finite(_scrub(dict(existing)))
+            if key == "hardware_v3":
+                from . import hardware_v3
+
+                card = angles_block[key]
+                card["footer_note"] = ""
+                # 访客重渲染旧年报时，按原来的统计重建旧配置列和任务列，不重新采集。
+                labels = [str(row[0]) for row in card.get("facts") or [] if isinstance(row, list) and row]
+                evidence = card["evidence"] if isinstance(card.get("evidence"), dict) else {}
+                outer = census_block.get("detected_machine")
+                raw_local = census_block.get("hardware_local")
+                id_sources = (evidence, outer, raw_local)
+                machine = hardware_v3._local_machine(evidence, outer=outer)
+                local = card.get("mode") == "local"
+                column = ("本地推理", "Local Runs") if local else ("流畅并发", "Streams")
+                measured = evidence.get("task_count" if local else "workstation_tier")
+                copy = [str(card.get(k, "")) for k in ("title", "lead", "panel_title", "body")]
+                values = [str(row[1]) for row in card.get("facts") or [] if isinstance(row, list) and len(row) > 1]
+                # 旧卡的最高频任务也可能叫“本地推理”，仅凭列名识别不出它显示的是分项数。
+                stale_local = False
+                if local:
+                    en = language == "en"
+                    title = hardware_v3.LOCAL_TITLE_EN if en else hardware_v3.LOCAL_TITLE
+                    form = hardware_v3._device_form(evidence)
+                    if form == "compact":
+                        form = hardware_v3._device_form(machine)
+                    has_specs = measured is not None or bool(evidence.get("device_model") or machine)
+                    stale_local = card.get("title") != title or (has_specs and card.get("device_form") != form)
+                    if ("machine" in evidence or any(k in evidence for k in hardware_v3._MACHINE_NAMES)
+                            or any(hardware_v3._mentions_machine(str(evidence.get(k) or ""), *id_sources)
+                                   for k in ("device_model", "top_task_label", "top_task_label_en"))):
+                        stale_local = True
+                    if measured is not None:
+                        total = hardware_v3._compact_count(hardware_v3._as_int(measured), en)
+                        stale_local = stale_local or len(values) < 3 or values[2] != total
+                # 带宽的单位有斜杠，其他字段仍按原规则检查。
+                values = [v for v in values if not re.fullmatch(r"\d+(?:\.\d+)? [GT]B/s", v)]
+                visible = " ".join(copy + labels + values)
+                if local and any(privacy.is_sensitive_project(str(value or "")) for value in (
+                        visible, evidence.get("top_task_label"), evidence.get("top_task_label_en"))):
+                    stale_local = True
+                if (stale_local or (measured and labels and labels[-1] not in column)
+                        or hardware_v3._PRIVATE_COPY.search(visible) or hardware_v3._mentions_machine(visible, *id_sources)):
+                    angles_block[key] = hardware_v3.build_hardware(
+                        dict(census_block), dict(semantic_block), dict(topics),
+                        local_hardware=evidence if local else None, detected_machine=machine, lang=language)
+                elif machine is not None:
+                    evidence["detected_machine"] = hardware_v3._machine_specs(machine, language, *id_sources)
             continue
         if census_block.get("empty"):
             continue
@@ -407,28 +496,49 @@ def _ensure_v3_angles(angles_block: dict[str, Any], census_block: Mapping[str, A
         angles_block[key] = _finite(_scrub(value))
 
 
-def _strip_full_letter(angles_block: dict[str, Any], narrative_block: dict[str, Any],
-                       language: str) -> None:
-    """导出 / 分享默认隐藏完整来信：保留卡面开头摘录，彻底剥掉全文。"""
-    raw_letter = angles_block.get("letter")
-    p5 = narrative_block.get("p5")
-    if not isinstance(raw_letter, str) and isinstance(p5, Mapping):
-        raw_letter = p5.get("letter")
-    preview = angles_block.get("letter_preview")
-    if (not isinstance(preview, str) or not preview.strip()) and isinstance(p5, Mapping):
-        p5_preview = p5.get("letter_preview")
-        if isinstance(p5_preview, str) and p5_preview.strip():
-            preview = p5_preview
-    if (not isinstance(preview, str) or not preview.strip()) and isinstance(raw_letter, str) and raw_letter.strip():
-        from . import angles as angles_module
-        preview = angles_module.extract_letter_preview(raw_letter, language)
-    if isinstance(preview, str) and preview.strip():
-        angles_block["letter_preview"] = preview
-    angles_block.pop("letter", None)
-    if isinstance(p5, Mapping):
-        patched = dict(p5)
-        patched.pop("letter", None)
-        narrative_block["p5"] = patched
+def _trim_project_names(census: dict, semantic: dict, angles: dict) -> None:
+    """只缩短卡片生成后留在 HTML 里的超长项目名和项目 ID 副本，不改原始统计、计数、引文或来信。"""
+    def short(name: Any) -> Any:
+        return name[:63] + "…" if isinstance(name, str) and len(name) > 64 else name
+
+    def short_id(raw_id: Any) -> Any:
+        if isinstance(raw_id, str) and len(raw_id) > 64:
+            digest = hashlib.sha256(raw_id.encode("utf-8")).hexdigest()[:12]
+            return f"{raw_id[:48]}#{digest}"
+        return raw_id
+
+    projects = census.get("projects")
+    for rows in (projects.get("top") if isinstance(projects, dict) else None, semantic.get("projects")):
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    if "name" in row:
+                        row["name"] = short(row["name"])
+                    if "id" in row:
+                        row["id"] = short_id(row["id"])
+                    if "record_id" in row:
+                        row["record_id"] = short_id(row["record_id"])
+    activity = census.get("activity")
+    if isinstance(activity, dict):
+        for key in ("busiest_day", "latest_night"):
+            row = activity.get(key)
+            if isinstance(row, dict):
+                if "project" in row:
+                    row["project"] = short(row["project"])
+                if "project_id" in row:
+                    row["project_id"] = short_id(row["project_id"])
+    persona = angles.get("persona_v3")
+    evidence = persona.get("evidence") if isinstance(persona, dict) else None
+    signals = evidence.get("signals") if isinstance(evidence, dict) else None
+    if isinstance(signals, dict):
+        if isinstance(signals.get("top_projects"), list):
+            signals["top_projects"] = [short(name) for name in signals["top_projects"]]
+        night = signals.get("latest_night")
+        if isinstance(night, dict):
+            if "project" in night:
+                night["project"] = short(night["project"])
+            if "project_id" in night:
+                night["project_id"] = short_id(night["project_id"])
 
 
 def boot_payload(census: Any, narrative: Any, *, semantic: Any = None, themes: Any = None,
@@ -447,14 +557,59 @@ def boot_payload(census: Any, narrative: Any, *, semantic: Any = None, themes: A
     census_block = _census(census)
     narrative_block = _narrative(narrative, language)
     semantic_block = _block(semantic, "semantics")
+    # 语义层允许用泛称保留日期。卡片缺原话时，只能展示具体任务名。
+    night = semantic_block.get("latest_night")
+    if isinstance(night, dict):
+        name = str(night.get("name") or "").strip()
+        # 旧盘面可能把聚合标签当路径，再给末段加上任务名后缀。
+        base = name.removesuffix(" 的事").removesuffix(" work")
+        if name in (semantics.DEFAULT_NIGHT, semantics.DEFAULT_NIGHT_EN) or privacy.is_placeholder_project(base) or base in (
+            UNNAMED_PROJECT_LABEL, *UNNAMED_PROJECT_LABEL.split("/"),
+            localization.unnamed_project_label("zh"), localization.unnamed_project_label("en"),
+        ):
+            night.pop("name", None)
     angles_block = _angles_block(angles)
     _ensure_v3_angles(angles_block, census_block, semantic_block, topics, language)
-    if include_full_letter:
-        angles_block["letter_full_included"] = True
+    _trim_project_names(census_block, semantic_block, angles_block)
+    # 旧报告也只注入整理后的卡片，不保留原始设备快照和重复的旧文案。
+    for key in ("hardware_v3", "hardware_local", "detected_machine"):
+        census_block.pop(key, None)
+    p5 = narrative_block.get("p5")
+    p5 = p5 if isinstance(p5, dict) else {}
+    raw_letter = angles_block.get("letter") or p5.get("letter")
+    include = include_full_letter is True
+    if angles_block.get("letter") or not include:
+        p5.pop("letter", None)
+    angles_block["letter_full_included"] = include
+    if include:
+        angles_block.pop("letter_export_default_hidden", None)
     else:
-        _strip_full_letter(angles_block, narrative_block, language)
-        angles_block["letter_full_included"] = False
+        # 旧版也在 p5 保存正文和摘录。访客只收到一份摘录，不能把另一份留在 JSON 里。
         angles_block["letter_export_default_hidden"] = True
+        angles_block.pop("letter", None)
+        old_preview = p5.pop("letter_preview", None)
+        if not angles_block.get("letter_preview") and isinstance(old_preview, str):
+            angles_block["letter_preview"] = old_preview
+    if isinstance(raw_letter, str) and raw_letter.strip():
+        from .angles import LETTER_PREVIEW_MAX_LINES, _letter_copy, _preview_rows, extract_letter_preview
+        preview = str(angles_block.get("letter_preview") or "")
+        if language == "en":
+            raw_letter = _letter_copy(raw_letter, language)
+            if include and "letter" in angles_block:
+                angles_block["letter"] = raw_letter
+            preview = _letter_copy(preview, language)
+        if not preview.strip() or _preview_rows(preview) > LETTER_PREVIEW_MAX_LINES:
+            opening = raw_letter if include else raw_letter.strip().splitlines()[0]
+            preview = extract_letter_preview(opening, language)
+        if not include:
+            from .angles import _clean_letter, _preview_clip, _preview_len
+            # 摘录可能规范化标点和日期、重新换行。短来信若整封放得下，只交付开头。
+            letter = _clean_letter(raw_letter, language)
+            if letter and "".join(letter.split()) in "".join(_clean_letter(preview, language).split()):
+                preview = re.split(r"\n|(?<=[。！？!?])|(?<=\.)\s+", letter, maxsplit=1)[0]
+                if preview == letter:
+                    preview = _preview_clip(letter, language, _preview_len(letter, language) // 2)
+        angles_block["letter_preview"] = preview
     return {
         "census": census_block,
         "narrative": narrative_block,
@@ -562,12 +717,7 @@ def render_html(census: Any, narrative: Any, *, semantic: Any = None, themes: An
 
 
 def guest_html(body: bytes, *, include_full_letter: bool = False) -> bytes | None:
-    """owner 侧访客分享 / 导出渲染：默认 ``include_full_letter=False``，显式 ``True`` 才保留完整长信。
-
-    - 普通（无 ``pam-wrapped-data`` 注入点）HTML 原样返回，由 owner 边界保证不会把普通产物
-      当成可访客读取的年报；
-    - 已识别的年报 HTML 重渲染失败 / payload 损坏 / 缺少 census 时返回 ``None``，
-      绝不回退到含完整长信的原始字节。"""
+    """访客和导出默认只含摘录。无法解析的年报拒绝交付，普通 HTML 原样返回。"""
     if not isinstance(body, (bytes, bytearray)):
         return None
     raw = bytes(body)
@@ -579,7 +729,7 @@ def guest_html(body: bytes, *, include_full_letter: bool = False) -> bytes | Non
         return raw
     found = list(_DATA_SCRIPT_RE.finditer(text))
     if not found:
-        return raw
+        return None if "pam-wrapped-data" in text else raw
     if len(found) != 1:
         return None
     try:
@@ -597,7 +747,7 @@ def guest_html(body: bytes, *, include_full_letter: bool = False) -> bytes | Non
             angles=payload.get("angles") or {},
             lang=payload.get("lang") or "zh",
             theme=payload.get("theme") or "auto",
-            include_full_letter=bool(include_full_letter),
+            include_full_letter=include_full_letter,
         )
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError,
             UnicodeError, LookupError, ArithmeticError, ImportError):
@@ -605,6 +755,35 @@ def guest_html(body: bytes, *, include_full_letter: bool = False) -> bytes | Non
     if not isinstance(html, str) or not html:
         return None
     return html.encode("utf-8")
+
+
+def _inline_census(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """保留完整统计和榜单，只把 HTML 需要的图标与热图档位写进文件。"""
+    data = dict(payload["census"])
+    billing = (payload.get("narrative") or {}).get("billing")
+    usage = data.get("tokens") or {}
+    ranking = "both"
+    if isinstance(billing, Mapping) and isinstance(usage, Mapping):
+        total = billing.get("total")
+        exact = (isinstance(total, Mapping) and total.get("available") is True and _number(total, "value") > 0
+                 and not (usage.get("estimated") or usage.get("estimated_sessions") or _number(data, "scan.estimated_sessions"))
+                 and usage.get("status") not in ("estimated", "partial", "missing", "unverified"))
+        ranking = "tokens" if exact else "sessions"
+    data["brands"] = _brands_block(data, ranking=ranking)
+    activity = data.get("activity")
+    year = str(data.get("year") or "")
+    if isinstance(activity, Mapping) and re.fullmatch(r"[1-9]\d{3}", year):
+        heat = activity.get("heatmap")
+        levels = activity.get("heatmap_levels") or []
+        # 省略日期后模板按日历下标取色。先把档位映射回日期，缺日或重日仍保留原表。
+        if isinstance(heat, list) and len(heat) in (365, 366) and len(levels) == len(heat):
+            days = _year_days(int(year))
+            by_day = {row["date"]: level for row, level in zip(heat, levels)
+                      if isinstance(row, Mapping) and isinstance(row.get("date"), str)}
+            if len(days) == len(heat) and by_day.keys() == set(days):
+                data["activity"] = dict(activity, heatmap_levels=[by_day[day] for day in days])
+                del data["activity"]["heatmap"]
+    return data
 
 
 def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[str, str | None]:
@@ -626,11 +805,18 @@ def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[s
     if language == "en":
         localized = localized.replace('<html lang="zh"', '<html lang="en"', 1)
     assets = _load_v3_assets()
+    angles = payload.get("angles") or {}
+    hw = angles.get("hardware_v3") or {}
+    evidence = hw.get("evidence")
+    form = hw.get("device_form") or (evidence.get("device_form") if isinstance(evidence, Mapping) else None)
+    unused = {"__PAM_ASSET_DEVICE_MILI__" if form == "long_box" else "__PAM_ASSET_DEVICE_LONG_MILI__"}
+    if (angles.get("persona_v3") or {}).get("art") not in ("dispatch", "collect", "lab"):
+        unused.add("__PAM_ASSET_MILI_EXTRA__")
     for placeholder, _filename in _ASSET_PLACEHOLDERS:
         if placeholder not in localized:
             raise RuntimeError(f"模板里缺少静态资源占位符：{placeholder}")
-        localized = localized.replace(placeholder, _asset_js_uri(assets[placeholder]))
-    html = localized.replace(PLACEHOLDER, _dumps(payload))
+        localized = localized.replace(placeholder, "" if placeholder in unused else _asset_js_uri(assets[placeholder]))
+    html = localized.replace(PLACEHOLDER, _dumps({**payload, "census": _inline_census(payload)}))
     script = render_script_source(text) if sidecar is True else None
     name = sidecar_name(script) if script is not None else (str(sidecar) if sidecar else "")
     html = html.replace(SIDECAR_PLACEHOLDER, name)

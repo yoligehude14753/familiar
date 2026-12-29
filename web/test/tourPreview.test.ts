@@ -1,6 +1,6 @@
 // 干什么：导览的预制演示数据（src/lib/tourPreview.ts；计划 §三 WP-3 那张表）：
 //   ① 数字与标点逐字：1,280 / 690 / 310 / 240、2026-06 / 2026-08 / 2026-10 / 2026-09、更新于 刚刚 / 3 分钟前 / 12 分钟前 / 今天 09:20；
-//      第 2 步 3 行目标的状态与「从 {tool} 发现 · {project} · {月日}」；第 3 步 5 段气泡（含 3 条编号事项）；
+//      第 2 步 3 行目标的状态与「从 {tool} 发现 · {project} · {月日}」；第 3 步复用三项目标的只读进展卡；
 //   ② 字段与真实组件一致：Source 行能直接喂给 DataSources 的 SourceRow，Goal 行的 LoopMark / handoffLine 走真实格式化函数；
 //   ③ 零写入：这个模块没有 client、没有 RPC、没有副作用；把 Core client mock 成「一调就炸」的桩，
 //      跑完导览（门禁 → 三步 → 收尾）也只出现 onboarding.complete 那一条写，且预制数据的读取一次都不碰 client。
@@ -12,7 +12,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   TOUR_CHAT_PLACEHOLDER, TOUR_CHAT_REPLY, TOUR_CHAT_USER, TOUR_GOALS, TOUR_GOALS_HEAD, TOUR_PHONE_ACTION, TOUR_PHONE_BODY, TOUR_PHONE_DISMISS,
-  TOUR_PHONE_TITLE, TOUR_SAMPLE, TOUR_SOURCE_GROUP, TOUR_SOURCES, tourGoalMark, tourGoalMeta, tourSource, tourUpdatedLine,
+  TOUR_PHONE_TITLE, TOUR_SOURCE_GROUP, TOUR_SOURCES, tourGoalMark, tourGoalMeta, tourSource, tourUpdatedLine,
 } from '../src/lib/tourPreview'
 import { completeOnboarding, gateOpen, tourBegin, tourFinish, tourNext, type TourRun } from '../src/lib/onboarding'
 import { finishedText, loopLine, loopOn, waitingYou } from '../src/lib/goalLoop'
@@ -39,7 +39,7 @@ test('第 1 步 4 行：名称 / 「已读 N 个会话，最早到 YYYY-MM」/ �
   // 组名不许在导览里另抄一份：它就是数据源页的那一份（lib/sources.ts 的 PLATFORMS），两边按同一个 key 取同一个词
   assert.equal(TOUR_SOURCE_GROUP, groupSources([{ platform: 'core' }])[0].label, '分组标题照 lib/sources.ts 的原生平台分组')
   assert.equal(TOUR_SOURCE_GROUP, '这台电脑上的 Familiar', '术语表口径：要分清机器时写「这台电脑上的 Familiar」')
-  assert.ok(!TOUR_SOURCE_GROUP.includes('主机'), '用户实机反馈点名的那句「Familiar 主机」不许再出现')
+  assert.ok(!TOUR_SOURCE_GROUP.includes('Familiar 主机'), '用户实机反馈点名的那句「Familiar 主机」不许再出现')
 })
 
 test('字段与真实 SourceRow 一致：platform=core（落「这台电脑上的 Familiar」组）、progress_text 原样、没有 last_synced_at', () => {
@@ -82,24 +82,20 @@ test('第 2 步的状态字走真实判据：1/3 行 loopLine(running)=正在做
   assert.equal(tourGoalMark(kansai.loop), '等你定')
 })
 
-// ---------- ③ 第 3 步：5 段气泡逐字 ----------
-
-test('第 3 步：用户气泡 + 5 段 Familiar 气泡（含 3 条编号事项与「不限额」那一句）', () => {
+test('第 3 步的一句回复与三张卡片沿用目标顺序，仅待确认的行程有成品', () => {
   assert.equal(TOUR_CHAT_USER, '帮我整理一下我最近没做完的想法')
-  assert.equal(TOUR_CHAT_REPLY.length, 5)
-  assert.equal(TOUR_CHAT_REPLY[0], '翻了你在 Claude Code、Antigravity、Codex 和 DSH 里的记录，有 3 件之前停下的事，我已经在后台接着做了：')
-  assert.equal(TOUR_CHAT_REPLY[1], '1. 春节关西 6 天行程（Antigravity · 12月2日）：按地铁换乘和退改政策挑好了 3 家酒店，行程表也排完了，放着等你确认。')
-  assert.equal(TOUR_CHAT_REPLY[2], '2. 像素肉鸽数值与存档（Claude Code · 11月28日）：后台正在跑第 11 轮数值模拟和存档测试，跑完把对比表发你。')
-  assert.equal(TOUR_CHAT_REPLY[3], '3. 美股定投仓位复盘（DSH · 11月19日）：后台正在拉近 3 年回测数据，做完整理成年度调仓记录。')
-  assert.equal(TOUR_CHAT_REPLY[4], '这台电脑的额度不设上限，这三件会一直推完；有哪件想先看或改方向，直接说就行。')
-  assert.equal(TOUR_CHAT_PLACEHOLDER, '消息', '演示态输入框仍用真实组件的占位文字')
-  assert.deepEqual(TOUR_CHAT_REPLY.filter((x) => /^[123]\. /.test(x)).length, 3, '恰好 3 条编号事项')
+  assert.equal(TOUR_CHAT_REPLY, '有 3 件事还没做完，关西行程等你确认。')
+  assert.deepEqual(TOUR_GOALS.map(g => [g.title, g.card.ext, g.card.status]), [
+    ['像素肉鸽数值与存档', 'json', '第 11 轮数值模拟和存档测试进行中'],
+    ['春节关西 6 天行程', 'html', '行程表已备好，等你确认'],
+    ['美股定投仓位复盘', 'xlsx', '正在拉取近 3 年的回测数据'],
+  ])
+  assert.deepEqual(TOUR_GOALS.filter(g => g.card.ready), TOUR_GOALS.filter(g => waitingYou(g.loop)))
+  assert.doesNotMatch(TOUR_CHAT_REPLY + JSON.stringify(TOUR_GOALS), /额度|不设上限|一直推完|示例|演示|Sample/)
+  assert.equal(TOUR_CHAT_PLACEHOLDER, '消息')
 })
 
-// ---------- ④ 轻标与扫码卡文案 ----------
-
-test('轻标「示例」（en 是 Sample）与收尾轻卡的标题 / 正文 / 按钮逐字', () => {
-  assert.equal(TOUR_SAMPLE, '示例')
+test('收尾轻卡的标题 / 正文 / 按钮逐字', () => {
   assert.equal(TOUR_PHONE_TITLE, '把 Familiar 装到手机上')
   assert.equal(TOUR_PHONE_BODY, '扫码连上这台 Agent Computer，出门也能接着聊。')
   assert.equal(TOUR_PHONE_ACTION, '扫码装到手机')

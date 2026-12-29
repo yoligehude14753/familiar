@@ -30,14 +30,23 @@ def check(root, book, events, measured, *, clean=False, writes=True):
         assert tokens["measured_tokens"] == tokens["total"] == measured
         assert tokens["dimensions"]["total"]["known_sum"] == measured
         assert tokens["available"] is view["total"]["available"] is clean
-        assert cost["available"] is view["cost"]["available"] is clean
-        assert cost["priced_tokens"] == (measured if clean else 0)
-        assert cost["unpriced_tokens"] == (0 if clean else measured)
-        assert view["cost"]["has_priced_usage"] is clean
-        assert cost["priced_subtotal"] == view["cost"]["amount"] == (0.01 if clean else None)
+        assert cost["available"] is clean
+        # incomplete_rollout 只要模型有可计算价就按已知输入算钱，不再整项归零。
+        assert cost["priced_tokens"] == measured
+        assert cost["unpriced_tokens"] == 0
+        assert view["cost"]["has_priced_usage"] is (measured > 0)
+        assert view["cost"]["available"] is (clean or measured > 0)
+        if clean:
+            assert cost["priced_subtotal"] == view["cost"]["amount"] == 0.01
+        elif measured > 0:
+            assert view["cost"]["amount"] == cost["usd"] == view["cost"]["known_subtotal"]
+            assert view["cost"]["display"] == view["cost"]["known_subtotal_display"] != "—"
+        else:
+            assert view["cost"]["amount"] is None
+            assert cost["priced_subtotal"] == view["cost"]["known_subtotal"]
         assert view["cost"]["known_subtotal"] == cost["priced_subtotal"]
         assert tokens["status"] == ("derived" if clean else "partial" if measured else "missing")
-        assert cost["status"] == ("priced" if clean else "unpriced" if measured else "partial")
+        assert cost["status"] == ("priced" if clean else "partial" if measured else "partial")
 
 
 @pytest.mark.parametrize("middle", [None, -1, "bad", {}, 90000, "nested", "delta", "last", "fresh"])

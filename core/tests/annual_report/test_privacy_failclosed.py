@@ -73,7 +73,7 @@ def test_host_context_failure_blocks_generate(tmp_path, monkeypatch, collect, ex
     assert result["ok"] is False
     assert result["business_status"] == "failed"
     assert result["reason"] == "privacy_blocked"
-    assert result["note"] == rpc.PRIVACY_BLOCKED_NOTE == "隐私策略读取失败，已停止生成"
+    assert result["note"] == rpc.PRIVACY_BLOCKED_NOTE == "暂时无法读取隐私设置，未生成年报。请稍后重试。"
     assert (result["artifact_id"], result["presentation_id"], result["embed_token"], result["preview"]) == (
         None, None, None, None)
     assert result["audit_checked"] == 0 and result["audit_complete"] is False

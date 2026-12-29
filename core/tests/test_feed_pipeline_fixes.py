@@ -136,20 +136,43 @@ def _attached(app, card, text="这周的竞品动态整理好了。"):
     return app.session_store.post_agent_message("main", f"{text}\n\n{card['embed_token']}", meta={"source": "task", "job_id": "job_a4"})
 
 
+async def _feed_change(app, card, change):
+    """写锁忙时事件延后派发。等当前产物对应的事件到达，再查动态卡。"""
+    aid = card["artifact_id"]
+
+    def matches(ev):
+        payload = ev["payload"]
+        if change == "attached":
+            return ev["event"] == "delta.presentation" and payload.get("data", {}).get("artifact_id") == aid
+        return ev["event"] == "artifacts.updated" and payload.get("artifact_id") == aid and payload.get("change") == change
+
+    queue = app.bus.subscribe(matches)
+    try:
+        if change == "attached":
+            _attached(app, card)
+        elif change == "removed":
+            app.artifacts.trash(aid)
+        else:
+            app.artifacts.restore(aid)
+        await queue.get()
+    finally:
+        app.bus.unsubscribe(queue)
+
+
 async def test_artifact_restore_does_not_revive_a_card_blanked_by_forget(app):
     """删产物 → 卡 deleted=1 → 「忘掉这个话题」清空文本 → 回收站恢复产物：不能放回一张标题、正文全空的幽灵卡（台账 A4）。
     放回去的话动态页上只剩一张点开也没内容的空白卡，正是这次要消灭的那种。"""
     app.db.kv_set("output.feed_sync", "1")
     card = _card(app, "裁员周报")
-    _attached(app, card)
+    await _feed_change(app, card, "attached")
     uid = app.db.one("SELECT unit_id FROM units WHERE artifact_id=?", (card["artifact_id"],))["unit_id"]
     assert app.db.one("SELECT deleted FROM units WHERE unit_id=?", (uid,))["deleted"] == 0
-    app.artifacts.trash(card["artifact_id"])
+    await _feed_change(app, card, "removed")
     assert app.db.one("SELECT deleted FROM units WHERE unit_id=?", (uid,))["deleted"] == 1
     app.forget.execute(["裁员周报"])
     row = app.db.one("SELECT title, body_md, attachment, deleted FROM units WHERE unit_id=?", (uid,))
     assert row["deleted"] == 1 and not (row["title"] or "").strip() and not (row["body_md"] or "").strip()
-    app.artifacts.restore(card["artifact_id"])
+    await _feed_change(app, card, "restored")
     assert app.db.one("SELECT deleted FROM units WHERE unit_id=?", (uid,))["deleted"] == 1, "被遗忘清空的卡不放回"
     assert app.feed.show() == [] or all(not e["units"] for e in app.feed.show())
 
@@ -159,7 +182,7 @@ async def test_forget_keeps_a_user_deleted_card_from_becoming_restorable(app):
     原文照样清（隐私口径不变），只有这一列不被降级。"""
     app.db.kv_set("output.feed_sync", "1")
     card = _card(app, "裁员周报")
-    _attached(app, card)
+    await _feed_change(app, card, "attached")
     uid = app.db.one("SELECT unit_id FROM units WHERE artifact_id=?", (card["artifact_id"],))["unit_id"]
     app.feed.delete_unit(uid, by_user=True)
     assert app.db.one("SELECT deleted FROM units WHERE unit_id=?", (uid,))["deleted"] == 2
@@ -167,8 +190,8 @@ async def test_forget_keeps_a_user_deleted_card_from_becoming_restorable(app):
     row = app.db.one("SELECT title, body_md, deleted FROM units WHERE unit_id=?", (uid,))
     assert row["deleted"] == 2, "用户删的卡不能被降级成「系统收掉」"
     assert not (row["title"] or "").strip() and not (row["body_md"] or "").strip()
-    app.artifacts.trash(card["artifact_id"])
-    app.artifacts.restore(card["artifact_id"])
+    await _feed_change(app, card, "removed")
+    await _feed_change(app, card, "restored")
     assert app.db.one("SELECT deleted FROM units WHERE unit_id=?", (uid,))["deleted"] == 2
     assert app.feed.show() == [] or all(not e["units"] for e in app.feed.show())
 

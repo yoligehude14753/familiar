@@ -274,7 +274,8 @@ class DataOperation:
                     of(app).pending = pending_record(kind=self.kind, backup_id=self.backup_id, op_id=self.op_id,
                                                      phase=self.phase)
                     self.error = self._rpc_error(
-                        "internal", f"{OP_NAME.get(self.kind, self.kind)}失败，回退也没成功。开始前的备份还在：设置 › 数据控制 › 自动备份 里能看到")
+                        "internal", "The operation failed and the previous data could not be restored. Find the backup in Settings › Backup & reset › Automatic backups."
+                        if app.cfg.language == "en" else f"{OP_NAME.get(self.kind, '操作')}失败，未能恢复原数据。请到设置 › 备份与重置 › 自动备份查看操作前的备份。")
                 else:
                     self.phase = PHASE_ROLLED_BACK
                     self.audit("rolled_back")

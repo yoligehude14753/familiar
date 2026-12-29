@@ -1,29 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Pending recovery from an interrupted data swap (data.recovery.status / data.recovery.decide):
-     wording matches web pages/DataControls.tsx RecoveryPanel sentence by sentence. -->
+<!-- After an interruption, keep the current data or restore a backup. -->
 <resources>
-    <string name="rcv_title">Last data swap didn’t finish</string>
-    <string name="rcv_what_legacy">The last data swap didn’t finish and left a record from an older version. Familiar can’t tell whether the swap happened or whether new content arrived after a cancel, so it won’t roll back on its own.</string>
-    <string name="rcv_what_rollback">The last data swap failed, and the rollback didn’t go through either. Your current data and the backup from before it started are both still here; you need to pick one.</string>
-    <string name="rcv_what_rollback_phase_fmt">The last data swap failed (%1$s), and the rollback didn’t go through either. Your current data and the backup from before it started are both still here; you need to pick one.</string>
-    <string name="rcv_what_phase_fmt">The last data swap stopped at “%1$s” without a conclusion. You need to pick one.</string>
-    <string name="rcv_what_any">The last data swap had no conclusion. You need to pick one.</string>
-    <string name="rcv_phase_prepared">Nothing changed yet</string>
-    <string name="rcv_phase_applying">Swapping data</string>
-    <string name="rcv_phase_committed">Swapped, not wrapped up</string>
-    <string name="rcv_phase_rolled_back">Rolled back, not wrapped up</string>
-    <string name="rcv_held">Until you pick one, writing is closed: chat, memory and files are read-only.</string>
-    <string name="rcv_backup_fmt">Backup you can go back to: %1$s · %2$s</string>
-    <string name="rcv_backup_none">This leftover has no usable backup, so you can only keep the current data.</string>
+    <string name="rcv_title">Data recovery was interrupted</string>
+    <string name="rcv_what_legacy">It’s unclear whether your data was replaced. Choose which data to keep.</string>
+    <string name="rcv_what_rollback">Familiar could not restore your previous data automatically. Choose which data to keep.</string>
+    <string name="rcv_what_rollback_phase_fmt">Recovery stopped at “%1$s”. Familiar could not restore your previous data automatically.</string>
+    <string name="rcv_what_phase_fmt">Recovery stopped at “%1$s”. Choose which data to keep.</string>
+    <string name="rcv_what_any">Choose which data to keep.</string>
+    <string name="rcv_phase_prepared">Preparing to restore</string>
+    <string name="rcv_phase_applying">Restoring data</string>
+    <string name="rcv_phase_committed">Data replaced</string>
+    <string name="rcv_phase_rolled_back">Previous data restored</string>
+    <string name="rcv_held">Chats, memories and files are read-only until you choose.</string>
+    <string name="rcv_backup_fmt">Available backup · %1$s · %2$s</string>
+    <string name="rcv_backup_details_fmt">Available backup · %1$s</string>
+    <string name="rcv_backup_unknown">Backup details are unavailable</string>
+    <string name="rcv_backup_none">No backup is available. You can keep your current data.</string>
     <string name="rcv_keep">Keep current data</string>
     <string name="rcv_restore">Restore from this backup</string>
     <string name="rcv_confirm_keep_title">Keep the current data?</string>
-    <string name="rcv_confirm_keep_1">Keep the current data and only tidy up for consistency: not a single row in the database changes, and the backup from before it started stays as it is.</string>
-    <string name="rcv_confirm_keep_2">The half-finished record and temporary files from last time get cleaned up and the page reloads. Anything received after a cancel is kept.</string>
+    <string name="rcv_confirm_keep_1">Your current data, including newer messages, and the original backup will stay intact.</string>
+    <string name="rcv_confirm_keep_2">Familiar will clear temporary files and reload.</string>
     <string name="rcv_confirm_restore_title">Restore from this backup?</string>
-    <string name="rcv_confirm_restore_fmt">Overwrite the current data with the backup from %1$s; changes made after that backup are lost.</string>
-    <string name="rcv_confirm_restore_any">Overwrite the current data with the old backup recorded in the leftover; changes made after that backup are lost.</string>
-    <string name="rcv_confirm_restore_2">Before overwriting, Familiar backs up the current state on this computer. Signed-in devices, services and permission settings are not affected.</string>
+    <string name="rcv_confirm_restore_fmt">The backup from %1$s will replace your current data. Changes made after that backup will be lost.</string>
+    <string name="rcv_confirm_restore_any">This backup will replace your current data. Changes made after that backup will be lost.</string>
+    <string name="rcv_confirm_restore_2">Familiar backs up your current data on this computer before replacing it. Signed-in devices, services and permissions will stay the same.</string>
     <string name="rcv_done_keep">Kept the current data. Reloading…</string>
     <string name="rcv_done_restore">Restored from that backup. Reloading…</string>
     <string name="rcv_failed">Couldn’t finish it. Please try again.</string>

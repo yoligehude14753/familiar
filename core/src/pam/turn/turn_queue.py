@@ -6,6 +6,8 @@ import asyncio
 import json
 import logging
 import sqlite3
+from contextlib import nullcontext
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -13,9 +15,10 @@ from ..base import jsonx, locale as i18n
 from ..base.rpc_base import RpcError
 from .. import prompts
 from ..chat.session_store import MAIN
-from . import reply_prefs
+from . import brief, reply_prefs
+from ..store import tables
 from ..store.db import dumps, missing_table, new_id, now, storage_failure
-from ..store.events import CHAT_QUEUE_UPDATED, CHAT_STEER_UPDATED, DELTA_MESSAGE_START, SESSIONS_UPDATED
+from ..store.events import CHAT_QUEUE_UPDATED, CHAT_STEER_UPDATED, DELTA_MESSAGE_START, DELTA_TURN_DONE, SESSIONS_UPDATED
 from ..jobs import origins, vocab
 from .turn_registry import Busy, TurnHandle
 
@@ -32,6 +35,8 @@ INPUT_COLS = frozenset({"message_id", "session_id", "text", "meta", "reply_targe
 # 排队先后只认 sort_order（块2，C2-12）：拖动、立即发送只改它，不碰 created_at（那是「这句话什么时候说的」）；
 # 老行开库时补成 created_at，所以读的时候 COALESCE 一下就够了（镜像来的新行没带 sort_order 时也按发言时间排）。
 ORDER = "COALESCE(sort_order, created_at), rowid"
+# 待并入的消息也暂存为 queued，只能由目标回合认领，释放为普通排队后才能独立开轮。
+_STARTABLE = f"session_id=? AND status='queued' AND COALESCE({jsonx.sql_meta('run', '$.steer')},0)=0"
 ORDER_H = "COALESCE(h.sort_order, h.created_at), h.rowid"  # 和 messages 连查时（created_at 两边都有）
 # 排队状态偏序（块2，C2-06）：只许往后走，终态 / 运行态绝不回退。镜像合并按它判能不能推进。
 STATUS_RANK = {"queued": 1, "running": 2, "succeeded": 3, "cancelled": 3}
@@ -74,6 +79,7 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
                 if (scope.matching and scope.hit(r["text"] or "")) or (scope.fence and r["message_id"] in scope.fence)]
         for part in scope.chunks(gone):
             with d.write() as c:
+                brief.discard_queued(d, c.execute(f"SELECT session_id, message_id FROM hybrid_inputs WHERE status='queued' AND rowid IN ({','.join('?' * len(part))})", part))
                 c.execute(f"UPDATE hybrid_inputs SET text='', status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END, reason_code=CASE WHEN status='queued' THEN 'dropped' ELSE reason_code END WHERE rowid IN ({','.join('?' * len(part))})", part)
         n += len(gone)
     for part in scope.chunks(scope.sessions):
@@ -81,6 +87,7 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
             n += c.execute(f"DELETE FROM hybrid_inputs WHERE session_id IN ({','.join('?' * len(part))})", part).rowcount or 0
     for part in scope.chunks(scope.messages):
         with d.write() as c:
+            brief.discard_queued(d, c.execute(f"SELECT session_id, message_id FROM hybrid_inputs WHERE status='queued' AND message_id IN ({','.join('?' * len(part))})", part))
             n += c.execute(f"DELETE FROM hybrid_inputs WHERE message_id IN ({','.join('?' * len(part))})", part).rowcount or 0
     return {"background": n} if n else {}
 
@@ -258,14 +265,59 @@ class InputQueue:
         self.bus = agent.bus
         self.agent = agent
         self._results: dict[str, asyncio.Future] = {}
-        self._queue_hold: set[str] = set()  # 正在清空的会话（chat_clear）：停下这一轮到记好分界点之间不取排队的下一条
+        self._queue_hold: dict[str, int] = {}  # 正在清空的会话（chat_clear）：每 session 引用计数，重叠 hold 各自释放
+        self._opening: set[str] = set()  # 正在补位开轮的会话：防止 release 回调 / open 递归
+        add_listener = getattr(self.agent.turns, "add_release_listener", None)
+        if callable(add_listener):
+            add_listener(self._on_turn_released)
+        self._enrich_installed: bool | None = None
+
+    def _ensure_turn_done_turn_id(self) -> None:
+        """给 delta.turn_done 补上公共 turn_id（=触发本轮的用户消息 id）：Web 端并发多流按 turn_id 只结算自身回合。
+        延后到运行时第一次入队 / 开轮再包 bus.enrich：App 装配时 card_menu 的 enricher 是在 Agent 构造之后装的，这里链式保留它。"""
+        if self._enrich_installed:
+            return
+        self._enrich_installed = True
+        bus = self.bus
+        prev = getattr(bus, "enrich", None)
+
+        def enrich(type_, payload):
+            out = prev(type_, payload) if callable(prev) else payload
+            if type_ == "delta.turn_done" and isinstance(out, dict) and not out.get("turn_id"):
+                tid = self._done_turn_id(out)
+                if tid:
+                    out = {**out, "turn_id": tid}
+            return out
+
+        try:
+            bus.enrich = enrich
+        except (AttributeError, TypeError):
+            self._enrich_installed = False
+
+    def _done_turn_id(self, payload: dict) -> str | None:
+        sid = payload.get("session_id")
+        if not sid or self.db is None:
+            return None
+        mid = payload.get("user_message_id")
+        try:
+            if mid:
+                row = self.db.one("SELECT turn_id, input_message_id FROM turns WHERE session_id=? AND input_message_id=? "
+                                  "ORDER BY COALESCE(settled_at, created_at) DESC, rowid DESC LIMIT 1", (sid, mid))
+            else:
+                row = self.db.one("SELECT turn_id, input_message_id FROM turns WHERE session_id=? "
+                                  "ORDER BY COALESCE(settled_at, created_at) DESC, rowid DESC LIMIT 1", (sid,))
+        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            return None
+        if not row:
+            return None
+        return row.get("input_message_id") or row.get("turn_id")
 
     # ---------- 用户的话：先入库排队，再一条一条开轮（T-001 / T-019 / T-020，docs/design/chat-queue.md） ----------
     # hybrid_inputs.status（13 词）：queued 排着（正在跑的那一轮看不到）/ running 正在为它跑一轮 / succeeded 处理过了（回过、或被手机任务接走）/ cancelled + reason_code=dropped 作废。
     # 先后按 hybrid_inputs.sort_order（拖动、立即发送只改它，不碰发言时间 created_at）；messages.created_at 轮到时才挪到末尾。
     def queue_input_tx(self, connection, sid: str, text: str, meta: dict, quote: str | None, cmid: str,
                        *, run: dict | None, queued: bool, created_at: float | None = None, ack: dict | None = None,
-                       first_screen_consumed: bool = False) -> tuple[str, list]:
+                       first_screen_consumed: bool = False, sort_order: float | None = None) -> tuple[str, list]:
         """事务内入队：只做 SQL（写 messages + hybrid_inputs），不通知、不开轮、不取消活动回合。
         在 db.write() 的连接上执行；返回 (message_id, effects)，effects 由 after_input_commit 在提交后执行。
         queued 只有一个含义：这句话排在排队列表里等下一轮（与回执里的 delivery == "queue" 同一件事）；
@@ -273,10 +325,11 @@ class InputQueue:
         queued = bool(queued) and not (run or {}).get("steer")
         run_resolved = {**(run or {}), **({"queued": True} if queued else {})}
         timestamp = now() if created_at is None else created_at
+        order = timestamp if sort_order is None else sort_order
         self.app.session_store.add_message(sid, "user", text, meta=meta, message_id=cmid, created_at=timestamp, reply_target=quote, c=connection)
         connection.execute("INSERT INTO hybrid_inputs(message_id,session_id,text,meta,reply_target,status,created_at,run,sort_order,was_queued,ack)"
                            " VALUES(?,?,?,?,?,'queued',?,?,?,?,?)",
-                           (cmid, sid, text, dumps(meta), quote, timestamp, dumps(run_resolved), timestamp,
+                           (cmid, sid, text, dumps(meta), quote, timestamp, dumps(run_resolved), order,
                             1 if queued else 0, dumps(ack or {}) if ack is not None else None))
         post_commit_effects = self._collect_post_commit_effects(connection, sid, cmid, text, meta, quote, run_resolved, queued, first_screen_consumed)
         return cmid, post_commit_effects
@@ -348,6 +401,7 @@ class InputQueue:
         同会话 → 一行都不改，回首次落库时记下的回执快照（ack 列）并标 duplicate（并发重发只有一次非重复）。
         校验：正文 ≤ CHAT_TEXT_MAX、附件 ≤ MAX_PER_MESSAGE（镜像 / 后台 submit 也走这里）。
         返回 (message_id, 回执快照, 是否重发)。"""
+        self._ensure_turn_done_turn_id()
         text = self.app.redactor.redact(text, i18n.effective(self.app))
         snapshot = dict(ack or {})
         mid = message_id or new_id("msg")
@@ -358,6 +412,9 @@ class InputQueue:
                     raise RpcError("bad_request", "client_message_id 已被另一条消息占用")
                 return mid, (existing["ack"] or snapshot), True
             self.check_message(text, meta)
+            # 入站历史边界：这条请求进来之前会话最大的消息序号；并发兄弟请求未完成的输出都排在它后面。
+            intake_seq = self._intake_seq_tx(connection, sid)
+            run = {**(run or {}), **({"intake_seq": intake_seq} if intake_seq is not None else {})}
             first_screen_consumed = False
             if sid == MAIN and not (meta or {}).get("hidden"):
                 from ..onboarding.state import first_screen_consume_tx
@@ -369,11 +426,30 @@ class InputQueue:
 
                     raise first_screen.starter_expired_error(self.app, "already_consumed")
                 first_screen_consumed = was_first_screen_pending
+            sort_order = None
+            if queued and (run or {}).get("priority") in ("high", "steer", "interrupt"):
+                first = connection.execute(
+                    "SELECT MIN(COALESCE(sort_order, created_at)) FROM hybrid_inputs WHERE session_id=? AND status='queued'",
+                    (sid,)).fetchone()[0]
+                if first is not None:
+                    sort_order = float(first) - 1e-3
             mid, effects = self.queue_input_tx(connection, sid, text, meta, reply_target, mid,
                                                run=run, queued=queued, created_at=created_at, ack=snapshot,
-                                               first_screen_consumed=first_screen_consumed)
+                                               first_screen_consumed=first_screen_consumed, sort_order=sort_order)
             self.db.after_commit(lambda _e=effects: self.after_input_commit(_e))
         return mid, snapshot, False
+
+    def _intake_seq_tx(self, connection, sid: str) -> int | None:
+        """入站历史边界（当前最大 session_seq）；没有该列 / 没有库返回 None。"""
+        if self.db is None or "session_seq" not in tables.columns_of(self.db, "messages"):
+            return None
+        try:
+            row = connection.execute("SELECT COALESCE(MAX(session_seq),0) FROM messages WHERE session_id=?", (sid,)).fetchone()
+        except sqlite3.OperationalError as e:
+            if not missing_table(e):
+                raise
+            return None
+        return int(row[0] or 0) if row else 0
 
     def queue_input(self, sid: str, text: str, meta: dict, reply_target: str | None = None, message_id: str | None = None,
                     *, run: dict | None = None, queued: bool = False, created_at: float | None = None,
@@ -439,6 +515,10 @@ class InputQueue:
         """这个会话里还排着、没轮到的用户消息：正在跑的回合取历史、压缩时都跳过它们（只处理一次，R3-02）。"""
         return {r["message_id"] for r in self.db.all("SELECT message_id FROM hybrid_inputs WHERE session_id=? AND status='queued'", (sid,))}
 
+    def startable_count(self, sid: str) -> int:
+        """只计占用新槽位的输入。待并入的答复在认领前仍由 waiting_ids 隔离。"""
+        return self.db.one(f"SELECT COUNT(*) AS n FROM hybrid_inputs WHERE {_STARTABLE}", (sid,))["n"]
+
     def queue_items(self, sid: str) -> list[dict]:
         """排队列表（chat.queue.list / chat.queue.updated）：按要发的先后。"""
         out = []
@@ -486,12 +566,10 @@ class InputQueue:
             after.append(lambda: self._emit_steer(sid, mid, {**steer, "state": "cancelled"}))
         if card := meta.get("proactive_item"):
             after.append(lambda: self._card_dropped(str(card), meta.get("proactive_attempt")))
-        if cx is not None:
-            cx.execute("DELETE FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,))
-            self.db.after_commit(lambda: [fn() for fn in after])  # 提交后才发（回滚了就当没删过，不发）
-            return row["status"]
-        with self.db.write() as c:
-            c.execute("DELETE FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,))
+        with nullcontext(cx) if cx is not None else self.db.write() as c:
+            if not c.execute("DELETE FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).rowcount:
+                return None
+            brief.discard_queued(self.db, [(sid, mid)])
             self.db.after_commit(lambda: [fn() for fn in after])
         return row["status"]
 
@@ -562,17 +640,23 @@ class InputQueue:
                          (text, dumps(queued_meta), dumps(run), mid)).rowcount != 1:
                 raise KeyError("这条已经开始处理或已移除，改动未保存")
             self.app.session_store.message_patch(mid, content=text, meta=dumps(message_meta), c=c)
+            brief.discard_queued(self.db, [(sid, mid)])
         self.emit_queue(sid)
         self.open(sid)
         return sid, text
 
     def hold_queue(self, sid: str, on: bool) -> None:
-        """清空对话期间（chat_clear）先不取排队的下一条：停下的这一轮收尾时不接着发，等分界点记好再放开、会话闲着就接着发。"""
+        """清空对话期间（chat_clear）先不取排队的下一条：每 session 引用计数，重叠 hold 各自释放，归零才接着取。
+        停下的这一轮收尾时不接着发，等分界点记好再放开、有空槽就接着发。"""
         if on:
-            self._queue_hold.add(sid)
+            self._queue_hold[sid] = self._queue_hold.get(sid, 0) + 1
             return
-        self._queue_hold.discard(sid)
-        if not self.agent.busy(sid) and self.waiting_ids(sid):
+        left = self._queue_hold.get(sid, 0) - 1
+        if left > 0:
+            self._queue_hold[sid] = left
+            return
+        self._queue_hold.pop(sid, None)
+        if self.waiting_ids(sid) and self.agent.turns.active_count(sid) < self.agent.turns.limit(sid):
             self.open(sid)
 
     def take_dequeued(self, mid: str) -> bool:
@@ -609,14 +693,14 @@ class InputQueue:
         """排着的下一条，同事务读取正文并改成 running；没有返回 None。
         Participant 领取前在同一事务核验严格 sender 与有效 participants 行；缺失或失效只取消该行（保留历史展示、移出模型上下文），
         继续找下一条，不阻塞 Owner 和有效访客。"""
-        if sid in self._queue_hold:
+        if self._queue_hold.get(sid, 0) > 0:
             return None
         if not self.owned_here(sid):
             return None
         cancelled = False
         with self.db.write() as c:
             while True:
-                row = c.execute(f"SELECT * FROM hybrid_inputs WHERE session_id=? AND status='queued' ORDER BY {ORDER} LIMIT 1", (sid,)).fetchone()
+                row = c.execute(f"SELECT * FROM hybrid_inputs WHERE {_STARTABLE} ORDER BY {ORDER} LIMIT 1", (sid,)).fetchone()
                 if row is None:
                     break
                 meta, run = _json_of(row["meta"]), _run_of(row["run"])
@@ -655,26 +739,182 @@ class InputQueue:
         return self.app.drain.active()  # 准备重启（排空中）
 
     def _hold_queue(self, sid: str) -> bool:
-        """排着的先不取：会话正忙；准备重启（重启后 resume_after_restart 接上，撤销排空时再取）；会话已归档；
-        会话刚被删（排着的话已作废，不在删掉的对话里接着干）。"""
-        return (self.agent.busy(sid) or self.draining() or self.store.archived(sid)
+        """排着的先不取：准备重启（重启后 resume_after_restart 接上，撤销排空时再取）；会话已归档；
+        会话刚被删（排着的话已作废，不在删掉的对话里接着干）；清空对话 hold 期间不取。
+        并发上限由 open 的 active_count < limit 判，不再「有任一活动 turn 就禁止开轮」。"""
+        return (self.draining() or self.store.archived(sid) or self._queue_hold.get(sid, 0) > 0
                 or not self.db.one("SELECT 1 AS x FROM sessions WHERE session_id=?", (sid,)))
 
-    def open(self, sid: str) -> asyncio.Task | None:
-        """会话空闲就把排着的下一条开成一轮：先占住会话（并发的下一条拿到 Busy、排在后面），再取那一条。照 Mika FollowUpQueue.deferOrStart。
-        占到的句柄交给 run_input → run_turn，由 run_turn 在这一轮结束时交还。"""
-        if self._hold_queue(sid):
-            return None
-        claimed = self.agent.turns.claim(sid, new_id("run"))
-        if isinstance(claimed, Busy):
-            return None
-        row = self._take_input(sid)
+    def _peek_intake_seq(self, sid: str) -> int | None:
+        """下一条排队输入入站时记的 intake_seq（claim 时写进句柄，供历史按入站前状态过滤）。"""
+        row = self.db.one(f"SELECT run FROM hybrid_inputs WHERE {_STARTABLE} ORDER BY {ORDER} LIMIT 1", (sid,))
         if not row:
-            self.agent.turns.finish(claimed, "nothing_queued")
             return None
-        t = self.app.hybrid.background(self.run_input(sid, row, claimed))
-        self.agent.turns.bind(claimed, t, row["message_id"], None, visible=None, run=None)
-        return t
+        seq = _run_of(row.get("run")).get("intake_seq")
+        return int(seq) if isinstance(seq, int) and not isinstance(seq, bool) else None
+
+    def _head_waits_idle(self, sid: str) -> bool:
+        """排在队首的是隐藏待办续跑（origin=todo）且会话还有活动回合：续跑等这一轮次全部收尾后再起，绝不和活动回合并发。"""
+        if self.agent.turns.active_count(sid) <= 0:
+            return False
+        row = self.db.one(f"SELECT run FROM hybrid_inputs WHERE {_STARTABLE} ORDER BY {ORDER} LIMIT 1", (sid,))
+        return bool(row) and _run_of(row.get("run")).get("origin") == "todo"
+
+    def _bind_running_turn(self, mid: str, turn_id: str) -> None:
+        """正在跑的这条输入归属哪个 handle（run_input finally 的 CAS 结算凭据）。"""
+        with self.db.write() as c:
+            row = c.execute("SELECT run FROM hybrid_inputs WHERE message_id=? AND status='running'", (mid,)).fetchone()
+            if row is None:
+                return
+            run = _run_of(row[0])
+            if run.get("turn_id") == turn_id:
+                return
+            run["turn_id"] = turn_id
+            c.execute("UPDATE hybrid_inputs SET run=? WHERE message_id=? AND status='running'", (dumps(run), mid))
+
+    def _restore_queued(self, sid: str, mid: str) -> None:
+        """开轮中途出错：把已取出的输入立即恢复回 queued，槽位由 finish 释放，不再永久 Busy / 丢消息。"""
+        try:
+            with self.db.write() as c:
+                c.execute("UPDATE hybrid_inputs SET status='queued', reason_code=NULL WHERE message_id=? AND status='running'", (mid,))
+        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # best-effort: 恢复排队输入失败只留日志，槽位仍由 finish 释放
+            log.exception("恢复排队输入失败 session=%s mid=%s", sid, mid)
+        try:
+            self.emit_queue(sid)
+        except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError):
+            log.exception("emit_queue after restore failed")
+
+    def open(self, sid: str) -> asyncio.Task | None:
+        """按并发额度持续领排队的输入开轮：active_count(sid) < 动态上限就一直填，直到满额 / 没排队 / 被 hold。
+        先 claim 槽位再取输入；claim 之后任何一步抛错都立刻 finish 释放槽位并把已取出的输入恢复回 queued，根治异常永久 Busy。
+        占到的句柄交给 run_input → run_turn，由 run_turn 在这一轮结束时交还；绝不先清槽再开新轮突破上限。"""
+        if sid in self._opening:
+            return None
+        self._ensure_turn_done_turn_id()
+        last_task: asyncio.Task | None = None
+        self._opening.add(sid)
+        try:
+            while True:
+                if self._hold_queue(sid):
+                    break
+                if self._head_waits_idle(sid):
+                    break
+                if self.agent.turns.active_count(sid) >= self.agent.turns.limit(sid):
+                    break
+                claimed = self.agent.turns.claim(sid, new_id("run"), intake_seq=self._peek_intake_seq(sid))
+                if isinstance(claimed, Busy):
+                    break
+                row: dict | None = None
+                t = None
+                try:
+                    row = self._take_input(sid)
+                    if not row:
+                        self.agent.turns.finish(claimed, "nothing_queued")
+                        break
+                    self._bind_running_turn(row["message_id"], claimed.turn_id)
+                    t = self.app.hybrid.background(self.run_input(sid, row, claimed))
+                    self.agent.turns.bind(claimed, t, row["message_id"], None, visible=None, run=None)
+                    t.add_done_callback(partial(self._on_input_done, claimed, row))
+                    last_task = t
+                except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError, asyncio.CancelledError) as exc:
+                    if t is not None:
+                        cancel = getattr(t, "cancel", None)
+                        if callable(cancel):
+                            try:
+                                cancel()
+                            except (AttributeError, RuntimeError, TypeError, ValueError):
+                                pass
+                    if row is not None:
+                        self._restore_queued(sid, row["message_id"])
+                    self.agent.turns.finish(claimed, "aborted")
+                    log.exception("排队开轮失败（session=%s turn=%s）：已释放槽位并恢复排队", sid, claimed.turn_id)
+                    break
+        finally:
+            self._opening.discard(sid)
+        return last_task
+
+    def _on_input_done(self, handle: TurnHandle, row: dict, task: asyncio.Task) -> None:
+        """首次调度前取消不会进入 run_input 的 finally。已收尾的句柄由 finish 拒绝，不能再发终态。"""
+        if not task.cancelled() or not self.agent.turns.finish(handle, "cancelled"):
+            return
+        sid, mid = handle.session_id, row["message_id"]
+        run = _run_of(row["run"])
+        result = {"session_id": sid, "status": "cancelled", "error": None, "text": ""}
+        try:
+            self._settle_input(handle, mid, run, result, "succeeded")
+            self.release_steers(sid, handle.turn_id)
+            how = self.agent.turns.stop_how_of(handle.turn_id)
+            self.bus.emit(DELTA_TURN_DONE, {"session_id": sid, "turn_id": mid, "origin": run.get("origin") or handle.origin,
+                                            "status": "cancelled", "error": None, **({"how": how} if how else {})})
+            self.agent.emit_status(sid)
+        finally:
+            if self.waiting_ids(sid):
+                self.open(sid)
+
+    def _on_turn_released(self, sid: str) -> None:
+        """槽位真正交还后：有待入槽的高优先级插入请求立刻优先补位（普通排队由收尾 / 各入口照常 open）。
+        调用发生在 finish 之后，槽位已经真实释放，不会突破物理上限。"""
+        if sid in self._opening or self._hold_queue(sid):
+            return
+        def kick() -> None:
+            try:
+                if sid in self._opening or self._hold_queue(sid):
+                    return
+                if not self._has_priority_waiting(sid):
+                    return
+                if self.agent.turns.active_count(sid) >= self.agent.turns.limit(sid):
+                    return
+                self.open(sid)
+            except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, RpcError):
+                log.exception("释放后补位失败 session=%s", sid)
+        try:
+            # 让真正的收尾（turn_done / 排队状态结算）先走完，再在事件循环下一拍补位；无事件循环（纯同步单测）就直接补位。
+            asyncio.get_running_loop().call_soon(kick)
+        except RuntimeError:
+            kick()
+        except (AttributeError, TypeError, ValueError, asyncio.InvalidStateError):
+            log.exception("释放后补位调度失败 session=%s", sid)
+
+    def _has_priority_waiting(self, sid: str) -> bool:
+        for r in self.db.all("SELECT run FROM hybrid_inputs WHERE session_id=? AND status='queued'", (sid,)):
+            run = _run_of(r.get("run"))
+            if run.get("priority") in ("high", "steer", "interrupt"):
+                return True
+        return False
+
+    def mark_priority(self, mid: str, priority: str = "high") -> bool:
+        """把排着的一条标成高优先级（立即发送 / Steer 挤掉最后一个在跑请求）：run 记 priority，位置排到最前。"""
+        with self.db.write() as c:
+            row = c.execute("SELECT session_id, run FROM hybrid_inputs WHERE message_id=? AND status='queued'", (mid,)).fetchone()
+            if row is None:
+                return False
+            run = _run_of(row[1])
+            run["priority"] = priority
+            first = c.execute("SELECT MIN(COALESCE(sort_order, created_at)) FROM hybrid_inputs WHERE session_id=? AND status='queued' AND message_id<>?",
+                              (row[0], mid)).fetchone()[0]
+            own = c.execute("SELECT COALESCE(sort_order, created_at) FROM hybrid_inputs WHERE message_id=?", (mid,)).fetchone()[0]
+            pos = float(own) if own is not None else 0.0
+            if first is not None and pos > float(first):
+                pos = float(first) - 1e-3
+            return c.execute("UPDATE hybrid_inputs SET run=?, sort_order=? WHERE message_id=? AND status='queued'",
+                             (dumps(run), pos, mid)).rowcount == 1
+
+    def preempt_handle(self, handle: TurnHandle, how: str = "follow_up") -> bool:
+        """定向停某一个活动句柄（只停它，不影响同会话兄弟 turn）：置 cancel_event + 落 stop_how，并取消它的任务。
+        这里绝不清 slot / 不开新轮；等这次运行自己真正收尾 finish 释放槽位后，再由 open 领高优先级插入请求。"""
+        if not self.agent.turns.cancel(handle, how):
+            return False
+        t = self.agent.turns.task_of(handle)
+        if t is not None and not t.done():
+            t.cancel()
+        return True
+
+    def preempt_last(self, sid: str, how: str = "follow_up") -> TurnHandle | None:
+        """定向取消最后一个可抢占的活动用户 turn handle；没有可抢占的返回 None。"""
+        handle = self.agent.turns.last_preemptible_handle(sid)
+        if handle is not None and self.preempt_handle(handle, how):
+            return handle
+        return None
 
     async def result_of(self, message_id: str) -> dict:
         future = self._results.setdefault(message_id, asyncio.get_running_loop().create_future())
@@ -697,7 +937,8 @@ class InputQueue:
         front=True：把这一条排到当前排队最前（重启自动续跑的隐藏输入不能被留下的普通排队行挡住），
         即使会话已被先占了（如 comm.resume）；不改其他行的位置。"""
         meta = {**(input_meta or {}), **({"hidden": True} if turn.get("hidden_input") else {})}
-        queued = self.agent.busy(session_id)
+        queued = (self.draining() or self.agent.turns.active_count(session_id) >= self.agent.turns.limit(session_id)
+                  or (turn.get("origin") == "todo" and self.agent.turns.active_count(session_id) > 0))
         mid, _snapshot, duplicate = self.intake(session_id, text, meta, None, input_message_id, run=turn, queued=queued,
                                                 ack={"delivery": "queue" if queued else "start", **({"queued": True} if queued else {})})
         if duplicate:  # 这句话已经在处理 / 处理过了：不重跑，回它现在的状态
@@ -744,7 +985,7 @@ class InputQueue:
             from ..chat import first_screen
 
             action = first_screen.direct_action_of(run)
-            kw = {k: v for k, v in run.items() if k not in ("queued", "steer", "steer_turn", "first_screen", "first_screen_id", "direct_action")}
+            kw = {k: v for k, v in run.items() if k not in ("queued", "steer", "steer_turn", "first_screen", "first_screen_id", "direct_action", "intake_seq", "priority", "admit", "turn_id")}
             kw = first_screen.strip_direct_action(kw)
             if action:
                 kw["direct_action"] = action
@@ -758,45 +999,69 @@ class InputQueue:
             ended = "failed"  # 这一轮自己崩了（不是返回 error 状态）：队列里记失败，不再记成「处理过了」；用户点重试会把它放回排队
             raise
         finally:
-            self.complete([mid], result)
-            from ..chat import first_screen
-
-            action = first_screen.direct_action_of(run)
-            owner = action.get("owner") if action else None
-            delivery = _direct_delivery_state(result, action, sid) if owner else None
-            with self.db.write() as c:
-                c.execute("UPDATE hybrid_inputs SET status=?, reason_code=? WHERE message_id=?", (ended, "crashed" if ended == "failed" else None, mid))
-                if delivery is not None:
-                    qrow = c.execute("SELECT meta FROM hybrid_inputs WHERE message_id=?", (mid,)).fetchone()
-                    qmeta = _json_of(qrow[0]) if qrow else {}
-                    qdelivery = qmeta.get("delivery") if isinstance(qmeta.get("delivery"), dict) else {}
-                    # 已经实际挂卡并持久化的成功事实优先于收尾异常/崩溃后的“未交付”推导。
-                    old = qdelivery.get(owner)
-                    mrow = c.execute("SELECT meta FROM messages WHERE message_id=?", (mid,)).fetchone()
-                    mmeta = _json_of(mrow[0]) if mrow else {}
-                    mdelivery = mmeta.get("delivery") if isinstance(mmeta.get("delivery"), dict) else {}
-                    m_old = mdelivery.get(owner)
-                    persisted = old if isinstance(old, dict) and old.get("delivered") is True else (
-                        m_old if isinstance(m_old, dict) and m_old.get("delivered") is True else None)
-                    if persisted is not None and not delivery.get("delivered"):
-                        delivery = dict(persisted)
-                    qmeta["delivery"] = {**qdelivery, owner: delivery}
-                    c.execute("UPDATE hybrid_inputs SET meta=? WHERE message_id=?", (dumps(qmeta), mid))
-                    self.store.message_meta_merge(mid, {"delivery": {**mdelivery, owner: delivery}}, role="user", c=c)
+            self._settle_input(handle, mid, run, result, ended)
             if self.agent.turns.finish(handle, ended):  # 没走到 run_turn 就出错 / 被取消：句柄还在这里，交还后接着取；走到了的早由 run_turn 交还，这里是空操作
                 self.open(sid)
 
+    def _settle_input(self, handle: TurnHandle, mid: str, run: dict, result: dict | BaseException, ended: str) -> None:
+        sid = handle.session_id
+        self.complete([mid], result)
+        from ..chat import first_screen
+
+        action = first_screen.direct_action_of(run)
+        owner = action.get("owner") if action else None
+        delivery = _direct_delivery_state(result, action, sid) if owner else None
+        with self.db.write() as c:
+            # (handle, input_id) CAS 结算：只认还处于 running 且归属本 handle 的队列行；
+            # 被抢占 / 重试 / 换新轮的迟到 finally 绝不覆盖新状态与交付事实。
+            cur = c.execute("SELECT status, run FROM hybrid_inputs WHERE message_id=?", (mid,)).fetchone()
+            cur_run = _run_of(cur[1]) if cur else {}
+            owned = bool(cur and cur[0] == "running" and (not cur_run.get("turn_id") or cur_run.get("turn_id") == handle.turn_id))
+            if owned:
+                c.execute("UPDATE hybrid_inputs SET status=?, reason_code=? WHERE message_id=? AND status='running'",
+                          (ended, "crashed" if ended == "failed" else None, mid))
+                # 首次调度前取消会收到 cancelled，开轮准备中被停止则直接抛 CancelledError。
+                if (isinstance(result, dict) and result.get("status") == "cancelled"
+                        or isinstance(result, asyncio.CancelledError) and handle.cancelled):
+                    brief.discard_queued(self.db, [(sid, mid)])
+            if owned and delivery is not None:
+                qrow = c.execute("SELECT meta FROM hybrid_inputs WHERE message_id=?", (mid,)).fetchone()
+                qmeta = _json_of(qrow[0]) if qrow else {}
+                qdelivery = qmeta.get("delivery") if isinstance(qmeta.get("delivery"), dict) else {}
+                # 已经实际挂卡并持久化的成功事实优先于收尾异常/崩溃后的“未交付”推导。
+                old = qdelivery.get(owner)
+                mrow = c.execute("SELECT meta FROM messages WHERE message_id=?", (mid,)).fetchone()
+                mmeta = _json_of(mrow[0]) if mrow else {}
+                mdelivery = mmeta.get("delivery") if isinstance(mmeta.get("delivery"), dict) else {}
+                m_old = mdelivery.get(owner)
+                persisted = old if isinstance(old, dict) and old.get("delivered") is True else (
+                    m_old if isinstance(m_old, dict) and m_old.get("delivered") is True else None)
+                if persisted is not None and not delivery.get("delivered"):
+                    delivery = dict(persisted)
+                qmeta["delivery"] = {**qdelivery, owner: delivery}
+                c.execute("UPDATE hybrid_inputs SET meta=? WHERE message_id=?", (dumps(qmeta), mid))
+                self.store.message_meta_merge(mid, {"delivery": {**mdelivery, owner: delivery}}, role="user", c=c)
+
     # ---------- 并入当前这一轮（M39，界面上叫「插入」）：排队行 run 列记 steer，下一个模型步之前由 claim_steers 一条条拿走 ----------
-    def steer_target(self, sid: str) -> str | None:
+    def steer_target(self, sid: str, *, pending: list[dict] | None = None) -> str | None:
         """这个会话现在能不能把新发的话并进正在跑的这一轮：返回这一轮的 turn_id，不能返回 None。
         不能：正在跑的不是可见回合（投递、交回、续跑）、来源不持有 Owner 前台让路权（Participant / Comm / Hook 等）；准备重启；混合执行下会话不归本机。"""
         agent = self.agent
-        if not agent.visible_busy(sid) or agent.delivering(sid) or self.draining() or not self.owned_here(sid):
+        if agent.delivering(sid) or self.draining() or not self.owned_here(sid):
+            return None
+        holds = getattr(origins, "holds_owner_gate", _fallback_holds_owner_gate)
+        if pending:
+            # 并发时，最后开跑的可能是另一件事。优先交给正在等卡的可见用户回合。
+            owners = {card.get("turn_id") for card in pending}
+            for slot in reversed(agent.turns.active_slots(sid)):
+                if (slot.handle.turn_id in owners and slot.visible and not slot.handle.cancelled
+                        and holds((slot.run or {}).get("origin") or slot.handle.origin)):
+                    return slot.handle.turn_id
+        if not agent.visible_busy(sid):
             return None
         run = agent.turns.runs().get(sid) or {}
         holder = agent.turns.holder(sid)
         origin = run.get("origin") or (holder.origin if holder is not None else None)
-        holds = getattr(origins, "holds_owner_gate", _fallback_holds_owner_gate)
         if not holds(origin):
             return None
         return run.get("turn_id")
@@ -959,7 +1224,9 @@ class InputQueue:
                 vals = list(vals or [])
                 for i in range(0, len(vals), 500):
                     part = vals[i:i + 500]
-                    mids = [r[0] for r in c.execute(f"SELECT message_id FROM hybrid_inputs WHERE {col} IN ({','.join('?' * len(part))})", part)]
+                    rows = c.execute(f"SELECT session_id, message_id, status FROM hybrid_inputs WHERE {col} IN ({','.join('?' * len(part))})", part).fetchall()
+                    mids = [mid for _, mid, _ in rows]
+                    brief.discard_queued(self.db, ((sid, mid) for sid, mid, status in rows if status == "queued"))
                     self.db.after_commit(lambda mids=mids: self.complete(mids, {"status": "cancelled", "text": ""}))
                     n += c.execute(f"DELETE FROM hybrid_inputs WHERE {col} IN ({','.join('?' * len(part))})", part).rowcount or 0
         return n
@@ -970,7 +1237,9 @@ class InputQueue:
             return 0
         try:
             with self.db.write() as c:
-                mids = [r[0] for r in c.execute(f"SELECT message_id FROM hybrid_inputs WHERE status='queued' AND session_id IN ({','.join('?' * len(sids))})", tuple(sids))]
+                rows = c.execute(f"SELECT session_id, message_id FROM hybrid_inputs WHERE status='queued' AND session_id IN ({','.join('?' * len(sids))})", tuple(sids)).fetchall()
+                mids = [mid for _, mid in rows]
+                brief.discard_queued(self.db, rows)
                 self.db.after_commit(lambda: self.complete(mids, {"status": "cancelled", "text": ""}))
                 return c.execute(f"UPDATE hybrid_inputs SET status='cancelled', reason_code='dropped' WHERE status='queued' AND session_id IN ({','.join('?' * len(sids))})", tuple(sids)).rowcount or 0
         except sqlite3.OperationalError as e:

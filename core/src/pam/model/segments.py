@@ -40,7 +40,7 @@ def _split_oversized(text: str, budget_tokens: int, level: int = 0) -> list[str]
                 size = cjk = 0
             if cost(piece_size, piece_cjk) > budget_tokens:
                 if level == len(_SEPARATORS):
-                    raise ValueError("单个字符超过 token 预算，无法无损切分")
+                    raise ValueError("单个字符超过上下文长度预算，无法无损切分")
                 result.extend(_split_oversized(piece, budget_tokens, level + 1))
                 end += len(piece)
                 start = end

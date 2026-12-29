@@ -24,8 +24,9 @@ from . import gate_of
 import asyncio
 import json
 import logging
+import sqlite3
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..base import design, locale as i18n
@@ -78,7 +79,7 @@ class Capacity:
     best: int            # 最佳并发 N：这台机器的模型设定的名额
     friends: int         # 给朋友分享的名额
     best_own: int        # 自己能用的最佳并发 = max(1, best − friends)
-    max_concurrency: int  # 自己的最大并发 = best_own（不再把任务倍率当执行容量重复乘）
+    max_concurrency: int  # 自己的最大并发 = best_own × model.max_factor
     total_cap: int       # 在办的任务总数上限 = max_concurrency × admission.total_factor
     basis: str           # N 从哪来：own（自己的后端）/ chain（聊天链里第一个后端）/ default
 
@@ -120,6 +121,8 @@ class Admission:
         self.listeners: list[tuple[Callable[[], Any], frozenset[str] | None]] = []   # 位子空出来时叫一下的（主人们登记自己的 pump / kick；kinds 限定只在有这类排队时才叫）
         self.hooks: dict[str, Callable[[str], Any]] = {}  # 取消排队中的：kind -> fn(key)，由主人把那件事记成终态
         self._wake = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._turn_retry: asyncio.TimerHandle | None = None
         self._saved: set[str] = set()
         self._boot = clock()
         self._swept = 0.0
@@ -144,14 +147,21 @@ class Admission:
         best = max(1, int(n))
         friends = self._friends(best)
         best_own = max(1, best - friends)
-        mx = max(1, best_own)
+        mx = max(best_own, int(round(best_own * float(model_gate.pol("max_factor", 2)))))
         total = max(1, mx * max(1, int(pol("total_factor", 2))))
         return Capacity(best, friends, best_own, mx, total, basis)
 
     # ---------- 活跃并发（docs/design/task-system.md） ----------
+    def _bind_loop(self) -> None:
+        try:
+            self._loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+
     def attach(self) -> None:
         """接上模型门：任务的调用进门时告诉闸门（区分「刚放行还没开始」和「在等工具 / 审批 / 手机」）；
         并把「后台同时在调几件 / 用户当面在等时退到 0」这一份口径装给门（门自己不知道闸门的账，问它一处）。"""
+        self._bind_loop()
         gate = getattr(getattr(self.app, "llm", None), "gate", None)
         if gate is not None and hasattr(gate, "on_call"):
             gate.on_call = self.called
@@ -159,6 +169,8 @@ class Admission:
             gate.background_limits = self.background_limits
         if gate is not None and hasattr(gate, "scheduled_waiting"):
             gate.scheduled_waiting = self.scheduled_waiting
+        if gate is not None and hasattr(gate, "on_release"):
+            gate.on_release = self._notify
 
     def called(self, key: str) -> None:
         t = self.tickets.get(key)
@@ -199,8 +211,10 @@ class Admission:
         return int(eng.get("mine", 0)) + int(eng.get("waiting", 0)) + self.split(eng, skip)["starting"]
 
     def active_cap(self, cap: "Capacity", eng: dict | None) -> int:
-        """自己这边活跃并发的上限（最大并发，随借用变）：静态 best_own 是下限和初值；
-        朋友一个都没在用（也没人在排）自己可以借走他们的名额，按全部 best 算；朋友在用时只借他们没用上的那部分。activity.borrow = false 就是静态公式。"""
+        """自己这边「活跃模型请求」的上限（随借用变）：静态下限是 best_own（模型门的名额 N 扣掉给朋友的保留）；
+        朋友一个都没在用（也没人在排）自己可以借走他们的名额，按全部 best 算；朋友在用时只借他们没用上的那部分。
+        这里数的是同时打模型的请求，不再乘 model.max_factor（max_factor 只用于 Capacity.max_concurrency 的任务总量口径）；
+        activity.borrow = false 时回到静态 best_own。"""
         own = cap.best_own
         if eng is not None and model_gate.act_pol("borrow", True):
             demand = int(eng.get("friends", 0)) + int(eng.get("waiting_friends", 0))
@@ -245,7 +259,6 @@ class Admission:
 
     def counted(self, skip: str | None = None) -> int:
         """闸门登记里占着名额的：开了工的、等算力没到期的。"""
-        now = self.clock()
         return sum(1 for k, t in self.tickets.items() if k != skip and (t.state == HELD or t.state == COMPUTE))
 
     def in_flight(self, skip: str | None = None) -> int:
@@ -307,6 +320,7 @@ class Admission:
         return {"since": int(d["since"] * 1000), "at": int(d["at"] * 1000), "count": d["count"], "text": i18n.t("gate.degraded", i18n.effective(self.app))}
 
     def _request(self, kind: str, key: str, label: str, rank: Any, session_id: str) -> bool:
+        self._bind_loop()
         if not pol("enabled", True):
             return True
         now = self.clock()
@@ -318,12 +332,24 @@ class Admission:
         if t is not None and t.state == HELD:
             t.touched = now
             return True
+        if t is not None and t.state == WAITING and t.kind == kind == "ingest":
+            # 保留原顺位；即使两次请求的时钟读数相同，先前在查库的摘要也不能撤掉这次请求。
+            t = self.tickets[key] = replace(t)
         if kind in USER_FACING_KINDS:  # 用户当面的：计数、永不排队（模型门里的档位由调用方按「用户当面」给）
             self._admit(key, kind, label, DELEGATED, session_id, now, t)
             return True
-        if r == DELEGATED and pol("delegated_bypass", True):  # 用户交办的：计数、不排队
-            self._admit(key, kind, label, r, session_id, now, t)
-            return True
+        if r == DELEGATED and pol("delegated_bypass", True):  # 用户交办的：计数、不排队；总在办上限是硬上限，满了照样排队不越界
+            if self.in_flight(skip=key) < self.capacity().total_cap:
+                self._admit(key, kind, label, r, session_id, now, t)
+                return True
+            if t is None:
+                t = self.tickets[key] = Ticket(kind, key, label, r, WAITING, self._enq(kind, key, now))
+            t.label, t.session_id, t.touched, t.rank = label or t.label, session_id or t.session_id, now, r
+            was = t.state
+            t.state, t.reason = WAITING, "full"
+            if was != WAITING or key not in self._saved:
+                self._save()
+            return False
         if t is None and kind == "proactive_work" and (handed := self._handoff_from_judge(key)) is not None:  # 步 5：判断的票还没放就轮到做了：同一条触发，票交过来（在办总数里仍是 1 份），不另占一个
             self.tickets.pop(handed.key, None)
             self._admit(key, kind, label, r, session_id, now, None)
@@ -350,14 +376,14 @@ class Admission:
                 free, why = room, "busy"
         me = self._order(t)
         ahead = sum(1 for w in self.waiting(fresh_only=True) if w.key != key and w.reason != "kind" and self._order(w) < me)  # 卡在「同类上限」的不算排在前面：容量够时不拦别的类
-        if was_counted or free > ahead:
-            # 容量说可以开，再看用户优先 / 后台同时在调的上限（比容量更硬的一条）：用户在等就让到 0，其余时候后台只放一件。
-            # 放在这里（而不是容量判断之前）是为了不抢掉更有信息量的原因：capacity 说不行时照旧报 busy / full。
-            hold = None if (was_counted or r == DELEGATED) else self.background_hold()
-            if hold is None or (hold == "user" and self._scheduled_fair_admit(t, now)):
-                self._admit(key, kind, label, r, session_id, now, t)
-                return True
+        # 用户优先 / 后台同时在调的上限（比容量更硬的一条）先判定，原因直接记 user / bg：
+        # 用户在等就让到 0，其余时候后台同时在调不超过 background_max；只有这两条都过才看容量与排队位次。
+        hold = None if (was_counted or r == DELEGATED) else self.background_hold()
+        if hold is not None and not (hold == "user" and self._scheduled_fair_admit(t, now)):
             why = hold
+        elif was_counted or free > ahead:
+            self._admit(key, kind, label, r, session_id, now, t)
+            return True
         was = t.state
         t.state, t.reason = WAITING, why
         if was != WAITING or key not in self._saved:
@@ -370,7 +396,12 @@ class Admission:
             t = self.tickets[key] = Ticket(kind, key, label, rank, HELD, self._enq(kind, key, now))
         t.state, t.since, t.reason, t.touched = HELD, now, "", now
         if waited >= float(pol("log_wait_s", 5.0)):
-            log.info("任务闸门：%s（%s）排了 %.0f 秒后开工，在办 %d / 上限 %d", key, kind, waited, self.in_flight(), self.capacity().total_cap)
+            cap = self.capacity()
+            eng = self.engine() or {}
+            sp = self.split(eng)
+            active_req = int(eng.get("mine", 0)) + int(eng.get("friends", 0))
+            log.info("任务闸门：%s（%s）排了 %.0f 秒后开工；在办任务总量 %d / 总上限 %d 件（活跃模型请求 %d / 活跃上限 %d 个；parked %d 件）",
+                     key, kind, waited, self.in_flight(), cap.total_cap, active_req, self.active_cap(cap, eng or None), sp["parked"])
         self._save()
 
     def _handoff_from_judge(self, work_key: str) -> Ticket | None:
@@ -420,6 +451,7 @@ class Admission:
         """排到才返回：每一拍问一次 request()，被放出名额时主人叫醒（_wake）比 poll_s 更早。
         session_id 必填：这张票算在哪个会话头上由调它的 admit 从自己的上下文交来（票上的会话是「这件活是哪位在等」的
         唯一来源，运行中心、取消、前后台让路都按它认）；这一层不替调用方补一个空会话——补了就等于「不知道也照跑」。"""
+        self._bind_loop()
         while not self.request(kind, key, label, rank=rank, session_id=session_id):
             ev = self._event()
             ev.clear()
@@ -507,7 +539,7 @@ class Admission:
     def background_max(self) -> int | None:
         """后台同时在调模型的上限（件）：admission.max_background_concurrent > 0 时显式生效；
         0 / 未写时按实时有效容量动态派生（concurrency.model_capacity，含模型门当前降档与物理资源上限，
-        再扣除分给朋友的保留名额，不再用静态配置值）。None = 不设额外后台上限。
+        再按 best_own × model.max_factor 派生最大并发，不再用静态配置值）。None = 不设额外后台上限。
         用户交办 / 用户当面的不算「后台」：它们本来就在等你。"""
         try:
             explicit = int(pol("max_background_concurrent", 0) or 0)
@@ -517,12 +549,16 @@ class Admission:
             return explicit
         try:
             cap = self.capacity()
-            from ..model import concurrency
+            try:
+                from ..model import concurrency
 
-            live = concurrency.model_capacity(self.app)
+                live = concurrency.model_capacity(self.app)
+            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+                live = None
             best = max(1, int(live)) if isinstance(live, int) and not isinstance(live, bool) and live > 0 else cap.best
             friends = self._friends(best)
-            return max(1, best - friends)
+            best_own = max(1, best - friends)
+            return max(best_own, int(round(best_own * float(model_gate.pol("max_factor", 2)))))
         except Exception:  # 容量读不出来时不给额外上限（门按名额排）
             log.warning("任务闸门：派生后台上限出错，按不设额外上限", exc_info=True)
             return None
@@ -605,7 +641,8 @@ class Admission:
 
     def user_turn_done(self) -> None:
         """用户当面的回合结束了：后台让路到此为止。叫一遍还在排队的主人，再让模型门里等着的后台调用立刻再看一眼
-        （不等 poll_s 兜底，也不等整例跑完）。"""
+        （不等 poll_s 兜底，也不等整例跑完）。最近 yield_recent_s 内还有用户消息时，挂一个 t+冷却 的延迟重试唤醒目标 loop，
+        避免用户刚说完话后目标 tick 一直撞 recent_user 冷却、要等下一拍调度器才被看见（156s+ 饥饿）。"""
         try:
             if self.tickets:
                 self._notify()
@@ -617,6 +654,48 @@ class Admission:
                 gate.wake_all()
             except Exception:
                 log.warning("任务闸门：回合结束叫醒模型门里的后台出错", exc_info=True)
+        self._schedule_cooldown_tick()
+
+    def _schedule_cooldown_tick(self) -> None:
+        """recent_user 冷却期内挂一个一次性的延迟 tick；没有事件循环 / 不需要冷却就什么也不做。"""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        self._loop = loop
+        bg = getattr(self.app, "background", None)
+        if bg is None or not callable(getattr(bg, "recent_user", None)):
+            return
+        try:
+            window = float(design.policy("goals").get("background.yield_recent_s", 60))
+        except (AttributeError, TypeError, ValueError):
+            window = 60.0
+        if window <= 0:
+            return
+        try:
+            if not bg.recent_user(window):
+                return
+        except (sqlite3.DatabaseError, AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError):
+            log.warning("任务闸门：读最近用户消息出错，不挂延迟 tick", exc_info=True)
+            return
+        if self._turn_retry is not None and not self._turn_retry.cancelled():
+            self._turn_retry.cancel()
+
+        def fire() -> None:
+            self._turn_retry = None
+            loops = getattr(self.app, "loops", None)
+            drain = getattr(self.app, "drain", None)
+            tick = getattr(loops, "tick", None)
+            if tick is None or (drain is not None and drain.active()):
+                return
+            try:
+                from . import bg as bgmod
+
+                bgmod.spawn(tick(), name="loops.tick")
+            except RuntimeError:
+                return
+
+        self._turn_retry = loop.call_later(window, fire)
 
     # ---------- 叫主人 ----------
     def on_free(self, fn: Callable[[], Any], kinds: tuple[str, ...] | None = None) -> None:
@@ -626,6 +705,19 @@ class Admission:
         return self._wake
 
     def _notify(self) -> None:
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = None
+        if loop is not None:
+            self._loop = loop
+            self._notify_now()
+        elif self._loop is not None and self._loop.is_running():
+            self._loop.call_soon_threadsafe(self._notify_now)
+        else:
+            self._notify_now()
+
+    def _notify_now(self) -> None:
         self._wake.set()
         waiting = {t.kind for t in self.waiting()}
         for fn, kinds in list(self.listeners):
@@ -777,12 +869,16 @@ class Admission:
                "waiting_compute": sum(1 for t in self.tickets.values() if t.state == COMPUTE), "enabled": bool(pol("enabled", True)),
                "priority": {"user_waiting": self.user_turn_hold(), "background_max": self.background_max(),
                             "background_active": self.background_load()}}
+        out["in_flight_total"] = out["in_flight"]  # 在办任务总量（闸门登记的 + 交办在做的 + 等算力的），与活跃模型请求数分开
         eng = self.engine()
         if eng is not None:
             sp = self.split(eng)
             out["active"] = {"mine": eng["mine"], "friends": eng["friends"], "prefill": eng["prefill"], "streaming": eng["streaming"],
+                             "requests": eng["mine"] + eng["friends"],
                              "cap": self.active_cap(cap, eng), "slots": cap.best, "starting": sp["starting"], "computing": sp["computing"],
                              "parked": sp["parked"], "waiting_mine": eng["waiting"], "waiting_friends": eng["waiting_friends"]}
+            out["active_model_requests"] = eng["mine"] + eng["friends"]
+            out["parked_total"] = sp["parked"]
             gate = getattr(self.app.llm, "gate", None)
             out["sources"] = [{"backend": ln["backend"], "kind": ln["kind"], "slots": ln["capacity"], "active": ln["active"]} for ln in gate.status()["backends"]]
         return out

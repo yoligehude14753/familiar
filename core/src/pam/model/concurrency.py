@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 import weakref
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Iterator
 
 from ..base import design
 
@@ -28,22 +28,30 @@ def current() -> "App | None":
     return _app() if _app is not None else None
 
 
+def chat_providers(app: "App | None") -> Iterator[Any]:
+    """按当前聊天路由列出启用的后端，不含已停用的来源和临时测试通道。"""
+    if app is None or getattr(app, "cfg", None) is None:
+        return
+    cfg = app.cfg
+    chain = cfg.chain_for("chat") if cfg.sources else [cfg.model_for("chat")]
+    target = getattr(getattr(app, "model_sources", None), "applied_chat_target", None)
+    if target and cfg.platform_on():
+        # 只重排平台组，前面的自有来源优先级不变。显式目标可能不在默认回退链里。
+        alias = target["alias"]
+        first = chain.index(cfg.base_model_for("chat"))
+        chain = [*chain[:first], alias, *(m for m in chain[first:] if m != alias)]
+    for m in chain:
+        providers = cfg.providers_for(m)
+        if target and m == target["alias"]:
+            providers = sorted(providers, key=lambda p: p.name != target["provider_name"])
+        yield from providers
+
+
 def main_backend(app: "App | None") -> Any:
     """这台机器的模型：聊天按顺序会用到的第一个自己的后端；没有返回 None。"""
-    if app is None or getattr(app, "cfg", None) is None:
-        return None
     from .model_gate import kind_of
 
-    cfg = app.cfg
-    try:
-        chain = cfg.chain_for("chat") if cfg.sources else [cfg.model_for("chat")]
-    except Exception:  # noqa: BLE001  配置还没齐（测试里的半个 App）：不推
-        return None
-    for m in chain:
-        for p in cfg.providers_for(m):
-            if kind_of(p) == "own":
-                return p
-    return None
+    return next((p for p in chat_providers(app) if kind_of(p) == "own"), None)
 
 
 def n_of(app: "App | None") -> int | None:
@@ -62,45 +70,38 @@ def model_capacity(app: "App | None" = None) -> int | None:
     p = main_backend(target)
     if p is None:
         return None
-    try:
-        n = n_of(target)
-    except Exception:  # noqa: BLE001  配置还没齐：按没有自己的后端
-        return None
+    from . import model_gate
+
+    n = n_of(target)
     if n is None:
         return None
     cap = max(1, int(n))
-    try:
-        from . import model_gate
-
-        res = model_gate.explicit_resource(p)
-        if res is not None:
-            cap = min(cap, int(res.max_inflight))
-    except Exception:  # noqa: BLE001  模型门还没装配 / 测试替身：配置值仍可用
-        pass
-    try:
-        gate = getattr(getattr(target, "llm", None), "gate", None)
-        if gate is not None and hasattr(gate, "effective_cap") and hasattr(gate, "lanes"):
-            for ln in gate.lanes.values():
-                prov = getattr(ln, "prov", None)
-                if prov is p or (getattr(ln, "key", None) == getattr(p, "name", None)
-                                 and getattr(ln, "resource", None) == getattr(p, "resource", None)):
-                    reduced = int(gate.effective_cap(ln))
-                    if reduced > 0:
-                        cap = min(cap, reduced)
-                    break
-    except Exception:  # noqa: BLE001  读不到门的当前降档：按配置容量
-        pass
+    res = model_gate.explicit_resource(p)
+    if res is not None:
+        cap = min(cap, int(res.max_inflight))
+    gate = getattr(getattr(target, "llm", None), "gate", None)
+    if gate is not None and hasattr(gate, "effective_cap") and hasattr(gate, "lanes"):
+        for ln in gate.lanes.values():
+            if getattr(ln, "prov", None) is p or (getattr(ln, "key", None) == getattr(p, "name", None)
+                                                and getattr(ln, "resource", None) == getattr(p, "resource", None)):
+                cap = min(cap, gate.effective_cap(ln))
+                break
     return max(1, cap)
 
 
-def available(app: "App | None" = None, *, active: int = 0, shared_active: int = 0, fg_reserve: int = 0) -> int:
-    """此刻还能再发几个模型请求：max(0, M − 本机在途 − 分享在途 − 前台预留)。"""
-    m = model_capacity(app)
-    try:
-        used = int(active) + int(shared_active) + int(fg_reserve)
-    except (TypeError, ValueError):
-        used = 0
-    return max(0, (m or 0) - used)
+def available(app: "App | None" = None, *, active: int = 0, shared_active: int = 0, fg_reserve: int = 0,
+              capacity: int | None = None, gate_available: int | None = None) -> int:
+    """逐后端传入有效容量，只有查询本机主模型时才从 app 推导。门的余量尚未扣前台预留。"""
+    m = model_capacity(app) if capacity is None else capacity
+    room = (m or 0) - max(0, active) - max(0, shared_active)
+    if gate_available is not None:
+        room = min(room, gate_available)
+    return max(0, room - max(0, fg_reserve))
+
+
+def fg_reserve(capacity: int | None, *, user_active: int = 0) -> int:  # default-ok: 0 = 当前没有用户当面调用占槽
+    """容量大于 1 且前台还没占槽时留一个。"""
+    return 1 if (capacity or 0) > 1 and user_active <= 0 else 0
 
 
 class _DerivedLimits(dict):

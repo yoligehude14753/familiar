@@ -81,7 +81,7 @@ def count_obs(app: "App", limit: int) -> int:
     if adb is not None:
         cursors.append((adb, "agent_observations", KV_OBS_AGENT))
     updates: list[tuple[str, str]] = []
-    for dbx, table, key in cursors:
+    for dbx, table, kv_key in cursors:
         rem = limit - total
         if rem <= 0:
             break
@@ -98,7 +98,7 @@ def count_obs(app: "App", limit: int) -> int:
         if not rows:
             continue
         total += len(rows)
-        updates.append((key, str(rows[-1]["rid"])))
+        updates.append((kv_key, str(rows[-1]["rid"])))
         for r in rows:
             if '"person"' not in (r["entities"] or ""):
                 continue
@@ -121,8 +121,8 @@ def count_obs(app: "App", limit: int) -> int:
         if agg:
             c.executemany("INSERT INTO people_seen(name,kind,place,n,last_at) VALUES(?,?,?,?,?) ON CONFLICT(name,kind,place) DO UPDATE SET n=n+excluded.n,"
                           " last_at=MAX(COALESCE(last_at,0), excluded.last_at)", [(p, k, pl, int(v[0]), v[1]) for (p, k, pl), v in agg.items()])
-        for key, val in updates:
-            app.db.kv_set_tx(c, key, val)
+        for kv_key, val in updates:
+            app.db.kv_set_tx(c, kv_key, val)
     if agg:
         _bump(app)
     return total

@@ -19,7 +19,7 @@ import { accessSync, chmodSync, closeSync, constants, copyFileSync, cpSync, exis
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildCommit, buildEnv } from '../../scripts/lib/build_env.mjs'
-import { resolveUv } from './build_win.mjs'
+import { resolvePython, resolveUv } from './build_win.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '..', '..')
@@ -91,6 +91,9 @@ if (group !== undefined) {
     process.exit(2)
   }
 }
+
+let python, pythonFlags
+try { [python, ...pythonFlags] = resolvePython() } catch (e) { console.error(e.message); process.exit(2) }
 
 /** 前 4 字节判可执行文件种类（elf / pe / macho …）：只读 4 字节，不把 40 MB 的 uv 读进内存。
  *  用途只有一个：跨平台出包时把「包里这份 uv 不是目标平台的」喊出来（Mac 上打 .deb 打进的是 Mach-O）。 */
@@ -199,7 +202,7 @@ function seedManifestOf(file) {
   return man
 }
 // BUILD_INFO.json：版本、sha、深链 scheme；给了 --profile-json 再带配置档的 id 与新装默认值种子（seed，Core 新建 config.toml 时用，见 core/src/pam/conf/profile_seed.py）
-const bi = spawnSync('python3', [join(repo, 'scripts', 'lib', 'write_build_info.py'), join(out, 'core', 'BUILD_INFO.json'), '--version', coreVersion, '--sha', commit,
+const bi = spawnSync(python, [...pythonFlags, join(repo, 'scripts', 'lib', 'write_build_info.py'), join(out, 'core', 'BUILD_INFO.json'), '--version', coreVersion, '--sha', commit,
   ...(urlScheme ? ['--url-scheme', urlScheme] : []), ...(profileJson ? ['--profile-json', resolve(profileJson)] : [])], { stdio: 'inherit' })
 if (bi.status !== 0) { console.error('写 core/BUILD_INFO.json 失败'); process.exit(2) }
 // 默认 familiar.env：地址与口令的默认内容，由构建配置文件（FAMILIAR_ENV_FILE > 覆盖层 secrets/familiar.env > profiles/out/<档>.env，没有就全是配置表默认值）生成；本机服务第一次启动拷到数据目录，壳在那之前也读这份（src/familiar-env.ts）

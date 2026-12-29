@@ -6,6 +6,20 @@ import Foundation
 import Network
 import UserNotifications
 
+/// 只复制 JSON 容器（字典 / 数组），标量原样返回；用于 hello_ok 公开字段的完整深拷贝。
+private func deepCopyJSON(_ value: Any) -> Any {
+    if let dict = value as? [String: Any] {
+        var out: [String: Any] = [:]
+        out.reserveCapacity(dict.count)
+        for (key, item) in dict { out[key] = deepCopyJSON(item) }
+        return out
+    }
+    if let array = value as? [Any] {
+        return array.map { deepCopyJSON($0) }
+    }
+    return value
+}
+
 // 壳里的一条只读提示：现在连着的远端 Core 比这台 Mac 上已经起来的 Core 旧——用户看到的旧品牌名、旧的分享清单、「分享服务没连上」
 // 都是那台旧实例的，很容易误判成本机。判定只在「远端更旧」且「本机核健康」时给（ShellVersionHint.decide）。
 // 版本号一律从 /v1/health 的 core_version.version 读，壳里不写任何品牌 / 版本字面量（品牌走 L.swift 的 productName）。
@@ -123,8 +137,15 @@ final class AppState: ObservableObject {
     @Published var accessToken: String?
     @Published var sessionVersion = 0       // 令牌变化时 +1，WebView 据此推 setSession
     /// 在读绑定、名册、公钥之前恢复同一份快照。未配置时直接显示包内分流页，不发登录请求。
-    @Published var firstRun = ShellBinding.restore(defaults: .standard,
-        bundleID: FirstRun._testBundleID ?? Bundle.main.bundleIdentifier ?? "", dataDir: SoloCore.dataURL) == .unconfigured
+    @Published var firstRun: Bool = {
+        let defaults = UserDefaults.standard
+        // 迁移会从 mac-solo 推断本机归属，须先按旧版实际写入的远端绑定消除冲突。
+        if let host = defaults.string(forKey: "bound_host"), !host.isEmpty, !defaults.bool(forKey: "bound_local") {
+            OwnMachineEntry.clearLegacySolo(defaults)
+        }
+        return ShellBinding.restore(defaults: defaults, bundleID: FirstRun._testBundleID ?? Bundle.main.bundleIdentifier ?? "",
+                                    dataDir: SoloCore.dataURL) == .unconfigured
+    }()
 
     var pendingCoreBase: String? {
         guard !showsFirstOpen else { return nil }
@@ -133,9 +154,10 @@ final class AppState: ObservableObject {
     }
     var shouldClearWebStorage: Bool { firstRun && !Store.firstOpenPending }
 
-    private var refreshToken: String? = nil
+    // apply（含换机）、退出和清凭据都会赋值。仅回存名册不会令正在轮换的令牌过期。
+    private var refreshToken: String? = nil { didSet { credentialGeneration += 1 } }
     /// HTTP / Noise 刷新令牌正在进行：WebView 在没有会话时据此给一轮有限连接遮罩，而不是直接判定被清空
-    private var refreshInFlight = false
+    private var refreshInFlight: Bool { refreshFlight?.generation == credentialGeneration }
     /// 原生最近一次 apply（拿到新令牌）的时刻（ms）：web 页回传的会话比它旧就是过期副本（adoptWebSession）
     private var appliedAtMs: Int = 0
     /// 上一次 hello_ok 的数据纪元：换了纪元 / Core 报 reset 时让网页清掉事件去重表（transport.hello.resync）。
@@ -150,9 +172,9 @@ final class AppState: ObservableObject {
     private var refreshTask: Task<Void, Never>?
     private var loopTask: Task<Void, Never>?
     private var failures = 0
-    private var onLocal = false
+    private var transportRole = TransportRole()
     /// 本地模式结束、切回云端的时刻（ms）：注入 __PAM_NATIVE__.back_on_cloud，web 连接条显示 8 s「已切回云端。」（onboarding-empty §8.1 S7）
-    private(set) var backOnCloudAt: Double = 0
+    var backOnCloudAt: Double { transportRole.backOnCloudAt }
     /// 这台 Familiar 说过只允许局域网（错误帧 lan_only / 闭码 4403，proto/CONTRACT.md「联网方式」）：cloud 只留局域网入口，切网或用户点重试时清掉
     private var lanOnly = false
     /// 这台设备已在设备页被移除（settings-devices §7.4）：不再自动登录 / 重连；落盘（Store.deviceRemoved），重启后照样停住。
@@ -172,6 +194,8 @@ final class AppState: ObservableObject {
     private var httpRefreshUnreachable = false
     /// 这次连接尝试里还没定胜负的连接（赛跑中的首选 / 下一条）：切网时据此掐掉
     private var racers: [CoreClient] = []
+    /// 连接尝试代际：旧一代 CoreClient 的迟到回调不得改动当前状态或握手快照
+    private var connectAttemptId = 0
     /// 切网时掐掉了连接尝试：这次失败不算入口的错，马上在新网络上再来
     private var attemptAborted = false
     private var localStartTask: Task<Void, Never>?
@@ -179,41 +203,46 @@ final class AppState: ObservableObject {
     private(set) var desktopState: [String: Any] = [:]
     private(set) var sleepHandoff: [String: Any] = [:]
 
-    /// 调试开关只走公网入口时只留公网入口和中继（按地址类型，Store.publicOnly），只用一条入口时就是它（Store.pinEntry）
-    private var cloud: [RosterEntry] {
-        if let p = Store.pinEntry { return [RosterEntry(core_id: "pin", url: p, priority: 0)] }
+    /// 冷启动、重连和切网共用同一份候选。公网和指定入口的调试开关只作用于远端。
+    private var connectionPlan: [RosterEntry] {
+        let binding = ShellBinding.current
+        if !binding.ownsLocalCore, let p = Store.pinEntry { return [RosterEntry(core_id: "pin", url: p, priority: 0)] }
         let base = Store.roster.filter { !$0.isLocal && (!Store.publicOnly || RosterEntry.isPublic($0.url)) && !(lanOnly && RosterEntry.isPublic($0.url)) }
-        let plan = OwnMachineEntry.connectionPlan(adopted: OwnMachineEntry.load(), roster: base, bootstrap: Store.bootstrap)
-        return plan.filter { ShellBinding.usable($0.url) && (Store.boundLocal || RosterEntry.isRelay($0.url) || !RosterEntry.isLoopback($0.url)) }
+        let plan = OwnMachineEntry.connectionPlan(adopted: binding.adopted, roster: base, bootstrap: Store.bootstrap,
+                                                  boundLocal: binding.boundLocal)
+        return plan.filter { ShellBinding.usable($0.url) && (binding.ownsLocalCore || RosterEntry.isRelay($0.url) || !RosterEntry.isLoopback($0.url)) }
     }
+    private var cloud: [RosterEntry] { connectionPlan.filter { !$0.isLocal } }
     private var local: RosterEntry {
-        Store.roster.first(where: \.isLocal) ?? RosterEntry(core_id: RosterEntry.localID, url: Store.localURL, priority: 99)
+        Store.roster.first { $0.url == Store.localURL } ?? RosterEntry(core_id: RosterEntry.localID, url: Store.localURL, priority: 99)
     }
 
-    /// 启动期先做一次状态判定：老用户（有刷新令牌，或本机核接管且数据目录 / plist 还在）保持正常启动；
-    /// 公开包下只剩悬挂的旧 roster / 无凭据 mac-solo 接管记录、且本机核已被清掉时，静默清掉残骸并直接进首次分流页
-    /// （开窗即显示包内 FirstOpen，不会再出现没有会话、没有本机核却挂连接遮罩的黄小鸡）。
+    /// 本机核删除后，旧绑定仍在会话文件里。归属看绑定，已确认的本机也会公布 LAN 和中继地址。
     init() {
-        let bootstrap = Store.bootstrap
-        let adopted = OwnMachineEntry.load()
+        guard firstRun else { return }  // restore 已确认的本机或远端会话不参与清理
+        guard let binding = Store.unrestoredBinding() else {
+            // 无法确认归属，保留原文件，由正常的凭据恢复流程处理。
+            firstRun = false
+            return
+        }
+        let bootstrap = Store.bootstrap(for: binding)
+        let adopted = binding.adopted
         let creds = FirstRun.credentialState()
         let hasSession = creds.hasAny
-        let hasRoster = !ShellBinding.current.roster.isEmpty || UserDefaults.standard.data(forKey: "roster") != nil
-        let hasExternalBinding = Self.hasExternalBinding()
-        let localPresent = Self.localCorePresentOnDisk()
+        let hasRoster = !binding.roster.isEmpty
+        let hasExternalBinding = Self.hasExternalBinding(binding)
+        let localPresent = Self.localCorePresentOnDisk() && (SoloCore.agentPresent || !Store.emptySoloDirectory(SoloCore.dataURL))
         let cleanFirstRun = OwnMachineEntry.isFirstRun(hasSession: hasSession, hasRefreshToken: creds.hasRefreshToken, hasRoster: hasRoster,
                                                        adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent,
-                                                       hasDeviceSecret: creds.hasDeviceSecret, hasExternalBinding: hasExternalBinding)
+                                                       hasDeviceSecret: creds.hasDeviceSecret, hasExternalBinding: hasExternalBinding,
+                                                       boundLocal: binding.boundLocal)
         if OwnMachineEntry.shouldCleanDanglingStartup(hasSession: hasSession, hasRefreshToken: creds.hasRefreshToken, hasRoster: hasRoster,
                                                        adopted: adopted, bootstrap: bootstrap, localCorePresent: localPresent,
-                                                       hasDeviceSecret: creds.hasDeviceSecret, hasExternalBinding: hasExternalBinding) {
-            NSLog("启动判定：清理悬挂的旧名册 / mac-solo 接管与无凭据残骸，进入首次分流页")
-        }
-        if cleanFirstRun, bootstrap.isEmpty {
-            // 只有真正空态残骸（无任何凭据、无外部绑定、本机核不在、公开包）才清本机残骸；
-            // 保留外部绑定的 roster / bound_host / core_pub / last_seq / node_id，交给 reverify 重新验证。
-            OwnMachineEntry.clear()
-            Store.forgetCore()
+                                                       hasDeviceSecret: creds.hasDeviceSecret, hasExternalBinding: hasExternalBinding,
+                                                       boundLocal: binding.boundLocal) {
+            // reset(replace: true) 一次清掉绑定、刷新令牌和设备凭据，保留本机设备标识。
+            if !Store.forgetCore() { NSLog("启动时未能清除已删除的本机核会话") }
+        } else if cleanFirstRun {
             Keychain.clearDanglingCredentialRemnants()
         }
         firstRun = cleanFirstRun
@@ -223,13 +252,19 @@ final class AppState: ObservableObject {
         }
     }
 
-    /// 是否存在外部绑定：bound_host 非空且非仅本机 bound_local，或保存的 roster 含非 loopback 入口，或自选入口非空。
+    // 读取原始 boundLocal。Store.boundLocal 已合并接管记录，可能被旧 mac-solo 覆盖。
+    nonisolated private static func hasExternalBinding(_ binding: ShellBinding) -> Bool {
+        let entries = [binding.coreURL, binding.lastGood, binding.adopted?.lastOkURL, binding.adopted?.relayURL].compactMap { $0 }
+        return OwnMachineEntry.hasExternalBinding(boundHost: binding.boundHost, boundLocal: binding.boundLocal,
+                                                  rosterURLs: binding.roster.map(\.url) + entries,
+                                                  hasCustomEntry: binding.customEntry != nil, adopted: binding.adopted)
+    }
+
+    /// 没有凭据时 restore 不会激活绑定，仍要保留磁盘上的远端入口。
     nonisolated static func hasExternalBinding() -> Bool {
-        let legacy = UserDefaults.standard.data(forKey: "roster")
-            .flatMap { try? JSONDecoder().decode([RosterEntry].self, from: $0) }?.map(\.url) ?? []
-        let rosterURLs = ShellBinding.current.roster.map(\.url) + legacy
-        return OwnMachineEntry.hasExternalBinding(boundHost: Store.boundHost, boundLocal: Store.boundLocal,
-                                                  rosterURLs: rosterURLs, hasCustomEntry: Store.customEntry != nil)
+        let active = ShellBinding.current
+        let binding = active == ShellBinding() ? Store.unrestoredBinding() ?? active : active
+        return !Store.bootstrap(for: binding).isEmpty || hasExternalBinding(binding)
     }
 
     /// 这台 Mac 上的本机核数据目录 / plist 是否还在（启动判定与 WebView 不把旧本机核用户误判成被清掉）
@@ -253,6 +288,7 @@ final class AppState: ObservableObject {
     @discardableResult
     func autoLogin() async -> Bool {
         if firstRun || removed || Task.isCancelled { return false }
+        let generation = credentialGeneration
         var needsJoin = false, sawWrongCore = false
         var targets = authTargets(), tried = Set<String>()
         while !targets.isEmpty {
@@ -261,6 +297,7 @@ final class AppState: ObservableObject {
             guard tried.insert(base).inserted else { continue }
             let r: AuthResult
             do { r = try await CoreHTTP.login(base) }
+            catch where generation != credentialGeneration || firstRun || Task.isCancelled { return false }
             catch CoreError.deviceRemoved { removed = true; return false }
             catch CoreError.wrongCore { sawWrongCore = true; continue }  // 这台不是设备加入的那台：试别的入口，都不是才停
             catch CoreError.lanOnly { loginIssue = "lan_only"; continue }
@@ -268,6 +305,7 @@ final class AppState: ObservableObject {
             catch CoreError.notPrimary(let topology) { adoptTopology(topology); targets += authTargets(); continue }
             catch CoreError.http(let c, _) where c == 401 || c == 503 { needsJoin = true; continue }  // 公网入口不免登录：这台设备没有有效令牌，只能用加入链接重新加入
             catch { continue }
+            guard generation == credentialGeneration, !firstRun, !Task.isCancelled else { return false }
             let prev = loginBase
             loginBase = base
             guard apply(r, from: base) else { loginBase = prev; sawWrongCore = true; continue }
@@ -291,15 +329,17 @@ final class AppState: ObservableObject {
     /// 公网入口不再有「别的设备允许」这条通道：Core 回 401 / 503 就整页转「需要重新加入」，让用户贴一条加入链接
     @discardableResult
     func rejoin() async -> Bool {
+        let generation = credentialGeneration
         var needsJoin = false
         for base in authTargets() {
             let r: AuthResult
             do { r = try await CoreHTTP.login(base, rejoin: true) }
+            catch where generation != credentialGeneration || firstRun || Task.isCancelled { return false }
             catch CoreError.http(let c, _) where c == 401 || c == 503 { needsJoin = true; continue }  // 公网入口不免登录：只能用加入链接重新加入
             catch CoreError.lanOnly { loginIssue = "lan_only"; continue }
             catch CoreError.tooMany { loginIssue = "too_many"; continue }
             catch { continue }
-            guard !firstRun, apply(r, from: base) else { return false }
+            guard generation == credentialGeneration, !firstRun, apply(r, from: base) else { return false }
             NotificationCenter.default.post(name: Self.reloadWebNote, object: nil)
             return true
         }
@@ -310,8 +350,8 @@ final class AppState: ObservableObject {
     /// 登录 / 刷新试哪些地址：当前的在前；中继不转 HTTP（/v1/auth/* 也不走 Noise 隧道），换成两条公网入口（同 Android AuthApi.authBases）
     /// 还没连上时：冷启动并发探到的入口在前，其次上次连上的，记过不通的放最后（ColdStart.authOrder）
     private func authTargets() -> [String] {
+        if Store.boundLocal { return [Store.localURL] }
         var targets = cloud.map(\.url)
-        if !Store.publicOnly, Store.boundLocal { targets.append(local.url) }
         if Store.firstOpenPending, let entry = Store.customEntry { targets = [entry.url] }
         if let a = activeURL { targets.insert(a, at: 0) }
         var seen = Set<String>()
@@ -325,7 +365,7 @@ final class AppState: ObservableObject {
 
     /// 冷启动还没令牌：先并发探一轮名册，刷新 / 登录先打探通的那条
     private func warmUp() async {
-        guard activeURL == nil, let e = await firstReachable(cloud) else { return }
+        guard activeURL == nil, let e = await firstReachable(connectionPlan) else { return }
         warm = (e, Date())
     }
 
@@ -375,13 +415,15 @@ final class AppState: ObservableObject {
         guard !Task.isCancelled, !r.refresh.isEmpty, !r.access.isEmpty else { return false }
         let host = r.hostID.lowercased()
         if !rebind, Binding.mismatch(bound: Store.boundHost, got: host) { wrongCore = true; return false }
-        let source = base ?? (rebind ? nil : loginBase ?? activeURL) ?? r.roster.min(by: { $0.priority < $1.priority })?.url
+        let source = !rebind && Store.boundLocal ? Store.localURL :
+            base ?? (rebind ? nil : loginBase ?? activeURL) ?? r.roster.min(by: { $0.priority < $1.priority })?.url
         guard let source, ShellBinding.usable(source) else { return false }
         let roster = normalized(r.roster, from: source, switching: rebind)
         let node = nodeID ?? Store.nodeID
         Keychain.flush()
+        let replace = rebind || firstRun || Store.firstOpenPending
         guard ShellBinding.update(refresh: r.refresh, secret: r.deviceSecret.isEmpty ? nil : r.deviceSecret,
-                                  replace: rebind || firstRun || Store.firstOpenPending, { profile in
+                                  replace: replace, { profile in
             if rebind {
                 profile = ShellBinding()
             }
@@ -410,6 +452,9 @@ final class AppState: ObservableObject {
         }
         if let nodeID, nodeID != Store.nodeID { Store.rotateNodeID(to: nodeID) }
         loginBase = source
+        // 在通知页面或关闭上一个连接前更新本机入口，避免状态推送仍携带旧 LAN 地址。
+        if Store.boundLocal { activeURL = Store.localURL }
+        else if replace { OwnMachineEntry.clearLegacySolo(.standard) }
         if rebind, !Store.boundLocal, Binding.valid(host) { retireStrayLocalCores() }
         wrongCore = false
         removed = false
@@ -478,7 +523,7 @@ final class AppState: ObservableObject {
             if await CoreHTTP.health("http://127.0.0.1:\(s.port)", timeout: 1) == nil { stopped = true; break }
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
-        guard stopped else { NSLog("本机核 \(s.label) 停不下来，没有退休它的数据"); return }
+        guard stopped else { NSLog("本机核 \(s.label) 停不下来，未归档它的数据"); return }
         guard Store.boundHost == bound, !Store.boundLocal else { return }
         do { try RetireMarker.retire(s.dataDir, to: bound) } catch { NSLog("本机核 \(s.label) 数据存档失败：\(error.localizedDescription)") }
     }
@@ -487,46 +532,67 @@ final class AppState: ObservableObject {
     @discardableResult
     func refresh() async -> Bool {
         if firstRun || removed || Task.isCancelled { return false }
-        refreshInFlight = true
-        defer { refreshInFlight = false }
+        let generation = credentialGeneration
+        if let flight = refreshFlight, flight.generation == generation { return await flight.task.value }
+        // 先登记再挂起。调用者（包括旧定时器）被取消时，其他等待者仍可收到轮换结果。
+        let task = Task { await self.refreshOnce(generation) }
+        refreshFlight = (generation, task)
+        defer { if refreshFlight?.task == task { refreshFlight = nil } }
+        return await task.value
+    }
+
+    private var credentialGeneration = 0
+    private var refreshFlight: (generation: Int, task: Task<Bool, Never>)?
+
+    private func refreshOnce(_ generation: Int) async -> Bool {
+        func current() -> Bool { !Task.isCancelled && !firstRun && !removed && generation == credentialGeneration }
+        guard current() else { return false }
         var rt = refreshToken
         if Store.firstOpenPending { return await autoLogin() }
         if rt == nil { rt = await Keychain.get() }  // 后台队列读凭据文件，不卡主线程
-        guard !Task.isCancelled, !firstRun else { return false }
-        guard let rt else { reverify = true; return false }
+        guard current() else { return false }
+        guard let rt else {
+            // 刷新令牌不在了，但设备凭据（pds_…）还在：交给选路循环用 Noise hello 的 .secret 握手换回新会话，
+            // 不能直接置 reverify 把用户踢回「需要重新加入」。
+            let secret = await Keychain.deviceSecret()
+            guard current() else { return false }
+            if let secret, !secret.isEmpty, !corePub.isEmpty {
+                httpRefreshUnreachable = true
+                return false
+            }
+            reverify = true; return false
+        }
         var tries: [RefreshTry] = []
         var sawWrongCore = false
         for base in authTargets() {
-            guard !Task.isCancelled, !firstRun else { return false }
+            guard current() else { return false }
             let loopback = RosterEntry.isLoopback(base)
             do {
                 let auth = try await CoreHTTP.refresh(base, token: rt)
+                guard current() else { return false }
                 let prev = loginBase
                 loginBase = base
                 guard apply(auth, from: base) else { loginBase = prev; sawWrongCore = true; continue }
                 return true
-            } catch CoreError.wrongCore {
-                sawWrongCore = true
-                continue
-            } catch CoreError.notPrimary(let topology) {
-                adoptTopology(topology)
-                continue
-            } catch CoreError.deviceRemoved {
-                removed = true
-                return false
-            } catch CoreError.lanOnly {
-                loginIssue = "lan_only"
-                tries.append(RefreshTry(loopback: loopback, outcome: .other))
-            } catch CoreError.tooMany {
-                loginIssue = "too_many"
-                tries.append(RefreshTry(loopback: loopback, outcome: .other))
-            } catch CoreError.http(let code, _) where code == 401 || code == 403 {
-                tries.append(RefreshTry(loopback: loopback, outcome: .rejected))
             } catch {
-                tries.append(RefreshTry(loopback: loopback, outcome: .unreachable))
+                guard current() else { return false }
+                switch error {
+                case CoreError.wrongCore: sawWrongCore = true
+                case CoreError.notPrimary(let topology): adoptTopology(topology)
+                case CoreError.deviceRemoved: removed = true; return false
+                case CoreError.lanOnly:
+                    loginIssue = "lan_only"
+                    tries.append(RefreshTry(loopback: loopback, outcome: .other))
+                case CoreError.tooMany:
+                    loginIssue = "too_many"
+                    tries.append(RefreshTry(loopback: loopback, outcome: .other))
+                case CoreError.http(let code, _) where code == 401 || code == 403:
+                    tries.append(RefreshTry(loopback: loopback, outcome: .rejected))
+                default: tries.append(RefreshTry(loopback: loopback, outcome: .unreachable))
+                }
             }
         }
-        guard !Task.isCancelled, !firstRun else { return false }
+        guard current() else { return false }
         if LoginRecovery.verdict(tries) == .tokenDead { dropDeadToken(); return false }
         if LoginRecovery.anyRejected(tries), Store.boundLocal { return await autoLogin() }
         if sawWrongCore { wrongCore = true }  // 连到的都不是设备加入的那台：停在选择页，不当成令牌作废、也不重新登录
@@ -562,10 +628,10 @@ final class AppState: ObservableObject {
 
     /// 统一原生传输桥用的 NativeSession：refresh_token 不交给页面（原生是唯一刷新者）。
     func nativeSession() -> [String: Any]? {
-        guard !showsFirstOpen, let a = accessToken, let base = pendingCoreBase, refreshToken != nil else { return nil }
+        guard !showsFirstOpen, let a = accessToken, let base = pendingCoreBase, hasRecoverableCredential else { return nil }
         var out: [String: Any] = ["transport_protocol": 1,
                 "access_token": a, "expires_in": expiresIn, "owner_id": ownerID,
-                "roster": ColdStart.webRoster(Store.roster, onLocal: RosterEntry.isLoopback(base),
+                "roster": ColdStart.webRoster(Store.boundLocal ? connectionPlan : Store.roster, onLocal: RosterEntry.isLoopback(base),
                                               isLocal: { $0.isLocal || RosterEntry.isLoopback($0.url) }).map { e -> [String: Any] in
                     var o: [String: Any] = ["core_id": e.core_id, "url": e.url, "priority": e.priority]
                     if let k = e.kind { o["kind"] = k }  // web 选路按名册类型分档（net.ts routeTier）
@@ -621,7 +687,7 @@ final class AppState: ObservableObject {
         if fromFirstOpen { firstRun = true; choosingHost = false }
         if switched || entry != nil || fromFirstOpen {
             closePreviousConnection()
-            activeURL = base
+            if !Store.boundLocal { activeURL = base }
             if !firstRun { startConnection() }
         }
         installingLocal?.cancel()
@@ -640,7 +706,7 @@ final class AppState: ObservableObject {
         guard let a = s["access_token"] as? String, !a.isEmpty,
               (s["node_id"] as? String)?.isEmpty == false,
               let baseRaw = s["base"] as? String, ShellBinding.usable(baseRaw),
-              refreshToken != nil else { return false }
+              hasRecoverableCredential else { return false }
         let host = (s["host_id"] as? String ?? Store.boundHost).lowercased()
         if !host.isEmpty, Binding.mismatch(bound: Store.boundHost, got: host) { wrongCore = true; return false }
         let base = baseRaw
@@ -666,6 +732,7 @@ final class AppState: ObservableObject {
         removed = false
         reverify = false
         loginIssue = nil
+        if accessToken != a { credentialGeneration += 1 }
         accessToken = a
         client?.updateAccessToken(a)
         if let o = s["owner_id"] as? String { ownerID = o }
@@ -698,26 +765,31 @@ final class AppState: ObservableObject {
         startConnection()
     }
 
+    /// 已解析的设备加入链接只交给正在显示的加入页。
+    var firstOpenJoinLink: String?
+
+    func queueJoinLink(_ url: URL) -> Bool {
+        guard showsFirstOpen else { return false }
+        firstOpenJoinLink = url.absoluteString
+        NotificationCenter.default.post(name: FirstOpen.joinLinkPending, object: nil)
+        return true
+    }
+
     /// 算力链接：记成待兑换链接（页面启动时读 pending_share_code，Core 就绪后弹「接受算力分享」）；页面已开着就直接通知它。
     /// 这个链接是否处理过由页面判断（处理过只提示一句、不再弹），所以这里不查清单。
     /// 认不出链接（抄错 / 截断，不是 FAMILIAR-XXXX-XXXX-XXXX-XXXX）要弹框说明，不能静默只把 App 拉到前台（0.3.7 冒烟 B6；文案同 Android shr_link_bad）
-    var firstOpenJoinLink: String?
-
     func openShareLink(_ url: URL) {
         if FirstOpen.isTeamInvite(url) { openTeamInvite(); return }  // 团队邀请不是加入链接：先按语义分开，别掉进「不是算力链接」那条
         if FirstOpen.parseJoin(url.absoluteString) != nil {
             Shell.open()
             // 深链不切换已登录账户，也不清已有会话；换入口必须由用户在应用里主动操作。
-            guard firstRun || choosingHost else {
+            if !queueJoinLink(url) {
                 let alert = NSAlert()
                 alert.messageText = L("这台电脑已经连接了 Familiar")
                 alert.informativeText = L("加入链接用于添加新设备，请在还未登录的设备上打开。")
                 alert.addButton(withTitle: L("知道了"))
                 Task { _ = await AppLock.shared.present(alert) }
-                return
             }
-            firstOpenJoinLink = url.absoluteString
-            NotificationCenter.default.post(name: FirstOpen.joinLinkPending, object: nil)
             return
         }
         guard let code = FirstOpen.code(fromLink: url) else {
@@ -746,7 +818,7 @@ final class AppState: ObservableObject {
             a.informativeText = L("在 Familiar 的团队页里打开它才能加入。")
         } else {
             a.messageText = L("这个 Familiar 版本没有团队功能")
-            a.informativeText = L("当前版本只做个人使用；如需团队协作，请安装团队版。")
+            a.informativeText = L("请安装团队版来接受邀请。")
         }
         a.addButton(withTitle: L("返回首页"))
         Task { _ = await AppLock.shared.present(a) }
@@ -768,10 +840,11 @@ final class AppState: ObservableObject {
                                             hasSession: webSession() != nil || accessToken != nil,
                                             hasRefreshToken: hasRefreshCredential,
                                             hasCorePub: !(e.core_pub ?? "").isEmpty || !Store.corePub.isEmpty || !corePub.isEmpty) {
-            firstOpenNotice = FirstOpenNotice(text: e.url, message: L("这个中继地址需要加入链接，或这台 Mac 上已登录的会话才能连接。请粘贴加入链接，或在这台电脑上安装 Familiar。"))
+            firstOpenNotice = FirstOpenNotice(text: e.url, message: L("这个远程转发地址需要加入链接，或这台 Mac 上已登录的会话才能连接。请粘贴加入链接，或在这台电脑上安装 Familiar。"))
             NSLog("拒绝无会话的中继入口：%@", e.url)
             return
         }
+        credentialGeneration += 1
         ShellBinding.stage(ShellBinding(customEntry: e))
         firstOpenNotice = nil
         completeFirstRun()
@@ -844,7 +917,7 @@ final class AppState: ObservableObject {
         switch conn {
         case .offline: state = (failures > 0 || everConnected) ? "reconnecting" : (loopTask != nil && !firstRun ? "connecting" : "idle")
         case .connecting: state = everConnected ? "reconnecting" : "connecting"
-        case .connected: state = onLocal || (client?.entry.isLocal ?? false) ? "local" : "connected"
+        case .connected: state = transportRole.connectedState
         }
         var out: [String: Any] = [
             "state": state,
@@ -857,8 +930,11 @@ final class AppState: ObservableObject {
         if let v = activeURL, !v.isEmpty { out["via"] = v }
         if let e = transportErrorCode() { out["error"] = e }
         if failures > 0 { out["fails"] = failures }
-        let role = onLocal || (client?.entry.isLocal ?? false) ? "local" : "primary"
-        out["role"] = role
+        if case .connected = conn {
+            out["role"] = transportRole.role
+            out["connection_generation"] = connectAttemptId
+            if transportRole.role != nil { out["back_on_cloud"] = Int(backOnCloudAt) }
+        }
         if upgradingSince != nil { out["restarting"] = "soon" }
         if let issue = loginIssue, !issue.isEmpty { out["issue"] = issue }
         return out
@@ -894,31 +970,43 @@ final class AppState: ObservableObject {
         ]
     }
 
-    /// hello_ok → transport.hello（顺序、游标和协商出的 client_config 交给 NativeTransport）。
+    /// hello_ok → transport.hello：协议无关透传。
+    /// 整份原始 hello_ok 深拷贝后交给页面，只剔除协议信封 `type` 与原生独占的凭据控制面
+    /// （`auth` / `refresh_token` / `device_secret` / `access_token`）；不维护字段白名单，
+    /// `min_proto`、`reset_reason`、dict / string 形态的 `restarting` 以及 Core 未来新增字段全部原样保留。
+    /// 只按需补齐 / 规范化桥已有的固定键（coreId、seq、last_seq、platform、resync），不覆写其他公开字段。
     func forwardTransportHello(_ f: [String: Any]) {
-        var h: [String: Any] = [
-            "coreId": f["core_id"] as? String ?? client?.coreID ?? "",
-            "seq": (f["seq"] as? NSNumber)?.intValue ?? 0,
-            "last_seq": Store.lastSeq,
-            "platform": "macos",
-        ]
-        let epoch = (f["epoch"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var h = deepCopyJSON(f) as? [String: Any] ?? [:]
+        for key in ["type", "auth", "refresh_token", "device_secret", "access_token"] {
+            h.removeValue(forKey: key)
+        }
+        let coreID = (h["core_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? (h["coreId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            ?? client?.coreID ?? ""
+        h["coreId"] = coreID
+        // 同一文档重连时不会再注入 nativeJSON。把本次握手确认的回切时间一起交给页面。
+        h["connection_generation"] = connectAttemptId
+        h["transport_via"] = activeURL
+        h["back_on_cloud"] = transportRole.role == nil ? nil : Int(backOnCloudAt)
+        let rawSeq: Any
+        if let v = f["seq"] { rawSeq = v }
+        else if let v = h["seq"] { rawSeq = v }
+        else { rawSeq = 0 }
+        h["seq"] = (rawSeq as? NSNumber)?.intValue ?? (rawSeq as? Int) ?? 0
+        h["last_seq"] = Store.lastSeq
+        if (h["platform"] as? String)?.isEmpty != false {
+            h["platform"] = "macos"
+        }
+        let epoch = (h["epoch"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var epochChanged = false
         if !epoch.isEmpty {
             if let prev = lastTransportEpoch, !prev.isEmpty, prev != epoch { epochChanged = true }
             lastTransportEpoch = epoch
         }
-        if f["reset"] as? Bool == true || f["resync"] as? Bool == true || epochChanged {
+        if h["reset"] as? Bool == true || h["resync"] as? Bool == true || epochChanged {
             h["resync"] = true
             transportBridge?.resetEventReplay()
         }
-        if let v = f["client_config"] { h["client_config"] = v }
-        if let v = f["naming_asked"] as? Bool { h["naming_asked"] = v }
-        if let v = f["credential_masking"] as? Bool { h["credential_masking"] = v }
-        if let v = f["restarting"] as? String { h["restarting"] = v }
-        if let v = f["now_ms"] { h["now_ms"] = v }
-        if let v = f["started_at"] { h["started_at"] = v }
-        if let v = f["role"] as? String, !v.isEmpty { h["role"] = v }
         transportBridge?.pushHello(h)
     }
 
@@ -946,6 +1034,7 @@ final class AppState: ObservableObject {
     }
 
     private func closePreviousConnection() {
+        transportBridge?.clearHello()
         loopTask?.cancel(); loopTask = nil
         localStartTask?.cancel(); localStartTask = nil
         SoloCore.cancelRecovery()
@@ -954,6 +1043,7 @@ final class AppState: ObservableObject {
         for racer in racers { racer.close() }
         racers = []
         client?.close(); client = nil
+        transportRole = TransportRole()
         warm = nil; switchTarget = nil; wrongCore = false
         everConnected = false; failures = 0; lanOnly = false; httpRefreshUnreachable = false; routeStats.clear()
         conn = .offline
@@ -1007,7 +1097,6 @@ final class AppState: ObservableObject {
         }
         if wasRemoved { requeueShareCode() }
         closePreviousConnection()
-        activeURL = url
         firstRun = false
         choosingHost = false
         entryInvite = false
@@ -1056,10 +1145,8 @@ final class AppState: ObservableObject {
                 if error is CancellationError || Task.isCancelled {
                     self.localCoreProgress = nil
                 } else {
-                    let why = error.localizedDescription
-                    let parts = InstallFailureText.parts(why)
-                    self.localCoreProgress = ["step": step, "state": "failed", "error": why,
-                                              "line": parts.line, "detail": parts.detail ?? ""]
+                    let why = InstallFailureText.message(for: error)
+                    self.localCoreProgress = ["step": step, "state": "failed", "error": why, "line": why]
                 }
                 throw error
             }
@@ -1105,7 +1192,7 @@ final class AppState: ObservableObject {
                                             hasSession: webSession() != nil || accessToken != nil,
                                             hasRefreshToken: hasRefreshCredential,
                                             hasCorePub: !(e.corePub ?? "").isEmpty || !Store.corePub.isEmpty || !corePub.isEmpty) {
-            firstOpenNotice = FirstOpenNotice(text: e.url, message: L("这个中继地址需要加入链接，或这台 Mac 上已登录的会话才能连接。请粘贴加入链接，或在这台电脑上安装 Familiar。"))
+            firstOpenNotice = FirstOpenNotice(text: e.url, message: L("这个远程转发地址需要加入链接，或这台 Mac 上已登录的会话才能连接。请粘贴加入链接，或在这台电脑上安装 Familiar。"))
             NSLog("firstopen.entry 拒绝无会话的中继入口：%@", e.url)
             return nil
         }
@@ -1274,6 +1361,12 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// 同一绑定的不同入口共用访问令牌。中继不转 HTTP，刷新不可达时由 Noise hello 换令牌。
+    func loginForConnection(_ target: RosterEntry) async throws -> AuthResult? {
+        guard accessToken == nil, !RosterEntry.isRelay(target.url), !httpRefreshUnreachable, !reverify, !removed else { return nil }
+        return try await CoreHTTP.login(target.url)
+    }
+
     private func runLoop() async {
         if accessToken == nil, !removed {
             await warmUp()
@@ -1312,19 +1405,15 @@ final class AppState: ObservableObject {
                 _ = await refresh()
                 guard !Task.isCancelled else { return }
             }
-            if let target, !RosterEntry.isRelay(target.url), !httpRefreshUnreachable, !reverify, !removed,
-               accessToken == nil || RosterEntry.isLoopback(loginBase ?? "") != target.isLocal {
+            if let target {
+                let generation = credentialGeneration
                 do {
-                    // 中继不转 HTTP：登录走公网入口（以前直接 POST 中继，404，令牌没了就一直连不上）
-                    var auth: AuthResult?, base = target.url, lastErr: Error = CoreError.bad("login")
-                    for b in RosterEntry.httpBases(target.url) {
-                        do { auth = try await CoreHTTP.login(b); base = b; break }
-                        catch let e as URLError { lastErr = e; continue }
+                    if let auth = try await loginForConnection(target) {
+                        guard generation == credentialGeneration, !Task.isCancelled else { continue }
+                        guard apply(auth, from: target.url) else { continue }
                     }
-                    guard let auth else { throw lastErr }
-                    let prev = loginBase
-                    loginBase = base
-                    guard apply(auth, from: base) else { loginBase = prev; continue }  // 不是绑定的那台：wrongCore 已置位，下一圈停住
+                } catch where generation != credentialGeneration || Task.isCancelled {
+                    continue
                 } catch CoreError.wrongCore {
                     wrongCore = true
                     continue
@@ -1345,6 +1434,7 @@ final class AppState: ObservableObject {
             }
             // 这次 hello 用哪种凭据（契约 2）：常态是访问令牌；手上没有令牌、而 HTTP 刷新这条路走不通（只走中继 / 都连不上）时，
             // 用刷新令牌在 Noise WS 的 hello 上换，换来的会话收下就继续用这条连接
+            let helloGeneration = credentialGeneration
             var helloAuth: HelloAuth? = accessToken.map { HelloAuth.access($0) }
             if helloAuth == nil, let target { helloAuth = await helloRefreshAuth(target) }
             if let target, let auth = helloAuth {
@@ -1356,6 +1446,7 @@ final class AppState: ObservableObject {
                     return EntryRace.alternate(primary: target.url, urls: list.map(\.url), kinds: list.map { $0.kind ?? RosterEntry.kindOf($0.url) }, stats: routeStats).map { list[$0] }
                 }()
                 let secretFallback = auth.needsRefresh ? await Keychain.deviceSecret() : nil  // 4401 回退用（契约 2）
+                guard !Task.isCancelled, helloGeneration == credentialGeneration else { continue }
                 let (why, used) = await connectOnce(target, hello: auth, secretFallback: secretFallback, alt: altEntry)  // used = 连上的那条入口（没连上 = 最后失败的那条）
                 guard !Task.isCancelled else { return }
                 NSLog("核心 \(used.core_id) 断开：\(why.text)")
@@ -1365,6 +1456,7 @@ final class AppState: ObservableObject {
                 if why.isUnauthorizedHello, Self.isPureRelayEntry(used) {
                     var canRelayRefresh = hasRefreshCredential
                     if !canRelayRefresh, await Keychain.deviceSecret() != nil { canRelayRefresh = true }
+                    guard !Task.isCancelled, helloGeneration == credentialGeneration else { continue }
                     if accessToken != nil, canRelayRefresh {
                         NSLog("中继 hello 被拒（%@）：丢掉被拒的访问令牌，改用刷新令牌重试", why.text)
                         accessToken = nil
@@ -1456,24 +1548,20 @@ final class AppState: ObservableObject {
     }
 
     /// 云端按 RoutePick 选（firstReachable）；云端全挂且已失败 ≥3 轮则拉起本地核（design.md §5.1）。
-    private func pickTarget() async -> RosterEntry? {
-        if await shouldUseLocalHybrid() {
-            if onLocal { onLocal = false; backOnCloudAt = Date().timeIntervalSince1970 * 1000 }
-            return local
-        }
-        var picked = switchTarget.flatMap { s in cloud.first { $0.url == s } } ?? takeWarm()
+    func pickTarget() async -> RosterEntry? {
+        if await shouldUseLocalHybrid() { return local }
+        let plan = connectionPlan
+        var picked = switchTarget.flatMap { s in plan.first { $0.url == s } }
+        if picked == nil, let warm = takeWarm() { picked = plan.first { $0.url == warm.url } }
         switchTarget = nil
         // 最近一次 hello_ok 的入口（切网 / IP 变 / 它握手失败都会作废，RouteStats.lastGood）：还有效就先直连它，不把名册探一遍——探测上限 8 s，探完才开始握手，
         // 这条刚通过，直接连比探一遍快，也不会因为探测抖动（health 成功率约 70%）被误判不通。这次没成，下一轮照下面的选路走
-        if picked == nil, Store.pinEntry == nil, let g = routeStats.lastGood, let e = cloud.first(where: { $0.url == g }), !routeStats.demoted(g),
-           !RoutePick.betterKnown(cur: g, urls: cloud.map(\.url), kinds: cloud.map { $0.kind ?? RosterEntry.kindOf($0.url) }, stats: routeStats) {
+        if picked == nil, Store.pinEntry == nil, let g = routeStats.lastGood, let e = plan.first(where: { $0.url == g }), !routeStats.demoted(g),
+           !RoutePick.betterKnown(cur: g, urls: plan.map(\.url), kinds: plan.map { $0.kind ?? RosterEntry.kindOf($0.url) }, stats: routeStats) {
             picked = e
         }
-        if picked == nil { picked = await firstReachable(cloud) }
-        if let e = picked {
-            if onLocal { onLocal = false; backOnCloudAt = Date().timeIntervalSince1970 * 1000; NSLog("已切回云端核心 \(e.core_id)") }
-            return e
-        }
+        if picked == nil { picked = await firstReachable(plan) }
+        if let picked { return picked }
         if Store.publicOnly { return nil }
         let adoptedNow = OwnMachineEntry.load()
         let soloAdopted = adoptedNow?.hostId.trimmingCharacters(in: .whitespacesAndNewlines) == OwnMachineEntry.soloHostID
@@ -1482,7 +1570,6 @@ final class AppState: ObservableObject {
         if let h = await CoreHTTP.health(local.url, timeout: 1), h.role == "local", h.serving {
             // 本机核当回退：只有设备绑的就是它、或设备根本没配别的入口才行；host_id 对不上（开发时留下的核、另一个 Familiar）不接
             guard Binding.allowsLocal(bound: Store.boundHost, localHostID: h.hostID, hasOtherEntries: others) else { return nil }
-            onLocal = true
             return local
         }
         let localAllowed = soloAdopted || Store.boundLocal ||
@@ -1493,7 +1580,6 @@ final class AppState: ObservableObject {
         guard !Task.isCancelled, soloAdopted || Store.boundLocal, let h = await CoreHTTP.health(local.url, timeout: 1), h.serving,
               Binding.allowsLocal(bound: Store.boundHost, localHostID: h.hostID, hasOtherEntries: others) else { return nil }
         if h.role == "hybrid", !(await shouldUseLocalHybrid()) { return nil }
-        onLocal = h.role == "local"
         return local
     }
 
@@ -1514,8 +1600,14 @@ final class AppState: ObservableObject {
     private var rechecking = false, lastRecheck = Date.distantPast
     /// recheckRoute 选好的入口：断开后选路循环直接连它，不再探一轮
     private var switchTarget: String?
+    static func canSwitchRoute(from source: CoreClient, current: CoreClient?, conn: Conn, busy: Bool) -> Bool {
+        guard !Task.isCancelled, !busy, current === source, source.isOpen, case .connected = conn else { return false }
+        return true
+    }
+
     private func recheckRoute(_ why: String) {
-        guard !rechecking, case .connected = conn, let cur = client?.entry, !cur.isLocal, Store.pinEntry == nil else { return }
+        guard !rechecking, case .connected = conn, let source = client, !source.entry.isLocal, Store.pinEntry == nil else { return }
+        let cur = source.entry
         if why != "net" && Date().timeIntervalSince(lastRecheck) < Self.recheckGap { return }
         rechecking = true
         lastRecheck = Date()
@@ -1525,11 +1617,16 @@ final class AppState: ObservableObject {
             let tier = { (e: RosterEntry) in self.routeStats.tier(e.url, kind: e.kind ?? RosterEntry.kindOf(e.url)) }  // 降档的不算「更低一档」
             guard RoutePick.shouldSwitch(curTier: tier(cur), curCost: self.routeStats.cost(cur.url),
                                          bestTier: tier(best), bestCost: self.routeStats.cost(best.url)) else { return }
-            while await Shell.busy(), self.client?.entry.url == cur.url { try? await Task.sleep(nanoseconds: 1_000_000_000) }
-            guard self.client?.entry.url == cur.url, case .connected = self.conn else { return }
+            while await Shell.busy() {
+                guard !Task.isCancelled, self.client === source, source.isOpen else { return }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+            // 查询页面会让出主线程。同一地址可能已重连，必须在最后一次查询后核对对象。
+            let busy = await Shell.busy()
+            guard Self.canSwitchRoute(from: source, current: self.client, conn: self.conn, busy: busy) else { return }
             NSLog("选路（\(why)）：入口 \(cur.url) 换到 \(best.url)")
             self.switchTarget = best.url
-            self.client?.close()  // 选路循环直接连 switchTarget
+            source.close()  // 选路循环直接连 switchTarget
         }
     }
 
@@ -1537,7 +1634,10 @@ final class AppState: ObservableObject {
     /// 入口赛跑（happy eyeballs）：alt 非 nil 时，首选 e 在 ConnTimings.raceDelay（1.5 s）内没 hello_ok 就并发起 alt，首选先失败则立刻起；先 hello_ok 的为准，另一条关掉。
     private func connectOnce(_ first: RosterEntry, hello: HelloAuth, secretFallback: String? = nil,
                             alt: RosterEntry? = nil) async -> (why: DisconnectReason, entry: RosterEntry) {
-        await withCheckedContinuation { (c: CheckedContinuation<(why: DisconnectReason, entry: RosterEntry), Never>) in
+        connectAttemptId += 1
+        let attemptId = connectAttemptId
+        let authGeneration = credentialGeneration
+        return await withCheckedContinuation { (c: CheckedContinuation<(why: DisconnectReason, entry: RosterEntry), Never>) in
             let pub = first.core_id == Store.customID ? (Store.customEntry?.core_pub).flatMap { $0.isEmpty ? nil : $0 } ?? corePub : corePub  // 自选入口带了中继给的公钥就钉它
             var done = false
             var watcher: Task<Void, Never>?
@@ -1556,10 +1656,10 @@ final class AppState: ObservableObject {
             @MainActor func start(_ e: RosterEntry) {
                 let cl = CoreClient(entry: e, hello: hello, pin: NoiseXX.pin(fromB64url: pub), fallbackSecret: secretFallback, transport: transportBridge)  // 有 Core 公钥就走 Noise
                 live.append(cl); racers = live
-                cl.onHello = { [weak self] f in self?.forwardTransportHello(f) }
                 cl.onReady = { [weak self, weak cl] coreID in
                     guard let self, let cl else { return }
-                    guard !self.firstRun, !done, !self.attemptAborted else { cl.close(); return }
+                    guard self.connectAttemptId == attemptId, !self.firstRun, !done, !self.attemptAborted else { cl.close(); return }
+                    if cl.auth != nil, self.credentialGeneration != authGeneration { cl.close(); return }
                     // 赛跑：已经有赢家（这条来晚了）就关掉；否则它是赢家，其余在途的关掉（它们的 onClose 因 winner !== 自己被忽略）
                     if winner != nil { cl.close(); return }
                     winner = cl; raceTask?.cancel()
@@ -1579,7 +1679,6 @@ final class AppState: ObservableObject {
                         NSLog("入口 \(p.url) 记一次失败（失败率 \(Int((self.routeStats.failRate(p.url) ?? 0) * 100))%）")
                     }
                     self.pendingDrop = nil
-                    self.conn = .connected(coreID)
                     self.everConnected = true
                     self.restartAnnounced = false
                     self.upgradingSince = nil
@@ -1597,6 +1696,21 @@ final class AppState: ObservableObject {
                             self.loginBase = prev  // 不是绑定的那台：apply 已置 wrongCore，下面按断开处理
                             cl.close()
                             return
+                        }
+                    }
+                    // 只有胜出并提交为当前连接的 winner 才发布握手快照（输掉竞速 / 旧代际 / apply 失败都不写 lastHello）
+                    let helloRole = cl.helloFrame?["role"] as? String
+                    self.transportRole.connected(role: helloRole, via: e, at: t)
+                    if let f = cl.helloFrame { self.forwardTransportHello(f) }
+                    self.conn = .connected(coreID)
+                    if helloRole == nil {
+                        Task { [weak self, weak cl] in
+                            guard let cl, let status = try? await cl.request("core.status", [:]),
+                                  let role = status["role"] as? String,
+                                  let self, self.connectAttemptId == attemptId, self.client === cl,
+                                  cl.isOpen, case .connected = self.conn else { return }
+                            self.transportRole.connected(role: role, via: e, at: t)
+                            self.transportBridge?.pushState(self.transportStateSnapshot())
                         }
                     }
                     self.backfillApprovals(cl)
@@ -1618,12 +1732,14 @@ final class AppState: ObservableObject {
                                 if role == "hybrid", await self.shouldUseLocalHybrid() { continue }
                                 let candidates = e.recoveryTargets(role: role, roster: self.cloud)
                                 guard !candidates.isEmpty, let target = await self.firstReachable(candidates) else { continue }
-                                guard !Task.isCancelled, self.client === cl else { return }
+                                let busy = await Shell.busy()
+                                guard Self.canSwitchRoute(from: cl, current: self.client, conn: self.conn, busy: busy) else { continue }
                                 self.switchTarget = target.url
                                 cl.close(reason: role == "local" ? .cloudRecovered : .localStandby)
                                 return
                             } else if await self.shouldUseLocalHybrid() {
-                                guard !Task.isCancelled, self.client === cl else { return }
+                                let busy = await Shell.busy()
+                                guard Self.canSwitchRoute(from: cl, current: self.client, conn: self.conn, busy: busy) else { continue }
                                 cl.close(reason: .localHybridReady)
                                 return
                             }
@@ -1631,17 +1747,37 @@ final class AppState: ObservableObject {
                     }
                 }
                 cl.onTopology = { [weak self, weak cl] topology in
-                    guard let self, let cl, !self.firstRun, self.client === cl else { return }
+                    guard let self, let cl, self.connectAttemptId == attemptId, !self.firstRun, self.client === cl else { return }
                     self.adoptTopology(topology)
                 }
-                cl.onBye = { [weak self] in self?.routeStats.holdForRestart() }
-                if !e.isLocal { cl.onPong = { [weak self] rtt in if let rtt { self?.routeStats.echo(e.url, rtt: rtt) } else { self?.routeStats.ok(e.url) } } }
-                cl.onEvent = { [weak self] name, frame in
-                    self?.handleEvent(name, frame)
-                    self?.transportBridge?.pushEvent(frame)
+                cl.onBye = { [weak self] in
+                    guard let self, self.connectAttemptId == attemptId else { return }
+                    self.routeStats.holdForRestart()
+                }
+                if !e.isLocal {
+                    cl.onPong = { [weak self] rtt in
+                        guard let self, self.connectAttemptId == attemptId else { return }
+                        if let rtt { self.routeStats.echo(e.url, rtt: rtt) } else { self.routeStats.ok(e.url) }
+                    }
+                }
+                cl.onEvent = { [weak self, weak cl] name, frame in
+                    guard let self, let cl, self.connectAttemptId == attemptId, self.client === cl else { return }
+                    self.handleEvent(name, frame)
+                    self.transportBridge?.pushEvent(frame)
+                }
+                cl.onFrame = { [weak self, weak cl] frame in
+                    guard let self, let cl, self.connectAttemptId == attemptId, self.client === cl else { return }
+                    self.transportBridge?.pushTemporaryFrame(frame)
                 }
                 cl.onClose = { [weak self, weak cl] why in
+                    guard !done else { return }  // 本次竞速已收束：旧代际 / 迟到回调不得再改状态或握手快照
+                    if let self, self.connectAttemptId != attemptId {
+                        done = true; raceTask?.cancel()
+                        c.resume(returning: (why, e))
+                        return
+                    }
                     if let w = winner, w !== cl { return }  // 输掉赛跑被关的：和这次连接无关
+                    if let self, let cl, self.client === cl { self.transportBridge?.clearHello() }
                     if why == .wrongCore { wrongSeen = true }
                     if winner == nil, let self, let cl {
                         // 没等到 hello_ok：这条入口握手没成。赛跑里还有别的在途 / 没起的入口就记一次失败后等它们（首选失败得早，下一条立刻起）；切网掐的不算
@@ -1753,7 +1889,7 @@ final class AppState: ObservableObject {
                 if !Task.isCancelled {
                     let alert = NSAlert()
                     alert.messageText = L("未能切到本机，已保留原连接")
-                    alert.informativeText = error.localizedDescription
+                    alert.informativeText = InstallFailureText.message(for: error)
                     _ = await AppLock.shared.present(alert)
                 }
                 throw error

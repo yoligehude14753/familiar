@@ -1345,6 +1345,8 @@ def main(argv: list[str] | None = None) -> int:
         print(describe(info), file=sys.stderr)
         return 3
     a.core_lock = lock
+    if a.cmd == "serve":
+        oscompat.limit_core_malloc_arenas()
     if a.cmd in ("serve", "daemon"):  # 长驻的 Core：Windows 上把自己和之后起的全部子进程收进一个作业，Core 退出 / 崩溃时系统一并结束（失败只记日志，不挡启动）
         oscompat.core_job_init()
     from .conf.config_check import EXIT_CODE, ConfigError

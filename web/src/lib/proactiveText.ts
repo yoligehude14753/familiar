@@ -30,7 +30,7 @@ export type SourceRow = { key: SourceKey; enabled: boolean }
 export type DontRow = { id: string; what: string; scope: 'kind' | 'one'; said: string; type: string; at: number | null; until: number | null }
 
 export function sourceLabel(k: SourceKey) {
-  return ({ message: t('别人发来的消息'), order: t('订单'), file: t('新文件'), photo: t('相册'), calendar: t('日程'), outside: t('外部信息') } as Record<SourceKey, string>)[k] ?? k
+  return ({ message: t('别人发来的消息'), order: t('订单'), file: t('新文件'), photo: t('相册'), calendar: t('日程'), outside: t('外部信息') } as Record<SourceKey, string>)[k] ?? t('其他来源')
 }
 
 /** 要显示的来源：iPhone 上读不到别人发来的消息，不显示那一行；Core 给了不认识的键也不显示 */

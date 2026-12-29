@@ -12,6 +12,8 @@ import random
 import threading
 import time
 
+import pytest
+
 from pam.base.textsim import overlap
 from pam.mem.forget_run import Near
 from pam.entry.rpc import Rpc
@@ -45,6 +47,92 @@ async def test_emit_from_thread_dispatches_on_loop(app):
     ev = await asyncio.wait_for(q.get(), 2)
     assert ev["payload"] == {"a": 1} and ev["seq"]
     assert seen == [("x.test", loop_tid)]
+
+
+SESSION_QUERY = "SELECT s.*, (SELECT COUNT(*) AS n FROM messages"
+
+
+@pytest.mark.parametrize("method, params, query", [
+    ("sessions.list", {}, SESSION_QUERY),
+    ("sessions.get", {"session_id": "main"}, SESSION_QUERY),
+    ("chat.unread_count", {}, SESSION_QUERY),
+    ("chat.mark_seen", {"session_id": "main"}, SESSION_QUERY),
+    ("session.mark_unread", {"session_id": "main"}, SESSION_QUERY),
+    ("proactive.discover.list", {}, "SELECT * FROM proactive_exits WHERE exit!="),
+    ("sources.list", {}, "SELECT * FROM ingest_sources ORDER BY"),
+    ("sources.list", {"control_only": True}, "SELECT * FROM ingest_sources ORDER BY"),
+])
+async def test_rpc_slow_reads_off_loop(app, monkeypatch, method, params, query):
+    from pam.initiative import card_state
+
+    app.session_store.main_session_id()
+    loop_thread = threading.current_thread()
+    reads, reconciles = [], []
+    read, reconcile = app.db.all, card_state.reconcile
+
+    def track(sql, *args, **kwargs):
+        if sql.startswith(query):
+            reads.append(threading.current_thread())
+        return read(sql, *args, **kwargs)
+
+    def track_reconcile(*args, **kwargs):
+        reconciles.append(threading.current_thread())
+        return reconcile(*args, **kwargs)
+
+    monkeypatch.setattr(app.db, "all", track)
+    monkeypatch.setattr(card_state, "reconcile", track_reconcile)
+    await Rpc(app, background=asyncio.ensure_future).call(method, params)
+    assert reads and all(thread is not loop_thread for thread in reads), (method, reads)
+    if method == "proactive.discover.list":
+        assert reconciles == [loop_thread]
+
+
+async def test_mark_seen_does_not_consume_reply_arriving_while_queued(app, monkeypatch):
+    from pam.chat import sessions
+    from pam.jobs import bg
+
+    store = app.session_store
+    sid = store.new_session("side")
+    at = time.time() + 1
+    clock = [at]
+    monkeypatch.setattr(sessions, "now", lambda: clock[0])
+    dispatch = bg.current().thread
+
+    async def deliver_before_start(fn, *args, **kwargs):
+        clock[0] = at + 2
+        store.add_message(sid, "assistant", "刚送达", created_at=at + 1)
+        return await dispatch(fn, *args, **kwargs)
+
+    monkeypatch.setattr(bg.current(), "thread", deliver_before_start)
+    result = await Rpc(app, background=asyncio.ensure_future).call("chat.mark_seen", {"session_id": sid})
+    assert result == {"unread_count": 1}
+    assert store.session(sid)["seen_at"] == at
+
+
+async def test_manual_unread_after_queued_mark_seen_wins(app, monkeypatch):
+    from pam.jobs import bg
+
+    store = app.session_store
+    sid = store.new_session("side")
+    rpc = Rpc(app, background=asyncio.ensure_future)
+    queued, resume = asyncio.Event(), asyncio.Event()
+    dispatch = bg.current().thread
+
+    async def pause_seen(fn, *args, **kwargs):
+        if kwargs.get("name") == "chat.mark_seen":
+            queued.set()
+            await resume.wait()
+        return await dispatch(fn, *args, **kwargs)
+
+    monkeypatch.setattr(bg.current(), "thread", pause_seen)
+    seen = asyncio.create_task(rpc.call("chat.mark_seen", {"session_id": sid}))
+    await asyncio.wait_for(queued.wait(), 5)
+    unread = asyncio.create_task(rpc.call("session.mark_unread", {"session_id": sid}))
+    await asyncio.sleep(0)
+    resume.set()
+    assert await seen == {"unread_count": 0}
+    assert await unread == {"unread_count": 1}
+    assert store.session(sid)["manual_unread"] == 1
 
 
 async def _ticks_during(coro, every: float = 0.02) -> tuple[object, int, float]:
@@ -157,7 +245,8 @@ async def test_forget_tool_runs_off_loop(app, monkeypatch):
 
     workers: list[int] = []
 
-    def slow_plan(queries, sid):
+    def slow_plan(queries, sid, *, request_id):
+        assert request_id == ctx.turn["input_id"]
         workers.append(threading.get_ident())
         time.sleep(0.6)
         return {"plan_id": "p1", "matches": {}}

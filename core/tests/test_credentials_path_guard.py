@@ -12,10 +12,6 @@ def test_paths_source_files_and_repo_slugs_are_never_classified_as_secrets():
         "key_file=guard/credpaths.py",
         "token_dir=~/Documents/personal-ai-muse",
         "api_key_env=OPENAI_API_KEY",
-        "SECRET=/Users/yoligehude/Documents/personal-ai-muse",
-        "API_KEY=guard/credpaths.py",
-        "TOKEN=personal-ai-muse",
-        'client_secret="personal-ai-muse"',
         "password_file=/etc/familiar/secret.txt",
         "token_path=./core/src/pam/guard/credentials.py",
         "key_root=C:\\Users\\alice\\Documents\\personal-ai-muse",
@@ -33,6 +29,15 @@ def test_real_machine_secrets_remain_detected():
         ("client_secret=dummy_secret_value_xyz", "dummy_secret_value_xyz"),
         ("DB_PASSWORD=hunter", "hunter"),
         ("authToken=AbCdEfGhIjKlMnOpQrSt", "AbCdEfGhIjKlMnOpQrSt"),
+        # 强上下文赋值里的路径 / 连字符样式也必须是凭据，不能被路径/slug 过滤跳过
+        ("DB_PASSWORD=correct-horse-battery-staple", "correct-horse-battery-staple"),
+        ("API_KEY=/AbCdEfGhIjKlMnOpQrStUv", "/AbCdEfGhIjKlMnOpQrStUv"),
+        ("SECRET=/Users/yoligehude/Documents/personal-ai-muse", "/Users/yoligehude/Documents/personal-ai-muse"),
+        ("API_KEY=guard/credpaths.py", "guard/credpaths.py"),
+        ("TOKEN=personal-ai-muse", "personal-ai-muse"),
+        ('client_secret="personal-ai-muse"', "personal-ai-muse"),
+        ("WEBHOOK_SECRET_URL=https://hooks.example.test/abcdefghij", "https://hooks.example.test/abcdefghij"),
+        ("CLIENT_SECRET_ENDPOINT=https://api.example.test/secret-endpoint", "https://api.example.test/secret-endpoint"),
     ]
     for text, secret in real_cases:
         out = credentials.redact_secrets(text)

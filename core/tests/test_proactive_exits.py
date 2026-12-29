@@ -15,7 +15,7 @@ from pam.initiative import proactive_dont
 from pam.initiative import proactive_settings as ps
 from pam.store.db import now
 from pam.store.events import PROACTIVE_OFFER_ACTED
-from pam.initiative.proactive_exits import MODEL_NOTICE
+from pam.initiative.proactive_exits import MODEL_NOTICE, _topic_title
 
 
 def at(app, monkeypatch, hour: int, minute: int = 0, day: int = 0) -> datetime:
@@ -74,6 +74,82 @@ def assistant_task(app, title: str, *, done_when="物流显示已签收", object
 
 
 # ---------- post：去重、建议、并卡、时效 ----------
+@pytest.mark.parametrize(("topic", "expected"), [
+    ("Review the customer onboarding experience across all desktop devices", "Review the customer onboarding…"),
+    ("Review quarterly launch (North America and European markets) before publishing", "Review quarterly launch…"),
+    ("主动跟进国际版发布计划（包括北美、欧洲、东南亚、南美、中东和非洲六个区域的详细排期和责任人）之后再汇总", "主动跟进国际版发布计划…"),
+    ("Review launch readiness and major risks:", "Review launch readiness and major…"),
+])
+def test_post_trims_topic_at_clean_title_boundaries(app, topic, expected):
+    item = post(app, topic=topic, kind=topic)
+    stored = row(app, item["item_id"])["topic"]
+    assert stored == expected == item["topic"]
+    assert len(stored) <= 40 and stored.endswith("…")
+    assert not stored.endswith((":…", "：…"))
+    assert stored.count("(") == stored.count(")") and stored.count("（") == stored.count("）")
+
+
+def test_unbroken_long_topic_keeps_a_recognizable_prefix(app):
+    topic = "A" * 40
+    item = post(app, topic=topic, kind="opaque")
+    assert item["topic"] == "A" * 39 + "…"
+    for i, (opener, gap, body) in enumerate((("(", "", "A"), ("（", "", "甲"), ("(", " ", "A"), ("（", " ", "甲"))):
+        got = post(app, topic=opener + gap + body * (39 - len(gap)), kind=f"opaque-{i}")["topic"]
+        assert got != "…" and opener not in got and got.endswith("…")
+        assert _topic_title(got) == got
+
+
+def test_update_card_swap_uses_the_same_clean_topic_trimming(app):
+    item = post(app, topic="发布准备", exit="one_step", kind="release", button=("继续", "confirm"))
+    topic = "Review quarterly launch (North America and European markets) before publishing"
+    updated = app.proactive_exits.update_card(item["item_id"], swap={"topic": topic})
+    assert updated and updated["topic"] == "Review quarterly launch…"
+    assert row(app, item["item_id"])["topic"] == "Review quarterly launch…"
+
+
+@pytest.mark.parametrize("template", ["你在 DSH 里做到一半的「{}」", "“{}”, left half done in DSH"])
+def test_handoff_topic_read_recovers_old_title_without_rewriting_key(app, template):
+    title = "核对" + "甲" * 34 + " Core 的发布检查"
+    item = post(app, topic=title, seen=template.format(title), exit="notice", kind="handoff_goal", button=("撤销", "undo"))
+    iid = item["item_id"]
+    assert item["topic"] == title
+    with app.db.write() as c:
+        c.execute("UPDATE proactive_exits SET topic=? WHERE item_id=?", (title[:40], iid))
+    assert app.proactive_exits.get(iid)["topic"] == title
+    assert row(app, iid)["topic"] == title[:40]
+    with app.db.write() as c:
+        c.execute("UPDATE proactive_exits SET seen='另一件事' WHERE item_id=?", (iid,))
+    assert app.proactive_exits.get(iid)["topic"] == title.split(" ")[0] + "…"
+
+
+def test_cleaned_topic_still_merges_the_same_open_card(app):
+    topic = "Review the customer onboarding experienc"  # 判断链旧入口已经硬切成恰好 40 字
+    ask = {"topic": topic, "exit": "one_step", "kind": "review", "button": ("继续", "confirm")}
+    first = post(app, **ask)
+    second = post(app, **ask)
+    assert second["item_id"] == first["item_id"]
+    assert row(app, first["item_id"])["topic"] == "Review the customer onboarding…"
+    assert app.db.one("SELECT COUNT(*) AS n FROM proactive_exits WHERE kind='review'")["n"] == 1
+
+    cjk = {"topic": "汉" * 50, "exit": "one_step", "kind": "review-cjk", "button": ("继续", "confirm")}
+    cjk_first = post(app, **cjk)
+    assert post(app, **cjk)["item_id"] == cjk_first["item_id"]
+    assert app.db.one("SELECT COUNT(*) AS n FROM proactive_exits WHERE kind='review-cjk'")["n"] == 1
+
+
+@pytest.mark.parametrize(("legacy", "topic", "kind"), [
+    ("汉" * 40, "汉" * 50, "legacy-cjk"),
+    ("汉" * 39 + " ", "汉" * 39 + " 后续内容", "legacy-space"),
+])
+def test_same_topic_matches_legacy_40_char_rows(app, legacy, topic, kind):
+    old = post(app, topic=topic, exit="one_step", kind=kind, button=("继续", "confirm"))
+    with app.db.write() as c:
+        c.execute("UPDATE proactive_exits SET topic=? WHERE item_id=?", (legacy, old["item_id"]))
+    again = post(app, topic=topic, exit="one_step", kind=kind, button=("继续", "confirm"))
+    assert again["item_id"] == old["item_id"]
+    assert app.db.one("SELECT COUNT(*) AS n FROM proactive_exits WHERE kind=?", (kind,))["n"] == 1
+
+
 def test_post_merges_into_the_open_card_and_settled_ones_never_block(app):
     """同一件事（kind + 主题）的卡还开着：改那张，不另出一张，过了多少天都一样；已经了结的（他处理过、做完给过他的）不挡新的一张，刚了结也一样。
     这次该不该再出是判断那一步的事（proactive_triggers），这里不按天数窗口丢。"""

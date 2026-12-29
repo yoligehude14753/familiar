@@ -12,7 +12,7 @@ from ..base import design
 from .. import prompts
 from ..store.events import MEMORY_UPDATED
 from ..base.textsim import overlap
-from .memory import sensitivity_of
+from .memory import display_brand, sensitivity_of
 from ..jobs import bg as jobs_bg
 from ..jobs.pipeline import NO_CHANGE, S, Workflow, obj
 
@@ -81,7 +81,7 @@ class Portrait:
             return {"text": "", "updated_at": None}
         text = p.read_text(encoding="utf-8").strip()
         sents = self.sentences(text)
-        return {"text": text, "updated_at": int(p.stat().st_mtime * 1000), "sentences": sents, "themes": self.grouped(sents)}
+        return {"text": display_brand(text), "updated_at": int(p.stat().st_mtime * 1000), "sentences": sents, "themes": self.grouped(sents)}
 
     def grouped(self, sents: list[dict]) -> list[dict]:
         if not sents or not all(s.get("theme") for s in sents):
@@ -95,12 +95,11 @@ class Portrait:
 
     def for_prompt(self, limit: int) -> str:
         """每轮注入的画像（agent.prompt.runtime_files）：按主题一行「主题：句子…」，超过 limit 字丢后面的句子；没有画像返回空串。"""
-        p = self.ws.path(REL)
-        if not p.exists():
+        portrait = self.get()
+        text = portrait["text"]
+        if not text:
             return ""
-        text = p.read_text(encoding="utf-8").strip()
-        groups = self.grouped(self.sentences(text))
-        rows = [(g["label"], [s["text"] for s in g["sentences"]]) for g in groups] or [("", [text])]
+        rows = [(g["label"], [s["text"] for s in g["sentences"]]) for g in portrait["themes"]] or [("", [text])]
         out, size = [], 0
         for label, ss in rows:
             kept = []
@@ -128,7 +127,7 @@ class Portrait:
             return []
         rows = self.db.all(f"SELECT claim_id, text FROM memory_claims WHERE status NOT IN ({','.join('?' * len(HIDDEN_STATUS))}) AND text!=''", HIDDEN_STATUS)
         thr = pol("forget.claim_overlap", 0.5)
-        return [{"text": s["text"], "claims": list(dict.fromkeys(r["claim_id"] for ln in s.get("lines") or [] for r in rows if overlap(r["text"], ln) >= thr)),
+        return [{"text": display_brand(s["text"]), "claims": list(dict.fromkeys(r["claim_id"] for ln in s.get("lines") or [] for r in rows if overlap(r["text"], ln) >= thr)),
                  **({"theme": s["theme"]} if s.get("theme") else {})} for s in sents]
 
     @staticmethod
@@ -145,7 +144,7 @@ class Portrait:
                     continue
                 refs[len(refs) + 1] = s.removesuffix(HYP)
                 lines.append(f"[{len(refs)}] {s}")
-            out.append("\n".join(lines))
+            out.append(display_brand("\n".join(lines)))  # refs 仍指向原文，供画像核对依据
         return out, refs
 
     def sensitive_texts(self) -> list[str]:
@@ -286,8 +285,9 @@ class Portrait:
         wf = Workflow(self.app, "memory_portrait", trigger)
         user, mem = await jobs_bg.current().thread(self._sources, kind="memory", name="memory.portrait.sources")
         wf.code("collect", {"user_chars": len(user), "memory_chars": len(mem)})
+        en = self.app.cfg.language == "en"
         if not self._signal(user, mem):
-            return wf.end("no_signal", "USER.md 和 MEMORY.md 里还没有可写的内容")
+            return wf.end("no_signal", "There isn't enough information for a profile yet." if en else "还没有足够的信息生成个人画像。")
         n = pol("page.portrait_chars", 400)
         per = max(1, int(pol("page.portrait_theme_sentences", 3)))
         themes = self.themes()
@@ -298,7 +298,7 @@ class Portrait:
                              task=prompts.render("steps/memory_portrait", user=user_n or "（空）", memory=mem_n or "（空）", chars=n, per_theme=per, no_record=self.app.forget.no_record(),
                                                  themes="\n".join(f"- {t['key']}：{t['label']}" for t in themes)))
         if res.get("outcome") == NO_CHANGE or not (res.get("portrait") or "").strip():
-            return wf.end("no_change", "模型认为没有可写的")
+            return wf.end("no_change", "No profile updates." if en else "个人画像暂无更新。")
         # 英文按字符数放宽（200 个汉字≈ 3 倍英文字符）
         limit = n if re.search(r"[一-鿿]", res["portrait"]) else n * pol("page.portrait_en_factor", 3)
         # 每句都要追得到依据：模型按句给了行号的，行号真的存在才留这一句，整段 = 留下的句子连起来；没按句给（旧提示词覆盖）就照整段写，记忆页不出依据
@@ -321,15 +321,15 @@ class Portrait:
         import json
 
         if (await jobs_bg.current().thread(self._sources, kind="memory", name="memory.portrait.recheck")) != (user, mem):
-            return wf.end("user_changed", "写画像的时候记忆变了（比如刚忘掉一件事）：这次的不写，下次按新的重写")
+            return wf.end("user_changed", "Memories changed. The profile will update next time." if en else "记忆有变化，个人画像将在下次更新。")
         # 画像正文和引用 sidecar 是同一笔：一起在短提交段里落，核用户代数；不再是「先写一边、再写另一边」
         committed = await mc.awrite_prompt(self.app, REL, text + "\n", why="portrait",  # 画像每轮注入：走 PromptSurface 通道（过密钥判定）
                                            extra=[mc.FileIntent(REL_REFS, after=json.dumps(kept, ensure_ascii=False) if kept else None, remove=not kept)])
         if not committed.ok:
             if committed.outcome == "secret_rejected":  # 守卫拦下：画像里出现了密钥 / 证件号之类，这一版不写
-                return wf.end("secret_rejected", "画像里有像密码、密钥、证件号的内容：这一版不写")
-            return wf.end("user_changed", "写画像的时候记忆变了（比如刚忘掉一件事）：这次的不写，下次按新的重写")
+                return wf.end("secret_rejected", "The profile was not saved because it may contain sensitive information." if en else "个人画像可能包含敏感信息，未保存。")
+            return wf.end("user_changed", "Memories changed. The profile will update next time." if en else "记忆有变化，个人画像将在下次更新。")
         await mc.arecord(self.app, committed, "memory: portrait")
         self.bus.emit(MEMORY_UPDATED, {"portrait": True})  # 记忆页收到 memory.updated 重拉 memory.page
         wf.code("write", {"chars": len(text), "sentences": len(kept), "themes": len(count), "dropped": len(res.get("sentences") or []) - len(kept)})
-        return wf.end("written", f"画像 {len(text)} 字")
+        return wf.end("written", f"Profile updated ({len(text)} characters)" if en else f"画像 {len(text)} 字")

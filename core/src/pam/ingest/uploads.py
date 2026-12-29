@@ -35,6 +35,8 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.uploads")
 UPLOAD_DIR = "uploads"
+# 只索引含上传编号前缀的消息。LIKE 不分大小写，且下划线是通配符，必要前缀只能取到 upl。
+_UPLOAD_REF_POS = """instr(lower(meta), '"upl')"""
 MAX_PER_MESSAGE = 10  # 每条消息最多附件数（自定，§3.9）
 IMAGE_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 MAX_IMAGE_TO_MODEL = 32 * 1024 * 1024  # 原图超过就不读（不解码），只给说明行；没超过的送前在 scaled_image 里缩
@@ -214,6 +216,7 @@ class Uploads:
         self.db = db
         self.cfg = cfg
         self.ws = ws
+        db.ensure(f"CREATE INDEX IF NOT EXISTS ix_messages_upload_ref ON messages({_UPLOAD_REF_POS}) WHERE {_UPLOAD_REF_POS} > 0")
         self._locks: dict[str, asyncio.Lock] = {}  # 同一分块会话的写入排成一条：同一 offset 两块同时到只收先到的
         self._appending: set[str] = set()  # 仅实际执行 append 的请求占并发
         self._digest: dict[str, tuple[int, object]] = {}  # upload_id -> (已算到的字节数, sha256)；重启后按 .part 补算
@@ -672,7 +675,8 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
     gone: list[str] = []
     for fid in sorted(fids):
         like = f'%"{fid}"%'
-        if d.has("messages") and d.one("SELECT 1 AS x FROM messages WHERE meta LIKE ? LIMIT 1", (like,)):
+        prefix = f"{_UPLOAD_REF_POS} > 0 AND " if fid.startswith("upl_") else ""
+        if d.has("messages") and d.one(f"SELECT 1 AS x FROM messages WHERE {prefix}meta LIKE ? LIMIT 1", (like,)):
             continue
         if d.has("hybrid_inputs") and d.one("SELECT 1 AS x FROM hybrid_inputs WHERE status IN ('queued','running') AND meta LIKE ? LIMIT 1", (like,)):
             continue

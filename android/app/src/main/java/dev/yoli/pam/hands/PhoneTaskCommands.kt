@@ -6,6 +6,7 @@
 // 取代 Mika 自带的手机本地 Remote Task API（/api/v1 端口不开）与模型配置（模型经 Core 的 llm.proxy）。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import android.content.Context
 import android.os.Build
 import dev.yoli.pam.App
@@ -52,7 +53,7 @@ import kotlinx.serialization.json.contentOrNull
 class PhoneTaskCommands : CommandModule {
     companion object {
         const val A11Y_OFF = "accessibility_off"
-        const val A11Y_OFF_MSG = "做到一半，手机上 Familiar 的无障碍被关了，读不了也点不了别的 App，这件没做完"
+        val A11Y_OFF_MSG get() = phoneText(R.string.phone_step_a11y_off)
 
         /** 任务没做成（outcome 失败 / 抛了异常）而无障碍服务这时已经不在：按「无障碍被关了」报，不按内部错误。被停下、已报了别的码的不改 */
         fun a11yLost(outcome: String?, thrown: Throwable?, serviceUp: Boolean): Boolean {
@@ -113,15 +114,15 @@ class PhoneTaskCommands : CommandModule {
         "phone.task.status" -> status(x)
         "phone.task.cancel" -> {
             val runId = p.str("run_id")
-            val requested = PhoneTaskRunner.cancel(runId, "已按要求停下", force = p.bool("force") == true)
+            val requested = PhoneTaskRunner.cancel(runId, phoneText(R.string.phone_step_cancelled), force = p.bool("force") == true)
             val stopped = PhoneTaskRunner.all().none { if (runId != null) it.runId == runId else !it.background }
             jsonOf("cancelled" to requested, "stopped" to stopped)
         }
-        "phone.task.pause" -> jsonOf("paused" to PhoneTaskRunner.pause(p.str("run_id") ?: invalid("缺 run_id")))
-        "phone.task.resume" -> jsonOf("resumed" to PhoneTaskRunner.resume(p.str("run_id") ?: invalid("缺 run_id")))
-        "phone.task.attach" -> PhoneTaskRunner.attach(p.str("run_id") ?: invalid("缺 run_id")) ?: fail("not_found", "手机上没有这件任务（已经结束很久或 App 重启过）")
+        "phone.task.pause" -> jsonOf("paused" to PhoneTaskRunner.pause(p.str("run_id") ?: invalid(phoneText(R.string.phone_step_invalid_task))))
+        "phone.task.resume" -> jsonOf("resumed" to PhoneTaskRunner.resume(p.str("run_id") ?: invalid(phoneText(R.string.phone_step_invalid_task))))
+        "phone.task.attach" -> PhoneTaskRunner.attach(p.str("run_id") ?: invalid(phoneText(R.string.phone_step_invalid_task))) ?: fail("not_found", phoneText(R.string.phone_step_missing_task))
         "phone.observe" -> observe()
-        else -> invalid("不支持的命令：$command")
+        else -> invalid(phoneText(R.string.phone_step_invalid_task))
     }
 
     private fun status(x: NodeCtx): JsonObject {
@@ -145,11 +146,9 @@ class PhoneTaskCommands : CommandModule {
     private fun shellReady(x: NodeCtx) = Build.VERSION.SDK_INT >= ShellChannel.MIN_SDK && (ShellChannel.running || ShellChannel.paired(x.ctx))
 
     private suspend fun observe(): JsonObject {
-        val svc = PamAccessibilityService.get() ?: fail("unavailable", "无障碍服务没开：到「设置 → 无障碍 → Familiar」打开")
+        val svc = PamAccessibilityService.get() ?: fail("unavailable", phoneText(R.string.phone_step_a11y_setup))
         return withContext(Dispatchers.IO) {
-            val obs = ScreenObserver.capture(svc) ?: fail("blocked",
-                "这个界面不读（密码管理器、银行支付类 App、安全窗口、Familiar 自己，或界面还没加载出来）：" +
-                    (ScreenReader.topPackage(svc.windows ?: emptyList()) ?: "前台读不到"))
+            val obs = ScreenObserver.capture(svc) ?: fail("blocked", phoneText(R.string.phone_step_unreadable))
             val dm = svc.resources.displayMetrics
             val read = ScreenReader.read(svc.windows ?: emptyList(), dm.widthPixels, dm.heightPixels)
             val snap = ScreenSnapshot("o", read.topPackage, read.entries.map { it.element }, dm.widthPixels, dm.heightPixels, windows = read.windows)
@@ -158,12 +157,12 @@ class PhoneTaskCommands : CommandModule {
     }
 
     private suspend fun task(p: JsonObject, x: NodeCtx): JsonObject {
-        val goal = (p.str("goal") ?: p.str("task"))?.trim()?.takeIf { it.isNotEmpty() } ?: invalid("缺 goal")
-        val token = p.str("run_token") ?: invalid("缺 run_token（由 Core 的 phone.use 发）")
-        val runId = p.str("run_id") ?: invalid("缺 run_id（由 Core 的 phone.use 发）")
+        val goal = (p.str("goal") ?: p.str("task"))?.trim()?.takeIf { it.isNotEmpty() } ?: invalid(phoneText(R.string.phone_step_invalid_task))
+        val token = p.str("run_token") ?: invalid(phoneText(R.string.phone_step_invalid_task))
+        val runId = p.str("run_id") ?: invalid(phoneText(R.string.phone_step_invalid_task))
         val engine = p.str("engine") ?: "auto"
-        if (engine !in setOf("auto", PhoneEngines.MIKA, PhoneEngines.S1)) invalid("engine 取 auto / mika / s1")
-        val constraints = (p["constraints"] as? JsonArray ?: invalid("缺 constraints（无约束也须显式传空数组）")).mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
+        if (engine !in setOf("auto", PhoneEngines.MIKA, PhoneEngines.S1)) invalid(phoneText(R.string.phone_step_invalid_task))
+        val constraints = (p["constraints"] as? JsonArray ?: invalid(phoneText(R.string.phone_step_invalid_task))).mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotEmpty) }.orEmpty()
         val appHint = p.str("app_hint") ?: p.str("app")
         // 前台核对：操作对象 = app_hint（按桌面名解析成包名）+ Core 发来的 target_packages（App 使用知识里这个 App 的包名）；两个引擎、换引擎、重试都共用这一个
         val guard = ForegroundGuard.forTask(
@@ -173,7 +172,7 @@ class PhoneTaskCommands : CommandModule {
         )
         val req = PhoneTaskRequest(
             goal = goal, runId = runId, appHint = appHint, constraints = constraints, guard = guard,
-            maxSteps = (p.long("max_steps") ?: 0).toInt().coerceAtLeast(0), sessionId = p.str("session_id") ?: invalid("缺 session_id"), language = p.str("language"),
+            maxSteps = (p.long("max_steps") ?: 0).toInt().coerceAtLeast(0), sessionId = p.str("session_id") ?: invalid(phoneText(R.string.phone_step_invalid_task)), language = p.str("language"),
             links = (p["allowed_links"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let { o -> o.str("uri")?.let { u -> PhoneLink(u, o.str("package")) } } }.orEmpty(),
             bounceMax = (p.long("bounce_max") ?: 0).toInt().coerceAtLeast(0),
             settle = Settle.Config.parse(p.obj("settle")),
@@ -196,8 +195,8 @@ class PhoneTaskCommands : CommandModule {
         if (!PhoneTaskRunner.claim(cur)) {
             // 占着的是后台巡视：让它停下再占；是别的交办任务且这件没法同时做：照实报在忙（谁先谁后由 Core 的任务中心排，这里不教任何人去停它）
             if (!PhoneTaskRunner.yieldBackground() || !PhoneTaskRunner.claim(cur)) {
-                val other = PhoneTaskRunner.now()
-                fail("busy", "手机上另一件任务还没结束" + (other?.let { "（${it.runId}，做到第 ${it.step} 步）" } ?: ""))
+                val step = PhoneTaskRunner.now()?.step
+                fail("busy", if (step != null && step > 0) phoneText(R.string.phone_step_other_step, step) else phoneText(R.string.phone_step_other_task))
             }
         }
         var screen: AgentScreen? = null
@@ -213,7 +212,7 @@ class PhoneTaskCommands : CommandModule {
                 if (screen == null) { screenIn = screenIn.copy(helper = HelperState.DISPLAY_FAILED); decision = ScreenPolicy.decide(screenIn) }
             }
             if (screen == null && !cur.foreground && !PhoneTaskRunner.toForeground(cur)) {
-                fail("busy", "手机上另一件任务在做，第二块后台屏没建出来，这件要等它做完")
+                fail("busy", phoneText(R.string.phone_step_other_task))
             }
             val pm = x.ctx.packageManager
             val rpc = CoreRpcLink(token, waits) { pkg -> runCatching { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString().trim() }.getOrNull()?.takeIf { it.isNotEmpty() } }
@@ -240,11 +239,11 @@ class PhoneTaskCommands : CommandModule {
             // Core 放弃（超时 / 取消）时让引擎在当前动作后停下，不留一个没人收结果的跑屏
             var stopped: String? = null
             val ran = coroutineScope {
-                val watcher = launch { try { awaitCancellation() } finally { cur.stop.request("Core 取消了这次任务") } }
+                val watcher = launch { try { awaitCancellation() } finally { cur.stop.request(phoneText(R.string.phone_step_cancelled)) } }
                 // 喊停后超过宽限还没收尾（卡在一次读屏、注入或截图模式的请求里）：直接结束，后台屏在下面的 finally 里收
                 val reaper = launch { cur.stop.await(); delay(STOP_GRACE_MS); PhoneTaskRunner.force(cur) }
                 // 连同等用户在内超过 Core 定的任务总长：照喊停收尾（Core 那边同一时刻也不再等了）
-                val limit = launch { delay(waits.maxRunMs); cur.stop.request("这件做了太久（超过 ${waits.maxRunMs / 60_000} 分钟），已停下") }
+                val limit = launch { delay(waits.maxRunMs); cur.stop.request(phoneText(R.string.phone_step_timeout, waits.maxRunMs / 60_000)) }
                 val work = async {
                     screenConsent(x.ctx, cur, link, engine, screenIn, decision, ForegroundApps.why(onMain)) { gate -> policyReq = req.copy(screenGate = gate) }
                         ?: PhoneEngines.run(engine, sdk, MikaEngine(x.ctx, trace, canLook = canLook, screen = screen), s1, policyReq, link, cur.stop)
@@ -254,7 +253,7 @@ class PhoneTaskCommands : CommandModule {
                     work.await().also { stopped = cur.stop.requested }
                 } catch (e: CancellationException) {
                     if (!cur.forced) throw e
-                    stopped = cur.stop.requested ?: "已停下"
+                    stopped = cur.stop.requested ?: phoneText(R.string.phone_step_stopped)
                     PhoneTaskResult("stopped", if (engine == PhoneEngines.S1) PhoneEngines.S1 else PhoneEngines.MIKA, message = stopped, steps = cur.step)
                 } finally {
                     limit.cancel()
@@ -284,9 +283,9 @@ class PhoneTaskCommands : CommandModule {
                 returnedToMain = moved != null || returned,
                 notices = r.notices + listOfNotNull(
                     if (screen == null && onMain == null) ShellChannel.offWifiTaskNote(x.ctx) else null,
-                    onMain?.takeIf { ShellChannel.running || ShellChannel.paired(x.ctx) }?.let { "${it}在后台的屏上看不到画面，这次直接在手机屏幕前台做" },
-                    moved?.let { "已把这个界面放到手机屏幕前台，等用户接着做" },
-                    if (r.handover && screen != null && moved == null) "没能把这个界面挪到手机屏幕前台，它还在后台的屏上" else null,
+                    onMain?.takeIf { ShellChannel.running || ShellChannel.paired(x.ctx) }?.let { phoneText(R.string.phone_step_main_screen) },
+                    moved?.let { phoneText(R.string.phone_step_moved) },
+                    if (r.handover && screen != null && moved == null) phoneText(R.string.phone_step_move_failed) else null,
                 ))
             if (r.handover && moved != null) screen?.let { s -> HandoffWatch.keep(App.graph.scope, x.ctx, s, moved); screenKept = true }
             return JsonObject(toJson(out) + ("vision" to vision.report(sdk)) + ("timings" to rpc.drainTimings()) + listOfNotNull(cur.consentAtMs.takeIf { it > 0 }?.let { "consent_at_ms" to JsonPrimitive(it) },
@@ -314,7 +313,7 @@ class PhoneTaskCommands : CommandModule {
         if (decision is Decision.Virtual) return null
         val eng = if (engine == PhoneEngines.S1) PhoneEngines.S1 else PhoneEngines.MIKA
         val ask: suspend (ScreenReason) -> String? = { r ->
-            val a = link.ask(AskKind.ASK, ScreenPolicy.askText(r, why), listOf(MainShare.CONSENT_YES, MainShare.CONSENT_LATER))
+            val a = link.ask(AskKind.ASK, ScreenPolicy.askText(r, why), MainShare.consentOptions)
             (a as? PhoneAsk.Reply)?.text?.also { if (MainShare.Presence.consented(it)) cur.consentAtMs = System.currentTimeMillis() }
         }
         fun refuse(r: ScreenReason) = PhoneTaskResult("needs_user", eng, question = ScreenPolicy.refuseText(r))
@@ -324,10 +323,10 @@ class PhoneTaskCommands : CommandModule {
             is Decision.Refuse -> return refuse(decision.reason)
             is Decision.AskConsent -> {
                 val answer = ask(decision.reason)
-                if (cur.stop.requested != null) return PhoneTaskResult("stopped", eng, message = cur.stop.requested ?: "已停下")
+                if (cur.stop.requested != null) return PhoneTaskResult("stopped", eng, message = cur.stop.requested ?: phoneText(R.string.phone_step_stopped))
                 if (ScreenPolicy.consentOf(answer) == Consent.GRANTED) return null
                 if (input.kind == TaskKind.PAY) return refuse(decision.reason)
-                runCatching { link.progress(0, "等你锁屏后再在屏幕上做") }
+                runCatching { link.progress(0, phoneText(R.string.phone_step_await_lock)) }
                 if (MainShare.awaitAway(ctx, CONSENT_WAIT_MS, cur.stop)) { onGate(ScreenGate(decision.reason, input.kind, Consent.DECLINED, ask)); return null }
                 if (cur.stop.requested != null) return PhoneTaskResult("stopped", eng, message = cur.stop.requested)
                 return refuse(decision.reason)

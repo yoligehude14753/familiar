@@ -199,11 +199,11 @@ async def test_quick_bad_engine_reports_reasons_without_failing_ok(ms, engine):
     c = by_id(r)
     assert r["ok"] is True  # 后四项不是必过项：不挡保存和使用
     assert c["output_limit"]["state"] == "fail" and "分不出" in c["output_limit"]["error"]
-    assert c["context"]["state"] == "fail" and "32768" in c["context"]["error"] and "PAM_CONTEXT_TIER" in c["context"]["error"]
+    assert c["context"]["state"] == "fail" and "32768" in c["context"]["error"] and "调大引擎的上下文" in c["context"]["error"] and "PAM_CONTEXT_TIER" not in c["context"]["error"]
     assert c["cancel"]["state"] == "fail" and "没中止" in c["cancel"]["error"]
     es = c["early_stop"]
     assert es["state"] == "fail" and es["rate"] == 1.0 and es["cut"] == engine_probe.EARLY_RUNS["quick"], es
-    assert "finish_reason=stop" in es["error"] and "13² =" in es["error"]
+    assert "提前停止" in es["error"] and "finish_reason" not in es["error"] and "13² =" in es["ends"][0]
 
 
 async def test_early_stop_full_runs_more_and_paid_stays_quick(ms, engine, monkeypatch):
@@ -250,7 +250,7 @@ async def test_full_measures_output_cap_and_real_context(ms, engine):
     assert c["output_limit"]["state"] == "pass" and c["output_limit"]["cap"] == 64 and "配置的" in c["output_limit"]["detail"]
     ctx = c["context"]
     assert ctx["state"] == "fail" and ctx["answered_by"] == "engine" and ctx["need_tokens"] == need, ctx
-    assert "被引擎拒" in ctx["error"] and "PAM_CONTEXT_TIER" in ctx["error"] and "和实测不符" in ctx["error"], ctx
+    assert "被引擎拒" in ctx["error"] and "调大引擎的上下文" in ctx["error"] and "PAM_CONTEXT_TIER" not in ctx["error"] and "和实测不符" in ctx["error"], ctx
     sizes = [len(b["messages"][-1]["content"]) for b in engine.calls if "填充" in b["messages"][-1]["content"]]
     assert sizes == [full_chars, half_chars]  # 两份长输入都真的发到了引擎：按发送前裁剪的同一套计量凑的，Familiar 本地不会拒
 
@@ -456,3 +456,28 @@ async def test_skipped_capabilities_keep_effective_evidence(ms, engine, monkeypa
     it["capability_checks"] = []
     ms.db.kv_set("models.sources", __import__("json").dumps(d))
     assert capability_checks_of(ms._load()["items"][0]) == []
+
+async def test_english_selftest_details_use_measurements_without_protocol_text(ms, engine):
+    ms.cfg.language = "en"
+    engine.mode, engine.n_ctx = "bad", 32768
+    result = await ms.test(engine.url, "", "m1", fixed_provider=None, fixed_model=None, source_id=None, source_kind=None)
+    checks = by_id(result)
+    assert "32768" in checks["context"]["error"] and "context window" in checks["context"]["error"]
+    assert "stopped early" in checks["early_stop"]["error"]
+    for cid in NEW:
+        row = checks[cid]
+        assert row["detail"] and row["error_detail"] is None
+        assert not any("一" <= ch <= "鿿" for ch in row["detail"])
+        for name in ("max_tokens", "finish_reason", "familiar.env", "PAM_CONTEXT_TIER", "config.toml", "keep_alive", "HTTP"):
+            assert name not in row["detail"]
+
+async def test_english_output_limit_single_token():
+    from types import SimpleNamespace
+
+    async def one_token(*args, **kwargs):
+        return SimpleNamespace(usage={"completion_tokens": 1}, finish_reason="stop"), None, 0.01
+
+    probe = SimpleNamespace(level="quick", run=one_token, probe_text=lambda zh, en: en)
+    row = await engine_probe.output_limit(probe)
+    assert row["state"] == "unknown" and row["tokens"] == 1
+    assert "after 1 token," in row["detail"] and "1 tokens" not in row["detail"]

@@ -129,7 +129,8 @@ class Remote:
         sc = self._scanners.get(nid)
         if sc is None or sc.plat != plat:
             sc = Scanner(self.agent_db, lambda rows, _p=dev.get("platform") or "macos", **kw: self.ai.accept(rows, platform=_p, **kw),
-                         plat=plat, device_id=nid, enabled=self.ai.agent_on, prefix=f"node:{nid}:", batch_masker=self.app.redactor.batch_masker)
+                         plat=plat, device_id=nid, enabled=self.ai.agent_on, prefix=f"node:{nid}:",
+                         batch_masker=self.app.redactor.batch_masker, revision_db=self.db)
             self._scanners[nid] = sc
         return sc
 
@@ -249,7 +250,10 @@ class Remote:
                     if not (row and row["error"] == "too_large" and row["size"] == size):
                         sc._diagnose(path, src, "too_large", size, mtime, settled=True)  # 明确策略跳过：不推进水位，但这一版不再重试
                     continue
-                want.append({"source": src.id, "path": path, "whole": True})
+                item = {"source": src.id, "path": path, "whole": True}
+                if needs_usage_backfill:
+                    item["offset"] = 0
+                want.append(item)
             else:
                 want.append({"source": src.id, "path": path, "offset": 0 if needs_usage_backfill else (row["offset"] if row and row["offset"] <= size else 0)})
         return {"want": want, "done": done, "advice": _advice(self.app)}
@@ -329,6 +333,14 @@ class Remote:
         try:
             if src.fmt == "json":
                 raw = _inflate(str(f.get("z") or ""))
+                row0 = sc._get(sc.prefix + path)
+                st0 = (row0.get("state") or {}) if row0 else {}
+                if (row0 and not row0.get("error") and not st0.get("capped") and parse.tracks_usage(src.agent)
+                        and not (isinstance(st0.get("usage_rounds"), list) and st0.get("usage_rounds"))
+                        and int(st0.get("usage_ver") or 0) < parse.USAGE_VER):
+                    # 整份 JSON 补读旧 usage_ver 水位：整份重新当新文档解析（重置 offset/state），
+                    # 否则 consume_doc 会按旧 offset 跳过已有消息、usage_rounds 永远补不回来。
+                    cp = {**expected, "offset": 0, "state": {}, "closed": False}
                 rc = sc.consume_doc(src, path, json.loads(raw.decode("utf-8", "replace")), size, mtime, cp, expected=expected)
                 return rc.added, _ack(path, rc, True), rc.committed
             start, end = int(f.get("offset") or 0), int(f.get("end") or 0)

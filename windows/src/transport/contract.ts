@@ -121,7 +121,7 @@ export interface TransportHelloPayload {
   client_config?: Record<string, unknown>
   naming_asked?: boolean
   credential_masking?: boolean
-  restarting?: 'soon' | 'now'
+  restarting?: 'soon' | 'now' | Record<string, unknown>
   now_ms?: number
   started_at?: number
   platform?: string
@@ -138,6 +138,8 @@ export interface TransportHelloPayload {
   proto?: number
   reset?: boolean
   epoch?: string
+  /** Unknown hello_ok fields are passed through verbatim by protocol-agnostic shells. */
+  [key: string]: unknown
 }
 
 export interface TransportEventFrame {
@@ -217,6 +219,9 @@ export class TransportError extends Error {
   }
 }
 
+/** Only a Core RPC response can carry application text intended for the page. */
+export class RpcResponseError extends TransportError {}
+
 export function errorEnvelope(code: string, message?: string, raw?: string, data?: Record<string, unknown>): { ok: false; error: BridgeReplyError } {
   return {
     ok: false,
@@ -231,16 +236,11 @@ export function errorEnvelope(code: string, message?: string, raw?: string, data
 
 export function transportErrorReply(e: unknown, fallback = 'unknown'): { ok: false; error: BridgeReplyError } {
   if (e instanceof TransportError) {
-    return errorEnvelope(e.code || fallback, e.message || undefined, e.raw, e.data)
+    const message = e instanceof RpcResponseError ? e.raw : undefined
+    return errorEnvelope(e.code || fallback, message, message, e.data)
   }
-  if (e && typeof e === 'object') {
-    const anyErr = e as { code?: unknown; message?: unknown; raw?: unknown; data?: unknown }
-    const code = typeof anyErr.code === 'string' && anyErr.code ? anyErr.code : fallback
-    const message = typeof anyErr.message === 'string' && anyErr.message ? anyErr.message : undefined
-    return errorEnvelope(code, message, typeof anyErr.raw === 'string' ? anyErr.raw : undefined,
-      anyErr.data && typeof anyErr.data === 'object' && !Array.isArray(anyErr.data) ? anyErr.data as Record<string, unknown> : undefined)
-  }
-  return errorEnvelope(fallback, typeof e === 'string' ? e : undefined)
+  const code = isRecord(e) && typeof e.code === 'string' && TRANSPORT_ERROR_CODES.some(c => c === e.code) ? e.code : fallback
+  return errorEnvelope(code)
 }
 
 export function isRecord(v: unknown): v is Record<string, unknown> {
@@ -343,7 +343,8 @@ export function decodeBase64(text: unknown): Buffer {
   return Buffer.from(text, 'base64')
 }
 
-export const AUTH_ERROR_CODES = new Set(['unauthorized', 'token_invalid', 'token_expired', 'device_revoked', 'invalid_session'])
+// Only these handshake errors can be resolved by rotating the access token.
+export const AUTH_ERROR_CODES = new Set(['unauthorized', 'token_invalid', 'token_expired', 'invalid_session'])
 export const AUTH_CLOSE_CODES = new Set([4401, 4001, 1008])
 
 export function isAuthErrorCode(code: string | undefined | null): boolean {
@@ -353,20 +354,19 @@ export function isAuthErrorCode(code: string | undefined | null): boolean {
 export function linkErrorForCode(code: string | undefined | null): TransportLinkError {
   const c = String(code || '')
   if (c === 'device_removed') return 'removed'
-  if (c === 'needs_join') return 'needs_join'
+  if (c === 'needs_join' || c === 'device_revoked' || c === 'revoked') return 'needs_join'
   if (c === 'lan_only') return 'lan_only'
   if (c === 'too_many') return 'too_many'
   if (c === 'client_too_old') return 'client_too_old'
   if (c === 'core_too_old') return 'core_too_old'
   if (c === 'wrong_core') return 'wrong_core'
   if (c === 'pin_mismatch') return 'wrong_core'
-  if (c === 'unauthorized' || c === 'token_invalid' || c === 'token_expired' || c === 'device_revoked'
-    || c === 'invalid_session' || c === 'forbidden') return 'auth'
+  if (isAuthErrorCode(c) || c === 'forbidden') return 'auth'
   return 'lost'
 }
 
 export const TERMINAL_LINK_ERROR_CODES = new Set([
-  'device_removed', 'needs_join', 'wrong_core', 'client_too_old', 'core_too_old',
+  ...AUTH_ERROR_CODES, 'device_revoked', 'revoked', 'device_removed', 'needs_join', 'wrong_core', 'pin_mismatch', 'client_too_old', 'core_too_old',
 ])
 
 export function isTerminalLinkErrorCode(code: string | undefined | null): boolean {

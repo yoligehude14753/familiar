@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit
 
 from ..conf import familiar_env
 
@@ -20,9 +19,22 @@ log = logging.getLogger("pam.model_profile")
 TIER_KEY = "PAM_CONTEXT_TIER"
 TIERS: dict[str, int] = {"256k": 262144, "1m": 1048576}
 DEFAULT_TIER = "256k"
-# 新装的本地模型（引擎还没报窗口、也没撞过长）：按保守的 32K 算，让首轮裁剪能真正生效；
-# 引擎/目录一报出更大的窗口就用 min(档位, 自报)，不会锁死在 32K。
+# 原先把「引擎没报窗口的用户本地来源」夹到 32768；现在不再用它把未知模型夹死到 32K：
+# 已知模型家族用家族窗口，真正未知的模型先按档位使用，等上游真实报上下文超长时再由 LLMClient 学习缩小。
 LOCAL_UNKNOWN_WINDOW = 32768
+
+# 常见模型家族/目录窗口（token）。引擎没自报 n_ctx 时（例如 127.0.0.1:9009 这类本地代理），
+# 优先按模型名/上游真实模型名查这张表，而不是把 DeepSeek/Qwen/Claude/GPT 这类 128K+ 模型压成 32K。
+MODEL_FAMILY_WINDOWS: tuple[tuple[tuple[str, ...], int], ...] = (
+    (("deepseek",), 131072),
+    (("qwen", "qwq"), 131072),
+    (("claude", "anthropic"), 131072),
+    (("gpt", "openai", "o1", "o3", "o4"), 131072),
+    (("kimi", "moonshot"), 131072),
+    (("glm", "chatglm", "zhipu"), 131072),
+    (("gemini",), 131072),
+    (("grok",), 131072),
+)
 
 
 def tier_of(cfg: "Config") -> str:
@@ -51,21 +63,38 @@ def engine_window(cfg: "Config", model: str) -> int | None:
     return min(reported) if reported else None
 
 
-def _local_unknown(cfg: "Config", model: str) -> bool:
-    """这个模型只由用户加的本地 / 局域网 / tailnet 来源服务、且没报窗口：需要一个保守的本地缺省窗口。
-    平台组本机后端（config.toml / deploy_config 那组）由引擎自报窗口；测试替身也没报时保留档位，不改旧行为。"""
-    providers = list(cfg.providers_for(model))
-    if not providers or not all(getattr(provider, "user", False) for provider in providers):
-        return False
-    try:
-        from ..runtime import netpolicy
-    except (ImportError, AttributeError):
-        return False
-    for provider in providers:
-        host = (urlsplit(str(getattr(provider, "base_url", "") or "").strip()).hostname or "").lower()
-        if not host or netpolicy.is_public(host):
-            return False
-    return True
+def _family_names(cfg: "Config", model: str) -> list[str]:
+    names = [str(model or "")]
+    if cfg is not None:
+        try:
+            providers = cfg.providers_for(model)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            providers = ()
+        for provider in providers:
+            try:
+                wire = provider.upstream_model(model)
+            except (AttributeError, KeyError, TypeError, ValueError):
+                wire = ""
+            if wire:
+                names.append(str(wire))
+            upstream = getattr(provider, "upstream", None)
+            if isinstance(upstream, dict):
+                if upstream.get(model):
+                    names.append(str(upstream[model]))
+                names.extend(str(v) for v in upstream.values() if v)
+    return list(dict.fromkeys(names))
+
+
+def model_family_window(cfg: "Config", model: str) -> int | None:
+    """模型名 / 上游真实模型名命中的已知家族窗口；不在表里返回 None（不猜）。"""
+    for name in _family_names(cfg, model):
+        base = name.strip().lower().rsplit("/", 1)[-1]
+        if not base:
+            continue
+        for prefixes, window in MODEL_FAMILY_WINDOWS:
+            if base.startswith(prefixes):
+                return window
+    return None
 
 
 def context_window(cfg: "Config", model: str, learned_tokens: int | None = None) -> int:
@@ -74,8 +103,10 @@ def context_window(cfg: "Config", model: str, learned_tokens: int | None = None)
     reported = engine_window(cfg, model)
     if reported:
         candidates.append(reported)
-    elif _local_unknown(cfg, model):
-        candidates.append(LOCAL_UNKNOWN_WINDOW)
+    else:
+        family = model_family_window(cfg, model)
+        if family:
+            candidates.append(family)
     if learned_tokens:
         candidates.append(learned_tokens)
     return min(candidates)

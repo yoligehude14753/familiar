@@ -7,6 +7,9 @@
 // 纯 Kotlin：屏幕经 MikaPort、Core 经 PhoneCoreLink，单测用假实现驱动。
 package dev.yoli.pam.hands.mika
 
+import dev.yoli.pam.R
+import dev.yoli.pam.hands.phoneAppName
+import dev.yoli.pam.hands.phoneText
 import dev.yoli.pam.hands.Settle
 import dev.yoli.pam.hands.AskKind
 import dev.yoli.pam.hands.MikaLoopWatch
@@ -165,9 +168,9 @@ class MikaLoop(
             return when (val a = MikaAction.parse(text)) {
                 is MikaAction.Done -> {
                     trace.step(step, snap.hash, a.describe(), null, "done", 0)
-                    result("done", step, answer = a.answer, message = "$why，按屏幕上已经读到的收尾")
+                    result("done", step, answer = a.answer, message = phoneText(R.string.phone_step_wrap, why.trimEnd('。', '.')))
                 }
-                is MikaAction.Infeasible -> result("infeasible", step, message = "${a.reason.trimEnd('。', ' ')}（$why）") // 先说做到哪、停在哪，再说为什么收了
+                is MikaAction.Infeasible -> result("infeasible", step, message = phoneText(R.string.phone_step_reason, a.reason.trimEnd('。', ' '), why.trimEnd('。', '.'))) // 先说做到哪、停在哪，再说为什么收了
                 is MikaAction.AskUser -> result("needs_user", step, question = a.question)
                 is MikaAction.HandToUser -> result("needs_user", step, question = a.reason).copy(handover = true)
                 else -> otherwise
@@ -181,8 +184,9 @@ class MikaLoop(
                 runCatching { link.progress(step, StallClock.retrying(failures), appName, page) }
                 return null
             }
-            val give = result(PhoneEngines.FALLBACK, step, message = "节点树引擎连续 $failures 次没能推进，" + StallClock.retryLine(where(), step, why))
-            return wrapUp(step, "连续 $failures 次没能推进", give).takeIf { it.outcome != "infeasible" } ?: give
+            val summary = phoneText(R.string.phone_step_paused_no_progress, failures, step)
+            val give = result(PhoneEngines.FALLBACK, step, message = summary)
+            return wrapUp(step, summary, give).takeIf { it.outcome != "infeasible" } ?: give
         }
 
         var limit = maxSteps
@@ -231,7 +235,7 @@ class MikaLoop(
             if (effect == "done") stall.moved()
             trace.timed(step, snap.hash, desc, risk, effect, ms, t)
             log += "$desc → $effect"
-            runCatching { link.progress(step, desc, snap.packageName?.let { port.appLabel(it) ?: it }, page) }
+            runCatching { link.progress(step, action.said(), snap.packageName?.let(port::appLabel)?.let(::phoneAppName), page) }
             return effect
         }
 
@@ -281,14 +285,21 @@ class MikaLoop(
                             why = "第 ${i + 1} 步「${v.label}」要用户审批，没做；要做就单独回这一步"; break
                         }
                         link.approvalAction = action.toString()
-                        val ap = try { askApproval(v, cur) } catch (e: Exception) { why = "第 ${i + 1} 步的审批没发出去：${e.message ?: e.javaClass.simpleName}"; break }
+                        val ap = try { askApproval(v, cur) } catch (e: Exception) {
+                            log += "approval: ${e.message ?: e.javaClass.simpleName}"
+                            why = phoneText(R.string.phone_step_approval_failed)
+                            break
+                        }
                         denials.record(action, cur.packageName, ap, cur)
                         if (!ap.allowed) { why = "第 ${i + 1} 步「${v.label}」${ap.refusal()}，没做"; break }
-                        notices += "用户批准了「${v.label}」"
+                        notices += phoneText(R.string.phone_step_approved, v.label)
                     }
                 }
                 val tAct0 = now()
-                var r = try { port.act(action, cur) } catch (e: Exception) { ActResult(false, false, e.message ?: e.javaClass.simpleName) }
+                var r = try { port.act(action, cur) } catch (e: Exception) {
+                    log += "action: ${e.message ?: e.javaClass.simpleName}"
+                    ActResult(false, false)
+                }
                 if (r.handoff != null) {
                     trace.step(step, cur.hash, st.describe(), null, "needs_user", now() - t0)
                     handoffQuestion = r.handoff
@@ -332,29 +343,29 @@ class MikaLoop(
             stop.requested?.let { return result("stopped", step - 1, message = it) }
             if (stall.stalled) {
                 log += "${StallClock.LIMIT_MS / 60_000} 分钟没有新进展，收尾"
-                return result("failed", step - 1, message = StallClock.stuckLine(where(), step - 1, log.dropLast(1).lastOrNull()))
+                return result("failed", step - 1, message = StallClock.stuckLine(where(), step - 1))
                     .copy(stuck = true, noFallback = true)
             }
             val t0 = now()
             val snap = port.observe()
             val tRead = now()
-            snap.packageName?.let { appName = port.appLabel(it) ?: appName }
+            snap.packageName?.let { appName = port.appLabel(it)?.let(::phoneAppName) ?: appName }
             if (limit - step + 1 == WRAP_WARN && note == null) note = MikaPrompt.budget(WRAP_WARN)
             if (canLook && NodeSparse.fewChars(snap) && shots.known(snap.packageName)) {
                 log += "这个 App 之前就要看截图，换截图模式"
-                return result(PhoneEngines.FALLBACK, step - 1, message = "这个 App 的这类页面节点树读不到字，之前已经换过截图模式，这次直接看截图")
+                return result(PhoneEngines.FALLBACK, step - 1, message = phoneText(R.string.phone_step_retry_image))
             }
             sparse = if (canLook && NodeSparse.sparse(snap)) sparse + 1 else 0
             if (sparse >= NodeSparse.STEPS) {
                 log += "节点树读不全，换截图模式"
                 shots.mark(snap.packageName)
-                return result(PhoneEngines.FALLBACK, step - 1, message = "节点树读不全（连续 $sparse 屏读到的有字元素不到 ${NodeSparse.MIN_ELEMENTS} 个）")
+                return result(PhoneEngines.FALLBACK, step - 1, message = phoneText(R.string.phone_step_sparse, sparse))
             }
             blanks = if (opened && NodeSparse.blank(snap)) blanks + 1 else 0
             if (canLook && blanks >= NodeSparse.EMPTY_AFTER_OPEN) {
                 log += "读树一直为空，换截图模式"
                 shots.mark(snap.packageName)
-                return result(PhoneEngines.FALLBACK, step - 1, message = "打开 App 之后节点树连续 $blanks 屏一个字都读不到")
+                return result(PhoneEngines.FALLBACK, step - 1, message = phoneText(R.string.phone_step_blank, blanks))
             }
             val obs = "user" to MikaPrompt.observation(step, snap, feedback, note)
             turns += obs
@@ -366,7 +377,8 @@ class MikaLoop(
             val text = try {
                 ask(asked)
             } catch (e: Exception) {
-                return result("failed", step - 1, message = "调模型失败：${e.message ?: e.javaClass.simpleName}").copy(noFallback = stop.requested == null)
+                log += "model: ${e.message ?: e.javaClass.simpleName}"
+                return result("failed", step - 1, message = ModelRetry.failureMessage(e)).copy(noFallback = stop.requested == null)
             }
             val tModel = now()
             val chars = system.length + asked.sumOf { it.second.length }
@@ -406,7 +418,7 @@ class MikaLoop(
                     if (canLook && NodeSparse.blank(snap) && (opened || !snap.emptyScreen)) { // 屏上一个字都读不到时说要交给用户，多半是读不到而不是真要用户：先换截图模式看一眼
                         log += "读不到屏幕时要交给用户，先换截图模式"
                         shots.mark(snap.packageName)
-                        return result(PhoneEngines.FALLBACK, step, message = "交给用户之前先看截图：这一屏节点树一个字都读不到（${action.reason.take(80)}）")
+                        return result(PhoneEngines.FALLBACK, step, message = phoneText(R.string.phone_step_handover_image))
                     }
                     trace.step(step, snap.hash, action.describe(), null, "handover", now() - t0)
                     waitUser(step, AskKind.HANDOVER, action.reason, emptyList(), move = true,
@@ -415,10 +427,10 @@ class MikaLoop(
                 }
                 is MikaAction.Infeasible -> return result("infeasible", step, message = action.reason)
                 is MikaAction.Look -> {
-                    log += "节点树里找不到目标，换截图模式"
+                    log += "节点树里找不到目标，换截图模式：${action.reason.take(80)}"
                     if (canLook) {
                         if (NodeSparse.fewChars(snap)) shots.mark(snap.packageName)
-                        return result(PhoneEngines.FALLBACK, step, message = "节点树里找不到目标：${action.reason.ifBlank { "模型要看截图" }}")
+                        return result(PhoneEngines.FALLBACK, step, message = phoneText(R.string.phone_step_look_image))
                     }
                     feedback = "这次没有截图模式，只能按元素表操作；元素表里确实没有就换路径，或用 infeasible 说明看到了什么。"
                     continue
@@ -444,7 +456,7 @@ class MikaLoop(
             }
             when (watch.step(snap.hash, action)) {
                 MikaLoopWatch.Verdict.STOP -> {
-                    val why = "连着 ${watch.streak} 次做同一件事（${action.said()}）没有进展，已停下"
+                    val why = phoneText(R.string.phone_step_repeat, watch.streak, action.said())
                     return wrapUp(step, why, result("failed", step, message = why))
                 }
                 MikaLoopWatch.Verdict.NOTE -> note = watch.note
@@ -459,7 +471,7 @@ class MikaLoop(
             if (action is MikaAction.Tap && denials.blocks(action, snap.packageName, snap)) {
                 trace.step(step, snap.hash, action.describe(), null, "denied", now() - t0)
                 log += "${action.describe()}：用户刚拒绝过这个按钮，没有点"
-                if (denials.hit() >= UserDenials.GIVE_UP) return result("needs_user", step, question = "「${action.label.trim()}」被你拒绝过，但任务还需要它，你看怎么办？")
+                if (denials.hit() >= UserDenials.GIVE_UP) return result("needs_user", step, question = phoneText(R.string.phone_step_declined, action.label.trim().ifBlank { phoneText(R.string.phone_step_button) }))
                 feedback = denials.feedback(action)
                 continue
             }
@@ -476,7 +488,8 @@ class MikaLoop(
                         link.approvalAction = action.toString()
                         askApproval(v, snap)
                     } catch (e: Exception) {
-                        return result("failed", step, message = "审批没发出去：${e.message ?: e.javaClass.simpleName}")
+                        log += "approval: ${e.message ?: e.javaClass.simpleName}"
+                        return result("failed", step, message = phoneText(R.string.phone_step_approval_failed))
                     }
                     denials.record(action, snap.packageName, ap, snap)
                     if (!ap.allowed) {
@@ -485,7 +498,7 @@ class MikaLoop(
                         log += "${action.describe()}：${ap.refusal()}"
                         continue
                     }
-                    notices += "用户批准了「${v.label}」"
+                    notices += phoneText(R.string.phone_step_approved, v.label)
                     // 审批最长等十来分钟，页面可能已经变了：按批准那一屏的元素在新屏上找回再点，找不到或风险变了就不点（S15-F1）
                     when (val again = reLocate(action, snap, v.risk)) {
                         is Relocated.Act -> { approvedAction = again.action; approvedSnap = again.snap }
@@ -504,7 +517,10 @@ class MikaLoop(
             val toDo = approvedAction ?: action
             approvedAction = null; approvedSnap = null
             val tAct0 = now()
-            var r = try { port.act(toDo, actOn) } catch (e: Exception) { ActResult(false, false, e.message ?: e.javaClass.simpleName) }
+            var r = try { port.act(toDo, actOn) } catch (e: Exception) {
+                log += "action: ${e.message ?: e.javaClass.simpleName}"
+                ActResult(false, false)
+            }
             if (r.handoff != null) {
                 trace.step(step, snap.hash, action.describe(), risk, "needs_user", now() - t0)
                 log += "${action.describe()} → 交给用户检查当前页面"
@@ -529,8 +545,9 @@ class MikaLoop(
                 else -> planFailed(step, "no_effect：界面没有变化$detail。不要原样重复。")?.let { return it }
             }
         }
-        val why = "到了步数上限 $maxSteps"
-        return wrapUp(limit, why, result("failed", limit, message = "$why 还没做完"))
+        // 两种语言都保留主机识别续做所需的步数上限字样。
+        val why = phoneText(R.string.phone_step_limit, maxSteps)
+        return wrapUp(limit, why, result("failed", limit, message = phoneText(R.string.phone_step_limit_incomplete, maxSteps)))
     }
 
     /** 批准之后要不要点、点哪个：[Act] 照这个动作在这一屏上做；[Skip] 不点，[why] 写进给模型的反馈。 */

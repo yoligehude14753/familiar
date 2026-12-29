@@ -50,6 +50,8 @@ private fun fixLoop(port: VisionPort, brain: VisionBrain, onFramed: (String) -> 
 private const val FIX_12306 = "com.MobileTicket"
 
 class PhoneFixTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     @After fun clean() = ForegroundApps.reset()
 
     /** 11-12 K20：系统设置里开着、服务没连上，报的是「已开」。现在只有服务连上才报 granted。 */
@@ -70,7 +72,7 @@ class PhoneFixTest {
         assertTrue(notes.take(3).all { it == null }) // 第一圈、第二圈走到一半：还不算来回
         assertTrue(notes[3]!!.contains("来回了 2 圈") && notes[3]!!.contains("预订") && notes[3]!!.contains("返回"))
         val msg = out.last()!!
-        assertTrue(msg.contains("3 圈") && msg.contains("冲突") && msg.contains("预订"))
+        assertTrue(msg.contains("3 轮") && msg.contains("指定下一步") && msg.contains("预订"))
         assertNull(notes.last()) // 停下时那句给用户，不再另给操作器
         b.reset()
         assertNull(b.note)
@@ -99,7 +101,7 @@ class PhoneFixTest {
         assertTrue(notes.take(5).all { it == null }) // 两圈半以内不报
         assertTrue(notes[5]!!.contains("来回了 3 圈") && notes[5]!!.contains("去选择"))
         assertTrue(notes[9]!!.contains("来回了 5 圈"))
-        assertTrue(b.add(close) == null && b.add(pick)!!.contains("6 圈")) // 超过 max 才停
+        assertTrue(b.add(close) == null && b.add(pick)!!.contains("6 轮")) // 超过 max 才停
         // 只点同一个按钮两次、不同的行逐个点进去看，都不算
         val rows = PageBounce(2)
         assertTrue((1..8).all { rows.add(MikaAction.Tap(null, 500, 100 + it * 100, "条目 $it")) == null && rows.note == null })
@@ -126,7 +128,7 @@ class PhoneFixTest {
         val brain = FixBrain(tap, back, tap, back, tap, back, tap, back)
         val res = fixLoop(port, brain).run(fixReq(bounce = 2), StopSignal())
         assertEquals("infeasible", res.outcome)
-        assertTrue(res.message!!.contains("冲突"))
+        assertTrue(res.message!!.contains("指定下一步"))
         assertEquals(5, port.acts.size) // 第 6 个动作没做
         // 停下之前操作器先被告知：第二圈转完后的那一步输入里写着来回了几圈（HARD-RULES T-06）
         assertTrue(brain.feedbacks.take(4).none { it.orEmpty().contains("来回了") })

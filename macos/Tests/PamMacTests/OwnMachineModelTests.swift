@@ -11,6 +11,7 @@ final class FakeDeps: @unchecked Sendable {
     var claimError: Error?
     var saveError: Error?
     var rpcCalls: [(String, [String: Any])] = []
+    var rpcErrors: [String: Error] = [:]
     var testReply: [String: Any] = ["ok": true, "checks": [["id": "reply", "ok": true, "ms": 120], ["id": "tools", "ok": true, "ms": 300],
                                                            ["id": "json_schema", "ok": false, "required": false, "error": "不支持"]]]
     var setReply: [String: Any] = ["saved": true]
@@ -21,7 +22,7 @@ final class FakeDeps: @unchecked Sendable {
     var reachable: [String] = []
     var finished = 0
     var routes: [String] = []
-    var listReply: [String: Any] = ["usable": true, "sources": []]
+    var listReply: [String: Any]? = ["usable": true, "sources": []]
     var autoReply: [String: Any]? = ["status": "ok", "candidates": [], "reason": ""]  // nil = 旧 Core：没有 models.autosetup，调了报错
     var adoptReply: [String: Any] = ["saved": true, "id": "eng-1"]
     /// 手动那条路的调用（不含轮询的 models.list / models.autosetup）
@@ -41,11 +42,14 @@ final class FakeDeps: @unchecked Sendable {
             markReachable: { self.reachable.append($0) },
             rpc: { _, _, m, params in
                 self.rpcCalls.append((m, params))
+                if let error = self.rpcErrors[m] { throw error }
                 switch m {
                 case "models.test": return self.testReply
-                case "models.list": return self.listReply
+                case "models.list":
+                    guard let reply = self.listReply else { throw URLError(.notConnectedToInternet) }
+                    return reply
                 case "models.autosetup":
-                    guard let r = self.autoReply else { throw Boom(m: "unknown method: models.autosetup") }
+                    guard let r = self.autoReply else { throw CoreError.remote("unknown_method", "没有方法 models.autosetup") }
                     return r
                 case "models.adopt": return self.adoptReply
                 default: return self.setReply
@@ -115,7 +119,7 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(fake.claimArgs?.3, testClaim)
         XCTAssertEqual(fake.saved?.entryURL, "https://relay.example/h/aal55j3xb57m755l")
         XCTAssertEqual(fake.reachable, ["https://relay.example/h/aal55j3xb57m755l"], "连上后记下地址")
-        XCTAssertEqual(m.modelLink, .linking("Strata · qwen3-8b"), "有在跑的引擎：不等用户点，直接等 Core 接上")
+        XCTAssertEqual(m.modelLink, .linking("推理引擎 · qwen3-8b"), "有在跑的引擎：不等用户点，直接等 Core 接上")
 
         XCTAssertEqual(m.engineStates["http://127.0.0.1:18099/v1"], .running)
         XCTAssertEqual(m.engineStates["http://127.0.0.1:11434/v1"], .stopped, "没 auto_start 的不动")
@@ -157,7 +161,7 @@ class OwnMachineModelTests: XCTestCase {
             await until { m.error != nil }
             XCTAssertEqual(m.error?.code, "claimFailed", which)
             XCTAssertEqual(m.phase, .installing, which)
-            XCTAssertTrue(m.error?.message.contains(which == "claim" ? "Noise 握手失败" : "磁盘满") ?? false, m.error?.message ?? "")
+            XCTAssertEqual(m.error?.message, which == "claim" ? "首次登录失败，请重新开始安装" : "无法保存登录信息")
         }
     }
 
@@ -240,7 +244,7 @@ class OwnMachineModelTests: XCTestCase {
         m.start(host: "h", port: 22, user: "u", password: "p")
         await until { fake.calls("models.list").count >= 3 }
         XCTAssertEqual(m.phase, .engines)
-        XCTAssertEqual(m.modelLink, .linking("Strata · qwen3-8b"))
+        XCTAssertEqual(m.modelLink, .linking("推理引擎 · qwen3-8b"))
         m.linkModel()
         XCTAssertEqual(fake.calls("models.autosetup").count, 1, "正在接上时再调不重复促")
         fake.listReply = ["usable": true, "sources": [], "autosetup": ["state": "idle", "last": ["status": "ok"]]]
@@ -360,6 +364,19 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(fake.calls("models.adopt").last?["base_url"] as? String, "http://192.168.1.20:11434/v1")
         XCTAssertEqual(fake.calls("models.adopt").last?["model"] as? String, "qwen3:8b")
 
+        fake.adoptReply = ["saved": false, "checks": [
+            ["id": "tools", "ok": false, "error": "这个模型没有按要求调用工具，请换用支持工具调用的模型。"],
+        ]]
+        m.adoptEngine(cand)
+        await until { !m.modelLink.isLinking }
+        XCTAssertEqual(m.modelLink, .failed("这个模型没有按要求调用工具，请换用支持工具调用的模型。"), "顶层没给 error 时保留检查项的具体原因")
+
+        fake.rpcErrors["models.adopt"] = FakeDeps.Boom(m: "引擎地址已变更，请重新查找。")
+        m.adoptEngine(cand)
+        await until { !m.modelLink.isLinking }
+        XCTAssertEqual(m.modelLink, .failed("引擎地址已变更，请重新查找。"))
+        fake.rpcErrors["models.adopt"] = nil
+
         fake.adoptReply = ["saved": true, "id": "eng-ollama"]; fake.listReply = ["usable": true, "autosetup": ["state": "idle"]]
         m.adoptEngine(cand)
         await until { m.modelReady == true }
@@ -382,11 +399,119 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(m2.modelLink, .idle)
     }
 
+    @MainActor func testBridgeSkipSearchAdoptAndRetry() async {
+        let fake = FakeDeps(), remote = MockRemote()
+        fake.listReply = listNotUsable
+        await remote.set(outputs: scriptOutput(detect: detectNoWeights))
+        var events: [[String: Any]] = []
+        let bridge = OwnMachineSSHBridge(emit: { event in
+            if let payload = event["payload"] as? [String: Any] { events.append(payload) }
+        }, deps: fake.deps, makeInstaller: { host in
+            OwnMachineInstaller(host: host, remote: remote, relay: MockRelay(), script: fakeScript, engineScript: fakeScript,
+                                claimGen: { testClaim }, waitDeadline: 5, retryDelayNs: 1_000_000)
+        })
+        let type = "ownmachine.ssh.model_link"
+        let url = "http://192.168.1.20:11434/v1"
+        let reason = "这个模型没有按要求调用工具，请换用支持工具调用的模型。"
+        _ = await bridge.handle(["type": "ownmachine.ssh.start", "host": "h", "user": "u", "password": "p"])
+        await until { bridge.status()["phase"] as? String == "engines" }
+        let skip = await bridge.handle(["type": type, "skip": true])
+        XCTAssertEqual(skip["ok"] as? Bool, true)
+        XCTAssertTrue((skip["status"] as? [String: Any])?["model_ready"] is NSNull)
+        await until { bridge.status()["model_ready"] as? Bool == false }
+        XCTAssertEqual(bridge.status()["phase"] as? String, "ready")
+        XCTAssertEqual(bridge.status()["can_auto_setup"] as? Bool, true)
+        XCTAssertEqual(fake.finished, 0)
+        XCTAssertTrue(fake.calls("models.autosetup").isEmpty)
+
+        let candidate: [String: Any] = ["name": "Ollama", "base_url": url, "host": "192.168.1.20", "model": "qwen3"]
+        let local = ["where": "local", "state": "stopped", "base_url": "http://127.0.0.1:11434/v1"]
+        fake.autoReply = ["status": "choose", "candidates": [local, candidate]]
+        let search = await bridge.handle(["type": type])
+        XCTAssertEqual(search["ok"] as? Bool, true)
+        await until { (bridge.status()["model_link"] as? [String: Any])?["state"] as? String == "choose" }
+        let choice = bridge.status()["model_link"] as? [String: Any]
+        XCTAssertEqual((choice?["candidates"] as? [[String: Any]])?.count, 1)
+        XCTAssertEqual((choice?["candidates"] as? [[String: Any]])?.first?["base_url"] as? String, url)
+        XCTAssertEqual(fake.calls("models.autosetup").last?["lan"] as? Bool, true)
+
+        let tools: [String: Any] = ["id": "tools", "ok": false, "required": true, "detail": reason]
+        fake.adoptReply = ["saved": false, "checks": [], "test": ["checks": [tools]]]
+        let attach = await bridge.handle(["type": type, "base_url": url, "model": "qwen3"])
+        XCTAssertEqual(attach["ok"] as? Bool, true)
+        await until { (events.last?["model_link"] as? [String: Any])?["state"] as? String == "failed" }
+        XCTAssertEqual((events.last?["model_link"] as? [String: Any])?["reason"] as? String, reason)
+        XCTAssertEqual(events.last?["model_ready"] as? Bool, false)
+        XCTAssertEqual(fake.calls("models.adopt").first?["base_url"] as? String, url)
+        XCTAssertEqual(fake.calls("models.adopt").first?["model"] as? String, "qwen3")
+        XCTAssertTrue(fake.manualCalls.isEmpty)
+
+        fake.rpcErrors["models.autosetup"] = CoreError.remote("denied", "请先在这台机器上允许自动配置。")
+        _ = await bridge.handle(["type": type])
+        await until { (bridge.status()["model_link"] as? [String: Any])?["state"] as? String == "failed" }
+        XCTAssertEqual((bridge.status()["model_link"] as? [String: Any])?["reason"] as? String, "请先在这台机器上允许自动配置。")
+        XCTAssertEqual(fake.calls("models.autosetup").count, 2)
+
+        fake.testReply = ["ok": false, "error": reason, "checks": [tools]]
+        let manual = await bridge.handle(["type": "ownmachine.ssh.model_test", "key": url, "model": "qwen3"])
+        let result = manual["result"] as? [String: Any]
+        XCTAssertEqual(manual["passed"] as? Bool, false)
+        XCTAssertEqual(manual["error"] as? String, reason)
+        XCTAssertNil(result?["error"], "明细里不重复列同一个错误")
+        XCTAssertEqual((result?["checks"] as? [[String: Any]])?.first?["required"] as? Bool, true)
+        XCTAssertEqual((result?["checks"] as? [[String: Any]])?.first?["detail"] as? String, reason)
+        XCTAssertTrue(fake.calls("models.set").isEmpty)
+    }
+
+    @MainActor func testBridgeRetryOnEnginesRestartsAutoLink() async {
+        let fake = FakeDeps(), remote = MockRemote()
+        fake.listReply = ["ok": false, "error": "请先恢复模型来源的访问权限。"]
+        await remote.set(outputs: scriptOutput(detect: detectAuto))
+        let bridge = OwnMachineSSHBridge(emit: { _ in }, deps: fake.deps, makeInstaller: { host in
+            OwnMachineInstaller(host: host, remote: remote, relay: MockRelay(), script: fakeScript, engineScript: fakeScript,
+                                claimGen: { testClaim }, waitDeadline: 5, retryDelayNs: 1_000_000,
+                                enginePollNs: 1_000_000, engineDeadline: 0.2)
+        })
+        _ = await bridge.handle(["type": "ownmachine.ssh.start", "host": "h", "user": "u", "password": "p"])
+        await until { (bridge.status()["model_link"] as? [String: Any])?["state"] as? String == "failed" }
+        XCTAssertEqual((bridge.status()["model_link"] as? [String: Any])?["reason"] as? String, "请先恢复模型来源的访问权限。")
+        fake.listReply = ["usable": true]
+        let retry = await bridge.handle(["type": "ownmachine.ssh.model_link"])
+        XCTAssertEqual(retry["ok"] as? Bool, true)
+        await until { bridge.status()["phase"] as? String == "ready" && fake.calls("models.autosetup").count == 2 }
+        XCTAssertEqual(bridge.status()["phase"] as? String, "ready")
+        XCTAssertEqual(fake.calls("models.autosetup").count, 2)
+        XCTAssertTrue(fake.manualCalls.isEmpty)
+    }
+
+    @MainActor func testAutoLinkRPCFailuresKeepTheirReason() async {
+        let reason = "模型来源的额度已用完，请更换来源。"
+        for method in ["models.autosetup", "models.list"] {
+            let fake = FakeDeps(), remote = MockRemote()
+            fake.listReply = listNotUsable
+            fake.rpcErrors[method] = CoreError.remote("quota", reason)
+            await remote.set(outputs: scriptOutput(detect: detectAuto))
+            let m = makeModel(fake, remote)
+            m.start(host: "h", port: 22, user: "u", password: "p")
+            await until { if case .failed = m.modelLink { return true }; return false }
+            XCTAssertEqual(m.modelLink, .failed(reason), method)
+            XCTAssertEqual(m.phase, .engines)
+        }
+    }
+
+    @MainActor func testAutoSetupRejectsRawDiagnostics() {
+        XCTAssertEqual(OwnMachineModel.autoSetupReason(["status": "failed", "reason": "HTTP 503 /internal"]), "找到了推理引擎，但它没通过自检")
+        XCTAssertNil(OwnMachineModel.concreteFailureReason(["checks": [["ok": false, "detail": "/internal/models"]]]))
+    }
+
     @MainActor func testCandidateAndReasonParsing() {
         XCTAssertNil(EngineCandidate.parse(["name": "x"]), "没地址不算")
         XCTAssertEqual(EngineCandidate.parse(["kind": "vllm", "base_url": "http://10.0.0.9:8000/v1"]),
                        EngineCandidate(name: "vllm", host: "10.0.0.9", baseURL: "http://10.0.0.9:8000/v1", model: ""), "没名字用 kind，没 host 从地址取")
         XCTAssertEqual(OwnMachineModel.autoSetupReason(["status": "failed", "reason": "上下文太短"]), "上下文太短")
+        XCTAssertEqual(OwnMachineModel.autoSetupReason(["status": "failed", "candidates": [
+            ["note": "这个模型没有按要求调用工具，请换用支持工具调用的模型。"],
+        ]]), "这个模型没有按要求调用工具，请换用支持工具调用的模型。")
         XCTAssertTrue(OwnMachineModel.autoSetupReason(["status": "none", "reason": ""]).contains("没找到"))
         XCTAssertTrue(OwnMachineModel.autoSetupReason(["status": "failed"]).contains("自检"))
     }
@@ -402,13 +527,44 @@ class OwnMachineModelTests: XCTestCase {
         await until { m.phase == .engines }
         let r = await m.testModel(key: "http://127.0.0.1:18099/v1", model: "qwen3-8b")
         XCTAssertFalse(r.ok)
+        XCTAssertEqual(r.checks.last?.name, "工具调用")
         XCTAssertEqual(r.checks.last?.detail, "不会调工具")
+        XCTAssertEqual(r.error, "不会调工具")
+        XCTAssertNil(r.summaryError, "每项已列出原因，不重复显示总错误")
         XCTAssertEqual(fake.manualCalls, ["models.test"])
         XCTAssertEqual(m.phase, .engines)
 
         let r2 = await m.testModel(key: "vllm serve nope", model: "x")  // 不是检测到的引擎，也不是地址
         XCTAssertFalse(r2.ok)
         XCTAssertNotNil(r2.error)
+    }
+
+    @MainActor func testModelCheckReasons() {
+        let reason = "这个模型没有按要求调用工具，请换用支持工具调用的模型。"
+        let result = OwnMachineModel.parseTest(["ok": false, "error": reason, "checks": [
+            ["id": "tools", "ok": false, "detail": "", "error": reason, "error_detail": "HTTP 500 /internal"],
+            ["id": "vision", "ok": false, "required": false, "state": "skipped", "detail": "工具调用未通过，已跳过。"]
+        ]])
+        XCTAssertEqual(result.checks.map(\.detail), [reason, "工具调用未通过，已跳过。"])
+        XCTAssertEqual(result.error, reason)
+        XCTAssertNil(result.summaryError, "总错误与单项原因相同，只显示一次")
+        let overall = OwnMachineModel.parseTest(["ok": false, "error": reason, "checks": []])
+        XCTAssertEqual(overall.error, reason)
+    }
+
+    @MainActor func testRequiredCheckOverridesOptionalAndSummary() {
+        let optional: [String: Any] = ["id": "vision", "required": false, "ok": false, "detail": "不支持图片"]
+        let skipped: [String: Any] = ["id": "tools", "required": true, "state": "skipped", "ok": false, "detail": "已跳过"]
+        let tools: [String: Any] = ["id": "tools", "required": true, "ok": false, "error": "HTTP 503 /internal", "detail": "请换用支持工具调用的模型。"]
+        let reply: [String: Any] = ["ok": true, "error": "不支持图片", "checks": [optional, skipped], "test": ["checks": [tools]]]
+        XCTAssertEqual(OwnMachineModel.concreteFailureReason(reply), "请换用支持工具调用的模型。")
+        XCTAssertNil(OwnMachineModel.concreteFailureReason(["error": "不支持图片", "checks": [optional, skipped]]))
+        let parsed = OwnMachineModel.parseTest(reply)
+        XCTAssertFalse(parsed.ok)
+        XCTAssertEqual(parsed.checks.count, 3)
+        XCTAssertEqual(parsed.error, "请换用支持工具调用的模型。")
+        XCTAssertFalse(parsed.checks.first?.required ?? true)
+        XCTAssertTrue(OwnMachineModel.parseTest(["ok": true, "checks": [optional]]).ok)
     }
 
     /// 自检：超时 / 报错 / 状态不认识 → unverified；failed 照传
@@ -485,7 +641,7 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(e(sel: "Qwen3-8B", hint: "h").modelLabel, "Qwen3-8B")
         XCTAssertEqual(e(hint: "hinted").modelLabel, "hinted")
         XCTAssertNil(e().modelLabel)
-        XCTAssertEqual(enginesLinkingText("Strata · qwen3-8b"), "正在接上模型（Strata · qwen3-8b）…")
+        XCTAssertEqual(enginesLinkingText("推理引擎 · qwen3-8b"), "正在接上模型（推理引擎 · qwen3-8b）…")
         XCTAssertEqual(enginesLinkingText(""), "正在接上模型…")
     }
 
@@ -499,7 +655,7 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(enginesGuide(nil), .noEngine)
         XCTAssertEqual(enginesGuide(r([], nil)), .noEngine)
         XCTAssertEqual(enginesGuide(r([], DetectGuide(kind: "no_engine", text: ""))), .noEngine)
-        XCTAssertEqual(enginesGuide(r([strata], DetectGuide(kind: "no_weights", text: ""))), .noWeights(name: "Strata", baseURL: "http://127.0.0.1:18099/v1"))
+        XCTAssertEqual(enginesGuide(r([strata], DetectGuide(kind: "no_weights", text: ""))), .noWeights(name: "推理引擎", baseURL: "http://127.0.0.1:18099/v1"))
         XCTAssertEqual(enginesGuide(r([strata], nil)), .none)
     }
 
@@ -515,7 +671,7 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(fake.manualCalls, [], "不是地址不发请求")
         let r = await m.testModel(key: "http://10.0.0.9:8000/v1/", model: "my-model")
         XCTAssertTrue(r.ok, "\(r)")
-        XCTAssertEqual(r.checks.map(\.name), ["reply", "tools", "json_schema"])
+        XCTAssertEqual(r.checks.map(\.name), ["普通回复", "工具调用", "结构化回复"])
         XCTAssertEqual(r.checks.first?.ms, 120)
         XCTAssertEqual(fake.manualCalls, ["models.test", "models.set"])
         let test = fake.calls("models.test")[0], set = fake.calls("models.set")[0]
@@ -538,9 +694,12 @@ class OwnMachineModelTests: XCTestCase {
         m.start(host: "h", port: 22, user: "u", password: "p")
         await until { m.phase == .engines }
         XCTAssertEqual(m.modelReady, true, "还没跳过时不动")
+        var readyStates: [Bool?] = []
+        m.onEvent = { if $0.phase == .ready { readyStates.append($0.modelReady) } }
         m.continueWithoutModel()
         XCTAssertEqual(m.phase, .ready)
         XCTAssertNil(m.modelReady, "读 models.list 之前转圈")
+        XCTAssertEqual(readyStates, [nil], "首次就绪通知不能先宣称模型可用")
         await until { m.modelReady != nil }
         XCTAssertEqual(m.modelReady, false)
         XCTAssertTrue(m.shareAvailable)
@@ -550,6 +709,21 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(fake.routes, [ModelSetupEntry.hash])
         m.continueWithoutModel()
         XCTAssertEqual(m.phase, .ready, "不在引擎页时再点无效")
+    }
+
+    @MainActor func testSkipWithUnavailableModelListRemainsUnverified() async {
+        let fake = FakeDeps(), remote = MockRemote()
+        fake.listReply = nil
+        await remote.set(outputs: scriptOutput(detect: detectNoEngineGPU))
+        let m = makeModel(fake, remote)
+        m.start(host: "h", port: 22, user: "u", password: "p")
+        await until { m.phase == .engines }
+        m.continueWithoutModel()
+        await until { m.browser != nil }
+        XCTAssertNotNil(m.browser)
+        XCTAssertEqual(fake.calls("models.list").count, 1)
+        XCTAssertNil(m.modelReady, "读取失败不能推断没有模型")
+        XCTAssertEqual(m.modelLink, .failed("连不上这台机器"))
     }
 
     /// 有 GPU 没引擎：先跑 --plan 给按钮；点了跑 --yes，装好后 Strata 以 running 补进检测结果，Core 接上后自动进就绪页
@@ -577,7 +751,7 @@ class OwnMachineModelTests: XCTestCase {
         XCTAssertEqual(fake.manualCalls, [])
     }
 
-    /// 装引擎失败：STEP:fail 的说明给用户，能重试
+    /// 装引擎失败：旧版失败说明用于归类，能重试
     @MainActor func testInstallEngineFails() async throws {
         let fake = FakeDeps(), remote = MockRemote()
         await remote.set(outputs: scriptOutput(detect: detectNoEngineGPU))
@@ -588,18 +762,40 @@ class OwnMachineModelTests: XCTestCase {
         await until { m.enginePlan != nil }
         m.installEngine()
         await until { if case .failed = m.engineInstall { return true }; return false }
-        XCTAssertEqual(m.engineInstall, .failed("磁盘写满了"))
+        XCTAssertEqual(m.engineInstall, .failed("请释放服务器上的磁盘空间后重试"))
+    }
+
+    @MainActor func testCancelledEngineInstallationReturnsToPlan() async throws {
+        let fake = FakeDeps(), remote = MockRemote()
+        await remote.set(outputs: scriptOutput(detect: detectNoEngineGPU))
+        await remote.set(engine: ["plan": [enginePlanJSON], "yes": ["private installer output"]])
+        await remote.set(blockEngine: true)
+        let m = makeModel(fake, remote)
+        m.start(host: "h", port: 22, user: "u", password: "p")
+        await until { m.enginePlan != nil }
+        m.installEngine()
+        for _ in 0..<500 where !(await remote.calls.contains { $0.command.contains("--yes") }) { try await Task.sleep(nanoseconds: 1_000_000) }
+        XCTAssertEqual(m.engineInstall, .running(last: "正在准备…"))
+        m.cancelEngineInstall()
+        await until { m.engineInstall == .idle }
+        XCTAssertEqual(m.engineInstall, .idle)
+        XCTAssertEqual(m.enginePlan?.ok, true)
     }
 
     func testEnginePlanAndModelSetupParsing() {
         XCTAssertNil(EnginePlan.parse(["STEP:start:detect", "乱码"]))
-        let p = EnginePlan.parse(["  显卡：1 张", #"{"ok":false,"model":"","download_gb":0,"minutes":0,"reason":"没检测到 NVIDIA 显卡"}"#])
+        let p = EnginePlan.parse(["  显卡：1 张", #"{"ok":false,"model":"","download_gb":0,"minutes":0,"class":"gpu_unsupported","reason":"没检测到 NVIDIA 显卡","next":"raw command"}"#])
         XCTAssertEqual(p?.ok, false)
-        XCTAssertEqual(p?.reason, "没检测到 NVIDIA 显卡")
+        XCTAssertEqual(p?.reason, "这台服务器没有支持的显卡，请选择其他模型来源")
+        let kind = EnginePlan.failureClass(#"FAILURE:{"class":"disk","next":"raw command"}"#)
+        XCTAssertEqual(kind, "disk")
+        XCTAssertEqual(EnginePlan.failureText(kind, detail: "raw log"), "请释放服务器上的磁盘空间后重试")
         XCTAssertEqual(EnginePlan.parse([#"{"ok":true,"download_gb":2.5,"minutes":3}"#])?.buttonTitle, "安装推理引擎（约 3 分钟、占 2.5 GB）")
-        XCTAssertEqual(EnginePlan.parse([#"{"ok":true,"download_gb":69,"minutes":77,"text":"要下载约 69 GB"}"#])?.text, "要下载约 69 GB")
-        XCTAssertEqual(EnginePlan.progressText(#"PROGRESS:{"step":"model","done_gb":12.3,"text":"已下 12.3 / 69 GB，当前 17.2 MB/s，还要约 41 分钟"}"#),
-                       "已下 12.3 / 69 GB，当前 17.2 MB/s，还要约 41 分钟")
+        XCTAssertEqual(EnginePlan.parse([#"{"ok":true,"label":"Qwen","disk_need_gb":72,"text":"raw command"}"#])?.text,
+                       "安装模型 Qwen。 需 72 GB 可用磁盘空间。")
+        XCTAssertEqual(EnginePlan.progressText(#"PROGRESS:{"stage":"model","done_gb":12.3,"total_gb":69,"mbps":17.2,"eta_min":41,"text":"raw output"}"#),
+                       "已下载 12.3 / 69 GB · 17.2 MB/s · 还需约 41 分钟")
+        XCTAssertNil(EnginePlan.progressText(#"PROGRESS:{"text":"raw output"}"#))
         XCTAssertNil(EnginePlan.progressText("STEP:start:model"))
         XCTAssertNil(EnginePlan.progressText("PROGRESS:乱码"))
         XCTAssertEqual(OwnMachineInstaller.stepFailure("STEP:fail:wait:等了 1200s 引擎还没响应"), "等了 1200s 引擎还没响应")

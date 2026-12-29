@@ -42,7 +42,7 @@ struct ShellBinding: Codable, Equatable {
 
     /// 已确认的本机绑定才可自愈。只剩 LaunchAgent 或上次的回环地址不能授权启动。
     var ownsLocalCore: Bool {
-        (boundLocal || adopted?.hostId == OwnMachineEntry.soloHostID) && OwnMachineEntry.allowsLocalCore(adopted: adopted)
+        OwnMachineEntry.ownsLocalCore(adopted: adopted, boundLocal: boundLocal)
     }
 
     static func usable(_ raw: String) -> Bool {
@@ -54,7 +54,7 @@ struct ShellBinding: Codable, Equatable {
 
     /// 名册里可能有 Core 自己的 127.0.0.1，远端客户端不得把它当成本机入口。
     var base: String? {
-        let local = ownsLocalCore
+        if ownsLocalCore { return Store.localURL }
         let known = [customEntry?.url, adopted?.lastOkURL] + roster.sorted { $0.priority < $1.priority }.map { Optional($0.url) } + [coreURL]
         var urls = known.compactMap { $0 }
         if let m = adopted, !m.relayURL.isEmpty, Binding.valid(m.hostId) {
@@ -64,11 +64,9 @@ struct ShellBinding: Codable, Equatable {
         return urls.first { url in
             guard Self.usable(url) else { return false }
             if RosterEntry.isRelay(url) {
-                guard !local else { return false }
                 guard !corePub.isEmpty || !(customEntry?.core_pub ?? "").isEmpty || !(adopted?.corePub ?? "").isEmpty else { return false }
                 return !Binding.mismatch(bound: boundHost, got: URL(string: url)?.lastPathComponent ?? "")
             }
-            if local { return RosterEntry.isLoopback(url) && URL(string: url)?.port == AppVariant.current.soloPort }
             return !RosterEntry.isLoopback(url)
         }
     }
@@ -121,7 +119,7 @@ struct ShellBinding: Codable, Equatable {
         // 写入空快照是重置的提交点。磁盘失败时保留旧文件、内存和旧偏好，用户可以重试。
         guard update(replace: true, { $0 = ShellBinding() }) else { return false }
         removeLegacy(d)
-        for key in ["last_seq", "data_epoch", "pam.coldstart.last_chat"] { d.removeObject(forKey: key) }
+        for key in ["last_seq", "data_epoch", "pam.coldstart.last_chat", "pending_share_code"] { d.removeObject(forKey: key) }
         return true
     }
 
@@ -171,15 +169,17 @@ struct ShellBinding: Codable, Equatable {
         }
         if profile.corePub.isEmpty { profile.corePub = profile.customEntry?.core_pub ?? profile.adopted?.corePub ?? "" }
         if profile.boundHost.isEmpty, let host = profile.adopted?.hostId ?? profile.customEntry?.host_id, Binding.valid(host) { profile.boundHost = host }
-        // 同一次读取取得快照和凭据。缺文件或缺令牌时，历史系统凭据不能重新授权连接。
-        guard let token = (file["refresh_token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !token.isEmpty, !profile.firstOpenPending else { return .unconfigured }
+        // 同一次读取取得快照和凭据。刷新令牌和设备凭据任一存在都算可恢复凭据（只剩设备凭据时走 .secret 握手，
+        // 不能因为 refresh_token 不在就踢回首次/重新加入）；历史系统凭据不能重新授权连接。
+        let token = ((file["refresh_token"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let secret = ((file["device_secret"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty || !secret.isEmpty, !profile.firstOpenPending else { return .unconfigured }
         let localData = profile.ownsLocalCore && matchesLocalIdentity(in: dataDir, host: profile.boundHost, corePub: profile.corePub)
         let state = profile.startup(hasToken: true, localData: localData)
         guard state != .unconfigured else { return state }
         if modern { lock.withLock { active = profile } }
         else {
-            guard update(refresh: token, { $0 = profile }) else { return .unconfigured }
+            guard update(refresh: token.isEmpty ? nil : token, secret: secret.isEmpty ? nil : secret, { $0 = profile }) else { return .unconfigured }
             removeLegacy(d)
         }
         if let node = profile.nodeID, !node.isEmpty, node != d.string(forKey: "node_id") { d.set(node, forKey: "node_id") }

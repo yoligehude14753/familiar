@@ -112,16 +112,16 @@ def test_close_idle_keeps_pending_and_closed_zero_when_stopped(app, home):
 
 def test_deleted_before_batch_still_advances_checkpoint(app, home):
     """全被拒收的批次是「已消费的有意丢弃」：committed、added=0，水位照常推到底，不能无限重试。
-    拒收的口径是整源删除的时间水位（ingest_sources.deleted_at）：删除之前发生的再报上来不入库，水位照常推进。"""
+    拒收的口径是整源删除的时间水位（agent_ingest_sources.deleted_at）：删除之前发生的再报上来不入库，水位照常推进。"""
     p = jl(home / ".claude/projects/-Users-me-proj/fenced.jsonl", claude_rows("fn"), mtime=OLD)
     s = svc(app, home)
     s.scanner.scan()
     assert obs_rows(app)  # 先正常收一遍
-    with app.db.write() as c:  # 换成「这个来源在删除时刻之前的都算删过」：观察、解析状态都从零开始，水位和登记留着不提
-        c.execute("DELETE FROM observation_bodies")
-        c.execute("DELETE FROM observations")
+    with app.agent_db.write() as c:  # 保留来源登记，重置观察和文件水位。
+        c.execute("DELETE FROM agent_observation_bodies")
+        c.execute("DELETE FROM agent_observations")
         c.execute("DELETE FROM agent_ingest_files")
-        c.execute("UPDATE ingest_sources SET deleted_at=? WHERE source='agent.claude_code'", (time.time(),))
+        c.execute("UPDATE agent_ingest_sources SET deleted_at=? WHERE source='agent.claude_code'", (time.time(),))
     stats = s.scanner.scan(["claude"])
     row = s.scanner._get(str(p))
     assert obs_rows(app) == []  # 一条都没入库（都在删除水位之前）
@@ -180,14 +180,14 @@ def test_sqlite_page_is_one_atomic_commit(app, home, monkeypatch):
         s.scanner.process(src, str(p), p.stat().st_size, p.stat().st_mtime)
     assert obs_rows(app) == []
     assert s.scanner._get(str(p)) is None  # 库游标没动
-    assert app.db.all("SELECT path FROM agent_ingest_files WHERE path LIKE '%#%'") == []  # 会话状态也没写
+    assert app.agent_db.all("SELECT path FROM agent_ingest_files WHERE path LIKE '%#%'") == []  # 会话状态也没写
 
     monkeypatch.setattr(s.scanner, "sink", real)
     s.scanner.process(src, str(p), p.stat().st_size, p.stat().st_mtime)
     assert len(obs_rows(app)) > 0
     head = s.scanner._get(str(p))
     assert head["closed"] == 1 and head["state"].get("cursor")
-    assert len(app.db.all("SELECT path FROM agent_ingest_files WHERE path LIKE '%#%'")) == 2
+    assert len(app.agent_db.all("SELECT path FROM agent_ingest_files WHERE path LIKE '%#%'")) == 2
 
 
 def test_sqlite_page_retry_matches_uninterrupted(app, home, monkeypatch):
@@ -200,12 +200,12 @@ def test_sqlite_page_retry_matches_uninterrupted(app, home, monkeypatch):
 
     s.scanner.process(src, str(p), st.st_size, st.st_mtime)  # 不中断的一遍
     want = sorted((r["source"], r["kind"], r["text"], r["raw_ref"] or "", r["content_hash"]) for r in obs_rows(app))
-    want_state = {r["path"]: _seg_part(r) for r in app.db.all("SELECT path, state FROM agent_ingest_files WHERE path LIKE '%#%'")}
+    want_state = {r["path"]: _seg_part(r) for r in app.agent_db.all("SELECT path, state FROM agent_ingest_files WHERE path LIKE '%#%'")}
     assert want and len(want_state) == 2
 
-    with app.db.write() as c:  # 回到没读过：这一遍让第二个会话插入失败，整页回滚，再重试
-        c.execute("DELETE FROM observation_bodies")
-        c.execute("DELETE FROM observations")
+    with app.agent_db.write() as c:  # 回到没读过：这一遍让第二个会话插入失败，整页回滚，再重试
+        c.execute("DELETE FROM agent_observation_bodies")
+        c.execute("DELETE FROM agent_observations")
         c.execute("DELETE FROM agent_ingest_files")
     real = s.scanner.sink
     calls = []
@@ -223,7 +223,7 @@ def test_sqlite_page_retry_matches_uninterrupted(app, home, monkeypatch):
     s.scanner.process(src, str(p), st.st_size, st.st_mtime)
 
     got = sorted((r["source"], r["kind"], r["text"], r["raw_ref"] or "", r["content_hash"]) for r in obs_rows(app))
-    got_state = {r["path"]: _seg_part(r) for r in app.db.all("SELECT path, state FROM agent_ingest_files WHERE path LIKE '%#%'")}
+    got_state = {r["path"]: _seg_part(r) for r in app.agent_db.all("SELECT path, state FROM agent_ingest_files WHERE path LIKE '%#%'")}
     assert got == want
     assert got_state == want_state
 

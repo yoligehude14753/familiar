@@ -3,8 +3,8 @@
 // 「被屏蔽的文件夹」（SP-24，照 Muse Blocked folders）：即使开了完全磁盘访问也不碰，存在原生，老版本壳不显示；判断在 macos BlockedPaths.swift。
 // 三档和授权状态都在原生（bridge.ts permissions.*），Core 断线照常显示、照常能改；记住的选择走 Core grants.list / grants.revoke。
 // 「这件事里不再问」（T-188）：还在做的事里的临时授权，走 grants.task.list / grants.revoke；没有时整段不显示。
-// 「无限模式」单一开关（edition.get / edition.set，订阅 edition.updated 与 orchestration.updated）：同时管跨设备 / 跨 Agent 自主编排、
-// 网页人机验证与手机系统授权；保留付费防火墙，绝不悄悄消耗付费 API key。
+// 「无限模式」单一开关（edition.get / edition.set，订阅 edition.updated 与 orchestration.updated）：允许把任务交给本机模型、
+// 已配对设备和外部 Agent，并处理网页验证与手机系统授权。
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { go, useCore, useEvents, useQuery } from '../lib/core'
 import { Icon } from '../components/Icon'
@@ -382,7 +382,6 @@ export function UnrestrictedRow() {
   return (
     <>
       <section>
-        <h2 className="t-section">{t('无限模式')}</h2>
         <div className="list-rows sq set-group">
           <div className="set-row sna-row">
             <span className="grow">
@@ -396,7 +395,7 @@ export function UnrestrictedRow() {
       {confirming && (
         <Dialog title={t('开启无限模式？')} onClose={() => setConfirming(false)}>
           <p className="t-body" style={{ margin: '0 0 16px' }}>
-            {t('开启后，Familiar 可以在本机免费模型、已配对设备和外部 Agent 之间自主编排（跨设备 / 跨 Agent），并自动处理网页人机验证、在手机上替你打开无障碍等系统授权。绝不会悄悄消耗你的付费 API key：付费 API 授权、设备授权和并发上限都保持不变。随时可以在这里关掉。')}
+            {t('开启后，Familiar 会开始使用这些能力。你可以随时关闭。')}
           </p>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn" onClick={() => setConfirming(false)}>{t('取消')}</button>

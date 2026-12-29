@@ -8,13 +8,14 @@ import { test } from 'node:test'
 import { keeperPipe } from '../dist/core-keeper.js'
 import { defaultHome, stopLeftoversScript } from '../dist/local-core.js'
 import { ORIG_VARIANT, acceptedSchemes, loadVariant, parseLegacySchemes, parseVariant } from '../dist/variant.js'
-import { builderConfig, legacySchemes, nsisString, semver, variantInfo, variantNsh } from '../scripts/build_win.mjs'
+import { builderConfig, legacySchemes, nsisString, resolvePython, semver, variantInfo, variantNsh } from '../scripts/build_win.mjs'
 
 // 变体表来自配置档：zh / en 取 open 档；gov 取 internal 档，@inject 用测试夹具（profiles/testdata/overlay，假值）补全。编译到临时目录，不动 profiles/out。
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+const [python, ...pythonFlags] = resolvePython()
 const compileProfile = (id, overlay) => {
   const out = mkdtempSync(join(tmpdir(), 'pam-profile-'))
-  const r = spawnSync('python3', [join(repoRoot, 'profiles/compile.py'), '--profile', id, '--out', out, '--quiet'], { env: { ...process.env, ...(overlay ? { FAMILIAR_OVERLAY_DIR: join(repoRoot, 'profiles/testdata/overlay') } : {}) }, encoding: 'utf8' })
+  const r = spawnSync(python, [...pythonFlags, join(repoRoot, 'profiles/compile.py'), '--profile', id, '--out', out, '--quiet'], { env: { ...process.env, ...(overlay ? { FAMILIAR_OVERLAY_DIR: join(repoRoot, 'profiles/testdata/overlay') } : {}) }, encoding: 'utf8' })
   assert.equal(r.status, 0, r.stderr)
   return JSON.parse(readFileSync(join(out, `${id}.json`), 'utf8'))
 }

@@ -42,7 +42,8 @@ test('空态里输入框还在，但是灰着的（能看见「在哪儿打字�
   assert.ok(ta, '没有输入框：闸门又把键入区整块换掉了（V5 就是这么丢掉「真发一条消息」这条路）')
   assert.match(ta, /\sdisabled(=""|\s|>)/, '输入框没有 disabled：看着能打字，打了却发不出去')
   assert.match(ta, /\sreadonly(=""|\s|>)/i)
-  assert.ok(ta.includes(`placeholder="${HINT}"`), `输入框里要写清怎么办：${ta}`)
+  assert.match(ta, /placeholder="消息"/)
+  assert.ok(!ta.includes(HINT), '输入框不重复上方的配模型提示')
 })
 
 test('提示和「去设置 › 模型」是两个独立节点，不再黏成一句、也不再重复「设置 › 模型」', () => {
@@ -126,16 +127,19 @@ test('停着的引擎只要 Core 放行手动启动（start_allowed）就有「�
   const rows = (list: Engine[]) => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(EngineList, { engines: list })))
   // 手动那条路放行（auto_start 是更严的自动拉起判定，这里故意是 false——两条路互不影响）
   const allowed = rows([{ ...base, auto_start: false, start_allowed: true }])
+  assert.equal(allowed.match(/t-caption dev-sub/g)?.length, 1, '可启动时只显示一行停机状态')
   assert.ok(allowed.includes('>启动</button>'), `start_allowed 就该能点「启动」：${allowed}`)
   assert.ok(rows([{ ...base, auto_start: true }]).includes('>启动</button>'), 'auto_start 的停着引擎照样能点')
   // Core 拦住（busy / vram）：不给按钮，理由换成一句人话写在那一行下面
   const busy = rows([{ ...base, auto_start: false, start_allowed: false, start_blocked: 'busy' }])
   assert.ok(!busy.includes('>启动</button>'), `Core 说不该起就不冒出「启动」：${busy}`)
   assert.ok(busy.includes('已经有别的引擎在运行'), `busy 要换成人话：${busy}`)
-  // 老 Core：既没说能自动拉起、也没有 start_allowed → 不给按钮，有 reason 就照抄
+  assert.doesNotMatch(busy, /已停止/)
+  assert.match(busy, />已安装，未启动<\/span><span [^>]+>已经有别的引擎在运行，等它停下来再试<\/span>/)
+  // 老 Core：既没说能自动拉起、也没有 start_allowed → 不给按钮，busy 理由收敛成人话写在那一行下面
   const old = rows([{ ...base, auto_start_reason: '已经有 vLLM 在运行，不自动再启动一个' }])
   assert.ok(!old.includes('>启动</button>'), `老 Core 不该冒出「启动」：${old}`)
-  assert.ok(old.includes('已经有 vLLM 在运行'), 'Core 说的原因照旧写在那一行下面')
+  assert.ok(old.includes('已经有别的引擎在运行'), 'Core 说的 busy 原因应收敛为可读提示写在那一行下面')
 })
 
 test('启动被拒：busy / vram 换成人话，其余照 Core 原文', () => {
@@ -152,6 +156,7 @@ test('新契约引擎行：已安装未启动给「启动并使用」；只有 e
   const render = (list: Engine[], v: any = view) => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, h(EngineList, { engines: list, view: v })))
   const stopped = render([base])
   assert.ok(stopped.includes('已安装，未启动'), stopped)
+  assert.equal(stopped.match(/已安装，未启动/g)?.length, 1)
   assert.ok(stopped.includes('>启动并使用</button>'), stopped)
   assert.ok(!stopped.includes('not-active-green'), '不应有占位绿色')
 
@@ -159,6 +164,7 @@ test('新契约引擎行：已安装未启动给「启动并使用」；只有 e
   const noChat = render([embedding])
   assert.ok(noChat.includes('缺少可聊天的模型'), noChat)
   assert.ok(!noChat.includes('>接上</button>'), '只有 embedding 时不出接入动作')
+  assert.ok(!noChat.includes('>接入并使用</button>'), '改名后的接入动作同样不能用于 embedding')
 
   const offline: Engine = { ...base, state: 'running', base_url: 'http://127.0.0.1:18099/v1', engine_id: 'e3', actions: ['verify_and_use'], chat_capable: true, model: 'qwen3', availability: 'offline' }
   const reg = render([offline])
@@ -239,4 +245,46 @@ test('RecoveryPanel 投影 Core 结论：逐项显示离线/凭据原因并可�
   const htmlPaid = inCore(h(RecoveryPanel, { view: paid }))
   assert.ok(htmlPaid.includes('改用付费来源'), htmlPaid)
   assert.ok(htmlPaid.includes('不改用付费来源'), htmlPaid)
+})
+
+test('无关的全局恢复失败不劫持安装卡：仍显示确认安装并使用，而不是「验证没有通过 / 重新验证」', () => {
+  const plan: EnginePlan = { ok: true, label: 'Strata', model: 'qwen3', download_gb: 12, minutes: 5, disk_need_gb: 20, progress: { state: 'done', step: 'wait', text: '' } }
+  const unrelated: any = {
+    chat_state: 'blocked', order_rev: 3,
+    recovery: { version: 2, action: 'verify_and_use', state: 'failed', stage: 'verifying', operation_id: 'op_other', engine_id: 'e_other', source_id: 's_other', reason_code: 'verify_failed', recommended_action: 'retry' },
+    sources: [],
+  }
+  const html = inCore(h(EngineInstall, { known: plan, view: unrelated, onDone: () => {} }))
+  assert.ok(html.includes('上次安装已完成，正在确认模型是否可用'), html)
+  assert.ok(html.includes('确认安装并使用'), html)
+  assert.ok(!html.includes('引擎已安装，但验证没有通过'), html)
+  assert.ok(!html.includes('>重新验证</button>'), html)
+  // 安装操作本身失败仍属于本次安装，继续显示真实原因与重新验证。
+  const installFailed: any = { ...unrelated, recovery: { ...unrelated.recovery, action: 'install_and_use' } }
+  assert.ok(inCore(h(EngineInstall, { known: plan, view: installFailed, onDone: () => {} })).includes('引擎已安装，但验证没有通过'))
+})
+
+test('EngineList：Core 拦下的 stopped 引擎即使 actions 里带 start 也不显示启动按钮，并写出 busy/vram 原因', () => {
+  const base: Engine = { kind: 'ollama', name: 'Ollama', base_url: '', where: 'local', host: '127.0.0.1', state: 'stopped', models: [], model: null, registered: false, source_id: null, n_ctx: null, note: '', chat_capable: true, actions: ['start'], start_allowed: false, start_blocked: 'busy' }
+  const html = inCore(h(EngineList, { engines: [base] }))
+  assert.ok(!html.includes('>启动</button>'), html)
+  assert.ok(html.includes('已经有别的引擎在运行'), html)
+})
+
+test('「仍然安装」在闸门 unsupported 相位可见，并走恢复契约（带 allow_untested），旧 Core 回退安装器后自动继续 verify/start_and_use', () => {
+  const src = readFileSync(resolve(process.cwd(), 'src/components/NoModelEntry.tsx'), 'utf8')
+  const gate = src.slice(src.indexOf('export function ModelGate()'), src.indexOf('export function GatedComposer'))
+  assert.match(gate, /phase === 'choose' \|\| \(phase === 'unsupported' && canForceInstall\(plan\)\)/, 'unsupported 相位也要渲染可强装的安装入口')
+  assert.match(gate, /<EngineInstall known=\{plan\} view=\{v\.data\} onDone=\{reload\} onChanged=\{reload\} \/>/)
+  const install = src.slice(src.indexOf('export function EngineInstall('), src.indexOf('/** 进聊前的硬闸门'))
+  assert.match(install, /recoverModels\(c, \{ \.\.\.base, allow_untested: true \}\)/, '先按恢复契约尝试带 allow_untested 的一次安装')
+  assert.match(install, /models\.engine_install/, '旧 Core 不认 allow_untested 字段时回退到安装器启动')
+  assert.match(install, /const installedFollow = useCallback/, '装完后发现引擎并用恢复契约继续验证 / 启动')
+  assert.match(install, /recoverModels\(c, req\)/)
+  assert.match(install, /startAndUse\(c, stopped\.engine_id, recoveryRevision\(viewRef\.current\), RECOVER_MS\)/)
+
+  const plan = { ok: false, fail_code: 'memory_untested' as const, reason: '这台 Mac 统一内存 24 GB', fail_text: '想自己试可以点「仍然安装」', platform: 'macos-arm64', gpu: 'Apple M4' }
+  const card = inCore(h(EngineInstall, { known: plan, view: { chat_state: 'blocked', recovery: { version: 2, state: 'idle', recommended_action: 'inspect_local' }, sources: [] }, onDone: () => {} }))
+  assert.ok(card.includes('仍然安装（官方没在这么小的内存上测过）'), card)
+  assert.ok(card.includes('这台 Mac 统一内存 24 GB'), card)
 })

@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 import pam.annual_report as annual_report_pkg
-from pam.annual_report import rpc
+from pam.annual_report import privacy, rpc
 
 ANGLES = ("diagnosis", "roast", "hype", "magazine")
 
@@ -198,7 +198,8 @@ def install_fakes(monkeypatch, *, census=None) -> dict:
                             "angle": angle}), raising=False)
     monkeypatch.setattr(annual_report_pkg, "render", SimpleNamespace(render_html=render_html), raising=False)
     monkeypatch.setattr(annual_report_pkg, "privacy",
-                        SimpleNamespace(audit=lambda payload: {"leaks": [], "checked": 7}), raising=False)
+                        SimpleNamespace(audit=lambda payload: {"leaks": [], "checked": 7},
+                                        scrub_text=privacy.scrub_text), raising=False)
     # llm.overridden() 为真 = 用户显式配过端点，rpc 落回独立通道；替身 available=False，三段各走确定性兜底。
     monkeypatch.setattr(annual_report_pkg, "llm",
                         SimpleNamespace(available=lambda: False, overridden=lambda module=None: True,

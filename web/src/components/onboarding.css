@@ -81,64 +81,63 @@
   :is(.entry-page, .frg-card, .reconnect-box) .form-input, .frg-card .frg-try { font-size: 16px; min-height: 44px; }
 }
 
-/* ---------- P13：3 步 Spotlight 卡片化（components/FirstRunGuide.tsx 的 .tour-card）----------
-   结构：图标 + 步数胶囊 / ≤8 字粗体短标题 / 1 句 ≤25 字说明 / 轻量预览块 / 底部操作栏。
-   基础几何（定位、遮罩、挖孔、气泡底）在 styles.css 的 .tour-* 里；这里只加卡片内部排版，
-   选择器都带 .tour-root 前缀，比 styles.css 里的单类规则更具体，所以加载顺序无关。 */
-.tour-root .tour-bubble.tour-card {
-  display: grid; gap: 6px; width: 100%; padding: 14px;
-  background: var(--bg-primary); border: 1px solid var(--fill-divider);
-  border-radius: var(--r-16, 16px); box-shadow: var(--float-shadow);
-  /* 只做透明度进场：.above 落点靠 transform: translateY(-100%) 定位，动画里碰 transform 会把气泡甩下来 */
-  animation: tour-card-in .16s ease-out;
+/* 导览目标与说明卡共用一列，窄屏按卡片实际宽度换行。 */
+[data-tour] { max-block-size: var(--tour-available, none); margin-block-end: var(--tour-overflow, 0px); overflow: hidden; }
+.set-pane[data-top] > .settings:has([data-tour="ds-agents"]) { --content-max: 760px; }
+[data-tour="ds-agents"] > .set-group { margin-bottom: 0; }
+[data-tour="goals-handoff"] .goals-divider { display: none; }
+[data-tour="goals-handoff"] .goal-state-note { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; text-wrap: balance; }
+[data-tour="goals-handoff"] .goal-state { align-items: baseline; }
+/* 桌面高光上下多出 8px，维持与吸顶标题的间隔。 */
+@media (min-width: 761px) {
+  .page-anim[data-layout] :is(.settings, .goals-page):has([data-tour]) > :is(.cn-head, .goals-head) { margin-bottom: 32px; }
 }
-.tour-root .tour-card-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tour-root .tour-bubble.tour-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 6px 20px; padding: 18px 22px; border-radius: var(--r-16);
+  background: var(--bg-primary); border: 1px solid var(--fill-divider); box-shadow: var(--float-shadow);
+}
+.tour-root .tour-card-head { display: flex; align-items: center; gap: 10px; }
 .tour-root .tour-card-ico {
   display: inline-flex; flex: none; align-items: center; justify-content: center;
-  width: 28px; height: 28px; border-radius: 9px;
-  background: var(--fill-tertiary); color: var(--text-link);
+  width: 30px; height: 30px; border-radius: 10px;
+  background: var(--accent-bg); color: var(--text-link);
 }
 .tour-root .tour-card-pill {
-  margin-inline-start: auto; padding: 1px 8px; border-radius: 999px;
+  flex: none; padding: 2px 8px; border-radius: 999px;
   background: var(--fill-tertiary); color: var(--text-secondary);
-  font: var(--type-caption); font-variant-numeric: tabular-nums; letter-spacing: .01em;
+  font: var(--type-caption); font-variant-numeric: tabular-nums;
 }
-.tour-root .tour-card-title { margin: 2px 0 0; font-weight: 600; color: var(--text-primary); text-wrap: balance; }
-.tour-root .tour-card-note { margin: 0; color: var(--text-secondary); text-wrap: pretty; }
-.tour-root .tour-card-points {
-  display: grid; gap: 4px; margin: 2px 0 0; padding: 8px 10px;
-  list-style: none; border-radius: 10px; background: var(--fill-secondary);
+.tour-root .tour-card-title { margin: 0; font: var(--type-group-title); font-weight: 600; }
+.tour-root .tour-card-note {
+  grid-column: 1; margin: 0; padding-left: 40px;
+  font: var(--type-list); color: var(--text-secondary); overflow-wrap: anywhere;
 }
-.tour-root .tour-card-points li { position: relative; padding-inline-start: 12px; font: var(--type-caption); color: var(--text-secondary); }
-.tour-root .tour-card-points li::before {
-  content: ''; position: absolute; inset-inline-start: 2px; top: .58em;
-  width: 4px; height: 4px; border-radius: 50%; background: var(--accent);
+.tour-root .tour-actions { grid-area: 1 / 2 / 3; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.tour-root .tour-actions .btn { min-height: 36px; padding-inline: 14px; }
+.tour-root.auto-focus .tour-actions .primary:focus-visible { outline: none; }
+.tour-root .tour-actions .btn:not(.primary) { background: transparent; box-shadow: none; border-color: transparent; }
+@media (hover: hover) {
+  .tour-root .tour-actions .btn:not(.primary):hover { background: var(--fill-hover); }
 }
-.tour-root .tour-actions {
-  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px;
-  margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--fill-divider);
+@container (max-width: 590px) {
+  .tour-root .tour-bubble.tour-card { grid-template-columns: minmax(0, 1fr); padding: 14px; row-gap: 4px; }
+  .tour-root .tour-card-pill { margin-inline-start: auto; }
+  .tour-root .tour-card-note { padding-left: 0; }
+  .tour-root[data-step] .tour-actions { grid-area: auto; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .tour-root .tour-actions .btn { min-height: 44px; padding-inline: 12px; }
 }
-.tour-root .tour-actions .btn { min-height: 30px; }
-/* W4 第 3/3 步「直接说就行」：示例消息与导览内容收进同一个连续圆角外框。
-   .tour-hole 扩展为覆盖「示例消息 + UNIFIED_GAP 留白 + 导览区」的唯一外框（外层 box-shadow 压暗保留）；
-   导览区作为同一容器内的下部分区：去掉自己的边框 / 阴影 / 圆角，背景与框内底色一致，
-   不再是压在示例消息底边的第二张独立白卡。内边距由外框几何统一给（FirstRunGuide.unifiedLayout），
-   卡片内部既有排版（.tour-card-* / .tour-actions）原样保留。 */
-.tour-root.is-unified .tour-hole { border-radius: var(--r-20, 20px); }
-.tour-root.is-unified .tour-bubble.tour-card {
-  padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--bg-primary);
-  /* 外框本身已经负责圆角与边界；卡片只做透明度进场，不引入第二层描边 */
-}
-/* 测量收敛前（P12）：气泡与挖孔都不上屏，用户看不到「先错位再挪正」的中间态 */
-.tour-root.is-measuring .tour-anchor, .tour-root.is-measuring .tour-hole { opacity: 0; pointer-events: none; }
-@keyframes tour-card-in { from { opacity: 0; } to { opacity: 1; } }
-@media (max-width: 760px) {
-  .tour-root .tour-bubble.tour-card { padding: 12px; border-radius: var(--r-14, 14px); }
-  .tour-root .tour-card-title { font-size: 16px; }
+@media (max-width: 760px), (pointer: coarse) {
   .tour-root .tour-actions .btn { min-height: 44px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .tour-root .tour-bubble.tour-card { animation: none; }
+/* 矮窗分两列，右侧卡与高光间隔 16px。只读输入框退到展示区下方。 */
+@media (min-width: 520px) and (max-height: 480px) {
+  [data-tour] { --tour-side: 260px; width: calc(100% - var(--tour-side) - 16px); }
+  .page-inner:has([data-tour]) { --ui-page-top: 8px; }
+  .tour-chat .thread.tour-thread { flex: none; height: 100%; padding-bottom: 20px; }
+  .tour-root .tour-bubble.tour-card { padding: 10px 12px; gap: 2px; }
+  .tour-root[data-step] .tour-actions { margin-top: 4px; }
+  .tour-root .tour-actions .btn { padding-inline: 8px; }
 }
 
 /* ---------- P15：算力分享的三段进度（components/ShareAccept.tsx 的 .shr-stage）----------

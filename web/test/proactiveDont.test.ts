@@ -3,9 +3,12 @@
 // 怎么跑（web/ 下）：bash test/run_all.sh proactiveDont
 // 需要：web/node_modules；不连 Core。
 import './env-stub'
+import './dom-stub'
+import './purify-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { dontMeta, sourceLabel, visibleSources, withdrawnToast, type DontRow, type SourceRow } from '../src/lib/proactiveText'
+import { nextProactiveExpiry, visibleDont } from '../src/pages/ProactiveSettings'
 
 const NOW = new Date(2026, 10, 12, 10).getTime()
 const day = (m: number, d: number) => new Date(2026, m - 1, d, 9).getTime()
@@ -41,4 +44,12 @@ test('不是今年说的带年份', () => {
 
 test('撤回后的提示写明以后可以再提', () => {
   assert.equal(withdrawnToast({ id: 'a', what: '快递催单', scope: 'kind', said: '', type: 'said', at: null, until: null }), '已撤回「快递催单」，以后可以再提这类事。')
+})
+
+test('页面不显示已到期的不要事项，未到期和永久项照常显示', () => {
+  const row = (id: string, until: number | null): DontRow => ({ id, what: id, scope: 'kind', said: '', type: 'thumbs', at: null, until })
+  assert.deepEqual(visibleDont([row('zero', 0), row('expired', NOW - 1), row('boundary', NOW), row('future', NOW + 1), row('forever', null)], NOW).map((r) => r.id), ['future', 'forever'])
+  assert.equal(nextProactiveExpiry({ snooze_until: new Date(NOW + 500).toISOString(), dont: [row('sooner', NOW + 200), row('past', NOW - 1)] }, NOW), NOW + 200)
+  assert.equal(nextProactiveExpiry({ snooze_until: new Date(NOW + 500).toISOString(), dont: [] }, NOW), NOW + 500)
+  assert.equal(nextProactiveExpiry({ snooze_until: '', dont: [row('past', NOW)] }, NOW), null)
 })

@@ -65,17 +65,20 @@ def test_backup_with_unhealthy_db_is_refused(tmp_path):
         dc.verify_backup(z)
 
 
-async def test_reset_does_not_touch_data_when_backup_is_bad(client, app, monkeypatch):  # noqa: F811
+@pytest.mark.parametrize("language,settings", [("zh", "设置 › 备份与重置"), ("en", "Settings › Backup & reset")])
+async def test_reset_does_not_touch_data_when_backup_is_bad(client, app, monkeypatch, language, settings):  # noqa: F811
+    app.cfg.language = language
     seed(app)
     tok, w = await rpc(client, app)
 
     def bad(zpath):
-        raise dc.BackupBad("测试")
+        raise dc.BackupBad("测试 /tmp/backup-private")
 
     monkeypatch.setattr(dc, "verify_backup", bad)
     r = await req_while_busy(w, "data.reset", {"verify": {"device": True}, "confirm_name": dc.agent_name(app)})
     assert r["error"]["code"] == "backup_failed"
-    assert "Core" not in r["error"]["message"]
+    assert settings in r["error"]["message"]
+    assert all(word not in r["error"]["message"] for word in ("Core", "测试", "/tmp/backup-private"))
     assert app.db.one("SELECT 1 AS x FROM messages WHERE message_id='msg_old'")  # 一点没动
     assert not (app.cfg.data_dir / dc.MARK).exists()
 

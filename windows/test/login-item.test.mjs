@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { APP_LOGIN_ARGS, KEEPER_LOGIN_ARGS, LoginItem, appLoginOn } from '../dist/login-item.js'
+import { APP_LOGIN_ARGS, KEEPER_LOGIN_ARGS, LoginItem, appLoginOn, appEntryFile, keeperEntryFile } from '../dist/login-item.js'
 
 const EXE = 'C:\\Users\\a\\AppData\\Local\\Programs\\Familiar\\Familiar.exe'
 const KEEPER = 'com.yoliyoli.familiar.core'
@@ -96,4 +99,27 @@ test('real shape end to end: switch reads on, turns off, comes back on', () => {
   assert.equal(run.size, 0)
   assert.deepEqual(li.set(true), { ok: true, hosting: true, on: true })
   assert.equal(run.size, 2)
+})
+
+test('Linux autostart keeper uses the Agent Computer name in both languages', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'familiar-login-item-'))
+  try {
+    const li = new LoginItem(fakeRun().api, '/opt/Familiar/Familiar', KEEPER, () => true, undefined, { platform: 'linux', dir })
+    assert.deepEqual(li.set(true), { ok: true, hosting: true, on: true })
+    const entry = readFileSync(join(dir, keeperEntryFile(KEEPER)), 'utf8')
+    const comment = entry.split(/\r?\n/).find((line) => line.startsWith('Comment='))
+    assert.equal(comment, 'Comment=在后台运行 Familiar Agent Computer')
+    assert.match(entry, /^Name=Familiar Agent Computer$/m)
+    const english = new LoginItem(fakeRun().api, '/opt/Familiar/Familiar', KEEPER, () => true, undefined, { platform: 'linux', dir, locale: 'en' })
+    assert.deepEqual(english.set(true), { ok: true, hosting: true, on: true })
+    const host = readFileSync(join(dir, keeperEntryFile(KEEPER)), 'utf8')
+    const app = readFileSync(join(dir, appEntryFile()), 'utf8')
+    assert.match(host, /^Name=Familiar Agent Computer$/m)
+    assert.match(host, /^Comment=Run the Familiar Agent Computer in the background$/m)
+    assert.match(app, /^Comment=Start Familiar in the system tray$/m)
+    assert.doesNotMatch(app + host, /[一-鿿]/)
+    assert.doesNotMatch(entry + host, /\bHost\b|常开主机/i)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

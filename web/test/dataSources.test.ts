@@ -3,9 +3,19 @@
 // 怎么跑：web/test/run_all.sh dataSources
 // 需要：web/node_modules；不连 Core。
 import './env-stub'
+import './dom-stub'
+import './purify-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deviceRows, groupSources, hasRead, imageSetting, permView, progressParts, sourceIcon, sourceStatus, sourceTitle, type Progress, type Source } from '../src/lib/sources'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { CoreCtx } from '../src/lib/core'
+import { when } from '../src/lib/clock'
+import { cacheKey, queryCache } from '../src/lib/jobs'
+import { DataSources, sourceUpdatedAt } from '../src/pages/DataSources'
+import { beginTour, finishTour, resetTour } from '../src/lib/onboarding'
+import { tourPadding, tourPlacement } from '../src/components/FirstRunGuide'
+import { LIST_PARAMS, deviceRows, groupSources, hasRead, imageSetting, permView, progressParts, sourceIcon, sourceStatus, sourceTitle, type Progress, type Source } from '../src/lib/sources'
 
 const src = (over: Partial<Source> = {}): Source => ({
   source: 'mac.safari_history', platform: 'macos', origin: 'browser:mac.safari_history', label: 'Safari 浏览记录', state: 'idle', permission: 'granted',
@@ -13,6 +23,87 @@ const src = (over: Partial<Source> = {}): Source => ({
 })
 const prog = (over: Partial<Progress> = {}): Progress => ({ done: 120, total: 3400, skipped: 0, oldest_at: null, state: 'reading', wait: null, ...over })
 const n = (x: number) => `N${x}`
+
+test('闹钟以最新更新时间显示，旧设备秒值和新设备毫秒值都能与整源比较', () => {
+  const earlier = new Date(2026, 11, 25, 22, 31).getTime()
+  const later = new Date(2026, 11, 26).getTime()
+  const key = cacheKey('sources.list', '{"include_agent_ingest":true}')
+  try {
+    for (const time of [later / 1000, later]) {
+      const devices = [earlier - 86400000, time, null].map((last_at, i) =>
+        ({ device_id: String(i), name: '手机' + i, observations: 14, read_enabled: true, last_at }))
+      const row = src({ source: 'android.alarms', label: '闹钟', platform: 'android', last_synced_at: earlier, devices })
+      assert.equal(sourceUpdatedAt(row), later)
+      assert.equal(sourceUpdatedAt({ ...row, last_synced_at: later + 1000 }), later + 1000)
+      assert.equal(sourceUpdatedAt({ ...row, devices: [] }), earlier)
+      queryCache.set(key, { sources: [row], agent_ingest: null })
+      const html = renderToStaticMarkup(h(CoreCtx.Provider, { value: { info: { state: 'connected' } } as never }, h(DataSources)))
+      assert.ok(html.split('ds-device')[0].includes('更新于 ' + when(later)))
+      assert.equal(html.split('更新于 ' + when(later)).length - 1, 2)
+      assert.ok(!html.includes('更新于 ' + when(earlier)))
+    }
+  } finally { queryCache.delete(key) }
+})
+
+const sourcesKey = cacheKey('sources.list', JSON.stringify(LIST_PARAMS))
+const renderSources = () => renderToStaticMarkup(h(CoreCtx.Provider, { value: { info: { state: 'connected' } } as never }, h(DataSources)))
+const liveSources = ['claude_code', 'codex', 'cursor', 'gemini_cli', 'workbuddy', 'openclaw'].map(name =>
+  src({ source: 'agent.' + name, label: '本机 ' + name, platform: 'core' }))
+
+for (const count of [undefined, 0, 1, 6]) {
+  test('导览第 1 步固定四行，只读且不混入真实来源：' + (count === undefined ? '无缓存' : count + ' 条缓存'), () => {
+    queryCache.delete(sourcesKey)
+    if (count !== undefined) queryCache.set(sourcesKey, { sources: liveSources.slice(0, count), agent_ingest: null })
+    beginTour()
+    try {
+      const html = renderSources()
+      assert.match(html, /data-tour="ds-agents" aria-label="这台电脑上的 Familiar"/)
+      assert.match(html, /这台电脑上的 Familiar<\/h2>/)
+      assert.equal(html.split('class="set-row ds-row"').length - 1, 4)
+      assert.deepEqual([...html.matchAll(/class="t-body ds-name">([^<]+)/g)].map(m => m[1]),
+        ['Claude Code 会话', 'DSH 会话', 'Antigravity 会话', 'Codex 会话'])
+      const switches = html.match(/<button [^>]*role="switch"[^>]*>/g) ?? []
+      assert.equal(switches.length, 4)
+      for (const tag of switches) assert.match(tag, /\bdisabled\b/)
+      assert.doesNotMatch(html, /本机 |删除读到的内容|ds-danger|ds-images|还没有数据源|skel|tour-chip|示例|Sample|这里演示|仅用于展示/)
+    } finally { queryCache.delete(sourcesKey); resetTour() }
+  })
+}
+
+test('扫描从浏览器来源变为六个工具时预览不变，退出后按最新缓存显示开关和删除操作', () => {
+  beginTour()
+  try {
+    queryCache.set(sourcesKey, { sources: [src()] })
+    const preview = renderSources()
+    assert.match(preview, /data-tour="ds-agents"/)
+    assert.doesNotMatch(preview, /Safari 浏览记录/)
+    queryCache.set(sourcesKey, { sources: liveSources, agent_ingest: { agents: [] }, media_text: { on: true } })
+    assert.equal(renderSources(), preview)
+    finishTour('skipped')
+    const live = renderSources()
+    assert.doesNotMatch(live, /data-tour="ds-agents"|Antigravity 会话/)
+    for (const source of liveSources) assert.ok(live.includes(source.label))
+    assert.equal(live.split('删除读到的内容').length - 1, 6)
+    assert.equal(live.split('role="switch"').length - 1, 8)
+    assert.doesNotMatch(live, /disabled/)
+  } finally { queryCache.delete(sourcesKey); resetTour() }
+})
+
+test('导览第一步不改变列表起点，长列表保留可滚动空间，操作卡与高光边缘对齐', () => {
+  for (const [vw, left, width, h] of [[1440, 360, 960, 205], [800, 284, 472, 205], [393, 20, 353, 215], [320, 20, 280, 244.5]]) {
+    const box = { top: 80, left, width, height: 580 }
+    const pad = tourPadding(box, vw)
+    const { card, hole, limit } = tourPlacement(box, 60, 700, h, 0, pad)
+    assert.equal(hole.top, box.top - (vw > 760 ? 20 : 12))
+    assert.equal(hole.left, left - (vw > 760 ? 24 : 12))
+    assert.equal(card.top, hole.top + hole.height + 16)
+    assert.equal(card.top + h, 700)
+    assert.equal(limit, hole.height - 2 * pad.y)
+    assert.equal(card.left, hole.left)
+    assert.equal(card.width, hole.width)
+    assert.ok(card.left >= 0 && card.left + card.width <= vw)
+  }
+})
 
 test('名字用 Core 给的 label，没有（或只有空白）就显示源 id', () => {
   assert.equal(sourceTitle(src()), 'Safari 浏览记录')
@@ -77,7 +168,7 @@ test('图片源的进度：已读 / 一共、跳过的、在等什么、读到�
   assert.deepEqual(progressParts({ progress_text: '已读 1,204 个会话，最早到 2025年3月2日', observations: 99, pending: 3 }), ['已读 1,204 个会话，最早到 2025年3月2日'])
   const agent: Source = { source: 'agent.codex', platform: 'macos', state: 'idle', permission: 'not_required', read_enabled: true, last_synced_at: null, progress_text: '正在从新往旧读：已读 3 个会话，读到 2026年11月1日' }
   assert.equal(sourceStatus(agent).text, '正在从新往旧读：已读 3 个会话，读到 2026年11月1日')
-  assert.equal(sourceStatus({ ...agent, read_enabled: false, observations: 5 }).text, '读取已关 · 之前读到的内容还在')
+  assert.equal(sourceStatus({ ...agent, read_enabled: false, observations: 5 }).text, '读取已关')
 })
 
 test('没有「全部读完」这种说法', () => {
@@ -115,7 +206,7 @@ test('数据源页的状态：没有这个来源 > 授权 > 读取已关 > 上�
   assert.deepEqual(sourceStatus(src({ observations: 0 })), { text: '还没读到内容' })
   assert.deepEqual(sourceStatus(src({ state: 'syncing', pending: 12 })), { text: '正在读 · 读到 1234 条 · 还有 12 条在整理' })
   assert.deepEqual(sourceStatus(src({ state: 'error', error: 'EPERM: operation not permitted' })), { text: '上次没读成 · 读到 1234 条', tone: 'warn' })  // 报错原文不上屏
-  assert.deepEqual(sourceStatus(src({ read_enabled: false })), { text: '读取已关 · 之前读到的内容还在' })
+  assert.deepEqual(sourceStatus(src({ read_enabled: false })), { text: '读取已关' })
   assert.deepEqual(sourceStatus(src({ read_enabled: false, observations: 0 })), { text: '读取已关' })
   assert.deepEqual(sourceStatus(src({ permission: 'denied', observations: 0 })), { text: '还没有授权，在 Mac 的「系统设置 › 隐私与安全性」里允许', tone: 'warn' })
   assert.deepEqual(sourceStatus(src({ platform: 'android', permission: 'not_determined', observations: 0 })), { text: '还没有授权，在手机上的 Familiar 里允许', tone: 'warn' })
@@ -149,6 +240,6 @@ test('同一来源在两台以上设备上：每台一行，各自进度和开�
   assert.deepEqual(deviceRows(src({ devices: [d('m1', { progress_text: '已读 3 个会话' }), d('m2', { observations: 12 }), d('m3', { read_enabled: false, observations: 5 })] }), (n) => `N${n}`), [
     { id: 'm1', name: 'MacBook', on: true, text: '已读 3 个会话' },
     { id: 'm2', name: 'm2', on: true, text: '读到 N12 条' },
-    { id: 'm3', name: 'm3', on: false, text: '这台已关，之前读到的内容还在' },
+    { id: 'm3', name: 'm3', on: false, text: '此设备已关闭读取' },
   ])
 })

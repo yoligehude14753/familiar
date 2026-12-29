@@ -28,8 +28,8 @@ const INTERNAL = /token|Core|中继|同步|数据空间|relay/i
 test('网页电脑浏览器：写出算力链接缩写，明说还没核对，下一步是下载安装', () => {
   const l = landing({ code: CODE, check: 'none', offer: offer(MAC), phone: false })
   assert.equal(l.codeLine, '算力链接 FAMILIAR-QAQA-…-QAQA')
-  assert.match(l.status, /还没有核对/)
-  assert.match(l.status, /不对的话，到时会告诉你/)
+  assert.equal(l.status, '装好 Familiar 后会核对这条算力链接。')
+  assert.doesNotMatch(l.status, /到时会告诉你/)
   assert.match(l.next, /^下一步：下载并安装电脑版 Familiar/)
   for (const s of [l.codeLine, l.status, l.next]) assert.doesNotMatch(s, INTERNAL)
 })
@@ -37,7 +37,7 @@ test('网页电脑浏览器：写出算力链接缩写，明说还没核对，�
 test('手机浏览器：下一步是先去电脑上配置', () => {
   const l = landing({ code: CODE, check: 'none', offer: offer(PHONE), phone: phoneOf(PHONE) })
   assert.match(l.next, /请先在电脑上打开 Familiar 完成配置/)
-  assert.match(l.status, /还没有核对/)
+  assert.equal(l.status, '装好 Familiar 后会核对这条算力链接。')
 })
 
 test('Linux 电脑：没有客户端，说清去别的电脑或用自己的服务器', () => {

@@ -70,6 +70,38 @@ def test_only_this_turn_reads_count():
     assert _landed(reply, calls=[]) == reply
 
 
+@pytest.mark.parametrize("ask,reply,tool,source", [
+    ("帮我看看去哪儿", "记得。", "memory.search", "去“大恒科技大厦"),
+    ("帮我核对王医生的挂号记录", "你挂的是王医生。", "memory.search", "带女儿去苏州儿童医院、内科李医生"),
+    ("帮我整理认识的人", "要我整理一份清单吗？", "memory.search", "群归属于恒生公司"),
+    ("查一下机票", "还没核实是否出票。", "chat.read", "航空公司"),
+    ("帮我总结文件", "文件写的是用量。", "file.read", "22 L、26 g"),
+    ("帮我总结周报", "周报共 120 条。", "file.read", "2026-12-02、2026-12-03"),
+    ("查一下周报的日期", "周报我看了。", "file.read", "周报\n2026-12-02\n2026-12-03"),
+    ("查一下周报的日期", "周报是 2026-12-01。", "file.read", "周报\n2026-12-02"),
+    ("帮我看下王医生的挂号记录，念给我听", "挂号记录我看了。", "phone.use", SCREEN),
+    ("帮我看下骨科挂号记录，念给我听", "挂号记录我看了。", "phone.use", SCREEN),
+    (ASK, "你挂的是王医生。\n\n挂号记录我看了。", "phone.use", SCREEN),
+    ("查一下机票日期", "机票是明天的。", "chat.read", "2026-11-27"),
+])
+def test_unmatched_fields_do_not_change_the_reply(ask, reply, tool, source):
+    trace = {}
+    segs = _segs(reply)
+    assert ev.apply_segments(segs, ctx=_ctx(ask), state={"tool_calls": [_call(tool, source)]}, trace=trace) == segs
+    assert trace == {}
+
+
+@pytest.mark.parametrize("value", ["“大恒科技大厦", "博士（内科", "公司】", "地址…"])
+def test_no_fragment_can_be_formatted_as_a_citation(value):
+    assert not ev.land("我看过了。", [{"atom": value, "source_text": value}])["added"]
+
+
+def test_pickup_preserves_full_address_without_unrelated_price():
+    source = "待取件\n取件点\n海淀区丹棱街6号院3号楼底商\n广告 ¥899.00"
+    result = _landed("取件信息我看了。", user="帮我看下这单在哪取", calls=[_call(text=source)])
+    assert result == "取件信息我看了（来自手机屏幕：海淀区丹棱街6号院3号楼底商）。"
+
+
 @pytest.mark.parametrize("name", ["web_search", "browser.search"])
 def test_search_metadata_is_not_evidence_but_opened_page_is(name):
     search = _call(name, json.dumps({"results": [{"published": "2026-10-25"}], "xposts": [{"time": "2026-10-26"}]}))

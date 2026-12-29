@@ -2,9 +2,14 @@
 # （真实流式分片会把 <tool_call>、</tool_call> 切在任意位置）。
 import random
 
+import httpx
 import pytest
 
-from pam.model.inline_calls import InlineCalls, parse_body
+from pam.model.inline_calls import InlineCalls, parse_body, parse_pseudo_calls
+from pam.model.llm import LLMClient
+from pam.turn.turn_tools import convert_pseudo_calls
+from test_llm_events import ch, sse
+from test_llm_stream_edge_cases import cfg  # noqa: F401
 
 
 def _splits(text: str):
@@ -34,6 +39,126 @@ def run(text: str):
 HERMES = '<tool_call>\n{"name": "web_search", "arguments": {"query": "上海天气"}}\n</tool_call>'
 QWEN = "<tool_call>\n<function=web_search>\n<parameter=query>\n上海天气\n</parameter>\n</function>\n</tool_call>"
 MARKS = ("<tool_call", "</tool_call", "<function", "</function", "<parameter", "</parameter")
+ATEM = ('<atem:function_calls>\n<atem:invoke name="get_weather">\n'
+        '<atem:parameter name="city">上海</atem:parameter>\n</atem:invoke>\n</atem:function_calls>')
+F9 = (" to=self17+25 等于几？只回答数字。\n\nWe need respond only number. 42.\n\n"
+      'Probably Chinese? Just answer number: 42\n\nNo extra punctuation? "只回答数字" Just 42assistant to=user42')
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    (F9, "42"),
+    ("<|start|>assistant to=self<|message|>思考<|eom|><|start|>assistant to=user<|message|>42<|eot|>", "42"),
+    (" to=self<|message|>内部<|eom|> to=user<|message|>答案<|eot|>", "答案"),
+    (" to=self只思考，没有答案assistant to=us", ""),
+    ("to=self没有正文", ""),
+    ("assistant to=user42", "42"),
+    ("42", "42"),
+    ("示例中的 to=self 和 assistant to=user 保持原样", "示例中的 to=self 和 assistant to=user 保持原样"),
+])
+def test_atem_visible_channel_only(text, expected):
+    assert run(text) == (expected, [], expected, "")
+    assert InlineCalls.parse(text).raw == text
+
+
+@pytest.mark.parametrize("text,expected,calls", [
+    (F9, "42", []),
+    (" to=self We need answer now.\n秘密内容。assistant to=user42", "42", []),
+    (" to=self<|message|>We need answer now.\n秘密内容。<|eom|><|start|>assistant to=user<|message|>42<|eot|>", "42", []),
+    ("<|start|>assistant to=self<|message|>We need answer now.\n秘密内容。<|eom|> to=user<|message|>42<|eot|>", "42", []),
+    (" to=user<|message|>We can help you.\n可以。<|eot|>", "We can help you.\n可以。", []),
+    (" to=self We need a tool.\n秘密内容。assistant to=get_weather" + ATEM, "", [("get_weather", {"city": "上海"})]),
+], ids=["f9", "bare", "framed", "start", "user", "tool"])
+async def test_atem_chat_stream_preserves_channels(cfg, text, expected, calls):
+    """走真实聊天过滤顺序。MetaFilter 必须把完整通道交给 InlineCalls。"""
+    cfg.models["chat"] = "muse-glimmer"
+
+    async def events():
+        for chunk in chunks:
+            yield sse(ch({"content": chunk}))
+        yield sse(ch({}, "stop"), "[DONE]")
+
+    def reply(req):
+        return httpx.Response(200, headers={"content-type": "text/event-stream"}, content=events())
+
+    client = LLMClient(cfg, transport=httpx.MockTransport(reply))
+    try:
+        for chunks in _splits(text):
+            inline = InlineCalls()
+            shown = []
+
+            def on_text(chunk):
+                shown.append(inline.feed(chunk))
+
+            res = await client.chat([{"role": "user", "content": "17+25 等于几？只回答数字。"}], role="chat", on_text=on_text)
+            shown.append(inline.finish())
+            assert inline.raw == res.text == text
+            convert_pseudo_calls(res, {"get_weather"}, inline)
+            assert "".join(shown) == res.text == expected
+            assert [(tc.name, tc.args()) for tc in res.tool_calls] == calls
+    finally:
+        await client.aclose()
+
+
+def test_atem_tool_channel_and_unframed_call_are_stream_safe():
+    call = [("get_weather", {"city": "上海"})]
+    assert run("我查一下。\n" + ATEM + "\n多余预测") == ("我查一下。", call, "我查一下。", "多余预测")
+    for text in (" to=self隐藏" + ATEM + "assistant to=get_weather" + ATEM,
+                 " to=self<|message|>想一想<|eom|><|start|>assistant to=get_weather<|message|>" + ATEM + "<|eot|>",
+                 " to=get_weather<|message|>" + ATEM + "<|eom|>"):
+        assert run(text) == ("", call, "", "")
+        assert parse_pseudo_calls(text) == call
+
+    assert run(" to=self想一想assistant to=commentary我来查。assistant to=get_weather\n" + ATEM) == (
+        "我来查。", call, "我来查。", "")
+
+
+def test_atem_framed_reasoning_cannot_open_a_channel_by_quoting_a_header():
+    for thought in ("think about assistant to=user and SECRET", "example assistant to=get_weather" + ATEM):
+        text = " to=self<|message|>" + thought + "<|eom|><|start|>assistant to=user<|message|>42<|eot|>"
+        assert run(text) == ("42", [], "42", "")
+    assert parse_pseudo_calls('to=user{"name":"write","arguments":{"path":"foo"}}') == []
+    assert run(" to=get_weather<|message|>" + ATEM.replace("get_weather", "write")) == ("", [], "", "")
+
+
+@pytest.mark.parametrize("name", ["user_lookup", "user.find", "self_test", "commentary_edit", "users"])
+def test_atem_tool_names_are_not_reserved_channel_prefixes(name):
+    call = ATEM.replace("get_weather", name)
+    assert run(f" to={name}<|message|>" + call) == ("", [(name, {"city": "上海"})], "", "")
+
+
+def test_atem_keeps_typed_arguments_multiple_invokes_and_string_whitespace():
+    text = ('<atem:function_calls><atem:invoke name="files.find">'
+            '<atem:parameter name="q"> A & B\n </atem:parameter>'
+            '<atem:parameter name="n">2</atem:parameter>'
+            '<atem:parameter name="filter">{"keys":[true,null]}</atem:parameter>'
+            '</atem:invoke><atem:invoke name="now"></atem:invoke></atem:function_calls>')
+    assert run(text) == ("", [("files.find", {"q": " A & B\n ", "n": 2, "filter": {"keys": [True, None]}}),
+                              ("now", {})], "", "")
+
+
+async def test_atem_turn_stream_and_stored_reply_match(app, fake_llm, stream_frames):
+    from conftest import streamed_text
+
+    call = ATEM.replace("get_weather", "memory__search").replace('name="city">上海', 'name="queries">["跑步"]')
+    fake_llm.push(" to=self内部推理assistant to=memory__search" + call,
+                  " to=self内部推理assistant to=user没有找到记录。")
+    result = await app.agent.run_turn("我跑过步吗", session_id="main")
+    assert [c["name"] for c in result["tool_calls"]] == ["memory.search"]
+    assert result["text"] == "没有找到记录。"
+    assert streamed_text([f for f in stream_frames if f["session_id"] == "main"]) == result["text"]
+    stored = [m["content"] for m in app.db.all("SELECT content FROM messages WHERE session_id='main' AND role='assistant'")]
+    assert [s for s in stored if s] == [result["text"]]
+
+
+def test_atem_does_not_dispatch_examples_thoughts_or_truncated_calls():
+    for text in (" to=self" + ATEM, " to=user示例" + ATEM, " to=self" + HERMES,
+                 ' to=self{"name":"write","arguments":{"path":"x"}}', ATEM.split("</atem:invoke>")[0],
+                 ATEM.replace("</atem:parameter>", ""), "完成。</atem:invoke></atem:function_calls>", "完成。<atem:inv"):
+        shown, calls, head, tail = run(text)
+        assert not calls and not parse_pseudo_calls(text)
+        assert shown == head and not tail and "<atem:" not in shown and "</atem:" not in shown
+    for text in ("示例：\n```xml\n" + ATEM + "\n```", "`" + ATEM.replace("\n", "") + "`"):
+        assert run(text) == (text, [], text, "")
 
 
 def clean(s: str) -> bool:

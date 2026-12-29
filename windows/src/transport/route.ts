@@ -24,25 +24,28 @@ export function isRelayUrl(url: string): boolean {
   return /\/h\/[a-z2-7]{16}\/?$/.test(String(url || ''))
 }
 
-export function isLoopbackUrl(url: string): boolean {
+// Only for identity comparisons. Keep the original hostname for the actual IPv4/IPv6 connection.
+function coreEndpoint(url: string): URL | null {
   try {
     const u = new URL(url)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false
-    const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase()
-    return host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host)
-  } catch {
-    return false
-  }
-}
-
-export function originOf(url: string): string | null {
-  try {
-    const u = new URL(url)
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null
-    return u.origin
+    if ((u.protocol !== 'http:' && u.protocol !== 'https:') || u.username || u.password) return null
+    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]') {
+      // URL also converts abbreviated/numeric addresses such as 127.1 to 127.0.0.1.
+      if (!/^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:[/?#]|$)/i.test(url.trim())) return null
+      u.hostname = '127.0.0.1'
+    }
+    return u
   } catch {
     return null
   }
+}
+
+export function isLoopbackUrl(url: string): boolean {
+  return coreEndpoint(url)?.hostname === '127.0.0.1'
+}
+
+export function originOf(url: string): string | null {
+  return coreEndpoint(url)?.origin ?? null
 }
 
 export function sameOrigin(a: string, b: string): boolean {
@@ -50,24 +53,18 @@ export function sameOrigin(a: string, b: string): boolean {
   return oa !== null && oa === originOf(b)
 }
 
-/** Effective loopback endpoint (protocol + port): localhost / ::1 / 127.0.0.0/8 are the same machine. */
-function loopbackEndpoint(url: string): { protocol: string; port: string } | null {
-  if (!isLoopbackUrl(url)) return null
-  try {
-    const u = new URL(url)
-    return { protocol: u.protocol, port: u.port || (u.protocol === 'https:' ? '443' : '80') }
-  } catch {
-    return null
-  }
+/** Session and route identity also includes the path. Remote bases keep their exact spelling. */
+export function coreBaseKey(url: string): string {
+  const base = trimBase(url)
+  const u = coreEndpoint(base)
+  return u?.hostname === '127.0.0.1' ? trimBase(u.href) : base
 }
 
 /** Two loopback URLs on the exact same protocol and effective port. Remote origins never match,
  *  even when their own origins are identical; browser/navigation sameOrigin handles normal origins. */
 export function sameLoopbackOrigin(a: string, b: string): boolean {
-  if (!isLoopbackUrl(a) || !isLoopbackUrl(b)) return false
-  const ea = loopbackEndpoint(a)
-  const eb = loopbackEndpoint(b)
-  return !!ea && !!eb && ea.protocol === eb.protocol && ea.port === eb.port
+  const local = coreEndpoint(a)
+  return local?.hostname === '127.0.0.1' && local.origin === originOf(b)
 }
 
 export function urlKind(url: string): RouteKind | undefined {
@@ -100,6 +97,7 @@ export function routeOrder(session: NativeSessionPayload, custom?: NativeCustomE
   const seen = new Set<string>()
   const add = (url: string, extra: Partial<RouteTarget> = {}) => {
     const clean = trimBase(url)
+    // Equivalent origins can have different reachability on IPv4 and IPv6.
     if (!clean || seen.has(clean)) return
     seen.add(clean)
     const kind = extra.kind ?? urlKind(clean)
@@ -135,11 +133,7 @@ export interface NativeLocalCoreConfig {
 
 export function isConfiguredLocalCore(url: string, sessionBase: string, localCoreUrl?: string): boolean {
   if (isRelayUrl(url)) return false
-  if (localCoreUrl) {
-    return isLoopbackUrl(localCoreUrl) && sameLoopbackOrigin(url, localCoreUrl)
-  }
-  // Without an explicit local Core URL, only a loopback session base counts as the local Core.
-  return isLoopbackUrl(sessionBase) && sameLoopbackOrigin(url, sessionBase)
+  return sameLoopbackOrigin(url, localCoreUrl || sessionBase)
 }
 
 const DROP_REQUEST_HEADERS = /^(authorization|proxy-authorization|cookie|x-pam-local|x-pam-bulk|host|connection|content-length|transfer-encoding)$/i
@@ -169,7 +163,6 @@ export function buildRequestHeaders(o: {
   // Authorization is only ever attached to the active route origin (or the configured loopback local Core);
   // a page-supplied absolute URL must never receive the native bearer token.
   const trustedTarget = sameOrigin(o.url, o.sessionBase)
-    || (isLoopbackUrl(o.sessionBase) && sameLoopbackOrigin(o.url, o.sessionBase))
     || (!!o.localCoreUrl && sameLoopbackOrigin(o.url, o.localCoreUrl))
   if (o.auth !== 'none' && o.accessToken && trustedTarget) {
     for (const key of Object.keys(out)) if (key.toLowerCase() === 'authorization') delete out[key]

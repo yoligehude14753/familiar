@@ -3,6 +3,7 @@
 // 一件任务里花在等重试上的总时间不超过 5 分钟。一时的故障换成 Familiar 的 RPC 错误码：超时、断线、Core 调上游模型出错；额度、权限、请求不对再试也一样。纯 Kotlin。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
 import dev.yoli.pam.net.RpcException
 import java.io.IOException
 import kotlin.random.Random
@@ -50,6 +51,11 @@ class ModelRetry(
     }
 
     companion object {
+        fun failureMessage(error: Exception): String = phoneText(
+            if ((error as? RpcException)?.code == "quota_exceeded") R.string.phone_step_quota
+            else R.string.phone_step_model_failed
+        )
+
         val TRANSIENT = setOf("timeout", "offline", "disconnected", "model_error", "internal", "rate_limited", "overloaded")
 
         fun transient(e: Throwable): Boolean = when (e) {

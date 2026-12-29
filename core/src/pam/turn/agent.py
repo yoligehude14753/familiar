@@ -13,7 +13,6 @@ import inspect
 import json
 import logging
 import sqlite3
-from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Awaitable, Callable
 
@@ -35,7 +34,7 @@ from ..model.context_budget import session_context
 from ..phone import phone_use
 from ..runtime import shutdown
 from ..chat import first_screen, sidechat
-from ..store.db import new_id, now, storage_failure
+from ..store.db import new_id, now, storage_failure, write_off_loop
 from ..store.events import AGENT_STATUS, APPROVAL_DECIDED, APPROVAL_REQUESTED, CONTEXT_ASSEMBLED, DELTA_MESSAGE_START, DELTA_PRESENTATION, DELTA_TURN_DONE, MESSAGE_DELETED, SESSIONS_UPDATED, SUBAGENTS_UPDATED, TURN_STATUS
 from ..chat.presentations import TOKEN, reply_notify_body, strip_card_markers, strip_tokens, token
 from ..tools import source_ok
@@ -54,7 +53,7 @@ from ..initiative import push as push_rules
 from ..base.tool_api import ToolContext, canonical, group_of
 from ..model.llm import AUTO_EXPANDED, LLMError, foreground, is_foreground, share_scope
 from ..model.model_sources import chat_provider_caps
-from ..model.tokens import estimate_text_budget
+from ..model.tokens import estimate_budget, estimate_text_budget
 from ..guard.safety import iso_local
 from ..model.model_errors import RESEND_NOTE, wait_note
 from ..chat.session_store import MAIN, VISIBLE_KINDS, SessionStore, last_user_text
@@ -104,6 +103,7 @@ class Agent:
         self._status_sent: dict[str, tuple] = {}  # 上次发出的 agent.status，去重
         self._note: dict[str, str] = {}  # 模型来源在排队（共享并发满）时状态行上的一句话（agent.status.note）
         self._context_emitted: dict[tuple[str, str, str], bool] = {}  # 已发过 context.assembled 的 (session_id, message_id, manifest_sha256)
+        self._preview_cache: dict[tuple, tuple[str, list[dict]]] = {}  # 固定开销纯预览缓存（避免压缩计量反复 build_prompt + 查库）
         self._turn_st: dict[str, dict] = {}  # 回合正在做什么（turn.status）：sid -> {phase, text, since, tool_call_id?}
         self._stopping: dict[str, str] = {}  # 被停止的会话 → 停止来源 how（STOP_HOWS）；区别于投递被抢占、正常关停这类没有来源的取消
         self._stopped_with: dict[str, list[dict]] = {}  # 用户点停止时一起停掉的手机 / 浏览器任务（{kind, key, title}），回合收尾写停止汇报时取
@@ -116,8 +116,23 @@ class Agent:
         store = app.session_store = SessionStore(app, self.db, self.bus)  # 装配名 app.session_store（会话与消息的仓库，U14）；回合单元往里登记三个口
         store.is_busy = self.busy
         store.enforce = self._enforce
-        store.on_delete(self.executor.forget_reads)
+        store.on_delete(self.forget_session_context)
         self.bus.observe(self._on_event)
+
+    def forget_session_context(self, sid: str) -> None:
+        """只释放已删除会话的上下文，保留其他会话的预览和去重状态。"""
+        self.executor.forget_reads(sid)
+        self.prompt.clear_last_assembly(sid)
+        self.compaction.forget_session(sid)
+        self._status_sent.pop(sid, None)
+        for key in tuple(self._context_emitted):
+            if key[0] == sid:
+                del self._context_emitted[key]
+
+    def forget_fixed_preview(self, sid: str) -> None:
+        for key in tuple(self._preview_cache):
+            if key[0] == sid:
+                self._preview_cache.pop(key, None)
 
     # ---------- 工作状态（A:chat-status S02：Core 发会话级状态，客户端只渲染） ----------
     def background_count(self, sid: str) -> int:
@@ -132,7 +147,7 @@ class Agent:
         （以前忙时只认本轮卡，parked 卡与手机任务卡的提示会消失；空闲时的子任务卡另有 subtask_waiting 一条）。
         以前按会话查任意 pending 卡，一张早就没人等的旧卡会把此后每一轮都钉成「等你确认」，批了也不会执行。"""
         activity = "idle"
-        if self.busy(sid) and self.turns.visible(sid):
+        if self.busy(sid) and self._turn_visible(sid):
             activity = "needs_approval" if self.app.sentinel.waiting(sid, self.turns.turn_id(sid)) else "working"
         elif self.app.sentinel.subtask_waiting(sid):
             activity = "needs_approval"  # 这个对话派出的子任务 / 工作流步骤在等一张卡，且那件子任务还在做（卡出在这里，sentinel.shown_in）
@@ -151,7 +166,7 @@ class Agent:
 
     def turn_phase(self, sid: str, phase: str, text: str = "", tool_call_id: str | None = None, *, emit=None) -> None:
         """turn.status：这一轮正在做什么（正在思考 / 正在写回复 / 某一步工具的摘要 / 等你确认），只在变化时发；投递、后台回合不发。"""
-        if not self.turns.visible(sid):
+        if not self._turn_visible(sid):
             return
         text = text or i18n.t(f"turn.{phase}", i18n.effective(self.app))
         cur = self._turn_st.get(sid)
@@ -261,30 +276,36 @@ class Agent:
 
     # ---------- 滚动 compaction（逆向 C4） ----------
     @staticmethod
-    def _compaction_kwargs(fn, system: str | None, tools: list[dict] | None) -> dict:
-        """T2 的 Compactor 若接受 system / tools（固定开销计量），按签名传进去；旧树没有这两个形参就原样调用。"""
+    def _compaction_kwargs(fn, system: str | None, tools: list[dict] | None, model: str | None = None) -> dict:  # default-ok: None = 不向旧树压缩器传路由模型（支持 model 的显式传）
+        """T2 的 Compactor 若接受 system / tools / model（固定开销计量与真实路由模型），按签名传进去；旧树没有这些形参就原样调用。"""
         kw: dict[str, Any] = {}
         try:
             params = inspect.signature(fn).parameters
         except (TypeError, ValueError):
             params = {}
-        if system is not None and "system" in params:
+        var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if system is not None and ("system" in params or var_kw):
             kw["system"] = system
-        if tools is not None and "tools" in params:
+        if tools is not None and ("tools" in params or var_kw):
             kw["tools"] = tools
+        if model is not None and ("model" in params or var_kw):
+            kw["model"] = model
         return kw
 
-    def _note_fixed(self, sid: str, system: str, tools: list[dict]) -> None:
+    def _note_fixed(self, sid: str, system: str, tools: list[dict], model: str | None = None) -> None:  # default-ok: None = 只缓存固定开销，不改本会话已选模型
+        self._preview_cache.clear()
         fn = getattr(self.compaction, "note_fixed", None)
         if callable(fn):
             try:
                 params = inspect.signature(fn).parameters
             except (TypeError, ValueError):
                 params = {}
+            var_kw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
+            kw = {"model": model} if model is not None and ("model" in params or var_kw) else {}
             if len(params) >= 3 or "sid" in params or "session_id" in params:
-                fn(sid, system, tools)
+                fn(sid, system, tools, **kw)
             else:
-                fn(system, tools)
+                fn(system, tools, **kw)
 
     def _provider_caps(self, model: str) -> dict:
         try:
@@ -308,9 +329,18 @@ class Agent:
                                model: str | None = None) -> tuple[str, list[dict]]:  # default-ok: None = 使用当前配置的默认 chat 模型（预览固定开销只看默认模型）
         """纯预览：这一轮不产生任何副作用地拼出固定提示词（系统提示）和工具 schema，给预算观测 / 小窗口裁剪用。"""
         lay = self.prompt.layout_for(sid, layout)
+        llm = getattr(self.app, "llm", None)
+        key = (sid, lay, origin, model, getattr(llm, "_generation", None))
+        cached = self._preview_cache.get(key)
+        if cached is not None:
+            return cached[0], list(cached[1])
         system, _turn = self.prompt.build_prompt(sid, "", None, layout=lay, origin=origin, preview=True, model=model)
         ctx = ToolContext(session_id=sid, origin=origin, turn_id=None, allow=ALLOW_ALL, audience=AUDIENCE.get(lay, "chat"))
-        return system, self._fit_tools_budget(self.executor.tools_for(ctx), model=model)
+        tools = self._fit_tools_budget(self.executor.tools_for(ctx), model=model)
+        if len(self._preview_cache) > 64:
+            self._preview_cache.clear()
+        self._preview_cache[key] = (system, list(tools))
+        return system, list(tools)
 
     def _fit_tools_budget(self, tools: list[dict], model: str | None = None) -> list[dict]:  # default-ok: None = 使用当前配置的默认 chat 模型（调用点选中模型时显式传）
         """小窗口（<=48K）时把常驻工具 schema 按预算裁剪：优先留核心工具，超出的按 schema 大小丢掉（仍可由 tool_search 加载）。
@@ -381,14 +411,15 @@ class Agent:
             ctx_turn = turn.ctx.turn
             system = ctx_turn.get("_loop_system")
             tools = ctx_turn.get("_loop_tools")
-            kw = self._compaction_kwargs(after, system, tools)
+            model = ctx_turn.get("_loop_model")
+            kw = self._compaction_kwargs(after, system, tools, model=model)
             try:
                 if "turn_input_id" in inspect.signature(after).parameters:
                     kw["turn_input_id"] = ctx_turn.get("input_id")
             except (TypeError, ValueError):
                 pass
             after(turn.sid, **kw)
-        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
             log.exception("compact_after_turn failed (session=%s)", turn.sid)
 
     # ---------- 斜杠命令 ----------
@@ -457,9 +488,21 @@ class Agent:
     def busy(self, sid: str) -> bool:
         return self.turns.busy(sid)
 
+    def _turn_visible(self, sid: str) -> bool:
+        """这个会话是否有可见回合；未登记可见性（None）按会话类型算（turn_registry 的契约）。"""
+        vis = self.turns.visible(sid)
+        if vis is not None:
+            return bool(vis)
+        if not self.turns.busy(sid):
+            return False
+        try:
+            return self.app.session_store.session(sid)["kind"] in VISIBLE_KINDS
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
+
     def visible_busy(self, sid: str) -> bool:
         """有用户看得见（亮工作状态）的回合在这个会话里跑；隐藏的交回 / 投递 / 续跑回合不算。"""
-        return self.turns.busy(sid) and self.turns.visible(sid)
+        return self.turns.busy(sid) and self._turn_visible(sid)
 
     def user_turn_active(self) -> bool:
         """有持有 Owner 前台让路权的可见回合在跑（主聊天 / 旁聊等用户当面来源）：后台模型步骤据此让路（pipeline.Workflow polite）。
@@ -468,7 +511,7 @@ class Agent:
         runs = self.turns.runs()
         tasks = self.turns.tasks() if hasattr(self.turns, "tasks") else {}
         for sid in set(runs) | set(tasks):
-            if not (self.turns.busy(sid) and self.turns.visible(sid)):
+            if not (self.turns.busy(sid) and self._turn_visible(sid)):
                 continue
             run = runs.get(sid) or {}
             holder = self.turns.holder(sid)
@@ -480,7 +523,7 @@ class Agent:
     def working_on(self, sid: str, mid: str | None) -> bool:
         """这条消息所在的那一轮此刻正在跑，而且是亮着工作状态的回合（隐藏的续跑 / 交回 / 投递回合不算）：任务理解条只在这时显示（brief.shown）。"""
         inp, st = self.turns.input_of(sid) or (None, None)
-        return bool(mid and st and self.busy(sid) and self.turns.visible(sid) and (mid == inp or mid in st["all_ids"]))
+        return bool(mid and st and self.busy(sid) and self._turn_visible(sid) and (mid == inp or mid in st["all_ids"]))
 
     def cancel(self, sid: str, how: str = "user") -> bool:
         """停止本会话这一轮，how = 谁、因为什么停的（STOP_HOWS），收尾按来源决定作废待批卡、写停止汇报、给输入打「被停止」（见 run_turn 收尾）：
@@ -660,9 +703,20 @@ class Agent:
                 raise claimed
             handle = claimed
         turn: SimpleNamespace | None = None
+        turn_error: BaseException | None = None
+        settle_error: BaseException | None = None
         try:
             if is_slash:
                 return await self.slash(sid, text, held=True)
+            if input_message_id:
+                # 句柄按占槽顺序排列。即使较早的任务还没调度，也不能在建上下文后反向接管。
+                earlier = []
+                for slot in self.turns.active_slots(sid):
+                    if slot.handle == handle:
+                        break
+                    if slot.input_message_id == input_message_id:
+                        earlier.append(slot.handle.turn_id)
+                self.streams.claim_writer(sid, input_message_id, handle.turn_id, earlier=earlier)
             turn = await self._start_turn(handle, text, origin=origin, job_id=job_id, goal_id=goal_id, idea_id=idea_id, acceptance_rules=acceptance_rules,
                                           role=role, extra_system=extra_system, layout=layout, hidden_input=hidden_input, input_meta=input_meta,
                                           input_message_id=input_message_id, max_steps=max_steps, buffered=buffered, input_reply_target=input_reply_target,
@@ -672,6 +726,9 @@ class Agent:
                 await wait_inner(self.app, turn.inner, turn.state)
             finally:
                 self.executor.clear_step(sid)
+        except BaseException as exc:
+            turn_error = exc
+            raise
         finally:
             settled_as = turn.state["status"] if turn is not None else "aborted"
             released = self.turns.finish(handle, settled_as)
@@ -684,6 +741,9 @@ class Agent:
                 if turn is not None:
                     try:
                         self._settle_turn(turn)
+                    except BaseException as exc:
+                        settle_error = exc
+                        raise
                     finally:
                         # 终态只由一处决定（块1，B1b）：finish 写的是「收尾开始那一刻」的快照，收尾还会改语义——
                         # 关停打断把 cancelled 记成 interrupted、收尾里存储故障把 done 记成 error。账本补成 turn_done 报的那个结论，
@@ -692,13 +752,21 @@ class Agent:
                             self.turns.amend_outcome(handle.turn_id, turn.state["status"])
                         stream_v2.TURN_WRITER.reset(turn.writer)
                         turn.state.pop("all_ids", None)
+                        if not turn.state.get("_turn_done_sent") and not turn.state.get("_turn_done_skipped_restart"):
+                            fallback_status = "error" if settle_error is not None else turn.state.get("status")
+                            if fallback_status not in ("done", "max_steps", "nothing_to_do", "cancelled", "error"):
+                                fallback_status = "error"
+                            self._emit_fallback_turn_done(turn.sid, turn.origin, fallback_status, settle_error or turn_error)
             finally:
+                self.streams.release_writer(sid, handle.turn_id)
                 try:
                     if turn is not None:
                         self._after_turn_compaction(turn)
                 finally:
                     if turn is None or turn.continues:
                         self._continue_session(sid, turn)
+                    if turn is None and turn_error is not None and not (shutdown.stopping() and isinstance(turn_error, asyncio.CancelledError)):
+                        self._emit_fallback_turn_done(sid, origin, "error", turn_error)
         state = turn.state
         state.pop("ack", None)
         self.queue.complete(state.pop("steered", []), {"session_id": sid, **state})
@@ -749,6 +817,7 @@ class Agent:
                        "reply_batches": []}  # reply_batches：本轮每一步、每一段落库的 [(message_id, 正文)]，发卡时按它把 token 认领回原来那条（card-split）
         ctx.turn["calls"] = state["tool_calls"]  # 本轮已执行的工具记录（同一个列表）：memory.note 判依据时看它（memory_source.judge_note）
         opts = {"layout": lay, "hidden": hidden_input, "meta": input_meta or {}, "mid": input_message_id, "max_steps": max_steps,
+                "sibling_message_ids": handle.sibling_message_ids,
                 "reply_target": input_reply_target, "model": model, "llm_kind": llm_kind or kind_for_origin(origin), "kind_derived": not llm_kind}  # model：这一轮指定模型（只有工作流的 agent(model=) 传，其他回合按角色）
         muted = buffered  # 整轮不推 delta（R-D9）由调用方定：投递 / 交回 / 续跑都是这样起的，传了才算（键位与打断语义都跟着它走）
         if spec.buffered and not muted:
@@ -757,7 +826,7 @@ class Agent:
         if muted:
             self.bus.mute(sid)
             self._delivering[sid] = True
-        writer = stream_v2.TURN_WRITER.set(stream_v2.new_writer_token())  # 本轮唯一写者令牌：内层任务与收尾都沿 contextvars 继承
+        writer = stream_v2.TURN_WRITER.set(handle.turn_id)
         with foreground(visible):  # 用户在前台等着：付费来源被拦下时在失败说明里问，不另发提示
             un = origins.UNATTENDED.set(ctx.unattended)  # 这一轮派出去的子任务、浏览器任务跟着它算在不在场
             sw = switches.CURRENT.set(None) if visible else None  # 他在等的回合不归任何后台总开关（哪怕是后台的活顺手起的）
@@ -816,6 +885,8 @@ class Agent:
         if ctx.allow is not ALLOW_ALL:  # 白名单里的懒加载组直接算已加载（这类子 agent 不给 tool_search）
             self.app.tools.load_groups(self.app, sid, sorted({group_of(x.split(".")[0] if not x.startswith("mcp.") else x) for x in ctx.allow}))
         ctx.turn["t0"] = now()  # 回复结束时登记这之后写出的文件（attach_outputs）
+        ctx.turn["intake_seq"] = handle.intake_seq  # D1 入站历史边界：构建本轮历史时过滤并发兄弟晚于边界落库的消息
+        ctx.turn["_turn_start_seq"] = self.turns.start_seq(handle)
         ctx.turn["background"] = background
         ctx.turn["tier"] = tier  # 调用方定好的模型门档位（model_gate.turn_priority）：答应过的提醒按交办、主动产出按后台
         ctx.turn["on_interim"] = on_interim
@@ -899,12 +970,16 @@ class Agent:
         finally:  # 这一轮没来得及并入的待并入行也要退回排队，不能带着「待并入」标记停在那里（M39）
             try:
                 self.queue.release_steers(sid, t.ctx.turn_id or None)
-            finally:  # 回合级必走出口：分条回复里流式时已发 message_done、还没入库的段放开等它的点表情（RC-DATA-3）；点了“收到”却没开工的撤回（RC-TOOL-5）。收尾中途出错也要走到这里
+            except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+                log.exception("queue.release_steers")
+            try:
                 self.app.reactions.release_turn(t.ctx.turn_id or "")
-                try:
-                    rx.settle_ack(self.app, t.ctx)  # _close_out 里 no_silent_turn 之前已走过一次（它要先看撤回之后有没有表情），走过的这里是空操作
-                except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 撤回失败不影响收尾
-                    log.exception("settle_ack")
+            except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+                log.exception("reactions.release_turn")
+            try:
+                rx.settle_ack(self.app, t.ctx)  # _close_out 里 no_silent_turn 之前已走过一次（它要先看撤回之后有没有表情），走过的这里是空操作
+            except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 撤回失败不影响收尾
+                log.exception("settle_ack")
         if storage is not None and not restarting:
             if state["status"] != "cancelled":
                 state["status"] = "error"
@@ -933,6 +1008,7 @@ class Agent:
                 self._keep_turn_error(state["user_mid"], state)
         if restarting:
             state["status"] = "interrupted"
+            state["_turn_done_skipped_restart"] = True
             self.emit_status(sid)
         else:
             self._announce_end(t, done_ev)
@@ -945,18 +1021,23 @@ class Agent:
         storage = None  # 收尾时库 / 磁盘写不进去（G-C7-08）：剩下的收尾跳过，回合结束照推、说明原因
         try:
             expired = self._expire_turn_approvals(ctx.turn_id, ctx.turn.get("actions")) if user_stopped else []
-            if not user_stopped:  # 他按了停止：这一轮的卡随停止一起作废，不往回复上挂（下面 end_turn 收口）
+            if self.streams.writer_displaced(sid):
+                ctx.turn.pop("published", None)
+            elif not user_stopped:  # 他按了停止：这一轮的卡随停止一起作废，不往回复上挂（下面 end_turn 收口）
                 self._adopt_pending_cards(t)
             if state["status"] in ("cancelled", "error") and buffered:  # 投递回合被打断：半截输出和隐藏输入都移出上下文，不登记产物
                 cur_mid = (state.get("_cur") or {}).get("mid")
                 self._close_partial(sid, state)
                 self.app.session_store.message_patch_many(state["all_ids"] + [cur_mid], compacted=1)
             elif state["status"] in ("cancelled", "error"):
-                host = (state.get("_cur") or {}).get("mid") if (state.get("_cur") or {}).get("text") else None
-                self._close_partial(sid, state)
-                host = host or (state["message_ids"][-1] if state["message_ids"] else None)
+                outcome, host = self._close_partial(sid, state)
+                if outcome == "empty":
+                    host = next((mid for mid in reversed(state["message_ids"])
+                                 if mid not in self.streams.owners and self.db.one(
+                                     "SELECT 1 FROM messages WHERE session_id=? AND message_id=? AND role='assistant'",
+                                     (sid, mid))), None)
                 sub = self.app.session_store.session(sid)["kind"] == "subagent"
-                if host or sub:  # 停下来之前已经写出的文件照样登记、挂卡（子 agent 没写出消息也登记：卡建在可见会话，token 留给超时交回）
+                if outcome != "displaced" and (host or sub):
                     try:
                         state["presentations"] += self.executor.attach_outputs(sid, host, "", ctx)
                     except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 原 best-effort 捕获，收窄后保持静默
@@ -978,7 +1059,8 @@ class Agent:
                     for smid, stext in (state.get("segments") or [(state["message_ids"][-1], state["text"])]):
                         if stext.strip():
                             self._replay(sid, smid, stext, origin)
-            if state["status"] in ("cancelled", "error") and self.app.session_store.session(sid)["kind"] == "subagent":
+            if (state["status"] in ("cancelled", "error") and not self.streams.writer_displaced(sid)
+                    and self.app.session_store.session(sid)["kind"] == "subagent"):
                 self.partial_published.setdefault(sid, []).extend(t for t in ctx.turn.get("published") or [] if t not in self.partial_published.get(sid, []))  # 超时被取消的子 agent：已挂的卡由 subagents._run 带回父会话
             if user_stopped:
                 try:
@@ -1064,18 +1146,20 @@ class Agent:
     def _announce_end(self, t: SimpleNamespace, done_ev: dict) -> None:
         """回合正常收尾后：卡上状态、任务理解条、turn_done、站外通知。只广播：不交还会话、不起下一轮（接着做见 _continue_session）。"""
         sid, origin, hidden_input, lay, ctx, state, exits = t.sid, t.origin, t.hidden_input, t.lay, t.ctx, t.state, t.exits
-        if (pc := ctx.turn.get("proactive")) and exits is not None:  # 被关停打断的不算办完：卡留在「在做」，重启后续跑那一轮接着办
-            try:
-                exits.turn_ended(pc["item_id"], state["status"], ctx.turn_id, state["text"], attempt_id=pc.get("attempt_id"))
-            except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 原 best-effort 捕获，收窄后保持静默
-                log.exception("proactive card turn end")
         try:
-            self.app.briefs.turn_ended(sid, state["all_ids"], state["status"])  # 这件事不在做了（做完、被停下、出错）：输入框上方的任务理解条收起
-        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 存储故障不挡 turn_done（F2）
-            if storage_failure(e) is None:
-                raise
-            log.error("任务理解条收不起来（session=%s）：%r", sid, e)
-        self.bus.emit(DELTA_TURN_DONE, done_ev)
+            if (pc := ctx.turn.get("proactive")) and exits is not None:  # 被关停打断的不算办完：卡留在「在做」，重启后续跑那一轮接着办
+                try:
+                    exits.turn_ended(pc["item_id"], state["status"], ctx.turn_id, state["text"], attempt_id=pc.get("attempt_id"))
+                except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):  # 原 best-effort 捕获，收窄后保持静默
+                    log.exception("proactive card turn end")
+            try:
+                self.app.briefs.turn_ended(sid, ctx.turn.get("input_id"), state["status"])
+            except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError) as e:  # 存储故障不挡 turn_done（F2）
+                if storage_failure(e) is None:
+                    raise
+                log.error("任务理解条收不起来（session=%s）：%r", sid, e)
+        finally:
+            self._emit_turn_done_once(t, done_ev)
         self._ingest_turn(sid, ctx)  # 记一条版本（Group 采集管线）：fire-and-forget，不挡下面这些通知
         self.bus.emit(SESSIONS_UPDATED, {"session_id": sid, "change": "turn_done"})
         try:
@@ -1101,6 +1185,37 @@ class Agent:
             if storage_failure(e) is None:
                 raise
             log.error("回合结束状态写不进去（session=%s）：%r", sid, e)
+
+    def _emit_turn_done_once(self, t: SimpleNamespace, done_ev: dict) -> None:
+        state = t.state
+        if state.get("_turn_done_sent"):
+            return
+        state["_turn_done_sent"] = True
+        self.bus.emit(DELTA_TURN_DONE, done_ev)
+
+    def _emit_fallback_turn_done(self, sid: str, origin: str, status: str, error: BaseException | None = None) -> None:
+        """任何未捕获异常（含 sqlite3.OperationalError）都不能让前端永远卡在「正在思考…」：
+        在 finally 兜底发一条 turn_done（精确错误说明在能拿到 turn/state 的正常路径里已经写好了）。"""
+        try:
+            st = self.status_of(sid)
+            _ = st
+        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            pass
+        payload = {"session_id": sid, "status": status, "error": None, "origin": origin}
+        if error is not None:
+            detail = self.app.redactor.mask_text(f"{type(error).__name__}: {error}", i18n.effective(self.app))
+            payload["error"] = detail
+            kind = storage_failure(error)
+            if kind is not None:
+                payload["error_kind"] = "storage"
+                payload["error_message"] = i18n.t(f"turn.storage_{kind}", i18n.effective(self.app))
+            else:
+                payload["error_kind"] = "unknown"
+        try:
+            self.bus.emit(DELTA_TURN_DONE, payload)
+            self.emit_status(sid)
+        except (sqlite3.OperationalError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
+            log.exception("fallback turn_done emit failed (session=%s)", sid)
 
     def _stop_report(self, sid: str, ctx: ToolContext, state: dict, origin: str, buffered: bool, lay: str, expired: list[dict],
                      stopped_with: list[dict] | None = None) -> None:
@@ -1204,36 +1319,44 @@ class Agent:
             await asyncio.sleep(0.02)
         return not self.busy(sid)
 
-    def _close_partial(self, sid: str, state: dict) -> None:
-        cur = state.get("_cur")
-        if cur:
-            if cur.get("co"):
-                cur["co"].flush()
-            rs = cur["think"].meta() if cur.get("think") else []  # 停下 / 出错前已经想过的：跟着第一段入库，一个字没写也留一条空正文的挂着
-            parts = cur.get("parts") or []
-            registry = self.streams
-            for i, (pmid, ptext) in enumerate(parts):
-                def save_part(c, pmid=pmid, ptext=ptext, i=i, rs=rs):
-                    if not (ptext.strip() or rs):
-                        return None
-                    return self.app.session_store.add_message(sid, "assistant", ptext.strip(), meta={"partial": True, "status": state["status"], "segment": i, **({"reasoning": rs} if rs else {})}, message_id=pmid, c=c)
-                if pmid in registry.owners:
-                    registry.finish_message_sync(sid, pmid, save_part, state["status"], extra={"summary": ptext.strip()[:120]})
-                elif ptext.strip():
-                    save_part(None)
-                rs = []
-            partial = cur.get("shown", "").strip()
-            def save_tail(c):
-                if not (partial or rs):  # 一个字没流出、也没想过：只提交终态，不留空气泡
-                    return None
-                return self.app.session_store.add_message(sid, "assistant", partial, meta={"partial": True, "status": state["status"], **({"segment": len(parts)} if parts else {}), **({"reasoning": rs} if rs else {})}, message_id=cur["mid"], c=c)
-            if cur["mid"] in registry.owners:
-                registry.finish_message_sync(sid, cur["mid"], save_tail, state["status"], extra={"summary": partial[:120]})
+    def _close_partial(self, sid: str, state: dict) -> tuple[str, str | None]:
+        """失权不能认领卡。持权时区分空步和实际保存的最后一段。"""
+        cur = state.pop("_cur", None)
+        if self.streams.writer_displaced(sid):
+            return "displaced", None
+        if not cur:
+            return "empty", None
+        if cur.get("co"):
+            cur["co"].flush()
+        reasoning = cur["think"].meta() if cur.get("think") else []
+        parts = cur.get("parts") or []
+        host = None
+        for i, (mid, text) in enumerate([*parts, (cur["mid"], cur.get("shown", ""))]):
+            partial = text.strip()
+            meta = {"partial": True, "status": state["status"]}
+            if parts:
+                meta["segment"] = i
+            if i == 0 and reasoning:
+                meta["reasoning"] = reasoning
+
+            def save(c, mid=mid, partial=partial, meta=meta):
+                nonlocal host
+                if partial or meta.get("reasoning"):
+                    host = self.app.session_store.add_message(sid, "assistant", partial, meta=meta, message_id=mid, c=c)
+
+            disposition = self.streams.partial_disposition(sid, mid)
+            if disposition == "discard":
+                return "displaced", None
+            if disposition == "stream":
+                result = self.streams.finish_message_sync(sid, mid, save, state["status"], extra={"summary": partial[:120]})
+                if result.get("muted"):
+                    return "displaced", None
             else:
-                if partial or rs:
-                    save_tail(None)
-                self.message_done({"session_id": sid, "message_id": cur["mid"], "status": state["status"], "summary": partial[:120]})
-        state.pop("_cur", None)
+                if partial or i == len(parts):
+                    save(None)
+                if i == len(parts):
+                    self.message_done({"session_id": sid, "message_id": mid, "status": state["status"], "summary": partial[:120]})
+        return ("saved", host) if host else ("empty", None)
 
     async def flush_live(self, sid: str) -> None:
         """先提交这一拍合并器里的字，历史页的正文、思考和 seq 才处在同一边界。"""
@@ -1278,13 +1401,15 @@ class Agent:
         blocks = cur["think"].live()
         return {"message_id": cur["mid"], "step": cur["think"].step, "reasoning": blocks} if blocks else None
 
-    def _deliver_handoffs(self, sid: str, state: dict) -> int:
+    def _deliver_handoffs(self, sid: str, uid: str, state: dict) -> int:
         """把已结束、还没交回的子 agent 结果作为隐藏消息放进本会话（逆向 C3：developer handoff，不轮询）。"""
         n = 0
         entries = handoff.pending(self.app, sid)  # 子 agent / 转后台的 pam.exec（H1 yield_ms）/ 手机任务（排队后开始的、要你选、做完了…）的最新结果
         state.setdefault("handed", []).extend(self._handed_refs(entries))  # 这一轮读到的交回：回合末随回复推「做完告诉我」
         for e in entries:
-            mid = self.app.session_store.add_message(sid, "user", self.recovery._aged(e.text, e.finished_at), meta={"hidden": True, "handoff": e.id})
+            # 交回晚于入站水位，只属于接收它的这轮输入。
+            mid = self.app.session_store.add_message(sid, "user", self.recovery._aged(e.text, e.finished_at),
+                                                     reply_to=uid, meta={"hidden": True, "handoff": e.id})
             state["all_ids"].append(mid)
             e.source.mark(e.id)
             n += 1
@@ -1326,6 +1451,13 @@ class Agent:
                 return
             if await loop_contract.run_loop(session, loop) is loop_contract.LoopSignal.SKIP:
                 self._reached_max_steps(r)
+        except asyncio.CancelledError:
+            # SessionLoop.accept 会等 landing 完成后再传播取消，此时尚未进入 _finish_reply。
+            landed = getattr(r, "pending_landing", None)
+            if landed and not self.streams.writer_displaced(sid):
+                await asyncio.shield(self._finish_staged_reply(
+                    landed, landed.segs[-1][1], segs=landed.segs, state=state))
+            raise
         finally:
             CURRENT_SESSION.reset(tok)
             ledger.CTX.reset(ltok)
@@ -1333,24 +1465,49 @@ class Agent:
 
     async def _begin_loop(self, sid: str, text: str, ctx: ToolContext, role: str, extra_system: str, state: dict, opts: dict) -> SimpleNamespace:
         """回合循环开始前：（超硬上限才）压缩、输入入库、拼系统提示、定 Bot 白名单和模型、步数预算；返回各步共用的那一摊（r）。"""
-        await self.compaction.before_turn(sid)
-        state["ack"] = []  # 「只说这一次」的说明（表情回流、刚压缩过、被打断续跑、上一轮卡住）：第一次模型回复成功后才算说过（_confirm_notes）
-        uid = self._save_input(sid, text, ctx, state, opts)
-        self.turns.bind_input(sid, getattr(ctx, "turn_id", None), uid)
-        self.app.briefs.turn_started(sid)  # 卡上改过理解后重来的这一轮：理解条跟着亮起来
-        q = text or " ".join(a["name"] for a in opts["meta"].get("attachments") or [])  # 只发附件时拿文件名检索记忆
-        bmode = self._break_mode(sid, ctx)
+        self.bus.bind_loop()  # 下面拼提示 / 取工具要交给工作线程，线程里发的事件交回这个循环
         bot = self.app.bots.bot_of_session(sid)  # 多 Bot：工具白名单（旧命名空间换成新组；空 = 同主 Bot）与模型
         try:
             k0 = kind_cfg(self.app, opts["llm_kind"])
             kind_model = (k0.chat_kwargs().get("model") if k0 is not None and callable(getattr(k0, "chat_kwargs", None)) else "") or ""
         except (AttributeError, TypeError, ValueError, KeyError):
             kind_model = ""
+        # 先定下本轮实际路由模型，再用这个模型的 ContextBudget 做 before_turn 压缩与固定开销测量（不再拿默认模型压完再换模型跑）。
         selected_model = opts.get("model") or (bot["model"] if bot and bot["model"] else "") or kind_model or self.cfg.model_for(role)
+        ctx.turn["_loop_model"] = selected_model
+        before = self.compaction.before_turn
+        try:
+            bparams = inspect.signature(before).parameters
+            accepts_model = "model" in bparams or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in bparams.values())
+        except (TypeError, ValueError):
+            accepts_model = False
+        if accepts_model:
+            await before(sid, model=selected_model)
+        else:
+            await before(sid)
+        state["ack"] = []  # 「只说这一次」的说明（表情回流、刚压缩过、被打断续跑、上一轮卡住）：第一次模型回复成功后才算说过（_confirm_notes）
+        uid = self._save_input(sid, text, ctx, state, opts)
+        self.turns.bind_input(sid, getattr(ctx, "turn_id", None), uid)
+        intake_seq = ctx.turn.get("intake_seq")
+        start_seq = ctx.turn.get("_turn_start_seq")
+        if isinstance(intake_seq, int) and isinstance(start_seq, int) and start_seq > intake_seq:
+            # 真正在排队列表里等过的请求（hybrid_inputs.run.queued=true）开轮前已挪到队尾：入站边界推进到
+            # claim 水位，让排在前一轮之后的请求仍能看到前面的已完成回合；真正并发的兄弟没有排队标记，仍严格按入站边界隔离。
+            try:
+                qrow = self.db.one("SELECT run FROM hybrid_inputs WHERE message_id=?", (uid,))
+                qrun = json.loads((qrow or {}).get("run") or "{}")
+            except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, AttributeError):
+                qrun = {}
+            if isinstance(qrun, dict) and qrun.get("queued"):
+                ctx.turn["intake_seq"] = start_seq
+        self.app.briefs.turn_started(sid, uid)  # 卡上改过理解后重来的这一轮：理解条跟着亮起来
+        q = text or " ".join(a["name"] for a in opts["meta"].get("attachments") or [])  # 只发附件时拿文件名检索记忆
+        bmode = self._break_mode(sid, ctx)
         fold_tc = self._fold_turn_context_for(selected_model)
         self.prompt.clear_last_assembly(sid)
         if ctx.origin == "participant":
-            system, turn_ctx = self.prompt.build_prompt(
+            system, turn_ctx = await write_off_loop(
+                self.prompt.build_prompt,
                 sid, q, None, layout="participant_chat", origin=ctx.origin, turn_ref=uid, fold_turn_context=fold_tc,
                 model=selected_model,
             )
@@ -1361,14 +1518,16 @@ class Agent:
             # 共享项目不拼个人工作区的常驻文件、记忆、设备列表和其他会话任务。
             system, turn_ctx = INSTRUCTIONS, extra_system
         else:
-            system, turn_ctx = self.prompt.build_prompt(sid, q, ctx.goal_id, extra_system, layout=opts["layout"], origin=ctx.origin,
-                                                      venue_facts=ctx.turn.get("venue"), pending=state["ack"],
-                                                      turn_ref=uid, fold_turn_context=fold_tc, model=selected_model)
+            system, turn_ctx = await write_off_loop(
+                self.prompt.build_prompt, sid, q, ctx.goal_id, extra_system, layout=opts["layout"], origin=ctx.origin,
+                venue_facts=ctx.turn.get("venue"), pending=state["ack"],
+                turn_ref=uid, fold_turn_context=fold_tc, model=selected_model)
         ctx.allow = self._turn_allow(ctx, bot, opts)
         bot_model = {"model": bot["model"]} if bot and bot["model"] else {}
-        tools0 = [] if ctx.origin == "participant" else self._fit_tools_budget(self.executor.tools_for(ctx), model=selected_model)
+        tools0 = [] if ctx.origin == "participant" else self._fit_tools_budget(
+            await write_off_loop(self.executor.tools_for, ctx), model=selected_model)
         if system:
-            self._note_fixed(sid, system, tools0)
+            self._note_fixed(sid, system, tools0, model=selected_model)
         ctx.turn["_loop_system"] = system if system else None
         ctx.turn["_loop_tools"] = tools0 if system else None
         asm_mid, assembly = self.prompt.get_last_assembly(sid)
@@ -1378,11 +1537,11 @@ class Agent:
         context_layout = (assembly.manifest.get("layout") if assembly is not None else opts["layout"])
         context_lang = (assembly.manifest.get("lang") if assembly is not None else i18n.effective(self.app))
         if assembly is not None:
-            manifest = dict(assembly.manifest)
-            tsha = hashlib.sha256(json.dumps(tools0, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-            if manifest.get("tools_sha256") != tsha:
-                manifest["tools_sha256"] = tsha
-                assembly = replace(assembly, manifest=manifest)
+            refreshed = assembly.refresh(tools=tools0, system_text=system, turn_text=turn_ctx)
+            manifest = dict(refreshed.manifest)
+            if refreshed.manifest != assembly.manifest or refreshed.system_text != assembly.system_text \
+                    or refreshed.turn_text != assembly.turn_text:
+                assembly = refreshed
                 self.prompt.set_last_assembly(sid, asm_mid, assembly)
             manifest_sha = self._emit_context_assembled(
                 sid, uid, context_turn_id, 0, context_layout, ctx.origin, context_lang, manifest,
@@ -1421,10 +1580,6 @@ class Agent:
         """这一轮的输入入库（或认领已排着的那句）、通知别的设备、隐藏的说明行；返回输入消息 id。"""
         # tier：这一轮实际排的档，记在输入消息上——重启 / 交接后替这一轮接着做时照它排（resume_tier），不按接续回合的默认来源算
         meta = {"origin": ctx.origin, "tier": model_gate.priority(), **opts["meta"], **({"hidden": True} if opts["hidden"] else {})}
-        if not opts["hidden"] and opts["layout"] in ("user_chat", "side_chat"):  # RC-NOTE-1/4：用户开口时才把这段时间点的表情写成一条隐藏说明
-            note, quoted = self.app.reactions.pending_note_with_ids(sid, state["ack"])
-            if note:  # reaction_of：说明里摘录了哪几条助手消息的正文，messages.delete 删其中一条时连这行一起删
-                state["all_ids"].append(self.app.session_store.add_message(sid, "user", note, meta={"hidden": True, "reaction_note": True, "reaction_of": quoted}))
         existing = self.db.one("SELECT session_id,role FROM messages WHERE message_id=?", (opts.get("mid"),)) if opts.get("mid") else None
         if opts.get("mid") and existing is None:
             # 这条输入消息已经被删了（messages.delete 与排队记录同事务删掉，块2，C2-07）：这里不再按队列正文重新 INSERT 把它复活——
@@ -1433,22 +1588,36 @@ class Agent:
         if existing:
             if existing["session_id"] != sid or existing["role"] != "user":
                 raise ValueError("输入消息标识与会话不匹配")
+            # 重跑同一输入时先交接，再摘录表情、组装上下文，避免把被撤回的草稿交给新一轮。
+            if self.streams.writer_displaced(sid):
+                raise asyncio.CancelledError
+            for slot in self.turns.active_slots(sid):
+                if slot.input_message_id == opts["mid"] and slot.run:
+                    ctx.turn["t0"] = min(ctx.turn["t0"], slot.run["started_at"])
+        if not opts["hidden"] and opts["layout"] in ("user_chat", "side_chat"):  # RC-NOTE-1/4：用户开口时才把这段时间点的表情写成一条隐藏说明
+            note, quoted = self.app.reactions.pending_note_with_ids(sid, state["ack"])
+            if note:  # reaction_of：说明里摘录了哪几条助手消息的正文，messages.delete 删其中一条时连这行一起删
+                state["all_ids"].append(self.app.session_store.add_message(sid, "user", note, meta={"hidden": True, "reaction_note": True, "reaction_of": quoted}))
+        if existing:
             uid = opts["mid"]
             updates = {"origin": ctx.origin, "tier": meta["tier"]}
             queued = bool(opts["meta"].get("queued_input"))
             reallocate = getattr(self.app.session_store, "reallocate_seq", None) if queued else None
             if callable(reallocate):
                 # 只有排队复用的输入才把序号 / 时间挪到此刻（与补记来源 / 档位同一笔事务）；重试等非排队复用历史消息不动顺序。
+                params = inspect.signature(reallocate).parameters
+                accepts_c = "c" in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
                 with self.db.write() as c:
-                    try:
+                    if accepts_c:
                         reallocate(uid, c=c)
-                    except TypeError:  # 旧树 reallocate_seq 没有 c 形参
+                    else:
                         reallocate(uid)
                     self.app.session_store.message_meta_set([uid], updates, c=c)
             else:
                 self.app.session_store.message_meta_set([uid], updates)  # 先入库排着的那句（queue_input）补记这一轮的来源和档位（resume_tier 读）
         else:
             uid = self.app.session_store.add_message(sid, "user", text, meta=meta, message_id=opts.get("mid"), reply_target=opts.get("reply_target"))
+            self.streams.claim_writer(sid, uid, stream_v2.TURN_WRITER.get())
         if not opts["hidden"]:
             if not opts["meta"].get("queued_input"):
                 self.app.session_store._side_visible(sid, text)
@@ -1481,6 +1650,8 @@ class Agent:
                                owner: str, runtime: str | None = None, attach_failed_text: str = "") -> str:
         """直接动作的成品回复：整条消息 start / 挂卡 / done，工具调用和结果按正常会话顺序入库；交付事实按 owner 合并持久化。"""
         sid, ctx, state = r.sid, r.ctx, r.state
+        if self.streams.writer_displaced(sid):
+            raise asyncio.CancelledError
         runtime = runtime or owner
         # 先建宿主，文件确实挂到本条回复才写入成功文案。
         mid = self.app.session_store.add_message(sid, "assistant", "" if cards else text, tool_calls=[call] if call else None, reply_to=r.uid,
@@ -1537,7 +1708,10 @@ class Agent:
         return mid
 
     async def _request_step(self, r, step, plan, labels):
-        st = StepStream(self, r, step, labels, SoulTagFilter())  # 情绪标签 [[soul:x]] 不推给端
+        hold = await write_off_loop(self.app.persona.stream_hold, r.sid)  # 查最近几条里的签名 emoji 要读库，不能占事件循环
+        if self.streams.writer_displaced(r.sid):
+            raise asyncio.CancelledError
+        st = StepStream(self, r, step, labels, reply.EmotionFilter(SoulTagFilter()), hold=hold)
         res = None
         try:
             res = await self._call_model(r, plan.tools, plan.messages, plan.final_step, st)
@@ -1545,6 +1719,8 @@ class Agent:
             st.think.end()
             self.turns.unmark_stoppable(r.sid)
             await st.close(res is not None)
+            if released := self.streams.take_released_cards(r.sid, r.uid):
+                r.ctx.turn["attach_ids"] = [*(r.ctx.turn.get("attach_ids") or []), *released]
         return res, st
 
     def _confirm_notes(self, state: dict) -> None:
@@ -1567,10 +1743,14 @@ class Agent:
             with run_clock.waiting_resource():  # 给前台让路 = 等资源：报给这一轮的钟，调用方的时限自然不算这段
                 await self.app.background.step_yield()
         state["steps"] = step + 1  # 这一轮用了几步（目标 loop 据此知道是不是被步数上限收住的）
-        self._deliver_handoffs(sid, state)
+        self._deliver_handoffs(sid, r.uid, state)
         self.queue.deliver_steers(sid, state, ctx)
         for extra in self.app.subagents.take_inbox(sid):  # subagent.send 补的指示：作为隐藏 user 消息，这一步就读到
             state["all_ids"].append(self.app.session_store.add_message(sid, "user", f"[补充指示]\n{extra}", meta={"hidden": True, "subagent_send": True}))
+        # 这一步下发的工具（含 has_open_cards / 待批卡等涉库可用性判断和 schema 构造）提前在工作线程算好，交给同步的 _step_messages 用。
+        tools = [] if ctx.origin == "participant" else self._fit_tools_budget(
+            await write_off_loop(self.executor.tools_for, ctx), model=getattr(r, "selected_model", None))
+        r._step_tools = (step, tools)
 
     @staticmethod
     def _append_step_note(msgs: list, note: str) -> None:
@@ -1601,32 +1781,50 @@ class Agent:
         sid, ctx, state, opts, uid, system, turn_ctx, budget = r.sid, r.ctx, r.state, r.opts, r.uid, r.system, r.turn_ctx, r.budget
         max_steps = r.max_steps
         # Participant 只参与对话，即使会话属于 Owner 也不下发其工具 schema。
-        tools = [] if ctx.origin == "participant" else self._fit_tools_budget(
-            self.executor.tools_for(ctx), model=getattr(r, "selected_model", None))
+        cached = getattr(r, "_step_tools", None)
+        if cached is not None and cached[0] == step:
+            tools = cached[1]
+        else:  # 直接同步调用（测试 / 旧路径）没有预取：照旧现算
+            tools = [] if ctx.origin == "participant" else self._fit_tools_budget(
+                self.executor.tools_for(ctx), model=getattr(r, "selected_model", None))
         r.context_tools = tools
         if system:
-            self._note_fixed(sid, system, tools)
+            self._note_fixed(sid, system, tools, model=getattr(r, "selected_model", None))
             ctx.turn["_loop_system"] = system
             ctx.turn["_loop_tools"] = tools
         labels: set[str] = set()  # 这一步给模型看过的 [u……]：流式和落库只剥这些，正文里长得像的别的内容不动（RC-QUOTE-8）
-        waiting = self.queue.waiting_ids(sid) - {uid}  # 排着的话等轮到再回，这一轮看不到（T-019 / T-020）
-        hist = [r for r in self.prompt.step_rows(sid, uid) if r["message_id"] not in waiting]
+        excluded = (self.queue.waiting_ids(sid) | opts["sibling_message_ids"]) - {uid}
+        intake_seq = ctx.turn.get("intake_seq")
+        hist = []
+        for row in self.prompt.step_rows(sid, uid, intake_seq=intake_seq, turn_id=ctx.turn_id):
+            # 回复可能已提交、尚未登记到另一轮的 all_ids，仍能按 reply_to 识别。
+            if row["message_id"] in excluded or row.get("reply_to") in excluded:
+                continue
+            # 上游工具编号可以跨请求重复。水位之后的工具结果只认本轮实际写入的消息。
+            if (row["role"] == "tool" and intake_seq is not None and row["session_seq"] > intake_seq
+                    and row["message_id"] not in state["all_ids"]):
+                continue
+            hist.append(row)
         if ctx.origin == "participant":
             hist = self.prompt.participant_rows(hist)
         rows = self.prompt.decorate(self.app.comm.model_rows(stop_report.stale_stopped(hist, uid)), opts["layout"], labels)
         fold = bool(getattr(r, "fold_turn_context", False))
         rows = mark_echo(with_turn_context(rows, uid, turn_ctx, fold=fold), uid)
+        last = step == max_steps - 1 or bool(ctx.turn.get("force_last"))  # force_last：循环保护叫停（loopguard），这一步只能写回复
         if getattr(r, "context_manifest", None):
-            tsha = hashlib.sha256(json.dumps(tools, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-            sysha = hashlib.sha256((system or "").encode("utf-8")).hexdigest()
+            # 最后一步不发 tools：manifest 必须按最终真正发出的工具集（空集）与最终文本/块重新派生。
+            sent_tools: list[dict] = [] if last else list(tools or [])
             old_manifest = r.context_manifest
-            if old_manifest.get("tools_sha256") != tsha or old_manifest.get("system_prefix_sha256") != sysha \
-                    or r.context_manifest_sha is None or r.context_manifest_sha != canonical_manifest_sha256(old_manifest):
-                manifest = {**old_manifest, "tools_sha256": tsha, "system_prefix_sha256": sysha}
+            asm_mid, asm = self.prompt.get_last_assembly(sid)
+            manifest = (asm.refresh(tools=sent_tools, system_text=system, turn_text=turn_ctx).manifest
+                        if asm is not None else {**old_manifest, "tools_sha256": hashlib.sha256(
+                            json.dumps(sent_tools, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest(),
+                            "tools_count": len(sent_tools), "system_prefix_sha256": hashlib.sha256((system or "").encode("utf-8")).hexdigest()})
+            if manifest != old_manifest or r.context_manifest_sha is None \
+                    or r.context_manifest_sha != canonical_manifest_sha256(manifest):
                 r.context_manifest = manifest
-                asm_mid, asm = self.prompt.get_last_assembly(sid)
                 if asm is not None:
-                    new_asm = replace(asm, manifest=manifest)
+                    new_asm = asm.refresh(tools=sent_tools, system_text=system, turn_text=turn_ctx)
                     self.prompt.set_last_assembly(sid, asm_mid, new_asm)
                 r.context_manifest_sha = self._emit_context_assembled(
                     sid, uid, getattr(r, "context_turn_id", None), step,
@@ -1641,7 +1839,7 @@ class Agent:
                 self._append_step_note(msgs, note)
             else:
                 msgs.append({"role": "user", "content": note})
-        last = step == max_steps - 1 or bool(ctx.turn.get("force_last"))  # force_last：循环保护叫停（loopguard），这一步只能写回复
+        r._step_fixed_tokens = estimate_budget([{"role": "system", "content": system}] if system else [], None if last else tools)
         ctx.turn["final_step"] = last  # authorize 见到它就拒：最后一步不给工具，上游模型自己解析出的调用也不执行
         return tools, labels, msgs, last
 
@@ -1704,6 +1902,7 @@ class Agent:
             if not (res.text or "").strip():
                 res.text = "我可以在这个会话里回答问题，但不会替你执行操作。"
         res.text, mood = extract_tag(res.text or "")  # 所有 layout 都剥标签；落库、记忆、summary、预览只拿干净正文
+        res.text = reply.strip_emotion_notes(res.text)
         res.text = self.app.redactor.redact(res.text, i18n.effective(self.app))  # DEC-130：模型正文里的密钥（流式已由 SecretCoalescer 遮过）
         if mood:
             state["soul"] = mood
@@ -1741,7 +1940,35 @@ class Agent:
                 replaced.add(smid)
                 segs[i] = (smid, fixed)
                 stext = fixed
-            meta = {"model": res.model, **msrc, "step": step, "origin": ctx.origin, **({"segment": i} if len(segs) > 1 else {}), **({"usage": overflow_retry.usage_meta(res)} if tail else {}),
+            usage_meta = overflow_retry.usage_meta(res) if tail else {}
+            if tail:
+                ctx_extra: dict[str, Any] = {}
+                ctx_usage = getattr(res, "context_usage", None)
+                raw_usage = getattr(res, "usage", None)
+                if isinstance(ctx_usage, dict) and ctx_usage:
+                    p = ctx_usage.get("prompt_tokens", ctx_usage.get("context_prompt_tokens"))
+                    c = ctx_usage.get("completion_tokens", ctx_usage.get("context_completion_tokens"))
+                    if p is not None:
+                        ctx_extra["context_prompt_tokens"] = p
+                    if c is not None:
+                        ctx_extra["context_completion_tokens"] = c
+                elif isinstance(raw_usage, dict):
+                    for key in ("context_prompt_tokens", "context_completion_tokens", "context_tokens",
+                                "last_prompt_tokens", "last_completion_tokens", "single_prompt_tokens",
+                                "single_completion_tokens", "request_prompt_tokens", "request_completion_tokens"):
+                        if key in raw_usage:
+                            ctx_extra[key] = raw_usage[key]
+                    nested = raw_usage.get("context")
+                    if isinstance(nested, dict):
+                        if "prompt_tokens" in nested:
+                            ctx_extra["context_prompt_tokens"] = nested.get("prompt_tokens")
+                        if "completion_tokens" in nested:
+                            ctx_extra["context_completion_tokens"] = nested.get("completion_tokens")
+                if ctx_extra:
+                    usage_meta = {**usage_meta, **ctx_extra}
+            if tail and hasattr(r, "_step_fixed_tokens"):
+                usage_meta = {**usage_meta, "fixed_tokens": int(r._step_fixed_tokens)}
+            meta = {"model": res.model, **msrc, "step": step, "origin": ctx.origin, **({"segment": i} if len(segs) > 1 else {}), **({"usage": usage_meta} if tail else {}),
                     **({"soul": mood} if mood and tail else {}),
                     **({"reasoning": think.meta()} if i == 0 and think.blocks else {})}
             def save_message(c, smid=smid, stext=stext, tail=tail, i=i, meta=meta):
@@ -1752,14 +1979,20 @@ class Agent:
                               **({"reply_to": reactions.quote(targets[smid])} if targets.get(smid) else {}),
                               **({"text": stext} if smid in replaced else {})}
             if defer_final and self.streams.can_stage(sid, smid):
-                await self.streams.stage_message(sid, smid, save_message)
+                def revoke(c, smid=smid):
+                    return self._revoke_draft(c, sid, smid, state)
+
+                if not await self.streams.stage_message(sid, smid, save_message, revoke=revoke):
+                    raise asyncio.CancelledError
                 item = {"sid": sid, "mid": smid, "original_text": stext, "meta": dict(meta),
                         "model": res.model, "msrc": dict(msrc), "reply_to": uid, "reply_target": targets.get(smid),
                         "terminal_extra": dict(terminal_extra), "done": False}
                 staged_items.append(item)
                 staged_reply = item
             else:
-                await self.streams.finish_message(sid, smid, save_message, "tool_calls" if tail and calls else "complete", extra=terminal_extra)
+                result = await self.streams.finish_message(sid, smid, save_message, "tool_calls" if tail and calls else "complete", extra=terminal_extra)
+                if isinstance(result, dict) and result.get("muted"):
+                    raise asyncio.CancelledError
             reactions.release(smid)
             state["message_ids"].append(smid)
             state["all_ids"].append(smid)
@@ -1786,8 +2019,43 @@ class Agent:
         # 这一步落库的正文按段落记下来：本轮最后一步发卡时，前面几步写的 token 也要认领回自己那条消息（card-split 分家根因）
         state.setdefault("reply_batches", []).append([(smid, stext) for smid, stext in segs])
         r.quotes_left = quotes_left
-        return SimpleNamespace(res=res, mood=mood, msrc=msrc, calls=calls, segs=segs, mid=mid, targets=targets, replaced=replaced, rq=rq, live=live,
-                               staged=staged_reply)
+        landed = SimpleNamespace(res=res, mood=mood, msrc=msrc, calls=calls, segs=segs, mid=mid, targets=targets, replaced=replaced, rq=rq, live=live,
+                                 staged=staged_reply)
+        if staged_reply:
+            r.pending_landing = landed
+        return landed
+
+    def _revoke_draft(self, c, sid: str, mid: str, state: dict) -> list[str] | None:
+        """同轮交接时只撤回旧流暂存的这一段，卡片留给新回复认领。"""
+        from ..base import jsonx
+        from ..store.events import MESSAGE_REACTION
+
+        if not self.app.session_store.message_delete([mid], no_tool_calls=True, c=c):
+            return None
+        cards = [row[0] for row in c.execute("SELECT presentation_id FROM presentations WHERE message_id=?", (mid,))]
+        for pid in cards:
+            self.app.presentations.patch(pid, message_id=None, c=c)
+        self.app.reactions.drop_for_message(mid, c=c)
+        notes = [row[0] for row in c.execute(
+            "SELECT message_id FROM messages WHERE session_id=? AND role='user' AND meta LIKE '%\"reaction_note\"%' "
+            f"AND {jsonx.sql_meta('meta', '$.reaction_note')}=1 "
+            f"AND EXISTS (SELECT 1 FROM json_each({jsonx.sql_meta('meta', '$.reaction_of')}) WHERE value=?)", (sid, mid))]
+        self.app.session_store.message_delete(notes, c=c)
+        self.bus.drop(types=(DELTA_PRESENTATION, MESSAGE_REACTION), session_id=sid,
+                      json_paths=("$.host_message_id", "$.message_id"), json_value=mid, c=c)
+
+        def forget():
+            for key in ("message_ids", "all_ids", "_public_message_ids"):
+                if key in state:
+                    state[key] = [m for m in state[key] if m != mid]
+            state["presentations"] = [p for p in state["presentations"] if p.get("host_message_id") != mid]
+            state["reply_batches"] = [[(m, t) for m, t in batch if m != mid] for batch in state["reply_batches"]]
+            if "segments" in state:
+                state["segments"] = [(m, t) for m, t in state["segments"] if m != mid]
+                state["text"] = "\n\n".join(t for _, t in state["segments"] if t)
+
+        self.db.after_commit(forget)
+        return cards
 
     def _keep_raw_text(self, mid: str, raw_text: str) -> None:
         """把**证据落地之前**那一段正文（被补写的最后一段）写进 messages.meta.raw_text（EVAL-RAW-REPLY）。
@@ -1846,7 +2114,9 @@ class Agent:
             extra.update({"summary": final[:120], "notify_body": reply_notify_body(final), "model": item["model"], **item["msrc"]})
             if final != item["original_text"]:
                 extra["text"] = final
-            await self.streams.finish_message(sid, smid, save_final, "complete", extra=extra)
+            result = await self.streams.finish_message(sid, smid, save_final, "complete", extra=extra)
+            if result.get("muted"):
+                raise asyncio.CancelledError
             item["done"] = True
 
         if len(items) > 1 and len(segs) == 1 and segs[0][0] == items[-1]["mid"]:
@@ -1941,8 +2211,11 @@ class Agent:
 
     async def _finish_reply(self, r: SimpleNamespace, landed: SimpleNamespace, last: bool) -> bool:
         """没有工具调用的一步：等子任务交回、补一步（空回复 / 投递空回复）、守卫、核对、补选项，然后结束；返回 True = 回合结束，False = 再来一步。"""
+        r.pending_landing = None
         sid, text, ctx, state = r.sid, r.text, r.ctx, r.state
         res, segs, mid, rq, msrc, live = landed.res, landed.segs, landed.mid, landed.rq, landed.msrc, landed.live
+        if self.streams.writer_displaced(sid):
+            raise asyncio.CancelledError
         # 不可见会话（子 agent、定时任务、工作流）还有子 agent / 后台命令在跑：等它们结束，结果在下一步作为 handoff 进来（它的最后一条消息就是报告）。
         # 可见会话不等（harness-exec-gap §2.2）：本轮照常结束，结果由下一步的 _deliver_handoffs 或回合结束时的 handoff_ready 交回
         if self.app.session_store.session(sid)["kind"] not in VISIBLE_KINDS and (self.app.subagents.pending(sid) or self.app.procs.pending(sid)):
@@ -1990,7 +2263,7 @@ class Agent:
                 await self._finish_staged_reply(landed, segs[-1][1], segs=segs, state=state)
             ctx.turn["persist_retry"] = True
             state["all_ids"].append(self.app.session_store.add_message(sid, "user", prompts.render("blocks/turn_directives/persist_deliverable").strip(),
-                                                     meta={"hidden": True, "runtime": "persist_deliverable"}))
+                                                     reply_to=r.uid, meta={"hidden": True, "runtime": "persist_deliverable"}))
             return False
         state["text"] = res.text
         state["segments"] = segs
@@ -2017,6 +2290,8 @@ class Agent:
                     state["reply_batches"][-1] = list(segs)  # 返回的批次与清理后正文同步，不再带失效标记
             ctx.turn["phone_facts"] = phone_use.session_facts(self.app, sid)  # 本对话已派出的后台手机任务（在途 / 刚收尾）：回复核对的事实表认它们，不只认本轮工具调用
             segs = await self.guards.vet(sid, segs, mid, res.model, rq, ctx, state)  # chat.vet：回复发出前，让模型对着事实表自己核对说法（手机在线与否、引的原文也在事实表里）
+            if self.streams.writer_displaced(sid):
+                raise asyncio.CancelledError
             if segs != state["segments"]:
                 res.text = "\n\n".join(t for _, t in segs if t)
                 state["text"], state["segments"] = res.text, segs
@@ -2070,7 +2345,7 @@ class Agent:
             return True
         except BaseException:
             # 核对被取消 / 异常时，已经流给用户的原文按原样收口（和旧顺序里先完成再核对保持一致）；正常改写只走上面的定稿提交。
-            if staged and not staged.get("done") and not staged.get("finalizing"):
+            if staged and not staged.get("done") and not staged.get("finalizing") and not self.streams.writer_displaced(sid):
                 try:
                     await asyncio.shield(self._finish_staged_reply(landed, final_text, segs=segs, state=state))
                 except Exception:
@@ -2098,6 +2373,8 @@ class Agent:
     def _after_tools(self, r: SimpleNamespace, landed: SimpleNamespace, last: bool) -> bool:
         """工具执行完之后：终止信号、表情就是全部回复、带正文的结束型工具；返回 True = 回合结束。"""
         sid, text, ctx, state = r.sid, r.text, r.ctx, r.state
+        if self.streams.writer_displaced(sid):
+            raise asyncio.CancelledError
         res, segs, mid, ends = landed.res, landed.segs, landed.mid, landed.ends
         for kind, note in landed.loop_notes:
             state["all_ids"].append(self.app.session_store.add_message(sid, "user", note, meta={"hidden": True, "runtime": f"loop_{kind}"}))
@@ -2190,10 +2467,13 @@ class Agent:
         本轮自动挂的文件卡丢不掉：一步多段挂第一段后面（结果 → 卡 → 追问），走了好几步就挂最后一步的回复（原来就是这个口径）；
         正文一处 token 都没写的卡（模型忘写）才兜底挂最后一条。
         挂上卡的那条消息标 meta.card_host（端上要知道这条气泡画了卡）。"""
+        if self.streams.writer_displaced(sid):
+            raise asyncio.CancelledError
         batches: list[list[tuple[str, str]]] = state.setdefault("reply_batches", [])
         if not batches or batches[-1] != [(smid, stext) for smid, stext in segs]:  # 这一步的正文只记一次
             batches.append([(smid, stext) for smid, stext in segs])
-        if len(batches) == 1 and len(segs) == 1:
+        # 子会话的产物由 attach_outputs 交还给可见会话，不在这里认领主聊天的卡。
+        if (len(batches) == 1 and len(segs) == 1) or self.app.session_store.session(sid)["kind"] == "subagent":
             return self._mark_card_hosts(self.executor.attach_outputs(sid, segs[0][0], segs[0][1], ctx, state))
         out: list[dict] = []
         claimed: set[str] = set()

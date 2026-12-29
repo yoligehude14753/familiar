@@ -4,7 +4,7 @@
 #   test_engine_win.py 和 core/tests/test_install_engine_progress.py 各断言一次）：
 #   PROGRESS:<JSON>{stage, step_index, step_total, done_gb, total_gb, mbps, eta_min, percent, text}
 #   stage：detect / plan / download（terminal 段：装 Terminal、拉引擎包）/ model（拉权重）/ unit / wait / done；
-#   不知道的字段就不写这个键（不拿 0 假装有值），text 是一句拼好的中文，各端原样显示、不自己算；
+#   不知道的字段就不写这个键（不拿 0 假装有值），text 按安装包语言生成，各端原样显示、不自己算；
 #   terminal 段每 ENGINE_DL_PROGRESS_S（默认 1）秒一行、同一秒内不重复，只有 done_gb / mbps（上游没给总大小）；
 #   model 段每 ENGINE_PROGRESS_S（默认 4，3–5 秒）一行，带 total_gb / percent / eta_min；
 #   两段的「已下多少」都走 _watch_dirs：%LOCALAPPDATA%\Strata、%APPDATA%\Strata、HF_HOME、%USERPROFILE% 下三处默认缓存，
@@ -36,7 +36,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
-from ..base import oscompat
+from ..base import oscompat, respath
 
 MARKER_NAME = "familiar-install.json"
 RUN_KEY = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"
@@ -58,15 +58,27 @@ MIRROR_ENV = ("STRATA_FEED", "STRATA_DATA_DIR", "STRATA_BIN_DIR", "HF_ENDPOINT",
 URL_USERINFO = re.compile(r"^(?P<scheme>[a-z][a-z0-9+.-]*://)[^/@\s]+@", re.I)
 
 
+def _install_lang(env) -> str:
+    # 安装器是独立子进程。与 Windows 壳共用随包的 locale 文件。
+    if env.get("PAM_LOCALE") in ("zh", "en"):
+        return env["PAM_LOCALE"]
+    path = respath.repo_root() / "locale"
+    return "en" if path.is_file() and path.read_text(encoding="utf-8").strip() == "en" else "zh"
+
+
 def mirror_note(env) -> str:
     """安装日志里那一行「镜像源：<值或 默认>」（和 engines.mirror_note 同一句口径）：凭据一律换成 ***@，不让 token 进日志。"""
+    en = _install_lang(env) == "en"
+    prefix = "Download source: " if en else "镜像源："
+    default = prefix + ("Default" if en else "默认")
     feed = str(env.get("STRATA_FEED") or "").strip()
     if feed:
-        return "镜像源：" + URL_USERINFO.sub(lambda m: m.group("scheme") + "***@", feed)[:300]
+        return prefix + URL_USERINFO.sub(lambda m: m.group("scheme") + "***@", feed)[:300]
     for k in ("HF_ENDPOINT", "HF_HUB_ENDPOINT", "MODELSCOPE_ENDPOINT"):
         if str(env.get(k) or "").strip():
-            return f"镜像源：默认（{k}={str(env[k]).strip()[:300]}）"
-    return "镜像源：默认"
+            value = str(env[k]).strip()[:300]
+            return f"{default} ({k}={value})" if en else f"{default}（{k}={value}）"
+    return default
 
 # id | --family | --model | 显示名 | 模型下载 GB | 要的内存 GB | 专家常驻 GB | mem_total（和 install_engine.sh 的 PLAN_TABLE 逐行一致）
 PLAN_TABLE = (
@@ -153,16 +165,21 @@ def classify(text: str) -> str:
     return "unknown"
 
 
-def next_for(cls: str, data_dir: str = "", log_dir: str = "") -> str:
-    return {
-        "network": "检查这台机器能不能访问 github.com（Strata 的安装包只从 GitHub 下）和 huggingface.co / modelscope.cn；通了再点重试，会接着已下好的部分继续",
-        "disk": f"清出磁盘空间后重试（安装位置 {data_dir} 所在的盘要留足计划里写的容量）；也可以把 STRATA_DATA_DIR 指到更大的盘",
-        "permission": "安装只写你自己的用户目录（%LOCALAPPDATA%\\Strata、%APPDATA%\\Strata）；检查这些目录的写权限，不要用管理员身份重试",
-        "gpu_unsupported": "改用云 API 的模型来源，或让朋友共享的机器给你算力链接",
-        "os_version": "升级系统后重试（Strata 要 Windows 10 或 11，64 位）",
-        "memory": "换个小一点的模型，或改用云 API 的模型来源；也可以让朋友共享的机器给你算力链接",
-        "startup": f"看 {log_dir}\\serve.log 找引擎为什么没起来；常见是显存或内存被别的程序占着，关掉再重试",
-    }.get(cls, f"完整日志在 {log_dir}\\install.log；到这台机器上手动运行 strata launch 看具体报错")
+def next_for(cls: str, data_dir: str = "", log_dir: str = "", *, lang: str = "zh") -> str:
+    """面向用户的下一步。目录和原始错误只写安装日志。"""
+    steps = {
+        "network": ("请检查 Agent Computer 的网络连接后重试。", "Check the Agent Computer’s network connection and try again."),
+        "disk": ("请清出安装所需的磁盘空间后重试。", "Free up the required disk space and try again."),
+        "permission": ("请确认当前用户有权写入安装位置。", "Make sure your account can write to the installation folder."),
+        "gpu_unsupported": ("请添加云端模型或使用朋友的算力链接。", "Add a cloud model or use a compute link from a friend."),
+        "os_version": ("请升级 Agent Computer 的系统后重试。", "Update the Agent Computer’s operating system and try again."),
+        "memory": ("换个小一点的模型，或使用朋友的算力链接。", "Choose a smaller model or use a compute link from a friend."),
+        "manual_model": ("请先在 Agent Computer 上准备好模型文件。", "Prepare the model files on the Agent Computer first."),
+        "startup": ("请关闭占用显存或内存的程序后重试。", "Close other programs using GPU or system memory and try again."),
+        "cancelled": ("重试时可以继续下载。", "Retry to resume the download."),
+    }
+    zh, en = steps.get(cls, ("请重新检查安装条件。", "Check the installation requirements again."))
+    return en if lang == "en" else zh
 
 
 def _decode_output(raw: bytes) -> str:
@@ -286,8 +303,8 @@ def data_dir(env) -> str:
 
 def make_plan(info: dict, env, want_model: str = "", port: int = 18099) -> dict:
     """和 install_engine.sh --plan 同样的字段。ok=False 时 reason / class / next 说清楚为什么、接下来怎么办。"""
-    dd = data_dir(env)
-    logs = os.path.join(dd, "logs")
+    lang = _install_lang(env)
+    en = lang == "en"
     out = {"ok": False, "model": "", "label": "", "family": "", "strata_model": "", "download_gb": 0, "disk_need_gb": 0, "download_minutes": 0, "prepare_minutes": 0,
            # gpu 只报真名：支持的卡报支持的，不支持的卡（Intel / Radeon 核显 / Windows on ARM 的集显）也报出来（各端要显示「这台电脑的显卡是 X，装不了」）；
            # 无头无显卡云机读不到适配器，才是空串
@@ -296,7 +313,7 @@ def make_plan(info: dict, env, want_model: str = "", port: int = 18099) -> dict:
            "unified_memory": False, "context": 0, "service": "runkey", "class": "", "next": ""}
 
     def fail(reason: str, cls: str, nxt: str = ""):
-        out.update(ok=False, reason=reason, **{"class": cls}, next=nxt or next_for(cls, dd, logs), text="", model="")
+        out.update(ok=False, reason=reason, **{"class": cls}, next=nxt or next_for(cls, lang=lang), text="", model="")
         return out
 
     dl_mbps = float(env.get("ENGINE_DL_MBPS") or 16.7)
@@ -305,15 +322,21 @@ def make_plan(info: dict, env, want_model: str = "", port: int = 18099) -> dict:
     out["context"] = int(env.get("ENGINE_CONTEXT") or 131072)
     out["prepare_minutes"] = prep
     if info["os"] != "Windows":
-        return fail(f"这是 Windows 版的安装器，当前系统是 {info['os']}", "gpu_unsupported")
+        return fail(f"This installer requires Windows. The Agent Computer runs {info['os']}." if en else
+                    f"此安装程序适用于 Windows，Agent Computer 当前使用 {info['os']}。", "gpu_unsupported")
     if info["arch"] != "AMD64":
-        return fail(f"这台电脑是 {info['arch']}（Windows on ARM）：Strata 没有 ARM 处理器的引擎，只支持 Intel / AMD 处理器的 Windows 电脑", "gpu_unsupported")
+        return fail(f"The Agent Computer uses {info['arch']}. The Windows engine requires a 64-bit Intel or AMD processor." if en else
+                    f"Agent Computer 使用 {info['arch']} 处理器，Windows 版推理引擎需要 64 位 Intel 或 AMD 处理器。", "gpu_unsupported")
     if info["win_major"] < 10:
-        return fail("Windows 版本太旧：Strata 要 Windows 10 或 11（64 位）", "os_version")
+        return fail("The engine requires 64-bit Windows 10 or 11." if en else "推理引擎需要 64 位 Windows 10 或 11。", "os_version")
     if info["gpu_count"] == 0:
-        if info["bad_gpu"]:
-            return fail(f"这台电脑的显卡 {info['bad_gpu']} 不在 Strata 的 Windows 支持清单里（NVIDIA RTX 30 / 40 / 50，AMD RX 6000 / 7000 / 9000、Ryzen AI Max；Intel 显卡没有 Windows 引擎）", "gpu_unsupported")
-        return fail("没检测到 Strata 在 Windows 上支持的显卡（NVIDIA RTX 30 / 40 / 50，或 AMD RX 6000 / 7000 / 9000、Ryzen AI Max；Intel 显卡没有 Windows 引擎）", "gpu_unsupported")
+        gpu = info["bad_gpu"]
+        supported = "NVIDIA RTX 30 / 40 / 50, AMD RX 6000 / 7000 / 9000, Ryzen AI Max"
+        if en:
+            reason = f"The Agent Computer’s {gpu} GPU is unsupported." if gpu else "No supported GPU was detected on the Agent Computer."
+            return fail(f"{reason} Supported GPUs: {supported}.", "gpu_unsupported")
+        reason = f"Agent Computer 的显卡 {gpu} 暂不受支持。" if gpu else "未检测到受支持的显卡。"
+        return fail(f"{reason}支持的显卡有 {supported}。", "gpu_unsupported")
     unified = bool(STRIX.search(info["gpu"]))
     out["unified_memory"] = unified
     vram_gb = 0 if unified else out["vram_gb"]
@@ -321,13 +344,17 @@ def make_plan(info: dict, env, want_model: str = "", port: int = 18099) -> dict:
     if want_model:
         row = plan_row(want_model)
         if not row:
-            return fail(f"不认识的模型 {want_model}（可选：{' / '.join(r[0] for r in PLAN_TABLE)}）", "unknown", "换成可选的模型 id 重试")
+            return fail(f"Model {want_model} is unavailable." if en else f"模型 {want_model} 不可用。", "unknown",
+                        "Choose an available model." if en else "请选择可用的模型。")
     else:
         mid = plan_pick(mem, vram_gb)
         if not mid:
-            return fail(f"内存 {mem} GB、显存 {vram_gb} GB 太少：Strata 最小的模型也要内存加显存约 32 GB（或 32 GB 内存）", "memory")
+            return fail(f"The Agent Computer has {mem} GB of memory and {vram_gb} GB of GPU memory. The smallest model needs about 32 GB combined." if en else
+                        f"内存 {mem} GB、显存 {vram_gb} GB 太少，最小的模型需要两者合计约 32 GB。", "memory")
         row = plan_row(mid)
     mid, family, smodel, label, dl_gb, need_gb, arena_gb, memtot = row
+    if en:
+        label = label.partition("（")[0]
     have = mem + (vram_gb if memtot else 0)
     low_ram = have < need_gb
     total_gb = dl_gb + EXTRA_DL_GB
@@ -335,19 +362,26 @@ def make_plan(info: dict, env, want_model: str = "", port: int = 18099) -> dict:
     dl_min = math.ceil(total_gb * 1000 / dl_mbps / 60)
     minutes = dl_min + prep
     per_min = f"{dl_mbps * 60 / 1000:.1f}"
-    text = (f"装 Strata 和 {label}：要下载约 {math.ceil(total_gb)} GB，按每分钟约 {per_min} GB 算要 {dl_min} 分钟；装依赖、准备模型和首次加载再约 {prep} 分钟，合计约 {minutes} 分钟。磁盘要留 {disk_need} GB。")
+    text = (f"Install the engine and {label}. Download {math.ceil(total_gb)} GB at about {per_min} GB/min ({dl_min} min), "
+            f"then allow {prep} min for setup. Total: about {minutes} min and {disk_need} GB of disk space." if en else
+            f"安装推理引擎和 {label} 需下载约 {math.ceil(total_gb)} GB。按每分钟 {per_min} GB 计算，下载约 {dl_min} 分钟，"
+            f"准备和加载模型约 {prep} 分钟，共约 {minutes} 分钟。需要 {disk_need} GB 磁盘空间。")
     if low_ram:
-        text += f"内存 {mem} GB 比这个模型要的 {need_gb:g} GB 少，Strata 会从硬盘读一部分专家，回答会慢一些。"
+        text += (f" The Agent Computer has {mem} GB of the {need_gb:g} GB needed. Reading part of the model from disk will slow replies." if en else
+                 f"内存有 {mem} GB，低于模型需要的 {need_gb:g} GB。部分模型数据将从磁盘读取，回复会较慢。")
     if vram_gb < 12 and not unified:
-        text += "显存不到 12 GB：能跑，但大部分专家在 CPU 上算，比较慢。"
+        text += (" With less than 12 GB of GPU memory, the CPU does more work and replies take longer." if en else
+                 "显存不到 12 GB，大部分计算由 CPU 完成，回复会较慢。")
     if info["vendor"] == "amd":
-        text += "AMD 显卡走 HIP 引擎。"
+        text += " AMD GPUs use HIP." if en else "AMD 显卡使用 HIP 引擎。"
     if unified:
-        text += "这是 Ryzen AI Max：显存就是内存，Windows 里要在 AMD 驱动里给显卡分够内存（上游建议 64 GB 以上）。"
+        text += (" Ryzen AI Max uses shared memory. Allocate at least 64 GB to the GPU in the AMD driver if possible." if en else
+                 "Ryzen AI Max 的显存就是内存，建议在 AMD 驱动里为显卡分配至少 64 GB。")
     out.update(model=mid, label=label, family=family, strata_model=smodel, download_gb=math.ceil(total_gb), disk_need_gb=disk_need, download_minutes=dl_min,
                minutes=minutes, low_ram=low_ram, text=text, ok=True)
     if info["disk_gb"] < disk_need:
-        return fail(f"磁盘只剩 {info['disk_gb']} GB，装 {label} 要约 {disk_need} GB", "disk")
+        return fail(f"The Agent Computer has {info['disk_gb']} GB free. Installing {label} requires about {disk_need} GB." if en else
+                    f"磁盘只剩 {info['disk_gb']} GB，装 {label} 要约 {disk_need} GB。", "disk")
     return out
 
 
@@ -415,6 +449,8 @@ class Installer:
     def __init__(self, env, emit=None, run=_run, popen=subprocess.Popen, fetch=None, probe=_probe, sleep=time.sleep, now=time.time):
         # 镜像 / 代理：进程 env 里有、传进来的 env 没写的补上（install.ps1 的 e2 和 strata launch 都从 self.env 出发）
         self.env = {**{k: os.environ[k] for k in MIRROR_ENV if os.environ.get(k)}, **(env or {})}
+        self.lang = _install_lang(self.env)
+        self.en = self.lang == "en"
         self.run, self.popen, self.probe, self.sleep, self.now = run, popen, probe, sleep, now
         self.emit = emit or (lambda s: print(s, flush=True))
         self.fetch = fetch or self._fetch
@@ -472,7 +508,7 @@ class Installer:
                 if now - last_change >= stall_s:
                     done_gb = round(max((kb - base) * 1024 / 1e9, 0), 1)
                     self.progress(stage, done_gb=done_gb,
-                                  text=f"{int(now - last_change)} 秒没有任何字节增长，下载卡住了（不是慢：检查网络 / 代理或 STRATA_FEED 镜像后重试）")
+                                  text=f"Download stalled for {int(now - last_change)} seconds." if self.en else f"下载已停滞 {int(now - last_change)} 秒。")
                     return False
             else:
                 last_kb, last_change = kb, now
@@ -481,8 +517,7 @@ class Installer:
             done_gb = round(max((kb - base) * 1024 / 1e9, 0), 1)
             mbps = round(max((kb - hist[0][1]) * 1024 / 1e6 / dt, 0), 1)
             if total is None:
-                what = " Strata Terminal 和引擎包" if stage == "download" else ""
-                text = f"正在下载{what}，已下 {done_gb} GB，当前 {mbps} MB/s（这一段上游没给总大小，先不报还要多久）"
+                text = f"Downloaded {done_gb} GB at {mbps} MB/s." if self.en else f"已下载 {done_gb} GB，当前 {mbps} MB/s。"
                 if text == last_text and now - last_emit < 60:
                     continue
                 last_text, last_emit = text, now
@@ -491,14 +526,17 @@ class Installer:
             left = max(total - done_gb, 0)
             percent = min(int(done_gb * 100 / total) if total > 0 else 0, 100)
             if left <= total * 0.03:
-                text = f"已下 {done_gb} GB，下载基本完成，正在装依赖和准备模型，还要约 {extra_min} 分钟"
+                text = (f"Downloaded {done_gb} GB. Preparing the model, about {extra_min} min left." if self.en else
+                        f"已下载 {done_gb} GB，正在准备模型，还需约 {extra_min} 分钟。")
                 eta = extra_min
             elif mbps < 0.5:
                 eta = math.ceil(left * 1000 / (dl_mbps or float(self.env.get("ENGINE_DL_MBPS") or 16.7)) / 60) + extra_min
-                text = f"已下 {done_gb} / {math.ceil(total)} GB，这会儿没在下载（在解压或校验），按每分钟 1 GB 算还要约 {eta} 分钟"
+                text = (f"Downloaded {done_gb} of {math.ceil(total)} GB. About {eta} min left." if self.en else
+                        f"已下载 {done_gb} / {math.ceil(total)} GB，还需约 {eta} 分钟。")
             else:
                 eta = math.ceil(left * 1000 / mbps / 60) + extra_min
-                text = f"已下 {done_gb} / {math.ceil(total)} GB，当前 {mbps} MB/s，还要约 {eta} 分钟"
+                text = (f"Downloaded {done_gb} of {math.ceil(total)} GB at {mbps} MB/s. About {eta} min left." if self.en else
+                        f"已下载 {done_gb} / {math.ceil(total)} GB，当前 {mbps} MB/s，还需约 {eta} 分钟。")
             if text == last_text and now - last_emit < 60:
                 continue
             last_text, last_emit = text, now
@@ -511,14 +549,19 @@ class Installer:
         try:
             stopped = oscompat.stop_tree(p.pid)
             if p.poll() is None or not stopped:
-                say("  警告：无法确认安装进程已停止，它可能还在后台跑")
+                say("Could not confirm that background installation stopped." if self.en else "无法确认后台安装是否已停止。")
         except (OSError, subprocess.SubprocessError) as e:
-            say(f"  警告：停止安装进程失败，它可能还在后台跑（{e}）")
+            print(f"Could not stop installer: {e}", file=sys.stderr)
+            say("Could not stop background installation." if self.en else "未能停止后台安装。")
 
     def die(self, cls: str, msg: str) -> int:
-        self.emit("FAILURE:" + json.dumps({"step": self.step_cur or "detect", "class": cls, "next": next_for(cls, self.dd, self.logs)}, ensure_ascii=False))
-        self.emit(f"STEP:fail:{self.step_cur or 'detect'}:{msg}")
-        print(f"错误：{msg}", file=sys.stderr)
+        self.emit("FAILURE:" + json.dumps({"step": self.step_cur or "detect", "class": cls, "next": next_for(cls, lang=self.lang)}, ensure_ascii=False))
+        zh, en = {"network": ("下载未完成。", "Download incomplete."), "disk": ("磁盘空间不足。", "Not enough disk space."),
+                  "permission": ("没有安装权限。", "Installation permission denied."), "startup": ("引擎启动失败。", "Engine startup failed."),
+                  "memory": ("内存不足。", "Not enough memory.")}.get(cls, ("引擎安装失败。", "Engine installation failed."))
+        summary = en if self.en else zh
+        self.emit(f"STEP:fail:{self.step_cur or 'detect'}:{summary}")
+        print(msg, file=sys.stderr)
         return 1
 
     # ---- 卸载标记（字段和 install_engine.sh 的 write_marker 一致，多一个 path_entry / 启动项 Run 键）----
@@ -593,13 +636,13 @@ class Installer:
         self.emit_orig = self.emit
         if plan_only:
             self.emit = lambda s: None
-        self.step("detect", "检测系统、显卡、显存、内存、磁盘")
+        self.step("detect", "Checking the Agent Computer’s hardware and disk space" if self.en else "检查 Agent Computer 的硬件和磁盘空间")
         info = detect(self.env, self.run)
-        say(f"  系统：windows-{info['arch']}，显卡：{info['gpu_count']} 张" + (f"，最大 {info['gpu']} {(info['vram_mb'] + 512) // 1024} GB（{info['vendor']}）" if info["gpu"] else "")
-            + f"；内存：{info['mem_gb']} GB；可用磁盘：{info['disk_gb']} GB")
+        say(f"Windows {info['arch']} · GPU × {info['gpu_count']} {info['gpu']} · RAM {info['mem_gb']} GB · "
+            + (f"{info['disk_gb']} GB free" if self.en else f"磁盘可用 {info['disk_gb']} GB"))
         already = (not dry) and (not info["hooked"]) and self.probe(port)
         self.done("detect")
-        self.step("plan", "按内存和显存选模型")
+        self.step("plan", "Choosing a model for the available memory" if self.en else "按内存和显存选模型")
         plan = make_plan(info, self.env, want, port)
         plan["already_running"] = already
         if plan_only:
@@ -609,11 +652,11 @@ class Installer:
         if not plan["ok"]:
             self.emit("FAILURE:" + json.dumps({"step": "plan", "class": plan["class"] or "unknown", "next": plan["next"]}, ensure_ascii=False))
             self.emit(f"STEP:fail:plan:{plan['reason']}")
-            print(f"错误：{plan['reason']}", file=sys.stderr)
+            print(plan["reason"], file=sys.stderr)
             return 1
-        say(f"  选中：{plan['label']}（{plan['model']}）。{plan['text']}")
+        say(plan["text"])
         if already:
-            say(f"  127.0.0.1:{port} 已经有引擎在响应 /v1/models，不重复安装")
+            say("The engine is already running." if self.en else "推理引擎已在运行。")
             for s in ("plan", "terminal", "model", "unit", "wait"):
                 self.done(s)
             return 0
@@ -640,13 +683,13 @@ class Installer:
         pre = os.path.isfile(self.strata) or os.path.isdir(self.dd)
         self.fresh = old if isinstance(old, bool) else not pre
         # terminal
-        self.step("terminal", f"安装 Strata Terminal 到 {self.dd}")
+        self.step("terminal", "Installing the inference engine" if self.en else "安装推理引擎")
         say(mirror_note(env))  # 排障入口：这次装到底走哪个源（失败在下载之前时，日志里就只剩这一行说话）
         if env.get("ENGINE_FAKE_INSTALL") == "1":
             say("  [fake] 跳过真下载，用 PATH 里的假 strata")
             self.strata = shutil.which("strata") or self.strata
         elif os.path.isfile(self.strata):
-            say("  已有 Strata Terminal，跳过")
+            say("Already installed." if self.en else "已安装，跳过这一步。")
         elif dry:
             say(f"  [dry-run] 下载 {env.get('STRATA_FEED') or DEFAULT_FEED}/install.ps1 并用 PowerShell 运行（装进 {self.dd}，不要管理员）")
         else:
@@ -655,7 +698,7 @@ class Installer:
             try:
                 self.fetch(f"{feed}/install.ps1", tmp)
             except Exception as e:  # noqa: BLE001
-                return self.die(classify(str(e)) if classify(str(e)) != "unknown" else "network", f"装 Strata Terminal 没成功（下载 {feed}/install.ps1 失败：{e}）")
+                return self.die(classify(str(e)) if classify(str(e)) != "unknown" else "network", f"Engine installer download failed: {e}")
             e2 = {**os.environ, **env, "STRATA_FEED": feed, "STRATA_DATA_DIR": self.dd}
             # 后台跑 install.ps1 + watch_download 盯落盘：这一段原来全程静默（前台等，几分钟里前端只有一句 STEP:start:terminal）。
             # 输出进 install.log（和 strata launch 同一份），stdout 只留 STEP / PROGRESS 协议行。
@@ -669,23 +712,24 @@ class Installer:
                 ok = self.watch_download(p, stage_of("terminal"), dl_tick)
             if not ok:
                 self._stop_stalled(p)
-                return self.die("network", f"下载 Strata 安装脚本卡住了：连续 {int(float(env.get('ENGINE_STALL_S') or 120))} 秒没有任何字节增长。"
-                                           f"检查网络 / 代理，或把 STRATA_FEED 配成国内镜像后重试（默认从 {feed} 下）")
+                return self.die("network", "Engine download stalled.")
             rc = p.wait()
             if rc != 0:
                 try:
                     why = ([x for x in open(log, encoding="utf-8", errors="replace").read().splitlines() if x.strip()] or [""])[-1][:240]
                 except OSError:
                     why = ""
-                return self.die(classify(why) if classify(why) != "unknown" else "network", f"装 Strata Terminal 没成功（install.ps1 退出码 {rc}）：{why}")
+                return self.die(classify(why) if classify(why) != "unknown" else "network", f"Engine installer exited with {rc}: {why}")
         if not dry:
             self.write_marker("none", "", plan)
         self.done("terminal")
         # model
-        self.step("model", f"下载引擎和 {plan['label']}（约 {plan['download_gb']} GB，这一步最久）")
+        self.step("model", f"Downloading {plan['label']} (about {plan['download_gb']} GB)" if self.en else
+                  f"下载引擎和 {plan['label']}（约 {plan['download_gb']} GB）")
         # 初始 PROGRESS 必须是这一步的第一条输出：原来第一行要等一个 prog_s（10 秒）的 sleep 之后才出现，前端那 10 秒是空白
         if not dry:
-            self.progress(stage_of("model"), done_gb=0.0, percent=0, text=f"开始下载模型 {plan['label']}（约 {plan['download_gb']} GB），先准备下载环境")
+            self.progress(stage_of("model"), done_gb=0.0, percent=0, text=f"Preparing to download {plan['label']} (about {plan['download_gb']} GB)." if self.en else
+                          f"开始下载模型 {plan['label']}（约 {plan['download_gb']} GB）。")
         cmd = self.run_cmd(plan, family, smodel, context, parallel, port)
         log = os.path.join(self.logs, "install.log")
         if dry:
@@ -701,8 +745,7 @@ class Installer:
                 ok = self.watch_download(p, stage_of("model"), prog_s, total, prep, dl_mbps)
             if not ok:
                 self._stop_stalled(p)
-                return self.die("network", f"下载模型卡住了：连续 {int(float(env.get('ENGINE_STALL_S') or 300))} 秒没有任何字节增长（不是慢）。"
-                                           "检查网络 / 代理，或换个下载源（ENGINE_SOURCE=huggingface/modelscope）后重试，已经下好的部分会接着下")
+                return self.die("network", "Model download stalled.")
             rc = p.wait()
             if rc != 0:
                 try:
@@ -710,20 +753,21 @@ class Installer:
                     why = (lines[-1] if lines else "")[:240]
                 except OSError:
                     why = ""
-                return self.die(classify(why), f"strata launch 没成功（退出码 {rc}）：{why or '没有输出'}；完整日志在 {log}。重试会接着已经下好的部分继续")
+                return self.die(classify(why), f"Engine launch exited with {rc}: {why}")
         self.done("model")
         # unit：登录时重新拉起
-        self.step("unit", f"写登录启动项 {RUN_KEY}\\{RUN_NAME}")
+        self.step("unit", "Setting up automatic startup" if self.en else "设置登录时自动启动")
         if dry:
             say(f"  [dry-run] reg add {RUN_KEY} /v {RUN_NAME} /t REG_SZ /d {self.run_value()} /f")
         else:
             rc, out = self.run(["reg", "add", RUN_KEY, "/v", RUN_NAME, "/t", "REG_SZ", "/d", self.run_value(), "/f"], 30)
             if rc != 0:
-                say("  警告：登录启动项没写成功：重新登录后引擎不会自动拉起，手动运行 strata launch --preset familiar-engine 即可")
+                say("Automatic startup could not be enabled. Start the engine manually after signing in." if self.en else
+                    "未能设置自动启动，下次登录后请手动启动推理引擎。")
             self.write_marker("runkey", RUN_NAME, plan)
         self.done("unit")
         # wait
-        self.step("wait", f"等 http://127.0.0.1:{port}/v1/models 有响应（最多 {wait_s}s，模型要加载）")
+        self.step("wait", "Loading the model" if self.en else "加载模型")
         if dry:
             say(f"  [dry-run] 每 5 s 探一次，200 即完成；超时就报 STEP:fail:wait 并提示看 {self.logs}\\serve.log")
         else:
@@ -735,17 +779,18 @@ class Installer:
                 if t >= nxt:
                     # 这一段不下载（重心是把模型读进显存）：不写 mbps —— 没在下载时写 0 会让人以为卡住了
                     self.progress(stage_of("wait"), done_gb=math.ceil(total), total_gb=math.ceil(total), eta_min=(180 - t + 59) // 60 if t < 180 else 1,
-                                  percent=100, text=f"下载和准备都好了，正在第一次加载模型（Strata 说一般 1–3 分钟），已等 {t} 秒")
+                                  percent=100, text=f"Loading the model for the first time ({t} s)." if self.en else f"正在首次加载模型，已用 {t} 秒。")
                     nxt = t + int(prog_s * 3)
                 self.sleep(5)
                 t += 5
             if not ok:
-                return self.die("startup", f"等了 {wait_s}s 引擎还没响应；看 {self.logs}\\serve.log")
+                return self.die("startup", f"Engine did not respond within {wait_s} seconds.")
         self.done("wait")
         # 最后一行 stage=done：前端按 percent=100 收进度条，不用自己判断「STEP:done:wait 之后还算不算在装」
         if not dry:
-            self.progress("done", idx=len(STEP_IDS), done_gb=math.ceil(total), total_gb=math.ceil(total), percent=100, text="引擎装好并已就绪")
-        say(f"完成：Strata 在 http://127.0.0.1:{port}/v1 提供 {plan['label']}；回到 App 重新检测即可登记成模型来源")
+            self.progress("done", idx=len(STEP_IDS), done_gb=math.ceil(total), total_gb=math.ceil(total), percent=100, text="The engine is ready." if self.en else "推理引擎已就绪。")
+        say(f"{plan['label']} is ready. Scan again in Familiar to add it as a model source." if self.en else
+            f"{plan['label']} 已就绪。请回到 Familiar 重新检测，添加模型来源。")
         return 0
 
 

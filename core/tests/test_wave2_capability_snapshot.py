@@ -14,6 +14,9 @@ pytestmark = pytest.mark.real_edition
 
 @pytest.fixture
 def snapshot_app(app, monkeypatch):
+    from pam.model import concurrency
+
+    monkeypatch.setattr(concurrency, "model_capacity", lambda app=None: 3)
     app.nodes.register("mac-1", "MacBook", "macos", [{"name": "exec.run"}])
     app.nodes.attach("mac-1", lambda *_a, **_k: None)
     workers = app.agent_workers
@@ -131,6 +134,9 @@ def test_supervisor_snapshot_never_leaks_other_sessions_subagents_or_worker_task
 
 
 def test_load_snapshot_reports_unknown_physical_max_and_available_as_none(app, monkeypatch):
+    from pam.model import concurrency
+
+    monkeypatch.setattr(concurrency, "model_capacity", lambda app=None: 3)
     monkeypatch.setattr(app.llm, "gate", SimpleNamespace(status=lambda: {"backends": [{
         "backend": "platform", "resource_id": "res_unknown", "capacity_set": 3,
         "in_flight": {"user": 1, "delegated": 1}, "queued": {"user": 0, "delegated": 1},
@@ -138,7 +144,7 @@ def test_load_snapshot_reports_unknown_physical_max_and_available_as_none(app, m
     }]}), raising=False)
     load = cap.facts_from_app(app, audience="chat", session_id="main").load[0]
     assert load["physical_max"] is None  # 不拿 capacity_set 冒充物理上限
-    assert load["available"] is None  # 未知可用量照实报 None，不按 capacity_set 估算
+    assert load["available"] == 1  # 权威 available 由 concurrency.available(active=2, fg_reserve=0, M=3) 算出
     assert load["max_concurrency"] == 3 and load["active"] == 2 and load["queued"] == 1
 
     monkeypatch.setattr(app, "resource_leases", SimpleNamespace(
@@ -149,7 +155,8 @@ def test_load_snapshot_reports_unknown_physical_max_and_available_as_none(app, m
         "in_flight": {"user": 0}, "queued": {}, "available": 4, "capacity_basis": "set",
     }]}), raising=False)
     leased = cap.facts_from_app(app, audience="chat", session_id="main").load[0]
-    assert leased["physical_max"] == 6 and leased["available"] == 4
+    assert leased["physical_max"] == 6 and leased["fg_reserve"] == 1
+    assert leased["available"] == 3  # res_lease 独立计算：min(上限 8, 物理 6, 门余量 4) - 前台预留 1
 
 
 def test_offline_or_reconnecting_worker_has_zero_available():

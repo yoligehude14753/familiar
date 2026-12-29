@@ -18,6 +18,7 @@ def test_old_database_gets_missing_columns_on_open(tmp_path):
     path = tmp_path / "pam.db"
     DB(path).close()
     with sqlite3.connect(path) as conn:
+        conn.execute("DROP INDEX ix_runs_queued_ready")  # 没有 ready_at 的库也没有依赖它的队列索引
         for table, columns in DROPPED.items():
             for column in columns:
                 conn.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
@@ -28,6 +29,7 @@ def test_old_database_gets_missing_columns_on_open(tmp_path):
         assert set(columns) <= _columns(path, table), table
 
     reopened = DB(path)
+    assert {r["name"] for r in reopened.all("PRAGMA index_list(task_runs)")} >= {"ix_runs_queued_ready", "ix_runs_job_status"}
     reopened.conn.execute("INSERT INTO browser_windows(task_id, session_id, title, status, created_at, updated_at) VALUES('t1', 's1', '窗口', 'open', 0, 0)")
     assert reopened.one("SELECT unattended FROM browser_windows WHERE task_id='t1'")["unattended"] == 0
     reopened.close()

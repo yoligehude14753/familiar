@@ -9,6 +9,8 @@
 // 「用户碰没碰屏」的检测（MainShare.Presence.idle / userEvent）不变，只是多一个粗分类 [UserState] 当输入。
 package dev.yoli.pam.hands
 
+import dev.yoli.pam.R
+
 enum class HelperState {
     /** 有后台屏能力：助手在跑，或配对过、可以拉起（拉起 / 建屏失败时用 [DISPLAY_FAILED] 重判） */
     READY,
@@ -110,27 +112,21 @@ object ScreenPolicy {
         else -> Consent.DECLINED
     }
 
-    // ── 用户看得到的话：固定句子，叫法按术语表（「手机后台屏」；不出现内部术语、不用「配对码」）。开启路径是设置里「权限 › 手机操作」那一行。 ──
-    const val ENABLE_PATH = "到「设置 › 权限 › 手机操作」完成开启后，这类任务就在手机后台屏上做，不占用你的屏幕"
-
-    fun askText(r: ScreenReason): String = when (r) {
-        ScreenReason.NO_HELPER -> "手机后台屏还没开启，这件事只能占用你正在用的屏幕来做，现在可以吗？（$ENABLE_PATH）"
-        ScreenReason.DISPLAY_FAILED -> "手机后台屏这次没能建起来，这件事只能占用你正在用的屏幕来做，现在可以吗？"
-        ScreenReason.MAIN_ONLY_APP -> "这个 App 不能在手机后台屏上做，要占用你的屏幕，现在可以吗？"
+    fun askText(r: ScreenReason, why: ForegroundApps.Why? = null): String = when (r) {
+        ScreenReason.NO_HELPER -> phoneText(R.string.phone_step_ask_disabled)
+        ScreenReason.DISPLAY_FAILED -> phoneText(R.string.phone_step_ask_failed)
+        ScreenReason.MAIN_ONLY_APP -> when {
+            why == null -> phoneText(R.string.phone_step_ask_main)
+            why.learned -> phoneText(R.string.phone_step_ask_black, phoneAppName(why.app))
+            else -> phoneText(R.string.phone_step_ask_protected, phoneAppName(why.app))
+        }
     }
 
-    /** 带上是哪个 App、为什么的询问句；[why] 为 null（不知道哪个 App）退回 [askText]。学到的那种说明怎么重置，用户才知道这条记录能改。 */
-    fun askText(r: ScreenReason, why: ForegroundApps.Why?): String = when {
-        r != ScreenReason.MAIN_ONLY_APP || why == null -> askText(r)
-        why.learned -> "「${why.app}」之前在手机后台屏上打开时画面是黑的，所以这次先问你：要占用你正在用的屏幕来做，现在可以吗？（记录 3 天后自动作废，也可以在「设置 › 权限」里重置）"
-        else -> "「${why.app}」在手机后台屏上会被系统防截屏、看不到画面，只能占用你正在用的屏幕来做，现在可以吗？"
-    }
-
-    fun refuseText(r: ScreenReason): String = when (r) {
-        ScreenReason.NO_HELPER -> "Familiar 没有占用你的屏幕：手机后台屏还没开启。$ENABLE_PATH；或者回一句「现在可以」，这次先在屏幕上做。"
-        ScreenReason.DISPLAY_FAILED -> "Familiar 没有占用你的屏幕：手机后台屏这次没能建起来。稍后再试一次，或者回一句「现在可以」，这次先在屏幕上做。"
-        ScreenReason.MAIN_ONLY_APP -> "Familiar 没有占用你的屏幕：这个 App 只能在屏幕前台做。等你空下来，回一句「现在可以」我就开始。"
-    }
+    fun refuseText(r: ScreenReason): String = phoneText(when (r) {
+        ScreenReason.NO_HELPER -> R.string.phone_step_refuse_disabled
+        ScreenReason.DISPLAY_FAILED -> R.string.phone_step_refuse_failed
+        ScreenReason.MAIN_ONLY_APP -> R.string.phone_step_refuse_main
+    })
 }
 
 /**

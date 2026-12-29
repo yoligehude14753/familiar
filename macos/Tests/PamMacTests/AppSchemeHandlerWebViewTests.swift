@@ -81,7 +81,8 @@ final class AppSchemeHandlerWebViewTests: XCTestCase {
         for kind in ["img-src", "media-src", "frame-src"] {
             XCTAssertTrue(csp.contains("\(kind) 'self' data: blob: http://127.0.0.1:18820 https://example.test"), csp)
         }
-        XCTAssertTrue(csp.contains("script-src 'self';"))
+        XCTAssertTrue(csp.contains("script-src 'self' 'unsafe-inline' blob:;"), csp)
+        XCTAssertTrue(csp.contains("https://player.bilibili.com"), csp)
         XCTAssertFalse(csp.contains("relay.example"))
     }
 

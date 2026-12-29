@@ -198,7 +198,8 @@ class Heavy:
 
     async def _once(self, job: R.Job, fn: Callable[..., Any], args: tuple, sp: R.KindSpec) -> Any:
         reg = self.jm.registry
-        if sp.where == "process":
+        if sp.where == "process" and job.kind != "forget_scan":
+            # forget_scan 是用户在等的前台删除/遗忘 RPC 拆分出的子进程扫描，不再按后台重活每张表等 5s calm()
             await self.jm.app.loop_monitor.calm()  # 忙就先等一等（到点仍忙也照跑）
         quota = self.jm.resources
         ticket = await quota.acquire(sp.resource, job.job_id) if sp.resource else None
@@ -208,7 +209,7 @@ class Heavy:
             res: Any = _UNSET
             scope = anyio.move_on_after(sp.timeout_s)
             with scope:
-                res = await self._call(fn, args, sp)
+                res = await self._call(fn, args, sp, job.kind)
             if res is _UNSET and scope.cancel_called:
                 raise TimeoutError(f"超时 {sp.timeout_s:g} 秒")
             return await self._deliver(job, res, sp)
@@ -216,8 +217,15 @@ class Heavy:
             if ticket is not None:
                 quota.release(ticket)
 
-    async def _call(self, fn: Callable[..., Any], args: tuple, sp: R.KindSpec) -> Any:
+    async def _call(self, fn: Callable[..., Any], args: tuple, sp: R.KindSpec, kind: str) -> Any:
         if sp.where == "process":
+            if kind == "forget_scan":
+                from ..mem import heavy_workers as hw
+
+                if fn is hw.scan_hits and len(args) == 6 and args[-1] > 1:
+                    return await _parallel_scan([args[:4]], args[4], args[5], batch=False)
+                if fn is hw.scan_hits_batch and len(args) == 3 and args[-1] > 1:
+                    return await _parallel_scan(*args, batch=True)
             return await to_process.run_sync(fn, *args, cancellable=True, limiter=anyio.CapacityLimiter(1))
         if sp.where == "thread":
             return await to_thread.run_sync(fn, *args, abandon_on_cancel=True, limiter=anyio.CapacityLimiter(1))
@@ -255,6 +263,29 @@ class Heavy:
             log.warning("重活登记收尾出错：%s", job.job_id, exc_info=True)
 
 
+async def _parallel_scan(items: list, spec: tuple, workers: int, *, batch: bool):
+    """Core 直接持有所有扫描进程。取消、超时和关停都由同一任务组等到叶进程退出。"""
+    from ..mem import heavy_workers as hw
+
+    limiter = anyio.CapacityLimiter(workers)
+    bundles = await to_process.run_sync(hw.scan_plan, items, workers, batch, cancellable=True, limiter=limiter)
+    parts = []
+
+    async def scan(bundle):
+        parts.extend(await to_process.run_sync(hw.scan_bundle, bundle, spec, cancellable=True, limiter=limiter))
+
+    try:
+        async with anyio.create_task_group() as group:
+            for bundle in bundles:
+                group.start_soon(scan, bundle)
+    except ExceptionGroup as exc:
+        if len(exc.exceptions) == 1:  # 保留原有的 worker_crashed 等分类
+            raise exc.exceptions[0] from exc
+        raise
+    hits = hw.merge_hits(items, parts)
+    return hits if batch else next(iter(hits.values()))
+
+
 class OutputTooLarge(ValueError):
     pass
 
@@ -262,7 +293,7 @@ class OutputTooLarge(ValueError):
 def _classify(e: BaseException) -> tuple[str, str]:
     if isinstance(e, TimeoutError):
         return "timeout", str(e) or "timeout"
-    if isinstance(e, BrokenWorkerProcess):
+    if isinstance(e, BrokenWorkerProcess) or (isinstance(e, ExceptionGroup) and e.subgroup(BrokenWorkerProcess)):
         return "worker_crashed", "子进程崩溃"
     if isinstance(e, OutputTooLarge):
         return "output_too_large", str(e)

@@ -6,5 +6,5 @@
     <string name="apr_line_more_fmt">「%1$s」多一件</string>
     <string name="apr_line_qty_fmt">×%1$d</string>
     <string name="apr_line_keep_one">至少要留一样</string>
-    <string name="apr_line_changed_note">批准后会先回购物车按这里改好，核对合计后再付款。</string>
+    <string name="apr_line_changed_note">批准后会先更新购物车，再按新合计付款。</string>
 </resources>

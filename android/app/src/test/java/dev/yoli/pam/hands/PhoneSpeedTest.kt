@@ -45,6 +45,8 @@ private class SpeedLink(private val replies: List<String>) : PhoneCoreLink {
 private fun req() = PhoneTaskRequest(goal = "看美团订单", runId = "prun_s", appHint = "美团", constraints = NO_CONSTRAINTS, sessionId = NO_SESSION)
 
 class PhoneSpeedTest {
+    @get:org.junit.Rule val strings = PhoneTextRule()
+
     @Test fun settleReturnsOnceEventsGoQuietAndTreeChanged() = runBlocking {
         val c = Clock()
         var walks = 0
@@ -120,7 +122,7 @@ class PhoneSpeedTest {
             override fun timed(step: Int, screenHash: Long, action: String, risk: String?, result: String, ms: Long, t: Map<String, Any>) { phases += t }
         }
         MikaLoop(SpeedPort(), link, trace).run(req(), StopSignal())
-        assertEquals(Triple(1, "点 @e1 「我的」", "美团"), link.progress.single())
+        assertEquals(Triple(1, "点「我的」", "美团"), link.progress.single())
         val t = phases.single()
         assertEquals(0L, t["settle"])
         assertEquals("cap", t["settle_by"])

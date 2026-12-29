@@ -45,7 +45,7 @@ export function holdAvailable(platform: NodeJS.Platform = process.platform, env:
 /** 起持有者的命令：Windows 是隐藏 PowerShell（看护 pid 经环境变量传），Linux 是 systemd-inhibit 拦住 idle/sleep，
  *  它跑的那个 sh 循环同样盯着看护 pid（看护没了就退出，系统随即收回）。这台机器没有可用的持有手段时返回 null。
  *  platform 默认 'win32'：这是这个开关最初的行为，本机核看护起进程时显式传 process.platform。 */
-export function holdCommand(waitPid: number, platform: NodeJS.Platform = 'win32'): HoldCommand | null {
+export function holdCommand(waitPid: number, platform: NodeJS.Platform = 'win32', locale = 'zh'): HoldCommand | null {
   if (platform === 'win32') {
     return {
       cmd: 'powershell.exe',
@@ -56,7 +56,7 @@ export function holdCommand(waitPid: number, platform: NodeJS.Platform = 'win32'
   if (platform !== 'linux' || !holdAvailable('linux')) return null
   return {
     cmd: 'systemd-inhibit',
-    args: ['--what=idle:sleep', '--who=Familiar', '--why=Familiar 正在当主机，设备要随时连得上', '--mode=block',
+    args: ['--what=idle:sleep', '--who=Familiar', /^en/i.test(locale) ? '--why=Keep the Familiar Agent Computer available to other devices' : '--why=让其他设备随时能连接 Familiar Agent Computer', '--mode=block',
       'sh', '-c', `while kill -0 ${waitPid} 2>/dev/null; do sleep 30; done`],
     env: { PAM_KEEP_AWAKE_PID: String(waitPid) },
   }

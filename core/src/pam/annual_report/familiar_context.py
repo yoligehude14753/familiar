@@ -1208,5 +1208,44 @@ def host_scope(app: Any) -> FamiliarContext:
         raise
 
 
+def host_scope_context(app: Any) -> FamiliarContext:
+    """宿主模式取「隐私范围」完整上下文：只读源开关 / 屏蔽目录 / 遗忘清单，不读项目名 / 画像 / 记忆正文。
+
+    发布事务内复核隐私范围变化只认 scope + forgotten 字段（与 census.privacy_scope_fingerprint 同源）；
+    这里不碰大表扫描和画像，避免把整个 collect 塞进数据库写事务里。
+    """
+    token = _STRICT.set(True)
+    try:
+        try:
+            scope = scan_scope(app)
+            forgotten_terms, forgotten_excludes, forgotten_released = _forgotten_snapshot(app)
+        except PrivacyPolicyUnavailable as exc:
+            record_failure(exc.reason)
+            raise
+        except Exception as exc:
+            record_failure("scope_context_failed", error=exc)
+            raise PrivacyPolicyUnavailable(f"scope_context_failed: {type(exc).__name__}") from exc
+    finally:
+        _STRICT.reset(token)
+    ctx = FamiliarContext(
+        blocked_dirs=scope.blocked_dirs,
+        forgotten=forgotten_terms,
+        forgotten_excludes=forgotten_excludes,
+        forgotten_released=forgotten_released,
+        sources_enabled=scope.sources_enabled,
+        sources_disabled=scope.sources_disabled,
+        sources_disabled_devices=scope.sources_disabled_devices,
+        ingest_all_off=scope.ingest_all_off,
+        source_policy_unresolved=scope.source_policy_unresolved,
+        source_policy_blocked=scope.source_policy_blocked,
+    )
+    try:
+        return validate_context(ctx)
+    except PrivacyPolicyUnavailable as exc:
+        record_failure(exc.reason)
+        raise
+
+
 __all__ = ["FamiliarContext", "PrivacyPolicyUnavailable", "collect", "scan_scope",
-           "host_context", "host_scope", "validate_context", "record_failure", "last_failure", "clear_failure"]
+           "host_context", "host_scope", "host_scope_context",
+           "validate_context", "record_failure", "last_failure", "clear_failure"]

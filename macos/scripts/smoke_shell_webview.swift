@@ -101,8 +101,19 @@ final class WKShellProbe: NSObject, WKScriptMessageHandlerWithReply {
         try prepare()
         let state = AppState.shared
         let remote = ["offline", "reset"].contains(scenario)
-        try check(state.showsFirstOpen == !remote && !ShellBinding.current.ownsLocalCore, "启动模式或本机授权不符")
+        // missing-local / missing-token / corrupt 是「本机绑定残缺」夹具：启动时不授权本机核，
+        // 也不在 start() 之前直接判成首次分流（缺令牌 / 损坏的随后由恢复流程转 needs_join）。
+        let brokenBinding = ["missing-local", "missing-token", "corrupt"].contains(scenario)
+        try check(state.showsFirstOpen == (!remote && !brokenBinding) && !ShellBinding.current.ownsLocalCore, "启动模式或本机授权不符")
         if !remote { state.start() } // 无配置应原路返回。离线用例保留会话等待态，不发起登录。
+        if ["missing-token", "corrupt"].contains(scenario) {
+            // 缺令牌 / 损坏的凭据文件由后台恢复流程转 needs_join（真实窗口里由 SwiftUI 观察状态变化重载）；
+            // 这里没有 View 观察者，等状态落定再加载文档，避免按旧 pending 文档判失败。
+            for _ in 0..<100 where !state.showsFirstOpen {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+            }
+            try check(state.showsFirstOpen, "损坏的会话没有进入可恢复状态")
+        }
         coordinator = CoreWebView.Coordinator(state)
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .nonPersistent()
@@ -133,6 +144,13 @@ final class WKShellProbe: NSObject, WKScriptMessageHandlerWithReply {
         }
         actions.append("load@\(elapsed)ms")
         coordinator.loadIfNeeded(force: true)
+        if scenario == "missing-local" {
+            try await wait("btn('立即重试') && window.__PAM_NATIVE__.session_pending && !window.__PAM_NATIVE__.session", requireReady: true)
+            try check(!state.showsFirstOpen && Shell.pageReady && ShellTrust.isEntry(web.url), "缺本机数据时不应授权本机或误报首屏")
+            try check(!actions.contains(where: { $0.hasPrefix("localcore.install@") }) && !SoloCore.agentPresent, "误启动本机安装")
+            print("PASS \(scenario) actionable=\(elapsed)ms page=\(web.url?.absoluteString ?? "nil")")
+            return
+        }
         if scenario.hasSuffix("-link") {
             if scenario != "cold-link" {
                 try await wait("btn('连接我已有')", requireReady: true)

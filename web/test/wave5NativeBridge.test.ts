@@ -29,7 +29,7 @@ import {
 } from '../src/lib/transport/contract'
 import { NativeTransport, createTransport, detectTransportMode } from '../src/lib/transport'
 import { TransportError } from '../src/lib/transport/types'
-import { CoreClient, autoLogin, deviceLogin, platform, deviceFamily } from '../src/lib/client'
+import { CoreClient, autoLogin, cloudReturnLeft, deviceLogin, platform, deviceFamily, remotePrimary } from '../src/lib/client'
 import { browserDownload, dragOut, fetchFile } from '../src/lib/fileFetch'
 import { openTunnelWs } from '../src/lib/tunnel'
 import { freshEvent } from '../src/lib/notifyPrefs'
@@ -545,6 +545,216 @@ test('未知/旧壳与浏览器降级：createTransport 回落到 WebTransport�
   assert.equal(shellAccepts('permissions.blocked_apps.add'), true)
   assert.equal(shellAccepts('permissions.blocked.add'), true)
   assert.ok('ownmachine.ssh.status' in NATIVE_MESSAGES)
+})
+
+test('mac-solo 首连和重放：两种推送顺序都不把回环 primary 变成临时接替', async () => {
+  const base = 'http://127.0.0.1:18840'
+  fake.install({ platform: 'macos' })
+  fake.handler = m => m.method === 'core.status' ? { ok: true, result: { role: 'primary' } } : { ok: true }
+  const c = new CoreClient({ ...androidSession(), base } as any)
+  const states: string[] = []
+  c.onState(info => states.push(info.state))
+  c.start()
+  try {
+    const oldSnapshot = { state: 'local', role: 'local', coreId: 'mac-solo', http_base: base }
+    const hello = { core_id: 'mac-solo', role: 'primary', seq: 1 }
+    g.pamNative.onTransportHello(hello)
+    g.pamNative.onTransportState(oldSnapshot)
+    assert.equal(c.info.role, 'primary')
+    g.pamNative.onTransportState({ state: 'reconnecting' })
+    g.pamNative.onTransportState(oldSnapshot)
+    g.pamNative.onTransportHello(hello)
+    await new Promise<void>(resolve => setImmediate(resolve))
+    assert.equal(c.info.state, 'connected')
+    assert.equal(c.info.role, 'primary')
+    assert.equal(states.includes('local'), false)
+    assert.equal(c.info.backOnCloudAt, 0)
+    assert.equal(remotePrimary(c.info.role, c.httpBase()), false)
+  } finally { c.destroy() }
+})
+
+test('回云时间只来自真实 local 到远端 primary，重连保留来源，回环和 hybrid 不触发', () => {
+  fake.install({ platform: 'windows' })
+  const c = new CoreClient(androidSession() as any)
+  c.start()
+  const connect = (coreId: string, role: string, base: string) => {
+    g.pamNative.onTransportState({ state: role === 'local' ? 'local' : 'connected', role, coreId, http_base: base })
+    g.pamNative.onTransportHello({ coreId, role, seq: 1 })
+  }
+  const fallback = () => connect('mac-local', 'local', 'http://127.0.0.1:18810')
+  try {
+    fallback()
+    assert.equal(c.info.state, 'local')
+    connect('win-solo', 'primary', 'http://localhost:18820')
+    assert.equal(c.info.backOnCloudAt, 0)
+    fallback()
+    connect('hybrid', 'hybrid', 'https://core.example')
+    assert.equal(c.info.backOnCloudAt, 0)
+    fallback()
+    g.pamNative.onTransportState({ state: 'reconnecting' })
+    connect('cloud', 'primary', 'https://core.example')
+    const at = c.info.backOnCloudAt
+    assert.ok(at && at > 0)
+    assert.equal(remotePrimary(c.info.role, c.httpBase()), true)
+    connect('cloud', 'primary', 'https://core.example')
+    assert.equal(c.info.backOnCloudAt, at)
+    connect('mac-solo', 'primary', 'http://[::1]:18840')
+    assert.equal(c.info.backOnCloudAt, 0)
+  } finally { c.destroy() }
+})
+
+test('旧 Mac 壳先发 hello，等真实线路再报回云，重放的远端地址不能套给同名回环主核', async () => {
+  fake.install({ platform: 'macos' })
+  const c = new CoreClient(androidSession() as any)
+  const local = { state: 'local', coreId: 'fallback', via: 'http://127.0.0.1:18810' }
+  const cloud = { state: 'connected', coreId: 'primary', via: 'https://cloud.example' }
+  fake.handler = m => m.method === 'core.status' ? { ok: true, result: { role: 'local' } } : { ok: true }
+  c.start()
+  try {
+    g.pamNative.onTransportHello({ coreId: local.coreId })
+    g.pamNative.onTransportState(local)
+    assert.ok(await until(() => c.info.role === 'local'))
+    g.pamNative.onTransportState({ state: 'reconnecting' })
+    g.pamNative.onTransportHello({ coreId: cloud.coreId, role: 'primary' })
+    g.pamNative.onTransportState(local)
+    assert.equal(c.info.coreId, cloud.coreId)
+    assert.equal(cloudReturnLeft(c.info), 0)
+    g.pamNative.onTransportState(cloud)
+    assert.ok(cloudReturnLeft(c.info) > 0)
+    g.pamNative.onTransportHello({ coreId: local.coreId, role: 'local' })
+    g.pamNative.onTransportState(local)
+    g.pamNative.onTransportState(cloud)
+    g.pamNative.onTransportHello({ coreId: cloud.coreId, role: 'primary' })
+    assert.equal(cloudReturnLeft(c.info), 0)
+    g.pamNative.onTransportState({ ...cloud, via: 'http://127.0.0.1:18840' })
+    assert.equal(cloudReturnLeft(c.info), 0)
+    assert.equal(c.info.backOnCloudAt, 0)
+  } finally { c.destroy() }
+})
+
+test('Mac 同页回切采用握手时间，重放不重置，旧回切时间不能在本机主核展示', () => {
+  fake.install({ platform: 'macos' })
+  const c = new CoreClient(androidSession() as any)
+  c.start()
+  try {
+    const at = Date.now() - 2500
+    const hello = { coreId: 'cloud', role: 'primary', seq: 3, back_on_cloud: at, connection_generation: 3, transport_via: 'https://cloud.example' }
+    g.pamNative.onTransportHello(hello)
+    assert.ok(cloudReturnLeft(c.info) > 0)
+    g.pamNative.onTransportState({ state: 'connected', coreId: 'cloud', http_base: hello.transport_via, connection_generation: 3 })
+    g.pamNative.onTransportHello(hello)
+    assert.equal(c.info.backOnCloudAt, at)
+    assert.equal(cloudReturnLeft(c.info, at + 7999), 1)
+    assert.equal(cloudReturnLeft(c.info, at + 8000), 0)
+    const loopback = 'http://127.0.0.1:18840'
+    g.pamNative.onTransportHello({ ...hello, coreId: 'mac-solo', transport_via: loopback, connection_generation: 4 })
+    g.pamNative.onTransportState({ state: 'connected', role: 'primary', coreId: 'mac-solo', http_base: loopback, connection_generation: 4 })
+    assert.equal(remotePrimary(c.info.role, c.httpBase()), false)
+    g.pamNative.onTransportHello(hello)
+    assert.equal(c.info.coreId, 'mac-solo')
+    assert.equal(cloudReturnLeft(c.info), 0)
+    g.pamNative.onTransportHello({ coreId: 'fallback', role: 'local', connection_generation: 5 })
+    g.pamNative.onTransportHello({ ...hello, connection_generation: 6, back_on_cloud: 0 })
+    assert.equal(cloudReturnLeft(c.info), 0, '原生明确回传 0 时不自行生成时间')
+  } finally { c.destroy() }
+})
+
+test('旧握手迟到的 core.status 不改变下一条同名连接的角色', async () => {
+  fake.install({ platform: 'windows' })
+  let resolve!: (reply: unknown) => void
+  const pending = new Promise(r => { resolve = r })
+  fake.handler = m => m.method === 'core.status' ? pending : { ok: true }
+  const c = new CoreClient(androidSession() as any)
+  c.start()
+  try {
+    g.pamNative.onTransportHello({ coreId: 'same' })
+    g.pamNative.onTransportState({ state: 'reconnecting' })
+    g.pamNative.onTransportHello({ coreId: 'same', role: 'primary' })
+    g.pamNative.onTransportState({ state: 'connected', coreId: 'same', via: 'https://cloud.example' })
+    resolve({ ok: true, result: { role: 'local' } })
+    await new Promise<void>(done => setImmediate(done))
+    assert.equal(c.info.role, 'primary')
+    assert.equal(cloudReturnLeft(c.info), 0)
+  } finally { c.destroy() }
+})
+
+test('Mac 新代次 state 先到时拒绝旧握手，缺角色的同代握手可采用原生补查结果', async () => {
+  fake.install({ platform: 'macos' })
+  let resolve!: (reply: unknown) => void
+  const pending = new Promise(r => { resolve = r })
+  fake.handler = m => m.method === 'core.status' ? pending : { ok: true }
+  const c = new CoreClient(androidSession() as any)
+  const url = 'https://cloud.example'
+  const old = { coreId: 'same', connection_generation: 11, transport_via: 'http://127.0.0.1:18810' }
+  const current = { coreId: 'same', connection_generation: 12, transport_via: url }
+  c.start()
+  try {
+    g.pamNative.onTransportHello(old)
+    g.pamNative.onTransportState({ ...current, state: 'connected', via: url })
+    resolve({ ok: true, result: { role: 'local' } })
+    await new Promise<void>(done => setImmediate(done))
+    assert.notEqual(c.info.role, 'local')
+    g.pamNative.onTransportHello({ ...old, role: 'local' })
+    assert.notEqual(c.info.role, 'local')
+    g.pamNative.onTransportHello(current)
+    const at = Date.now() - 2000
+    g.pamNative.onTransportState({ ...current, state: 'connected', via: url, role: 'primary', back_on_cloud: at })
+    await new Promise<void>(done => setImmediate(done))
+    assert.equal(c.info.role, 'primary')
+    assert.equal(c.info.backOnCloudAt, at)
+    assert.equal(cloudReturnLeft(c.info, at + 2100), 5900)
+  } finally { c.destroy() }
+})
+
+for (const hasRole of [true, false]) test(`浏览器从旧本机核回云并 reset，远端${hasRole ? '握手' : '补查'}确认角色，只给同一绑定恢复一次原始时间`, async () => {
+  let resets = 0
+  let at = 0
+  const original = g.location.reload
+  const session = (host_id: string, base = 'https://cloud.example') =>
+    ({ ...androidSession(), host_id, base, roster: [], refresh_token: 'prt_test' })
+  g.location.reload = () => { resets++; at = Number(sessionStorage.getItem('pam.back_on_cloud.host-a')) }
+  g.WebSocket = class {
+    readyState = 1
+    onopen?: () => void
+    onmessage?: (m: { data: string }) => void
+    constructor(private url: string) { queueMicrotask(() => this.onopen?.()) }
+    send(s: string) {
+      const f = JSON.parse(s)
+      const local = this.url.startsWith('ws://127.')
+      const reply = f.type === 'hello'
+        ? { type: 'hello_ok', core_id: 'same', host_id: f.bound, seq: 1, reset: !local, role: !local && hasRole ? 'primary' : undefined }
+        : { type: 'res', id: f.id, ok: true, result: f.method === 'core.status' ? { role: local ? 'local' : 'primary' } : {} }
+      queueMicrotask(() => this.onmessage?.({ data: JSON.stringify(reply) }))
+    }
+    close() { this.readyState = 3 }
+  }
+  const first = new CoreClient(session('host-a', 'http://127.0.0.1:18810'))
+  const other = new CoreClient(session('host-b'))
+  const restored = new CoreClient(session('host-a'))
+  try {
+    first.start()
+    assert.ok(await until(() => first.info.state === 'local'))
+    const before = Date.now()
+    first.adopt(session('host-a'))
+    assert.ok(await until(() => resets === 1))
+    assert.ok(at >= before && at <= Date.now())
+    first.stop()
+    other.start()
+    assert.ok(await until(() => other.info.role === 'primary'))
+    assert.equal(cloudReturnLeft(other.info), 0)
+    other.stop()
+    restored.start()
+    assert.ok(await until(() => restored.info.role === 'primary'))
+    assert.equal(restored.info.backOnCloudAt, at)
+    assert.equal(cloudReturnLeft(restored.info, at + 3200), 4800)
+    assert.equal(sessionStorage.getItem('pam.back_on_cloud.host-a'), null)
+    assert.equal(resets, 1)
+  } finally {
+    first.destroy(); other.destroy(); restored.destroy()
+    g.location.reload = original
+    sessionStorage.removeItem('pam.back_on_cloud.host-a')
+    localStorage.removeItem('pam.session')
+  }
 })
 
 test('CoreClient 原生模式 stop -> start 后仍接收推送；hello_ok 全字段与通知/relay 副作用生效', async () => {

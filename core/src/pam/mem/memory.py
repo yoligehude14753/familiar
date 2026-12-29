@@ -33,7 +33,7 @@ from .. import prompts
 from ..store.session_tags import untagged_sql
 from ..conf import switches
 from . import memory_infer as infer
-from ..store.db import dumps, esc_like, new_id, now
+from ..store.db import dumps, esc_like, new_id, now, write_off_loop
 from ..store.events import MEMORY_UPDATED
 from .memory_guard import busy_ahead, secret_sweep
 from . import memory_commit as mc
@@ -52,10 +52,16 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.memory")
 LINE_REF = re.compile(r"^(?P<path>[^#]+\.md)#L(?P<first>\d+)(?:-L?(?P<last>\d+))?$")
+_BRAND_WORD = re.compile(r"(?<![\w./@+\\`$=-])puse(?![\w/@+\\`=(-]|\.\w|://|[ \t]+--?\w)", re.ASCII | re.I)
+
+
+def display_brand(text: str) -> str:
+    """只改展示副本中的独立旧名。中文可紧邻品牌，路径、域名和技术标识原样保留。"""
+    return _BRAND_WORD.sub("Familiar", text) if text and "puse" in text.lower() else text
 
 
 def _plain_read(kind: str, text: str | None, path: str | None = None) -> dict | None:
-    return {"kind": kind, "text": text, "path": path, "first_line": None, "last_line": None} if text else None
+    return {"kind": kind, "text": display_brand(text), "path": path, "first_line": None, "last_line": None} if text else None
 
 
 def _on_loop() -> bool:
@@ -602,7 +608,7 @@ def alignment_for_prompt(text: str, max_chars: int, lang: str = "zh") -> str:
         elif ln.startswith(("（", "(")) and ("出处" in ln or "sources" in ln):  # 出处已经去掉，说明行里那句也去掉
             for x in _SOURCES_NOTE:
                 ln = ln.replace(x, "")
-        lines.append(ln)
+        lines.append(display_brand(ln))
     head, secs, cur = [], [], None
     for ln in lines:
         if ln.startswith("## "):
@@ -738,13 +744,21 @@ def index_rows(root: Path, diary_rels: list[str] | tuple[str, ...], read: Callab
     return rows
 
 
+def _insert_fts_rows(c: sqlite3.Connection, rows: list[tuple], v3: bool) -> None:
+    """按实际表结构批量写入。三列表只存正文，五列表同时存主题和二元词。"""
+    if v3:
+        c.executemany("INSERT INTO memory_fts(ref, kind, text, topic, bigrams) VALUES(?,?,?,?,?)", rows)
+    else:
+        c.executemany("INSERT INTO memory_fts(ref, kind, text) VALUES(?,?,?)", (r[:3] for r in rows))
+
+
 def rebuild_index(c: sqlite3.Connection) -> int:
     """按产品口径把 memory_fts 整表重建（先清空再灌），返回索引里的行数。
     给「不是通过本模块的写路径、但把 memory_claims / memory_items 灌进来了」的调用方用：表是独立内容的 fts5（没有触发器），
     光有行不会让它可检索，检索侧（search / 预取）就永远查不到——现在只有评测沙箱的 test.world_seed 走这条路，
     它在自己的写事务里调（同一个事务，索引和正文一起生效或一起回滚）。
     口径与 index_rows 一致：所有可检索 claims（含旧说法）+ 保留的 memory_items（整理过的也进）；空正文不进索引。
-    kind 列写角色（'claim' / 'item'）；兼容还没补 topic/bigrams 列的 pre-v3 库（只写三列）。"""
+    kind 列写角色（'claim' / 'item'）。"""
     v3 = set(_FTS_V3_COLS) <= _fts_columns_conn(c)
     statuses = INDEXED + OLD_STATUSES
     rows: list[tuple[str, str, str, str, str]] = []
@@ -763,16 +777,13 @@ def rebuild_index(c: sqlite3.Connection) -> int:
     chunk_kinds = tuple(sorted(CHUNK_KINDS))
     c.execute(f"DELETE FROM memory_fts WHERE kind NOT IN ({','.join('?' * len(chunk_kinds))})", chunk_kinds)
     if rows:
-        if v3:
-            c.executemany("INSERT INTO memory_fts(ref, kind, text, topic, bigrams) VALUES(?,?,?,?,?)", rows)
-        else:
-            c.executemany("INSERT INTO memory_fts(ref, kind, text) VALUES(?,?,?)", [(r[0], r[1], r[2]) for r in rows])
+        _insert_fts_rows(c, rows, v3)
     return len(rows)
 
 
 def sync_index(rows: list[tuple], read: Callable[..., list[tuple]], write: Callable[[], Any], chunk: int, pause: float = 0.0) -> int:
     """把 memory_fts 对到 rows 上：只删改了的、补缺的（全量重建要把几万行 trigram 索引整个重写）。
-    单一投影：rows 是所有该有的行 (ref, kind, text, topic, bigrams)；老的 3 元组调用也兼容（自动补 topic/bigrams）。
+    直接复用 index_rows 算好的 (ref, kind, text, topic, bigrams)，只为缺列的输入补算。
     先读出要动的行，再每 chunk 行一个短写事务提交——持写锁的一段不超过一块；中途被杀只是少对了一部分，
     下一次再对会补齐（幂等）。块与块之间让 pause 秒：不让一下的话刚提交完马上又拿到写锁，别处等锁的写（SQLite 的等锁是隔一会儿再试）一直抢不到。
     返回索引里的目标行数。"""
@@ -786,16 +797,12 @@ def sync_index(rows: list[tuple], read: Callable[..., list[tuple]], write: Calla
     v3 = set(_FTS_V3_COLS) <= cols
     desired: dict[tuple, tuple] = {}
     for r in rows:
-        r = tuple(r)
-        if len(r) >= 5:
-            ref, kind, text, topic, grams = r[0], r[1], r[2], r[3] or "", r[4] or ""
-            if not grams:
-                grams = bigram_tokens(f"{text or ''} {topic}".strip())
+        if len(r) < 5:
+            projected = _fts_projection(*r[:3])
         else:
-            ref, kind, text = r[0], r[1], r[2]
-            topic, grams = "", bigram_tokens(text or "")
-        key = _fts_row_key(ref, kind, text, topic, grams) if v3 else _fts_row_key(ref, kind, text, "", "")
-        desired.setdefault(key, _fts_projection(ref, kind, text, topic))
+            projected = tuple(r[:5]) if r[4] else _fts_projection(*r[:4])
+        key = _fts_row_key(*projected) if v3 else _fts_row_key(*projected[:3], "", "")
+        desired.setdefault(key, projected)
     if v3:
         existing = read("SELECT rowid, ref, kind, text, topic, bigrams FROM memory_fts")
     else:
@@ -866,10 +873,7 @@ def sync_index(rows: list[tuple], read: Callable[..., list[tuple]], write: Calla
             part = live(c, part)
             if not part:
                 continue
-            if v3:
-                c.executemany("INSERT INTO memory_fts(ref, kind, text, topic, bigrams) VALUES(?,?,?,?,?)", part)
-            else:
-                c.executemany("INSERT INTO memory_fts(ref, kind, text) VALUES(?,?,?)", [(r[0], r[1], r[2]) for r in part])
+            _insert_fts_rows(c, part, v3)
     return len(desired)
 
 
@@ -976,14 +980,14 @@ def ensure_sections(text: str, lang: str) -> str:
 
 
 def section_body(text: str, name: str) -> list[str]:
-    """某一节下的条目行（到下一个 ## 为止）。"""
+    """取记忆摘要中要展示的条目行（到下一个 ## 为止）。"""
     out, inside = [], False
     for ln in (text or "").splitlines():
         if ln.startswith("## "):
             inside = ln[3:].strip() == name
             continue
         if inside and ln.strip():
-            out.append(ln)
+            out.append(display_brand(ln))
     return out
 
 
@@ -1115,7 +1119,7 @@ def apply_edits(lines: list[str], edits: list[dict]) -> str:
 
 class Memory:
     def __init__(self, app: "App", db: "DB", cfg: "Config", ws: "Workspace", bus: "EventBus"):
-        self._ri_lock: asyncio.Lock | None = None  # 重建检索索引排队（_reindex_heavy）
+        self._ri_lock = asyncio.Lock()  # 全量重建和单文件更新按顺序写索引
         self._ri_seq = 0
         self._ri_done = 0
         self.app = app
@@ -1214,6 +1218,82 @@ class Memory:
         return sorted(f"memory/{p.name}" for p in d.glob("????-??-??.md")
                       if p.stem >= cutoff and (not frozen or p.stem <= moment.date().isoformat()))
 
+    async def areindex_files(self, rels) -> int:
+        """等已经读了旧正文的全量重建写完，再按文件当前内容更新索引。"""
+        async with self._ri_lock:
+            return await write_off_loop(self.reindex_files, rels)
+
+    async def _index_notes(self, *ids: str | None) -> None:
+        """只同步这一笔改过的结论。等全量重建结束后在写事务里重读，不能用等待前的旧正文。"""
+        if (later := _REINDEX_LATER.get()) is not None and later[1]:
+            later[0] = True
+            return
+        refs = tuple(dict.fromkeys(cid for cid in ids if cid))
+        marks = ",".join("?" * len(refs))
+
+        def sync() -> None:
+            with self.db.write() as c:
+                v3 = set(_FTS_V3_COLS) <= _fts_columns_conn(c)
+                desired = {cid: _fts_projection(cid, FTS_ROLE_CLAIM, text, topic)
+                           for cid, text, topic, status in c.execute(
+                               f"SELECT claim_id, text, topic, status FROM memory_claims WHERE claim_id IN ({marks})", refs)
+                           if text and status in INDEXED + OLD_STATUSES}
+                cols = "ref, kind, text, topic, bigrams" if v3 else "ref, kind, text"
+                stale = []
+                for rid, *row in c.execute(f"SELECT rowid, {cols} FROM memory_fts WHERE ref IN ({marks}) AND kind=? ORDER BY rowid",
+                                           (*refs, FTS_ROLE_CLAIM)):
+                    # 未变的行保留原 rowid（短词检索按它排序），重复或已撤回的投影清掉。
+                    current = _fts_row_key(*row) if v3 else tuple(row)
+                    if current == desired.get(row[0], ())[:len(row)]:
+                        del desired[row[0]]
+                    else:
+                        stale.append((rid,))
+                c.executemany("DELETE FROM memory_fts WHERE rowid=?", stale)
+                _insert_fts_rows(c, list(desired.values()), v3)
+
+        async with self._ri_lock:
+            await write_off_loop(sync)
+
+    def reindex_files(self, rels) -> int:
+        """只同步指定工作区文件（MEMORY.md / 日记 / 人物 / 群组页）对应的 memory_fts 分块：
+        删掉这些文件的旧分块并按当前正文补写新分块，不动其余几万条 memory_items / memory_claims 索引，毫秒级完成。"""
+        wanted: list[tuple[str, str, int]] = []
+        seen: set[str] = set()
+        for rel in rels or ():
+            r = str(rel or "").strip().replace("\\", "/")
+            if not r or r in seen:
+                continue
+            seen.add(r)
+            if r == "MEMORY.md":
+                wanted.append((r, "file", 800))
+            elif r.startswith("memory/people/") and r.count("/") == 2 and r.endswith(".md") and not r.endswith("/INDEX.md"):
+                wanted.append((r, "person", 800))
+            elif r.startswith("memory/groups/") and r.count("/") == 2 and r.endswith(".md") and not r.endswith("/INDEX.md"):
+                wanted.append((r, "group", 800))
+            elif re.fullmatch(r"memory/\d{4}-\d{2}-\d{2}\.md", r):
+                wanted.append((r, "diary", 600))
+        if not wanted:
+            return 0
+        cols = _fts_columns_db(self.db)
+        if not cols:
+            return 0
+        v3 = set(_FTS_V3_COLS) <= cols
+        inserted = 0
+        diaries = set(self.diary_files()) if any(kind == "diary" for _, kind, _ in wanted) else set()
+        with self.db.write() as c:
+            for rel, kind, max_chars in wanted:
+                prefix = f"{rel}#"
+                c.execute("DELETE FROM memory_fts WHERE instr(ref, ?)=1", (prefix,))
+                if kind == "diary" and rel not in diaries:
+                    continue
+                text = _read_ws(self.ws.root, rel)
+                if not text:
+                    continue
+                rows = [_fts_projection(f"{rel}#{i}", kind, ch) for i, ch in enumerate(chunk_markdown(text, max_chars))]
+                _insert_fts_rows(c, rows, v3)
+                inserted += len(rows)
+        return inserted
+
     def reindex(self) -> int:
         """重建检索索引（同步，约 19 个调用点在原线程里调）：整个重建经重活入口（memory_reindex）在子进程里做，本线程等结果、事件循环不被占。
         只删改了的、补缺的，分块提交（每块一个短写事务）。没有在跑的事件循环（脚本、测试）或本身在事件循环线程里：原样在本线程里做（循环线程里不停顿）。"""
@@ -1256,8 +1336,6 @@ class Memory:
         所以自己排队（锁），轮到时才提交；轮到时若有一次在自己登记之后才开始的已经做完，就不用再做。"""
         from .heavy_workers import reindex_fts, submit
 
-        if self._ri_lock is None:
-            self._ri_lock = asyncio.Lock()
         self._ri_seq += 1
         mine = self._ri_seq
         async with self._ri_lock:
@@ -1331,8 +1409,8 @@ class Memory:
                 rows.setdefault(r["ref"], r)
         return rows
 
-    def _legacy_topic_candidates(self, terms: list[str]) -> dict[str, dict]:
-        """pre-v3 老库（memory_fts 还没有 topic 列）的 topic 入口；v3 之后 topic 已进同一个 FTS 投影，不再走 LIKE。"""
+    def _claim_topic_candidates(self, terms: list[str]) -> dict[str, dict]:
+        """仅三列 FTS 需要从 memory_claims 查主题，五列 FTS 直接匹配 text 和 topic。"""
         words = [t.lower() for t in dict.fromkeys(terms) if len(t) >= 2][:8]
         if not words:
             return {}
@@ -1376,11 +1454,10 @@ class Memory:
         long_match = ""
         if long_terms:
             quoted = " OR ".join('"' + t.replace('"', '""') + '"' for t in long_terms)
-            # v3：text 与 topic 一起查；老库（没有 topic 列）只查 text，topic 另走 _legacy_topic_candidates
             long_match = f"{{text topic}} : ({quoted})" if v3 else f"text : ({quoted})"
         long_raw = self._fts_query(long_match, [], " AND kind<>'item'", v3, long_terms) if long_match else {}
         short_raw = self._fts_query(None, short, " AND kind<>'item'", v3) if short else {}
-        topic_raw = {} if v3 else self._legacy_topic_candidates(terms)
+        topic_raw = {} if v3 else self._claim_topic_candidates(terms)
         claim_refs = [r["ref"] for r in (*long_raw.values(), *short_raw.values(), *topic_raw.values()) if r["kind"] == FTS_ROLE_CLAIM]
         claims = self._claims_by_id(claim_refs)
         old_candidates: dict[str, dict] = {}
@@ -1543,6 +1620,8 @@ class Memory:
             elif h["kind"] == FTS_ROLE_ITEM and (ref not in items or items[ref]["text"] != h["text"]):
                 continue
             if not term_hit(h["text"], blocked, exclude):
+                if h["kind"] != FTS_ROLE_CLAIM:  # claim 已由 claim_line 渲染；其余先按原文核对来源与遗忘规则。
+                    h["text"] = display_brand(h["text"])
                 result.append(h)
         if trace is not None:
             trace["final"] = [h["ref"] for h in result]
@@ -1601,7 +1680,7 @@ class Memory:
         for it in items:
             if it["item_id"] in seen or term_hit(it["text"], blocked, exclude):
                 continue
-            out.append({"ref": it["item_id"], "kind": FTS_ROLE_ITEM, "text": it["text"], "hits": 0, "cov": 0.0,
+            out.append({"ref": it["item_id"], "kind": FTS_ROLE_ITEM, "text": display_brand(it["text"]), "hits": 0, "cov": 0.0,
                         "tier": TIER_NAMES[2],
                         "score": TIER_WEIGHTS[2] * self._decay_at(it.get("created_at"), now, half)})
         out.sort(key=lambda h: (h["score"], h["kind"] == FTS_ROLE_CLAIM), reverse=True)
@@ -1814,7 +1893,7 @@ class Memory:
             if term_hit(r["content"], blocked, exclude):
                 continue
             when = datetime.fromtimestamp(r["created_at"], self.tz).strftime("%Y-%m-%d %H:%M")
-            out.append({"ref": f"chat:{r['message_id']}", "kind": "chat", "text": f"[{when} {r['role']}] {r['content']}", "hits": h})
+            out.append({"ref": f"chat:{r['message_id']}", "kind": "chat", "text": f"[{when} {r['role']}] {display_brand(r['content'])}", "hits": h})
             if len(out) >= top_k:
                 break
         return out
@@ -1864,7 +1943,7 @@ class Memory:
                     return None
             first_line = int(line_ref["first"]) if line_ref else None
             last_line = int(line_ref["last"] or line_ref["first"]) if line_ref else None
-            return {"kind": "file", "text": text, "path": path, "first_line": first_line, "last_line": last_line}
+            return {"kind": "file", "text": display_brand(text), "path": path, "first_line": first_line, "last_line": last_line}
         claim = self.db.one("SELECT * FROM memory_claims WHERE claim_id=?", (ref,))
         if claim:
             if not self.visible_claims([claim]):
@@ -1915,7 +1994,7 @@ class Memory:
         day, st = fmt(seen or c.get("first_seen") or c["created_at"]), c.get("status")
         prov_tag = provenance.tag(c, provenance.day_of(c, self.tz), "zh" if zh else "en")
         tag = "" if prov_tag else _basis_tag(c)
-        bits = [x for x in (f"[{tag}]" if tag else "", c["text"]) if x]
+        bits = [x for x in (f"[{tag}]" if tag else "", display_brand(c["text"])) if x]
         if c.get("valid_until"):
             bits.append(("（到 {}）" if zh else "(until {})").format(fmt(c["valid_until"])))
         if st in UNMERGED:
@@ -1997,19 +2076,28 @@ class Memory:
         except Exception:  # noqa: BLE001  embedding 不可用不挡整理
             return None
 
+    def _nearest_scan(self, text: str, kinds: tuple | None, top_n: int) -> tuple[list[dict], list[float], list[int]] | None:
+        """nearest 的同步部分：全表查有效 claim + 逐条字面相似度（大表上这两步最重，必须放在工作线程）。"""
+        rows = [r for r in self.db.all(f"SELECT * FROM memory_claims WHERE status IN ({','.join('?' * len(ACTIVE))}) ORDER BY COALESCE(reinforced_at, created_at) DESC",
+                                       (*ACTIVE,))
+                if r["text"] and (not kinds or r["kind"] in kinds)]
+        if not rows:
+            return None
+        bare = _bare(text)
+        sims = [text_similarity(bare, _bare(r["text"])) for r in rows]
+        top = sorted(range(len(rows)), key=lambda k: sims[k], reverse=True)[:top_n]
+        return rows, sims, top
+
     async def nearest(self, text: str, target: str | None = None, kinds: tuple | None = None) -> tuple[dict | None, float]:
         """有效 claim 里和 text 最像的一条与相似度（design §3.2：≥ dedup.similarity 视为同一条）。
         两条修好（C3-05）：①**跨 target**：同一件事写进 MEMORY.md 与 USER.md 不该各记一份，target 不再参与过滤（只为调用方签名保留）；
         ②**不再硬截断**：原来 LIMIT dedup.scan(300) 只跟最近 300 条比，第 301 条以前的同一条记忆看不见——现在对全部有效记忆求最大值：
         先用字面三字组（O(n)，几万条也是毫秒级；嵌入要整批一次，几万条会打爆模型），再把字面前 dedup.embed_top 条用嵌入精算一遍取较大者。"""
-        rows = [r for r in self.db.all(f"SELECT * FROM memory_claims WHERE status IN ({','.join('?' * len(ACTIVE))}) ORDER BY COALESCE(reinforced_at, created_at) DESC",
-                                       (*ACTIVE,))
-                if r["text"] and (not kinds or r["kind"] in kinds)]
-        if not rows:
+        top_n = max(1, int(pol("dedup.embed_top", 64)))
+        scanned = await write_off_loop(self._nearest_scan, text, kinds, top_n)
+        if scanned is None:
             return None, 0.0
-        bare = _bare(text)
-        sims = [text_similarity(bare, _bare(r["text"])) for r in rows]
-        top = sorted(range(len(rows)), key=lambda k: sims[k], reverse=True)[:max(1, int(pol("dedup.embed_top", 64)))]
+        rows, sims, top = scanned
         vecs = await self._embed([text] + [rows[k]["text"] for k in top])
         if vecs:  # 嵌入只精算字面前的那几条（其余仍按字面算过分，全部有效记忆都参与了比较）
             for j, k in enumerate(top):
@@ -2108,11 +2196,13 @@ class Memory:
         until = self.parse_until(valid_until)  # 到期日是写的那一步给的；没给就不过期，程序不替它定天数
         same, sim = await self.nearest(text, target)
         thr = pol("dedup.similarity", 0.88)
+        unstuck = None
         if same and sim >= thr and kind != "correction" and same.get("status") == "stuck":
             # M-07：他又说起这件事了。先把「待整理」解回待并入再往下走——以前只刷 reinforced_at，
             # 这条永远停在 stuck（记忆页一直显示“待整理”，也不会再被并进文件）。下面不管走强化还是取代，都不会再卡住。
             with self.db.write() as cx:
                 self.unstick(same["claim_id"], "said_again", cx)
+            unstuck = same["claim_id"]
             same = {**same, "status": "pending"}
         if same and sim >= thr and kind != "correction" and not supersedes and explicit \
                 and not (infer.is_intent(same.get("origin")) and same.get("explicit")):
@@ -2132,7 +2222,7 @@ class Memory:
                     # 迁移机 + 前态 CAS：await nearest() 期间他在记忆页撤回 / 忘掉的，这里改不回来（C3-03：原来没有前置条件）
                     memory_source.transition(self.db, same["claim_id"], "accepted", c=cx, frm=("pending",), via="note.reinforce",
                                              confidence=1, explicit=1)
-            await self.areindex()
+            await self._index_notes(same["claim_id"])
             return note_result(STORED, "reinforced", claim_id=same["claim_id"], claim_status="reinforced")
         # 纠正：模型从检索 / 预取结果里拿到旧条的 id 就直接取代它（“杭州那趟取消了”和“下周三飞杭州”字面不像）；没给或给错再按相似度找
         named, ref_warn = _resolve_claim_ref(self.db, supersedes)
@@ -2159,7 +2249,7 @@ class Memory:
         if not written:  # 用户忘掉过的说法：不记
             return note_result(REJECTED, "forgotten_topic", reason="他说过这件事不用再记" if zh else "He asked not to keep this",
                                 hint="这条没记：照实说没记，不要说我记住了" if zh else "Not stored: say so plainly, do not say it is remembered")
-        await self.areindex()
+        await self._index_notes(cid, sup, unstuck)
         self.bus.emit(MEMORY_UPDATED, {"noted": cid, "status": status})
         return note_result(STORED, "written", claim_id=cid, claim_status=status, warnings=[ref_warn] if ref_warn else None)
 
@@ -2167,7 +2257,7 @@ class Memory:
         """全部边界：MEMORY.md「边界」一节 + 还没并进文件的 boundary claim（design §3.3：每轮必注入）。"""
         name = section_names(self.lang())[4]
         lines = [ln.strip() for ln in section_body(self.ws.read("MEMORY.md"), name)]
-        lines += [f"- {c['text']}" for c in self.open_claims(UNMERGED) if c["kind"] == "boundary"]
+        lines += [f"- {display_brand(c['text'])}" for c in self.open_claims(UNMERGED) if c["kind"] == "boundary"]
         return list(dict.fromkeys(lines))
 
     def upcoming(self, days: int | None = None, query: str = "") -> list[dict]:
@@ -2810,6 +2900,9 @@ class Memory:
         return [r for r in rows if infer.topic_key(r["topic"]) == tk and r["claim_id"] != c.get("supersedes")
                 and not (mine and infer.is_intent(r["origin"]))]
 
+    def _topic_rivals_map(self, fresh: list[dict]) -> dict[int, list[dict]]:
+        return {id(c): self._topic_rivals(c) for c in fresh}
+
     @staticmethod
     def _cap_low_signal(cited: list[dict]) -> tuple[list[dict], int]:
         """高频低信息来源（inference.low_signal_origins）一轮每个来源最多留 pipeline.low_signal_max_claims 条：salience 高的先留，其余按原顺序。返回 (留下的, 丢了几条)。"""
@@ -2846,11 +2939,11 @@ class Memory:
         rounds, mx = 0, max(1, int(pol("pipeline.max_rounds", 20)))
         async with self.app.memory_guard.hold("memory"):  # 和复核、画像、关系整理、CLI 整理同一把锁
             while True:
-                mark = self._backlog()
+                mark = await write_off_loop(self._backlog)
                 async with self.reindex_batch():
                     res = await self._consolidate(trigger)
                 rounds += 1
-                left = self._backlog()
+                left = await write_off_loop(self._backlog)
                 if rounds >= mx or not left[2] or left == mark or not await self._yield_to_foreground(asked):
                     break
         return {**res, "rounds": rounds}
@@ -2880,9 +2973,11 @@ class Memory:
         return await self.app.background.wait_clear(max_wait=float(pol("pipeline.yield_max_s", 300)), poll=1.0)
 
     async def _consolidate(self, trigger: str = "manual") -> dict:
+        from . import memory_ops
+
         app = self.app
         wf = Workflow(app, "memory", trigger)
-        up = self.upkeep()
+        up = await memory_ops.run(self.app, self.upkeep)
         if any(up.values()):
             wf.code("upkeep", up)
         # 事件循环里写正文的提交不等就返回（Workspace.settle 把这一版交给后台的记版本线程），先等它记完再往下：
@@ -2891,7 +2986,7 @@ class Memory:
         # 不能按 up 的计数判断「排没排」：补齐五节时两个计数都是 0，但正文确实变了、也确实排了一版
         # （C3 回归 test_memory_consolidate_claims_and_line_edits：upkeep 补四节、计数全 0，这一版被排到后面才跑）。
         await self.ws.aflush()
-        rows, items, since = self.window()
+        rows, items, since = await write_off_loop(self.window)
         tz = self.tz
         refs: dict[str, dict] = {}
         lines, materials = [], []
@@ -2921,10 +3016,10 @@ class Memory:
 
         guide = [file_origin.guide(self.lang() == "en")] if any("\n  ↳ " in m for _, m in materials) else []
         materials = [m for _, m in sorted(materials, key=lambda x: x[0])] + guide  # 高频低信息来源（屏幕记录）排最后，别挤掉通话、短信、位置、截图
-        notes = self.open_claims(("pending",))  # 主聊天记下、待核查的笔记
-        held = self._hold_single_source()
-        released = self.unstick_stale()  # M-07：「待整理」放太久的解回待并入（第三条回流），这一轮就重新排进下面这批
-        queued = self.open_claims(("accepted", "queued", "retry"))  # 已核过（或用户明说）、待并入文件；retry 在最前
+        notes = await write_off_loop(self.open_claims, ("pending",))  # 主聊天记下、待核查的笔记
+        held = await write_off_loop(self._hold_single_source)
+        released = await write_off_loop(self.unstick_stale)  # M-07：「待整理」放太久的解回待并入（第三条回流），这一轮就重新排进下面这批
+        queued = await write_off_loop(self.open_claims, ("accepted", "queued", "retry"))  # 已核过（或用户明说）、待并入文件；retry 在最前
         tests = [c for c in notes + queued if looks_test(c["text"], c.get("quote") or "")]  # 升级前已经记下的测试内容也不并入文件
         if tests:
             with self.db.write() as cx:
@@ -2934,7 +3029,7 @@ class Memory:
         wf.code("window_summary", {"since": since, "messages": len(rows), "items": len(items), "notes": len(notes), "queued": len(queued), "test_dropped": len(tests),
                                    **({"single_source_held": held} if held else {}), **({"stuck_released": len(released)} if released else {})})
         new_wm = max(getattr(self, "_window_max", since), since)
-        if not rows and not items and not notes and not queued and not self.overdue_due():  # C0 §3：没有新消息 / 新条目才不调模型
+        if not rows and not items and not notes and not queued and not await write_off_loop(self.overdue_due):  # C0 §3：没有新消息 / 新条目才不调模型
             self.db.kv_set("memory.watermark", str(new_wm))
             return wf.end("no_new_signal", "没有新的消息或待整理条目")
         transcript = "\n".join(lines) or "（无新对话）"
@@ -2944,7 +3039,7 @@ class Memory:
                             "supersedes": S, "owed_by": {"type": "string", "enum": ["familiar", "user"]}, "valid_until": S, "topic": S, "about": about_schema,
                             "salience": {"type": "integer", "minimum": 1, "maximum": 3}, "sensitivity": {"type": "string", "enum": ["normal", "sensitive"]}},
                            ["kind", "text", "source", "quote"])
-        recent = self._recent_claim_rows()
+        recent = await write_off_loop(self._recent_claim_rows)
         valid_ids = {r["claim_id"]: r["text"] for r in recent}
         recent_origin = {r["claim_id"]: r.get("origin") for r in recent if r.get("origin") and r.get("origin") != "user_said" and not r.get("explicit")}
         claims, reinforce_ids = [], []
@@ -3092,7 +3187,7 @@ class Memory:
                         bumped.setdefault(same["claim_id"], (same, []))[1].append(c)
                     continue
             fresh.append(c)
-        rivals = {id(c): self._topic_rivals(c) for c in fresh}
+        rivals = await write_off_loop(self._topic_rivals_map, fresh)
 
         with self.db.write() as cx:
             for cid in dict.fromkeys(reinforced):
@@ -3173,10 +3268,10 @@ class Memory:
             self.append_diary([self.diary_line(c) + (f"（“{c['quote']}”）" if c.get("quote") else "") for c in diary], self.header("upkeep"))
         wf.code("apply_claims", {"kept": len(fresh), "reinforced": len(set(reinforced)), "multi_source": len(bumped), "stale": stale,
                                  "notes": len(verified_notes), "secret_dropped": secrets})
-        batch = self.open_claims(("accepted", "queued", "retry"))  # retry 在最前
-        overdue = self.overdue_claims()
+        batch = await write_off_loop(self.open_claims, ("accepted", "queued", "retry"))  # retry 在最前
+        overdue = await write_off_loop(self.overdue_claims)
         # M-PIPE-13：MEMORY.md 里有日期已过的行（“进行中”的事件、承诺），没有新记忆也每天让 writer 过一次
-        due_pass = not batch and self.overdue_due(overdue)
+        due_pass = not batch and await write_off_loop(self.overdue_due, overdue)
         if not batch and not due_pass:
             await self.areindex()
             return wf.end("no_claims", f"抽出 {len(claims)} 条，核实后 0 条新增，强化 {len(set(reinforced))} 条")
@@ -3430,10 +3525,9 @@ def forget(app: "App", scope, cx=None) -> dict[str, int]:
             rows[r["_rid"]] = (r["_rid"], r["ref"], r["kind"], r["text"])
 
     if scope.matching:
-        for r in d.scan(cols, "memory_fts"):
-            blob = f"{r['text'] or ''} {r.get('topic') or ''}" if v3 else (r["text"] or "")
-            if scope.hit(blob):
-                collect(r)
+        fts_cols = ("text", "topic") if v3 else ("text",)
+        for r in scope.hit_rows(d, "memory_fts", fts_cols, extra=("ref", "kind")):
+            collect(r)
 
     def include(where: str, args: tuple = ()) -> None:
         for r in d.all(f"SELECT rowid AS _rid, {cols} FROM memory_fts WHERE {where}", args):

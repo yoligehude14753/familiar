@@ -285,6 +285,75 @@ def test_project_name_never_a_bare_path():
     assert H.project_name("", "", "Codex") == "Codex 里的项目"
 
 
+def test_project_names_keep_balanced_parentheses():
+    for raw, expected in (
+        ("Familiar（/tmp/familiar-064-shell）", "Familiar（familiar-064-shell）"),
+        ("文档（/tmp/foo）与界面（/tmp/bar）", "文档（foo）与界面（bar）"),
+        (r"Site (C:\work\versions)", "Site (versions)"),
+        ("/tmp/项目（桌面 (Mac/Linux)）", "项目（桌面 (Mac/Linux)）"),
+        ("versions）", "versions"),
+        ("ABC (v2)", "ABC (v2)"),
+        ("项目（" + "测" * 60 + "）", "项目…"),
+    ):
+        assert H.project_name(raw, "", "Codex") == expected
+
+
+def test_project_goal_summary_and_title_are_clipped_at_source(hist):
+    name = "Cindy Workspace Maintenance (Unified Memory & Skill Tidy)"
+    first = "执行 Cindy Workspace 的记忆与技能整理维护"
+    for title, missing in [(first, "通过结论。 ；"), ("补测试", "三处实改；"), ("复核", "均未完成."), ("重跑", "需要改用" + "甲" * 210)]:
+        H.enqueue(hist, "", "/p/cindy", name, todo(title, missing=missing), src(), now() - 2 * DAY)
+    [gid] = H.refill(hist)
+    goal = row(hist, gid)
+    assert goal["title"] == (name + "：" + first)[:79] + "…"
+    assert goal["summary"].startswith("通过结论；三处实改；均未完成；需要改用")
+    assert goal["summary"].endswith("…") and len(goal["summary"]) == 200
+    assert "。；" not in goal["description"]
+
+
+def test_project_goal_does_not_cut_inside_nested_parentheses(hist):
+    title = "修复" + "甲" * 70 + "（说明 (Windows/Linux)）后发布"
+    H.enqueue(hist, "", "/p/a", "a", todo(title, missing="乙" * 196 + "(说明（示例）)"), src(), now() - 2 * DAY)
+    [gid] = H.refill(hist)
+    goal = row(hist, gid)
+    assert goal["title"] == "修复" + "甲" * 70 + "…"
+    assert goal["summary"] == "乙" * 196 + "…"
+
+
+async def test_project_goal_old_text_is_corrected_only_when_it_matches_candidate(hist):
+    name = "versions）"
+    first = "确认常见问题区块的删除范围"
+    for title, missing in [(first, "均未完成。"), ("复核", "需要改用" + "甲" * 220)]:
+        H.enqueue(hist, "", "/p/site", name, todo(title, missing=missing), src(), now() - 2 * DAY)
+    [gid] = H.refill(hist)
+    old_title = f"{name}：{first} 等 2 件"
+    old_summary = ("均未完成。；需要改用" + "甲" * 220)[:200]
+    with hist.db.write() as c:
+        c.execute("UPDATE goals SET title=?, summary=? WHERE goal_id=?", (old_title, old_summary, gid))
+    rpc = Rpc(hist, background=lambda c: None)
+    for method, params in [("goals.list", {"view": "lite"}), ("goals.get", {"goal_id": gid})]:
+        goal = next(g for g in (await rpc.call(method, params, None))["goals"] if g["goal_id"] == gid)
+        assert goal["title"] == f"versions：{first} 等 2 件"
+        assert goal["summary"] == ("均未完成；需要改用" + "甲" * 220)[:199] + "…"
+    assert row(hist, gid)["title"] == old_title
+    hist.goals.update(gid, title="手" * 80, summary="写" * 200)
+    assert hist.goals.get(gid)["title"] == "手" * 80
+    assert hist.goals.get(gid)["summary"] == "写" * 200
+
+
+@pytest.mark.parametrize("length", [80, 81])
+def test_project_goal_old_title_at_limit_requires_actual_truncation(hist, length):
+    name = "Cindy Workspace Maintenance (Unified Memory & Skill Tidy)"
+    first = "甲" * (length - len(name + "： 等 2 件"))
+    for title in (first, "复核"):
+        H.enqueue(hist, "", "/p/test", name, todo(title), src(), now() - 2 * DAY)
+    [gid] = H.refill(hist)
+    full = f"{name}：{first} 等 2 件"
+    with hist.db.write() as c:
+        c.execute("UPDATE goals SET title=? WHERE goal_id=?", (full[:80], gid))
+    assert hist.goals.get(gid)["title"] == (full if length == 80 else full[:79].rstrip() + "…")
+
+
 def test_clean_title_strips_embedded_paths_only():
     assert H.clean_title(rf"{QODER}：完成 FM24 加载验证") == "完成 FM24 加载验证"
     assert H.clean_title(r"修 C:\Users\a\code\muse\src\app.ts 的崩溃") == "修 app.ts 的崩溃"

@@ -87,7 +87,7 @@ class ShellBridge(
             "permissions.open" -> reply(runtime.permissionsOpen(msg.jStr("kind") ?: msg.jStr("item")))
             "window.show" -> reply(runtime.windowShow())
             "url.open" -> reply(runtime.urlOpen(msg.jStr("url") ?: ""))
-            "clipboard.share_code" -> reply(runtime.clipboardShareCode())
+            "clipboard.share_code" -> launchReply(reply) { runtime.clipboardShareCode() }
             "share.pending.set" -> reply(runtime.sharePendingSet(msg.jStr("code") ?: ""))
             "share.pending.clear" -> reply(runtime.sharePendingClear(msg.jStr("code")))
             "entry.custom.set" -> reply(runtime.entryCustomSet(msg.jObj("entry")))
@@ -214,14 +214,12 @@ class ShellBridge(
     private fun launchReply(reply: (JsonElement) -> Unit, block: suspend () -> JsonElement) {
         val key = "legacy-" + System.nanoTime()
         val job = scope.launch {
-            try {
-                val (out, err) = shellTrySuspend { block() }
-                if (err != null) reply(err) else reply(out ?: ShellContract.error("unknown"))
-            } finally {
-                jobs.remove(key)
-            }
+            val (out, err) = shellTrySuspend { block() }
+            if (err != null) reply(err) else reply(out ?: ShellContract.error("unknown"))
         }
         jobs[key] = job
+        // Main.immediate 下已获焦的粘贴可能在 launch 返回前完成。
+        job.invokeOnCompletion { jobs.remove(key) }
     }
 
     companion object {

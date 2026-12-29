@@ -8,9 +8,8 @@ import time
 from conftest import FakeLLM, close_app
 
 from pam.app import App
-from pam.mem.forget import PLAN_KV
 from pam.store import tables as tb
-from pam.store.db import dumps, new_id, now
+from pam.store.db import dumps
 from pam.tasking import forget_card
 
 
@@ -117,18 +116,11 @@ async def test_forget_card_events_payload_has_no_literal_topic(app):
     term = "蓝莓馅饼"
     app.ws.write("MEMORY.md", f"# MEMORY\n\n- 喜欢{term}\n- 养了一只猫\n")
     app.session_store.add_message("main", "user", f"我想聊聊{term}")
-    plan_id = new_id("pl")
-    app.db.kv_set(PLAN_KV + plan_id, dumps({"terms": [term], "sid": "main", "created_at": now() - 10}))
-    made = app.presentations.create(forget_card.KIND, {
-        "plan_id": plan_id,
-        "topic": term,
-        "status": "pending",
-        "categories": [{"key": "chat", "count": 1, "items": [{"text": term, "sensitive": False}]}],
-        "followups": False,
-        "block": True,
-        "expires_at": int((now() + 3600) * 1000),
-    }, "main")
-    pid = made["presentation_id"]
+    plan = app.forget.plan([term], "main")
+    made = forget_card.attach(app, "main", plan, [term])
+    assert made["card"] == "pending"
+    pid = forget_card.card_of(app, plan["plan_id"])
+    assert pid
     seen: list[dict] = []
     app.bus.observe(lambda ev: seen.append(ev) if ev.get("event") == "delta.presentation"
                     and (ev.get("payload") or {}).get("presentation_id") == pid else None)

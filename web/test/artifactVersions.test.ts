@@ -1,4 +1,4 @@
-// 干什么：产物历史版本的一句话变化（lib/artifactVersions.versionLine）：最早 / 恢复 / 幻灯片页 / 工作表 / 正文行数 / 网页文件 / 标题与版式 / 没变；
+// 干什么：产物历史版本的一句话变化（lib/artifactVersions.versionLine）：最早 / 恢复 / 幻灯片页 / 工作表 / 正文和文件摘要 / 标题与版式 / 没变；
 //         版本时间（今天只写时分、昨天、更早带日期）；en 资源里这些文案都有。
 // 怎么跑（web/ 下）：npx rolldown test/artifactVersions.test.ts --file /tmp/artifactVersions.test.mjs --platform node && node --test /tmp/artifactVersions.test.mjs
 // 需要：web/node_modules；不连 Core。
@@ -24,15 +24,25 @@ test('幻灯片与工作表', () => {
 })
 
 test('正文、文件、标题', () => {
-  assert.equal(versionLine(v({ change: { lines: { added: 3, removed: 1 } } })), '改了正文 (+3 −1)')
-  assert.equal(versionLine(v({ change: { files: [{ file: 'game.js', change: 'modified', added: 1, removed: 1 }], files_total: 1 } })), '改了 game.js (+1 −1)')
-  assert.equal(versionLine(v({ change: { files: [{ file: 'logo.png', change: 'modified' }], files_total: 1 } })), '改了 logo.png')
-  assert.equal(versionLine(v({ change: { files: [{ file: 'extra.js', change: 'added', added: 1, removed: 0 }], files_total: 1 } })), '新增 extra.js')
-  assert.equal(versionLine(v({ change: { files: [{ file: 'old.css', change: 'deleted' }], files_total: 1 } })), '删了 old.css')
-  assert.equal(versionLine(v({ change: { files: [{ file: 'a.js', change: 'modified' }, { file: 'b.js', change: 'modified' }], files_total: 7 } })), '改了 a.js 等 7 个文件')
+  assert.equal(versionLine(v({ change: { lines: { added: 3, removed: 1 } } })), '改了正文')
+  assert.equal(versionLine(v({ change: { files: [{ file: 'game.js', change: 'modified', added: 1, removed: 1 }], files_total: 1 } })), '更新了内容')
+  assert.equal(versionLine(v({ change: { files: [{ file: 'logo.png', change: 'modified' }], files_total: 1 } })), '更新了内容')
+  assert.equal(versionLine(v({ change: { files: [{ file: 'extra.js', change: 'added', added: 1, removed: 0 }], files_total: 1 } })), '添加了文件')
+  assert.equal(versionLine(v({ change: { files: [{ file: 'old.css', change: 'deleted' }], files_total: 1 } })), '移除了文件')
+  assert.equal(versionLine(v({ change: { files: [{ file: 'a.js', change: 'modified' }, { file: 'b.js', change: 'modified' }], files_total: 7 } })), '改了 7 个文件')
   assert.equal(versionLine(v({ change: { title: true } })), '改了标题')
   assert.equal(versionLine(v({ change: {} })), '内容没变')
   assert.equal(versionLine(v({ kind: 'rebuilt', change: {} })), '重新生成')
+})
+
+test('年报第 2、3 版不显示内部路径和增删行数，也不重复描述同一次变更', () => {
+  const file = { file: 'internal/2026/wrapped.html', change: 'modified' as const, added: 125, removed: 83 }
+  for (const version of [2, 3]) {
+    const summary = versionLine(v({ version, change: { files: [file], lines: file, title: true } }))
+    assert.equal(summary, '改了正文，改了标题')
+    assert.doesNotMatch(summary, /internal|wrapped|[+−-]\d/)
+  }
+  assert.equal(en['更新了内容'], 'Updated the content')
 })
 
 test('版本时间', () => {

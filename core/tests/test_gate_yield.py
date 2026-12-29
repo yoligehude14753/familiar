@@ -70,24 +70,32 @@ async def test_redo_is_capped(fast):
     assert f.log.count("cancel bg") == 1 and f.log.count("start bg") == 2
     u2 = asyncio.create_task(g.run(p, f.call("u2"), prio=mg.USER))  # 用户又开口：bg 已经重做过 1 次，不再撤
     await settle()
-    assert f.log.count("cancel bg") == 1 and "start u2" in f.log  # 当面照样放行（暂时多占一个名额）
-    f.release("u2"), f.release("bg")
+    assert f.log.count("cancel bg") == 1 and "start u2" not in f.log and g.status()["queued"]["user"] == 1
+    f.release("bg")
+    await settle()
+    assert f.log.count("cancel bg") == 1 and "start u2" in f.log
+    assert f.log.index("end bg") < f.log.index("start u2")
+    f.release("u2")
     assert await bg == "bg" and await u1 == "u1" and await u2 == "u2" and g.preempted == 1
 
 
-async def test_scheduled_loop_call_is_never_preempted():
+async def test_streaming_scheduled_loop_call_is_never_preempted():
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
-    loop = asyncio.create_task(g.run(p, f.call("loop"), prio=mg.SCHEDULED))
+    loop = asyncio.create_task(g.run(p, f.call("loop"), prio=mg.SCHEDULED, preemptible=lambda: False))
     await settle()
     user = asyncio.create_task(g.run(p, f.call("user"), prio=mg.USER))
     await settle()
+    assert f.log == ["start loop"] and g.status()["queued"]["user"] == 1
+    f.release("loop")
+    await settle()
     assert "cancel loop" not in f.log and "start user" in f.log
-    f.release("user"), f.release("loop")
+    assert f.log.index("end loop") < f.log.index("start user")
+    f.release("user")
     assert await loop == "loop" and await user == "user"
 
 
 async def test_background_model_call_only_yields_before_starting(app, monkeypatch):
-    """后台闸只在开工前让路；进行中他开口不撤（撤不撤归模型门）。"""
+    """用户忙时由模型门决定让路，后台总暂停仍拦住尚未开始的调用。"""
     busy = {"on": False}
     monkeypatch.setattr(app.background, "user_busy", lambda: busy["on"])
     ev, log = asyncio.Event(), []
@@ -106,9 +114,15 @@ async def test_background_model_call_only_yields_before_starting(app, monkeypatc
     ev.set()
     assert await job == "ok" and log == ["start", "end"]
     from pam.conf.switches import Yielded
+    from pam.tasking.background import Halted
 
-    with pytest.raises(Yielded):  # 不在原地等的调用方：他的回合在跑就不开工
-        await app.background.model_call(call, wait=False)
+    with app.background.own("feed"):
+        assert await app.background.model_call(call, wait=False) == "ok"
+        assert app.background.set_paused(True)
+        with pytest.raises(Yielded) as exc:
+            await app.background.model_call(call, wait=False)
+        assert isinstance(exc.value, Halted)
+    assert log == ["start", "end", "start", "end"]
 
 
 # ---------- T-233：总闸、朋友的分享不超额、连接池超时不冷却 ----------
@@ -164,14 +178,18 @@ async def test_total_cap_holds_user_too(fast):
     assert await user == "user" and await bg == "bg" and await a1 == "a1" and await a2 == "a2"
 
 
-async def test_user_still_overflows_own_backend_under_total_cap():
+async def test_user_preempts_scheduled_call_without_exceeding_capacity():
     g, f, p = mg.ModelGate(), Fake(), prov(concurrency=1)
     sched = asyncio.create_task(g.run(p, f.call("sched"), prio=mg.SCHEDULED))
     await settle()
     user = asyncio.create_task(g.run(p, f.call("user"), prio=mg.USER))
     await settle()
-    assert "start user" in f.log  # 自己的后端：没有能撤的也照样放行
-    f.release("user"), f.release("sched")
+    assert "start user" in f.log
+    assert f.log == ["start sched", "cancel sched", "start user"] and g.busy(g.lane(p)) == 1
+    f.release("user")
+    await settle()
+    assert f.log.count("start sched") == 2 and g.preempted == 1
+    f.release("sched")
     assert await user == "user" and await sched == "sched"
 
 

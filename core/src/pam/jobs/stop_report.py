@@ -13,7 +13,7 @@ import json
 import re
 from typing import TYPE_CHECKING, Any, Callable
 
-from ..base import locale as i18n
+from ..base import locale as i18n, steplabel
 from ..base.tail import turn_steered
 from .approval_card import card_of
 
@@ -79,7 +79,11 @@ STRINGS: dict[str, dict[str, str]] = {
     "s.exec.run": {"zh": "运行命令 {x}", "en": "run command {x}"},
     "s.browser.browse": {"zh": "用浏览器操作：{x}", "en": "browser task: {x}"},
     "s.memory.search": {"zh": "查记忆「{x}」", "en": "memory search “{x}”"},
-    "s.other": {"zh": "{tool}{x}", "en": "{tool}{x}"},
+    "s.annual_report.generate": {"zh": "生成年终总结", "en": "generate the annual report"},
+    "s.annual_report.usage": {"zh": "核对今年的 AI 用量", "en": "check this year's AI usage"},
+    "s.annual_report.latest": {"zh": "查看已有年终总结", "en": "view the latest annual report"},
+    "s.annual_report.reangle": {"zh": "调整年终总结视角", "en": "change the annual report angle"},
+    "s.annual_report.restyle": {"zh": "调整年终总结样式", "en": "restyle the annual report"},
     "note": {"zh": "（运行时说明：用户在上面这个请求做到一半时按了停止，表示这件事不要了。不要自己接着做、不要补做完、不要当成欠他的事再提起；他再次明确提出时才重新做。"
                    "这条说明只管上面那一个请求：之后他发的新请求（哪怕和这件一样）是新的一轮，照常做完，按那一轮实际做到的说，不要说成「被打断了」。）",
              "en": "(Runtime note: the user pressed Stop while the request above was in progress, which means they no longer want it. Do not continue it, finish it later, "
@@ -267,8 +271,8 @@ def _short_url(u: str, limit: int = 300) -> str:
     return base if len(base) <= limit else (re.match(r"https?://[^/?#]+", u) or [u])[0]
 
 
-def step_label(name: str, args: dict | None, content: str, lang: str) -> str:
-    """一步工具调用的一句话说明：工具名对得上的用固定句式，其余写工具名加第一个有值的参数。content = 工具结果（web_fetch 的网址从里面取实际打开的 url）。"""
+def step_label(name: str, args: dict | None, content: str, lang: str, status: str = "ok") -> str:
+    """一步工具调用的人话说明；content = 工具结果（web_fetch 的网址从里面取实际打开的 url）。"""
     a = args or {}
     x = next((a[k] for k in STEP_KEYS if a.get(k)), "")
     x = "、".join(map(str, x[:3])) if isinstance(x, (list, tuple)) else str(x)
@@ -281,9 +285,17 @@ def step_label(name: str, args: dict | None, content: str, lang: str) -> str:
     elif len(x) > 80:
         x = x[:79] + "…"
     key = "s.web_fetch" if name.startswith("web_fetch") else "s." + name
-    if key in STRINGS and x:
-        return t(key, lang, x=x)
-    return t("s.other", lang, tool=name, x=((f" ({x})" if lang == "en" else f"（{x}）") if x else ""))
+    if key in STRINGS and (x or name.startswith("annual_report.")):
+        label = t(key, lang, x=x)
+        mark = t("p.denied", lang) if status == "denied" else t("p.failed", lang) if status not in ("ok", "running") else ""
+        return label + mark
+    state = status if status in ("ok", "running", "denied", "cancelled", "error") else "error"
+    label = steplabel.label(name, a, status=state, lang=lang)
+    detail = next((a[k] for k in STEP_KEYS if k not in ("ref", "id") and a.get(k)), "")
+    detail = "、".join(map(str, detail[:3])) if isinstance(detail, (list, tuple)) else str(detail)
+    if len(detail) > 80:
+        detail = detail[:79] + "…"
+    return label + ((f" ({detail})" if lang == "en" else f"（{detail}）") if detail and detail not in label else "")
 
 
 def progress(ctx: "ToolContext", calls: list[dict], todo: list[dict], read_only: Callable[[str], bool] | None, lang: str) -> list[str]:
@@ -299,10 +311,9 @@ def progress(ctx: "ToolContext", calls: list[dict], todo: list[dict], read_only:
     if len(done) > MAX_STEPS:
         lines.append(t("p.more", lang, n=len(done) - MAX_STEPS))
     for c in done[-MAX_STEPS:]:
-        mark = t("p.denied", lang) if c.get("status") == "denied" else t("p.failed", lang) if c.get("status") != "ok" else ""
-        lines.append("- " + step_label(c["name"], c.get("args"), c.get("content") or "", lang) + mark)
+        lines.append("- " + step_label(c["name"], c.get("args"), c.get("content") or "", lang, str(c.get("status") or "error")))
     if run:
-        lines.append(("" if done else t("p.head0", lang) + (" " if lang == "en" else "")) + t("p.running", lang, x=step_label(run["name"], run.get("args"), "", lang)))  # 没有做完的步骤时由这行开头
+        lines.append(("" if done else t("p.head0", lang) + (" " if lang == "en" else "")) + t("p.running", lang, x=step_label(run["name"], run.get("args"), "", lang, "running")))  # 没有做完的步骤时由这行开头
     open_items = [str(i.get("text") or "").strip()[:60] for i in todo or [] if str(i.get("text") or "").strip()]
     if open_items:
         more = len(open_items) - 5

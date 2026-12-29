@@ -386,7 +386,8 @@ async def test_model_profile_unknown_local_user_source_uses_conservative_window(
     local = Provider("local-src", "http://127.0.0.1:8000/v1", None, [SRC_PREFIX + "loc"], user=True)
     remote = Provider("remote-src", "https://api.example.com/v1", None, [SRC_PREFIX + "rem"], user=True)
     monkeypatch.setattr(app.cfg, "providers_for", lambda m: [local] if m == SRC_PREFIX + "loc" else [remote] if m == SRC_PREFIX + "rem" else [])
-    assert model_profile.context_window(app.cfg, SRC_PREFIX + "loc", None) == model_profile.LOCAL_UNKNOWN_WINDOW == 32768
+    # 无 n_ctx 的本地代理不再被粗暴夹到 32K；未知模型先按档位，等真实溢出再学习缩小。
+    assert model_profile.context_window(app.cfg, SRC_PREFIX + "loc", None) == model_profile.tier_window(app.cfg)
     local.engine_ctx = 16384
     assert model_profile.context_window(app.cfg, SRC_PREFIX + "loc", None) == 16384
     assert model_profile.context_window(app.cfg, SRC_PREFIX + "rem", None) == model_profile.tier_window(app.cfg)

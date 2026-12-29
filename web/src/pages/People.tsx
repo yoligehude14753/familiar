@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { go, useCore, useQuery, useRoute } from '../lib/core'
 import { md } from '../lib/format'
+import { familiarName } from '../lib/goalLoop'
 import { useEscapeConsumer } from '../lib/useLayer'
 import { router } from '../lib/router'
 import { lang, locale, t } from '../lib/i18n'
@@ -34,12 +35,47 @@ const date = (s?: string) => {
   return d && !isNaN(+d) ? d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' }) : ''
 }
 /** 名字：Core 名单没有名字时给空（不露 slug），这里显示「未命名」 */
-const nameOf = (m: { display_name?: string; nickname?: string; first_name?: string }) => m.display_name || m.nickname || m.first_name || t('未命名@@people')
+const nameOf = (m: { display_name?: string; nickname?: string; first_name?: string }) => familiarName(m.display_name || m.nickname || m.first_name || t('未命名@@people'))
+// 旧页有时用真名作标题，只在摘要开头标明本人。其他人的描述中提到「你本人」仍保留。
+const selfEntry = (name: string, summary: string) => name.trim() === '你本人' || /^你本人(?:[（(，,。:：\s]|是|$)/.test(summary.trim())
+export const visibleRosterRow = (r: RosterRow) => r.kind !== 'person' || !selfEntry(nameOf(r), r.summary)
+
+// 旧页常把取证旁白附在事实后或括号内。只删这一分句，保留同一行的其他内容。
+export function peopleText(text: string) {
+  text = familiarName(text)
+  // 日期、主语可在旁白之前。命中后保留外层括号，旁白内部的括注随整句删除。
+  const audit = /(^[ \t]*(?:[-*+][ \t]+|\d+\.[ \t]+)?|[，,；;。！？（(：:])(?:[^，,；;。！？（）()：:\n]*?(?:没有证据显示|暂无证据表明)|[ \t]*(?:目前|暂时)?(?:(?:没有|暂无|尚无|未找到|未见)证据|证据不足|无法确认(?=是否|与|用户|关系|[。；;）)]|$)))(?:（[^（）\n]*）|\([^()\n]*\)|[^，,。！？；;\n（）()])*/gm
+  // “证据”在分句末尾时，只匹配否定取证的句式，保留“无法提交证据”“补交证据材料”等事实。
+  const noEvidence = /(^[ \t]*(?:[-*+][ \t]+|\d+\.[ \t]+)?|[，,；;。！？（(：:])[ \t]*(?:截至[ \t\d./年月日-]+)?(?:目前|暂时|也|都)?(?:没有任何|(?:暂|尚|并)?无(?!法|需|论|关))[^，,；;。！？（）()：:\n]*?证据(?:(?:显示|表明)[^，,；;。！？（）()\n]*)?[ \t]*(?=[，,；;。！？）)]|$)/gm
+  const drop = (clause: string, prefix: string, offset: number, source: string) => {
+    if (/^[；;]$/.test(prefix) && /[，,]/.test(source.charAt(offset + clause.length))) return prefix
+    return /^[，,；;]$/.test(prefix) ? '' : prefix
+  }
+  const clean = text.replace(audit, drop).replace(noEvidence, drop)
+  if (clean === text) return text.trim()
+  return clean
+    .replace(/([；;])[，,]/g, '$1')
+    .replace(/[（(][ \t]*[）)]/g, '')
+    .replace(/^[^，,；;。！？：:\n]+[：:][。！？][ \t]*$/gm, '')
+    .replace(/(^[ \t]*(?:[-*+][ \t]+|\d+\.[ \t]+)?|[（(。！？：:])[，,；;。]+[ \t]*/gm, '$1')
+    .replace(/^[ \t]*(?:[-*+]|\d+\.)[ \t]*$/gm, '').trim()
+}
 
 // 圈子成员：Core 在 people.get 的 member_rows 里按行拆好（名字、链到人物页的 slug、说明），端上不拆 markdown
 type Member = { name: string; slug?: string; sub: string }
-/** - [ ] / - [x] 显示成只读勾选项 */
-const checks = (s: string) => s.replace(/^(\s*[-*]\s+)\[ \]\s*/gm, '$1☐ ').replace(/^(\s*[-*]\s+)\[[xX]\]\s*/gm, '$1☑ ')
+// 无链接时整行都在 name 里，开头的本人称呼后面还可能列着其他成员。
+export function memberName(name: string) {
+  return peopleText(name).replace(/^你本人(?:（[^）]+）)?(?:——|：)/, '你').replace(/^你本人(?=（)/, '你')
+}
+const profileText = (s: string) => peopleText(s).replace(/\bUSER\.md\b/gi, lang === 'en' ? 'your profile' : '个人资料')
+// GFM 会把同一段里两个 ~/ 的波浪号配成删除线。只转义路径开头，保留真正的删除线和行内代码。
+export const personMarkdown = (s: string) => profileText(s).replace(/(?<![~\\`])~(?=\/)/g, '\\~')
+
+/** 「未了的事」只显示仍未完成的条目；去掉任务框，避免列表圆点和复选框重复。 */
+export const openThreads = (s: string) => personMarkdown(s.split('\n')
+  .filter((line) => !/^\s*[-*+]\s+\[[xX]\]\s*/.test(line))
+  .map((line) => line.replace(/^(\s*[-*+]\s+)\[ \]\s*/, '$1'))
+  .join('\n'))
 
 /** 输入停下来一会儿再用（搜索时不每敲一个字问一次 Core） */
 function useSettled(v: string, ms = 250) {
@@ -69,7 +105,12 @@ export function usePeopleFind(q: string, on = true) {
   const enabled = on && !!k && k === q.trim()
   const r = useQuery<Paged<RosterRow>>('people.page', { part: 'find', q: k, limit: 50 }, UPDATED, enabled)
   const loading = on && !!q.trim() && (!enabled || r.loading)
-  return { rows: enabled && !loading && !r.error ? r.data?.rows ?? [] : [], loading, error: enabled && !loading && r.error, retry: r.refetch }
+  return { rows: enabled && !loading && !r.error ? r.data?.rows.filter(visibleRosterRow) ?? [] : [], loading, error: enabled && !loading && r.error, retry: r.refetch }
+}
+
+function summaryLine(summary: string) {
+  const text = peopleText(summary)
+  return text && <span className="t-caption mem-sub pp-clamp">{text}</span>
 }
 
 function NavRow({ name, nick, sub, onClick }: { name: string; nick?: string; sub?: string; onClick: () => void }) {
@@ -77,14 +118,14 @@ function NavRow({ name, nick, sub, onClick }: { name: string; nick?: string; sub
     <button className="set-row mem-person" onClick={onClick}>
       <span className="grow mem-text">
         <span className="t-body">{name}{nick && nick !== name && <span className="mem-nick">{nick}</span>}</span>
-        {sub && sub !== name && sub !== nick && <span className="t-caption mem-sub pp-clamp">{sub}</span>}
+        {sub && sub !== name && sub !== nick && summaryLine(sub)}
       </span>
       <span className="set-chev"><Icon name="chev" /></span>
     </button>
   )
 }
 /** q：从搜索结果进详情时带上搜索词，返回时搜索框还在 */
-const Row = ({ r, q }: { r: RosterRow; q?: string }) => <NavRow name={nameOf(r)} nick={r.nickname} sub={r.summary} onClick={() => go('memory', { [r.kind]: r.slug, q })} />
+const Row = ({ r, q }: { r: RosterRow; q?: string }) => <NavRow name={nameOf(r)} nick={familiarName(r.nickname)} sub={r.summary} onClick={() => go('memory', { [r.kind]: r.slug, q })} />
 
 /** 「更多」：还收着 rest 个，点一次多露出一批 */
 function More({ rest, unit, busy, onClick }: { rest: number; unit: 'people' | 'circles'; busy?: boolean; onClick: () => void }) {
@@ -103,7 +144,7 @@ const WHY_LABEL = lang === 'en' ? 'Why: ' : '理由：'
  *  导出给 web/test/peopleGroups.test.ts 直接渲染断言「只出一条」「点掉就没了」，不碰 Core。 */
 export function AskSlot({ asks, dismissed, busy, onAnswer }: { asks?: readonly Ask[]; dismissed?: string[]; busy?: boolean; onAnswer: (ask: Ask, same: boolean) => void }) {
   const slot = askSlot(asks, dismissed)
-  if (!slot) return null
+  if (!slot || !visibleRosterRow(slot.ask.a) || !visibleRosterRow(slot.ask.b)) return null
   const { ask, why } = slot
   return <div className="list-rows sq set-group pp-ask pp-ask-slot">
     <div className="mem-row"><span className="grow t-body">{t('「{0}」和「{1}」是同一个人吗？', nameOf(ask.a), nameOf(ask.b))}</span></div>
@@ -155,10 +196,13 @@ export function PeopleSection() {
     finally { setBusy('') }
   }
   const { circles, loose } = view
+  // 翻页仍按收到的原始行数取 offset，不能让过滤掉的本人占用下一页的名额。
+  const contacts = loose.rows.filter(visibleRosterRow)
+  const hasContacts = contacts.length > 0 || rest(loose) > 0
   const search = (view.folded || searching || find !== '') && (
     <MemorySearch className="pp-find" label={t('找人或圈子')} value={find} onChange={setFind} />
   )
-  if (searching && !circles.total && !loose.total) return <section aria-label={t('人物')}>
+  if (searching && !circles.total && !hasContacts) return <section aria-label={t('人物')}>
     <div className="pp-head"><h2 className="t-section">{t('人物')}</h2>{search}</div>
     <p className="t-body mem-muted">{t('没有找到「{0}」', k)}</p>
   </section>
@@ -170,26 +214,31 @@ export function PeopleSection() {
       <div className="pp-head"><h2 className="t-section">{t('圈子')}</h2>{search}</div>
       {circles.rows.map((row) => <div key={row.slug} className="list-rows sq set-group pp-circle">
         <button className="set-row mem-person pp-circle-head" onClick={() => go('memory', { group: row.slug })}>
-          <span className="grow mem-text"><span className="t-body pp-circle-name">{nameOf(row)}</span>{row.summary && <span className="t-caption mem-sub pp-clamp">{row.summary}</span>}</span>
+          <span className="grow mem-text"><span className="t-body pp-circle-name">{nameOf(row)}</span>{summaryLine(row.summary)}</span>
           <span className="set-chev"><Icon name="chev" /></span>
         </button>
-        {row.members.rows.map((r) => <Row key={r.slug} r={r} />)}
+        {row.members.rows.filter(visibleRosterRow).map((r) => <Row key={r.slug} r={r} />)}
         <More rest={rest(row.members)} unit="people" busy={busy === 'members' + row.slug} onClick={() => void more('members', row.slug)} />
       </div>)}
       {rest(circles) > 0 && <div className="list-rows sq set-group"><More rest={rest(circles)} unit="circles" busy={busy === 'circles'} onClick={() => void more('circles')} /></div>}
     </section>}
-    {(loose.total > 0 || !circles.total) && <section aria-label={t('人物')}>
+    {(hasContacts || !circles.total) && <section aria-label={t('人物')}>
       <div className="pp-head"><h2 className="t-section">{t('人物')}</h2>{!circles.total && search}</div>
-      {!loose.total ? <p className="t-body mem-muted">{t('暂无人物')}</p>
-        : <div className="list-rows sq set-group">{loose.rows.map((r) => <Row key={r.slug} r={r} />)}<More rest={rest(loose)} unit="people" busy={busy === 'loose'} onClick={() => void more('loose')} /></div>}
+      {!hasContacts ? <p className="t-body mem-muted">{t('暂无人物')}</p>
+        : <div className="list-rows sq set-group">{contacts.map((r) => <Row key={r.slug} r={r} />)}<More rest={rest(loose)} unit="people" busy={busy === 'loose'} onClick={() => void more('loose')} /></div>}
     </section>}
   </>
 }
 
-/** 搜索结果里的人物：名字、昵称、摘要命中 */
+/** 搜索结果与记忆首页一样，圈子、人物各有自己的标题。 */
 export function PeopleHits({ rows, q }: { rows: RosterRow[]; q: string }) {
-  if (!rows.length) return null
-  return <><h2 className="t-section">{t('人物')}</h2><div className="list-rows sq set-group">{rows.map((r) => <Row key={r.kind + r.slug} r={r} q={q} />)}</div></>
+  return (['group', 'person'] as const).map((kind) => {
+    const hits = rows.filter((r) => r.kind === kind)
+    return hits.length > 0 && <section key={kind}>
+      <h2 className="t-section">{kind === 'group' ? t('圈子') : t('人物')}</h2>
+      <div className="list-rows sq set-group">{hits.map((r) => <Row key={r.slug} r={r} q={q} />)}</div>
+    </section>
+  })
 }
 
 /** 「TA 和另一个人是同一个人」：搜出那个人，点一下把那一页并进这一页（不调模型，之后可以拆开） */
@@ -208,8 +257,8 @@ function MergePick({ slug, onClose, onDone }: { slug: string; onClose: () => voi
     <MemorySearch autoFocus label={t('搜名字')} value={s} onChange={setS} />
     {s.trim() !== '' && (people.loading ? <p role="status">{t('加载中…')}</p> : people.error ? <ErrorState compact onRetry={people.retry} /> : rows.length ? <div className="list-rows sq set-group pp-pick">{rows.map((r) => (
       <button key={r.slug} className="set-row mem-person" disabled={busy} onClick={() => void pick(r.slug)}>
-        <span className="grow mem-text"><span className="t-body">{nameOf(r)}{r.nickname && r.nickname !== nameOf(r) && <span className="mem-nick">{r.nickname}</span>}</span>
-          {r.summary && <span className="t-caption mem-sub pp-clamp">{r.summary}</span>}</span>
+        <span className="grow mem-text"><span className="t-body">{nameOf(r)}{r.nickname && familiarName(r.nickname) !== nameOf(r) && <span className="mem-nick">{familiarName(r.nickname)}</span>}</span>
+          {summaryLine(r.summary)}</span>
       </button>))}</div> : <p className="t-body mem-muted">{t('没有找到「{0}」', s.trim())}</p>)}
   </Dialog>
 }
@@ -233,8 +282,10 @@ export function PersonPage({ kind, slug, head }: { kind: PKind; slug: string; he
   const back = () => router.back({ page: 'memory', q: { group: from.startsWith('group:') ? from.slice(6) : undefined, q: sq } })
   const p = q.data?.page
   const title = p ? nameOf(p.meta) : kind === 'person' ? t('人物') : t('圈子')
-  const nickname = p?.meta.nickname !== title ? p?.meta.nickname : ''
-  const summary = p?.meta.summary !== title && p?.meta.summary !== nickname ? p?.meta.summary : ''
+  const nick = familiarName(p?.meta.nickname ?? '')
+  const nickname = nick !== title ? nick : ''
+  const description = profileText(p?.meta.summary ?? '')
+  const summary = description !== title && description !== nickname ? description : ''
   const updated = date(p?.meta.updated)
   const forget = async () => {
     setBusy(true)
@@ -248,8 +299,12 @@ export function PersonPage({ kind, slug, head }: { kind: PKind; slug: string; he
     }
     catch { toast(t('没能忘掉，稍后再试'), { tone: 'bad' }); setBusy(false); setAsk(false) }
   }
-  const mem = p && kind === 'group' ? p.member_rows ?? [] : []
-  const secs = p ? SECTIONS[kind].filter(([k]) => (k === 'members' ? mem.length > 0 : (p.sections[k] ?? '').trim())) : []
+  const mem = (p && kind === 'group' ? p.member_rows ?? [] : [])
+    .map((m) => ({ ...m, name: m.slug ? familiarName(m.name) : memberName(m.name) }))
+    .filter((m) => m.name && !selfEntry(m.name, m.sub))
+  const section = (k: string) => personMarkdown(p?.sections[k] ?? '')
+  const sectionText = (k: string) => k === 'open_threads' ? openThreads(p?.sections[k] ?? '') : section(k)
+  const secs = p ? SECTIONS[kind].filter(([k]) => (k === 'members' ? mem.length > 0 : sectionText(k).trim())) : []
   return (
     <div className="page-inner settings cn mem">
       {head(title, back)}
@@ -271,14 +326,14 @@ export function PersonPage({ kind, slug, head }: { kind: PKind; slug: string; he
                   : <div key={i} className="mem-row"><div className="grow mem-text md t-body mem-person-md" dangerouslySetInnerHTML={{ __html: md(m.name) }} /></div>)}</div>
               ) : (
                 <div className="list-rows sq set-group mem-card"><div className="mem-card-in md t-body mem-person-md"
-                  dangerouslySetInnerHTML={{ __html: md(checks(p.sections[k])) }} /></div>
+                  dangerouslySetInnerHTML={{ __html: md(sectionText(k)) }} /></div>
               )}
             </section>
           ))}
           {kind === 'person' && (p.merged?.length ?? 0) > 0 && <section aria-label={t('合并进来的')}>
             <h2 className="t-section">{t('合并进来的')}</h2>
             <div className="list-rows sq set-group">{p.merged!.map((m) => <div key={m.pair_id} className="mem-row">
-              <span className="grow t-body">{m.display_name || t('未命名@@people')}</span>
+              <span className="grow t-body">{nameOf(m)}</span>
               <button className="btn" disabled={busy} onClick={() => void split(m.pair_id)}>{t('拆开')}</button>
             </div>)}</div>
           </section>}

@@ -28,7 +28,8 @@ for base in [relay, relay + "/", lan, loop, "http://100.87.251.9:18810", "https:
     eq(reply.status, 200, "从包内加载首页 \(base)")
     eq(reply.body, html, "首页正文只来自本地文件 \(base)")
     let policy = reply.headers["Content-Security-Policy"] ?? ""
-    eq(policy.contains("script-src 'self';"), true, "脚本只从包内加载")
+    eq(policy.contains("script-src 'self' 'unsafe-inline' blob:;"), true, "脚本只来自包内（内联卡片 / blob AudioWorklet 放行）")
+    eq(policy.contains("frame-src") && policy.contains("https://player.bilibili.com"), true, "Feed 的 B 站播放器 iframe 放行")
     eq(policy.contains("relay.example"), false, "中继不能直接供给媒体或预览页")
 }
 let retry = URL(string: app.absoluteString + "?_r=2#/chat?s=ses_abc123&m=old")

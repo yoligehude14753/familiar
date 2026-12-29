@@ -30,7 +30,7 @@ export function reconnectFailText(e: unknown): string {
   if (code === 'client_too_old') return t('这个 App 版本太旧，连不上现在的 Familiar。先把 App 升级到最新版，再重新加入。')
   if (code === 'wrong_core') return t('这台设备已经加入了另一台 Familiar（一台设备只能加入一台）。先在那一台上移除它，或者换一台设备加入这一台。')
   if (code === 'rejected') return t('这个加入链接已经过期，或已经被用掉了（有效期最长 {0}、只能用一次），请在已登录的设备上重新生成一个。', joinLinkTtlText())
-  return t('没连上。网络慢的时候再试一次；还是不行，请在已登录的设备上重新复制加入链接。')
+  return t('没连上。请重试，或在已登录的设备上重新复制加入链接。')
 }
 
 /** 线路类型和主机足以区分入口。路径里的主机编号、查询串和凭证不显示。 */
@@ -104,7 +104,7 @@ export function JoinLinkBox({ onDone, autoFocus, initial }: { onDone: (s: Stored
         onChange={(e) => { setText(e.target.value); setNote(''); setErr(null); setRetry('') }} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit() }} />
       <button className="btn primary page-state-btn" disabled={joining || !text.trim()} onClick={() => void submit()}>{joining ? t('加入中…') : t('用链接加入')}</button>
       {retry && <button className="btn page-state-btn" disabled={joining} onClick={rotate}>{t('换一个设备标识重试')}</button>}
-      {(err || note) && <p className={joining ? 't-caption' : 't-caption private-familiar-err'} role="status">{err ? reconnectFailText(err) : note}</p>}
+      {(err || note) && <p className={joining ? 't-caption' : 't-caption private-familiar-err'} style={{ textWrap: 'balance' }} role="status">{err ? reconnectFailText(err) : note}</p>}
       <JoinDiagnostics error={err} />
     </div>
   )
@@ -118,7 +118,7 @@ export function ReconnectGate({ onDone, failed, removed = false }: { onDone: (s:
     <PageState fill="screen" kind="info" alert={wasRemoved} graceMs={0}
       title={wasRemoved ? t('这台设备已被移除') : failed ? t('未能加入 Familiar') : t('接上这台 Familiar')}>
       <JoinLinkBox onDone={onDone} autoFocus initial={failed ?? undefined} />
-      <p className="t-caption private-familiar-note">{t('拿到链接的人就能加入。一次性链接请勿转发。')}</p>
+      <p className="t-caption private-familiar-note">{t('这条加入链接只能使用一次。')}</p>
       <div className="reconnect-actions">
         <button className="btn ghost" onClick={goOtherEntry}>{t('其他连接方式')}</button>
         <a className="btn ghost" href={downloadUrl(lang)} target="_blank" rel="noreferrer">{t('去下载页')}<Icon name="ext" size={16} /></a>

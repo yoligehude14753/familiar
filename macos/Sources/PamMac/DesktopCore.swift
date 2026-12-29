@@ -56,6 +56,25 @@ struct RosterEntry: Codable, Equatable {
     }
 }
 
+/// 只有胜出并通过认证的握手才改变服务角色。回环入口也可以是独立主核。
+struct TransportRole {
+    private(set) var role: String?
+    private var lastConfirmedRole: String?
+    private(set) var backOnCloudAt: Double = 0
+    var connectedState: String { role == "local" ? "local" : "connected" }
+
+    mutating func connected(role next: String?, via entry: RosterEntry, at now: Double) {
+        role = next
+        // 旧核的角色待 core.status 确认，不能用 nil 覆盖上一条已确认的角色。
+        guard let next else { return }
+        let remotePrimary = next == "primary" && !entry.isLocal && entry.kind != "local"
+            && !RosterEntry.isLoopback(entry.url) && RosterEntry.kindOf(entry.url) != "local"
+        if !remotePrimary { backOnCloudAt = 0 }
+        else if lastConfirmedRole == "local" { backOnCloudAt = now }
+        lastConfirmedRole = next
+    }
+}
+
 struct CoreHealth {
     let coreID: String
     let role: String

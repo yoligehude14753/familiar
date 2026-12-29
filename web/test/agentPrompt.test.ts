@@ -7,8 +7,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
+import { AGENT_TEXT } from '../src/lib/agentPromptText'
 import { agentPrompt, docUrl } from '../src/lib/agentPrompt'
-import { siteUrl } from '../src/lib/endpoints'
 
 const src = (kind: string, lang: string) => readFileSync(`site/agent-prompt/${kind}.${lang}.md`, 'utf8').split('\n---\n').map((p) => p.replace(/^\n+|\n+$/g, ''))
 
@@ -19,16 +19,28 @@ test('文档地址：中文 ai-*.md，英文 ai-*.en.md，都在公开站点 /do
   assert.equal(docUrl('join', 'en'), 'https://familiar.yoliyoli.uk/download/ai-join.en.md')
 })
 
-test('复制的 = 一句话 + 空行 + 链接和精简步骤，和来源一字不差；链接只用来取最新版', () => {
+test('生成物与来源一致，复制的操作步骤使用当前按钮名且不暴露内部说明', () => {
   for (const kind of ['server', 'join'] as const) for (const lang of ['zh', 'en'] as const) {
     const [head, , body] = src(kind, lang)
     const text = agentPrompt(kind, lang)
-    assert.equal(text, head + '\n\n' + body.replace('{url}', docUrl(kind, lang)))
+    const generated = AGENT_TEXT[kind + '.' + lang]
+    assert.equal(generated.head, head)
+    assert.equal(generated.body, body.replace('{url}', docUrl(kind, lang)))
+    assert.equal(text, head + '\n\n' + generated.body)
+    assert.doesNotMatch(text, /\bHosts?\b|pam-core\.log|pam-solo|PAM_CLAIM=|Core 已就绪|\u2019/)
+    assert.ok(text.includes(lang === 'en' ? 'Connect to my existing Agent Computer' : '连接我已有的 Agent Computer'))
+    assert.ok(text.includes(lang === 'en' ? 'Make this computer my Agent Computer' : '将这台电脑设为我的 Agent Computer'))
     assert.ok(text.includes(docUrl(kind, lang) + ' '), '链接后面留空格，免得助手把标点当成网址')
     assert.ok(text.length > 2500 && text.length < 9000, `${kind}.${lang} 长度 ${text.length}`)
   }
   assert.match(agentPrompt('server', 'zh'), /bash -c "\$\(curl -fsSL https:\/\/familiar\.yoliyoli\.uk\/install\)"/)
   assert.match(agentPrompt('join', 'en'), /channel=en/)
+})
+
+test('设置中的说明和 SSH 错误处理不把旧提示词写进代码，即使运行时从未匹配也会进入产物', () => {
+  for (const file of ['agentPrompt', 'agentPromptText', 'ownMachineSsh']) {
+    assert.doesNotMatch(readFileSync('web/src/lib/' + file + '.ts', 'utf8'), /\bHosts?\b|Core 已就绪|PAM_CLAIM=|pam-solo/, file)
+  }
 })
 
 test('自己有服务器：生成了安装命令就整条带上', () => {

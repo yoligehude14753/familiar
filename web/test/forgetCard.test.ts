@@ -34,7 +34,7 @@ test('卡现在是哪一屏', () => {
 
 test('结果和状态行', () => {
   assert.equal(forgottenLine(cats), '已忘掉：记忆条目 3 条、聊天原话 5 条、读到的材料 12 份。')
-  assert.equal(coldLine(new Date(new Date().getFullYear(), 10, 26).getTime()), '每日冷备最晚 11月26日 后不再保留。')
+  assert.equal(coldLine(new Date(new Date().getFullYear(), 10, 26).getTime()), '备份中的内容最晚会在 11月26日 删除。')
   assert.equal(blockLine('换工作', false), '以后也不再记关于「换工作」的。')
   assert.equal(blockLine('换工作', true), '已经忘掉，以后也不再记关于「换工作」的。')
   assert.equal(statusLine('not_found', '装修'), '没找到和「装修」有关的内容。')

@@ -75,6 +75,15 @@ async def test_unarchive_tells_results_without_a_model_turn(app, fake_llm):
     said = [x["content"] for x in msgs if x["role"] == "assistant" and "归档期间" in (x["content"] or "")]
     assert said and all("#/" not in s and "查看" not in s for s in said)
     assert any("查机票" in str(x["content"]) and "后台更新" in str(x["content"]) for x in msgs if x["role"] == "user")
+    updates = [str(x["content"]) for x in msgs if x["role"] == "user" and "[后台更新]" in str(x["content"])]
+    assert len(updates) == 2
+    assert any("查机票" in s and "1200 元" in s for s in updates)
+    assert any("订酒店" in s and "网站要登录，没登上" in s for s in updates)
+    # 同一入站水位的另一轮，不能继承交回给本轮的结果。
+    boundary = app.db.one("SELECT session_seq FROM messages WHERE message_id=?", (m["message_id"],))["session_seq"]
+    sibling = app.session_store.add_message(sid, "user", "另一件事")
+    rows = ag.prompt.step_rows(sid, sibling, intake_seq=boundary)
+    assert not any(json.loads(row["meta"] or "{}").get("handoff") for row in rows)
     assert app.db.one("SELECT delivered FROM subagents WHERE agent_id='sub1'")["delivered"] == 1
 
 

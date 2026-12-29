@@ -3496,6 +3496,7 @@ async def _stop_own(app: "App", ctx: ToolContext, a: dict) -> dict:
 
 
 _SEEN_NODES: set[str] = set()
+_RECOVERING: set[str] = set()  # 正在跑首次接回恢复的节点：飞完前重连不重复起，OutcomeUnknown 后允许重试
 _BOOTED: dict[str, float] = {}
 
 
@@ -3517,19 +3518,27 @@ def on_node_registered(app: "App", node_id: str, commands: list, core_epoch: int
             _drain(app, node_id)  # 不隔 REQUEUE_GAP_S：这里不是手机回忙，是排队等的能力刚到位
     if "phone.task.cancel" in names and PENDING_CANCELS.get(node_id):  # 之前强制喊停没送到的（手机断线那会儿）：重连了补发
         bg.spawn(_resend_pending_cancels(app, node_id), name="phone_use.resend_cancels")
+    if node_id in _RECOVERING:
+        return
     if "phone.task.status" in names and node_id in _SEEN_NODES:  # 手机断线重连（不是 Core 重启后第一次）：派出去还没进展的任务对账
         bg.spawn(_reconcile_after_reconnect(app, node_id), name="phone_use.reconcile_reconnect")
     if node_id in _SEEN_NODES or "phone.task.status" not in names:
         return
-    _SEEN_NODES.add(node_id)
-    bg.spawn(_recover_bg(app, node_id, names), name="phone_use.recover")
+    _RECOVERING.add(node_id)
+    bg.spawn(_recover_bg(app, node_id, names, mark_seen=True), name="phone_use.recover")
 
 
-async def _recover_bg(app: "App", node_id: str, names: set | None = None) -> None:
+async def _recover_bg(app: "App", node_id: str, names: set | None = None, *, mark_seen: bool = False) -> None:
     try:
         await recover(app, node_id, names)
     except OutcomeUnknown as e:
+        # 状态探测超时：保留任务与恢复凭据、不把节点永久标已见，下一次重连再试接回。
         log.warning("手机 %s 恢复探测未收到回复，保留任务与恢复凭据：%s", node_id, e)
+        return
+    finally:
+        _RECOVERING.discard(node_id)
+    if mark_seen:
+        _SEEN_NODES.add(node_id)
 
 
 def boot(app: "App") -> None:
@@ -4053,12 +4062,12 @@ async def _reply(app: "App", ctx: ToolContext, a: dict) -> dict:
                 "note_reply": "上一件已经结束，这句作为下一件开始（操作器会先看手机当前页面）"}
     if (blocked := await _auth_reply_gate(app, run, ctx, text)) is not None:
         return blocked
-    if tg is not None:
-        run.reply_target = tg  # 随下一次交给操作器的那句一起发下去（wait_user 里挂到回包上）
     raw_src = str(a.get("source_message_id") or "").strip() or None
     src, src_err = task_steer.resolve_source_message_for_steer(app, ctx, raw_src)
     if src_err:
         return src_err
+    if tg is not None:
+        run.reply_target = tg  # 随下一次交给操作器的那句一起发下去（wait_user 里挂到回包上）
     target = PhoneSteerTarget(app, run)
     state = await target.steer(text, source_message_id=src)
     if state == task_steer.NEXT_TURN:
@@ -4124,21 +4133,32 @@ def _continues_existing(app: "App", ctx: ToolContext) -> bool:
 
 
 def _scheduled_by_user(app: "App", ctx: ToolContext) -> bool:
-    """这一轮是定时任务在跑：建任务那一刻就是他授权，助手自己建的不算（那没有他的原话）。
-    查不到任务行 / 缺 job_id / 数据库读不出来一律按**不是用户授权**处理（fail closed）：宁可不派，也不能因为读不到授权记录就当成他授权过。"""
+    """这一轮是定时任务 / 目标 loop 在跑：建任务 / 开目标那一刻就是他授权，助手自己建的不算（那没有他的原话）。
+    定时任务按 tasks 的归属判；目标 loop（origin=schedule + goal_id、没有 job_id）按 goals 里 active 的目标判，
+    不因缺 job_id 把合法目标 loop 非只读 phone.use run 误拦。
+    查不到行 / 缺标识 / 数据库读不出来一律按**不是用户授权**处理（fail closed）：宁可不派，也不能因为读不到授权记录就当成他授权过。"""
     if str(getattr(ctx, "origin", "") or "") != "schedule":
         return False
-    jid = str(getattr(ctx, "job_id", "") or "")
     db = getattr(app, "db", None)
-    if db is None or not jid:
+    if db is None:
+        return False
+    jid = str(getattr(ctx, "job_id", "") or "")
+    if jid:
+        try:
+            row = db.one("SELECT job_id, created_by, kind, is_heartbeat, remind FROM tasks WHERE job_id=?", (jid,))
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.Error):
+            return False
+        return bool(row) and _task_owner(row) == "user"
+    gid = str(getattr(ctx, "goal_id", "") or "")
+    if not gid:
         return False
     try:
-        row = db.one("SELECT job_id, created_by, kind, is_heartbeat, remind FROM tasks WHERE job_id=?", (jid,))
-    except (OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError, sqlite3.Error):
+        g = db.one("SELECT goal_id, loop, status, source FROM goals WHERE goal_id=?", (gid,))
+    except (sqlite3.DatabaseError, OSError, ValueError, TypeError, KeyError, RuntimeError, AttributeError):
         return False
-    if row is None:
+    if not g or str(g.get("status") or "") != "active":
         return False
-    return _task_owner(row) == "user"
+    return str(g.get("source") or "user_goal") != "system"
 
 
 def _task_owner(row: dict) -> str:
@@ -5260,7 +5280,7 @@ def deadline_problems(app: "App", rts: "list[Route]") -> list[str]:
 USE_DESC = """在用户的手机（安卓，或装了 Familiar 操控版的 iPhone）上办事：操作器开 App、读屏、翻页、点按，做完或带回读到的内容。
 要的东西或操作在手机 App 里时用它（物流、购物和外卖订单、微信 / 飞书 / 钉钉消息、下单、评价、回复），不要先去云浏览器开网页版（会卡在登录页）。
 用户点名云电脑 / 网页版时才改用 browser.browse。返回 infeasible / failed 时先换做法再 run 一次（engine 换一个，goal 从首页写起、写明卡住的那页怎么走）；两次都做不到才改用网页并说明为什么换。读屏和点按不用先问。
-- run：一件新的事。操作器只看得到 goal 和 constraints。goal 必填，写清哪个 App、哪一页、带回哪些字段、做到哪一步，要选的（哪家店、商品规格、地址、找谁）照他说的和记忆里的写明，定不了的写「拿不准时停下来问」，只读的写明只读不改；
+- run：一件新的事。操作器只看得到 goal 和 constraints。goal 必填，写清哪个 App、哪一页、带回哪些字段、做到哪一步，要选的（哪家店、商品规格、地址、找谁）照他说的和记忆里的写明，定不了的写「拿不准时停下来问」；查看 / 查订单 / 看消息这类只读任务必须传 readonly=true（结构化字段 readonly: true），并在 goal 写清要带回的字段；
   要的内容在列表里某一条后面（订单详情、物流轨迹、聊天里那条消息的全文、审批单的流程记录）：goal 就写到那一层（「点开第 1 条订单的『查看物流』，读轨迹和最新一条」），不要只写「看我的订单」，列表页只给摘要。
   发消息、提交这类事，做成的标志写页面上看得到的（那条出现在聊天里、出现成功提示），做成就算完；页面上不一定有的（发送时间、对方看没看）不要求带回。
   app_hint 填 App 名或包名；constraints 写不能做的事。派出去马上返回（kind=working），这一轮就结束：
@@ -5277,7 +5297,7 @@ working 表示还在做；进展实时显示给用户，不用轮询。所有结
 聊天的停止键只停你这一轮回复，不停手机上的任务；用户要停手机任务就告诉他点卡上的停止，或用 stop。手机同时只能做几件，挡着的事照 note 告诉用户，不要去停别人的。
 - 手机任务卡住、被停、中断时由 Familiar 收尾（结束旧任务、收掉后台的 App）。不要让用户退出某个 App、清后台或把 Familiar 划掉，也不要问「手机上做到哪了」。
 unconfirmed：操作器说做完了但和手机最后一屏对不上，照 message 如实说没确认做成，不要说做好了。结果带 screen_check.unconfirmed 的，那几处说没确认。interrupted：Familiar 重启打断了它，要接着做就重新 run。uncertain：手机断线太久没交回结果，或用户批准的那一下（发送、提交、删除）点过了却没确认，做没做成不确定，不要说没做成、不要直接重做，先只读核实或问用户。
-发消息、提交评价先由手机出审批卡。付款：每一笔都要用户在付款卡上点过才付，一单只问一次——要买、要付的事 goal 都写到下单付款，走到「提交订单 / 去支付」那一下手机会出一张卡（商品或车次、乘车人、金额、店），他批了就提交并接着付完；他在聊天里明确说了要付也一样出卡，让卡去确认：不在聊天里再问一遍，别停在提交前用文字问他，constraints 不写「不付款」「不提交订单」。「备到付款前」也这样。用户点名了车次 / 日期 / 时段就填进 ticket：手机报的和它对不上（或没读到）时工具层不提交、不出卡，停下把差异交回——不要叫用户去批准，先说清差在哪，要换这班就请他重说一遍、另开一件；ticket 是授权参数，中途的话改不动它，只有用户本人说的新时刻改得动。这一单批过后，后面的付款点按（去支付、换支付方式、免密付款、跳支付宝等收银台）金额商品没变就不再出卡；免密能付的由手机付完，不要说「付款得你自己点」，只有要输支付密码、指纹、人脸、短信码时才交给用户。支付方式：记忆里有这个 App 的付款偏好就在 goal 里写明先用，否则写「先用标了已设优先 / 默认又免密的那种，报错就换下一种不用密码的」。付款内容变了回 choose（payment.diff 只列差异，照它问一次，他答了用 reply）。他说了「只看不买」「别下单」才传 readonly=true（走到付款按钮停下；他看过再说要付另发一件不带它的）；每件事传 intent：buy 下单付款 / browse 只看查 / other 无关。付完照 payment.verify 核实订单状态，照 payment.remember 记下这次走通的支付方式。用户拒绝就不做；手机短暂断线不算失败。
+发消息、提交评价先由手机出审批卡。付款：每一笔都要用户在付款卡上点过才付，一单只问一次——要买、要付的事 goal 都写到下单付款，走到「提交订单 / 去支付」那一下手机会出一张卡（商品或车次、乘车人、金额、店），他批了就提交并接着付完；他在聊天里明确说了要付也一样出卡，让卡去确认：不在聊天里再问一遍，别停在提交前用文字问他，constraints 不写「不付款」「不提交订单」。「备到付款前」也这样。用户点名了车次 / 日期 / 时段就填进 ticket：手机报的和它对不上（或没读到）时工具层不提交、不出卡，停下把差异交回——不要叫用户去批准，先说清差在哪，要换这班就请他重说一遍、另开一件；ticket 是授权参数，中途的话改不动它，只有用户本人说的新时刻改得动。这一单批过后，后面的付款点按（去支付、换支付方式、免密付款、跳支付宝等收银台）金额商品没变就不再出卡；免密能付的由手机付完，不要说「付款得你自己点」，只有要输支付密码、指纹、人脸、短信码时才交给用户。支付方式：记忆里有这个 App 的付款偏好就在 goal 里写明先用，否则写「先用标了已设优先 / 默认又免密的那种，报错就换下一种不用密码的」。付款内容变了回 choose（payment.diff 只列差异，照它问一次，他答了用 reply）。查看类任务（查订单、物流、消息、通话）以及他说了「只看不买」「别下单」时都传 readonly=true（走到付款按钮停下；他看过再说要付另发一件不带它的）；每件事传 intent：buy 下单付款 / browse 只看查 / other 无关。付完照 payment.verify 核实订单状态，照 payment.remember 记下这次走通的支付方式。用户拒绝就不做；手机短暂断线不算失败。
 没做成时照结果里的 next 做，不反问用户要不要接着做。提交没点、付没付，只写结果里「最后一屏看到什么」，没读到就说没看到，不猜。停在购物车 / 确认订单 / 收银台时结果带 page（每样商品的名称、规格、数量、小计、是否勾选，合计 total_minor（分），收货地址和收货人，送达时效 eta（页面原文或估的，estimated=true 时说是估算），付款按钮上的字，点了是否立即扣款 charges_now），照它告诉用户，不用再读截图；page.unsure 里的照实说没读清。
 结果里 screen 是这一屏的事实（哪个 App、哪一页、控件从哪来），actionable_controls 是这一屏能点的控件：id 元素编号、label 屏幕原文、action tap / type、next 点下去到哪一页（没报就是 null）。列表页只是目录：要详情、物流、审批记录必须用 reply 点进去（点名的控件照 label 原文写），拿到详情页的内容再回他，不拿列表页摘要当结果；actionable_controls 空只说明这一屏的控件没报上来，不代表没有下一步。
 结果带 business_status=incomplete 表示这一次要收尾、但这一屏还有没展开的入口（must_visit 就是它们的 label / id / next）：这时不要据此下结论，按 must_visit 用 reply 点进去、把那一页的正文读回来再交回；同一批 must_visit 连着第 3 次原样交回会带 stuck_hint，那说明这个入口点不动，照它换下一个入口或换做法。
@@ -5309,7 +5329,7 @@ def register_phone_use(reg: ToolRegistry, app: "App | None" = None) -> None:
                                   "label": {**STR, "description": "控件的 label 原文（must_visit[].label 原样），id 缺失时手机按它找"}}},
         "app_hint": {**STR, "description": "run：先打开哪个 App（名字或包名）。用户点名了哪个就填哪个；没点名时订机票、订酒店、买火车票（下单办理）、点外卖默认填美团"},
         "constraints": {"type": "array", "items": STR, "description": "run：不能做的事 / 必须遵守的条件"},
-        "readonly": {"type": "boolean", "description": "run：用户明确说了只看不买 / 别下单时传 true（走到付款按钮停下交回、不出付款卡）；其余不传"},
+        "readonly": {"type": "boolean", "description": "run：查看 / 查订单 / 看消息这类只读任务，或用户明确说了只看不买 / 别下单时传 true（走到付款按钮停下交回、不出付款卡）；写操作不传"},
         "shop": {**STR, "description": "run：用户指明了要在哪家店买时填店名（原话里的店名）；没指明不填。付款前会核对屏上的店是不是它"},
         "items": {"type": "array", "items": STR, "description": "run：用户指明了要买的商品时填商品名（一样一项）；没指明不填。付款前会核对"},
         "passengers": {"type": "array", "items": STR, "description": "run：买火车票 / 机票等出行票时，用户指明的乘车人姓名（一人一项，用他本人说的 / 记忆里确认过的名字）；没指明不填。付款前会和手机页面上选的乘车人核对，对不上或读不到就在付款卡上标红、不自动放行"},

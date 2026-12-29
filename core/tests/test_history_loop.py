@@ -72,6 +72,19 @@ async def spin(app, at):
     return n
 
 
+@pytest.mark.parametrize("lang", ["zh", "en"])
+def test_goal_description_omits_empty_fields(hist, lang):
+    hist.cfg.language = lang
+    candidate = {"name": "Notes", "items": json.dumps([{"title": "Finish draft"}]), "path": "", "device": "",
+                 "cand_id": "empty-fields", "goal_id": None}
+    gid = history_loop._start(hist, candidate)
+    goal = hist.goals._row(gid)
+    desc = goal["description"]
+    assert "Finish draft" in desc and "—" not in desc
+    assert all(label not in desc for label in ("项目路径", "Project path", "相关文件", "Related files", "出处：", "From:"))
+    assert history_loop._where(hist, goal, {}) == ("", "")
+
+
 async def test_no_sessions_no_preset(hist):
     hist.loops.ensure_presets()
     assert not hist.db.one("SELECT 1 AS x FROM goals WHERE preset=?", (PRESET,))
@@ -246,6 +259,47 @@ def _src(path):
 
 def _proactive(app, gid):
     return [r["summary"] for r in app.db.all("SELECT summary FROM goal_updates WHERE goal_id=? AND source='proactive' ORDER BY effective_at", (gid,))]
+
+
+def test_history_loop_goal_and_attempts_clean_on_write_and_read(hist):
+    raw = "DSH 会话 session-d7e3b115 的评审意见"
+    src = {**_src("/p/app"), "sid": "session-d7e3b115", "tool": "DSH"}
+    history_loop.enqueue(hist, "", "/p/app", "工具", {"title": "Puse设备接入", "missing": raw}, src, now() - 86400)
+    [gid] = refill(hist)
+    assert "session-d7e3b115" in hist.db.one("SELECT items FROM history_candidates")["items"]
+    g = hist.db.one("SELECT * FROM goals WHERE goal_id=?", (gid,))
+    assert g["title"] == "Familiar设备接入" and g["summary"] == "DSH 对话的评审意见"
+    assert "session-" not in g["description"] and "session-" not in _proactive(hist, gid)[0]
+    tried = ["context.agent_sessions 未找到记录", "memory.search 未命中", "exec.run（device_id=mac-c060d1e0）被守卫拦下，没执行"]
+    expected = ["查询历史对话 未找到记录", "搜索记忆 未命中", "执行命令因权限限制未执行"]
+    hist.loops.save_state(gid, {"tried": tried, "cursor": {"sid": src["sid"]}})
+    assert hist.loops.state(gid)["tried"] == expected
+    assert hist.loops.state(gid)["cursor"] == {"sid": src["sid"]}
+    with hist.db.write() as db:
+        db.execute("UPDATE goals SET summary=?, loop_state=? WHERE goal_id=?", (raw, json.dumps({"tried": tried}), gid))
+    assert hist.goals.get(gid)["summary"] == "DSH 对话的评审意见"
+    assert hist.loops.view(g)["tried"] == expected
+    assert hist.db.one("SELECT summary FROM goals WHERE goal_id=?", (gid,))["summary"] == raw
+
+
+def test_history_loop_clip_keeps_whole_english_words():
+    assert history_loop._clip("核对 " + "甲" * 70 + " launchd Core", 80) == "核对 " + "甲" * 70 + "…"
+    assert history_loop._clip("检查状态机与 Kill/Restart", 14) == "检查状态机与…"
+    assert history_loop._clip("（" + "重要确认" * 22 + "）", 80).startswith("重要确认")
+
+
+def test_history_loop_keeps_source_identity_for_merging_and_dismissal(hist):
+    path = "/p/source"
+    titles = ["检查 DSH 会话 session-d7e3b115", "检查 DSH 会话 session-deadbeef"]
+    for title in titles:
+        cid = history_loop.enqueue(hist, "", path, "例行核对", {"title": title}, _src(path), now())
+    candidate = history_loop.overview(hist)["candidates"][0]
+    assert candidate["count"] == 2
+    assert [item["title"] for item in candidate["items"]] == ["检查 DSH 对话", "检查 DSH 对话"]
+    assert history_loop.drop_candidate(hist, cid)
+    assert {history_loop._norm(t) for t in titles} <= history_loop._dropped(hist)
+    history_loop._record(hist, "", path, {"blocker": "exec.run 被守卫拦下，没执行"}, [], [_src(path)], now())
+    assert history_loop.overview(hist)["projects"][0]["blocker"] == "执行命令 因权限限制未执行"
 
 
 def _enqueue_all(app, path, titles, missing="还差测试"):
@@ -704,6 +758,24 @@ async def _threads_drained(bg):
     assert bg.count(kind="thread") == 0
 
 
+async def test_one_project_reads_dropped_goals_and_candidates_off_loop(hist, fake_llm, monkeypatch):
+    key = ("", "/p/old")
+    add_session(hist, "/h/.claude/projects/old/s1.jsonl", "s1", key[1], now() - 86400, "迁移数据库", "还没迁完")
+    fake_llm.responder = answer
+    main = threading.get_ident()
+    reads = []
+    real_all = hist.db.all
+
+    def track(sql, args=()):
+        if "FROM goals WHERE status='retired'" in sql or "FROM history_candidates WHERE status IN ('dropped','removed')" in sql:
+            reads.append(threading.get_ident())
+        return real_all(sql, args)
+
+    monkeypatch.setattr(hist.db, "all", track)
+    await history_loop._one_project(hist, _Rnd(), key, history_loop.sessions(hist, project=key), history_loop.Pull())
+    assert len(reads) == 2 and reads[0] == reads[1] != main
+
+
 async def test_segment_initial_read_and_wake_are_registered_history_read_threads(hist, monkeypatch):
     app = hist
     bg = app.job_manager.bg
@@ -876,6 +948,7 @@ async def test_cancelling_running_history_read_abandons_worker_and_frees_quota(h
     from pam.jobs import resources
 
     app = hist
+    assert app.db.fts_settle()  # 开库的 db.fts_scrub 也登记在下方检查的线程列表里。
     bg = app.job_manager.bg
     loop = asyncio.get_running_loop()
     entered, release = asyncio.Event(), threading.Event()

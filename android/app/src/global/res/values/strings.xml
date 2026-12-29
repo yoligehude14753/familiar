@@ -134,7 +134,7 @@
     <string name="slash_latest">Latest reply</string>
     <string name="slash_status">Show current session status</string>
     <string name="slash_stop">Stop the current response</string>
-    <string name="slash_subagents">Subagents</string>
+    <string name="slash_subagents">Local tasks</string>
     <string name="slash_usage">Usage</string>
     <string name="sms_draft">SMS draft</string>
     <string name="sms_draft_hint">Tap to review it in your SMS app and send it yourself</string>
@@ -393,7 +393,7 @@
     <string name="tt_st_timeout">Timed out</string>
     <string name="tt_st_running">Running</string>
     <string name="tt_st_queued">Queued</string>
-    <string name="tt_st_unknown">Unknown</string>
+    <string name="tt_st_unknown">No status available</string>
     <string name="tt_retry_n_fmt">Retry %1$d</string>
     <string name="tt_trig_probe">Trial run</string>
     <string name="tt_err_gone">This scheduled task was deleted</string>
@@ -553,7 +553,6 @@
     <string name="apr_shot_open">View larger</string>
     <string name="apr_less">Show less</string>
     <string name="apr_more_text">Show more</string>
-    <string name="apr_pay_note">Verify the details and terms of your order on the merchant website carefully before approving.</string>
     <string name="apr_f_items">Items</string>
     <string name="apr_f_total">Estimated total</string>
     <string name="apr_sep">", "</string>
@@ -849,7 +848,7 @@
     <string name="vs_mode_local">This phone</string>
     <string name="vs_mode_server">Server</string>
     <string name="vs_mode_auto_desc">Recognizes on this phone first; hands off to your Familiar server when the model isn\'t ready, memory is low, or the phone can\'t keep up. Applies to this phone only</string>
-    <string name="vs_mode_local_desc">Recognizes on this phone only; recordings never leave the phone. Applies to this phone only</string>
+    <string name="vs_mode_local_desc">Use this phone for speech recognition</string>
     <string name="vs_mode_server_desc">Your Familiar server recognizes the recording; this phone doesn\'t need the model. Applies to this phone only</string>
     <string name="vm_server_only">%1$s MB downloaded. Not used while recognition is set to Server; you can delete it to free up space</string>
     <string name="cc_mic_server_tag">Server</string>
@@ -885,8 +884,8 @@
     <string name="cc_file">File</string>
     <string name="cc_paste_failed">Couldn\'t paste that. Try again</string>
     <string name="cc_long_text_attached">That text is long, so it was attached as a text file</string>
-    <string name="cc_credential_hint">This looks like a password or verification code. Please don\'t send it in chat. If sent, it\'s hidden; change any password you\'ve already sent.</string>
-    <string name="cc_credential_hint_off">This looks like a password or verification code. Please don\'t send passwords in chat; change any password you\'ve already sent.</string>
+    <string name="cc_credential_hint">This looks like a password or verification code. It will be hidden when sent.</string>
+    <string name="cc_credential_hint_off">This message may contain a password or verification code.</string>
     <string name="cc_vision_text_only">The current model can\'t read images: this image won\'t be sent to it, only the text. To have images read, switch to a source that can in Settings › Models.</string>
     <string name="cc_text_too_long">This message is too long. Save it as a file and send it as an attachment</string>
     <string name="cc_preparing">Reading</string>
@@ -1170,7 +1169,7 @@
     <!-- Terminal rejection for scan-to-join (Core answers node_taken on hello): the one-time token was NOT consumed, the slot is held by this device id.
          The app already retried once with a freshly generated device id (App.shouldAutoRotateOnTaken); this line only shows when that
          retry was refused too, so it never leaks the internal code and never asks the user to work out the "new device id" trick -->
-    <string name="join_node_taken">This phone’s previous identity still holds a slot on that Familiar. We already switched to a new device id once and were still refused — generate a fresh join link on the computer and try again.</string>
+    <string name="join_node_taken">Familiar already switched device IDs and retried once automatically. This phone still couldn’t join. Ask the sender to generate a new join link.</string>
     <!-- There is a link on the clipboard, but this build doesn't accept its scheme (older build or another channel) -->
     <string name="join_clip_not_ours">That clipboard link is not a device-join link this build of Familiar accepts (it came from an older build or another channel). Generate a new one from Familiar on your computer.</string>
     <string name="login_allow">Allow</string>
@@ -1255,7 +1254,7 @@
     <string name="bt_merge_desc">Combine Bots and group chats into one “Bots and group chats” section in the drawer</string>
     <string name="bt_name">Name</string>
     <string name="bt_purpose">What it does</string>
-    <string name="bt_purpose_hint">One sentence, written into its IDENTITY.md</string>
+    <string name="bt_purpose_hint">Describe its role in one sentence</string>
     <string name="bt_avatar">Avatar</string>
     <string name="bt_label">Label</string>
     <string name="bt_label_hint">For example: research, writing</string>
@@ -1265,7 +1264,7 @@
     <string name="bt_archive">Archive Bot</string>
     <string name="bt_unarchive">Restore Bot</string>
     <string name="bt_name_taken">A Bot with this name already exists</string>
-    <string name="bt_main_rename">Rename the Main Bot in Memory › IDENTITY</string>
+    <string name="bt_main_rename">Rename the main Bot in Memory › Identity</string>
     <string name="bt_failed">Couldn’t save. Try again later.</string>
     <string name="bt_edit_title">Edit Bot</string>
     <string name="bt_create">Create</string>
@@ -1276,12 +1275,13 @@
     <string name="av_upload_failed">Couldn’t upload the avatar. Try again later.</string>
     <string name="nav_new">New</string>
     <string name="gr_member_count_fmt">%1$d Bots</string>
-    <string name="bt_intro">Each Bot has its own name, personality and memory. Chat with one on its own or add it to a group chat. What you share about yourself (USER.md) is shared by all Bots.</string>
+    <string name="bt_intro">Each Bot has its own name, personality and memory. All Bots share your profile. Chat with a Bot directly or invite it to a group.</string>
     <string name="bt_main_sub">Your current assistant. It can’t be deleted or archived.</string>
     <string name="bt_tools_all">Same as main Bot (all tools)</string>
-    <string name="bt_tool_pam">Files and commands (pam)</string>
-    <string name="bt_tool_browser">Browser (browser)</string>
-    <string name="bt_tool_cron">Scheduled tasks (cron)</string>
+    <string name="bt_tool_pam">Files and commands</string>
+    <string name="bt_tool_browser">Browser</string>
+    <string name="bt_other_tool_fmt">Other tool %1$d</string>
+    <string name="bt_tool_cron">Scheduled tasks</string>
 
     <!-- 动态反馈：卡片表情与回执、调整我的动态 → 你在聊天里说过 -->
     <string name="reaction_remove">Remove reaction %1$s</string>
@@ -1438,39 +1438,37 @@
     <string name="svc_saved">Saved and connected</string>
     <string name="svc_test_failed">Test failed. Your changes were not saved.</string>
     <string name="svc_save_failed">Could not save. Check your settings and try again.</string>
-    <string name="svc_form_hint">Familiar will save these settings on this computer only if the test succeeds.</string>
-    <string name="svc_taken_over">A search script on this computer handles this service. You can leave the API key blank.</string>
+    <string name="svc_form_hint">Settings will be saved on your Agent Computer once the connection succeeds.</string>
+    <string name="svc_taken_over">Search on your Agent Computer already uses this service. No API key is needed here.</string>
     <string name="svc_link_failed">Could not open the browser. Try again later.</string>
-    <string name="ri_upload_switch">Send redacted logs to the Familiar team for troubleshooting (excludes chats and keys)</string>
-    <string name="ri_upload_desc">The upload includes redacted logs, the app version, device model, and system information. It excludes chats and keys. All passwords and tokens are removed.</string>
-    <string name="ri_privacy_upload">The report includes the app version, device model, and system information. Redacted logs are sent to the Familiar team only if you enable the option above.</string>
-    <string name="ri_local_only">The redacted report was saved locally. No upload address is configured, so nothing will be sent.</string>
-    <string name="ri_uploaded">Redacted logs sent to the Familiar team.</string>
-    <string name="ri_upload_failed">Could not upload redacted logs. The report was saved locally.</string>
-    <string name="ri_not_uploaded">No logs were uploaded. The report was saved only on this device.</string>
+    <string name="ri_upload_switch">Send diagnostic logs to the Familiar team</string>
+    <string name="ri_local_only">Log uploads are disabled</string>
+    <string name="ri_uploaded">Logs sent to the Familiar team.</string>
+    <string name="ri_upload_failed">Log upload failed</string>
+    <string name="ri_not_uploaded">Logs not uploaded</string>
     <string name="ri_retry_upload">Retry upload</string>
     <string name="ri_retrying">Uploading…</string>
-    <string name="agent_ingest_title">Read conversations from other AI assistants (read-only)</string>
-    <string name="agent_ingest_desc">Familiar scans conversations in Claude Code, Codex, and Cursor once and saves them to memory without changing any files. Off by default on new installations.</string>
+    <string name="agent_ingest_title">Read chats from other AI assistants</string>
+    <string name="agent_ingest_desc">Read chat history from Claude Code, Codex and Cursor.</string>
     <string name="ac_title">Agent Computer</string>
     <string name="ac_switch">Switch host ›</string>
-    <string name="ac_running">Running on this computer</string>
+    <string name="ac_running">Running on your Agent Computer</string>
     <string name="ac_on">Connected</string>
     <string name="ac_connecting">Connecting…</string>
     <string name="ac_off">Offline</string>
-    <string name="ac_sleep">This computer is offline. Familiar pauses when the lid is closed or the computer is shut down.</string>
+    <string name="ac_sleep">Your Agent Computer is offline. Familiar is paused.</string>
     <string name="om_carry_title">Automatically transfer memories and chats</string>
-    <string name="om_carry_desc">Before switching hosts, Familiar backs up your data in the background and imports it automatically if the new host is empty.</string>
-    <string name="om_carry_pending_fmt">Your last backup (%1$s) is still on this phone. It will be imported automatically when the new host is empty.</string>
+    <string name="om_carry_desc">Back up before switching and restore automatically if the new Agent Computer has no data.</string>
+    <string name="om_carry_pending_fmt">Backup ready on this phone (%1$s)</string>
     <string name="om_carry_go">Import on the new host</string>
     <string name="om_carry_importing">Moving memories and chats to the new host…</string>
     <string name="om_carry_done">Transfer complete</string>
-    <string name="om_carry_failed">Transfer failed. Your backup is safe. Try again when the new host is empty.</string>
+    <string name="om_carry_failed">Import failed. The backup is still available. Try again on an Agent Computer with no data.</string>
     <string name="om_paste_title">Already installed? Paste the join link</string>
-    <string name="om_paste_desc">Use the familiar://join#… link from the server terminal or the one-time link from “Add device” on your computer. This connects directly without the official relay.</string>
+    <string name="om_paste_desc">Copy the join link from the installation results or Add a phone or computer.</string>
     <string name="om_paste_hint">familiar://join#…</string>
     <string name="om_paste_go">Connect to this host</string>
-    <string name="om_paste_bad">Invalid join link. Use familiar://join#… or a join URL with a token.</string>
+    <string name="om_paste_bad">Paste the full join link</string>
     <string name="om_advanced">Ask another AI or run a command on your server</string>
     <string name="om_advanced_hide">Show less</string>
     <string name="set_section_main">Main features</string>

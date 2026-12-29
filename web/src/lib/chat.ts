@@ -4,9 +4,9 @@ import type { Attachment } from './attach'
 import { mergeCard, type PhoneCardData } from './phoneCard'
 import { bootGet, bootSet } from './bootCache'
 import { t as tr } from './i18n'
-import type { Approval, EventFrame, Message, MessageSender, Presentation, Reaction, ReactionSummary, ReactionTone } from './types'
+import type { Approval, EventFrame, Message as BaseMessage, MessageSender, Presentation, Reaction, ReactionSummary, ReactionTone } from './types'
 import { summaryOf } from './reactions'
-import { live, settle, stepStarted, stopTools } from './toolStep'
+import { live, runningTool, settle, stepStarted, stopTools } from './toolStep'
 import { paidAskOf, sourceOf, turnErrorRestore, type PaidAsk } from './modelSource'
 import { epochMs } from './approvalAnchor'
 import type { Reasoning, TurnStatus } from './trace'
@@ -15,6 +15,19 @@ import { StreamV2State, type StreamIdentity, type StreamFrame, type StreamSnapsh
 import { FIRST_SCREEN_EVENTS, FIRST_SCREEN_EXPIRED, firstScreenExpired } from './firstScreen'
 import { invalidateFirstScreenCache } from './core'
 import { cleanTurnFailure, isTransportNoise, transportDisconnectText } from './errors'
+
+export type Message = BaseMessage & { stopped?: boolean; reply_to_message_id?: string; turn_id?: string }
+
+/** 新帧和历史按输入 ID 归属。只有没有轮次信息的旧消息才按相邻用户行判断。 */
+function turnReplies(messages: Message[], input?: string) {
+  let previous: string | undefined
+  return messages.filter(m => {
+    if (m.role === 'user') previous = m.message_id
+    if (m.role !== 'assistant') return false
+    const owner = m.reply_to_message_id || (typeof m.reply_to === 'string' && m.reply_to) || m.turn_id
+    return !input || (owner || previous) === input
+  })
+}
 
 /** 会话忙时气泡下的说明（chat-messages §4 E27）：这一轮还在回复时不给“重发”，回复结束后换成“没发出去 · 重发” */
 export const busyText = () => tr('上一条还在回复，等它说完再发')
@@ -149,7 +162,6 @@ export class ChatStore {
   private streamPending = new Map<string, { requestId: string; frames: (StreamFrame & { request_id: string })[] }>()
   private turns = new Map<string, TurnStatus>() // turn.status：这一轮此刻在做什么（状态行），回合结束清
   private stopMarked = new Set<string>() // 停止时乐观收起、chat.cancel 还没回的消息；期间 message_done / turn_done 到了就不再还原
-  private quietMsgs = new Set<string>() // 投递 / handoff 等后台回合补发的消息：整条出现，不点亮本会话的 streaming（S02-4）
   /** 已收到持久 slash_note 的斜杠命令 id（有界）：完成事件先于 running 回执到达时不再把进行中状态点起来 */
   private settledSlashIds = new Set<string>()
   private draftStop = false // 草稿页第一条等 ack 时点了停止
@@ -158,6 +170,12 @@ export class ChatStore {
   private subs = new Set<() => void>()
   /** 删过的消息 id（msg-delete）：发送 / 重发时不再引用它们 */
   private deleted = new Set<string>()
+  /** 每会话的活动 turn / 请求令牌集合：忙碌态、turn_done 结算和 agent.status idle 收口都由它派生 */
+  private activeTurns = new Map<string, Set<string>>()
+  /** message_id -> 所属 turn 令牌：turn_done 只结算属于自身 turn 的消息，绝不把兄弟流整体置空闲 */
+  private msgTurn = new Map<string, string>()
+  /** 会话 key -> (别名 -> 规范 turn 令牌)：Core 各端可能用 turn_id / user_message_id / reply_to 指同一轮 */
+  private turnAlias = new Map<string, Map<string, string>>()
   /** 已删除的会话（sessions.updated deleted、chat.history 回 not_found）：会话 id 不复用，之后的迟到事件和渲染不再把它放回表里 */
   private gone = new Set<string>()
   /** 聊天页当前打开的会话（store.key 后的键）；重连时只重拉它、主聊天和还在回复的会话 */
@@ -239,6 +257,57 @@ export class ChatStore {
 
   private revOf(sid: string | null | undefined): number { return this.revs.get(this.key(sid)) || 0 }
 
+  private turnSet(sid: string | null | undefined): Set<string> {
+    const k = this.key(sid)
+    let set = this.activeTurns.get(k)
+    if (!set) { set = new Set(); this.activeTurns.set(k, set) }
+    return set
+  }
+
+  private addTurn(sid: string | null | undefined, token: string | null | undefined) {
+    if (!sid || !token) return
+    this.turnSet(sid).add(token)
+    const k = this.key(sid)
+    let m = this.turnAlias.get(k)
+    if (!m) { m = new Map(); this.turnAlias.set(k, m) }
+    if (!m.has(token)) m.set(token, token)
+  }
+
+  private bindTurn(sid: string | null | undefined, token: string | null | undefined, messageId: string | null | undefined, aliases: (string | null | undefined)[] = []) {
+    if (!sid || !token) return
+    const k = this.key(sid)
+    let m = this.turnAlias.get(k)
+    if (!m) { m = new Map(); this.turnAlias.set(k, m) }
+    const set = this.turnSet(sid)
+    const mapped = (m.get(token) || token)
+    set.add(mapped)
+    if (!m.has(mapped)) m.set(mapped, mapped)
+    for (const a of aliases) {
+      if (!a) continue
+      const canon = m.get(a)
+      if (canon && canon !== mapped) {
+        set.delete(canon)
+        for (const [mid, tok] of [...this.msgTurn]) if (tok === canon) this.msgTurn.set(mid, mapped)
+      }
+      m.set(a, mapped)
+    }
+    if (messageId) this.msgTurn.set(messageId, mapped)
+  }
+
+  private resolveTurn(sid: string | null | undefined, alias: string): string | null {
+    if (!sid || !alias) return null
+    return this.turnAlias.get(this.key(sid))?.get(alias) || null
+  }
+
+  private clearTurns(sid: string | null | undefined) {
+    const k = this.key(sid)
+    this.activeTurns.delete(k); this.turnAlias.delete(k)
+  }
+
+  private hasActiveTurns(sid: string | null | undefined): boolean {
+    return (this.activeTurns.get(this.key(sid))?.size ?? 0) > 0
+  }
+
   private markSlashSettled(commandId: string) {
     if (!commandId) return
     this.settledSlashIds.delete(commandId)
@@ -276,7 +345,7 @@ export class ChatStore {
     if (k === MAIN || k === DRAFT) return
     this.gone.add(k)
     for (const id of this.streams.list()) if (this.key(id.session_id) === k) this.closeStream(id.message_id, true)
-    this.sawStart.delete(k); this.sideTitles.delete(k)
+    this.sawStart.delete(k); this.sideTitles.delete(k); this.clearTurns(k)
     if (this.sessions.delete(k)) this.emit()
   }
 
@@ -349,21 +418,23 @@ export class ChatStore {
   /** cmid：重发时沿用失败那条的 client_message_id——上次其实已进库（只是 ack 丢了）时 Core 认出同一条，不再多一条 */
   async send(sid: string | null, text: string, side = false, quote?: Message['quote'], atts?: Attachment[], inspirationIds?: string[], extra?: Record<string, unknown>, method = 'chat.stream', cmid?: string) {
     cmid = cmid ?? newCmid()
+    const revising = method === 'brief.revise'
     const slash = !side && method === 'chat.stream' && isSlashCommand(text)
     if (quote?.message_id && this.deleted.has(quote.message_id)) quote = undefined
     const firstScreenId = typeof extra?.first_screen_id === 'string' ? extra.first_screen_id : undefined
     const at = side ? DRAFT : sid
     if (!side && method === 'chat.stream' && this.key(at) === MAIN) invalidateFirstScreenCache()
-    const local: Message = { message_id: 'local_' + Date.now(), role: 'user', text, presentations: [], created_at: Date.now(), ...(cmid ? { cmid } : {}), ...(firstScreenId ? { first_screen_id: firstScreenId } : {}), ...(quote ? { quote } : {}), ...(atts?.length ? { attachments: atts } : {}), ...(inspirationIds?.length ? { inspiration_ids: [...inspirationIds] } : {}) }
+    const local: Message = { message_id: 'local_' + (revising ? cmid : Date.now()), role: 'user', text, presentations: [], created_at: Date.now(), ...(cmid ? { cmid } : {}), ...(firstScreenId ? { first_screen_id: firstScreenId } : {}), ...(quote ? { quote } : {}), ...(atts?.length ? { attachments: atts } : {}), ...(inspirationIds?.length ? { inspiration_ids: [...inspirationIds] } : {}) }
     // 新旁聊（side）：乐观消息先画在草稿页上，失败也留在草稿页（sidechat S-03）
     // 草稿页第一条还在等 ack：不再发第二条，免得多建一条旁聊、消息搬错会话（输入框此时是停止键，这里兜底）
     if (side && this.get(DRAFT).streaming) throw new CoreError('busy', '', sendError({ code: 'busy' }))
     // 回复中发的斜杠命令（§2.8）：原来那条回复还在跑，ack / 失败时不能把 streaming 关掉，交给它自己的 turn_done
     const stateNow = this.get(at)
     const was = stateNow.streaming
-    // 刚点过停止、chat.cancel 还没回：本地 streaming 已乐观收起，但 Core 很可能仍忙。
-    // 走和忙时相同的入队回执处理，由 Core 的 delivery / ack 决定消息最终只在 messages 或 queue 一处出现。
-    const stoppingNow = !side && method === 'chat.stream' && !!stateNow.stopping
+    // 乐观请求令牌进入活动集合；Core 的真实 admission / queued / preempted 回执和 turn_done 决定何时结算。
+    const reqToken = cmid || local.message_id
+    if (!side) this.addTurn(at, reqToken)
+    else this.addTurn(DRAFT, reqToken)
     const params: Record<string, unknown> = atts?.length
       ? { items: [...(text ? [{ type: 'text', text }] : []), ...atts.map((a) => ({ type: 'file', file_id: a.file_id }))], session_id: sid === MAIN ? null : sid }
       : { text, session_id: sid === MAIN ? null : sid }
@@ -374,10 +445,9 @@ export class ChatStore {
     if (inspirationIds?.length) params.inspiration_ids = [...inspirationIds]
     if (extra) Object.assign(params, extra) // 首屏示例的 first_screen_id 等（CONTRACT chat.stream）
     if (quote?.message_id && !side) params.reply_to = quote.presentation_id || quote.message_id // 回复一张卡：reply_to 指向卡（F27，cards-widgets §11）
-    // 回复进行中发的普通消息：进排队列表（T-019），不画进聊天、不打断这一轮
-    if ((was || stoppingNow) && !side && method === 'chat.stream' && !text.trim().startsWith('/')) return this.enqueue(sid, text, params, cmid!, quote, atts, inspirationIds, firstScreenId)
+    // 不在客户端按「会话已有流」抢先走旧排队：一律按 Core 回执的真实 delivery / queued / preempted 更新 UI。
     // 上一条因正文超长没发出去的气泡（不能重发，文字已放回输入框）：再发时撤掉，不越攒越多
-    this.touch(at, (s) => { s.messages = s.messages.filter((m) => !m.no_resend); s.messages.push(local); s.streaming = true; s.loaded = true; s.hasMore = false; if (!was) { s.note = null; s.stopFailed = false; s.stopping = false } })
+    this.touch(at, (s) => { s.messages = s.messages.filter((m) => !m.no_resend); s.messages.push(local); s.streaming = true; s.loaded = true; if (!was) { s.note = null; s.stopFailed = false; s.stopping = false } })
     try {
       type ChatAck = { message_id: string | null; session_id: string; text?: string; title?: string; user_text?: string; duplicate?: boolean; queued?: boolean; delivery?: string; command_id?: string; status?: string; note_message_id?: string | null }
       const requestChat = (body: Record<string, unknown>) => this.c.request<ChatAck>(method, body, slash ? SLASH_TIMEOUT_MS : undefined)
@@ -393,7 +463,7 @@ export class ChatStore {
         r = await requestChat(legacy)
       }
       if (!side && (!sid || sid === MAIN)) this.setMain(r.session_id)
-      if (!side && r.duplicate === true) { await this.reconcileDuplicate(sid, cmid, r); return r.session_id }
+      if (!side && r.duplicate === true) { this.turnSet(at).delete(reqToken); await this.reconcileDuplicate(sid, cmid, r); return r.session_id }
       if (r.message_id == null && (r.text != null || r.status != null)) {
         // 斜杠命令回执：命令本身不入库，乐观用户气泡必须先撤掉，否则刷新历史后仍会留在聊天里
         const commandId = r.command_id || cmid || ''
@@ -403,6 +473,7 @@ export class ChatStore {
             && !(m.role === 'user' && !!cmid && m.message_id.startsWith('local_') && m.cmid === cmid))
         }
         if (r.status === 'running') {
+          this.turnSet(at).delete(reqToken)
           this.touch(sid ?? at, (s) => {
             dropLocal(s)
             const settled = !!commandId && (this.settledSlashIds.has(commandId) || this.hasSlashNote(s, commandId))
@@ -422,6 +493,7 @@ export class ChatStore {
           return r.session_id
         }
         // 同步回执（新 Core 的快命令 / 老版本 Core 的同步文本）：撤气泡、清进行中状态，再把结果作为一行提示显示
+        this.turnSet(at).delete(reqToken)
         this.touch(sid ?? at, (s) => {
           dropLocal(s)
           s.pendingSlash = null
@@ -436,10 +508,17 @@ export class ChatStore {
       }
       // ack 带这条用户消息的 id（§2.20）：立刻换掉本地 id，刚发的消息就能被引用、点心情；key 不变，不重挂载
       const real = r.message_id
+      if (revising && real && real !== reqToken) {
+        // 修订另分配输入编号。真实轮已由事件登记或结算时，回执只需撤掉本地占位。
+        const pending = this.turnSet(at).delete(reqToken)
+        this.turnAlias.get(this.key(at))?.delete(reqToken)
+        if (pending && !r.queued && !this.resolveTurn(at, real)) this.addTurn(at, real)
+      }
       const swap = (m: Message) => (m.message_id === local.message_id && real ? { ...m, key: local.message_id, message_id: real, ...(r.user_text != null ? { text: r.user_text } : {}) } : m)
       // 本地 streaming 曾被乐观收起（停止还没回音），但 Core 实际仍忙、把这条排进了队列：
       // 唯一显示位置是 queue；从 messages 里摘掉同一 cmid 的本地气泡，绝不留两处。
       if (!side && r.queued === true && real) {
+        this.turnSet(at).delete(reqToken)
         this.touch(at, (s) => {
           if (s.messages.some((m) => m.message_id === real)) {
             // dequeued 事件先于 RPC ACK 到达：真实消息已经在聊天里，保留它，既不删也不把同一 cmid 放回队列。
@@ -449,7 +528,7 @@ export class ChatStore {
             s.messages = s.messages.filter((m) => !(m.message_id === local.message_id || (m.role === 'user' && !!cmid && m.cmid === cmid)))
             const existing = s.queue.find((x) => x.message_id === real || (x.local && !!cmid && x.cmid === cmid))
             const row: QueueItem = {
-              message_id: real, text: r.text ?? text, delivery: r.delivery === 'steer' ? 'steer' : 'queue',
+              message_id: real, text: (revising ? r.user_text : undefined) ?? r.text ?? text, delivery: r.delivery === 'steer' ? 'steer' : 'queue',
               ...(cmid ? { cmid } : {}), ...(quote ? { quote } : {}), ...(atts?.length ? { attachments: atts } : {}),
               ...(firstScreenId ? { first_screen_id: firstScreenId } : {}),
               ...(firstScreenId?.startsWith('fs_annual_') ? { annual_report_trigger: true } : {}),
@@ -457,30 +536,39 @@ export class ChatStore {
             if (existing) s.queue = s.queue.map((x) => (x === existing ? { ...x, ...row, ...(x.annual_report_trigger ? { annual_report_trigger: true } : {}) } : x))
             else s.queue = [...s.queue, row]
           }
-          // 排队 ACK 只清停止标记，不无条件把 streaming 点亮；Core 的 agent.status / 事件决定是否仍在跑。
+          // 排队 ACK 只清停止标记，不无条件把 streaming 点亮；乐观发送把 streaming 置 true 时，若发送前未在流式且无其它活跃回合则恢复 false。
           s.stopping = false; s.stopFailed = false; s.note = null
+          if ((!was || revising) && this.turnSet(at).size === 0 && !s.pendingSlash && !s.messages.some((m) => m.streaming && m.role === 'assistant')) s.streaming = false
         })
         return r.session_id
       }
       if (side) {
         if (r.title != null) this.sideTitles.set(r.session_id, r.title)
         const moved = this.get(DRAFT).messages.map(swap)
+        const draftTurns = [...this.turnSet(DRAFT)]
+        this.activeTurns.delete(DRAFT)
+        for (const t of draftTurns) this.addTurn(r.session_id, t)
         this.sessions.delete(DRAFT)
         // 回合可能比 ack 先发事件：已收到的保留，搬来的用户消息放最前
-        this.touch(r.session_id, (s) => { s.messages = [...moved, ...s.messages.filter((m) => !moved.some((x) => x.message_id === m.message_id))]; s.streaming = true; s.loaded = true; s.hasMore = false })
+        this.touch(r.session_id, (s) => { s.messages = [...moved, ...s.messages.filter((m) => !moved.some((x) => x.message_id === m.message_id))]; s.streaming = true; s.loaded = true })
         if (this.draftStop) { this.draftStop = false; this.cancel(r.session_id).catch(() => {}) } // 等 ack 时点了停止：拿到会话再停
       }
       else if (real) this.touch(at, (s) => {
         // ack 说没排队：把可能被提前到达的 chat.queue.updated 挪进 queue 的同一条拿回 messages。
         const queuedRow = s.queue.find((x) => x.message_id === real || (x.local && !!cmid && x.cmid === cmid))
         if (queuedRow) s.queue = s.queue.filter((x) => x !== queuedRow)
-        if (s.messages.some((m) => m.message_id === local.message_id || m.message_id === real)) s.messages = s.messages.map(swap)
+        if (revising && s.messages.some((m) => m.message_id === real)) {
+          // 用户消息事件先到时，保留已入场的真实消息。
+          s.messages = s.messages.filter((m) => m.message_id !== local.message_id)
+        } else if (s.messages.some((m) => m.message_id === local.message_id || m.message_id === real)) s.messages = s.messages.map(swap)
         else if (!s.messages.some((m) => m.message_id === real)) s.messages = [...s.messages, {
           ...local, message_id: real, ...(cmid ? { cmid } : {}), ...(r.user_text != null ? { text: r.user_text } : {}),
           ...(queuedRow?.quote ? { quote: queuedRow.quote } : {}),
           ...(queuedRow?.attachments?.length ? { attachments: queuedRow.attachments } : {}),
         }]
-        s.streaming = true; s.stopping = false; s.stopFailed = false; s.note = null
+        // 迟到 ACK：只有这条请求 / 同会话兄弟回合仍在活动集合里才点亮 streaming，绝不在 turn_done 之后把会话拉回进行中。
+        s.streaming = this.hasActiveTurns(at)
+        s.stopping = false; s.stopFailed = false; s.note = null
       })
       return r.session_id
     } catch (e) {
@@ -489,7 +577,34 @@ export class ChatStore {
       const expired = firstScreenExpired(code, (e as CoreError)?.raw)
       if (expired && this.key(at) === MAIN) invalidateFirstScreenCache()
       if (side) this.draftStop = false
-      this.touch(at, (s) => { if (!was) { s.streaming = false; s.stopping = false } s.messages = s.messages.map((m) => m === local || m.message_id === local.message_id ? { ...m, error: msg, ...(!canResend(code) || expired ? { no_resend: true } : {}) } : m) })
+      this.turnSet(at).delete(reqToken)
+      if (revising) this.turnAlias.get(this.key(at))?.delete(reqToken)
+      if (was && !side && method === 'chat.stream') {
+        // 发送时已有活动流、且没拿到 Core 的送达 / 排队回执：失败的这条留在排队列表里可重试（不静默丢、不画两处）。
+        const again = canResend(code) && !expired
+        this.touch(at, (s) => {
+          s.streaming = this.hasActiveTurns(at)
+          s.stopping = false
+          s.messages = s.messages.filter((m) => m !== local && m.message_id !== local.message_id)
+          if (again || expired) s.queue = [...s.queue, {
+            message_id: local.message_id, text, local: true, error: msg, ...(cmid ? { cmid } : {}),
+            ...(quote ? { quote } : {}), ...(atts?.length ? { attachments: atts } : {}),
+            ...(inspirationIds?.length ? { inspiration_ids: [...inspirationIds] } : {}),
+            ...(firstScreenId ? { first_screen_id: firstScreenId } : {}),
+            ...(firstScreenId?.startsWith('fs_annual_') ? { annual_report_trigger: true } : {}),
+            ...(expired ? { no_resend: true } : {}),
+          }]
+        })
+      } else {
+        this.touch(at, (s) => {
+          // 修订等回执期间原轮可能已经结束，不能用发送前的忙碌态延续占位。
+          s.streaming = this.hasActiveTurns(at) || (revising
+            ? s.activity !== 'idle' || !!s.pendingSlash || s.messages.some(live)
+            : was && s.streaming && !side)
+          s.stopping = false
+          s.messages = s.messages.map((m) => m === local || m.message_id === local.message_id ? { ...m, error: msg, ...(!canResend(code) || expired ? { no_resend: true } : {}) } : m)
+        })
+      }
       throw new CoreError(code ?? 'internal', (e as CoreError)?.raw || '', msg, (e as CoreError)?.data)
     }
   }
@@ -560,7 +675,10 @@ export class ChatStore {
         const row = (r.sessions || []).find((x) => x.session_id === actual || x.session_id === sid || (this.key(x.session_id || '') === this.key(sid)))
         status = String(row?.status || 'idle')
       }
-    } catch { /* 查不到忙闲则保留当前权威状态 */ }
+    } catch {
+      // 查不到忙闲时按本地活动 turn 集合推断（不静默保留可能卡住的 streaming / activity）。
+      status = this.hasActiveTurns(sid) ? 'working' : 'idle'
+    }
     this.touch(sid, (st) => {
       if (hasHistory || staleByEvents) cleanShell(st)
       if (!staleByEvents && this.revOf(sid) === revAfterLoad) {
@@ -577,10 +695,19 @@ export class ChatStore {
       if (status !== null) {
         const needs = status === 'needs_approval'
         const working = needs || (status !== 'idle' && status !== 'done' && status !== 'cancelled' && status !== '')
-        st.streaming = working
-        st.activity = needs ? 'needs_approval' : working ? 'working' : 'idle'
-        st.stopping = false
-        if (!working) st.messages = st.messages.map((m) => (m.streaming ? { ...m, streaming: false, stepping: false } : m))
+        if (!working && this.hasActiveTurns(sid)) {
+          // 还有本地活动 turn（兄弟流 / 刚发出的请求）：不能把整个会话置空闲
+          st.activity = 'working'
+          st.stopping = false
+        } else {
+          st.streaming = working || this.hasActiveTurns(sid)
+          st.activity = needs ? 'needs_approval' : working ? 'working' : 'idle'
+          st.stopping = false
+          if (!working) {
+            this.activeTurns.delete(this.key(sid))
+            st.messages = st.messages.map((m) => (m.streaming ? { ...m, streaming: false, stepping: false } : m))
+          }
+        }
       }
     })
   }
@@ -595,47 +722,6 @@ export class ChatStore {
   // ---- 排队列表（T-019，docs/design/chat-queue.md）：回复进行中发的话排在输入框上方，一轮结束按先后一条一条发 ----
   private qTouch(sid: string | null, f: (q: QueueItem[]) => QueueItem[]) { this.touch(sid, (s) => { s.queue = f([...s.queue]) }) }
   private real(sid: string | null) { return this.key(sid) === MAIN ? this.mainId || 'main' : sid }
-
-  /** 回复进行中发：先放进排队列表（本地），chat.stream 回 queued 换成 Core 的 id；那一轮恰好刚结束、没排上的照普通发送进聊天 */
-  private async enqueue(sid: string | null, text: string, params: Record<string, unknown>, cmid: string, quote?: Message['quote'], atts?: Attachment[], inspirationIds?: string[], firstScreenId?: string) {
-    if (this.key(sid) === MAIN) invalidateFirstScreenCache()
-    const local: QueueItem = { message_id: 'local_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), text, local: true, cmid, delivery: (params.mode ?? this.busySend) === 'steer' ? 'steer' : 'queue', ...(firstScreenId ? { first_screen_id: firstScreenId } : {}), ...(firstScreenId?.startsWith('fs_annual_') ? { annual_report_trigger: true } : {}), ...(atts?.length ? { attachments: atts } : {}), ...(quote ? { quote } : {}), ...(inspirationIds?.length ? { inspiration_ids: [...inspirationIds] } : {}) }
-    this.qTouch(sid, (q) => [...q, local])
-    try {
-      const r = await this.c.request<{ message_id: string | null; session_id: string; queued?: boolean; delivery?: string; duplicate?: boolean }>('chat.stream', params)
-      if (!sid || sid === MAIN) this.setMain(r.session_id)
-      if (r.duplicate === true) { await this.reconcileDuplicate(sid, cmid, r); return r.session_id }
-      const id = r.message_id
-      if (r.queued && id) {
-        this.touch(sid, (s) => {
-          if (s.messages.some((m) => m.message_id === id)) {
-            // dequeued 事件先于 RPC ACK 到达：真实消息已经在聊天里，清掉本地占位，不重建队列行。
-            s.queue = s.queue.filter((x) => x.message_id !== local.message_id && x.message_id !== id)
-          } else if (s.queue.some((x) => x.message_id === id)) {
-            s.queue = s.queue.filter((x) => x.message_id !== local.message_id)
-          } else {
-            s.queue = s.queue.map((x) => (x.message_id === local.message_id ? { ...x, message_id: id, local: false, delivery: r.delivery === 'steer' ? 'steer' : 'queue' } : x))
-          }
-          // 只清停止标记，不无条件 streaming = true：Core 正在收尾且没有进行中的回合时由状态 / 事件决定。
-          s.stopping = false; s.stopFailed = false; s.note = null
-        })
-      } else {
-        // 没排上（这一轮刚好结束）：Core 已经直接开轮，按普通消息进聊天
-        this.qTouch(sid, (q) => q.filter((x) => x.message_id !== local.message_id))
-        if (id) this.touch(sid, (s) => { if (!s.messages.some((m) => m.message_id === id)) s.messages.push({ message_id: id, key: local.message_id, role: 'user', text, presentations: [], created_at: Date.now(), cmid, ...(atts?.length ? { attachments: atts } : {}), ...(quote ? { quote } : {}) }); s.streaming = true; s.stopping = false; s.stopFailed = false; s.note = null })
-      }
-      return r.session_id
-    } catch (e) {
-      const msg = sendError(e, this.key(sid ?? MAIN) === MAIN)
-      const code = (e as CoreError)?.code
-      const expired = firstScreenExpired(code, (e as CoreError)?.raw)
-      if (expired && this.key(sid) === MAIN) invalidateFirstScreenCache()
-      // 重发也没用的（正文超长等）：拿掉这一行，页面把字放回输入框；其余留着标原因，可重试
-      const again = canResend(code) && !expired
-      this.qTouch(sid, (q) => (again || expired ? q.map((x) => (x.message_id === local.message_id ? { ...x, error: msg, ...(expired ? { no_resend: true } : {}) } : x)) : q.filter((x) => x.message_id !== local.message_id)))
-      throw new CoreError(code ?? 'internal', (e as CoreError)?.raw || '', msg, (e as CoreError)?.data)
-    }
-  }
 
   /** 排队里没进去的那条（本地）：再发一次，沿用同一个 client_message_id（上次其实已进库时 Core 认出同一条） */
   async queueRetry(sid: string | null, id: string) {
@@ -737,22 +823,34 @@ export class ChatStore {
       return
     }
     const before = this.get(sid)
-    const after = [...before.messages].reverse().find((m) => m.role === 'user')?.message_id
-    const silent = !before.messages.slice(before.messages.findIndex((m) => m.message_id === after) + 1).some((m) => m.role === 'assistant' && m.text)
+    const active = this.turnSet(sid)
+    const users = before.messages.filter(m => m.role === 'user' && !(m.steer?.target?.kind === 'turn' && m.steer.state === 'delivered')).reverse()
+    const after = (users.find(m => active.has(this.resolveTurn(sid, m.message_id) || m.message_id)) ?? users[0])?.message_id
+    const replies = turnReplies(before.messages, after)
+    const silent = !replies.some(m => m.text && (m.streaming || m.status === 'interrupted'))
     // 乐观收起的那几条记下原样：chat.cancel 失败时还原（流式光标、状态、仍在跑的工具），不让「已停止」挂在还在长的气泡下面
-    const marked = new Map(before.messages.filter(live).map((m) => [m.message_id, { status: m.status, streaming: !!m.streaming, stepping: !!m.stepping, running: new Set((m.tools || []).filter((t) => t.status === 'running').map((t) => t.tool_call_id)) }]))
+    const marked = new Map(replies.filter(live).map((m) => [m.message_id, { status: m.status, streaming: !!m.streaming, stepping: !!m.stepping, running: new Set((m.tools || []).filter((t) => t.status === 'running').map((t) => t.tool_call_id)) }]))
     const turnKey = `turn:${this.key(sid)}`
     marked.forEach((_, id) => this.stopMarked.add(id)); this.stopMarked.add(turnKey)
+    // 并发时等 turn_done 精确移除被停的轮次，保留其他流的归属和活动状态。
+    if (active.size <= 1) this.clearTurns(sid)
     this.touch(sid, (s) => {
-      s.streaming = false; s.stopping = true; s.stopFailed = false
-      s.messages = s.messages.map((m) => (live(m) ? { ...m, streaming: false, stepping: false, status: m.streaming && m.role === 'assistant' && m.text ? 'interrupted' : m.status } : m)).map((m) => (marked.has(m.message_id) ? stopTools(m) : m))
+      s.streaming = active.size > 1; s.stopping = true; s.stopFailed = false
+      s.messages = s.messages.map(m => marked.has(m.message_id)
+        ? stopTools({ ...m, streaming: false, stepping: false, status: m.streaming && m.text ? 'interrupted' : m.status }) : m)
       s.note = silent && after ? { kind: 'stopped', after } : null // 一轮还没写出任何文字就停下：用户消息下写「已停止」
     })
     try {
-      const r = await this.c.request<{ how?: string; background?: number }>('chat.cancel', { session_id: sid === MAIN ? this.mainId || 'main' : sid }, 10_000) // 首次引导页后、首条 ack 前 mainId 还没拿到：用 Core 固定的主会话 id（同 fork）
+      const r = await this.c.request<{ stopped?: boolean; how?: string; background?: number }>('chat.cancel', { session_id: sid === MAIN ? this.mainId || 'main' : sid }, 10_000) // 首次引导页后、首条 ack 前 mainId 还没拿到：用 Core 固定的主会话 id（同 fork）
       marked.forEach((_, id) => this.stopMarked.delete(id)); this.stopMarked.delete(turnKey)
       // 停完还在做的件数照回包显示（被这一轮一起停掉的手机 / 浏览器任务 Core 已经不计，端上不自己数）
-      this.touch(sid, (s) => { s.activity = 'idle'; s.background = typeof r?.background === 'number' ? r.background : 0; s.stopping = false })
+      this.touch(sid, (s) => {
+        s.activity = 'idle'; s.background = typeof r?.background === 'number' ? r.background : 0; s.stopping = false
+        if (r?.stopped === false) {
+          if (s.note?.kind === 'stopped' && s.note.after === after) s.note = null
+          s.messages = s.messages.map(m => marked.has(m.message_id) && m.status === 'interrupted' ? { ...m, status: marked.get(m.message_id)!.status } : m)
+        }
+      })
     } catch {
       const live = new Set([...marked.keys()].filter((id) => this.stopMarked.has(id)))
       const ended = !this.stopMarked.has(turnKey) // 等 chat.cancel 期间这一轮自己结束了：不再亮回状态
@@ -774,7 +872,7 @@ export class ChatStore {
     const s = this.get(sid)
     if (s.stopping) return 'idle'
     if (s.activity !== 'idle') return s.activity
-    return s.streaming ? 'working' : 'idle'
+    return this.hasActiveTurns(sid) || s.streaming ? 'working' : 'idle'
   }
 
   /** 状态行用：在忙且 Core 给了排队说明（「朋友的共享正忙，前面还有 1 人，稍等…」）时代替「努力工作中」；没有为 null */
@@ -782,9 +880,23 @@ export class ChatStore {
     return this.busy(sid) === 'working' ? this.waitNotes.get(this.key(sid)) || null : null
   }
 
-  /** 状态行用：这一轮此刻在做什么（turn.status）；不在忙或 Core 没给时为 null */
+  /** 状态行用：审批优先，再看仍在执行的工具和会话阶段。 */
   turnStatus(sid: string | null | undefined): TurnStatus | null {
-    return this.busy(sid) === 'idle' ? null : this.turns.get(this.key(sid)) ?? null
+    const busy = this.busy(sid)
+    if (busy === 'idle') return null
+    const stage = this.turns.get(this.key(sid)) ?? null
+    if (stage?.phase === 'approval') return stage
+    if (busy === 'needs_approval') return null
+    // 聊天页只传末条消息的工具。通知插入、并发工具先后结束时，从仍在执行的步骤找回动作。
+    const messages = this.get(sid).messages
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (!messages[i].stepping) continue
+      const running = runningTool(messages[i])
+      if (!running) continue
+      return stage?.tool_call_id === running.tool_call_id ? { ...stage, running }
+        : { phase: 'tool', text: '', tool_call_id: running.tool_call_id, running }
+    }
+    return stage
   }
 
   private setTurn(sid: string, p: any) {
@@ -798,11 +910,25 @@ export class ChatStore {
     this.touch(sid, (s) => {
       s.activity = activity; s.background = background || 0
       if (activity === 'idle') {
-        if (!s.pendingSlash) s.streaming = false
-        s.stopping = false; s.messages = s.messages.map(settle); this.turns.delete(this.key(sid))
+        s.pendingSlash = null
+        s.compacting = false
+        // 多轮并发流仍在活跃时，早到的标量 agent.status idle 不把并发兄弟流全量收掉；
+        // 单轮（如工具步漏了 turn_done）则由 Core 确认 idle 权威收口。
+        if ((this.activeTurns.get(this.key(sid))?.size ?? 0) > 1) {
+          s.streaming = true
+          return
+        }
+        this.clearTurns(sid)
+        for (const id of this.streams.list()) if (this.key(id.session_id) === this.key(sid)) this.closeStream(id.message_id)
+        s.streaming = false
+        s.stopping = false
+        s.messages = s.messages.map(settle)
+        this.turns.delete(this.key(sid))
+        return
       }
       // 别的端发起、正在跑的一轮（这端没发过、快照之后才开始）：同 hello_ok 快照，算进行中，输入框换成停止键（bugs-0.3.9.2 N9）
-      if (activity !== 'idle' && !s.pendingSlash) { s.stopFailed = false; if (!s.stopping) s.streaming = true }
+      s.stopFailed = false
+      if (!s.stopping) s.streaming = true
     })
   }
 
@@ -821,7 +947,15 @@ export class ChatStore {
     if (!p.generation || !p.epoch || !p.turn_id || !p.session_id || !p.message_id) return
     if (this.deleted.has(p.message_id) || this.gone.has(this.key(p.session_id))) return
     this.streams.start(p)
-    if (this.streams.get(p.message_id)?.state === 'streaming' && !this.streamRequests.has(p.message_id)) void this.snapshotStream(p.message_id)
+    // 重连补推可能重放已结束的开始帧。流登记处拒绝后，会话也不能把它重新计入忙态。
+    if (this.streams.get(p.message_id)?.state !== 'streaming') return
+    const quiet = this.hasStatus && QUIET.has((p as any).origin)
+    if (!quiet) {
+      const tok = (p as any).turn_id || (p as any).reply_to_message_id || p.message_id
+      this.bindTurn(p.session_id, tok, p.message_id, [p.turn_id, (p as any).reply_to_message_id, p.message_id])
+    }
+    if (!this.streamRequests.has(p.message_id)) void this.snapshotStream(p.message_id)
+    return true
   }
 
   private closeStream(messageId: string, deleted = false) {
@@ -834,13 +968,18 @@ export class ChatStore {
     if (!value || value.state !== 'streaming' || this.deleted.has(messageId)) return
     this.touch(value.identity.session_id, (s) => {
       const m = this.msg(s, messageId)
+      m.reply_to_message_id ??= value.identity.turn_id
       m.text = value.channels.text?.text ?? ''
       const prior = m.reasoning
       m.reasoning = Object.entries(value.channels).filter(([channel]) => channel.startsWith('reasoning:')).map(([channel, data]) => {
         const rid = channel.slice('reasoning:'.length)
         return { ...prior?.find((r) => r.reasoning_id === rid), reasoning_id: rid, text: data.text }
       })
-      m.streaming = true; s.streaming = true
+      m.streaming = true
+      const tok = value.identity.turn_id || messageId
+      this.addTurn(value.identity.session_id, tok)
+      this.msgTurn.set(messageId, tok)
+      s.streaming = true
     })
   }
 
@@ -885,7 +1024,11 @@ export class ChatStore {
 
   private acceptStreamSnapshot(snapshot: StreamSnapshot) {
     const requestId = this.streamRequests.get(snapshot.message_id)
-    if (!requestId || !this.streams.snapshot(snapshot, requestId)) return
+    if (!requestId || !this.streams.snapshot(snapshot, requestId)) {
+      // 快照被拒 / 流已不在：清掉死 requestId 与挂起缓冲，避免之后一直占着订阅身份不再重订
+      if (requestId) { this.streamRequests.delete(snapshot.message_id); this.streamPending.delete(snapshot.message_id) }
+      return
+    }
     if (snapshot.state === 'streaming') this.showStream(snapshot.message_id)
     else if (snapshot.state === 'deleted') this.dropMsg(snapshot.message_id)
     else {
@@ -906,7 +1049,7 @@ export class ChatStore {
         this.acceptStreamSnapshot(p); break
       case 'delta.message_start':
         if (this.deleted.has(p.message_id)) break
-        if (p.role !== 'user') this.startStream(p)
+        if (p.role !== 'user' && p.generation && !this.startStream(p)) break
         if (p.role === 'user') {
           const sender = senderOf(p.sender)
           // 排着的（T-019）：只进排队列表，不画进聊天；轮到了（dequeued）从排队列表挪到聊天末尾
@@ -948,6 +1091,7 @@ export class ChatStore {
               const keep = sender ?? senderOf(queued?.sender) ?? senderOf((base as { sender?: unknown }).sender)
               s.queue = s.queue.filter((x) => x.message_id !== p.message_id)
               s.messages = [...s.messages.filter((m) => m.message_id !== p.message_id && m !== mine), { ...withoutSender(base), ...(mine ? { key: mine.message_id } : queued?.key ? { key: queued.key } : {}), message_id: p.message_id, text: p.text ?? (was ?? mine)?.text ?? '', created_at: e.ts_ms ?? Date.now(), ...(keep ? { sender: keep } : {}), ...(p.steer ? { steer: p.steer } : {}), ...(p.attachments?.length ? { attachments: p.attachments } : {}) }]
+              if (sid && !(p.steer?.target?.kind === 'turn' && p.steer.state === 'delivered')) this.addTurn(sid, p.message_id)
               s.streaming = true; s.note = null
             })
             break
@@ -971,6 +1115,7 @@ export class ChatStore {
                   ...(p.meta?.comm ? { origin: p.origin, meta: { comm: p.meta.comm } } : {}) }) // 跨会话消息（session_comm）
               }
             }
+            if (sid) this.addTurn(sid, p.message_id)
             s.streaming = true
           })
         } else if (p.slash_note || p.meta?.slash_note) {
@@ -986,11 +1131,32 @@ export class ChatStore {
             s.compacting = false
             if (!otherLive) s.streaming = false
           })
-        } else if (this.hasStatus && QUIET.has(p.origin)) {
-          // 后台回合（投递 / handoff）结束时补发的整条消息：只加消息，状态以 agent.status 为准（这类回合 Core 不发 working）
-          this.quietMsgs.add(p.message_id)
-          this.touch(sid, (s) => { this.msg(s, p.message_id, { role: 'assistant', created_at: e.ts_ms }) })
-        } else { if (sid) this.sawStart.add(this.key(sid)); this.touch(sid, (s) => { this.msg(s, p.message_id, { role: 'assistant', created_at: e.ts_ms, ...(p.meta?.bot_id ? { bot_id: p.meta.bot_id } : {}) }); s.messages = stepStarted(s.messages, p.message_id); s.streaming = true }) }
+        } else if ((this.hasStatus && QUIET.has(p.origin)) ||
+          (!p.origin && !p.generation && !p.turn_id && !p.user_message_id && !p.reply_to_message_id &&
+           !p.meta?.bot_id && (p.meta || this.busy(sid) === 'idle'))) {
+          // 整条投递不登记前台回合，也不结束正在跑的工具。旧版无来源的气泡保留到 done，断线时仍可补拉。
+          this.touch(sid, (s) => { this.msg(s, p.message_id, { role: 'assistant', created_at: e.ts_ms, streaming: !this.hasStatus && !p.meta }) })
+        } else {
+          if (sid) {
+            this.sawStart.add(this.key(sid))
+            const explicit = [p.turn_id, p.user_message_id, p.reply_to_message_id].find((v) => typeof v === 'string' && v) as string | undefined
+            const existing = this.activeTurns.get(this.key(sid))
+            // 旧帧未带 turn_id/user_message_id/reply_to 时，若会话仅有 1 个未结束的前置用户 turn，直接复用它而不造出第 2 个幽灵并发 turn。
+            const tok = explicit || (existing && existing.size === 1 ? [...existing][0] : p.message_id)
+            this.bindTurn(sid, tok, p.message_id, [p.turn_id, p.user_message_id, p.reply_to_message_id, p.message_id])
+          }
+          this.touch(sid, (s) => {
+            const m = this.msg(s, p.message_id, { role: 'assistant', created_at: e.ts_ms, ...(p.meta?.bot_id ? { bot_id: p.meta.bot_id } : {}) })
+            m.reply_to_message_id = p.reply_to_message_id || p.user_message_id || (typeof p.reply_to === 'string' && p.reply_to) || p.turn_id
+            const before = s.messages
+            s.messages = stepStarted(before, p.message_id)
+            if (sid && this.turnSet(sid).size > 1) {
+              const owner = this.msgTurn.get(p.message_id)
+              s.messages = s.messages.map((x, i) => this.msgTurn.get(x.message_id) === owner ? x : before[i])
+            }
+            s.streaming = true
+          })
+        }
         break
       case 'delta.reasoning_done':
         if (!p.message_id || !p.reasoning_id) break
@@ -1025,6 +1191,8 @@ export class ChatStore {
         break
       case 'delta.tool_completed':
         this.touch(sid, (s) => {
+          const stage = this.turns.get(this.key(sid))
+          if (stage?.phase === 'tool' && p.tool_call_id && stage.tool_call_id === p.tool_call_id) this.turns.delete(this.key(sid))
           const m = this.msg(s, p.message_id)
           m.tools = (m.tools || []).map((t) => (t.tool_call_id === p.tool_call_id ? { ...t, status: p.status || 'ok', summary: p.summary, web: p.web ?? t.web, phone: p.phone ? mergeCard(t.phone, p.phone) : t.phone, label: p.label || t.label, step: p.step ?? t.step, ended_at: e.ts_ms } : t))
           if (!m.tools.some((t) => t.tool_call_id === p.tool_call_id)) m.tools.push({ tool_call_id: p.tool_call_id, name: p.name, status: p.status || 'ok', summary: p.summary, ...(p.web ? { web: p.web } : {}), ...(p.phone ? { phone: p.phone } : {}), ...(p.label ? { label: p.label } : {}), ...(typeof p.step === 'number' ? { step: p.step } : {}), ended_at: e.ts_ms })
@@ -1058,10 +1226,11 @@ export class ChatStore {
         if (sid) void this.load(sid).catch(() => {}) // 先保留终态正文，重连后再校正
         // text：Core 回复结束后改过正文（签名 emoji 兜底），用全文替换已流出的文本
         // reply_to（对象）：这条回复引用了较早的消息（B:react-core），气泡上方补画引用条（RU-Q5）
-        this.quietMsgs.delete(p.message_id); this.stopMarked.delete(p.message_id)
+        this.stopMarked.delete(p.message_id)
         // status=tool_calls：这一步接着跑工具（Core 先发 message_done 再发 tool_started），活动行留着，回合结束时再收
         this.touch(sid, (s) => {
           const m = this.msg(s, p.message_id); m.streaming = false; m.stepping = p.status === 'tool_calls'; if (typeof p.text === 'string') m.text = p.text; if (p.reply_to && typeof p.reply_to === 'object') m.reply_to = p.reply_to; const src = sourceOf(p); if (src) m.model_source = src
+          if (p.status === 'cancelled' && m.text) m.status = 'interrupted'
           if (slashNote) {
             const commandId = slashNoteCommandId
             if (commandId) s.messages = s.messages.filter((x) => !(x.role === 'user' && x.message_id.startsWith('local_') && x.cmid === commandId))
@@ -1080,29 +1249,85 @@ export class ChatStore {
           return { ...m, ...(typeof p.text === 'string' ? { text: p.text } : {}), ...(p.reply_to && typeof p.reply_to === 'object' ? { reply_to: p.reply_to } : {}), ...(src ? { model_source: src } : {}) }
         })
         break
-      case 'delta.turn_done':
+      case 'delta.turn_done': {
+        // 整条投递的结束帧可能带上一轮的 turn_id，不能拿它结算前台回复。
+        if (p.source && !p.origin) break
+        const quiet = !!(this.hasStatus && QUIET.has(p.origin))
+        const key = sid ? this.key(sid) : ''
         // 回复中途才打开的会话（刷新、从别处切回来）：开头那段没收到，结束后补拉一次历史（sidechat S-11）
-        if (sid && !this.sawStart.has(this.key(sid)) && this.get(sid).loaded && !(this.hasStatus && QUIET.has(p.origin))) this.load(this.key(sid) === MAIN ? MAIN : sid).catch(() => {})
-        if (sid) this.sawStart.delete(this.key(sid))
-        if (sid && !(this.hasStatus && QUIET.has(p.origin))) this.turns.delete(this.key(sid))
+        if (sid && !this.sawStart.has(key) && this.get(sid).loaded && !quiet) this.load(key === MAIN ? MAIN : sid).catch(() => {})
+        const aliases = [p.turn_id, p.user_message_id, p.message_id, p.reply_to_message_id].filter((x): x is string => typeof x === 'string' && !!x)
+        const removed: string[] = []
+        let remaining = 0
+        if (sid && !quiet) {
+          const set = this.turnSet(sid)
+          for (const a of aliases) {
+            const canon = this.resolveTurn(sid, a) || a
+            // 只收到结束帧也记住该编号，迟到的修订回执不能再把它当新轮。
+            if (set.size && !set.has(canon)) this.turnAlias.get(key)?.set(a, canon)
+            if (set.delete(canon) && !removed.includes(canon)) removed.push(canon)
+          }
+          if (!aliases.length && set.size === 1) {
+            const only = [...set][0]
+            set.delete(only); removed.push(only)
+          }
+          remaining = set.size
+          if (remaining === 0 && this.sawStart.has(key)) this.sawStart.delete(key)
+          if (remaining === 0) {
+            this.turns.delete(key)
+            this.waitNotes.delete(key)
+          } else if (removed.length && this.turns.get(key)?.phase === 'writing' &&
+            !this.get(sid).messages.some(m => m.streaming && m.text && !removed.includes(this.msgTurn.get(m.message_id) || ''))) {
+            // writing 是会话级信号。写完的那轮退出后，尚未出字的并发回复回到分析阶段。
+            this.turns.delete(key)
+          }
+          for (const id of this.streams.list()) {
+            if (this.key(id.session_id) === key && (!remaining || removed.includes(this.msgTurn.get(id.message_id) || id.turn_id))) this.closeStream(id.message_id)
+          }
+        } else if (sid && quiet) {
+          remaining = this.turnSet(sid).size
+        }
+        // 只结算属于自身 turn 的消息：并发兄弟流的消息保持 streaming / stepping 原样。
+        const scopeIds = new Set<string>()
+        if (sid && !quiet && remaining > 0 && removed.length) {
+          for (const [mid, tok] of this.msgTurn) if (removed.includes(tok)) scopeIds.add(mid)
+          const stage = this.turns.get(key)
+          if (stage?.phase === 'tool' && stage.tool_call_id && this.get(sid).messages.some(m =>
+            scopeIds.has(m.message_id) && m.tools?.some(t => t.tool_call_id === stage.tool_call_id))) this.turns.delete(key)
+        }
         this.touch(sid, (s) => {
+          const allScope = !quiet && remaining === 0
+          const inScope = (m: Message) => allScope || scopeIds.has(m.message_id)
           // 后台回合（投递 / handoff）的收尾不动用户这一轮的状态
-          if (!(this.hasStatus && QUIET.has(p.origin)) && !s.pendingSlash) s.streaming = false
-          // 出错 / 被停的提示（半截标 failed / interrupted、没正文时挂在用户消息下）统一由 turnEndNote 定，规则见 CONTRACT「回合结束 → 端上提示」
+          if (!quiet) {
+            // 同轮正常完成先于停止回执，撤掉该轮的乐观标记，另一轮结束不影响它。
+            if (p.status !== 'cancelled') {
+              if (s.note?.kind === 'stopped' && (aliases.includes(s.note.after) || !aliases.length && !remaining)) s.note = null
+              s.messages = s.messages.map(m => inScope(m) && this.stopMarked.has(m.message_id) && m.status === 'interrupted' ? { ...m, status: undefined } : m)
+            }
+            // pendingSlash / compacting 不能挡住 turn_done 清理：最后一条 turn_done 收口，或在兄弟还在跑时也只清理已经结束的状态。
+            s.pendingSlash = null
+            s.compacting = false
+            if (remaining === 0) {
+              s.streaming = false; s.stopping = false
+              if (s.activity === 'working' || (p.status === 'cancelled' && !s.background)) s.activity = 'idle'
+            } else s.streaming = true
+          }
           const wasStreaming = new Set(s.messages.filter((m) => m.streaming && m.role === 'assistant').map((m) => m.message_id))
-          if (!(this.hasStatus && QUIET.has(p.origin))) {
-            // 停止还没回音这一轮就自己说完了（没被停下）：撤掉乐观标上的「已停止」
-            if (p.status !== 'cancelled') s.messages = s.messages.map((m) => (this.stopMarked.has(m.message_id) && m.status === 'interrupted' ? { ...m, status: undefined } : m))
-            s.messages.forEach((m) => this.stopMarked.delete(m.message_id)); if (sid) this.stopMarked.delete(`turn:${this.key(sid)}`) }
-          if (p.status === 'cancelled' && !(this.hasStatus && QUIET.has(p.origin))) s.messages = s.messages.map((m) => (live(m) ? stopTools(m) : m))
-          s.messages = s.messages.map(settle)
+          if (!quiet && remaining === 0) {
+            s.messages.forEach((m) => this.stopMarked.delete(m.message_id)); if (sid) this.stopMarked.delete(`turn:${key}`)
+          }
+          if (p.status === 'cancelled' && !quiet) s.messages = s.messages.map((m) => (inScope(m) && live(m) ? stopTools(m) : m))
+          s.messages = s.messages.map((m) => (inScope(m) ? settle(m) : m))
           // 会话忙没发出去的那条：这一轮说完了，改成可以重发（E27）
-          if (!(this.hasStatus && QUIET.has(p.origin))) { const busy = busyText(); s.messages = s.messages.map((m) => (m.error === busy ? { ...m, error: tr('没发出去') } : m)) }
-          const ended = turnEndNote(s.messages, p, wasStreaming, s.note ?? null)
-          s.messages = ended.messages; s.note = ended.note
-          if (!s.pendingSlash) s.compacting = false
+          if (!quiet && remaining === 0) { const busy = busyText(); s.messages = s.messages.map((m) => (m.error === busy ? { ...m, error: tr('没发出去') } : m)) }
+          if (!quiet) {
+            const ended = turnEndNote(s.messages, p, wasStreaming, s.note ?? null)
+            s.messages = ended.messages; s.note = ended.note
+          }
         })
         break
+      }
       case 'delta.compaction_started':
         this.touch(sid, (s) => { s.compacting = true })
         break
@@ -1205,6 +1430,12 @@ export class ChatStore {
         break
       case '_connected':
         this.streamRequests.clear(); this.streamPending.clear()
+        this.activeTurns.clear(); this.msgTurn.clear(); this.turnAlias.clear()
+        // 断线期间已结束的流不再订阅，否则历史先返回时 showStream 会把旧回合重新点亮。
+        if (Array.isArray(p.active_streams)) {
+          const active = new Set(p.active_streams.map((id: StreamIdentity) => id.message_id))
+          for (const id of this.streams.list()) if (!active.has(id.message_id)) this.closeStream(id.message_id)
+        }
         for (const identity of p.active_streams ?? []) this.startStream(identity)
         for (const identity of this.streams.list()) void this.snapshotStream(identity.message_id)
         // 端能渲染的卡（cards-widgets §2.6）：Core 只记录；只报渲染能力，不注册成设备节点
@@ -1218,11 +1449,19 @@ export class ChatStore {
           for (const [k, s] of this.sessions) {
             const x = snap.get(k)
             const busy = !!x && x.activity !== 'idle'
-            // 已空闲的会话：每条消息的流式光标也收起（Core 重启丢了回合时等不到 turn_done，同 setStatus）
-            this.sessions.set(k, { ...s, activity: x?.activity ?? 'idle', background: x?.background ?? 0, streaming: busy, stopping: false, ...(busy ? {} : { messages: s.messages.map(settle) }) })
+            if (!busy) this.clearTurns(k)
+            // 已空闲的会话：每条消息的流式光标也收起（Core 重启丢了回合时等不到 turn_done，同 setStatus）；
+            // 重连后旧的 compacting 状态一律清掉，避免永久停在「正在整理较早的对话…」。
+            this.sessions.set(k, { ...s, activity: x?.activity ?? 'idle', background: x?.background ?? 0, streaming: busy, stopping: false, compacting: false, ...(busy ? {} : { messages: s.messages.map(settle) }) })
           }
-          for (const [k, x] of snap) if (!this.sessions.has(k)) this.sessions.set(k, { ...this.get(k), activity: x.activity, background: x.background, streaming: x.activity !== 'idle' })
+          for (const [k, x] of snap) if (!this.sessions.has(k)) this.sessions.set(k, { ...this.get(k), activity: x.activity, background: x.background, streaming: x.activity !== 'idle', compacting: false })
           this.emit()
+        }
+        // 重连：不管有没有状态快照，先清掉残留的整理中状态。
+        if (!Array.isArray(p.status)) {
+          let dirty = false
+          for (const [k, s] of this.sessions) if (s.compacting) { this.sessions.set(k, { ...s, compacting: false }); dirty = true }
+          if (dirty) this.emit()
         }
         // 主聊天 session_id 以 sessions.list 里 kind=main 为准
         this.c.request<{ sessions: { session_id: string; kind: string }[] }>('sessions.list').then((r) => {
@@ -1639,7 +1878,7 @@ type TurnNote = SessionState['note']
  *  后台回合（origin ∈ QUIET）不动；status=error：最后一条用户消息之后有正文的回复标 failed，没有就在用户消息下挂「失败」说明；
  *  status=cancelled：正在写的那条有正文就标 interrupted，没正文且不是因为发了新消息停的（how ≠ follow_up / interrupt）就挂「已停止」；
  *  status=max_steps：挂在最后一条有正文的回复下。wasStreaming = 收到 turn_done 前还在流式的助手消息 id */
-export function turnEndNote(messages: Message[], p: { status?: string; origin?: string; how?: string; error_message?: unknown; error?: unknown; paid_ask?: unknown },
+export function turnEndNote(messages: Message[], p: { status?: string; origin?: string; how?: string; turn_id?: string; user_message_id?: string; error_message?: unknown; error?: unknown; paid_ask?: unknown },
   wasStreaming: ReadonlySet<string>, note: TurnNote): { messages: Message[]; note: TurnNote } {
   if (p.status === 'max_steps') {
     const a = [...messages].reverse().find((m) => m.role === 'assistant' && m.text)
@@ -1648,9 +1887,12 @@ export function turnEndNote(messages: Message[], p: { status?: string; origin?: 
   if (p.origin && QUIET.has(p.origin)) return { messages, note }
   const end = p.status === 'error' ? 'failed' : p.status === 'cancelled' ? 'interrupted' : null
   if (!end) return { messages, note }
-  const lastU = [...messages].reverse().find((m) => m.role === 'user')
-  const after = lastU ? messages.slice(messages.indexOf(lastU) + 1) : messages
-  const tail = [...after].reverse().find((m) => m.role === 'assistant' && m.text)
+  const input = p.user_message_id || p.turn_id
+  const lastU = [...messages].reverse().find(m => m.role === 'user' && (!input || m.message_id === input))
+  const tail = turnReplies(messages, input || lastU?.message_id).reverse().find(m => m.text)
+  if (lastU && end === 'interrupted' && p.how !== 'follow_up' && p.how !== 'interrupt') {
+    messages = messages.map(m => m === lastU ? { ...m, stopped: true } : m)
+  }
   // 模型调用失败：Core 给了按类型的说明（error_message），原始错误（error）只进「详情」；
   // 传输断线 / 流空闲超时的原始栈噪声换成用户可操作的连接中断说明（原文仍只进详情）。
   const cleaned = end === 'failed' ? cleanTurnFailure(p.error_message, p.error) : {}

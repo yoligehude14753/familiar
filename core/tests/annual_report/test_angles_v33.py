@@ -380,7 +380,7 @@ def test_build_offline_structure_and_numbers(skin: str) -> None:
     assert set(bundle) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
                            "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter",
                            "letter_preview", "letter_salutation", "letter_signoff",
-                           "letter_date_label", "letter_export_default_hidden"}
+                           "letter_date_label"}
 
     # 称号：6–12 字、专属（不是通用词）、不是判词（不收句尾标点）；verdict_title 是它的逐字副本
     badge = bundle["card_badge"]
@@ -863,8 +863,8 @@ def _d04_angles_wrong_line(language: str, sessions: int) -> str:
 def _d04_angles_neutral_line(language: str, sessions: int) -> str:
     count = f"{sessions:,}"
     if language == "zh":
-        return f"账单仅含部分记录，全年 {count} 个对话。"
-    return f"The bill only includes some records; {count} sessions in all."
+        return f"全年共 {count} 个对话。"
+    return f"You had {count} {'session' if sessions == 1 else 'sessions'} this year."
 
 
 @pytest.mark.parametrize("language", ["zh", "en"])
@@ -1053,7 +1053,7 @@ def test_angle_diagnostic_wrapper_keeps_contract_mapping_and_distinguishes_skips
     assert set(offline) == {"skin", "card_badge", "subtitle", "golden_quote", "verdict_title",
                             "golden_quote_source", "insights", "angle", "angle_title", "engine", "letter",
                             "letter_preview", "letter_salutation", "letter_signoff",
-                            "letter_date_label", "letter_export_default_hidden"}
+                            "letter_date_label"}
     diag = llm.stage_diagnostic(offline)
     assert diag == {"stage": "angles", "attempted": False, "finish_reason": None, "body_length": 0,
                     "parse_result": "not_attempted", "accepted_slots": 0, "fallback_reason": "not_configured",

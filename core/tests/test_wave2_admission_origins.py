@@ -47,16 +47,16 @@ def test_capacity_and_active_cap_do_not_multiply_max_factor_twice(app, monkeypat
     app.compute_share.shared_cap = 2
     g = admission.Admission(app)
     cap = g.capacity()
-    assert (cap.best, cap.friends, cap.best_own, cap.max_concurrency, cap.total_cap) == (4, 2, 2, 2, 4)
+    assert (cap.best, cap.friends, cap.best_own, cap.max_concurrency, cap.total_cap) == (4, 2, 2, 4, 8)
     real = design.policy("runs").get
     monkeypatch.setattr(admission, "pol", lambda k, d: 3 if k == "total_factor" else real(f"admission.{k}", d))
-    assert g.capacity().total_cap == 6  # max_concurrency 2 × total_factor 3
+    assert g.capacity().total_cap == 12  # max_concurrency 4 × total_factor 3
     monkeypatch.setattr(admission, "pol", lambda k, d: real(f"admission.{k}", d))
     monkeypatch.setattr(model_gate, "pol", lambda k, d: 9 if k == "max_factor" else real(f"model.{k}", d))
-    assert g.capacity().max_concurrency == 2 and g.capacity().total_cap == 4  # max_factor 不再影响执行容量
-    assert g.active_cap(cap, {"friends": 0, "waiting_friends": 0}) == 4  # 无朋友占用时可借到 best=4
-    assert g.active_cap(cap, {"friends": 1, "waiting_friends": 0}) == 3
-    assert g.active_cap(cap, {"friends": 2, "waiting_friends": 0}) == 2
+    assert g.capacity().max_concurrency == 18 and g.capacity().total_cap == 36  # max_factor 只进容量公式一次
+    assert g.active_cap(g.capacity(), {"friends": 0, "waiting_friends": 0}) == 4  # 活跃模型请求上限按借到 best=4，不乘 max_factor
+    assert g.active_cap(g.capacity(), {"friends": 1, "waiting_friends": 0}) == 3
+    assert g.active_cap(g.capacity(), {"friends": 2, "waiting_friends": 0}) == 2
     monkeypatch.setattr(model_gate, "act_pol", lambda k, d: False if k == "borrow" else d)
     assert g.active_cap(cap, {"friends": 0, "waiting_friends": 0}) == 2
 
@@ -70,8 +70,8 @@ def test_background_max_explicit_wins_else_derives_from_capacity(app, monkeypatc
     g = admission.Admission(app)
     real = design.policy("runs").get
     monkeypatch.setattr(admission, "pol", lambda k, d: 0 if k == "max_background_concurrent" else real(f"admission.{k}", d))
-    assert g.background_max() == g.capacity().max_concurrency == 2
-    assert g.background_limits() == (2, bool(real("admission.user_priority", 1)))
+    assert g.background_max() == g.capacity().max_concurrency == 4
+    assert g.background_limits() == (4, bool(real("admission.user_priority", 1)))
     monkeypatch.setattr(admission, "pol", lambda k, d: 3 if k == "max_background_concurrent" else real(f"admission.{k}", d))
     assert g.background_max() == 3 and g.background_limits()[0] == 3
     # 容量读不出来时不设额外上限：None，不再是 1 << 30 哨兵
@@ -90,9 +90,9 @@ def test_background_max_follows_live_model_capacity_step_down(app, monkeypatch):
     monkeypatch.setattr(admission, "pol", lambda k, d: 0 if k == "max_background_concurrent" else real(f"admission.{k}", d))
     g = admission.Admission(app)
     monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 6)
-    assert g.background_max() == 5  # 实时有效容量 6 − 分给朋友保留 1
+    assert g.background_max() == 10  # 实时有效容量 6 − 分给朋友保留 1 = best_own 5，再 × max_factor 2
     monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 2)  # 模型门降档后有效容量掉到 2
-    assert g.background_max() == 1  # max(1, 2 − 1)
+    assert g.background_max() == 2  # best_own max(1, 2 − 1) = 1，再 × max_factor 2
     monkeypatch.setattr(admission, "pol", lambda k, d: 4 if k == "max_background_concurrent" else real(f"admission.{k}", d))
     assert g.background_max() == 4  # 显式正数配置优先
 

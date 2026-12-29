@@ -144,8 +144,8 @@ _ALIASES: dict[str, str] = {
     "gemini-3.5-pro": "gemini-3.5-pro",
     "deepseek-v4-pro": "deepseek-v4-pro",
 }
-# 尾巴剥离：先砍「预览 / 最新」这类词，再砍日期与 v1:0 版本戳。
-_TRAILING_WORDS = ("-preview-latest", "-preview", "-latest")
+# 尾巴剥离：先砍「预览 / 最新 / 免费」这类部署与计费标记，再砍日期与 v1:0 版本戳。
+_TRAILING_WORDS = ("-preview-latest", "-preview", "-latest", "-free")
 # 计费口径后缀：账单 / 网关把「怎么计费」也写进模型名尾巴（`-percall` `-per-call` `-per-token`
 # `-flat` `-metered`），这一段不是型号的一部分，见到就剥。只剥结尾那一段：`claude-percall-x`
 # 里的 percall 是中间段，原样保留（否则会把一个真模型名劈成两截）。
@@ -285,6 +285,218 @@ def normalize_model(raw: str) -> str:
                 changed = True
     # 5) 别名表：只认完整匹配（`claude-sonnet-4-5` 这种已经是 canonical，表里留着是为了可读性）。
     return _ALIASES.get(s, s)
+
+
+# 未收录新模型的同族近亲估算：按模型家族（brand）+ 子系列（opus/sol/flash…）+ 版本距离挑最近条目。
+# 只给真实模型名兜底，认不出家族的占位/乱名仍走「未计价」路径（不 invent 一个美元数）。
+_MODEL_SUBFAMILY_WORDS: tuple[str, ...] = (
+    "opus", "sonnet", "haiku", "fable", "mythos", "astra", "sol", "luna", "terra",
+    "flash", "pro", "max", "plus", "mini", "nano", "codex", "coder", "reasoner",
+    "thinking", "instruct", "chat", "preview", "lite",
+)
+# 占位 / 测试用的假模型名继续保留「未计价」边界（不拿通用入门参考价给它编钱）。
+_UNPRICED_MARKERS: tuple[str, ...] = (
+    "mystery", "nope", "synthetic", "unpriced", "placeholder", "fixture",
+    "made-up", "madeup", "not-a-model",
+)
+_PLACEHOLDER_TOKENS = frozenset({
+    "unknown", "dummy", "fake", "test", "demo", "sample", "example",
+    "null", "none", "nan", "fixture", "unpriced",
+})
+# 无厂牌可认、或同族候选都缺席时，用入门档参考价估一个正数单价（不再把真实模型记成 —）。
+_GENERIC_REFERENCE_IDS: tuple[str, ...] = (
+    "deepseek-v4-flash", "qwen3.8-flash", "gemini-2.5-flash",
+)
+_MODEL_DISPLAY_BRANDS: tuple[tuple[str, str], ...] = (
+    ("chatgpt", "ChatGPT"), ("deepseek", "DeepSeek"), ("minimax", "MiniMax"),
+    ("doubao", "Doubao"), ("chatglm", "ChatGLM"), ("qwen", "Qwen"), ("qwq", "QwQ"),
+    ("gpt", "GPT"), ("glm", "GLM"), ("claude", "Claude"), ("gemini", "Gemini"),
+    ("gemma", "Gemma"), ("grok", "Grok"), ("kimi", "Kimi"), ("moonshot", "Moonshot"),
+    ("mimo", "MiMo"),
+    ("llama", "Llama"), ("mistral", "Mistral"), ("codestral", "Codestral"),
+    ("devstral", "Devstral"), ("magistral", "Magistral"), ("pixtral", "Pixtral"),
+    ("command", "Command"), ("nova", "Nova"), ("step", "Step"), ("seed", "Seed"),
+    ("abab", "ABAB"), ("o1", "o1"), ("o3", "o3"), ("o4", "o4"),
+)
+
+# 快照里的 canonical id → 展示名（只读内置快照，供 product_model_display 在 persona policy 未命中时使用）。
+_SNAPSHOT_DISPLAY_CACHE: tuple[dict[str, str], tuple[str, ...]] | None = None
+
+
+def _snapshot_display_data() -> tuple[dict[str, str], tuple[str, ...]]:
+    global _SNAPSHOT_DISPLAY_CACHE
+    if _SNAPSHOT_DISPLAY_CACHE is None:
+        names: dict[str, str] = {}
+        try:
+            data = json.loads(PRICE_BOOK_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = {}
+        models = data.get("models") if isinstance(data, dict) else None
+        if isinstance(models, dict):
+            for key, entry in models.items():
+                if isinstance(entry, dict):
+                    name = str(entry.get("name") or "").strip()
+                    if name:
+                        names[str(key)] = name
+        prefix_keys = tuple(sorted(names, key=lambda key: (-len(key), key)))
+        _SNAPSHOT_DISPLAY_CACHE = (names, prefix_keys)
+    return _SNAPSHOT_DISPLAY_CACHE
+
+
+def _snapshot_display_name(canonical: str) -> str:
+    """快照里已收录的 canonical id → 官方展示名；未收录返回空串（交给通用格式化）。"""
+    names, prefix_keys = _snapshot_display_data()
+    if not canonical or not names:
+        return ""
+    if canonical in names:
+        return names[canonical]
+    alias = _ALIASES.get(canonical)
+    if alias and alias in names:
+        return names[alias]
+    for key in prefix_keys:
+        if not canonical.startswith(key + "-"):
+            continue
+        # 尾巴是另一段版本号（`claude-opus-5-7` / `gpt-6-3-astra`）时不要吞成短版本；
+        # 只有 `-next…` / `-high` / `-x` 这类非数字后缀才沿用快照展示名（别制造假型号）。
+        if not any(ch.isdigit() for ch in canonical[len(key) + 1:]):
+            return names[key]
+    return ""
+
+
+def _is_placeholder_model(canonical: str) -> bool:
+    """占位 / 测试假名判据：命中的名字保持「未计价」，不许被通用入门参考价兜成美元数。"""
+    low = (canonical or "").strip().lower()
+    if not low or low.startswith("<"):
+        return True
+    if any(marker in low for marker in _UNPRICED_MARKERS):
+        return True
+    tokens = {token for token in re.split(r"[-_/ .:]+", low) if token}
+    return bool(tokens & _PLACEHOLDER_TOKENS)
+
+
+def _looks_like_real_model(canonical: str) -> bool:
+    """排除空串 / 占位名之后，像模型 id 的规范名才走通用入门参考价。"""
+    low = (canonical or "").strip().lower()
+    if len(low) < 2 or _is_placeholder_model(low):
+        return False
+    return any(ch.isalnum() for ch in low)
+
+
+def product_model_display(model: str) -> str:
+    """产品 `model_display` 规范：内部模型 id → 给用户看的名字。
+
+    persona policy 的 `model_display.names` 命中时以 policy 为准；未命中时不再直接吐小写 kebab-case，
+    而是先查价目快照里的官方展示名，再按品牌大小写 / 版本号规则格式化，保证知名与长尾模型都输出
+    规范的展示名（如 `deepseek-v4.1-flash` → `DeepSeek V4.1 Flash`、`claude-opus-5.5` →
+    `Claude Opus 5.5`、`gpt-6.3-astra` → `GPT-6.3 Astra`）；`-next…` 这类部署后缀连同后面的
+    Gyro 重复声一起裁掉。
+    """
+    raw = str(model or "").strip()
+    if not raw:
+        return ""
+    normalized = normalize_model(raw) or raw
+    try:
+        from ..chat.persona import model_display
+    except ImportError:
+        policy_shown = re.sub(r"-next\b.*$", "", normalized)
+        policy_fallback = policy_shown
+    else:
+        policy_shown = str(model_display(normalized) or "").strip()
+        policy_fallback = re.sub(r"-next\b.*$", "", normalized)
+    if policy_shown and policy_shown != policy_fallback:
+        # 命中 persona policy 的产品名：信任 policy 文案，只做轻量的幂等格式化。
+        return _format_model_id(policy_shown)
+    shown = policy_shown or policy_fallback or normalized
+    known = _snapshot_display_name(shown) or _snapshot_display_name(normalized)
+    if known:
+        return known
+    return _format_model_id(shown)
+
+
+def _title_token(token: str) -> str:
+    low = token.lower()
+    if low in {"gpt", "glm", "ai"}:
+        return low.upper()
+    if low in {"qwen", "qwq"}:
+        return "Qwen" if low == "qwen" else "QwQ"
+    hit = re.fullmatch(r"(\d+)([a-z]+)", low)
+    if hit:
+        return hit.group(1) + hit.group(2).upper()
+    return low[:1].upper() + low[1:]
+
+
+def _join_model_parts(parts: list[str]) -> list[str]:
+    """标题化 token；连续 1-2 位数字（`4-8` / `3-5`）合成点分版本号 `4.8` / `3.5`。"""
+    out: list[str] = []
+    index = 0
+    while index < len(parts):
+        part = parts[index]
+        if part.isdigit() and index + 1 < len(parts) and parts[index + 1].isdigit():
+            nums = [part]
+            index += 1
+            while (index < len(parts) and parts[index].isdigit()
+                   and len(parts[index]) <= 2 and len(nums[-1]) <= 2):
+                nums.append(parts[index])
+                index += 1
+            out.append(".".join(nums))
+            continue
+        out.append(_title_token(part))
+        index += 1
+    return out
+
+
+def _format_model_id(model_id: str) -> str:
+    """canonical / policy 展示名兜底成产品可读写法：`gpt-6.3-astra` → `GPT-6.3 Astra`。"""
+    raw = str(model_id or "").strip()
+    if not raw:
+        return ""
+    s = raw.replace("_", "-").replace(" ", "-").replace("/", "-")
+    while "--" in s:
+        s = s.replace("--", "-")
+    s = s.strip("-").lower()
+    # policy 已给出带内部大小写的产品名（如 Qwen3.8-Flash）时原样返回。
+    if any(ch.isupper() for ch in raw[1:]):
+        return raw
+    hit = re.match(r"^(gpt)(?:-?(\d+(?:\.\d+)?))?(?:-(.*))?$", s)
+    if hit:
+        brand, ver, rest = hit.group(1), hit.group(2), hit.group(3)
+        rest_parts = [part for part in (rest or "").split("-") if part]
+        if ver and rest_parts and rest_parts[0].isdigit() and len(rest_parts[0]) <= 2:
+            ver = f"{ver}.{rest_parts[0]}"
+            rest_parts = rest_parts[1:]
+        out = "GPT" + (f"-{ver}" if ver else "")
+        if rest_parts:
+            out += " " + " ".join(_join_model_parts(rest_parts))
+        return out
+    hit = re.match(r"^(qwen|qwq)(?:-?(\d+(?:\.\d+)?))?(?:-(.*))?$", s)
+    if hit:
+        brand, ver, rest = hit.group(1), hit.group(2), hit.group(3)
+        out = _title_token(brand) + (ver or "")
+        if rest:
+            out += "-" + "-".join(_join_model_parts([part for part in rest.split("-") if part]))
+        return out
+    hit = re.match(r"^(deepseek)-?(v?\d+(?:\.\d+)?)?(?:-(.*))?$", s)
+    if hit:
+        brand, ver, rest = hit.group(1), hit.group(2), hit.group(3)
+        if ver:
+            version = ver[1:] if ver.lower().startswith("v") else ver
+            out = f"DeepSeek V{version.replace('-', ' ')}"
+        else:
+            out = "DeepSeek"
+        if rest:
+            out += " " + " ".join(_join_model_parts([part for part in rest.split("-") if part]))
+        return out
+    if s.startswith("glm-"):
+        rest = s[4:]
+        if rest and rest[0].isdigit():
+            parts = [part for part in rest.split("-") if part]
+            return "GLM-" + " ".join(_join_model_parts(parts))
+    for prefix, label in _MODEL_DISPLAY_BRANDS:
+        if s.startswith(prefix):
+            rest = s[len(prefix):].lstrip("-")
+            parts = [part for part in rest.split("-") if part]
+            return label + ((" " + " ".join(_join_model_parts(parts))) if parts else "")
+    return " ".join(_join_model_parts([part for part in s.split("-") if part]))
 
 
 # ---------------------------------------------------------------- 单价换算
@@ -474,6 +686,8 @@ class PriceBook:
             _price_from_entry(declared_default) if isinstance(declared_default, dict) else None)
         # 前缀兜底用的键表：长的优先（`gpt-5.6-sol` 要赢过 `gpt-5.6`）。
         self._prefix_keys = sorted(self.models, key=lambda key: (-len(key), key))
+        # 一份价目快照内，同一型号只归一、匹配一次。档位和用量仍逐片计算，换表不复用。
+        self._model_entries: dict[str, tuple[str, dict[str, Any] | None]] = {}
         self._noted: set[str] = set()  # 未知模型已记过 debug 的规范名（只记一次，别刷日志）
 
     # ---- 构造
@@ -585,7 +799,7 @@ class PriceBook:
         }
 
     def display_name(self, model: str) -> str:
-        """canonical 模型 id → 价目快照里的展示名；查不到时给可读的 id，不冒称某品牌。"""
+        """canonical 模型 id → 产品展示名：价目条目优先，其次走产品 `model_display` 规范。"""
         canonical, entry = self._lookup(model)
         if isinstance(entry, dict):
             name = str(entry.get("name") or "").strip()
@@ -594,7 +808,8 @@ class PriceBook:
         label = canonical or str(model or "").strip()
         if not label or label.startswith("<") or "synthetic" in label.lower():
             return "未标注模型"
-        return label.replace("_", " ").replace("-", " ").title()
+        shown = product_model_display(label)
+        return _format_model_id(shown)
 
     def proxied_from(self, model: str) -> str:
         """同族代理价条目 → 代理自哪个型号（官方条目 / 未知返回空串）。"""
@@ -687,8 +902,9 @@ class PriceBook:
             name = (raw_model or "").strip()
             canonical, entry = self._lookup(name)
             price = self.priced(name, long_context=long_context, service_tier=service_tier)
-            incomplete_rollout = session.source == "codex" and session.usage_missing > 0
-            if incomplete_rollout or entry is None or not _is_real_price(price) or entry.get("source") == PROXY_SOURCE:
+            # 只要模型有可计算的参考价（含同族代理价 / 未收录新模型的近亲估算价），就按四维算钱。
+            # 只有真的查不到任何参考价的乱名 / 占位才记 unpriced，不把 incomplete_rollout 整项归零。
+            if entry is None or not _is_real_price(price):
                 key = canonical or UNKNOWN_MODEL_ID
                 if key not in seen:  # 同一场里同一个无价模型只记一次，别让 unknown_models 里堆重复
                     seen.add(key)
@@ -696,8 +912,10 @@ class PriceBook:
                 rows.append(SlicePrice(model=key, long_context=bool(long_context), tokens=int(usage.total),
                                        usd=0.0, cache_savings_usd=0.0, unpriced_tokens=usage.total))
                 return  # 0 价：金额不加（也不进账单名次，census 用 unknown_models 过滤）
+            # 按生效价（而不是价目原始字段）覆盖四维：缺 cached_input / cache_write 时 _price_from_entry
+            # 已给出推导价，token 仍要按该估算价计入，不能因为原始条目没写那一维就整项当未计价。
             covered = Usage(**{dim: getattr(usage, dim) for dim in ("input", "cached_input", "cache_write", "output")
-                               if (_as_float(entry.get(dim)) or 0) > 0 and getattr(price, dim) > 0
+                               if getattr(price, dim) > 0
                                and not (dim == "input" and usage.unsplit_input())})
             piece = _exact_cost(covered, price)
             saved = _exact_cache_savings(covered, price)
@@ -730,6 +948,11 @@ class PriceBook:
         raw = (model or "").strip()
         if not raw:
             return "unknown", None
+        if raw not in self._model_entries:
+            self._model_entries[raw] = self._resolve_entry(raw)
+        return self._model_entries[raw]
+
+    def _resolve_entry(self, raw: str) -> tuple[str, dict[str, Any] | None]:
         canonical = normalize_model(raw)
         entry = self.models.get(canonical)
         if entry is not None:
@@ -743,20 +966,88 @@ class PriceBook:
         contained = self._match_contains(canonical)
         if contained is not None:
             return contained, self.models[contained]
+        family = self._match_family(canonical)
+        if family is not None:
+            return canonical, family
         return canonical or "unknown", None
+
+    def _match_family(self, canonical: str) -> dict[str, Any] | None:
+        """未收录的新模型：按家族 + 子系列 + 版本距离找同族近亲条目，合成估算价。
+
+        价目表有同品牌的按同族找近亲；没有同品牌候选但像真实模型 id 的
+        （如 `hy4-flash`），按共同子系列（flash / pro / mini…）找通用参考价，没有子系列时用
+        入门档参考条目；占位名 / 空名仍返回 None，保留「查不到价 = 未计价」的诚实边界。
+        合成条目不写回 self.models，只随本次查询生效。
+        """
+        if not canonical or _is_placeholder_model(canonical):
+            return None
+        brand = model_brand_id(canonical)
+        canon_low = canonical.lower()
+        canon_sub = {word for word in _MODEL_SUBFAMILY_WORDS if word in canon_low}
+        candidates = []
+        if brand != BRAND_UNKNOWN:
+            candidates = [key for key in self.models if model_brand_id(key) == brand]
+        if not candidates:
+            if not _looks_like_real_model(canonical):
+                return None
+            if canon_sub:
+                candidates = [
+                    key for key in self.models
+                    if canon_sub & {word for word in _MODEL_SUBFAMILY_WORDS if word in key.lower()}
+                ]
+            if not candidates:
+                # 只认列出的参考型号。自定义快照中任意一条有价记录不能代表缺席的品牌。
+                candidates = [key for key in _GENERIC_REFERENCE_IDS if key in self.models]
+        if not candidates:
+            return None
+        canon_vers = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", canon_low)]
+        canon_tokens = {token for token in re.split(r"[- ]+", canon_low) if token}
+
+        def sort_key(key: str) -> tuple[Any, ...]:
+            low = key.lower()
+            sub = {word for word in _MODEL_SUBFAMILY_WORDS if word in low}
+            sub_penalty = 0 if (not canon_sub or canon_sub & sub) else 1
+            extra = len(sub - canon_sub) if canon_sub else 0
+            key_vers = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", low)]
+            if canon_vers and key_vers:
+                dist = abs(canon_vers[0] - key_vers[0])
+            elif canon_vers:
+                dist = 999.0
+            else:
+                dist = 0.0
+            key_tokens = {token for token in re.split(r"[- ]+", low) if token}
+            overlap = -len(canon_tokens & key_tokens)
+            return (sub_penalty, extra, dist, overlap, -len(key), key)
+
+        chosen = min(candidates, key=sort_key)
+        entry = dict(self.models[chosen])
+        entry["name"] = _format_model_id(product_model_display(canonical))
+        entry["source"] = "family-near"
+        entry["proxied_from"] = chosen
+        return entry
 
     def _match_prefix(self, canonical: str) -> str | None:
         """前缀匹配兜底：`gpt-6.1-terra-x` → `gpt-6.1-terra`（边界必须是 `-`，避免 gpt-5 抢 gpt-5.5）。"""
         for key in self._prefix_keys:
             if canonical.startswith(key + "-"):
+                tail = canonical[len(key) + 1:]
+                # 尾巴是另一段版本号（`gpt-6-3-astra` / `claude-opus-5-7`）时交给同族/展示格式化，
+                # 不要把它吞成短版本（否则账单里会冒出 `GPT-6` / `Claude Opus 5` 的假型号）。
+                if tail[:1].isdigit():
+                    continue
                 return key
         return None
 
     def _match_contains(self, canonical: str) -> str | None:
         """包含兜底：`some-gpt-5.6-luna-thing` 这类带前缀壳的名字也能落到官方档位。"""
         for key in self._prefix_keys:
-            if len(key) >= 6 and key in canonical:
-                return key
+            if len(key) < 6 or key not in canonical:
+                continue
+            index = canonical.find(key)
+            tail = canonical[index + len(key):]
+            if tail[:1].isdigit() or (len(tail) > 1 and tail[0] in ".-" and tail[1].isdigit()):
+                continue
+            return key
         return None
 
     def _effective(self, canonical: str, entry: dict[str, Any] | None, *, long_context: bool,
@@ -858,7 +1149,9 @@ def is_long_context(model: str, usage: Usage) -> bool:
 
 def clear_threshold_cache() -> None:
     """价目覆盖改动 / 测试换快照后调用：阈值缓存同时整表作废（含 `price_session` 的默认价目句柄）。"""
+    global _SNAPSHOT_DISPLAY_CACHE
     _THRESHOLD_CACHE.clear()
+    _SNAPSHOT_DISPLAY_CACHE = None
     _reset_default_book()
 
 

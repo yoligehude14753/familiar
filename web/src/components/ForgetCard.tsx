@@ -36,13 +36,15 @@ export function ForgetCard({ p }: { p: Presentation }) {
   const issues = forgetIssues(st)
   const errors = issues.filter((x) => x.kind === 'error')
   const residues = issues.filter((x) => x.kind === 'residue')
-  const resWarn = residueWarning(st)
+  const status = ph === 'forgotten' ? residueWarning(st) : statusLine(ph, d.topic)
   const online = conn.state === 'connected' || conn.state === 'local'
   const cats = (d.categories || []).filter((x) => x.count > 0)
   const decide = async (decision: 'forget' | 'cancel' | 'retry') => {
     setBusy(decision)
     try { await c.request('forget.card.decide', { presentation_id: p.presentation_id, decision }) }
-    catch (e) { if (!(e instanceof CoreError && e.code === 'not_pending')) toast(tr('没能提交，请再试一次。'), { tone: 'bad' }) }
+    catch (e) {
+      toast(e instanceof CoreError && e.code === 'not_pending' ? tr('这个请求已处理或已过期') : tr('没能提交，请再试一次。'), { tone: 'bad' })
+    }
     finally { setBusy(null) }
   }
   const other = elsewhere(st, nodeId())
@@ -64,7 +66,6 @@ export function ForgetCard({ p }: { p: Presentation }) {
         {!!st?.cold_until && <p className="t-caption fg-note">{coldLine(st.cold_until)}</p>}
         <p className="t-caption fg-note">{blockLine(d.topic, true)}</p>
       </>}
-      {resWarn && ph !== 'failed' && <p className="t-body fg-status residue" role="status">{resWarn}</p>}
       {errors.length > 0 && <div className="fg-errors">
         <p className="t-caption fg-note">{tr('清理出错')}</p>
         <ul className="t-caption">{errors.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
@@ -73,9 +74,9 @@ export function ForgetCard({ p }: { p: Presentation }) {
         <p className="t-caption fg-note">{tr('还有残留')}</p>
         <ul className="t-caption">{residues.map((x, i) => <li key={i}>{x.text}</li>)}</ul>
       </div>}
-      {ph !== 'pending' && ph !== 'forgotten' && statusLine(ph, d.topic) && (
+      {status && (
         <p className={`t-body fg-status ${ph}`} role="status">
-          {ph === 'forgetting' && <span className="spin xs" aria-hidden />}{statusLine(ph, d.topic)}
+          {ph === 'forgetting' && <span className="spin xs" aria-hidden />}{status}
         </p>
       )}
       {final && other && <p className="t-caption fg-note">{tr('已在另一台设备处理')}</p>}

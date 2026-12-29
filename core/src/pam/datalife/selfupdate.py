@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from ..base import respath, design
+from ..base import respath, design, locale as i18n
 from ..guard import subproc
 from ..conf.config import core_version
 from ..base.rpc_base import Route
@@ -37,7 +37,6 @@ FILE_RE = re.compile(r"/v1/app/(?:i/(?P<digest_prefix>[0-9a-f]{16})/)?[A-Za-z0-9
 # 平台名 / 渠道名：小写字母开头的连字符分段，单段 ≤16、整串 ≤32（原版语义）。名字来自**无需鉴权**的
 # /v1/app/manifest，不卡长度就能拿任意长名字当缓存键刷缓存，所以长度上限写在正则里。
 PART_RE = re.compile(r"(?=.{1,32}\Z)[a-z][a-z0-9]{0,15}(?:-[a-z0-9]{1,16})*")
-TITLE = "Familiar 有新版本了"
 CACHE_MAX = 64  # 同上：这些名字来自无需鉴权的接口，缓存必须有容量上限，超了丢最久没被用到的
 _cache: dict[tuple[str, str], tuple[float, dict | None]] = {}
 
@@ -88,15 +87,6 @@ def _running_marker(app: "App") -> tuple[float, int] | None:
         return None
 
 
-# 不管更新的原因（空串 = 管）的代码 → 给人看的一句。代码给端上用：没有更新服务和「检查失败」不是一回事。
-OFF_TEXT = {
-    "disabled": "更新检查已被关闭",
-    "no_channel": "这里没有配置更新站点，更新检查用不上",
-    "publisher": "这台是发布方的服务器，更新随发版走",
-    "dev_build": "不是从安装包装的 Familiar（开发目录或 git 装的）",
-}
-
-
 def why_off_code(app: "App") -> str:
     """不管更新的原因代码（空串 = 管）：disabled / no_channel / publisher / dev_build。"""
     if not pol("enabled", True):
@@ -112,7 +102,8 @@ def why_off_code(app: "App") -> str:
 
 def why_off(app: "App") -> str:
     """不管更新的原因（空串 = 管）；why_off_code 是同一件事给端上判断用的代码。"""
-    return OFF_TEXT.get(why_off_code(app), "")
+    code = why_off_code(app)
+    return i18n.t(f"update.off.{code}", i18n.effective(app)) if code else ""
 
 
 # 设置 › 关于：这个安装有没有安装包更新服务（空串 = 有）。没有服务不能说成「检查失败」——端上要照代码说
@@ -153,8 +144,8 @@ def core_update_identity() -> tuple[str, str]:
     return profile, channel
 
 
-def core_update_off() -> str:
-    return "" if core_update_identity()[1] else "本安装包未配置独立的 Familiar 更新渠道，请用同配置档的桌面安装包升级"
+def core_update_off(lang: str = "zh") -> str:
+    return "" if core_update_identity()[1] else i18n.t("update.channel_missing", lang)
 
 
 def current() -> tuple[str, int]:
@@ -230,7 +221,7 @@ async def fetch(app: "App", platform: str, channel: str, *, fresh: bool = False)
 
 async def check(app: "App", trigger: str = "schedule") -> dict:
     """每天一次：公开站点的 Core 比本机新就记下，并在主聊天说一次（每个 build 一次）。"""
-    if off := why_off(app) or core_update_off():
+    if off := why_off(app) or core_update_off(i18n.effective(app)):
         return {"skipped": off}
     e = await fetch(app, "core", core_update_identity()[1], fresh=True)
     _, build = current()
@@ -251,14 +242,16 @@ def _say(app: "App", e: dict) -> None:
     if agent is None:
         return
     ver = e["version"].split("+")[0]
-    how = "到 设置 › 关于 点「更新 Familiar」，装好后会自己重启，聊天记录和数据都不动" if install_info(app) else \
-        f"这台是早期安装脚本装的，在服务器上运行一次 {manual_command(app)} 即可"
-    body = f"你的 Familiar 有新版本 {ver}。{how}。"
-    if e.get("notes"):
-        body += f"\n\n这一版：{e['notes']}"
+    lang = i18n.effective(app)
+    title = i18n.t("update.title", lang, version=ver)
+    action = i18n.t("update.install" if install_info(app) else "update.manual", lang)
+    body = action
+    notes = e.get("notes")
+    if notes and not (lang == "en" and re.search(r"[\u4e00-\u9fff]", notes)):
+        body += f"\n\n{notes}"
     sid = agent.app.session_store.main_session_id()
-    mid = agent.app.session_store.add_message(sid, "assistant", f"{TITLE}：{body}", meta={"source": "system", "self_update": e["build"]})
-    agent.app.session_store.emit_bot_message(sid, mid, TITLE, body, source="system", notify_title=TITLE, notify_text=f"Familiar 新版本 {ver}，点了才更新")
+    mid = agent.app.session_store.add_message(sid, "assistant", f"{title}\n{body}", meta={"source": "system", "self_update": e["build"]})
+    agent.app.session_store.emit_bot_message(sid, mid, title, body, source="system", notify_title=title, notify_text=action)
 
 
 def manual_command(app: "App") -> str:
@@ -277,7 +270,7 @@ def status(app: "App") -> dict:
     """设置 › 关于 的「服务端更新」一行。state：off / latest / available / updating / failed。"""
     ver, build = current()
     out = {"current": ver, "build": build, "state": "off", "can_apply": bool(install_info(app))}
-    if off := why_off(app) or core_update_off():
+    if off := why_off(app) or core_update_off(i18n.effective(app)):
         return {**out, "reason": off}
     try:
         avail = json.loads(app.db.kv_get(KV_AVAILABLE) or "null")
@@ -294,7 +287,7 @@ def status(app: "App") -> dict:
         elif fail := _failed(app):
             return {**out, "state": "failed", "reason": fail}
         elif time.time() - t0 > pol("stale_min", 30) * 60:
-            return {**out, "state": "failed", "reason": f"过了 {pol('stale_min', 30)} 分钟还没换上新版本，日志 {_log(app)}"}
+            return {**out, "state": "failed", "reason": i18n.t("update.stale", i18n.effective(app), minutes=pol("stale_min", 30))}
         else:
             return {**out, "state": "updating"}
     return {**out, "state": "available" if avail else "latest", **({} if out["can_apply"] else {"command": manual_command(app)})}
@@ -306,8 +299,14 @@ def _failed(app: "App") -> str:
         tail = _log(app).read_text(errors="replace", encoding="utf-8")[-20000:]
     except OSError:
         return ""
-    fails = [ln.split(":", 3)[-1].strip() for ln in tail.splitlines() if ln.startswith("STEP:fail:")]
-    return fails[-1] if fails else ""
+    for line in reversed(tail.splitlines()):
+        if line.startswith("STEP:fail:"):
+            step, _, reason = line.removeprefix("STEP:fail:").partition(":")
+            key = {"download": "download_failed", "start": "restart_failed"}.get(step, "install_failed")
+            if re.search(r"磁盘(?:空间)?不足|磁盘空间不够|no space left on device", reason, re.I):
+                key = "disk_full"
+            return i18n.t(f"update.{key}", i18n.effective(app))
+    return ""
 
 
 def command(app: "App", site: str) -> tuple[list[str], dict]:
@@ -326,16 +325,17 @@ def _running(app: "App", value: str | None) -> None:
 
 async def apply(app: "App") -> dict:
     """用户点了「更新 Core」：脱离本进程起 install_core.sh --update（它会重启本 Core，所以不能是本进程的子进程）。"""
-    if off := why_off(app) or core_update_off():
+    lang = i18n.effective(app)
+    if off := why_off(app) or core_update_off(lang):
         raise ValueError(off)
     st = status(app)
     if st["state"] == "updating":
         return st
     avail = st.get("available")
     if not avail:
-        raise ValueError("已经是最新版本")
+        raise ValueError("Familiar is up to date." if lang == "en" else "已经是最新版本")
     if not st["can_apply"]:
-        raise ValueError(f"这台是早期安装脚本装的，在服务器上运行一次：{manual_command(app)}")
+        raise ValueError(i18n.t("update.manual", lang))
     e = json.loads(app.db.kv_get(KV_AVAILABLE) or "{}")
     _running(app, f"{time.time():.0f}:{avail['build']}")  # 先占位再起：起的过程中又点一次，status 已经是 updating，不会起第二份
     try:
@@ -380,7 +380,8 @@ def routes(app) -> "list[Route]":
         except ValueError as e:
             raise RpcError("bad_request", str(e)) from None
         except (OSError, subproc.SubprocessError, asyncio.TimeoutError) as e:
-            raise RpcError("unavailable", f"更新没能开始：{e}") from None
+            log.exception("Could not start the Familiar update")
+            raise RpcError("unavailable", i18n.t("update.launch_failed", i18n.effective(app))) from e
 
     async def recheck(p, conn):
         await check(app, trigger="manual")

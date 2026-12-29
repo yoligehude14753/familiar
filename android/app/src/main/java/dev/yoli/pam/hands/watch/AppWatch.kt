@@ -24,6 +24,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import dev.yoli.pam.App
+import dev.yoli.pam.R
 import dev.yoli.pam.accessibility.PamAccessibilityService
 import dev.yoli.pam.hands.PhoneTaskRunner
 import dev.yoli.pam.hands.StopSignal
@@ -199,13 +200,15 @@ object AppWatch : DataWatcher {
         }
         val shell = ShellChannel.ensure(ctx)
         val reason = when {
-            !ShellChannel.supported() -> "安卓 12 以下没有 shell 通道"
-            shell == null -> "没有 shell 通道：" + (ShellChannel.status.value.detail ?: when (ShellChannel.status.value.state) {
-                ShellChannel.State.NotPaired -> "手机助手还没配对"
-                ShellChannel.State.WirelessOff -> "无线调试关着"
-                else -> "手机助手没在运行"
-            })
-            PamAccessibilityService.get() == null -> "无障碍没开，读不了副屏"
+            !ShellChannel.supported() -> ctx.getString(R.string.phone_helper_unsupported)
+            shell == null -> ShellChannel.status.value.let { status ->
+                status.detail ?: ctx.getString(when (status.state) {
+                    ShellChannel.State.NotPaired -> R.string.phone_helper_not_paired
+                    ShellChannel.State.WirelessOff -> R.string.phone_helper_wireless_off
+                    else -> R.string.phone_helper_stopped
+                })
+            }
+            PamAccessibilityService.get() == null -> ctx.getString(R.string.watch_accessibility_off)
             else -> null
         }
         if (reason != null) {

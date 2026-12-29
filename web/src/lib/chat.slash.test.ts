@@ -63,7 +63,7 @@ afterEach(() => {
 })
 
 describe('slash command lifecycle', () => {
-  it('recognizes only commands from Core SLASH table', () => {
+  it('recognizes only commands from the Familiar slash-command table', () => {
     expect(isSlashCommand('/compact')).toBe(true)
     expect(isSlashCommand('  /status now')).toBe(true)
     expect(isSlashCommand('/foo')).toBe(false)
@@ -134,7 +134,7 @@ describe('slash command lifecycle', () => {
     expect(store.get(null).messages.some((m) => m.role === 'user' && m.text.includes('/compact'))).toBe(false)
   })
 
-  it('retries without client_command_id when an older Core rejects the new parameter', async () => {
+  it('retries without client_command_id when an older Familiar rejects the new parameter', async () => {
     const client = new FakeClient()
     let calls = 0
     client.handler = async (method, params) => {

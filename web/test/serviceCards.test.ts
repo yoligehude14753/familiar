@@ -52,7 +52,7 @@ test('三态各配一条路：免 Key 一键开关、OAuth 浏览器授权、API
 
 test('本机脚本接管的 Grok Search：只读已连接态，不渲染表单、不给断开', () => {
   assert.match(src, /export const isManaged = \(c: Service\) => c\.managed_by === 'local_script'/)
-  assert.match(src, /if \(isManaged\(c\)\) return <span className="t-caption">\{t\('这一项由本机的搜索脚本管理，不用在这里配。'\)\}<\/span>/)
+  assert.match(src, /if \(isManaged\(c\)\) return <span className="t-caption">\{t\('请在 Agent Computer 上修改搜索设置。'\)\}<\/span>/)
   // 只读卡上不能冒出 configure / disconnect 的入口
   const managedBlock = src.slice(src.indexOf('if (isManaged(c)) return'), src.indexOf("if (auth === 'none')"))
   assert.doesNotMatch(managedBlock, /connectors\.configure|connectors\.disconnect/)
@@ -60,7 +60,8 @@ test('本机脚本接管的 Grok Search：只读已连接态，不渲染表单�
 
 test('每张卡露四样：名称、一句话简介、认证标签、状态点', () => {
   assert.match(src, /<h3 className="fcard-title">/)
-  assert.match(src, /<p className="fcard-sum">\{c\.summary\}<\/p>/)
+  assert.match(src, /<p className="t-body" style=\{\{ margin: 0, overflowWrap: 'anywhere' \}\}>\{c\.summary\}<\/p>/)
+  assert.doesNotMatch(src, /WebkitLineClamp|className="fcard-sum"/)
   assert.match(src, /<span className="chip">\{authTag\(c\)\}<\/span>/)
   assert.match(src, /<i className=\{`dot \$\{st\.dot\}`\} aria-hidden \/>/)
   assert.match(src, /\n  connected: \{ dot: 'ok', text: t\('已连接'\) \}/)

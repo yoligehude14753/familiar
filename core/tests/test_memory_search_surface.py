@@ -201,3 +201,83 @@ def test_primary_results_reuse_empty_reservations(app):
     hits = app.memory.search("每周训练", top_k=6)
     assert len({h["ref"] for h in hits}) == 6
     assert app.memory.search_many(["每周训练"], top_k=0) == []
+
+
+def test_legacy_brand_only_in_prose(app):
+    from pam.mem.history_loop import goal_text
+
+    identifiers = (r"pause compose purpose push repuse PuseKit Puse_1 Puse2 puse-desktop /opt/Puse/bin C:\Puse\app "
+                   r"puse.py git@puse.dev `Puse` Puse(42) puse://join#test puse --version")
+    raw = f"再往前是 Puse 的发版和演示，puse app、Puse设备、PUSE. “Puse.” Puse... {identifiers}"
+    expected = f"再往前是 Familiar 的发版和演示，Familiar app、Familiar设备、Familiar. “Familiar.” Familiar... {identifiers}"
+    add_item(app, "mem_brand", raw)
+    assert app.memory.get("mem_brand") == expected
+    assert goal_text(raw) == expected
+    assert app.db.one("SELECT text FROM memory_items WHERE item_id='mem_brand'")["text"] == raw
+
+
+async def test_legacy_brand_recall_and_tools_keep_raw_sources(app):
+    from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolContext
+    from pam.mem import forget_block
+
+    ctx = ToolContext("main", audience="chat", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
+    raw = "Puse 的发版和演示"
+    add_claim(app, "clm_before", "puse app 内测", status="superseded")
+    add_claim(app, "clm_release", raw, status="pending", supersedes="clm_before")
+    add_item(app, "mem_build", "puse app 发版 演示")
+    mid = app.session_store.add_message("main", "user", "整理 Puse app 发版")
+    with app.db.write() as c:
+        c.execute("UPDATE memory_claims SET quote='记录 Puse app' WHERE claim_id='clm_release'")
+    app.memory.reindex()
+    result = await app.tools.get("memory.search").handler(app, ctx, {"queries": ["发版 演示"], "top_k": 10})
+    hits = {h["ref"]: h["text"] for h in result["hits"]}
+    for ref in ("clm_release", "mem_build", f"chat:{mid}"):
+        assert "Familiar" in hits[ref]
+        assert "Familiar" in (await app.tools.get("memory.get").handler(app, ctx, {"ref": ref}))["text"]
+    timed = {h["ref"]: h["text"] for h in app.memory.search("", since=time.time() - 60)}
+    assert "Familiar" in timed["clm_release"] and "Familiar" in timed["mem_build"]
+    assert "Familiar 的发版" in app.agent.prompt.memory_hits("main", "发版")
+    info = await app.tools.get("memory.explain").handler(app, ctx, {"ref": "clm_release"})
+    assert info["text"] == "Familiar 的发版和演示" and info["quote"] == "记录 Familiar app"
+    assert info["replaces"][0]["text"] == "Familiar app 内测"
+    assert app.db.one("SELECT text FROM memory_claims WHERE claim_id='clm_release'")["text"] == raw
+    assert app.db.one("SELECT text FROM memory_fts WHERE ref='clm_release'")["text"] == raw
+    with app.db.write() as c:
+        forget_block.add(c, ["Puse"], label="旧项目")
+    assert app.memory.search_many(["发版 演示"]) == []
+    assert app.memory.read("clm_release") is None
+
+
+def test_legacy_brand_file_and_portrait_keep_source_links(app):
+    import json
+    from pam.mem.memory_files import display_text, page_portrait
+
+    raw = "你在做 Puse 的发版。"
+    shown = "你在做 Familiar 的发版。"
+    add_claim(app, "clm_portrait", raw)
+    app.ws.write("MEMORY.md", "# MEMORY\n- Puse app 项目周报\n")
+    app.memory.reindex()
+    hit = next(h for h in app.memory.search("项目周报") if h["kind"] == "file")
+    assert "Familiar app" in hit["text"] == app.memory.get(hit["ref"])
+    assert "Familiar app" in app.memory.get("MEMORY.md#L2")
+    assert "Puse app" in app.ws.read("MEMORY.md")
+    assert display_text("Puse 的发版") == "Familiar 的发版"
+    app.ws.write("MEMORY.md", "# MEMORY\n## 偏好\n- 常用 Puse app\n## 边界\n- 不提 Puse 的发版\n")
+    digest = app.agent.prompt.memory_digest()
+    assert "常用 Familiar app" in digest and "不提 Familiar 的发版" in digest
+    app.ws.write("memory/portrait.md", raw)
+    assert app.portrait.for_prompt(100) == shown
+    sent = {"text": raw, "lines": [raw], "theme": "doing"}
+    app.ws.write("memory/portrait.json", json.dumps([sent]))
+    assert shown in app.agent.prompt.memory_digest()
+    assert app.portrait.get()["text"] == shown
+    assert app.forget.snapshot(["puse"])["portrait"]
+    page = page_portrait(app)
+    assert page["text"] == page["sentences"][0]["text"] == shown
+    assert page["themes"][0]["sentences"] == [{"text": shown, "claims": ["clm_portrait"]}]
+    assert app.ws.read("memory/portrait.md") == raw
+    app.ws.write("memory/about_you.md", raw)
+    app.ws.write("memory/about_you.json", json.dumps({"sentences": [sent]}))
+    about = app.about_you.get()
+    assert about["text"] == about["sentences"][0]["text"] == shown
+    assert about["sentences"][0]["lines"] == [shown]

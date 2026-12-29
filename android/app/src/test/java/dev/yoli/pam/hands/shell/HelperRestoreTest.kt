@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HelperRestoreTest {
+    @get:org.junit.Rule val strings = dev.yoli.pam.hands.PhoneTextRule()
+
     @Test fun usbStartedHelperThatDiedIsLostNotUnpaired() {
         assertTrue(ShellRecovery.lostWithoutPairing(paired = false, usbStarted = true))
         assertFalse(ShellRecovery.lostWithoutPairing(paired = false, usbStarted = false)) // 从没有过助手：仍是没配对

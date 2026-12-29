@@ -171,12 +171,16 @@ async def test_redactor_tokens_and_add_message(app, tmp_path):
 
     old = app.tools.get("exec.run")
     app.tools.register(Tool("pam.exec", old.description, old.parameters, echo, audiences=old.audiences, resident=True, approval="never"))  # 常驻：这里测遮盖，不测按需加载
-    started, emit = [], app.agent.bus.emit
-    app.agent.bus.emit = lambda t, p: (started.append(p), emit(t, p))[1]
-    out = await app.tool_executor.exec_tool("c9", "pam.exec", {"command": "curl -H 'Authorization: relay-token-abcdefghijkl' x"}, ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "m9")
-    app.agent.bus.emit = emit
+    events = app.bus.subscribe(lambda ev: ev["payload"].get("tool_call_id") == "c9")
+    try:
+        out = await app.tool_executor.exec_tool("c9", "pam.exec", {"command": "curl -H 'Authorization: relay-token-abcdefghijkl' x"}, ToolContext(session_id="main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), "m9")
+    finally:
+        app.bus.unsubscribe(events)
     assert seen == ["curl -H 'Authorization: relay-token-abcdefghijkl' x"] and "relay-token" not in json.dumps(out["args"])
-    assert started and "relay-token" not in json.dumps(started, ensure_ascii=False)
+    sent = [events.get_nowait() for _ in range(events.qsize())]
+    assert [ev["event"] for ev in sent] == ["delta.tool_started", "delta.tool_completed"]
+    assert sent[0]["payload"]["args"]["command"] == "curl -H 'Authorization: [已隐藏]' x"
+    assert "relay-token" not in json.dumps(sent, ensure_ascii=False)
     calls = [{"id": "c9", "type": "function", "function": {"name": "pam__exec", "arguments": json.dumps({"command": "echo relay-token-abcdefghijkl"})}}]
     amid = app.session_store.add_message("main", "assistant", "", tool_calls=calls)
     assert "relay-token" not in app.db.one("SELECT tool_calls FROM messages WHERE message_id=?", (amid,))["tool_calls"]

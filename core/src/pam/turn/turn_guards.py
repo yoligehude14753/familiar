@@ -181,7 +181,12 @@ class ReplyGuards:
                 cap = int(proactive_settings.pol().get("card.message_max_sentences", 3) or 0)
             pol = design.policy("reply")
             trace: dict = {}
-            out = evidence.apply_segments(segs, ctx=ctx, state=state, pol=pol, max_sentences=cap or 0, trace=trace)
+            # 出卡回执中的日期是扫描、取价等元数据。只排除这些来源，保留同轮查询和屏幕原文。
+            deliveries = {"annual_report.generate", "annual_report.reangle", "annual_report.restyle", "annual_report.latest"}
+            reads = [call for call in state.get("tool_calls") or ()
+                     if isinstance(call, dict) and call.get("name") not in deliveries]
+            out = evidence.apply_segments(segs, ctx=ctx, state={**state, "tool_calls": reads},
+                                          pol=pol, max_sentences=cap or 0, trace=trace)
             if out == segs:
                 return segs
             smid, text = out[-1]
@@ -244,9 +249,11 @@ class ReplyGuards:
             return segs
         if verdict.consistent:
             return segs
+        fixed = self.agent._enforce(sid, reply.strip_emotion_notes(reply.strip_breaks(verdict.reply)).strip())
+        if not fixed:
+            return segs
         ctx.turn["vet_corrected"] = True  # 记忆整理不读这一轮（mark_unknown），派生的记忆撤回
         log.info("chat.vet 改了回复：%s", "; ".join(verdict.issues)[:300])
-        fixed = self.agent._enforce(sid, reply.strip_breaks(verdict.reply).strip() or verdict.reply)
         if state.get("_reply_staged"):
             # 最终消息还没交终态：只更新这一轮将提交的正文，由 agent 的 finish_message 一次写库并带最终通知，不先撤旧段/补空文。
             return [(mid, fixed)]

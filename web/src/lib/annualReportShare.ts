@@ -4,17 +4,17 @@
 //         点开时调 artifacts.share，回包交给 shareLinkState()；
 //         界面按 sharePanelView() 给出的开关渲染，不在组件里散落条件。
 // 需要：无（不碰 DOM、不连 Core、不发网络请求）。
+import { urlKind } from './client'
 import { lang, t as tr } from './i18n'
 
 /** 固定分享文案：用户没让改就不许改，端上不许自己加「已发布」「分享成功」这类话。 */
-export const ANNUAL_REPORT_SHARE_TEXT =
-  tr('Hi，这是familiar帮我总结的我使用agent的一年。下载familiar 来帮你总结你的AI 2026吧')
+export const ANNUAL_REPORT_SHARE_TEXT = tr('这是我和 AI 一起度过的一年。用 Familiar 也给自己做一份年报吧。')
 
 /** 分享区必须露出来的那句：发不发、发到哪是用户的事，Familiar 只递内容。 */
 export const ANNUAL_REPORT_SHARE_OWNER_LINE = tr('发不发、发到哪由你决定')
 
 /** Core 说这台没有对外地址时用这一句：明确告诉用户没有链接，不拼假地址、不置「已分享」。 */
-export const ANNUAL_REPORT_SHARE_NO_LINK = tr('这台还没有可分享链接')
+export const ANNUAL_REPORT_SHARE_NO_LINK = tr('这台设备还没有可分享的链接')
 
 /** 有链接时的说明：这是只读地址，谁拿到谁能看。 */
 export const ANNUAL_REPORT_SHARE_READY_HINT =
@@ -50,7 +50,9 @@ export function annualReportShareCopy(forLang: ShareLocale) {
     platformUnavailableHint: zh
       ? '当前桌面版本不能直接打开目标 App：点「复制分享文案」，自己打开要发的 App 粘贴。'
       : 'This desktop version cannot open those apps directly: choose Copy share message, then open the app and paste it.',
-    sharedLinkUnavailable: zh ? '暂时没有可复制的外部链接，仍可停止分享。' : 'No external link can be copied right now. You can still stop sharing.',
+    noPublicBase: zh ? '暂时无法复制链接' : 'Link unavailable for copying',
+    staleLink: zh ? '内容已更新，请重新分享' : 'Content updated. Please share it again.',
+    sharedLinkUnavailable: zh ? '分享链接暂不可用' : 'Share link temporarily unavailable',
     appLinkRetry: zh ? '没能取得应用内链接，请稍后重试。' : 'Could not get the in-app link. Try again later.',
   }
 }
@@ -60,7 +62,11 @@ export const ANNUAL_REPORT_SHARE_STALE = shareCopy.staleTitle
 export const ANNUAL_REPORT_SHARE_STALE_HINT = shareCopy.staleHint
 export const ANNUAL_REPORT_SHARE_OPEN_LATEST = shareCopy.openLatest
 export const ANNUAL_REPORT_SHARE_PLATFORM_UNAVAILABLE_HINT = shareCopy.platformUnavailableHint
-export const SHARED_LINK_UNAVAILABLE_NOTE = shareCopy.sharedLinkUnavailable
+export function sharedLinkUnavailableNote(reason?: string): string {
+  if (reason === 'no_public_base') return shareCopy.noPublicBase
+  if (reason === 'stale') return shareCopy.staleLink
+  return shareCopy.sharedLinkUnavailable
+}
 export const APP_LINK_RETRY_NOTE = shareCopy.appLinkRetry
 
 /** 文案 + 完整链接：复制全文就是这一段，链接必须是完整 URL，不截断、不加短链。 */
@@ -97,9 +103,8 @@ export function appUrlOf(data: unknown): string {
 
 /** 分享列表行（artifacts.shares）→ 可复制的访客链接；unavailable / copyable=false / 无有效地址都返回空串。 */
 export function sharedLinkUrlOf(row: unknown): string {
-  const o = asObject(row)
-  if (o.available === false || o.copyable === false || o.unavailable === 'no_public_base' || o.unavailable === 'stale') return ''
-  return shareUrlOf(o)
+  const state = shareLinkState(row)
+  return state.kind === 'ready' ? state.url : ''
 }
 
 /** 只有 annual_report === true 的卡才画分享区：'true'、1、缺字段都不算，普通网页卡一个字都不多。 */
@@ -140,12 +145,15 @@ export function shareLinkState(r: unknown): ShareLinkState {
     if (error === 'no_public_base' || o.no_public_base === true) return { kind: 'no-link', note: '' }
     return { kind: 'retry', note }
   }
-  // Core 说了「没有」：不许当成功，也不许让用户反复点重试骗自己。
+  const url = shareUrlOf(o)
+  const disabled = o.available === false || o.copyable === false
   if (error === 'no_public_base' || o.no_public_base === true || o.unavailable === 'no_public_base') {
+    // 缺少公网入口不影响已签发的本机或局域网访客链接。失效、撤销和禁止复制仍优先。
+    const kind = url && urlKind(url)
+    if (!disabled && (kind === 'local' || kind === 'lan')) return { kind: 'ready', url }
     return { kind: 'no-link', note: '' }
   }
-  if (o.available === false || o.copyable === false) return { kind: 'retry', note }
-  const url = shareUrlOf(o)
+  if (disabled) return { kind: 'retry', note }
   if (url) return { kind: 'ready', url }
   return { kind: 'retry', note }
 }

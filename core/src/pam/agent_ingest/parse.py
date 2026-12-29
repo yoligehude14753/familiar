@@ -196,12 +196,12 @@ def _meta(st: dict, **kv: Any) -> None:
 # 元组格式与 workbuddy 已验证路径完全一致：[ts, key, model, data]；
 # data = [input, cached_input, cache_write, output, reasoning, reported, derived, raw_input]。
 # 每条按 key 收敛（流式重复只留合并后的最终值），避免同一轮反复堆进解析状态。
-USAGE_VER = 2
+USAGE_VER = 3
 
 
 def tracks_usage(agent: str) -> bool:
     """该 agent 的行/文档解析器会往 st["usage_rounds"] 写逐轮用量（远端 diff 凭此判断老水位需不需要补读一次）。"""
-    return agent in LINE_PARSERS or agent in ("gemini", "cline", "hermes")
+    return agent in LINE_PARSERS or agent in ("gemini", "cline", "hermes", "opencode", "devin")
 
 
 def _touch_ts(st: dict, ts: float | None) -> None:
@@ -300,6 +300,29 @@ def _record_usage_message(st: dict, m: dict) -> None:
     models = m.get("models") if isinstance(m.get("models"), list) else []
     model = _round_model(*models)
     _add_usage_round(st, ts, m.get("key"), model, usage)
+
+
+def _add_profile_usage(st: dict, o: dict, profile_name: str, ts: float, *, entry_id: bool = False,
+                       exclusive: bool = False) -> None:
+    """按年报 jsonl_generic 同一份字段画像抽一行里的 usage，写进远端逐轮用量（与年报口径一致）。"""
+    from ..annual_report.parsers import jsonl_generic as jg
+
+    profile = jg.PROFILES.get(profile_name)
+    if profile is None:
+        return
+    if not isinstance(ts, (int, float)) or isinstance(ts, bool) or ts <= 0:
+        ts = float(st.get("_fallback_ts") or 0)
+    raw_usage = jg.pick(o, *profile.usage_paths)
+    if raw_usage is None:
+        return
+    usage = jg.usage_from(raw_usage, exclusive=exclusive)
+    if usage is None:
+        return
+    model = str(jg.pick(o, *profile.model_paths) or st.get("model") or "").strip()
+    if jg.common.placeholder_model(model):
+        return
+    key = jg.round_key(o, len(st.get("usage_rounds") or ()) + 1, ts if ts and ts > 0 else None, entry_id=entry_id)
+    _add_usage_round(st, ts, key, model, usage)
 
 
 # ---------- 各家一行 ----------
@@ -427,11 +450,26 @@ def _codex_receipt_load(raw: Any, cx: Any) -> Any:
         return None
 
 
-def _codex_usage_line(o: dict, p: dict, t: str, ts: float, st: dict) -> None:
+def _codex_usage_line(o: dict, p: dict, t: str, ts: float, st: dict, *, yielded_pending: bool = False) -> None:
     """远端 Codex 逐行差分：复用 parsers/codex.py 的 _Receipt / _context_refresh 口径，
     上次累计快照保存在 st['_codex_usage']，跨批次接着算，避免总账被重复相加。"""
     from ..annual_report.parsers import codex as cx
 
+    if t == "token_usage_record" and not yielded_pending:
+        if "thread_token_usage" not in p or "usage" not in p:
+            return
+        cs0 = _codex_usage_state(st)
+        pending0 = cs0.get("pending")
+        if not isinstance(pending0, list):
+            pending0 = []
+            cs0["pending"] = pending0
+        pending0.append({
+            "ts": float(ts) if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts > 0 else 0.0,
+            "model": p.get("model") if isinstance(p.get("model"), str) else None,
+            "total": p.get("thread_token_usage"),
+            "last": p.get("usage"),
+        })
+        return
     if t == "token_usage_record":
         if "thread_token_usage" not in p or "usage" not in p:
             return
@@ -468,6 +506,42 @@ def _codex_usage_line(o: dict, p: dict, t: str, ts: float, st: dict) -> None:
 
     def load(name: str) -> Any:
         return _codex_receipt_load(cs.get(name), cx)
+
+    if "total_token_usage" in info:
+        # 对齐 annual_report/parsers/codex.py 的 _rollout_rows pending 配对：先到的 token_usage_record 暂存，
+        # 等后续同 total 的 token_count 到达时配对（必要时用 direct 的 last_token_usage / timestamp），
+        # 未配对的到 EOF / 闲置收尾时再补出来。
+        raw_total = info.get("total_token_usage")
+        pending = cs.get("pending")
+        if not isinstance(pending, list):
+            pending = []
+            cs["pending"] = pending
+        matched = False
+        if pending and not yielded_pending:
+            prev_total_raw = cs.get("prev_total_raw")
+            prev_last_raw = cs.get("prev_last_raw")
+            for index, direct in enumerate(pending):
+                if not isinstance(direct, dict) or direct.get("total") != raw_total:
+                    continue
+                reported_raw = direct.get("last")
+                if info.get("last_token_usage") == prev_last_raw and reported_raw != prev_last_raw:
+                    before = cx._receipt(prev_total_raw)
+                    after = cx._receipt(raw_total)
+                    reported = cx._receipt(reported_raw)
+                    if before is not None and after is not None and reported is not None and after.delta(before) == reported:
+                        info = dict(info, last_token_usage=reported_raw)
+                if reported_raw == info.get("last_token_usage"):
+                    direct_ts = direct.get("ts")
+                    if isinstance(direct_ts, (int, float)) and not isinstance(direct_ts, bool) and direct_ts > 0:
+                        ts = float(direct_ts)
+                del pending[:index + 1]
+                matched = True
+                break
+            if not matched and raw_total != prev_total_raw:
+                pending.clear()
+            cs["pending"] = pending
+        cs["prev_total_raw"] = raw_total
+        cs["prev_last_raw"] = info.get("last_token_usage")
 
     total = cx._receipt(info.get("total_token_usage"))
     last = cx._receipt(info.get("last_token_usage"))
@@ -602,11 +676,14 @@ def _codex(o: dict, st: dict) -> list[dict]:
 
 
 def _cursor(o: dict, st: dict) -> list[dict]:
+    ts = iso(o.get("timestamp") or o.get("ts") or o.get("createdAt")) or float(st.get("_fallback_ts") or 0)
+    _add_profile_usage(st, o, "cursor", ts, entry_id=True)
     role = o.get("role")
     if role not in ("user", "assistant"):
         return []
     msg = o.get("message") if isinstance(o.get("message"), dict) else {}
-    return _blocks(role, msg.get("content"), iso(o.get("timestamp")), raw_user=True)
+    _meta(st, model=msg.get("model") or o.get("model"))
+    return _blocks(role, msg.get("content"), ts, raw_user=True)
 
 
 def _pi_family(o: dict, st: dict, agent: str) -> list[dict]:
@@ -651,12 +728,13 @@ def _openclaw(o: dict, st: dict) -> list[dict]:
 
 
 def _grok(o: dict, st: dict) -> list[dict]:
-    t, ts = o.get("type"), iso(o.get("timestamp"))
+    t, ts = o.get("type"), iso(o.get("timestamp") or o.get("ts")) or float(st.get("_fallback_ts") or 0)
+    _meta(st, model=o.get("model_id") or o.get("model"))
+    _add_profile_usage(st, o, "grok", ts)
     if t == "user":
         m = _user(text_of(o.get("content")), ts)
         return [m] if m else []
     if t == "assistant":
-        _meta(st, model=o.get("model_id"))
         out = [m] if (m := _assistant(text_of(o.get("content")), ts)) else []
         for c in o.get("tool_calls") or []:
             if isinstance(c, dict):
@@ -669,12 +747,16 @@ def _grok(o: dict, st: dict) -> list[dict]:
 
 
 def _copilot(o: dict, st: dict) -> list[dict]:
-    t, d, ts = o.get("type"), o.get("data") if isinstance(o.get("data"), dict) else {}, iso(o.get("timestamp"))
+    t, d = o.get("type"), o.get("data") if isinstance(o.get("data"), dict) else {}
+    ts = iso(o.get("timestamp") or o.get("ts") or d.get("timestamp") or d.get("ts")) or float(st.get("_fallback_ts") or 0)
     if t == "session.start":
-        _meta(st, sid=d.get("sessionId"))
+        _meta(st, sid=d.get("sessionId"), model=d.get("model"))
     elif t == "session.model_change":
-        _meta(st, model=d.get("newModel"))
-    elif t == "user.message":
+        new_model = str(d.get("newModel") or d.get("model") or "").strip()
+        if new_model:
+            st["model"] = new_model
+    _add_profile_usage(st, o, "copilot", ts, entry_id=True)
+    if t == "user.message":
         m = _user(str(d.get("content") or d.get("transformedContent") or ""), ts)
         return [m] if m else []
     elif t == "assistant.message":
@@ -690,7 +772,17 @@ def _copilot(o: dict, st: dict) -> list[dict]:
 
 
 def _antigravity(o: dict, st: dict) -> list[dict]:
-    t, ts = str(o.get("type") or ""), iso(o.get("timestamp") or o.get("created_at"))
+    t = str(o.get("type") or "")
+    ts = iso(o.get("timestamp") or o.get("created_at")) or float(st.get("_fallback_ts") or 0)
+    who = str(o.get("source") or "").strip().upper()
+    if not who.startswith("SYSTEM"):
+        from ..annual_report.parsers import antigravity as ag
+        from ..annual_report.parsers import jsonl_generic as jg
+        usage = ag._tokens(o)
+        model = str(o.get("model") or "").strip()
+        if usage is not None and not jg.common.placeholder_model(model):
+            key = ag._round_key(o, len(st.get("usage_rounds") or ()) + 1, ts or None)
+            _add_usage_round(st, ts, key, model, usage)
     body = text_of(o.get("content") or o.get("text") or o.get("message") or "")
     if t == "USER_INPUT":
         m = _user(body, ts)
@@ -713,8 +805,18 @@ def _kimi(o: dict, st: dict) -> list[dict]:
     if t == "content.part" and isinstance(o.get("part"), dict) and o["part"].get("type") == "text":
         st["_kimi_buf"] = str(st.get("_kimi_buf") or "") + str(o["part"].get("text") or "")
         return []
+    ts = iso(o.get("timestamp")) or float(st.get("_fallback_ts") or 0)
+    if ts and ts > 0:
+        from ..annual_report.parsers import jsonl_generic as jg
+        raw_usage = jg.pick(o, *jg.USAGE_PATHS)
+        if raw_usage is not None:
+            usage = jg.usage_from(raw_usage)
+            model = str(jg.pick(o, *jg.MODEL_PATHS) or st.get("model") or "").strip()
+            if usage is not None and not jg.common.placeholder_model(model):
+                key = jg.round_key(o, len(st.get("usage_rounds") or ()) + 1, ts)
+                _add_usage_round(st, ts, key, model, usage)
     if t == "step.end" and st.get("_kimi_buf"):
-        m = _assistant(st.pop("_kimi_buf"), iso(o.get("timestamp")))
+        m = _assistant(st.pop("_kimi_buf"), iso(o.get("timestamp")) or float(st.get("_fallback_ts") or 0))
         return [m] if m else []
     return []
 
@@ -722,8 +824,17 @@ def _kimi(o: dict, st: dict) -> list[dict]:
 def _generic(o: dict, st: dict) -> list[dict]:
     msg = o.get("message") if isinstance(o.get("message"), dict) else o
     role = str(msg.get("role") or o.get("role") or o.get("type") or "").lower()
-    ts = iso(o.get("timestamp") or msg.get("timestamp") or o.get("ts"))
+    ts = iso(o.get("timestamp") or msg.get("timestamp") or o.get("ts")) or float(st.get("_fallback_ts") or 0)
     _meta(st, sid=o.get("sessionId") or o.get("session_id"), cwd=o.get("cwd"))
+    if ts and ts > 0:
+        from ..annual_report.parsers import jsonl_generic as jg
+        raw_usage = jg.pick(o, *jg.USAGE_PATHS)
+        if raw_usage is not None:
+            usage = jg.usage_from(raw_usage)
+            model = str(jg.pick(o, *jg.MODEL_PATHS) or st.get("model") or "").strip()
+            if usage is not None and not jg.common.placeholder_model(model):
+                key = jg.round_key(o, len(st.get("usage_rounds") or ()) + 1, ts, entry_id=(role in ASSISTANT))
+                _add_usage_round(st, ts, key, model, usage)
     if role in USER:
         return _blocks("user", msg.get("content") if "content" in msg else msg.get("text"), ts)
     if role in ASSISTANT:
@@ -869,18 +980,38 @@ def parse_line(agent: str, obj: Any, st: dict) -> list[dict]:
 
 def parse_json_doc(agent: str, doc: Any, st: dict) -> list[dict]:
     """整份 JSON 的会话（Gemini chats、Hermes、Cline *.messages.json）：返回全部消息，调用方按下标增量"""
+    doc_model = ""
+    start = 0.0
     if isinstance(doc, dict):
         _meta(st, sid=doc.get("sessionId") or doc.get("session_id") or doc.get("id"), cwd=doc.get("cwd") or doc.get("projectPath"),
               model=doc.get("model"))
+        doc_model = str(doc.get("model") or doc.get("model_id") or doc.get("modelId") or "").strip()
+        for key in ("startTime", "session_start", "started_at", "created_at", "createdAt", "start_time", "timestamp"):
+            if doc.get(key) not in (None, ""):
+                start = iso(doc.get(key))
+                if start:
+                    break
         msgs = doc.get("messages") or doc.get("history") or []
     else:
         msgs = doc if isinstance(doc, list) else []
     out: list[dict] = []
-    for m in msgs:
+    cursor = start or float(st.get("first_ts") or st.get("_fallback_ts") or 0)
+    for idx, m in enumerate(msgs if isinstance(msgs, list) else [], start=1):
         if not isinstance(m, dict):
             continue
         role = str(m.get("role") or m.get("type") or "").lower()
-        ts = iso(m.get("timestamp") or m.get("ts"))
+        stamp = iso(next((m.get(k) for k in ("timestamp", "ts", "time", "created_at") if m.get(k) not in (None, "")), 0))
+        if stamp:
+            cursor = stamp
+        ts = stamp or cursor
+        raw_tokens = m.get("tokens") if m.get("tokens") is not None else m.get("usage")
+        if raw_tokens is not None and ts and ts > 0:
+            from ..annual_report.parsers import gemini as gemini_parser
+            usage = gemini_parser._tokens(raw_tokens)
+            if usage is not None:
+                round_model = str(m.get("model") or m.get("model_id") or m.get("modelId") or doc_model or st.get("model") or "").strip()
+                key = gemini_parser._key_of(m, idx, ts)
+                _add_usage_round(st, ts, key, round_model, usage)
         content = m.get("content") if "content" in m else (m.get("parts") or m.get("text"))
         if role in USER:
             out.extend(_blocks("user", content, ts))
@@ -986,7 +1117,28 @@ def segment(st: dict, msgs: list[dict], *, seen_at: float) -> list[dict]:
 
 def flush(st: dict) -> list[dict]:
     """会话结束 / 闲置够久：把没结束的段也交出去（同一回合之后再来内容算第 part+1 片）"""
+    _flush_codex_pending(st)
     return [_close(st)] if st.get("pending") else []
+
+
+def _flush_codex_pending(st: dict) -> None:
+    """文件收尾：把还没等到对应 token_count 的 Codex token_usage_record 补成用量轮次（对齐 _rollout_rows EOF 行为）。"""
+    cs = st.get("_codex_usage")
+    if not isinstance(cs, dict):
+        return
+    pending = cs.get("pending")
+    if not isinstance(pending, list) or not pending:
+        return
+    cs["pending"] = []
+    for direct in pending:
+        if not isinstance(direct, dict):
+            continue
+        p: dict = {"thread_token_usage": direct.get("total"), "usage": direct.get("last")}
+        if isinstance(direct.get("model"), str):
+            p["model"] = direct["model"]
+        ts = direct.get("ts")
+        ts_f = float(ts) if isinstance(ts, (int, float)) and not isinstance(ts, bool) and ts > 0 else 0.0
+        _codex_usage_line({}, p, "token_usage_record", ts_f, st, yielded_pending=True)
 
 
 def _close(st: dict) -> dict:

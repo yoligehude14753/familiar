@@ -3,7 +3,6 @@
 // 使用 shares.create/list/revoke。只读页面直接向同一站点请求项目数据，不经过设备登录。
 import { useState } from 'react'
 import { Dialog, ErrorState, toast } from '../components/ui'
-import { urlKind } from '../lib/client'
 import { copyNow } from '../lib/clipboard'
 import { useCore } from '../lib/core'
 import { errorText, userError } from '../lib/errors'
@@ -31,7 +30,6 @@ function guestOrigin(base: string): string | null {
 export function ProjectShareLinks({ pid, restricted }: { pid: string; restricted: boolean }) {
   const client = useCore()
   const origin = guestOrigin(client.session.base)
-  const kind = origin && urlKind(origin)
   const [ask, setAsk] = useState<'create' | LinkRow | null>(null)
   const [made, setMade] = useState<{ id: string; url: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -41,7 +39,7 @@ export function ProjectShareLinks({ pid, restricted }: { pid: string; restricted
     if (!Array.isArray(response?.shares?.items)) throw new Error('bad_shape')
     return response.shares.items
   }, ['sync.state'])
-  const createAllowed = !restricted && !!origin && kind !== 'local' && !client.viaRelay()
+  const createAllowed = !restricted && !!origin && !client.viaRelay()
   const confirm = async () => {
     if (!ask || busy) return
     setBusy(true)
@@ -84,7 +82,6 @@ export function ProjectShareLinks({ pid, restricted }: { pid: string; restricted
       {links.error && <ErrorState compact text={links.error} onRetry={links.refetch} />}
       {made && !restricted && (links.loading || !links.data || links.data.some((row) => row.link_id === made.id)) && (
         <div className="row wrap" style={{ gap: 8 }}>
-          <span className="chip">#{made.id.slice(-6)}</span>
           <input className="input grow" readOnly aria-label={t('只读链接')} value={made.url} onFocus={(e) => e.target.select()} />
           <button className="btn sm" onClick={() => void copyNow(made.url).then(
             () => toast(t('已复制链接'), { tone: 'ok' }),
@@ -94,7 +91,6 @@ export function ProjectShareLinks({ pid, restricted }: { pid: string; restricted
       )}
       {links.data?.map((row) => (
         <div key={row.link_id} className="row wrap" style={{ gap: 8 }}>
-          <span className="chip">#{row.link_id.slice(-6)}</span>
           <div className="grow t-caption">
             {t('创建于 {0} · 访问 {1} 次', fmtWhen(row.created_at), row.hits)}
             {row.expires_at && <div>{t('到期时间 {0}', fmtWhen(row.expires_at))}</div>}
@@ -105,8 +101,8 @@ export function ProjectShareLinks({ pid, restricted }: { pid: string; restricted
       {ask && (
         <Dialog title={ask === 'create' ? t('创建只读链接') : t('撤销链接')} onClose={() => { if (!busy) setAsk(null) }}>
           <p className="t-body">{ask === 'create'
-            ? t('链接有效期为 7 天。持有链接的人无需登录，即可查看项目成员、版本、任务指令和已归档的会话，下载交付物。请先确认这些内容可以分享。')
-            : t('确定撤销创建于 {0} 的链接？持有它的人将无法再通过这条链接打开项目。', `${fmtWhen(ask.created_at)} · #${ask.link_id.slice(-6)}`)}</p>
+            ? t('链接 7 天内有效。拿到链接的人无需登录即可查看项目内容、下载交付物。')
+            : t('确定撤销创建于 {0} 的链接？持有它的人将无法再通过这条链接打开项目。', fmtWhen(ask.created_at))}</p>
           {error && <div className="t-caption error-text" role="alert">{error}</div>}
           <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
             <button className="btn" disabled={busy} onClick={() => setAsk(null)}>{t('取消')}</button>

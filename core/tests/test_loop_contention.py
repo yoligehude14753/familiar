@@ -10,7 +10,8 @@ from pam.entry import status_rpc
 from pam.entry.entry_parts import Who, health_merge
 from pam.identity.trust import Origin
 from pam.mem.history_loop import has_sessions
-from pam.store.db import READ_POOL, now
+from pam.store.db import ControlReadBusy, READ_POOL, now
+from pam.tasking import tasks as task_module
 from test_history_loop import add_session, hist
 
 
@@ -20,6 +21,43 @@ def test_session_gate_skips_only_disabled_prefix(hist, monkeypatch):
     assert not has_sessions(hist)
     add_session(hist, 'node:macB:/s', 'second', '/p', now(), 'title', 'tail')
     assert has_sessions(hist)
+
+
+@pytest.mark.parametrize("reason", ["cancel", "expire"])
+async def test_projects_control_read_unwinds_after_session_probe(hist, monkeypatch, caplog, reason):
+    """会话库返回后主库的读取已失效，不能记成预设故障或把半次判断交给调度器。"""
+    add_session(hist, "/s", "first", "/p", now(), "title", "tail")
+    if hist.loops._waking is not None:
+        await hist.loops._waking
+    db = hist.db
+    original_one = hist.agent_db.one
+    reached = []
+
+    def probe(sql, args=()):
+        row = original_one(sql, args)
+        if row and "ix_agent_session_gate" in sql:
+            reached.append("session")
+            hist.modules._cache = (float("-inf"), {})
+            _, stop = db._tl.control
+            if reason == "cancel":
+                stop.set()
+            else:
+                db._tl.control = (0.0, stop)
+        return row
+
+    def check_projects():
+        result = hist.loops.applies("projects")
+        reached.append("returned")
+        return result
+
+    with monkeypatch.context() as m:
+        m.setattr(hist.agent_db, "one", probe)
+        with pytest.raises(ControlReadBusy, match="cancelled or expired"):
+            await db.control_read(check_projects)
+    assert reached == ["session"]
+    assert not any("preset projects applies" in r.getMessage() for r in caplog.records)
+    assert db._readers.qsize() == READ_POOL
+    assert await db.control_read(hist.loops.applies, "projects")
 
 
 async def test_history_and_summary_under_saturation(hist, monkeypatch):
@@ -34,35 +72,44 @@ async def test_history_and_summary_under_saturation(hist, monkeypatch):
     entered = {key: asyncio.Event() for key in ('agent_ingest_files', 'MAX(o.observed_at)')}
     release = threading.Event()
     fetch = db._fetch
+    agent_fetch = app.agent_db._fetch
     plans = []
     scans = []
 
-    def slow(reader, sql, args, one):
+    def observe(reader, sql, args):
         if 'ix_agent_session_gate' in sql:
             plans.extend(row['detail'] for row in reader.execute('EXPLAIN QUERY PLAN ' + sql, args))
-        elif 'agent_ingest_files' in sql or 'MAX(o.observed_at)' in sql or 'JOIN observation_bodies' in sql:
+        elif 'agent_ingest_files' in sql or 'MAX(o.observed_at)' in sql or 'JOIN observation_bodies' in sql or 'JOIN agent_observation_bodies' in sql:
             scans.append((threading.get_ident(), sql))
             for key, event in entered.items():
                 if key in sql:
                     loop.call_soon_threadsafe(event.set)
             assert release.wait(3)
+
+    def slow(reader, sql, args, one):
+        observe(reader, sql, args)
         return fetch(reader, sql, args, one)
+
+    def slow_agent(sql, args, one):
+        observe(app.agent_db.conn, sql, args)
+        return agent_fetch(sql, args, one)
 
     async def summarize(app, obs):
         return []
 
     app.ingest.register_summarizer(summarize)
     monkeypatch.setattr(db, '_fetch', slow)
+    monkeypatch.setattr(app.agent_db, '_fetch', slow_agent)
     task = {'kind': 'ingest', 'prompt': 'summarize', 'job_id': 'heartbeat-ingest-summarize'}
     readers = [db._readers.get_nowait() for _ in range(READ_POOL)]
     try:
         with db.snapshot(), pytest.raises(sqlite3.OperationalError, match='interrupted'):
             db.one('WITH RECURSIVE seq(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM seq WHERE n<10000000) SELECT sum(n) FROM seq')
         assert db.one('SELECT 1 AS ok')['ok'] == 1
-        with db.write() as writer:
+        with app.agent_db.write() as writer:
             writer.execute('UPDATE agent_ingest_files SET closed=0')
         assert await app.loops.tick(at) == 0
-        with db.write() as writer:
+        with app.agent_db.write() as writer:
             writer.execute('UPDATE agent_ingest_files SET closed=1')
         assert await app.loops.tick(at) == 1
         summary = asyncio.create_task(app.tasks._execute(task, 'scheduled'))
@@ -203,8 +250,8 @@ async def test_completion_waits_off_loop_and_notifies_after_commit(app, monkeypa
     assert notifications == ["succeeded"]
 
 
-@pytest.mark.parametrize("phase,cancel", [("admit", False), ("start", False), ("release", False),
-                                          ("start", True), ("release", True)])
+@pytest.mark.parametrize("phase", ["admit", "start", "release"])
+@pytest.mark.parametrize("cancel", [False, True])
 async def test_run_writer_contention(app, monkeypatch, phase, cancel):
     tasks, gate = app.tasks, app.job_manager.gate
     task = tasks.create("测试", "测试", "interval@1h")
@@ -241,18 +288,25 @@ async def test_run_writer_contention(app, monkeypatch, phase, cancel):
     monkeypatch.setattr(app.db, "write", observe)
     if phase == "admit":
         await block()
-    else:
-        target, name = (tasks.quota, "acquire") if phase == "start" else (tasks, "_finish_async")
-        original = getattr(target, name)
+    elif phase == "start":
+        # 拿到执行位后先写准入登记。只在真正提交 _start 时拦住启动事务。
+        offload = task_module.write_off_loop
 
-        async def before_write(*args, **kwargs):
-            result = await original(*args, **kwargs)
-            # 准入快照也会申请 db_write。测开跑时，要等本次运行真正拿到 scheduled。
-            if phase != "start" or result.resource_id == "scheduled":
+        async def before_start(fn, *args, **kwargs):
+            if fn == tasks._start:
                 await block()
+            return await offload(fn, *args, **kwargs)
+
+        monkeypatch.setattr(task_module, "write_off_loop", before_start)
+    else:
+        finish = tasks._finish_async
+
+        async def before_release(*args, **kwargs):
+            result = await finish(*args, **kwargs)
+            await block()
             return result
 
-        monkeypatch.setattr(target, name, before_write)
+        monkeypatch.setattr(tasks, "_finish_async", before_release)
     owner = asyncio.create_task(tasks.run(rid))
     try:
         await asyncio.wait_for(attempted.wait(), 2)
@@ -264,7 +318,7 @@ async def test_run_writer_contention(app, monkeypatch, phase, cancel):
         assert loop.time() - heartbeat < 0.25
         assert not owner.done() and not joiner.done() and tasks.run_tasks[rid] is owner
         assert gate.counted() == int(phase != "release")
-        assert tasks.quota.usage("scheduled").occupied == int(phase == "start")
+        assert tasks.quota.usage("scheduled").occupied == int(phase != "release")
     finally:
         release.set()
         if holder is not None:
@@ -274,14 +328,19 @@ async def test_run_writer_contention(app, monkeypatch, phase, cancel):
         assert all(isinstance(result, asyncio.CancelledError) for result in results)
     else:
         assert results[0] == results[1] and results[0]["result"] == "done"
-    stopped = cancel and phase == "start"
-    assert calls == ([] if stopped else [rid])
+    assert calls == ([] if cancel and phase != "release" else [rid])
     status = app.db.one("SELECT status FROM task_runs WHERE run_id=?", (rid,))["status"]
-    assert status == ("cancelled" if stopped else "succeeded")
+    assert status == ({"admit": "queued", "start": "cancelled", "release": "succeeded"}[phase] if cancel else "succeeded")
     assert rid not in tasks.run_tasks and rid not in tasks._ready
     assert key not in gate.tickets and key not in tasks._gate_users
     assert gate.counted() == tasks.quota.usage("scheduled").occupied == 0
     assert key not in app.db.kv_get("jobs.registry")
+    if cancel and phase == "admit":
+        # 外部取消不撤销排队项，用户明确停止才写入取消意图。
+        assert tasks.stop_run(rid)
+        row = app.db.one("SELECT status, error, cancel_requested_at FROM task_runs WHERE run_id=?", (rid,))
+        assert (row["status"], row["error"]) == ("cancelled", "stopped")
+        assert row["cancel_requested_at"] is not None
 
 
 @pytest.mark.parametrize('edit', ['reschedule', 'pause', 'withdraw_probe'])

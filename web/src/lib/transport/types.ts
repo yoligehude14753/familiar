@@ -75,7 +75,7 @@ export interface TransportHelloPayload {
   client_config?: Record<string, unknown>
   naming_asked?: boolean
   credential_masking?: boolean
-  restarting?: 'soon' | 'now'
+  restarting?: 'soon' | 'now' | Record<string, unknown> | null
   now_ms?: number
   started_at?: number
   platform?: string

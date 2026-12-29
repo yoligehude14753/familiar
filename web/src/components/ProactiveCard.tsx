@@ -7,8 +7,7 @@ import { DoneRow } from './DoneRow'
 import { go, useCore, useEvents } from '../lib/core'
 import { t as tr } from '../lib/i18n'
 import type { Presentation } from '../lib/types'
-import { actRow, applyCardEvent, canRetry, reviewCard, cardHeading, choiceLine, cardItems, dismissLater, cardRow, chatCardCopy, isExecute, itemNote, sideChat, titleOpenTarget, usePendingDiscovery, type ExitItem } from '../lib/discovery'
-import { displayTitle } from '../lib/labelText'
+import { actRow, applyCardEvent, canRetry, reviewCard, cardHeading, choiceLine, cardItems, dismissLater, cardRow, chatCardCopy, discoveryTitle, isExecute, itemNote, sideChat, titleOpenTarget, usePendingDiscovery, type ExitItem } from '../lib/discovery'
 import { openArtifact } from '../lib/artifactNav'
 import { actError, followUp, openFirst } from './DiscoveryWindow'
 import { LabelCtx } from './MsgLabel'
@@ -42,6 +41,7 @@ const sourceOrigin = (line: string) => line.replace(/^(?:来自：|From:)\s*/, '
 
 export function ProactiveCard({ p }: { p: Presentation }) {
   const [items, setItems] = useState<ExitItem[]>(() => cardItems(p.data))
+  const hidden = usePendingDiscovery()
   useEffect(() => { setItems(cardItems(p.data)) }, [p.data])
   // Core 说这一项变了（菜单里不再提醒 / 别的端处理 / 不用管）：只在事件到了才收起
   useEvents(['proactive.card.updated'], (e) => setItems((cur) => applyCardEvent(cur, e.payload)))
@@ -52,7 +52,7 @@ export function ProactiveCard({ p }: { p: Presentation }) {
     <div className="pcard sq pw-card">
       <div className="pc-head">
         <span className="pc-icon" aria-hidden><Icon name="sparkle" /></span>
-        <span className="grow pc-title">{cardHeading(items.length)}</span>
+        <span className="grow pc-title">{cardHeading(items, hidden)}</span>
       </div>
       <ul className="pw-list">{items.map((it) => <li key={it.item_id}><ItemBody it={it} onUpdate={update} /></li>)}</ul>
     </div>
@@ -124,7 +124,7 @@ function ItemBody({ it, head, onUpdate }: { it: ExitItem; head?: boolean; onUpda
   const played = () => { if (it.status === 'new') actRow(c, r, true).then((res) => { if (res.item) onUpdate(res.item) }).catch(() => {}) }
   // 做完的卡带着产物：标题点了打开那份产物（模型没写〔打开〕的字时这是唯一入口），已处理在后台记，同视频播放
   const titleTarget = vf ? null : titleOpenTarget(it)
-  const titleText = title || displayTitle(titleTarget?.title) || tr('主动发现')
+  const titleText = title || discoveryTitle(titleTarget?.title) || tr('主动发现')
   const openFromTitle = () => {
     if (!titleTarget) return
     openArtifact(titleTarget.id, { title: titleTarget.title, ext: titleTarget.ext })
@@ -150,7 +150,7 @@ function ItemBody({ it, head, onUpdate }: { it: ExitItem; head?: boolean; onUpda
           </span>
         ))}
       </div>}
-      {vf && <InlineVideo url={fileUrl(vf)} mtime={vf.mtime} title={displayTitle(vf.title) || titleText} onPlay={played} onDownload={() => download(c, vf)} />}
+      {vf && <InlineVideo url={fileUrl(vf)} mtime={vf.mtime} title={discoveryTitle(vf.title) || titleText} onPlay={played} onDownload={() => download(c, vf)} />}
       <div className="pw-actions">
         {!vf && it.button.label && r.review && (
           <button type="button" className="btn sm pw-primary" disabled={busy} aria-busy={busy} onClick={review}>{tr('查看最新内容')}</button>

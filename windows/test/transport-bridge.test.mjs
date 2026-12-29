@@ -10,7 +10,7 @@ import { Handshake } from '../dist/transport/noise.js'
 import { NoiseSocket, NoiseTunnel, PIN_MISMATCH } from '../dist/transport/noise.js'
 import { NativeCoreTransport, parseJoinLink } from '../dist/transport/native-transport.js'
 import {
-  TRANSPORT_PROTOCOL, REQUIRED_TRANSPORT_ERROR_CODES, TRANSPORT_ERROR_CODES, validClearAck,
+  TRANSPORT_PROTOCOL, REQUIRED_TRANSPORT_ERROR_CODES, TRANSPORT_ERROR_CODES, validClearAck, transportErrorReply,
   buildRequestHeaders, cleanRequestHeaders, requestUrl, wsUrlFor, routeOrder, isRelayUrl, isLoopbackUrl,
   PAGE_TO_NATIVE_MESSAGES, NATIVE_TO_PAGE_MESSAGES, TRANSPORT_HTTP_METHODS, TRANSPORT_STATES, TRANSPORT_LINK_ERRORS,
 } from '../dist/transport/index.js'
@@ -142,6 +142,7 @@ test('start → hello_ok → rpc / cancel / event dedupe and reconnect replay', 
   assert.equal(hello.platform, 'linux')
   assert.equal(hello.node_id, 'linux-1')
   assert.equal(hello.connection_role, 'reader')
+  assert.equal(hello.lazy_widget_html, true)
   assert.equal(hello.stream_modes.includes('v2'), true)
   ws.msg({ type: 'hello_ok', core_id: 'core-1', seq: 10, host_id: 'hhhh2222aaaa2222', proto: 1, role: 'primary', naming_asked: true })
   const res = await started
@@ -160,10 +161,13 @@ test('start → hello_ok → rpc / cancel / event dedupe and reconnect replay', 
   const bad = tr.rpc('r2', 'bad.method', {})
   await until(() => ws.jsonSent().find((f) => f.type === 'req' && f.id === 'r2'))
   ws.msg({ type: 'res', id: 'r2', ok: false, error: { code: 'forbidden', message: 'no' } })
-  await assert.rejects(bad, (e) => e.code === 'forbidden' && /no/.test(e.message))
+  await assert.rejects(bad, (e) => e.code === 'forbidden' && /no/.test(e.message) && transportErrorReply(e).error.raw === 'no')
   const canceled = tr.rpc('r3', 'slow.method', {}, 5000)
   tr.cancel('r3')
-  await assert.rejects(canceled, (e) => e.code === 'cancelled')
+  await assert.rejects(canceled, (e) => {
+    assert.deepEqual(transportErrorReply(e).error, { code: 'cancelled' })
+    return true
+  })
 
   // Events dedupe by seq
   ws.msg({ type: 'event', event: 'delta.message_start', payload: { a: 1 }, seq: 11, ts_ms: 100 })
@@ -346,6 +350,24 @@ test('auth.login/auth.device/auth.refresh persist session, push public session w
   assert.equal(existsSync(join(dir, 'device-secret.json')), false)
 })
 
+test('a local IPv6 route and its IPv4 fallback share identity but remain separately reachable', async t => {
+  FakeWS.instances = []
+  const { t: tr, dir } = newTransport({ extra: { platform: 'windows' } })
+  t.after(() => { tr.stopSync(); rmSync(dir, { recursive: true, force: true }) })
+  const base = 'http://127.0.0.1:18820'
+  const started = tr.start({ base, node_id: 'win-1', access_token: 'a',
+    custom_entry: { url: 'http://[::1]:18820', saved_at: 1 } })
+  const ipv6 = await until(() => FakeWS.instances[0])
+  assert.equal(ipv6.url, 'ws://[::1]:18820/v1/ws')
+  ipv6.drop(1006)
+  const ipv4 = await until(() => FakeWS.instances[1])
+  assert.equal(ipv4.url, 'ws://127.0.0.1:18820/v1/ws')
+  ipv4.open()
+  ipv4.msg({ type: 'hello_ok', core_id: 'c', seq: 0 })
+  await started
+  assert.equal(tr.httpBase(), base)
+})
+
 test('route failover updates http_base to the active route instead of keeping the failed base', async (t) => {
   FakeWS.instances = []
   const { t: tr, dir, events } = newTransport()
@@ -372,12 +394,16 @@ test('route failover updates http_base to the active route instead of keeping th
 
 test('internal reconnect sends the native last_event cursor, preserves hello passthrough, and honours reset', async (t) => {
   FakeWS.instances = []
-  const { t: tr, dir, events } = newTransport()
+  const { t: tr, dir, events } = newTransport({ extra: { platform: 'windows' } })
   t.after(() => { rmSync(dir, { recursive: true, force: true }) })
   const session = { base: 'http://127.0.0.1:18820', node_id: 'linux-1', access_token: 'acc', host_id: 'hhhh2222aaaa2222' }
   const started = tr.start(session)
   const ws1 = await until(() => FakeWS.instances[0])
   ws1.open()
+  const firstFrame = ws1.jsonSent()[0]
+  assert.equal(firstFrame.type, 'hello')
+  assert.equal(firstFrame.platform, 'windows')
+  assert.equal(firstFrame.lazy_widget_html, true)
   ws1.msg({
     type: 'hello_ok', core_id: 'core-1', seq: 10, host_id: 'hhhh2222aaaa2222', proto: 1, role: 'primary',
     client_config: { theme: 'x' }, epoch: 'ep-1', reset: true,
@@ -397,7 +423,9 @@ test('internal reconnect sends the native last_event cursor, preserves hello pas
   ws1.drop(1006)
   const ws2 = await until(() => FakeWS.instances[1], 2600)
   ws2.open()
-  const hello2 = ws2.jsonSent().find((f) => f.type === 'hello')
+  const hello2 = ws2.jsonSent()[0]
+  assert.equal(hello2.type, 'hello')
+  assert.equal(hello2.lazy_widget_html, true)
   assert.equal(hello2.last_seq, 12)
   ws2.msg({ type: 'hello_ok', core_id: 'core-1', seq: 10, host_id: 'hhhh2222aaaa2222', proto: 1, role: 'primary' })
   await until(() => events.states.at(-1).state === 'connected')
@@ -521,6 +549,34 @@ test('in-flight refresh cannot resurrect session or files after logout', async (
   assert.equal(existsSync(join(dir, 'native-session.json')), false)
   assert.equal(existsSync(join(dir, 'device-secret.json')), false)
 })
+
+test('local RPC failures never send a method name or system error to the page', async (t) => {
+  const { t: tr, dir } = newTransport()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  await assert.rejects(tr.rpc('add', 'models.share_add'), (error) => {
+    assert.deepEqual(transportErrorReply(error).error, { code: 'disconnected' })
+    return true
+  })
+  assert.deepEqual(transportErrorReply(new Error('HTTP 401 EACCES')).error, { code: 'unknown' })
+})
+
+for (const locale of ['zh', 'en']) {
+  test('direct and relay HTTP failures use the package language: ' + locale, async (t) => {
+    const fail = () => { throw new Error('HTTP 401 EACCES C:\\private\\file') }
+    const { t: tr, dir, events } = newTransport({ extra: { platform: 'windows', locale, fetch: fail } })
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    tr.via = 'https://core.example'
+    await tr.httpOpen({ id: 'direct', method: 'GET', path: '/v1/data' })
+    tr.usesRelayHttp = true
+    tr.tunnel = new NoiseTunnel({ sendStream: fail })
+    await tr.httpOpen({ id: 'relay', method: 'GET', path: '/v1/data' })
+    await until(() => events.http.length === 2)
+    const message = locale === 'en' ? 'Connection interrupted. Check your network and try again.' : '连接中断了，请检查网络后重试。'
+    for (const id of ['direct', 'relay']) {
+      assert.deepEqual(events.http.find(p => p.id === id), { type: 'transport.http.error', id, code: 'network', message })
+    }
+  })
+}
 
 test('relay HTTP streaming pushes chunks, and cancel/timeout abort the tunnel stream', async (t) => {
   const { t: tr, dir, events } = newTransport()

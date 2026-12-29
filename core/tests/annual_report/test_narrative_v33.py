@@ -222,7 +222,7 @@ def test_offline_json_has_exactly_five_screens():
     assert set(out["p5"]) == {"skin", "card_badge", "subtitle", "angle", "angle_title",
                               "verdict_title", "insights", "golden_quote", "golden_quote_source",
                               "letter", "letter_preview", "letter_salutation", "letter_signoff",
-                              "letter_date_label", "letter_export_default_hidden", "mini_stats"}
+                              "letter_date_label", "mini_stats"}
     # 金句来源：`user` = 他的原话，`fact` = 事实兜底（渲染层据此不给它「他的话」的位置）
     assert out["p5"]["golden_quote_source"] in ("user", "fact")
     # 兼容副本必须与主字段逐字相同：verdict_title 不再是另一句长判词

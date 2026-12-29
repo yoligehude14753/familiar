@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
 import {
-  buildRequestHeaders, isConfiguredLocalCore, isLoopbackUrl, sameLoopbackOrigin,
+  buildRequestHeaders, isConfiguredLocalCore, isLoopbackUrl, sameLoopbackOrigin, sameOrigin as sameCoreOrigin,
 } from '../dist/transport/route.js'
 import { sameOrigin } from '../dist/navigation.js'
 import { SOLO_URL, isLocalCoreUrl } from '../dist/local-core.js'
@@ -15,6 +15,28 @@ import { Updater } from '../dist/update.js'
 
 const LOCAL = 'http://127.0.0.1:18810'
 const LOCAL_HEADERS = () => ({ 'X-Pam-Local': 'local-token' })
+
+test('native origins share only the three exact loopback aliases, scheme and effective port', () => {
+  for (const host of ['localhost', '127.0.0.1', '[::1]']) {
+    const url = `http://${host}:18810/v1/a`
+    assert.equal(sameCoreOrigin(url, LOCAL), true)
+    assert.equal(sameCoreOrigin(LOCAL, url), true)
+  }
+  assert.equal(sameCoreOrigin('https://LOCALHOST/a', 'https://[::1]:443/b'), true)
+  for (const url of [
+    'https://localhost:18810', 'http://[::1]:18811', 'http://127.0.0.2:18810', 'http://127.1:18810',
+    'http://localhost.example:18810', 'http://localhost@elsewhere.example:18810',
+    'http://elsewhere.example@localhost:18810', 'http://[::ffff:127.0.0.1]:18810', 'not a URL',
+  ]) {
+    assert.equal(sameCoreOrigin(url, LOCAL), false, url)
+    assert.equal(sameLoopbackOrigin(url, LOCAL), false, url)
+    assert.deepEqual(buildRequestHeaders({
+      url, sessionBase: LOCAL, localCoreUrl: LOCAL, accessToken: 'tok', localCoreHeaders: LOCAL_HEADERS,
+    }), {}, url)
+  }
+  assert.equal(sameCoreOrigin('https://a.example/a', 'https://a.example/b'), true)
+  assert.equal(sameCoreOrigin('https://a.example', 'https://b.example'), false)
+})
 
 test('sameLoopbackOrigin: localhost / [::1] / 127.0.0.1 match on equal protocol + effective port; sameOrigin stays strict', () => {
   assert.equal(sameLoopbackOrigin('http://localhost:18810/v1/a', 'http://127.0.0.1:18810/v1/b'), true)

@@ -8,6 +8,7 @@
 // 纯逻辑 + 注入的读写 / 导航 / 退休，测试直接调。
 import { FIRST_OPEN_URL, entryUrl, isRelayUrl } from './entry'
 import { isStoredSession, type StoredSession } from './session-store'
+import { coreBaseKey } from './transport/route'
 
 export interface SwitchDeps {
   restoreSession?(): void
@@ -128,7 +129,9 @@ async function switchEntry(session: StoredSession | null | undefined, deps: Swit
   const beforeCustom = deps.customEntry()
   // 已经站在这台 Familiar 上（刷新令牌 / 同一条加入链接又来一次）：不切，但绑定已经换了，本机核照样要退休。
   // 中继不走这条捷径：before 即使已经是 FIRST_OPEN_URL / null（或旧脏数据里的中继地址），也必须重新 load 包内前端。
-  if (!relay && entryUrl(before) === target) return { ok: true, url: target, switched: false, retired: await retire(deps, hostId) }
+  if (!relay && coreBaseKey(entryUrl(before) ?? '') === coreBaseKey(target)) {
+    return { ok: true, url: target, switched: false, retired: await retire(deps, hostId) }
+  }
 
   let wroteEntry = false, wroteCustom = false, loaded = false
   try {
@@ -168,13 +171,13 @@ export function switchFailedText(locale: string | undefined): { message: string;
   return /^en/i.test(locale ?? '')
     ? {
       message: 'Could not switch to the Familiar you just joined',
-      detail: 'The old entry is back and Familiar on this computer was not retired. Try again, or pick another entry in Settings.',
+      detail: 'Try again or choose another Agent Computer in Settings.',
       retry: 'Try again',
       later: 'Later',
     }
     : {
       message: '没能切到刚加入的 Familiar',
-      detail: '入口已经退回原来的地址，这台电脑上的 Familiar 没有退休。可以重试，或在设置里换一个入口。',
+      detail: '请重试，或在设置里选择其他 Agent Computer。',
       retry: '重试',
       later: '稍后',
     }

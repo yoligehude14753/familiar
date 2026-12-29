@@ -6,11 +6,13 @@ package dev.yoli.pam.shell
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
@@ -22,6 +24,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,18 +53,33 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.yoli.pam.App
 import dev.yoli.pam.BuildConfig
+import dev.yoli.pam.R
+import dev.yoli.pam.net.FileTransfer
+import dev.yoli.pam.ota.Updater
 import dev.yoli.pam.ui.OpenRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
@@ -104,6 +122,9 @@ private data class PendingPermission(
     val resources: Array<String>,
     val permissions: Array<String>,
 )
+
+/** 系统分享进来的附件（一批只消费一次，WebView 重建不重放）。 */
+data class ShareRequest(val nonce: Long, val files: List<Uri>, val rejected: Int = 0)
 
 private fun blockedResponse(): WebResourceResponse = WebResourceResponse(
     "text/plain", "utf-8", 403, "Forbidden",
@@ -182,25 +203,202 @@ private fun attachShellBridge(
     return "interface"
 }
 
-private suspend fun clearWebStorageInWebView(webView: WebView): Boolean = suspendCancellableCoroutine { cont ->
-    webView.post {
-        val js = "(function(){try{" +
-            "var rm=['pam.boot.v1','pam.main_session','pam.session','pam.first_send','pam.memory.from','pam.memory.search_q','pam.search_back','pam.settings.page','pam.open_agent_panel','pam.newside.prefill','pam.newgroup','pam.router.session'];" +
-            "for(var i=0;i<rm.length;i++){if(rm[i]!=='pam.participant.v1'){try{localStorage.removeItem(rm[i])}catch(e){}}}" +
-            "try{var keys=[];for(var j=0;j<localStorage.length;j++){var k=localStorage.key(j);if(k&&(k.indexOf('pam.draft.')===0||k.indexOf('pam.memory.draft.')===0))keys.push(k);}for(var m=0;m<keys.length;m++){try{localStorage.removeItem(keys[m])}catch(e){}}}catch(e){}" +
-            "return localStorage.getItem('pam.boot.v1')===null;" +
-            "}catch(e){return false}})()"
-        webView.evaluateJavascript(js) { value ->
-            try {
-                CookieManager.getInstance().removeAllCookies(null)
-                CookieManager.getInstance().flush()
-                webView.clearCache(true)
-                webView.clearHistory()
-            } catch (_: RuntimeException) {
-                // WebView 已销毁等边界情况：本地存储已清
-            }
-            if (cont.isActive) cont.resume(value == "true")
+// null 仅表示清理还在进行。阻塞后的迟到成功不能覆盖失败，也不能影响下一次退出。
+internal const val LOGOUT_STORAGE_JS = """
+(function() {
+  var result = window.__pamLogoutStorage = {done: null};
+  function fail(e) {
+    console.warn('[pam] logout storage failed', e);
+    result.done = false;
+  }
+  try {
+    var rm = ['pam.boot.v1','pam.main_session','pam.session','pam.first_send','pam.memory.from','pam.memory.search_q',
+      'pam.search_back','pam.settings.page','pam.open_agent_panel','pam.newside.prefill','pam.newgroup','pam.router.session',
+      'pam.device_secret','pam.share.pending'];
+    rm.forEach(function(k) { localStorage.removeItem(k); });
+    for (var i = localStorage.length - 1; i >= 0; i--) {
+      var k = localStorage.key(i);
+      if (k && (k.indexOf('pam.draft.') === 0 || k.indexOf('pam.memory.draft.') === 0 || k.indexOf('pam.carry.') === 0))
+        localStorage.removeItem(k);
+    }
+    for (var j = sessionStorage.length - 1; j >= 0; j--) {
+      var key = sessionStorage.key(j);
+      if (key && key !== 'pam.participant.v1') sessionStorage.removeItem(key);
+    }
+    var left = 2;
+    function cleared() {
+      if (--left === 0 && result.done === null) result.done = localStorage.getItem('pam.boot.v1') === null;
+    }
+    var carry = indexedDB.deleteDatabase('pam-carry');
+    carry.onsuccess = cleared;
+    carry.onerror = carry.onblocked = fail;
+    var req = indexedDB.open('pam');
+    req.onupgradeneeded = function() { req.result.createObjectStore('kv'); };
+    req.onerror = req.onblocked = fail;
+    req.onsuccess = function() {
+      var db = req.result;
+      try {
+        var stores = Array.from(db.objectStoreNames);
+        var tx = db.transaction(stores, 'readwrite');
+        tx.oncomplete = cleared;
+        tx.onerror = tx.onabort = fail;
+        stores.forEach(function(name) { tx.objectStore(name).clear(); });
+      } catch (e) { fail(e); }
+      finally { db.close(); }
+    };
+    return true;
+  } catch (e) { fail(e); return false; }
+})()
+"""
+
+private suspend fun WebView.awaitScript(script: String): String? = suspendCancellableCoroutine { cont ->
+    evaluateJavascript(script) { if (cont.isActive) cont.resume(it) }
+}
+
+internal suspend fun awaitLogoutStorage(read: suspend () -> String?): Boolean {
+    repeat(20) {
+        when (read()) {
+            "true" -> return true
+            "null" -> delay(25)
+            else -> return false
         }
+    }
+    return false
+}
+
+private suspend fun clearWebStorageInWebView(webView: WebView): Boolean = withContext(Dispatchers.Main.immediate) {
+    try {
+        val started = webView.awaitScript(LOGOUT_STORAGE_JS)
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        webView.clearCache(true)
+        webView.clearHistory()
+        started == "true" && awaitLogoutStorage { webView.awaitScript("window.__pamLogoutStorage.done") }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: RuntimeException) {
+        android.util.Log.w("pam", "WebView logout cleanup failed", e)
+        false
+    }
+}
+
+private fun sharedDisplayName(context: Context, uri: Uri): String {
+    val fromProvider = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
+    return fromProvider?.takeIf { it.isNotBlank() }
+        ?: uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+        ?: "shared"
+}
+
+internal class ShareBatch(var denied: Int = 0) {
+    val items = ArrayList<JsonObject>()
+    var unreadable = 0
+    var undelivered = 0
+    val failed get() = denied + unreadable + undelivered
+    val messageRes get() = when {
+        undelivered > 0 && (denied > 0 || unreadable > 0) -> R.string.pick_share_mixed_failed_fmt
+        undelivered > 0 -> R.string.pick_share_delivery_failed_fmt
+        unreadable > 0 -> R.string.pick_share_read_failed_fmt
+        else -> R.string.pick_share_denied_fmt
+    }
+
+    fun copy(file: File, open: () -> java.io.InputStream?): Boolean {
+        try {
+            val size = open()?.use { input -> file.outputStream().use { input.copyTo(it, 64 * 1024) } }
+            if (size != null && size > 0) return true
+            unreadable++
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SecurityException) {
+            denied++
+        } catch (e: java.io.IOException) {
+            unreadable++
+        } catch (e: RuntimeException) {
+            // 第三方内容提供方也可能抛 IllegalArgumentException 等运行时错误。
+            android.util.Log.w("pam", "Share provider failed: ${e.javaClass.simpleName}")
+            unreadable++
+        }
+        if (file.exists() && !file.delete()) android.util.Log.w("pam", "Cannot remove incomplete share")
+        return false
+    }
+}
+
+/** 每个附件单独读取，失败的文件不注册到壳源，其他文件仍可加入聊天。 */
+private suspend fun prepareSharedAssets(context: Context, server: WebAssetServer, request: ShareRequest): ShareBatch = withContext(Dispatchers.IO) {
+    val batch = ShareBatch(request.rejected)
+    val dir = File(context.cacheDir, "shell-share")
+    dir.mkdirs()
+    for (uri in request.files) {
+        val name = sharedDisplayName(context, uri)
+        val mime = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+            .ifBlank { FileTransfer.mimeOf(name.substringAfterLast('.', "").lowercase()) }
+        val token = java.util.UUID.randomUUID().toString().replace("-", "")
+        val file = File(dir, token + "-" + FileTransfer.safeName(name))
+        if (!batch.copy(file) { context.contentResolver.openInputStream(uri) }) continue
+        server.putSharedAsset(token, file, mime)
+        batch.items.add(buildJsonObject {
+            put("url", "https://${WebAssetServer.DOMAIN}/${WebAssetServer.SHARED_PREFIX}$token")
+            put("name", name)
+            put("mime", mime)
+        })
+    }
+    batch
+}
+
+// WebView 不等待 JS Promise。按批次读回实际新增的附件数，页面切换或过期后不再投递。
+internal fun shareDeliveryScript(key: String, items: List<JsonObject>) = """
+(function() {
+  var composer = document.querySelector('.composer .composer-add')?.closest('.composer');
+  if (!composer || location.hash !== '#/chat') return false;
+  var items = ${buildJsonArray { items.forEach { add(it) } }};
+  var key = ${JsonPrimitive(key)}, hash = location.hash;
+  var batch = window[key] = {count:0, pending:items.length};
+  var before = new Set(composer.querySelectorAll('.attach-item'));
+  var confirmed = new Set();
+  items.forEach(async function(it) {
+    try {
+      var response = await fetch(it.url, {cache:'no-store'});
+      if (!response.ok) throw new Error('http ' + response.status);
+      var blob = await response.blob();
+      if (!blob.size) throw new Error('empty attachment');
+      if (window[key] !== batch || location.hash !== hash || !composer.isConnected || !composer.querySelector('.composer-add')) return;
+      var dt = new DataTransfer();
+      dt.items.add(new File([blob], it.name, {type:it.mime || blob.type || 'application/octet-stream'}));
+      var event = new DragEvent('drop', {bubbles:true, cancelable:true, dataTransfer:dt});
+      if (window.dispatchEvent(event)) return;
+      await new Promise(requestAnimationFrame);
+      var added = Array.from(composer.querySelectorAll('.attach-item')).some(function(el) {
+        return !before.has(el) && (el.title === it.name || el.title.indexOf(it.name + ' · ') === 0);
+      });
+      if (added) confirmed.add(it.name);
+      batch.count = confirmed.size;
+    } catch (e) { console.warn('[pam] share delivery failed', e); }
+    finally { batch.pending--; }
+  });
+  return true;
+})()
+"""
+
+// 只扣除已在附件条里确认的文件。超时或页面重载时，未确认的部分仍计为失败。
+internal suspend fun ShareBatch.awaitDelivery(start: suspend () -> String?, read: suspend () -> String?) {
+    undelivered = items.size
+    withTimeoutOrNull(10_000L) {
+        while (true) {
+            when (start()) {
+                "true" -> break
+                "false" -> delay(200)
+                else -> return@withTimeoutOrNull
+            }
+        }
+        do {
+            delay(200)
+            val receipt = read()?.let(ShellContract::parse) ?: break
+            val count = receipt.jLong("count")?.takeIf { it in 0L..items.size.toLong() } ?: break
+            undelivered = items.size - count.toInt()
+        } while (receipt.jLong("pending") != 0L)
     }
 }
 
@@ -209,6 +407,7 @@ fun ShellWebHost(
     modifier: Modifier = Modifier,
     firstOpen: Boolean = false,
     openRequests: StateFlow<OpenRequest?>? = null,
+    shareRequests: ReceiveChannel<ShareRequest>? = null,
     onFirstOpenDone: () -> Unit = {},
     onShowFirstOpen: () -> Unit = {},
 ) {
@@ -297,7 +496,10 @@ fun ShellWebHost(
     val transport = remember(graph) {
         NativeTransportBridge(
             GraphTransportHost(graph), scope, push,
-            bootCacheClearer = { webViewRef.get()?.let { clearWebStorageInWebView(it) } ?: false },
+            bootCacheClearer = {
+                assetServer.clearSharedAssets()
+                webViewRef.get()?.let { clearWebStorageInWebView(it) } ?: false
+            },
         ).also { it.onSessionChanged = { updateBootstrapRef.get()() } }
     }
     val ownMachine = remember(graph) { OwnMachineBridge(AndroidOwnMachineOps(graph), scope, push) }
@@ -350,6 +552,7 @@ fun ShellWebHost(
         val wv = webViewRef.get()
         scope.launch {
             if (wv != null) clearWebStorageInWebView(wv)
+            assetServer.clearSharedAssets()
             pageReadyRef.set(false)
             pageReady = false
             clearPendingPushes()
@@ -391,6 +594,35 @@ fun ShellWebHost(
         wv.post { wv.evaluateJavascript(script, null) }
     }
 
+    suspend fun deliverShareRequest(r: ShareRequest) {
+        val key = "__pamShare_${r.nonce}"
+        var batch = ShareBatch(r.rejected).apply { undelivered = r.files.size }
+        try {
+            batch = prepareSharedAssets(context, assetServer, r)
+            batch.undelivered = batch.items.size
+            if (batch.items.isEmpty()) return
+            val wv = webViewRef.get() ?: return
+            val script = shareDeliveryScript(key, batch.items)
+            try {
+                batch.awaitDelivery(
+                    start = { if (pageReadyRef.get()) wv.awaitScript(script) else "false" },
+                    read = { wv.awaitScript("window['$key']") },
+                )
+            } finally {
+                if (webViewRef.get() === wv) wv.evaluateJavascript("delete window['$key']", null)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RuntimeException) {
+            android.util.Log.w("pam", "Share delivery failed", e)
+        } finally {
+            // WebView 重建也会取消投递，仍需告知用户哪些附件没有送达。
+            if (batch.failed > 0) {
+                Toast.makeText(context.applicationContext, context.getString(batch.messageRes, batch.failed), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     var pendingOpen by remember { mutableStateOf<OpenRequest?>(null) }
 
     if (openRequests != null) {
@@ -407,6 +639,28 @@ fun ShellWebHost(
             applyOpenRequest(r)
         }
     }
+    LaunchedEffect(shareRequests) {
+        if (shareRequests != null) for (request in shareRequests) deliverShareRequest(request)
+    }
+
+    // OTA 状态与就绪包变化主动推给 WebView（自动检查 / 后台下载 / 系统安装回执都会改状态，不再等页面主动问）。
+    LaunchedEffect(graph) {
+        combine(Updater.checkState, Updater.state) { check, ready ->
+            val status = ShellPlatformLogic.updateStatus(check, ready)
+            val update: JsonElement = (ready as? Updater.State.Ready)?.let { r ->
+                buildJsonObject {
+                    put("version", r.rel.version)
+                    put("build", r.rel.build)
+                }
+            } ?: JsonNull
+            status to update
+        }
+            .distinctUntilChanged()
+            .collect { (status, update) ->
+                push(buildJsonObject { put("channel", "update_status"); put("data", status) }.toString())
+                push(buildJsonObject { put("channel", "update"); put("data", update) }.toString())
+            }
+    }
 
     AndroidView(
         modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
@@ -422,7 +676,9 @@ fun ShellWebHost(
                     javaScriptCanOpenWindowsAutomatically = false
                     mediaPlaybackRequiresUserGesture = false
                     setSupportMultipleWindows(false)
-                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    // 壳源是 https，局域网 Core 是 http：只放行可被兼容模式接受的媒体/子帧；其余外部源仍由
+                    // shouldInterceptRequest 拦下，Core 的 http 请求统一经 proxyCoreRequest 走原生会话/隧道。
+                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     userAgentString = userAgentString + " FamiliarAndroid/${BuildConfig.VERSION_NAME}"
                 }
                 bridgeModeRef.set(
@@ -444,6 +700,7 @@ fun ShellWebHost(
                             return assetServer.shouldInterceptRequest(uri) ?: blockedResponse()
                         }
                         if (uri.scheme.equals("blob", true) || uri.scheme.equals("data", true)) return null
+                        if (ShellWebSecurity.isBilibiliResourceUrl(url)) return null
                         val method = request.method ?: "GET"
                         if ((method.equals("GET", true) || method.equals("HEAD", true)) && transport.isProxyableCoreUrl(url)) {
                             val safeHeaders = request.requestHeaders.orEmpty().filterKeys { k ->
@@ -460,8 +717,15 @@ fun ShellWebHost(
                         val uri = request.url
                         val url = uri.toString()
                         if (request.isForMainFrame && ShellWebSecurity.isTrustedShellUrl(url)) return false
-                        // data:/blob:/javascript:/file:/content:/about: 与任何子帧离开壳源一律拦下
-                        if (!request.isForMainFrame) return true
+                        if (!request.isForMainFrame) {
+                            // 子帧只放行壳源、已绑定 Core（LAN http 经壳内代理）与 B 站官方播放器 / 其资源，其余一律拦下
+                            if (ShellWebSecurity.isTrustedShellUrl(url)) return false
+                            if (uri.scheme.equals("http", true) || uri.scheme.equals("https", true)) {
+                                if (transport.isProxyableCoreUrl(url)) return false
+                                if (ShellWebSecurity.isBilibiliPlayerUrl(url) || ShellWebSecurity.isBilibiliResourceUrl(url)) return false
+                            }
+                            return true
+                        }
                         if (ShellWebSecurity.isSafeExternalUrl(url)) runtime.urlOpen(url)
                         return true
                     }

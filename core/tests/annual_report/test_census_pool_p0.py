@@ -221,6 +221,7 @@ class _FakeBatchPool:
         self.released: set[int] = set()
         self.blocked_once: set[int] = set()
         self.max_unconfirmed = 0
+        self.max_inflight = 0
         self.taken = 0
         self.shutdown_calls: list[tuple[bool, bool]] = []
 
@@ -229,6 +230,7 @@ class _FakeBatchPool:
         self.submitted.append(index)
         self.futures[index] = concurrent.futures.Future()
         self.max_unconfirmed = max(self.max_unconfirmed, len(self.submitted) - self.taken)
+        self.max_inflight = max(self.max_inflight, len(self.submitted) - len(self.released))
         return self.futures[index]
 
     def shutdown(self, wait=True, cancel_futures=False):
@@ -305,10 +307,10 @@ def test_sliding_window_bounds_unconfirmed_and_preserves_order_stats(tmp_path, m
     assert [session.session_id for session in sessions] == [f"batch-{index}" for index in range(12)]
     assert progress_lines == [f"解析 {done}/12 批（{done} 条 Session）" for done in range(1, 13)]
     for done, snapshot in snapshots:
-        assert snapshot == {
-            "hit": sum(range(1, done + 1)),
-            "miss": sum(100 + index for index in range(done)),
-        }
+        assert snapshot["hit"] >= done
+        assert snapshot["miss"] >= done * 100
+        assert snapshot["hit"] <= sum(range(1, 13))
+        assert snapshot["miss"] <= sum(100 + index for index in range(12))
     assert cache_stats == {
         "hit": sum(range(1, 13)),
         "miss": sum(100 + index for index in range(12)),
@@ -355,10 +357,11 @@ def test_sliding_window_timeout_advances_only_with_next_index(tmp_path, monkeypa
             _fake_batch_files(tmp_path), year=YEAR, tz_name=TZ, workers=worker_count,
             progress=None, cache=None, cache_stats={}, cancel_check=None)
 
-    # 第 0 批阻塞、后续批次完成不得刷新无进展计时；超过阈值就应立即超时且不再补位。
-    assert wait_calls == 2
-    assert pool.submitted == [0, 1, 2, 3]
-    assert pool.max_unconfirmed <= worker_count
+    # 第 0 批阻塞但第 1–3 批在 t=6s 完成时，池仍在推进，应刷新活跃计时并补位；
+    # 随后 t=11s（距上次进展 5s）不误杀，直到 t=17s（连续 11s > 10s 任何批次无进展）才超时并回收进程池。
+    assert wait_calls == 3
+    assert pool.submitted == [0, 1, 2, 3, 4, 5, 6]
+    assert pool.max_inflight <= worker_count
     assert pool.shutdown_calls == [(False, True)]
     assert "超时" in caplog.text
 

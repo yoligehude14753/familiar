@@ -42,10 +42,11 @@ import { DEV_KEY, isDevMode } from '../lib/devMode'
 // 团队入口（「团队项目」「项目功能」两行 + 检视全局设置）归 group/settings.tsx，经 @group-settings 别名：
 // 无团队版（VITE_GROUP=0）指空壳（渲染 null），pages/ProjectSettings 因此不进 nogroup 包
 import { ProjectEntry } from '@group-settings'
+import { groupEnabled } from '../config/group'
 import { requestGuideReplay } from '../lib/onboarding'
 
 const TITLES: Record<string, string> = { ...Object.fromEntries(Object.entries(ROW_TEXT).map(([k, r]) => [k, r.label])), developer: t('开发者选项'), 'import-memory': t('把记忆导入 Familiar'), legal: t('法律与隐私') }
-const DROPPED_P = ['cloud-host', 'voice-avatar', 'admin', 'diaries', 'vault'] // 删掉的行（占位行 + D7 的管理页/日记/密码）：旧链接回根页
+const DROPPED_P = ['cloud-host', 'voice-avatar', 'admin', 'diaries', 'vault', ...(groupEnabled ? [] : ['bots'])] // 下线或构建中没有的入口：旧链接回根页
 const TAP_GAP_MS = 2000 // 连点版本：两次点击间隔超过这个就重新计数
 /** 预发布版（-alpha / -beta / -rc）：主行连 +构建号一起显示，用户报问题时能对上具体那一份产物（BUG-35） */
 const PRE_RELEASE = /-(?:alpha|beta|rc)(?:\.|\b)/
@@ -76,7 +77,8 @@ function useHitHighlight(p: string | null, hl: string | null) {
 export function Settings() {
   const { q } = useRoute()
   const p = q.get('p')
-  const top = !!p && (p in ROW_TEXT || p === 'naming') && [...q.keys()].every((k) => k === 'p' || k === 'hl')
+  // 「切换设备」是设备子页，保留页头里返回设备的按钮。
+  const top = !!p && p !== 'own-machine' && (p in ROW_TEXT || p === 'naming') && [...q.keys()].every((k) => k === 'p' || k === 'hl')
   const wide = useSettingsDirectory()
   useRowDefs() // 第一项要等 Core 的行定义（没拿到时用内置清单）才知道是哪一行
   useNavPinned()
@@ -225,6 +227,7 @@ function CoreUpdate() {
 // ---- 关于（§6）
 function About() {
   const v = appVersion()
+  const onboardingOn = useModule('onboarding')
   // 「重新看一遍引导」要走 Core 的真契约（onboarding.reopen）：这里拿 client；没有 Core 上下文时 null = 本地降级
   const c = useCoreMaybe()
   const u = useSyncExternalStore(updateStatusStore.subscribe, updateStatusStore.get)
@@ -291,16 +294,16 @@ function About() {
           （answered 只作记录，不拿来缩短屏数，见 Core onboarding.state 的 step_list）。
           先调 Core 的 onboarding.reopen（真契约：completed 归 false、answered 原样保留、发一次 onboarding.updated），
           成功之后再本地重播；旧 Core 回 unknown_method 时保留本地降级（lib/onboarding 的 reopenGuide 已 warn 一次） */}
-      <div className="list-rows sq set-group">
-        <button className="set-row" onClick={() => { void requestGuideReplay(c).catch(() => {}); toast(t('引导会在主界面上再出现一次')) }}>
+      {(onboardingOn || dev) && <div className="list-rows sq set-group">
+        {onboardingOn && <button className="set-row" onClick={() => { void requestGuideReplay(c).catch(e => toast(userMessage(e), { tone: 'bad' })) }}>
           <Icon name="history" size={20} /><span className="grow t-body">{t('重新看一遍引导')}</span><span className="set-chev"><Icon name="chev" /></span>
-        </button>
+        </button>}
         {dev && (
           <button className="set-row" onClick={() => go('settings', { p: 'developer' })}>
             <Icon name="tool" size={20} /><span className="grow t-body">{t('开发者选项')}</span><span className="set-chev"><Icon name="chev" /></span>
           </button>
         )}
-      </div>
+      </div>}
     </>
   )
 }

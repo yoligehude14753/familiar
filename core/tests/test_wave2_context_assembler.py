@@ -245,7 +245,7 @@ def test_clip_tokens_binary_search_exact_and_fast():
             candidate = "".join([*kept, line]).rstrip()
             if tokens.estimate_text_budget(candidate + TRUNC_MARKER) > limit:
                 if kept:
-                    base = "".join(kept).rstrip()
+                    base = "".join(kept)
                     lo, hi = 0, len(line)
                     while lo < hi:
                         mid = (lo + hi + 1) // 2

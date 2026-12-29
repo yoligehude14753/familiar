@@ -35,9 +35,9 @@ export function envState(r: Pick<EnvRow, 'state' | 'reason'>): string {
 export const envBy = (by: EnvRow['by']): string => (by === 'you' ? tr('你交办的') : by === 'schedule' ? tr('定时任务') : by === 'familiar' ? tr('mili 自己') : '')
 /** 开了多久；不知道开始时间返回空 */
 export const envSince = (since: number | null, nowMs: number = Date.now()): string => (since ? tr('开了 {0}', waitedText(Math.max(0, nowMs / 1000 - since))) : '')
-/** 占多少：采不到写「—」（不写 0） */
+/** 占多少：没有数据时略过这一段 */
 export function envUsage(u: EnvRow['usage']): string {
-  if (!u || (u.rss_mb == null && u.procs == null)) return tr('占用 —')
+  if (!u || (u.rss_mb == null && u.procs == null)) return ''
   return [u.rss_mb != null ? tr('占内存 {0} MB', Math.round(u.rss_mb)) : '', u.procs != null ? tr('{0} 个进程', u.procs) : ''].filter(Boolean).join(tr('，'))
 }
 /** 限额写了但没生效要直说；没问题或不知道返回空 */

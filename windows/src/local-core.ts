@@ -227,7 +227,7 @@ export function retireDir(dir: string, to: string, nowMs: number = Date.now()): 
 export function checkHome(home: string, userHome: string, platform: NodeJS.Platform): void {
   const p = platform === 'win32' ? path.win32 : path.posix
   const norm = (s: string) => (platform === 'win32' ? p.resolve(s).toLowerCase() : p.resolve(s))
-  if (norm(home) === norm(p.join(userHome, '.pam'))) throw new Error(L('拒绝使用旧 ~/.pam 当这台电脑上的 Familiar 数据目录', 'Familiar cannot use the legacy ~/.pam folder to store data on this computer.'))
+  if (norm(home) === norm(p.join(userHome, '.pam'))) throw new InstallError(L('Familiar 无法使用旧版数据文件夹。', 'Familiar cannot use the legacy data folder.'), 'other')
 }
 
 /** 把老位置（数据目录里的 runtime/）整体搬到机器本地：装好的 Python 与已 .ready 的依赖环境不用重下。
@@ -919,13 +919,13 @@ export function pamLocalHeaders(home: string): Record<string, string> {
 export const SERVE_HEARTBEAT = { noProgressMs: 240_000, maxMs: 20 * 60_000 }
 
 /** Core 写在日志里的阶段标记（core/src/pam/cli.py 的 _step，写 stderr）：壳据此说出真实动作，不再靠猜关键字。
- *  以前只读 pam-core.log 的尾巴猜阶段，而 Core 在 quiet 模式下不往那里写 INFO，「正在初始化数据库…」全日志 0 命中，
+ *  以前只读 pam-core.log 的尾巴猜阶段，而 Core 在 quiet 模式下不往那里写 INFO，「正在准备数据…」全日志 0 命中，
  *  页面一直只显示泛化的「正在启动」 */
 export const STEP_PREFIX = 'STEP:'
 const STEP_NOTES: Record<string, [string, string]> = {
-  'db-init': ['正在初始化数据库…', 'Initializing the database…'],
-  'db-ready': ['数据库就绪，正在启动服务…', 'Database ready, starting the service…'],
-  'serving': ['服务已就绪', 'The service is ready'],
+  'db-init': ['正在准备数据…', 'Preparing data…'],
+  'db-ready': ['正在启动 Familiar…', 'Starting Familiar…'],
+  'serving': ['Familiar 已就绪', 'Familiar is ready'],
 }
 /** 尾巴里**最后**一个 STEP 标记（一次启动会依次打 db-init → db-ready → serving）：**最新**的那个才是这会儿的阶段 */
 export function lastStep(tail: string): string {
@@ -953,19 +953,19 @@ export function stageText(files: string[], maxBytes = 2048): string {
     .join('\n')
 }
 
-/** 从日志尾巴认出这会儿真在做哪一步（P2：页面要显示「正在初始化数据库…」而不是一直「正在启动」）。
+/** 从日志尾巴认出这会儿真在做哪一步（P2：页面要显示「正在准备数据…」而不是一直「正在启动」）。
  *  先认 Core 自己打的 STEP 标记（准确、与真实阶段同序），没有标记（老 Core）再退回关键字启发式 */
 export function coreStageNote(tail: string, lang: string = LANG): string {
   const pick = (zh: string, en: string) => (lang === 'en' ? en : zh)
   const t = tail ?? ''
-  if (/Traceback|CRITICAL|FATAL/i.test(t)) return pick('启动出错，正在取日志…', 'Startup failed, reading the log…')
+  if (/Traceback|CRITICAL|FATAL/i.test(t)) return pick('正在检查启动问题…', 'Checking why Familiar could not start…')
   const step = STEP_NOTES[lastStep(t)]
   if (step) return pick(step[0], step[1])
   // 兜底（老 Core / 标记还没打出来）：按关键字猜，和以前一样
-  if (/alembic|migrat|CREATE TABLE|schema version|数据库/i.test(t)) return pick('正在初始化数据库…', 'Initializing the database…')
-  if (/listen|bind|uvicorn|started server|serving on|端口/i.test(t)) return pick('正在启动 Familiar 的服务…', "Starting Familiar's service…")
+  if (/alembic|migrat|CREATE TABLE|schema version|数据库/i.test(t)) return pick(...STEP_NOTES['db-init'])
+  if (/listen|bind|uvicorn|started server|serving on|端口/i.test(t)) return pick(...STEP_NOTES['db-ready'])
   if (/import|load|restore|recover|scan|加载|恢复/i.test(t)) return pick('正在加载并恢复数据…', 'Loading and restoring data…')
-  return pick('正在启动 Familiar…', 'Starting Familiar…')
+  return pick(...STEP_NOTES['db-ready'])
 }
 
 // ---- 以下有副作用 ----
@@ -973,7 +973,7 @@ export function coreStageNote(tail: string, lang: string = LANG): string {
 /** 「在这台电脑上运行」的步骤（同页面 web lib/localInstall.ts 的 LOCAL_STEPS）：准备运行环境（首次下载 uv / Python / 依赖）→ 启动 → 等就绪 */
 export type LocalStep = 'prepare' | 'start' | 'wait'
 /** bytes / since：准备运行环境期间每隔几秒带上已下载多少字节（uv 缓存 + 依赖环境比开始时多出来的）和这一步开始的时间（毫秒），页面据此显示在动。
- *  note：等就绪那一段的真实子阶段（「正在初始化数据库…」「正在启动服务…」）——P2 的状态收敛要能回显它，
+ *  note：等就绪那一段的真实子阶段（「正在准备数据…」「正在启动 Familiar…」）——P2 的状态收敛要能回显它，
  *  页面不认识这个字段就当没有（旧前端不用改，step / state 的口径一个都没变）。 */
 export interface LocalProgress {
   step: LocalStep
@@ -1011,8 +1011,24 @@ export function classifyFailure(text: string): FailKind {
   return 'other'
 }
 
-function failWith(prefix: string, detail: string, raw: string = detail): InstallError {
-  return new InstallError(`${prefix}${L('：', ': ')}${detail}`, classifyFailure(raw))
+function failureHint(kind: FailKind): string {
+  switch (kind) {
+    case 'network': return L('下载失败，请检查网络后重试。', 'Download failed. Check your connection and try again.')
+    case 'disk': return L('磁盘空间不足，请腾出空间后重试。', 'Free up disk space and try again.')
+    case 'files': return L('无法访问安装文件，请检查文件是否被占用或缺失。', 'Check whether the installation files are missing or in use.')
+    case 'port': return L('其他程序占用了 Familiar 的连接端口，请关闭该程序后重试。', 'Close the app using the same port as Familiar and try again.')
+    case 'permission': return permissionErrTexts().notice
+    case 'other': return L('未能完成安装，请重新打开 Familiar 后重试。', 'Installation failed. Reopen Familiar and try again.')
+  }
+}
+
+/** 文件系统等直接抛出的异常只进日志。安装进度和最终结果使用同一条可展示的原因。 */
+export function installFailure(error: unknown): InstallError {
+  if (error instanceof InstallError) return error
+  console.warn('Familiar installation failed:', error)
+  const raw = error instanceof Error ? error.message : String(error)
+  const kind = classifyCoreExitError(raw)?.kind ?? classifyFailure(raw)
+  return new InstallError(failureHint(kind), kind)
 }
 
 // ---- W5：Windows `.pam-solo` 权限自愈 + Core 权限类错误识别 ----
@@ -1056,22 +1072,17 @@ function permissionCodeLabel(code: CorePermissionCode): string {
   return code === 'winerror5' ? 'WinError 5' : code === 'eacces' ? 'EACCES' : code === 'access_denied' ? 'Access is denied' : 'PermissionError'
 }
 
-function permissionErrTexts(code: CorePermissionCode, locale: string | undefined, dataDir: string): Pick<CoreExitError, 'reason' | 'hint' | 'notice'> {
+function permissionErrTexts(locale?: string): Pick<CoreExitError, 'reason' | 'hint' | 'notice'> {
   const en = locale === undefined ? LANG === 'en' : /^en/i.test(locale)
-  const label = permissionCodeLabel(code)
-  const reason = en
-    ? `The local data folder has a permission problem and cannot read its keys (${label})`
-    : `本机数据目录权限异常，无法读取密钥（${label}）`
-  const hint = en
-    ? `Fix the permissions of ${dataDir} as a normal user or reinstall Familiar (do not run it as administrator)`
-    : `请以普通用户修复 ${dataDir} 的权限或重新安装 Familiar（不要在管理员身份下运行）`
+  const reason = en ? 'Familiar cannot read its data folder' : 'Familiar 读不到本机的数据文件夹'
+  const hint = en ? 'Check folder permissions and try again' : '请检查文件夹权限后重试'
   return { reason, hint, notice: en ? `${reason}. ${hint}.` : `${reason}，${hint}。` }
 }
 
 /** 构造一条权限类 Core 错误（日志里没原文、但探测 / icacls 已经确认受阻时也用同一套文案） */
-export function corePermissionError(code: CorePermissionCode = 'winerror5', detail = '', dataDir: string = VARIANT.dataDir,
+export function corePermissionError(code: CorePermissionCode = 'winerror5', detail = '', _dataDir: string = VARIANT.dataDir,
                                     locale?: string): CoreExitError {
-  const texts = permissionErrTexts(code, locale, dataDir)
+  const texts = permissionErrTexts(locale)
   const clue = permissionCodeLabel(code)
   return { kind: 'permission', code, clue, detail: (detail || clue).slice(-300), ...texts, message: texts.notice }
 }
@@ -1079,14 +1090,14 @@ export function corePermissionError(code: CorePermissionCode = 'winerror5', deta
 /** 从 Core 的退出日志 / stderr 里认出权限类错误；不是权限问题返回 null。
  *  认识 Python：`PermissionError: [WinError 5] 拒绝访问`、Node/PowerShell：`EACCES` / `Access is denied`、
  *  Windows 中文系统：`拒绝访问`、`[Errno 13]`、`0x80070005`。 */
-export function classifyCoreExitError(text: string, dataDir: string = VARIANT.dataDir, locale?: string): CoreExitError | null {
+export function classifyCoreExitError(text: string, _dataDir: string = VARIANT.dataDir, locale?: string): CoreExitError | null {
   const raw = text ?? ''
   const m = CORE_PERMISSION_RE.exec(raw)
   if (!m) return null
   const code = permissionCode(raw)
   const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter((l) => CORE_PERMISSION_RE.test(l))
   const detail = (lines[lines.length - 1] || m[0]).slice(-300)
-  const texts = permissionErrTexts(code, locale, dataDir)
+  const texts = permissionErrTexts(locale)
   return { kind: 'permission', code, clue: m[0], detail, ...texts, message: texts.notice }
 }
 
@@ -1275,17 +1286,16 @@ export function portOpen(port: number, host = '127.0.0.1', timeoutMs = 400): Pro
   })
 }
 
-/** 退出码的白话意思（Windows 的 NTSTATUS 退出码按无符号数认）；认不出的只写数字 */
+// Windows 的 NTSTATUS 按无符号数认。退出码本身只进安装日志。
 export function exitMeaning(status: number | null): string {
-  if (status === null) return L('程序被系统结束，没有正常退出', 'The program was ended by the system')
-  if (status === -1) return L('这一步的程序没能启动（可能被安全软件拦了，或文件不在了）', 'The program could not start (security software may have blocked it, or the file is missing)')
+  if (status === null) return L('系统结束了安装程序。', 'The system stopped the installer.')
+  if (status === -1) return L('安装程序没能启动。', 'The installer could not start.')
   const u = status < 0 ? status + 2 ** 32 : status
-  if (u === 0xC0000005) return L('程序崩溃了（内存访问错误）', 'The program crashed (memory access error)')
-  if (u === 0xC0000135 || u === 0xC0000139) return L('这台电脑缺少程序要用的系统组件', 'This PC is missing a system component the program needs')
-  if (u === 0xC000013A) return L('程序被中途打断（关了窗口或按了 Ctrl+C）', 'The program was interrupted (window closed or Ctrl+C)')
-  if (u === 1) return L('程序报错后退出', 'The program exited with an error')
-  if (u === 0) return L('程序说成功了，但要的文件没出现', 'The program reported success, but the expected files did not appear')
-  return L('程序出错退出', 'The program exited with an error')
+  if (u === 0xC0000005) return L('安装程序崩溃了。', 'The installer crashed.')
+  if (u === 0xC0000135 || u === 0xC0000139) return L('这台电脑缺少必要的系统组件。', 'This computer is missing a required system component.')
+  if (u === 0xC000013A) return L('安装被中途打断。', 'Installation was interrupted.')
+  if (u === 0) return L('缺少必要的安装文件。', 'A required installation file is missing.')
+  return L('安装程序意外退出。', 'The installer stopped unexpectedly.')
 }
 
 /** 子进程输出的字节 → 文字：先按 UTF-8 严格解；不是 UTF-8（Windows 命令行 / PowerShell 报错按系统代码页写，中文系统是 GBK）就按系统语言换一种解法。
@@ -1303,14 +1313,13 @@ export function clixmlText(s: string): string {
   return text.trim() || s
 }
 
-/** 一步失败时给「查看详情」用的原因：最后几行输出（先看 stderr，没有就看 stdout）+ 退出码的白话意思 + 完整记录放在哪。
- *  always=false 且 stderr 本来就有话时，只回 stderr 的末尾（和以前一样）；输出是空的（以前只剩一个「1」）就一定带上后两项 */
-export function describeFailure(r: RunResult, logFile: string, always = false): string {
-  const err = clixmlText(r.stderr || '').trim()
-  const lastLines = (t: string) => t.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(-5).join('\n').slice(-400)
-  const tail = lastLines(err) || lastLines(String(r.stdout || ''))
-  if (err && !always && err === (r.stderr || '').trim()) return err.slice(-400)
-  return `${tail || L('（这一步没有任何输出）', '(this step printed nothing)')}\n${L('退出码', 'Exit code')} ${r.status ?? L('无', 'none')}${L('：', ': ')}${exitMeaning(r.status)}${L('。完整记录：', '. Full log: ')}${logFile}`
+function stepFailureKind(r: RunResult): FailKind {
+  return classifyFailure(`${clixmlText(r.stderr || '')}\n${r.stdout || ''}`.slice(-2000))
+}
+
+/** 由进程输出判断原因，详情只显示可读提示。 */
+export function describeFailure(r: RunResult, kind = stepFailureKind(r)): string {
+  return kind === 'other' ? exitMeaning(r.status) : failureHint(kind)
 }
 
 export interface RunResult { status: number | null; stderr: string; stdout?: string }
@@ -1386,7 +1395,10 @@ export const realRunner: Runner = {
     if (process.platform === 'win32') {
       const r = await this.runAsync!(detachedStartCommand(c, logFile))
       const pid = Number((r.stdout || '').trim().split(/\r?\n/).pop())
-      if (r.status !== 0 || !Number.isInteger(pid) || pid <= 0) throw new Error(L('没能启动：', 'Could not start Familiar: ') + (r.stderr.trim().slice(-400) || r.status))
+      if (r.status !== 0 || !Number.isInteger(pid) || pid <= 0) {
+        console.warn('Familiar launch failed:', r.status, r.stderr.trim().slice(-400))
+        throw new InstallError(L('Familiar 没能启动，请重新打开。', 'Familiar could not start. Open it again.'), 'other')
+      }
       return pid
     }
     const fd = openSync(logFile, 'a')
@@ -1561,18 +1573,18 @@ export class LocalCore {
     this.phase = 'tool'
     const c = uvInstallCommand(this.layout, this.env())
     const r = await this.exec(c)
-    if (r.status !== 0 || !existsSync(this.p.installedUv)) throw this.stepFailed(L('安装 uv 失败', 'Installing uv failed'), c, r, true)
+    if (r.status !== 0 || !existsSync(this.p.installedUv)) throw this.stepFailed(L('无法准备安装工具', 'Could not prepare the installer'), c, r)
     return this.p.installedUv
   }
 
-  /** 一步没成：完整输出记进数据目录里的 install-failures.log（页面「查看详情」写了路径），返回带原因的 InstallError */
-  private stepFailed(prefix: string, c: Command, r: RunResult, always = false): InstallError {
-    const detail = describeFailure(r, this.p.installLog, always)
+  /** 原始输出写入安装日志，不作为页面文案。 */
+  private stepFailed(prefix: string, c: Command, r: RunResult): InstallError {
+    const kind = stepFailureKind(r)
     try {
       mkdirSync(this.layout.home, { recursive: true })
       appendFileSync(this.p.installLog, `[${new Date().toISOString()}] ${prefix}\n${L('命令：', 'Command: ')}${path.basename(c.cmd)} ${c.args.join(' ').slice(0, 300)}\n${L('退出码：', 'Exit code: ')}${r.status ?? L('无', 'none')}\n--- stderr ---\n${r.stderr || ''}\n--- stdout ---\n${r.stdout || ''}\n\n`)
     } catch { /* 记不下来不挡着报原因 */ }
-    return failWith(prefix, detail, `${clixmlText(r.stderr || '')}\n${r.stdout || ''}`.slice(-2000))
+    return new InstallError(`${prefix}${L('。', '. ')}${describeFailure(r, kind)}`, kind)
   }
 
   /** 装 uv / Python / 依赖都要几十秒到几分钟，一律不阻塞主进程（同步跑时点「在这台电脑上运行」后界面卡住不动） */
@@ -1623,12 +1635,10 @@ export class LocalCore {
       errs.push(r.stderr.trim().slice(-300))
     }
     // 只有报错原文真是网络问题才说网络；文件被占用 / 目录不存在 / 磁盘满如实说，不让用户白查网络
-    const all = errs.join('\n'), last = errs[errs.length - 1] ?? ''
+    const all = errs.join('\n')
+    console.warn('Familiar runtime installation failed:', all)
     const kind = classifyFailure(all)
-    if (kind === 'network') throw new InstallError(`${L('下载不了 Python 3.12（网络不通），联网后再试：', 'Could not download Python 3.12 (network unreachable). Reconnect and try again: ')}${last}`, kind)
-    if (kind === 'files') throw new InstallError(`${L('装 Python 3.12 时，数据目录里的文件被占用或刚被清掉：', 'While installing Python 3.12, a file in the data folder was in use or had just been removed: ')}${last}`, kind)
-    if (kind === 'disk') throw new InstallError(`${L('装 Python 3.12 时磁盘空间不够：', 'Not enough disk space to install Python 3.12: ')}${last}`, kind)
-    throw new InstallError(`${L('没能装上 Python 3.12：', 'Could not install Python 3.12: ')}${last}`, kind)
+    throw new InstallError(failureHint(kind), kind)
   }
 
   /** 包内离线种子那条路（打包期 --seed 打的 runtime-seed.tar.gz）：返回这次起 Core 的 env python；
@@ -1737,7 +1747,7 @@ export class LocalCore {
     const c = ensureEnvCommand(this.layout, py, uv, this.env(), { wheels: existsSync(this.p.wheels), seed: existsSync(this.p.seed) ? this.p.seed : undefined })
     const r = await this.exec(c)
     const out = (r.stdout || '').trim().split(/\r?\n/).pop() || ''
-    if (r.status !== 0 || !out) throw this.stepFailed(L('依赖没装上', 'Installing dependencies failed'), c, r)
+    if (r.status !== 0 || !out) throw this.stepFailed(L('未能安装所需组件', 'Could not install the required components'), c, r)
     return out
   }
 
@@ -1769,14 +1779,14 @@ export class LocalCore {
     const c = prepareCommand(this.layout, py, this.env(), { web: existsSync(this.p.web), locale, engineAutosetup: VARIANT.engineAutosetup, relayAuto: VARIANT.relayAuto })
     this.phase = 'config'
     const r = await this.exec(c)
-    if (r.status !== 0) throw this.stepFailed(L('准备这台电脑上的 Familiar 失败', 'Preparing Familiar on this computer failed'), c, r)
+    if (r.status !== 0) throw this.stepFailed(L('无法保存 Familiar 设置', 'Could not save Familiar settings'), c, r)
     return true
   }
 
   /** 装 uv / Python / 依赖、写 config（幂等；首次要下载，几分钟）。有 runAsync 时不阻塞主进程。
    *  干完落一份幂等标记（prepared.json）：紧随其后的 start() 判 stale 时看到它就不再白跑一遍配置 + 防火墙 */
   async prepare(): Promise<void> {
-    if (!this.bundled) throw new Error(L('这个 Familiar 包没有带这台电脑上的 Familiar，请用完整安装包', 'This package does not include the local Familiar Core. Use the full installer.'))
+    if (!this.bundled) throw new InstallError(L('安装包不完整，请用完整安装包重新安装 Familiar。', 'The installer is incomplete. Use the full installer to reinstall Familiar.'), 'other')
     checkHome(this.layout.home, homedir(), this.layout.platform)
     mkdirSync(this.layout.home, { recursive: true })
     this.runtimeReady()
@@ -2106,7 +2116,8 @@ export class LocalCore {
     }
     if (!py) return
     if (this.installed && !this.configWebDirOk) {
-      throw new Error(L('本机网页目录未就绪', 'Local web directory is not ready') + `: ${this.p.web}`)
+      console.warn('Familiar interface files unavailable:', this.p.web)
+      throw new InstallError(L('无法加载界面文件，请重新安装 Familiar。', 'Familiar could not load its interface files. Reinstall Familiar.'), 'other')
     }
     rotateCoreLog(this.p.log)
     if (wroteConfig) {
@@ -2200,8 +2211,8 @@ export class LocalCore {
   /** 等就绪按状态收敛，不再 120s 一刀切（P2）：
    *  - 子进程还活着、日志 / core.json 还在推进 → 一直等（每次推进把期限续到 now + noProgressMs），最长 maxMs；
    *  - 进程异常退出（pid 文件里的进程没了）→ 立刻早退，不空等（crashed）；
-   *  - 心跳停了（noProgressMs 里一点没动）→ 判失败，理由与日志尾巴一起交给调用方；
-   *  - onTick 每次把真实子阶段（「正在初始化数据库…」）回显给页面。
+   *  - 心跳停了（noProgressMs 里一点没动）→ 判失败，交给调用方说明原因；
+   *  - onTick 每次把真实子阶段（「正在准备数据…」）回显给页面。
    *  慢机器上「装完依赖正在建库」不再被当成失败，真卡死也不会拖满 15 分钟。 */
   async waitServingConverge(opts: { timeoutMs?: number; stepMs?: number; noProgressMs?: number; maxMs?: number; onTick?: (note: string) => void; onStall?: () => void } = {}): Promise<boolean> {
     const stepMs = opts.stepMs ?? 500
@@ -2249,40 +2260,31 @@ export class LocalCore {
     return portOpen(this.port)
   }
 
-  /** 就绪没等到：说清是哪一种（端口被占 / 启动即崩 / 一直没起来），并带上 pam-core.log 尾 2 KB 给用户看（BUG-27：
-   *  以前只有一句「120 秒内没有就绪，日志：<路径>」，原因还得用户自己去翻文件） */
+  /** 日志只用于区分权限错误和其他启动失败。 */
   private async waitFailed(timeoutMs: number, stalled = false): Promise<InstallError> {
-    const tail = this.coreTailText()
-    const more = tail ? L(`\n日志最后几行：\n${tail}`, `\nLast lines of the log:\n${tail}`) : L(`\n日志：${this.p.log}`, `\nLog: ${this.p.log}`)
     if (await this.portTaken()) {
       const other = await this.foreignCore()
-      const head = other
-        ? L(`端口 ${this.port} 上跑着另一个数据目录的 Familiar（host_id=${other.hostId}）：这一份要么关掉它，要么用 ${PORT_ENV}=<另一个端口> 起`,
-          `Another Familiar from a different data folder is running on port ${this.port} (host_id=${other.hostId}): stop it, or start this one with ${PORT_ENV}=<other port>`)
-        : L(`端口 ${this.port} 被别的程序占着（它在答话，但不是这台电脑上的 Familiar）：先关掉它再点一次`,
-          `Port ${this.port} is taken by another program (it answers, but it is not Familiar on this computer): close it and try again`)
-      return new InstallError(head + more, 'port')
+      const message = other
+        ? L('这台电脑上已有另一个 Familiar 在运行，请先退出它再重试。', 'Another copy of Familiar is running on this computer. Quit it and try again.')
+        : failureHint('port')
+      return new InstallError(message, 'port')
     }
-    // W5：Core 的退出日志 / stderr 写明是权限类错误（PermissionError / WinError 5 / 拒绝访问 / Access is denied / EACCES）：
-    // 给可读原因 + 可执行恢复提示，不落进笼统的「启动后立刻退出」
-    const permission = classifyCoreExitError(tail, VARIANT.dataDir) ?? classifyCoreExitError(this.recentCoreText(), VARIANT.dataDir)
+    const permission = classifyCoreExitError(this.coreTailText()) ?? classifyCoreExitError(this.recentCoreText())
     if (permission) {
       this.recordPermissionFailure(permission)
-      return new InstallError(permission.notice + more, 'permission')
+      return new InstallError(permission.notice, 'permission')
     }
     if (this.crashed) {
-      return new InstallError(L(`这台电脑上的 Familiar 启动后立刻退出了（日志：${this.p.log}）`,
-        `Familiar on this computer exited right after it started (log: ${this.p.log})`) + more, 'other')
+      return new InstallError(L('Familiar 启动后立刻退出了，请重新打开。', 'Familiar quit just after starting. Open it again.'), 'other')
     }
-    // 心跳停过 = 真的卡住（P2）：说「没有任何进展」而不是「N 秒内没有就绪」——后者让用户以为再等一会儿就好
     if (stalled) {
       const s = Math.round(SERVE_HEARTBEAT.noProgressMs / 1000)
-      return new InstallError(L(`这台电脑上的 Familiar 启动后 ${s} 秒里没有任何进展（日志和状态都没往前走），多半是卡住了：关掉 Familiar 再打开、重新点一次。日志：${this.p.log}`,
-        `The local service made no progress for ${s} s after start (nothing in the log or the state moved): restart Familiar and try again. Log: ${this.p.log}`) + more, 'other')
+      return new InstallError(L(`启动已停滞 ${s} 秒，请重新打开 Familiar。`,
+        `Startup has stalled for ${s} seconds. Reopen Familiar.`), 'other')
     }
-    const s = Math.round(timeoutMs / 1000)
-    return new InstallError(L(`这台电脑上的 Familiar ${s} 秒内没有就绪，日志：${this.p.log}`,
-      `The local service was not ready within ${s} s. Log: ${this.p.log}`) + more, 'other')
+    const s = Math.ceil(timeoutMs / 1000)
+    return new InstallError(L(`Familiar 未能在 ${s} 秒内启动，请重试。`,
+      `Familiar did not start within ${s} ${s === 1 ? 'second' : 'seconds'}. Try again.`), 'other')
   }
 
   /** 上次的安装做到一半 Familiar 就没了（被杀、被关机）：安装开始时写了记号、正常结束 / 失败时才删。页面据此说「正在继续安装」并自动接着装（已下载的 uv 缓存还在，不重下） */
@@ -2348,10 +2350,10 @@ export class LocalCore {
       }
       if (!ok) throw await this.waitFailed(timeoutMs, stalled)
     } catch (e) {
-      const error = e instanceof Error ? e.message : String(e)
+      const failure = installFailure(e)
       rmSync(this.p.installing, { force: true })
-      onStep({ step, state: 'failed', error, kind: e instanceof InstallError ? e.kind : step === 'prepare' ? classifyFailure(error) : 'other' })
-      throw e
+      onStep({ step, state: 'failed', error: failure.message, kind: failure.kind })
+      throw failure
     }
     rmSync(this.p.installing, { force: true })
     onStep({ step: 'wait', state: 'done' })

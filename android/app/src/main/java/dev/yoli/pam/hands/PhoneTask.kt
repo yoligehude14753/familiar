@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.util.Base64
 import dev.yoli.pam.App
+import dev.yoli.pam.R
 import dev.yoli.pam.accessibility.PamAccessibilityService
 import dev.yoli.pam.hands.display.AgentScreen
 import dev.yoli.pam.hands.mika.MikaLoop
@@ -338,8 +339,8 @@ class MikaEngine(private val ctx: Context, private val trace: PhoneTrace, privat
     override val name = PhoneEngines.MIKA
 
     override fun unavailable(sdk: Int): String? = when {
-        sdk < PhoneEngines.MIKA_MIN_SDK -> "节点树引擎要 Android 12 以上"
-        PamAccessibilityService.get() == null -> "无障碍服务没开：到「设置 → 无障碍 → Familiar」打开"
+        sdk < PhoneEngines.MIKA_MIN_SDK -> phoneText(R.string.phone_step_android12)
+        PamAccessibilityService.get() == null -> phoneText(R.string.phone_step_a11y_setup)
         else -> null
     }
 

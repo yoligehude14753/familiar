@@ -30,10 +30,11 @@ from ..identity.auth import AuthError, _h
 from ..conf.config import KINDS
 from ..store.db import ControlReadBusy, now, now as db_now, write_off_loop
 from .entry_parts import HELLO, Who, _hello_safe_reads, hello_prefetch, prefetch_scope
-from ..store.events import DEVICES_UPDATED, SOUL_STATE
+from ..chat.presentations import lazy_widget_card
+from ..store.events import DELTA_PRESENTATION, DEVICES_UPDATED, SOUL_STATE
 from .gateway_bulk import BulkConn, BulkMixin
 from .gateway_conn import MIN_CLIENT_PROTO, PROTO, Conn, NoiseSender, WsTransport, note_close, ws_data
-from .gateway_edge import REVALIDATE_S, RUNNER_SHUTDOWN_S, EdgeMixin, ErrorAccessLogger, farewell
+from .gateway_edge import REVALIDATE_S, RUNNER_SHUTDOWN_S, EdgeMixin, ErrorAccessLogger, apply_cors, cors_origin, cors_rule, farewell
 from . import test_sandbox
 from .http_common import auth_error, err
 from . import lan_listener
@@ -81,6 +82,37 @@ def check_host(h: str) -> None:
 def _rpc_task(coro: Awaitable) -> "asyncio.Task":
     """给 Rpc 起「回复之后接着做」的后台任务（rpc.bg）；登记在 jobs/bg.py，关停时 stop_all 统一取消。"""
     return bg.spawn(coro, name="rpc.task")
+
+
+class _RpcConn(Conn):
+    """本连接的请求号只在本连接内生效，序号用于区分重复使用的请求号。"""
+
+    def __init__(self, gw, ws, who):
+        super().__init__(gw, ws, who)
+        self.requests: dict[str | int, tuple[int, asyncio.Task]] = {}
+
+    def track(self, rid: Any, seq: int, task: asyncio.Task) -> None:
+        if type(rid) not in (str, int) or rid == "":
+            return
+        self.requests[rid] = (seq, task)
+
+        def release(done: asyncio.Task) -> None:
+            # 尚未执行第一行就被取消的任务不会进入 _handle 的 finally。
+            self.inflight.pop(seq, None)
+            if self.requests.get(rid) == (seq, done):
+                del self.requests[rid]
+
+        task.add_done_callback(release)
+
+    def cancel_rpc(self, rid: str | int) -> bool:
+        pending = self.requests.pop(rid, None)
+        cancelled = False
+        if pending:
+            seq, task = pending
+            if self.inflight.pop(seq, None) is not None:
+                cancelled = task.cancel()
+        # 同一请求号的回包可能已经排队，写协程正在发送的帧则保持完整。
+        return super().cancel_rpc(rid) or cancelled
 
 
 class LanSites:
@@ -362,6 +394,19 @@ class Gateway(EdgeMixin, BulkMixin):
     def _auth_error(self, e: AuthError) -> web.Response:
         return auth_error(e)
 
+    @web.middleware
+    async def _cors(self, req: web.Request, handler):
+        """跨入口读卡片时沿用产物下载的来源、方法和请求头规则。"""
+        if not req.path.startswith("/v1/presentations/"):
+            return await super()._cors(req, handler)
+        rule = cors_rule("/v1/artifacts")
+        origin = cors_origin(self.app, req, rule)
+        if req.method == "OPTIONS":
+            resp = web.Response(status=204 if origin else 403)
+        else:
+            resp = await handler(req)
+        return apply_cors(resp, origin, rule) if origin else resp
+
     def _local_event(self, ev: dict) -> None:
         if not ev.get("ephemeral"):
             return
@@ -625,7 +670,8 @@ class Gateway(EdgeMixin, BulkMixin):
         nid = who.get("node_id") or ""
         # 成功兑换后身份取自新签发的令牌，内部身份不进设备表。其余连接按原设备记录判断。
         device_exists = bool(nid and claim_auth and not who.get("internal"))
-        conn = Conn(self, ws, who)
+        conn = _RpcConn(self, ws, who)
+        conn.lazy_widget_html = hello.get("lazy_widget_html") is True
         if isinstance(ws, NoiseSender) and via == "relay+noise" and conn.platform == "android":
             ws.ch.text_chunk_size = RELAY_ANDROID_TEXT_CHUNK
         conn.public = public
@@ -783,16 +829,22 @@ class Gateway(EdgeMixin, BulkMixin):
                         pong["probe_id"] = probe_id
                     await conn.send(pong)
                 elif t == "req":
+                    if frame.get("method") == "client.cancel":
+                        # 连接控制不排在业务请求后面，沿用 call_text 的身份及参数检查。
+                        await self._handle(conn, frame)
+                        continue
                     seq = self._admit_req(conn, frame)
                     task = self.background(self._handle(conn, frame, seq)) if seq is not None else None
                     if task is None:
                         if seq is not None:
                             conn.inflight.pop(seq, None)
                         await conn.send({"type": "res", "id": frame.get("id"), "ok": False, "error": {"code": "overloaded", "message": "请求过多"}})
-                    elif (route := self.rpc.route(str(frame.get("method", "")))) and route.kind == "read":
-                        # 客户端离开时只撤销它自己的读取。已接收的写入和流由各自的属主继续执行。
-                        reads.add(task)
-                        task.add_done_callback(reads.discard)
+                    else:
+                        conn.track(frame.get("id"), seq, task)
+                        if (route := self.rpc.route(str(frame.get("method", "")))) and route.kind == "read":
+                            # 客户端离开时只撤销它自己的读取。已接收的写入和流由各自的属主继续执行。
+                            reads.add(task)
+                            task.add_done_callback(reads.discard)
                 else:
                     await conn.send({"type": "error", "error": {"code": "bad_request", "message": f"未知帧类型 {t}"}})
         finally:
@@ -853,13 +905,21 @@ class Gateway(EdgeMixin, BulkMixin):
             except UnicodeEncodeError:
                 raise RpcError("bad_request", "params 含非法 Unicode（孤立代理字符）") from None
             result, text = await self.rpc.call_text(method, params or {}, conn)
+            # 原生壳的 hello 先于 Web 阅读器启动。只接受本连接通过身份校验的显式渲染声明。
+            if method == "client.register_capabilities" and params:
+                rendering = (params.get("capabilities") or {}).get("rendering")
+                if isinstance(rendering, dict) and rendering.get("lazy_widget_html") is True:
+                    conn.lazy_widget_html = True
             res: dict[str, Any] = {"type": "res", "id": rid, "ok": True, "result": result}
         except RpcError as e:
             log.info("rpc %s -> %s %s [%s]", method, e.code, e.body(), caller_tag(conn, params))  # 线上 not_found 归类：带上谁、哪个会话
             res = {"type": "res", "id": rid, "ok": False, "error": e.body()}
         except Exception:  # noqa: BLE001  RPC 内部错误回给端的唯一出口：rpc.internal_failure 只回统一人话 + 编号，异常原文只进日志
             res = {"type": "res", "id": rid, "ok": False, "error": internal_failure(self.app, method, conn, params)}
-        conn.inflight.pop(seq, None)
+        finally:
+            pending = conn.inflight.pop(seq, None)
+        if pending is None:  # 已撤销或断线，业务即使捕获取消并返回也不再发包。
+            return
         try:
             if text is not None:  # 量体积时已经序列化过的结果：直接拼进回包帧，不序列化第二遍
                 await conn.send_text('{"type": "res", "id": %s, "ok": true, "result": %s}' % (json.dumps(rid, ensure_ascii=False, default=str), text))
@@ -910,6 +970,8 @@ class Gateway(EdgeMixin, BulkMixin):
                     if ev["event"] == SOUL_STATE and seq <= soul_seq:
                         continue
                     await conn.room()  # 补推很多帧时跟着写协程的节奏：队列过半就等，别一口气灌满
+                    if ev["event"] == DELTA_PRESENTATION and getattr(conn, "lazy_widget_html", False):
+                        ev = {**ev, "payload": lazy_widget_card(ev["payload"])}
                     await conn.send(ev)
                     await self.streams.flush(conn, seq)
                 await self.streams.flush(conn, seq)

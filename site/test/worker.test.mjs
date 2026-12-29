@@ -8,8 +8,6 @@ import worker, { isImmutableInstaller, isInstaller, routeOf } from '../worker.js
 
 // 站点自己的页面（public/ 下），用来核页面内容：隐私页可达、页脚有入口、术语统一
 const page = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8')
-const annualViewer = readFileSync(new URL('../../web/annual-report-viewer.html', import.meta.url), 'utf8')
-const annualViewerScript = readFileSync(new URL('../../web/src/annual-report-viewer.ts', import.meta.url), 'utf8')
 
 test('routeOf — Core 的路径：接口、网页版入口及其资源、安装脚本、灵感页', () => {
   for (const p of ['/v1/health', '/v1/ws', '/v1/auth/login_request', '/v1/app/android-cn.apk', '/', '/index.html', '/assets/index-abc.js', '/mili/00-white/00-idle.webp', '/mili/swatch/05-stars.webp', '/mili/icon.png', '/sw.js', '/version.json', '/install', '/inspiration', '/inspiration/x.html', '/annual-report-viewer.html']) {
@@ -32,6 +30,8 @@ test('routeOf — 别的都不转 Core：不再落到网页版的 SPA 回退', (
 })
 
 test('年报查看器 — 仅允许报告脚本运行在不透明源沙箱，不合成下载，官网入口按报告语言给', () => {
+  const annualViewer = readFileSync(new URL('../../web/annual-report-viewer.html', import.meta.url), 'utf8')
+  const annualViewerScript = readFileSync(new URL('../../web/src/annual-report-viewer.ts', import.meta.url), 'utf8')
   assert.match(annualViewer, /sandbox="allow-scripts"/)
   assert.doesNotMatch(annualViewer, /allow-downloads/)
   assert.doesNotMatch(annualViewer, /allow-same-origin/)
@@ -79,6 +79,40 @@ const env = {
     },
   },
 }
+
+test('官网 — /site 的补斜杠跳转、首页和媒体响应由 ASSETS 原样返回', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('官网不应回源'))
+  assert.equal(routeOf('/sitemap'), 'none')
+  for (const [path, asset] of [
+    ['/site', Response.redirect('https://site.example/site/', 307)],
+    ['/site/', new Response('homepage')],
+    ['/site/?lang=en', new Response('English')],
+    ['/site/media/icon.png', new Response('icon', { headers: { 'Content-Type': 'image/png' } })],
+    ['/site/en/guide', new Response('guide')],
+  ]) {
+    const request = new Request(`https://site.example${path}`)
+    assert.equal(routeOf(new URL(request.url).pathname), 'site', path)
+    const ASSETS = { fetch(req) { assert.equal(req, request); return asset } }
+    assert.equal(await worker.fetch(request, { ASSETS }), asset, path)
+  }
+})
+
+test('官网 — 旧英文入口直接 301，覆盖 lang 并保留其他参数', async (t) => {
+  t.mock.method(globalThis, 'fetch', () => assert.fail('旧英文入口不应回源'))
+  const ASSETS = { fetch() { assert.fail('旧英文入口不应请求静态文件') } }
+  for (const [path, target] of [
+    ['/site/en', '/site/?lang=en'],
+    ['/site/en/', '/site/?lang=en'],
+    ['/site/en/index.html?step=0&lang=zh', '/site/?step=0&lang=en'],
+    ['/site/en?tag=a&tag=b&lang=zh&lang=fr', '/site/?tag=a&tag=b&lang=en'],
+  ]) {
+    const request = new Request(`https://site.example${path}`)
+    assert.equal(routeOf(new URL(request.url).pathname), 'site', path)
+    const r = await worker.fetch(request, { ASSETS })
+    assert.equal(r.status, 301, path)
+    assert.equal(r.headers.get('Location'), `https://site.example${target}`, path)
+  }
+})
 
 test('fetch — 未知路径回 404 页（带下载页链接），不请求源站', async () => {
   const seen = []

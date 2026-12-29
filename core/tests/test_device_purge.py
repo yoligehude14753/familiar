@@ -107,7 +107,7 @@ async def test_purge_only_that_device_and_keeps_mixed(two):
     before = snapshot(app)
     pv = (await rpc.call("devices.purge_data", {"node_id": F}))["preview"]
     d = {k: v["count"] for k, v in pv["delete"].items()}
-    assert d == {"observations": 4, "raw_files": 1, "agent_ingest_files": 2, "memory_items": 1, "history_projects": 2, "history_candidates": 1, "goals": 1}
+    assert d == {"observations": 4, "raw_files": 1, "agent_ingest_files": 2, "agent_aggregate": 0, "memory_items": 1, "history_projects": 2, "history_candidates": 1, "goals": 1}
     k = {k: v["count"] for k, v in pv["keep"].items()}
     assert k == {"memory_items_mixed": 1, "memory_items_merged": 1, "memory_claims_listed": 1, "goals_kept": 1}
     assert pv["observations_by_source"] == {"mac.chrome_history": 3, "mac.screenshots": 1}
@@ -164,12 +164,14 @@ async def test_purge_needs_disk_for_backup(two, monkeypatch):
     assert e.value.code == "no_space" and app.db.one("SELECT COUNT(*) AS n FROM observations WHERE device_id=?", (F,))["n"] == 4
 
 
-async def test_purge_maps_backup_failures_without_deleting(two, monkeypatch):
+@pytest.mark.parametrize("lang", ["zh", "en"])
+async def test_purge_maps_backup_failures_without_deleting(two, monkeypatch, caplog, lang):
     """备份空间不够（NoSpace，不是 OSError）按「空间不够」回；备份读不回来按「备份没做好」回；两种都一条数据没删。"""
     app, _ = two
     import pam.datalife.data_controls as dc2
 
-    for exc, code in ((dc2.NoSpace("磁盘空间不够先做自动备份"), "no_space"), (dc2.BackupBad("测试"), "backup_failed")):
+    app.cfg.language = lang
+    for exc, code in ((dc2.NoSpace("磁盘空间不够先做自动备份"), "no_space"), (dc2.BackupBad("private-backup-detail"), "backup_failed")):
         def fail(a, reason, _e=exc):
             raise _e
 
@@ -177,4 +179,7 @@ async def test_purge_maps_backup_failures_without_deleting(two, monkeypatch):
         with pytest.raises(RpcError) as e:
             await Rpc(app, background=lambda c: None).call("devices.purge_data", {"node_id": F, "confirm": True})
         assert e.value.code == code
+        if code == "backup_failed":
+            assert "private-backup-detail" in caplog.text and "private-backup-detail" not in str(e.value)
+            assert str(e.value) == ("Automatic backup failed. No data was deleted." if lang == "en" else "自动备份失败，未删除任何数据。")
         assert app.db.one("SELECT COUNT(*) AS n FROM observations WHERE device_id=?", (F,))["n"] == 4

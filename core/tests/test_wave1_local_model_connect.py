@@ -119,6 +119,12 @@ class FakeModelServer:
                                       "total_slots": 4, "is_sleeping": False})
         return web.Response(status=404)
 
+    async def h_metrics(self, req: web.Request):
+        self._record(req)
+        if self.kind == "vllm":
+            return web.Response(text='vllm:num_requests_running{model="x"} 0.0\n', content_type="text/plain")
+        return web.Response(status=404)
+
     async def h_any(self, req: web.Request):
         self._record(req)
         return web.json_response({"error": "not found"}, status=404)
@@ -187,6 +193,7 @@ class FakeModelServer:
         wa.router.add_get("/get_server_info", self.h_server_info)
         wa.router.add_get("/api/ps", self.h_ps)
         wa.router.add_get("/props", self.h_props)
+        wa.router.add_get("/metrics", self.h_metrics)
         wa.router.add_post("/v1/chat/completions", self.h_chat)
         wa.router.add_route("*", "/{tail:.*}", self.h_any)
         self.runner = web.AppRunner(wa)
@@ -538,7 +545,7 @@ async def test_models_list_recovery_carries_tools_unsupported_error(app, monkeyp
         assert rec["state"] == "failed"
         assert rec["reason_code"] == "tools_unsupported"
         assert "没有按要求调用工具" in rec["error"]
-        assert "不支持原生 tools" in rec["error"]
+        assert "支持工具调用的模型" in rec["error"] and "tools" not in rec["error"]
     finally:
         await srv.stop()
 
@@ -683,9 +690,11 @@ def test_install_engine_plan_reports_occupied_vram(tmp_path):
     assert plan["ok"] is True and plan["model"] == "qwen-iq3s" and plan["download_gb"] == 94 and plan["already_running"] is False
     assert plan["vram_used_gb"] == 93.5 and plan["vram_free_gb"] == 1.5
     assert plan["vram_busy"] is True and plan["vram_warning"]
-    assert "显存" in plan["vram_warning"] and "94" in plan["vram_warning"]
-    assert ("正在运行的引擎" in plan["vram_warning"] or "连接" in plan["vram_warning"]) and "停掉" in plan["vram_warning"]
-    assert "显存已被占用" in plan["text"] and "94 GB" in plan["text"]
+    assert plan["vram_gb"] == 96 and plan["vram_need_gb"] == 9.1 and plan["disk_need_gb"] == 99
+    assert "9.1 GB" in plan["vram_warning"] and "94 GB" not in plan["vram_warning"]
+    assert "释放显存" in plan["vram_warning"] and "只剩 1.5 GB" in plan["vram_warning"]
+    assert "显存已被占用" in plan["text"] and "下载约 94 GB" in plan["text"] and "磁盘要留 99 GB" in plan["text"]
+    assert plan["text"].count(plan["label"]) == 1
 
     idle_env = {**env, "FAKE_SMI_USED": "0", "FAKE_SMI_FREE": "98304", "FAKE_SMI_TOTAL": "98304"}
     r2 = subprocess.run(["bash", str(sh), "--plan"], env=idle_env, capture_output=True, text=True, timeout=120)
@@ -897,8 +906,9 @@ async def test_tools_transport_error_preserves_original_kind_and_message(app, mo
         assert by_id["tools"]["error_kind"] == kind
         assert by_id["tools"]["error_kind"] != "tools_unsupported"
         assert "没有按要求调用工具" not in (by_id["tools"]["error"] or "")
-        if style == "tools_500":
-            assert "503" in (by_id["tools"]["error_detail"] or "")
+        from pam.model.model_errors import message
+        assert by_id["tools"]["error"] == message(kind)
+        assert by_id["tools"]["error_detail"] is None and prep["error_detail"] is None
     finally:
         await srv.stop()
 

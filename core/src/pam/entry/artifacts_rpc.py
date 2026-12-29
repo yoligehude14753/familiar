@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+
+from anyio import from_thread
 
 from ..base.rpc_base import Route, RpcError, need
 from ..base.timeconv import ms
 from ..identity import trust
+from ..jobs import bg
 
 
 def _versions_of(app, p: dict) -> tuple[dict, list[dict]]:
@@ -37,7 +41,7 @@ def _version_pick(app, p: dict) -> tuple[dict, list[dict], dict]:
 def routes(app) -> "list[Route]":
     # ---------- artifacts / approvals / memory ----------
     async def artifacts_list(p: dict, conn) -> dict:
-        items = app.artifacts.list_items()
+        items = await bg.current().thread(app.artifacts.list_items, kind="data_controls", name="artifacts.list")
         lim = p.get("limit")
         if isinstance(lim, int) and not isinstance(lim, bool) and lim >= 1 and len(items) > lim:  # shrink="limit" 减半重跑时真的收窄
             return {"artifacts": items[:lim], "truncated": True}
@@ -69,13 +73,15 @@ def routes(app) -> "list[Route]":
     async def artifacts_versions(p: dict, conn) -> dict:
         """{artifact_id} → {artifact_id, title, total, versions:[{version, at, kind, reverted_to?, change, current?, file}], no_history?}：新的在前，最多 50 项；
         没有 git 时 versions:[]；视频和大文件不留版本，versions:[] 且 no_history:"too_large"。"""
-        import asyncio
-
         from ..works.builders import site_token, version_items
 
-        row, vs = _versions_of(app, p)
-        items = await asyncio.to_thread(version_items, app, row, vs)
-        big = not vs and not site_token(row["path"]) and await asyncio.to_thread(app.ws.bulk, row["path"])
+        def read_versions():
+            row, vs = _versions_of(app, p)
+            items = version_items(app, row, vs)
+            big = not vs and not site_token(row["path"]) and app.ws.bulk(row["path"])
+            return row, vs, items, big
+
+        row, vs, items, big = await bg.current().thread(read_versions, kind="data_controls", name="artifacts.versions")
         return {"artifact_id": row["artifact_id"], "title": row["title"], "total": len(vs), "versions": items, **({"no_history": "too_large"} if big else {})}
 
     async def artifacts_version(p: dict, conn) -> dict:
@@ -84,18 +90,24 @@ def routes(app) -> "list[Route]":
         from ..works.artifacts import TEXT_LIMIT, decode_text, is_text
         from ..works.builders import version_change, version_file_info, version_files, version_kind
 
-        row, vs, v = _version_pick(app, p)
-        i = v["version"] - 1
-        file = version_file_info(app, row, v)
-        binary = bool(file.get("site_url")) or not is_text(v["src"])
-        content, truncated = "", False
-        if not binary:
-            data = next(iter(version_files(app, v).values()), b"")
-            truncated = len(data) > TEXT_LIMIT
-            content = decode_text(data[:TEXT_LIMIT]) if not truncated else data[:TEXT_LIMIT].decode("utf-8", "ignore")
-        return {"artifact_id": row["artifact_id"], "title": row["title"], "kind": row["kind"], "created_at": ms(row["created_at"]),
-                "version": v["version"], "commit": v.get("commit"), "of": len(vs), "at": v["at"] * 1000, **version_kind(v), **({"current": True} if v is vs[-1] else {}),
-                "change": version_change(app, row, vs[i - 1] if i else None, v), "content": content, "binary": binary, "truncated": truncated, "file": file}
+        def read_version():
+            row, vs, v = _version_pick(app, p)
+            i = v["version"] - 1
+            file = version_file_info(app, row, v)
+            binary = bool(file.get("site_url")) or not is_text(v["src"])
+            content, truncated = "", False
+            if not binary:
+                data = next(iter(version_files(app, v).values()), b"")
+                truncated = len(data) > TEXT_LIMIT
+                content = decode_text(data[:TEXT_LIMIT]) if not truncated else data[:TEXT_LIMIT].decode("utf-8", "ignore")
+            return {"artifact_id": row["artifact_id"], "title": row["title"], "kind": row["kind"], "created_at": ms(row["created_at"]),
+                    "version": v["version"], "commit": v.get("commit"), "of": len(vs), "at": v["at"] * 1000, **version_kind(v), **({"current": True} if v is vs[-1] else {}),
+                    "change": version_change(app, row, vs[i - 1] if i else None, v), "content": content, "binary": binary, "truncated": truncated, "file": file}
+
+        return await bg.current().thread(read_version, kind="data_controls", name="artifacts.version")
+
+    # revert_to 按整个工作区记一版。两次恢复要依次选版、写回、读回，才能各自撤销。
+    revert_lock = asyncio.Lock()
 
     async def artifacts_revert(p: dict, conn) -> dict:
         """{artifact_id, version} → {artifact_id, version（换回后现在是第几版）, reverted_to, previous（换回前的那一版，撤销 = 再 revert 到它）, version_error?（换回了但没记进历史版本的原因）}。
@@ -104,18 +116,27 @@ def routes(app) -> "list[Route]":
         from ..store.events import ARTIFACTS_UPDATED
 
         trust.require_workspace_write(app, conn)  # 平面 B 只读成员 → 403 role_insufficient（WP-02 写闸）
-        row, vs, v = _version_pick(app, p)
-        if v is vs[-1]:
-            raise RpcError("bad_request", "这一版就是现在的样子")
-        r = revert_to(app, row, v)
-        if isinstance(r, str):
-            raise RpcError("gone", r)
-        aid = row["artifact_id"]
-        app.bus.emit(ARTIFACTS_UPDATED, {"artifact_id": aid, "change": "updated"})
-        refresh_cards(app, aid)
-        now = versions(app, app.db.one("SELECT * FROM artifacts WHERE artifact_id=?", (aid,)))
-        return {"artifact_id": aid, "version": now[-1]["version"] if now else len(vs), "reverted_to": v["version"], "previous": vs[-1]["version"],
-                "previous_commit": vs[-1].get("commit"), **({"version_error": r[2]} if r[2] else {})}
+
+        def notify(aid):
+            app.bus.emit(ARTIFACTS_UPDATED, {"artifact_id": aid, "change": "updated"})
+            refresh_cards(app, aid)
+
+        def revert_version():
+            row, vs, v = _version_pick(app, p)
+            if v is vs[-1]:
+                raise RpcError("bad_request", "这一版就是现在的样子")
+            r = revert_to(app, row, v)
+            if isinstance(r, str):
+                raise RpcError("gone", r)
+            aid = row["artifact_id"]
+            # 文件已写回，即使请求被取消也先在事件循环发通知，再读取新版本。
+            from_thread.run_sync(notify, aid)
+            now = versions(app, app.db.one("SELECT * FROM artifacts WHERE artifact_id=?", (aid,)))
+            return {"artifact_id": aid, "version": now[-1]["version"] if now else len(vs), "reverted_to": v["version"], "previous": vs[-1]["version"],
+                    "previous_commit": vs[-1].get("commit"), **({"version_error": r[2]} if r[2] else {})}
+
+        async with revert_lock:
+            return await bg.current().thread(revert_version, kind="data_controls", name="artifacts.revert", settle=True)
 
     async def artifacts_remove(p: dict, conn) -> dict:
         """删除产物（置 deleted=1），发 artifacts.updated{change:"removed"}；产物预览页与产物列表共用。和模型的 artifact.delete 效果一样（artifact-builders）：

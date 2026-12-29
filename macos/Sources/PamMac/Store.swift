@@ -49,10 +49,12 @@ enum Store {
     /// 也可 defaults write … bootstrap "url1,url2" 覆盖。代码里不认具体主机，入口类型一律按 RosterEntry.kindOf 判断。
     /// 安装包会被转给别人（分享页、下载页）：包里的入口只对自己连过那台 Core 的 Mac 生效（会话地址、存下的名册、自选入口里有它），
     /// 新装的 Mac 一律从首次分流开始，只能走配对进别人的 Core。defaults 里显式写的 bootstrap 是调试覆盖，照用。
-    static var bootstrap: [String] {
+    static var bootstrap: [String] { bootstrap(for: ShellBinding.current) }
+
+    static func bootstrap(for profile: ShellBinding) -> [String] {
         if let o = d.string(forKey: "bootstrap") { return clean(o.split(separator: ",").map(String.init)) }
         let seed = clean(Bundle.main.object(forInfoDictionaryKey: "PamBootstrap") as? [String] ?? [])
-        return seedApplies(seed, own: ownURLs) ? seed : []
+        return seedApplies(seed, own: ownURLs(for: profile)) ? seed : []
     }
 
     private static func clean(_ v: [String]) -> [String] {
@@ -60,8 +62,9 @@ enum Store {
     }
 
     /// 这台 Mac 自己连过的地址：上次会话地址、Core 下发后存下的名册、自选入口
-    static var ownURLs: [String] {
-        let profile = ShellBinding.current
+    static var ownURLs: [String] { ownURLs(for: ShellBinding.current) }
+
+    private static func ownURLs(for profile: ShellBinding) -> [String] {
         return profile.roster.map(\.url) + [profile.coreURL, profile.customEntry?.url].compactMap { $0 }
     }
 
@@ -117,6 +120,39 @@ enum Store {
 
     static var boundHost: String { ShellBinding.current.boundHost }
     static var boundLocal: Bool { ShellBinding.current.ownsLocalCore }
+
+    /// restore 在本机身份文件缺失时不会激活绑定。只读原记录用于启动判定，不能据此授权启动本机核。
+    static func unrestoredBinding(defaults: UserDefaults = .standard) -> ShellBinding? {
+        let file = SecretFile.read(SecretSession.fileName)
+        if (file?["version"] as? Int ?? 0) >= 2 {
+            guard let object = file?["binding"] as? [String: Any],
+                  let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
+            return try? JSONDecoder().decode(ShellBinding.self, from: data)
+        }
+        // 旧版会话的绑定在偏好里。损坏的记录不能当作「没有外部入口」。
+        if file == nil, FileManager.default.fileExists(atPath: SecretFile.url(SecretSession.fileName).path) { return nil }
+        func legacy<T: Decodable>(_ key: String) throws -> T? {
+            try defaults.data(forKey: key).map { try JSONDecoder().decode(T.self, from: $0) }
+        }
+        return try? ShellBinding(roster: legacy("roster") ?? [], customEntry: legacy("custom_entry"),
+                                 adopted: legacy(OwnMachineEntry.key), boundHost: defaults.string(forKey: "bound_host") ?? "",
+                                 boundLocal: defaults.bool(forKey: "bound_local"), coreURL: defaults.string(forKey: "core_url"),
+                                 lastGood: defaults.string(forKey: "pam.coldstart.last_entry"))
+    }
+
+    /// 仅有日志或空目录时，本机核数据已不在。无法列目录时保留绑定。
+    static func emptySoloDirectory(_ directory: URL) -> Bool {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: directory.path) else { return false }
+        return names.allSatisfy { name in
+            if name == "keys" {
+                let keys = directory.appendingPathComponent(name)
+                return (try? fm.contentsOfDirectory(atPath: keys.path))?.isEmpty == true
+            }
+            return name == "logs" || name.hasSuffix(".log") || name == ".DS_Store"
+        }
+    }
+
     static var corePub: String {
         get { ShellBinding.current.corePub }
         set { ShellBinding.update { $0.corePub = newValue } }
@@ -171,7 +207,9 @@ enum Store {
     @discardableResult
     static func forgetCore() -> Bool {
         Keychain.flush()
-        return ShellBinding.reset(d)
+        let ok = ShellBinding.reset(d)
+        if ok { pendingShareCode = nil }
+        return ok
     }
 
     /// 这台设备已在设备页被移除（settings-devices §7.4）：落盘，重启后也不再自动登录，等用户点「重新连接」

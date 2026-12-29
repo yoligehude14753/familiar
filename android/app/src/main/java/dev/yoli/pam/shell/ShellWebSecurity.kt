@@ -9,6 +9,28 @@ import java.net.URLEncoder
 object ShellWebSecurity {
     const val HOST = WebAssetServer.DOMAIN
     const val ORIGIN = "https://$HOST"
+    const val BILIBILI_PLAYER_HOST = "player.bilibili.com"
+
+    private fun httpsHost(raw: String?): String? {
+        val uri = parse(raw) ?: return null
+        if (!uri.scheme.equals("https", ignoreCase = true)) return null
+        if (uri.rawUserInfo != null) return null
+        if (uri.port != -1 && uri.port != 443) return null
+        return uri.host?.lowercase()?.takeIf { it.isNotBlank() }
+    }
+
+    /** Feed 卡内嵌的 B 站官方播放器子帧（含移动版跳转）。 */
+    fun isBilibiliPlayerUrl(raw: String?): Boolean {
+        val host = httpsHost(raw) ?: return false
+        return host == BILIBILI_PLAYER_HOST || host == "mbplayer.bilibili.com"
+    }
+
+    /** 播放器自身用到的 B 站脚本 / 图片 / 媒体资源（只放行 B 站自己的 https 域名）。 */
+    fun isBilibiliResourceUrl(raw: String?): Boolean {
+        val host = httpsHost(raw) ?: return false
+        return host == BILIBILI_PLAYER_HOST || host == "mbplayer.bilibili.com" ||
+            host.endsWith(".bilibili.com") || host.endsWith(".hdslb.com") || host.endsWith(".bilivideo.com")
+    }
 
     private fun parse(raw: String?): URI? {
         val text = raw?.trim().orEmpty()

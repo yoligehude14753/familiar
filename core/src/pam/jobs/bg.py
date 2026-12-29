@@ -299,9 +299,10 @@ class Bg:
         try:
             if sp.resource:
                 ticket = await quota.acquire(sp.resource, f"thread:{kind}:{e.eid}")
-            limiter = anyio.CapacityLimiter(1)
+            # 取消交给 withdraw 与 body 交接。直接取消 AnyIO 的取件 Future 会让线程
+            # 跳过 _report_result，再也回不到空闲队列。
+            worker = asyncio.create_task(to_thread.run_sync(body, limiter=anyio.CapacityLimiter(1)))
             if settle:
-                worker = asyncio.create_task(to_thread.run_sync(body, limiter=limiter))
                 cancelled = None
                 while not worker.done():
                     try:
@@ -309,7 +310,7 @@ class Bg:
                     except asyncio.CancelledError as exc:
                         cancelled = exc
                         if withdraw():
-                            worker.cancel()
+                            raise
                 result = worker.result()
                 if cancelled is not None:
                     raise cancelled
@@ -317,8 +318,17 @@ class Bg:
             tmo = timeout_s if timeout_s is not None else sp.timeout_s
             scope = anyio.move_on_after(tmo)
             res: Any = _UNSET
+
+            def report_late(t: asyncio.Task) -> None:
+                if not t.cancelled() and (err := t.exception()) is not None:
+                    log.debug("停止等待后线程 %s 返回异常", e.name, exc_info=err)
+
             with scope:
-                res = await to_thread.run_sync(body, abandon_on_cancel=True, limiter=limiter)
+                try:
+                    res = await asyncio.shield(worker)
+                except asyncio.CancelledError:
+                    worker.add_done_callback(report_late)
+                    raise
             if res is _UNSET and scope.cancel_called:
                 e.state = "abandoned"
                 self._fail(e, f"超时 {tmo:g} 秒", log_it=False)

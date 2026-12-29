@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 
-from ..mem import people_graph
+from ..mem import memory_ops, people_graph
 from ..base import yamlish
 from ..mem.forget import FOLLOWUP_NOTE
 from ..base.locale import effective
@@ -21,6 +21,12 @@ CONFIGURE = Schema(fields={"id": Field("str", required=True), "values": Field("d
 
 
 def routes(app, bg) -> "list[Route]":
+
+    def _text(zh: str, en: str) -> str:
+        return en if effective(app) == "en" else zh
+
+    def _managed_search() -> str:
+        return _text("请在 Agent Computer 上修改联网搜索脚本。", "Edit the web search script on your Agent Computer.")
 
     def ui_text(s: dict) -> dict:
         """技能页给用户看的标题和一句话（memory-ui）：skill.yaml 的 ui_title_<lang> / ui_summary_<lang>；没写就标题回退 title、一句话留空。
@@ -46,14 +52,14 @@ def routes(app, bg) -> "list[Route]":
     def skill_name(p) -> str:
         name = p.get("name")
         if not isinstance(name, str) or not name:
-            raise ValueError("缺 name")
+            raise ValueError(_text("请选择一个技能。", "Select a skill."))
         return name
 
     async def skills_set_enabled(p, conn):
         from ..base.rpc_base import RpcError
 
         if type(p.get("enabled")) is not bool:
-            raise ValueError("enabled 必须是布尔值")
+            raise ValueError(_text("请选择开启或关闭。", "Choose whether to turn the skill on or off."))
         try:
             return await asyncio.to_thread(app.skills.set_enabled, skill_name(p), p["enabled"])
         except ValueError as e:
@@ -81,7 +87,7 @@ def routes(app, bg) -> "list[Route]":
     async def skills_restore_local(p, conn):
         local = p.get("local")
         if not isinstance(local, str) or not local:
-            raise ValueError("缺 local")
+            raise ValueError(_text("请选择要恢复的副本。", "Select a copy to restore."))
         return await asyncio.to_thread(app.skills.restore_local, local)
 
     # 设置 > 服务（settings-connectors）：界面只拿 id/name/summary/icon/status，不给路径、命令行
@@ -96,7 +102,7 @@ def routes(app, bg) -> "list[Route]":
         c = app.connectors._need(cid)
         if off := app.connectors.module_off(c):
             from ..base.rpc_base import RpcError
-            raise RpcError("module_disabled", f"「{off}」功能已关闭")
+            raise RpcError("module_disabled", _text(f"「{off}」功能已关闭", "This feature is turned off."))
         return c
 
     async def connectors_get(p, conn):
@@ -121,12 +127,12 @@ def routes(app, bg) -> "list[Route]":
         if mcp := app.connectors.get_mcp(cid):
             if not mcp["capabilities"]["connect"]:
                 from ..base.rpc_base import RpcError
-                raise RpcError("not_supported", "MCP 服务不支持手动连接/断开")
+                raise RpcError("not_supported", _text("此服务不支持手动连接。", "This service can't be connected manually."))
             return {"connector": await app.connectors.mcp_connect(cid)}  # 推荐清单里的 / 从清单连上后掉线的；用户自己配的不走这里
         if card := app.connectors.search_entry(cid):
             from ..base.rpc_base import RpcError
             if app.connectors.search_card(card)["capabilities"]["configure"] is False:
-                raise RpcError("not_supported", "联网搜索已经换成你本机自己的脚本，这里改不了")
+                raise RpcError("not_supported", _managed_search())
             return {"connector": (await app.connectors.configure_search(card, {}, test=True))["connector"]}
         _need_on(cid)
         return {"connector": app.connectors.public(app.connectors.connect(cid))}
@@ -141,12 +147,14 @@ def routes(app, bg) -> "list[Route]":
                 return {"connector": app.connectors.get_mcp(cid) or app.connectors._mcp_gone(cid)}
             if not mcp["capabilities"]["disconnect"]:
                 from ..base.rpc_base import RpcError
-                raise RpcError("not_supported", "MCP 服务不支持手动连接/断开")
+                raise RpcError("not_supported", _text("此服务不支持手动断开。", "This service can't be disconnected manually."))
             return {"connector": await app.connectors.mcp_disconnect(cid)}
         if card := app.connectors.search_entry(cid):  # 搜索卡：断开 = 把写进 familiar.env 的那几行删掉，回到默认
             from ..base.rpc_base import RpcError
-            if not app.connectors.search_card(card)["capabilities"]["disconnect"]:
-                raise RpcError("not_supported", "这项不是在这里断开的")
+            current = app.connectors.search_card(card)
+            if not current["capabilities"]["disconnect"]:
+                message = _managed_search() if current.get("managed_by") else _text("此服务尚未连接。", "This service isn't connected.")
+                raise RpcError("not_supported", message)
             return {"connector": app.connectors.forget_search(card)}
         _need_on(cid)
         return {"connector": app.connectors.public(app.connectors.disconnect(cid))}
@@ -159,14 +167,14 @@ def routes(app, bg) -> "list[Route]":
 
         cid = str(p.get("id") or "").strip()
         if not cid:
-            raise RpcError("bad_request", "缺 id")
+            raise RpcError("bad_request", _text("请选择一个服务。", "Select a service."))
         if card := app.connectors.search_entry(cid):
             if app.connectors.search_card(card)["capabilities"]["configure"] is False:
-                raise RpcError("not_supported", "联网搜索已经换成你本机自己的脚本，这里改不了")
+                raise RpcError("not_supported", _managed_search())
         try:
             return await app.connectors.configure(cid, p.get("values") or {}, test=bool(p.get("test", True)))
         except KeyError:
-            raise RpcError("not_found", "没有这个服务") from None
+            raise RpcError("not_found", _text("没有这个服务", "Service not found.")) from None
         except ValueError as error:
             raise RpcError("bad_request", str(error)) from None
 
@@ -180,9 +188,9 @@ def routes(app, bg) -> "list[Route]":
 
         config = load_mcp_config(app.cfg.data_dir / "mcp_servers.toml").get(sid)
         if not isinstance(config, dict):
-            raise RpcError("not_found", "没有这个服务")
+            raise RpcError("not_found", _text("没有这个服务", "Service not found."))
         if str(config.get("transport") or "") not in ("http", "sse") or not config.get("url"):
-            raise RpcError("not_supported", "这个服务不需要登录")
+            raise RpcError("not_supported", _text("这个服务不需要登录", "This service doesn't require sign-in."))
         return sid, config
 
     async def connectors_login_begin(p, conn):
@@ -192,7 +200,7 @@ def routes(app, bg) -> "list[Route]":
         from ..tools.connectors import lark_auth
 
         if str(p.get("id") or "") not in ("mcp:feishu", "feishu"):
-            raise RpcError("not_supported", "这个服务没有一键连接")
+            raise RpcError("not_supported", _text("这个服务没有一键连接", "This service doesn't support one-click setup."))
         try:
             started = await lark_auth.login_begin()
         except lark_auth.LarkAuthError as error:
@@ -276,10 +284,13 @@ def routes(app, bg) -> "list[Route]":
         待办、承诺、画像、相处线索和别的页 summary 里的提及，并围住相关消息。名单上别人也叫这个名字的不拿去扫（会删到那个人），
         这时 verified_clean 为 false、partial 为 true。目标、提醒、点子里的不改，followups 报给界面。
         圈子：只删圈子页并进遗忘清单（圈子名多是“家人”“同事”这类常用词，不拿它去扫记忆）。"""
+        return await memory_ops.run(app, _people_forget, p)
+
+    def _people_forget(p):
         kind, slug = str(p.get("kind") or ""), str(p.get("slug") or "")
         page = app.relationships.get(kind, slug)
         if page is None:
-            raise KeyError("没有这一页")
+            raise KeyError(_text("没有这一页", "Page not found."))
         m = page["meta"]
         names = {str(m.get(k) or "").strip().lower() for k in ("display_name", "nickname", "first_name")} - {""}
         others = {str(r.get(k) or "").strip().lower() for r in app.relationships.roster() if not (r["kind"] == kind and r["slug"] == slug)

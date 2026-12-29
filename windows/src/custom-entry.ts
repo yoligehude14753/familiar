@@ -4,6 +4,7 @@
 import { rmSync } from 'node:fs'
 import { readPrivateJson, writePrivateJson } from './private-json'
 import type { StoredSession } from './session-store'
+import { coreBaseKey } from './transport/route'
 
 export interface CustomEntry { url: string; host_id?: string; core_pub?: string; saved_at?: number }
 
@@ -23,7 +24,7 @@ export function customEntryFor(session: StoredSession, raw: unknown): CustomEntr
   if (!validCoreUrl(url)) return null
   if (o.host_id && o.host_id !== session.host_id) return null
   if (o.core_pub && o.core_pub !== session.core_pub) return null
-  if (url !== session.base.replace(/\/+$/, '') && (!o.host_id || !o.core_pub)) return null
+  if (coreBaseKey(url) !== coreBaseKey(session.base) && (!o.host_id || !o.core_pub)) return null
   const result: CustomEntry = { url }
   if (typeof session.host_id === 'string' && session.host_id) result.host_id = session.host_id
   if (typeof session.core_pub === 'string' && session.core_pub) result.core_pub = session.core_pub

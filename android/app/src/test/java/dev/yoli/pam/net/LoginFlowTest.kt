@@ -3,10 +3,12 @@
 package dev.yoli.pam.net
 
 import com.google.crypto.tink.subtle.X25519
+import dev.yoli.pam.refreshOrLogin
 import dev.yoli.pam.proto.Backoff
 import dev.yoli.pam.proto.FrameCodec
 import dev.yoli.pam.proto.str
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -310,6 +312,222 @@ class LoginFlowTest {
         withTimeout(5_000) { client.state.first { it is ConnState.Connected } }
         assertEquals("401 必须走刷新而不是被当作普通网络断开", 1, refreshed.get())
         client.stop(); scope.cancel()
+    }
+
+    @Volatile private var tokens = "old-access" to "old-refresh"
+    @Volatile private var pairing: String? = null
+    private val resolutions = java.util.concurrent.atomic.AtomicInteger()
+
+    private suspend fun withSessionClient(
+        refresh: suspend () -> Boolean,
+        check: suspend (CoreClient) -> Unit,
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val client = CoreClient(
+            OkHttpClient(), scope,
+            credentials = {
+                resolutions.incrementAndGet()
+                Credentials(AuthApi.wsUrl(url()), if (pairing == null) tokens.first else "", "node-1",
+                    base = url(), pairingToken = pairing)
+            },
+            refreshAuth = refresh, seqStore = testSeq, sessionTokens = { tokens },
+            backoff = Backoff(initialMs = 100, maxMs = 200, firstImmediate = false),
+        )
+        try {
+            client.start()
+            withTimeout(5_000) { check(client) }
+        } finally {
+            client.stop()
+            scope.cancel()
+        }
+    }
+
+    private suspend fun renew(): Boolean {
+        val s = refreshOrLogin(
+            refresh = { api.refresh(url(), tokens.second, "node-1") },
+            login = { api.login(url(), "node-1", "手机") },
+        )
+        tokens = s.accessToken to s.refreshToken
+        return true
+    }
+
+    @Test fun double401WaitsThroughWakeupsUntilSessionChanges() = runBlocking {
+        core.enqueue(MockResponse().withWebSocketUpgrade(ClosingCore(4401)))
+        reply(401, """{"error":"unknown"}""")
+        reply(401, """{"error":"unauthorized"}""")
+        val hello = CompletableDeferred<String?>()
+        core.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                hello.complete((FrameCodec.json.parseToJsonElement(text) as JsonObject).str("access_token"))
+                webSocket.send("""{"type":"hello_ok","core_id":"new","seq":1}""")
+            }
+        }))
+        withSessionClient(::renew) { client ->
+            val required = ConnState.AuthFailed("join_required")
+            client.state.first { it == required }
+            assertEquals(listOf("/v1/ws", "/v1/auth/refresh", "/v1/auth/login"),
+                List(3) { core.takeRequest().path })
+            assertNull(client.offline.value)
+            client.probeNow()
+            client.forceReconnect()
+            client.reconnectNow(user = true)
+            delay(450)
+            assertEquals(required, client.state.value)
+            assertEquals(1, resolutions.get())
+            assertEquals(3, core.requestCount)
+            assertEquals("old-access" to "old-refresh", tokens)
+            tokens = "new-access" to "new-refresh"
+            client.reconnectNow()
+            client.state.first { it == ConnState.Connected("new") }
+            assertEquals("new-access", hello.await())
+            assertEquals(4, core.requestCount)
+            assertNull(client.lastRejection)
+        }
+    }
+
+    @Test fun joinRequiredAllowsNewPairingWithoutDiscardingOldSession() = runBlocking {
+        reply(401, "")
+        val sent = CompletableDeferred<String?>()
+        core.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) { webSocket.close(code, null) }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                sent.complete((FrameCodec.json.parseToJsonElement(text) as JsonObject).str("pairing_token"))
+                webSocket.send("""{"type":"hello_ok","core_id":"paired","seq":1,"auth":$auth}""")
+            }
+        }))
+        withSessionClient({ throw JoinRequiredException() }) { client ->
+            client.state.first { it == ConnState.AuthFailed("join_required") }
+            client.onAuth = { a, _ ->
+                tokens = a.str("access_token")!! to a.str("refresh_token")!!
+                pairing = null
+                true
+            }
+            client.beginJoin { pairing = "once" }
+            client.reconnectNow(user = true)
+            client.state.first { it == ConnState.Connected("paired") }
+            assertEquals("once", sent.await())
+            assertEquals("pat" to "prt", tokens)
+            assertEquals(2, core.requestCount)
+        }
+    }
+
+    @Test fun lateJoinRequiredCannotBlockNewSession() = runBlocking {
+        reply(401, "")
+        core.enqueue(MockResponse().withWebSocketUpgrade(plainConnectedCore()))
+        val entered = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val staleNotice = CompletableDeferred<Unit>()
+        withSessionClient({
+            entered.complete(Unit)
+            release.await()
+            throw JoinRequiredException()
+        }) { client ->
+            entered.await()
+            client.onJoinRequired = { staleNotice.complete(Unit) }
+            tokens = "old-access" to "rotated-refresh"
+            client.rejoin()
+            release.complete(Unit)
+            client.state.first { it is ConnState.Connected }
+            assertEquals(2, core.requestCount)
+            assertFalse(staleNotice.isCompleted)
+        }
+    }
+
+    @Test fun rejectedPairingCannotRefreshTheHaltedSession() = runBlocking {
+        reply(401, "")
+        reply(401, "")
+        core.enqueue(MockResponse().withWebSocketUpgrade(ClosingCore(4401)))
+        val refreshes = java.util.concurrent.atomic.AtomicInteger()
+        withSessionClient({
+            refreshes.incrementAndGet()
+            throw AuthException(401, "unauthorized")
+        }) { client ->
+            client.state.first { it == ConnState.AuthFailed("join_required") }
+            for (link in listOf("first", "second")) {
+                client.beginJoin { pairing = link }
+                val op = client.joinOperationId
+                client.reconnectNow(user = true)
+                val rejected = client.state.first { it is ConnState.JoinRejected && it.operationId == op }
+                assertEquals("unauthorized", (rejected as ConnState.JoinRejected).code)
+                client.endJoin(op) { pairing = null }
+            }
+            client.reconnectNow()
+            client.state.first { it == ConnState.AuthFailed("join_required") }
+            assertEquals(1, refreshes.get())
+            assertEquals(3, core.requestCount)
+        }
+    }
+
+    @Test fun initial503KeepsJoinEntryAndRetries() = runBlocking {
+        reply(503, "restarting")
+        reply(200, auth)
+        core.enqueue(MockResponse().withWebSocketUpgrade(plainConnectedCore()))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val client = CoreClient(
+            OkHttpClient(), scope,
+            credentials = {
+                val s = refreshOrLogin({ null }) { api.login(url(), "node-1", "手机") }
+                Credentials(AuthApi.wsUrl(url()), s.accessToken, "node-1")
+            },
+            refreshAuth = { error("未登录时不应刷新") }, seqStore = testSeq,
+            backoff = Backoff(initialMs = 100, firstImmediate = false),
+        )
+        try {
+            client.start()
+            withTimeout(5_000) {
+                client.state.first { it == ConnState.AuthFailed("join_required") }
+                client.state.first { it is ConnState.Connected }
+            }
+            assertEquals(3, core.requestCount)
+        } finally {
+            client.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test fun refresh503AndLogin503BackOffWithoutRequiringJoin() = runBlocking {
+        reply(401, "")
+        reply(503, "unavailable")
+        reply(401, "")
+        reply(401, """{"error":"revoked"}""")
+        reply(503, "restarting")
+        core.enqueue(MockResponse().withWebSocketUpgrade(plainConnectedCore()))
+        withSessionClient(::renew) { client ->
+            val first = client.state.first { it is ConnState.Waiting } as ConnState.Waiting
+            assertEquals(100L, first.delayMs)
+            val second = client.state.first { it is ConnState.Waiting && it.attempt == 2 } as ConnState.Waiting
+            assertEquals(200L, second.delayMs)
+            client.state.first { it is ConnState.Connected }
+            assertEquals(6, core.requestCount)
+            assertEquals(listOf("/v1/ws", "/v1/auth/refresh", "/v1/ws", "/v1/auth/refresh", "/v1/auth/login", "/v1/ws"),
+                List(6) { core.takeRequest().path })
+        }
+    }
+
+    @Test fun timeoutRetriesWithoutCallingLogin() = runBlocking {
+        reply(401, "")
+        core.enqueue(MockResponse().withWebSocketUpgrade(plainConnectedCore()))
+        withSessionClient({
+            refreshOrLogin(
+                refresh = { throw java.net.SocketTimeoutException() },
+                login = { error("刷新超时不应触发免登录") },
+            )
+            true
+        }) { client ->
+            val waiting = client.state.first { it is ConnState.Waiting } as ConnState.Waiting
+            assertEquals(100L, waiting.delayMs)
+            client.state.first { it is ConnState.Connected }
+            assertEquals(2, core.requestCount)
+        }
+    }
+
+    @Test fun refresh403NeverAttemptsLogin() = runBlocking {
+        reply(403, """{"error":{"code":"fence_denied"}}""")
+        try { renew(); fail("403 不应变成重新加入") } catch (e: AuthZException) {
+            assertEquals("fence_denied", e.code)
+        }
+        assertEquals(1, core.requestCount)
     }
 
     @Test fun http403UpgradeOnlyNoticesAuthzAndNeverRefreshes() = runBlocking {

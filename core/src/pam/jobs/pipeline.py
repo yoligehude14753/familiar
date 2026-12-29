@@ -395,6 +395,12 @@ class Workflow:
             self._log(step, kw.get("kind", "writer"), "failed", None, error=f"active timeout {cap:g}s", t0=None, reason_code="timeout")
             raise StepError(f"{self.workflow}/{step} 超时（实际执行 {cap:g} 秒没有结果）") from None
 
+    def _trust_no_record(self) -> bool:
+        return self.workflow in {
+            "memory", "memory_flush", "memory_portrait", "about_you",
+            "relationships", "proactive", "ingest_summarize", "diary",
+        }
+
     async def _model(self, step: str, *, role: str, task: str, schema: dict, allow_no_change: bool = False,
                     tools: list[str] | None = None, max_tool_rounds: int = 4, kind: str = "writer",
                     tool_gate: Callable[[str, dict], str | None] | None = None, images: list[dict] | None = None, no_share: bool = False,
@@ -421,7 +427,7 @@ class Workflow:
         # 所有辅助管线（memory/alignment/relationships/portrait/about_you/studying/quiet_moment…）共用的唯一模型输入边界：
         # 一次任务读一份策略快照，按句剔除命中已遗忘 / 屏蔽目录 / 围栏的内容；策略读坏直接抛出（fail closed），不发请求。
         scope = privacy_scope.load(app)
-        task = scope.sanitize_text(task) if isinstance(task, str) else task
+        task = scope.sanitize_text(task, protect_no_record=self._trust_no_record()) if isinstance(task, str) else task
         if images:
             images = scope.scrub_images(images)
         if self.progress:
@@ -526,7 +532,7 @@ class Workflow:
             from ..mem import privacy_scope
 
             scope = privacy_scope.load(app)
-            task = scope.sanitize_text(task) if isinstance(task, str) else task
+            task = scope.sanitize_text(task, protect_no_record=self._trust_no_record()) if isinstance(task, str) else task
             if images:
                 images = scope.scrub_images(images)
             state.privacy_scope = scope
@@ -571,7 +577,11 @@ class Workflow:
 
         async def chat(m: list[dict], **more):
             # 管线没有会话：用量记 origin=pipeline、run_ref=工作流运行号（以前把 "wf:<运行号>" 当会话号写进 usage，线上约 77% 的行指向不存在的会话）
-            outbound = scope.scrub_messages(m)  # 出站统一边界：工具结果 / 修格式消息 / 历史里都不许带遗忘或屏蔽内容（fail closed）
+            # 出站统一边界：非系统消息一律 protect_no_record=False；仅受信任记忆写回管线的 system 提示允许保留 {{no_record}} 清单
+            outbound = [
+                scope.scrub_messages([msg], protect_no_record=(self._trust_no_record() and isinstance(msg, dict) and msg.get("role") == "system"))[0]
+                for msg in m
+            ]
             with ledger.scope(origin="pipeline", run_ref=f"wf:{self.run_id}", run_id=self.run_id, kind=kcfg.kind if kcfg is not None else None):
                 if self.background:
                     return await app.background.model_call(lambda: timed(app.llm.chat(list(outbound), role=role, **kw, **more)), wait=False,

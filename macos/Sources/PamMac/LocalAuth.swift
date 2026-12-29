@@ -5,13 +5,12 @@
 //
 // 为什么壳要带它（B1 Mac，跨路契约第 1 条）：W01 把本机核的信任模型从「127.0.0.1 即可信」改成
 //   「回环 + 本机口令」，认不出口令的请求一律 401。浏览器 / 别的本机进程读不到 0600 的 core.json，
-//   所以只有壳（和同用户的 pam 命令行）能带对。不带这个头，壳自己的登录 / 刷新 / 健康检查 / 桌面控制
-//   会全部 401，用户看到的是「连不上自己的电脑」。
+//   所以只有壳（和同用户的 pam 命令行）能带对。健康检查成功不代表登录时已有口令。
 //
 // 只在「目标是本机回环、端口就是本机核端口」时才带：
 //   * 口令是这台机器这次 Core 进程的，绝不能跟着请求跑到中继 / 公网入口 / 局域网上（那是另一台机器，
 //     别处的 Core 也不认这个口令）；RosterEntry.kindOf / isLoopback 已经能判地址种类。
-//   * 本机核没起（core.json 不在 / 读不出来）时不带：那时端口上本来也没有人答话，带了也只是个过期值。
+//   * core.json 不在或读不出口令时不带，首装等口令可读后再登录。
 //
 // 口径与 Windows（windows/src/local-core.ts 读 core.json 的 token）一致：文件名、字段名、头名三处都写死，
 // 改一处就要三端一起改。
@@ -23,21 +22,12 @@ enum LocalAuth {
     static let header = "X-Pam-Local"
     /// 数据目录里的持有者信息文件名（runtime/core_lock.py 的 INFO_NAME）
     static let infoName = "core.json"
-    /// 口令读缓存：Core 重启会换新口令，缓存太久会让「刚换完口令的那几秒」一直 401
-    nonisolated(unsafe) static var cacheFor: TimeInterval = 2
 
     /// core.json 的位置：本机核自己的数据目录（渠道包由 Info.plist 覆盖，见 SoloCore.dataURL）
     static var infoURL: URL { SoloCore.dataURL.appendingPathComponent(infoName) }
 
-    nonisolated(unsafe) private static var cached: (token: String?, at: Date)?
-
-    /// 这次 Core 进程的本机回环口令；没有（还没起 / 文件读不出来 / 没有这个字段）返回 nil
-    static func token(now: Date = Date(), file: URL? = nil) -> String? {
-        if file == nil, let c = cached, now.timeIntervalSince(c.at) < cacheFor { return c.token }
-        let t = readToken(file ?? infoURL)
-        if file == nil { cached = (t, now) }
-        return t
-    }
+    /// 首次启动和重启都会原子替换 core.json。每次直接读小文件，避免复用空值或上一进程的口令。
+    static func token() -> String? { readToken(infoURL) }
 
     /// 读 core.json 的 token：只认字符串、只认非空；文件不存在 / 不是合法 JSON 都是 nil（Core 没起）
     static func readToken(_ file: URL) -> String? {
@@ -58,8 +48,8 @@ enum LocalAuth {
     }
 
     /// 这条请求该带的头（不是本机核就返回空字典）
-    static func headers(base: String, now: Date = Date()) -> [String: String] {
-        guard isLocalCore(base), let t = token(now: now) else { return [:] }
+    static func headers(base: String) -> [String: String] {
+        guard isLocalCore(base), let t = token() else { return [:] }
         return [header: t]
     }
 
@@ -74,7 +64,4 @@ enum LocalAuth {
         apply(&r, base: base)
         return r
     }
-
-    /// 测试：丢掉进程内的口令缓存
-    static func reset() { cached = nil }
 }

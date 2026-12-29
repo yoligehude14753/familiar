@@ -49,6 +49,17 @@ class PhoneCardLogicTest {
         assertEquals(emptyList<Approval>(), PhoneCards.decided("prun_9", list, msgs).second)
     }
 
+    @Test fun handoverKeepsTheQuestionOnBothCardSurfaces() {
+        val question = "Confirm the transfer in your app. Then tap Done."
+        val prompt = "这一步要你自己在手机上做：$question。「Bank」那一页已经挪到手机主屏。做完点「好了」，我接着做。"
+        val p = Presentation("option1", "option", jsonOf("prompt" to prompt, "phone" to jsonOf("run_id" to "phone1", "kind" to "handover")), jsonOf("selectedText" to "Done"))
+        val m = ChatMsg("m", "assistant", prompt, source = "phone", presentations = listOf(p))
+        assertEquals(question, PhoneCards.strip(m, emptyMap()).text)
+        assertEquals(listOf(question to "Done"), PhoneCards.decided("phone1", emptyList(), listOf(m)).first)
+        assertEquals(prompt, PhoneCards.strip(m.copy(source = null), emptyMap()).text)
+        assertEquals(listOf(p), PhoneCards.strip(m, emptyMap()).presentations)
+    }
+
     @Test fun parsesCoreCard() {
         val c = PhoneCards.parse(jsonOf(
             "run_id" to "prun_1", "title" to "外卖 · 复购桶装水", "app" to "外卖", "state" to "queued", "started_ms" to 1000, "frame_ts" to 5,

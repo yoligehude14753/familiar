@@ -29,7 +29,9 @@ COVERAGE_STATUSES = frozenset({"complete", "partial", "failed", "unsupported"})
 
 SCOPE_PREFIX = "agent_ingest.aggregate.scope:"
 GEN_PREFIX = "agent_ingest.aggregate.generation:"
+META_PREFIX = "agent_ingest.aggregate.meta:"
 SECRET_KEY = "agent_ingest.identity.secret"
+TOMBSTONE_LIMIT = 64
 
 # 顶层与嵌套对象的字段白名单：多余字段一律拒绝（正文 / 路径 / cwd / 标题 / 工具 / 原始 id 没有位置）。
 TOP_FIELDS = frozenset({"device_id", "year", "timezone", "parser_version", "generation", "complete", "coverage", "sessions"})
@@ -305,12 +307,42 @@ def _scope_key(device_id: str, year: int, source: str) -> str:
     return SCOPE_PREFIX + _key_hash(device_id, year, source)
 
 
-def _gen_key(device_id: str, year: int, generation: str) -> str:
-    return GEN_PREFIX + _key_hash(device_id, year, generation)
-
-
 def _key_hash(device_id: str, year: int, tail: str) -> str:
     return hashlib.sha256(f"{device_id}\0{int(year)}\0{tail}".encode("utf-8")).hexdigest()
+
+
+def _empty_meta(device_id: str, year: int) -> dict:
+    return {"v": 1, "device_id": device_id, "year": int(year), "seq": 0, "tombstones": {}}
+
+
+def _load_meta(db, device_id: str, year: int) -> dict:
+    doc = _load(db.kv_get(META_PREFIX + _key_hash(device_id, year, "meta")), {})
+    if not isinstance(doc, dict) or not doc:
+        return _empty_meta(device_id, year)
+    out = _empty_meta(device_id, year)
+    try:
+        out["seq"] = max(0, int(doc.get("seq") or 0))
+    except (TypeError, ValueError):
+        out["seq"] = 0
+    tombs = doc.get("tombstones")
+    if isinstance(tombs, dict):
+        out["tombstones"] = {str(k): v for k, v in tombs.items() if isinstance(v, dict)}
+    return out
+
+
+def _gen_seq(doc: dict | None) -> int:
+    try:
+        return max(0, int((doc or {}).get("seq") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _trim_tombstones(meta: dict) -> None:
+    tombs = meta.get("tombstones")
+    if not isinstance(tombs, dict) or len(tombs) <= TOMBSTONE_LIMIT:
+        return
+    keep = sorted(tombs.items(), key=lambda kv: int((kv[1] or {}).get("seq") or 0))[-TOMBSTONE_LIMIT:]
+    meta["tombstones"] = dict(keep)
 
 
 def _empty_scope(device_id: str, year: int, source: str) -> dict:
@@ -420,10 +452,33 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
         by_source.setdefault(sess["source"], []).append(sess)
 
     with db.write() as c:
-        gen_key = _gen_key(device_id, year, generation)
         gen_doc = _load(db.kv_get(GEN_PREFIX + _key_hash(device_id, year, generation)), {}) or None
+        meta = _load_meta(db, device_id, year)
+        tombstones = meta["tombstones"]
+        if gen_doc is None and generation in tombstones:
+            tomb = tombstones[generation]
+            if tomb.get("complete") and tomb.get("digest") == digest:
+                scopes = _scan_scopes(db, device_id, year)
+                return {
+                    "ok": True, "device_id": device_id, "year": year, "generation": generation,
+                    "complete": True, "accepted": len(sessions), "added": 0, "staged": 0,
+                    "active": _count_active(scopes), "sources": list(tomb.get("sources") or []),
+                    "active_generations": _active_generations(scopes), "idempotent": True,
+                }
+            raise ValidationError("generation 已被更新的 generation 取代，旧 generation 不能复活")
         if gen_doc is None:
             gen_doc = _empty_generation(device_id, year, generation, parser_version, source_time, now)
+            seq = int(meta.get("seq") or 0) + 1
+            meta["seq"] = seq
+            gen_doc["seq"] = seq
+        else:
+            seq = _gen_seq(gen_doc)
+            if seq <= 0:
+                seq = int(meta.get("seq") or 0) + 1
+                meta["seq"] = seq
+                gen_doc["seq"] = seq
+            else:
+                meta["seq"] = max(int(meta.get("seq") or 0), seq)
         if gen_doc.get("parser_version") != parser_version or gen_doc.get("timezone") != source_time:
             raise ValidationError("同一 generation 的 parser_version / timezone 必须保持一致")
 
@@ -446,6 +501,11 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
                 scopes[source] = _load(
                     db.kv_get(SCOPE_PREFIX + _key_hash(device_id, year, source)), {},
                 ) or _empty_scope(device_id, year, source)
+            for source in target_sources:
+                old_active = (scopes.get(source) or {}).get("active") or {}
+                if (old_active.get("generation") and old_active.get("generation") != generation
+                        and int(old_active.get("seq") or 0) > seq):
+                    raise ValidationError("旧 generation 不能覆盖更新的 active 快照")
             added = 0
             for source, items in by_source.items():
                 scope = scopes[source]
@@ -462,42 +522,62 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
                     stored[sess["session_key"]] = sess
                 stage["updated_at"] = now
                 stage["coverage"] = coverage
+                stage["seq"] = seq
                 scope.setdefault("staged", {})[generation] = stage
-            # old generations 清理：同设备+年度的旧 generation 索引与其 staged 一并删除
-            old_gens = {doc.get("generation") for _, doc in _scan_generations(db, device_id, year)
-                        if doc.get("generation") != generation}
             for source in target_sources:
                 scope = scopes.get(source) or _empty_scope(device_id, year, source)
                 stage = (scope.get("staged") or {}).get(generation) or {"sessions": {}}
                 active_sessions = dict(stage.get("sessions") or {})
-                old_active = scope.get("active") or {}
                 scope["active"] = {
                     "generation": generation, "parser_version": parser_version, "timezone": source_time,
-                    "completed_at": now, "coverage": coverage, "sessions": active_sessions,
+                    "completed_at": now, "coverage": coverage, "sessions": active_sessions, "seq": seq,
                 }
-                # 完成当前 generation 后清掉旧的 staged；保留空 dict 结构。
-                scope["staged"] = {}
+                # 只清当前及更旧的 staged；比当前更新的暂存保留，不同来源的 scope 也不互相踩踏。
+                stage_new: dict = {}
+                for old_gen, old_stage in (scope.get("staged") or {}).items():
+                    if old_gen == generation:
+                        continue
+                    if _gen_seq(old_stage if isinstance(old_stage, dict) else {}) > seq:
+                        stage_new[old_gen] = old_stage
+                scope["staged"] = stage_new
                 scopes[source] = scope
-            # 同设备+年度其它来源的旧 staged 清理（只清被替换掉的旧 generation）
-            for key, doc in _scan_scopes(db, device_id, year):
-                source = str(doc.get("source") or "")
-                if source in scopes:
+            # 旧 generation 文档只删除既比当前旧、又不再被任何来源 active/staged 引用的；被别的来源用着的保留，
+            # 更晚的 generation 绝不能被旧 complete 删掉。
+            effective = {str(doc.get("source") or ""): doc for _, doc in _scan_scopes(db, device_id, year)}
+            effective.update(scopes)
+            referenced: set[str] = set()
+            for doc in effective.values():
+                act = doc.get("active") or {}
+                if act.get("generation"):
+                    referenced.add(str(act["generation"]))
+                referenced.update(str(g) for g in (doc.get("staged") or {}))
+            old_gens: list[tuple[str, str, dict]] = []
+            for old_key, old_doc in _scan_generations(db, device_id, year):
+                old_gen = str(old_doc.get("generation") or "")
+                if not old_gen or old_gen == generation:
                     continue
-                staged = doc.get("staged") or {}
-                if any(g in staged for g in old_gens):
-                    doc["staged"] = {g: v for g, v in staged.items() if g not in old_gens}
-                    scopes[source] = doc
+                if _gen_seq(old_doc) >= seq or old_gen in referenced:
+                    continue
+                old_gens.append((old_key, old_gen, old_doc))
             # ---- 以下全部写库（同一 mem 状态已完整），事务提交即原子切换 ----
             for source, scope in scopes.items():
                 db.kv_set_tx(c, _scope_key(device_id, year, source), _dump(scope))
-            for g in sorted(old_gens):
-                db.kv_del_tx(c, _gen_key(device_id, year, str(g)))
+            for old_key, old_gen, old_doc in old_gens:
+                db.kv_del_tx(c, old_key)
+                tombstones[old_gen] = {
+                    "seq": _gen_seq(old_doc), "digest": old_doc.get("complete_digest"),
+                    "sources": list(old_doc.get("sources") or []),
+                    "complete": bool(old_doc.get("complete")), "completed_at": old_doc.get("completed_at"),
+                }
             gen_doc.update({
                 "parser_version": parser_version, "timezone": source_time, "complete": True,
                 "complete_digest": digest, "coverage": coverage, "sources": target_sources,
-                "updated_at": now, "completed_at": now,
+                "updated_at": now, "completed_at": now, "seq": seq,
             })
-            db.kv_set_tx(c, gen_key, _dump(gen_doc))
+            meta["tombstones"] = tombstones
+            _trim_tombstones(meta)
+            db.kv_set_tx(c, GEN_PREFIX + _key_hash(device_id, year, generation), _dump(gen_doc))
+            db.kv_set_tx(c, META_PREFIX + _key_hash(device_id, year, "meta"), _dump(meta))
             bump_data_revision(db)
             all_scopes = _scan_scopes(db, device_id, year)
             return {
@@ -520,12 +600,25 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
                     "active_generations": _active_generations(scopes), "idempotent": True,
                 }
             raise ValidationError("generation 已完成，不能再写 partial 批次")
+        target_sources = sorted(set(gen_doc.get("sources") or []) | coverage_sources | session_sources)
+        scope_keys = {source: _scope_key(device_id, year, source) for source in target_sources}
+        scopes = {}
+        for source in target_sources:
+            scopes[source] = _load(
+                db.kv_get(SCOPE_PREFIX + _key_hash(device_id, year, source)), {},
+            ) or _empty_scope(device_id, year, source)
+            old_active = scopes[source].get("active") or {}
+            if (old_active.get("generation") and old_active.get("generation") != generation
+                    and int(old_active.get("seq") or 0) > seq):
+                raise ValidationError("旧 generation 不能覆盖更新的 active 快照")
         if not sessions:
             # 没有会话的 partial 心跳也要登记 parser/timezone/coverage/sources（覆盖源列表可空）
             gen_doc["sources"] = sorted(set(gen_doc.get("sources") or []) | coverage_sources)
             gen_doc["coverage"] = coverage
             gen_doc["updated_at"] = now
-            db.kv_set_tx(c, gen_key, _dump(gen_doc))
+            gen_doc["seq"] = seq
+            db.kv_set_tx(c, GEN_PREFIX + _key_hash(device_id, year, generation), _dump(gen_doc))
+            db.kv_set_tx(c, META_PREFIX + _key_hash(device_id, year, "meta"), _dump(meta))
             bump_data_revision(db)
             scopes = _scan_scopes(db, device_id, year)
             return {
@@ -535,13 +628,6 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
                 "sources": list(gen_doc.get("sources") or []),
                 "active_generations": _active_generations(scopes), "idempotent": False,
             }
-        target_sources = sorted(set(gen_doc.get("sources") or []) | coverage_sources | session_sources)
-        scope_keys = {source: _scope_key(device_id, year, source) for source in target_sources}
-        scopes = {}
-        for source in target_sources:
-            scopes[source] = _load(
-                db.kv_get(SCOPE_PREFIX + _key_hash(device_id, year, source)), {},
-            ) or _empty_scope(device_id, year, source)
         added = 0
         for source, items in by_source.items():
             scope = scopes[source]
@@ -558,14 +644,17 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
                 stored[sess["session_key"]] = sess
             stage["updated_at"] = now
             stage["coverage"] = coverage
+            stage["seq"] = seq
             scope.setdefault("staged", {})[generation] = stage
         gen_doc.update({
             "parser_version": parser_version, "timezone": source_time, "complete": False,
             "complete_digest": None, "coverage": coverage, "sources": target_sources, "updated_at": now,
+            "seq": seq,
         })
         for source, scope in scopes.items():
             db.kv_set_tx(c, scope_keys[source], _dump(scope))
-        db.kv_set_tx(c, gen_key, _dump(gen_doc))
+        db.kv_set_tx(c, GEN_PREFIX + _key_hash(device_id, year, generation), _dump(gen_doc))
+        db.kv_set_tx(c, META_PREFIX + _key_hash(device_id, year, "meta"), _dump(meta))
         bump_data_revision(db)
         all_scopes = _scan_scopes(db, device_id, year)
         return {
@@ -578,6 +667,34 @@ def apply(db, params: dict, *, now: float | None = None, expected_device: str | 
 
 
 # ---------------------------------------------------------------- 查询辅助（测试 / 汇总）
+
+def device_keys(db, device_id: str) -> list[str]:
+    """这台设备相关的 aggregate 键（scope / generation / meta）：设备清除 plan 与 execute 共用，按值里的 device_id 认。"""
+    out: list[str] = []
+    for key, raw in db.kv_scan("agent_ingest.aggregate."):
+        doc = _load(raw, {})
+        if doc and str(doc.get("device_id") or "") == device_id:
+            out.append(key)
+    return sorted(out)
+
+
+def purge_device_keys(db, keys: list[str]) -> int:
+    """删掉 plan 里点名的 aggregate 键，删完把数据版本加一（在释放锁之后调用，pam.db 单库内无 ABBA）。"""
+    from .scanner import bump_data_revision
+
+    n = 0
+    for k in keys:
+        if db.kv_get("agent_ingest.aggregate." + str(k)[len("agent_ingest.aggregate."):]) is not None:
+            db.kv_del("agent_ingest.aggregate." + str(k)[len("agent_ingest.aggregate."):])
+            n += 1
+    if n:
+        bump_data_revision(db)
+    return n
+
+
+def purge_device(db, device_id: str) -> int:
+    return purge_device_keys(db, device_keys(db, device_id))
+
 
 def active_sessions(db, *, year: int | None = None, source: str | None,
                     device_id: str | None, dedup: bool = True) -> list[dict]:
@@ -595,7 +712,7 @@ def active_sessions(db, *, year: int | None = None, source: str | None,
                 rows.append((dev, item))
     rows.sort(key=lambda pair: (pair[1].get("source") or "", pair[1].get("session_key") or "", pair[0]))
     if not dedup:
-        return [dict(row) for _dev, row in rows]
+        return [{**dict(row), "device_id": dev} for dev, row in rows]
     chosen: dict[tuple, tuple[str, dict]] = {}
     for dev, row in rows:
         key = (row.get("source"), row.get("session_key"))
@@ -605,7 +722,9 @@ def active_sessions(db, *, year: int | None = None, source: str | None,
     out = []
     seen_slices: set[str] = set()
     for key in sorted(chosen):
-        row = dict(chosen[key][1])
+        dev, src_row = chosen[key]
+        row = dict(src_row)
+        row["device_id"] = dev
         kept = []
         for sl in row.get("slices") or []:
             rk = sl.get("replay_key")

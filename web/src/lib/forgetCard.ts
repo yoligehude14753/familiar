@@ -29,8 +29,8 @@ export function mdDay(ms: number, now = Date.now()): string {
 
 export function phase(d: ForgetData, st: ForgetState | null | undefined, now = Date.now()): ForgetPhase {
   if (d.status !== 'pending') return d.status
-  if (st?.status) return st.status
-  return d.expires_at && now > d.expires_at ? 'expired' : 'pending'
+  if (st?.status && st.status !== 'failed') return st.status
+  return d.expires_at && now > d.expires_at ? 'expired' : st?.status ?? 'pending'
 }
 
 /** 一类的名字和条数：记忆条目 3 条 / 聊天原话 5 条 / 读到的材料 12 份 */
@@ -44,7 +44,7 @@ export function catLabel(c: Pick<ForgetCategory, 'key' | 'count'>): string {
 export const summary = (cats: ForgetCategory[]) => cats.filter((c) => c.count > 0).map(catLabel).join(t('；')) + t('。')
 /** 忘掉之后的结果句（C10）：条数是预览时的，Core 清掉后卡上不再留原文 */
 export const forgottenLine = (cats: ForgetCategory[]) => t('已忘掉：{0}。', cats.filter((c) => c.count > 0).map(catLabel).join(t('、')))
-export const coldLine = (ms: number) => t('每日冷备最晚 {0} 后不再保留。', mdDay(ms))
+export const coldLine = (ms: number) => t('备份中的内容最晚会在 {0} 删除。', mdDay(ms))
 export const blockLine = (topic: string, done: boolean) => (done ? t('已经忘掉，以后也不再记关于「{0}」的。', topic) : t('以后也不再记关于「{0}」的。', topic))
 
 /** 展开后每一行：记忆条目是那一句；聊天原话「…」· 日期；材料只写类别 · 日期，不露正文 */
@@ -91,9 +91,12 @@ function forgetRawLines(raw: unknown): string[] {
 
 export type ForgetIssue = { kind: 'error' | 'residue'; text: string }
 
-/** Core 的残留 / 错误层名 -> 用户能看懂的说法；文件类条目（MEMORY.md / USER.md 等）及未知字符串原样透传 */
+/** Core 的残留 / 错误层名 -> 用户能看懂的说法；文件名和错误详情不上屏 */
 const FORGET_LAYER_LABELS: Record<string, () => string> = {
-  compensation: () => t('待补偿的文件清理'),
+  'MEMORY.md': () => t('长期记忆'),
+  'USER.md': () => t('你的资料'),
+  'SOUL.md': () => t('说话方式'),
+  compensation: () => t('待清理的文件'),
   portrait: () => t('个人画像'),
   profile: () => t('关于你的画像'),
   memory: () => t('长期记忆'),
@@ -129,45 +132,35 @@ const FORGET_LAYER_LABELS: Record<string, () => string> = {
 const hasErrorPrefix = (s: string): boolean => /^error\s*:/i.test(s.trim())
 const stripErrorPrefix = (s: string): string => s.trim().replace(/^(?:error\s*:\s*)+/i, '').trim()
 
-/** 规整单条状态文本：去掉 Core 的 error: 前缀，已知层名换成中文说法（附带的异常类型写在本土化层名后） */
+/** 只展示识别出的内容类别，不把内部异常或路径写进卡片。 */
 function localizeForgetText(raw: string): string {
   const s = stripErrorPrefix(raw)
   if (!s) return ''
-  const exact = FORGET_LAYER_LABELS[s]
-  if (exact) return exact()
-  const m = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*:\s*(.+)$/)
-  const layer = m ? FORGET_LAYER_LABELS[m[1]] : undefined
-  if (m && layer) return `${layer()}: ${m[2].trim()}`
-  return s
+  const layer = s.split(':', 1)[0].trim()
+  return Object.hasOwn(FORGET_LAYER_LABELS, layer) ? FORGET_LAYER_LABELS[layer]() : t('其他内容')
 }
 
 /** 把 Core 返回的 errors / residue 合并规整成带标签的条目：两类都保留，errors 为空数组时也不丢 residue；
  *  residue 里 Core 回显的 error:<layer>: <exc> 归到错误类并去重，不把原始 error: 前缀或重复行露在卡上。 */
 export function forgetIssues(st: ForgetState | null | undefined): ForgetIssue[] {
-  const errors: ForgetIssue[] = []
-  const residues: ForgetIssue[] = []
-  const seenErrors = new Set<string>()
-  const seenResidues = new Set<string>()
-  for (const raw of forgetRawLines(st?.errors)) {
-    const text = localizeForgetText(raw)
-    if (!text || seenErrors.has(text)) continue
-    seenErrors.add(text)
-    errors.push({ kind: 'error', text })
-  }
+  const errors = new Set(forgetRawLines(st?.errors).map(stripErrorPrefix))
+  const residues = new Set<string>()
   for (const raw of forgetRawLines(st?.residue)) {
-    const text = localizeForgetText(raw)
-    if (!text) continue
-    if (hasErrorPrefix(raw)) {
-      if (seenErrors.has(text)) continue
-      seenErrors.add(text)
-      errors.push({ kind: 'error', text })
-    } else {
-      if (seenErrors.has(text) || seenResidues.has(text)) continue
-      seenResidues.add(text)
-      residues.push({ kind: 'residue', text })
-    }
+    if (hasErrorPrefix(raw)) errors.add(stripErrorPrefix(raw))
+    else residues.add(raw)
   }
-  return [...errors, ...residues]
+  // 先按原条目去重，再翻译。不同来源可以有相同的显示名，分别编号。
+  const rows = (items: Set<string>, kind: ForgetIssue['kind']) => {
+    const labels = [...items].map(localizeForgetText).filter(Boolean)
+    const counts = new Map<string, number>()
+    return labels.map(label => {
+      const n = (counts.get(label) ?? 0) + 1
+      counts.set(label, n)
+      const text = n > 1 || labels.indexOf(label) !== labels.lastIndexOf(label) ? `${label} ${n}` : label
+      return { kind, text }
+    })
+  }
+  return [...rows(errors, 'error'), ...rows(residues, 'residue')]
 }
 
 /** 把 Core 返回的 errors / residue 条目规整成可显示的行（两类合并；兼容旧调用方） */
@@ -177,7 +170,7 @@ export function forgetErrorLines(st: ForgetState | null | undefined): string[] {
 
 /** verified_clean=false 时的通用提醒（和 failed 区分：residue = 清了但仍可能有残留 / 有地方没清掉） */
 export const residueWarning = (st: ForgetState | null | undefined): string | null =>
-  st?.verified_clean === false ? t('没有完全清干净：有些地方可能还留着，请按下面的提示检查或重试。') : null
+  st?.verified_clean === false ? statusLine('residue', '') : null
 
 /** 结果是别的设备点出来的（C15）：state.node_id 不是本机 */
 export const elsewhere = (st: ForgetState | null | undefined, me: string) => !!st?.node_id && !!me && st.node_id !== me

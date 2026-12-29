@@ -1,15 +1,13 @@
-// 动态：按日期分组的卡片（卡上只有标签、标题、要点、来源一行；点开看全文、需核验、来源、为什么推给你），生成状态、动态指令、手动刷新
+// 动态：按日期分组的卡片，点开看全文、来源和推荐原因。截止日期随标签展示。
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { userMessage } from '../lib/errors'
 import { go, replaceRoute, useCore, useEvents, useIdentity, useQuery, useRoute } from '../lib/core'
 import { dayLabel, md } from '../lib/format'
-import { feedHint } from '../lib/feedHint'
 import type { Edition, FeedDay, FeedUnit } from '../lib/types'
 import { Icon } from '../components/Icon'
 import { Dialog, ErrorState, Loading, Menu, Skeleton, toast, transition, useAction } from '../components/ui'
 import { lang, t } from '../lib/i18n'
 import { useJob } from '../lib/jobs'
-import { JobProgressBar } from '../components/JobProgress'
 import { InstallPhoneHint } from '../components/InstallHint'
 import { Floating, rectOf, type Rect } from '../components/MessageActions'
 import { FullPicker, QuickReactions } from '../components/ReactionPicker'
@@ -21,6 +19,7 @@ import { FeedCard, type CardTag } from '../components/FeedCard'
 import { hasCardLayer, stripCites, unitSummary, unitTags } from '../lib/feedCard'
 import { displaySource, displayTitle } from '../lib/labelText'
 import './feed-goals.css'
+import './feed.css'
 import { FeedOutputActions } from '../components/FeedOutputActions'
 
 /** 截止时间：Core 给 ISO 日期（2026-11-15）时和「12月31日」同一种写法，别的（自由文字）原样 */
@@ -75,12 +74,13 @@ export function Feed() {
         <button className="btn sm feed-edit" aria-label={t('编辑动态指令')} title={t('编辑动态指令')} onClick={() => setEditPrompt(true)}><Icon name="edit" size={16} /><span>{t('编辑动态指令')}</span></button>
         <button className="btn sm primary feed-refresh" disabled={busy === 'regen' || !!anyGenerating} onClick={regenerate} aria-busy={!!anyGenerating}>
           <span className={anyGenerating ? 'spin-ic' : ''}><Icon name="refresh" size={16} /></span>
-          <span className="feed-refresh-label"><span aria-hidden={!!anyGenerating}>{t('刷新')}</span><span aria-hidden={!anyGenerating}>{t('生成中…')}</span></span>
+          <span className="feed-refresh-label" role="status"><span aria-hidden={!!anyGenerating}>{t('刷新')}</span>
+            <span aria-hidden={!anyGenerating}>{job?.status === 'running' ? job.label : t('生成中…')}</span>
+          </span>
         </button>
       </div>
       <InstallPhoneHint className="feed-hint" />
-      {anyGenerating && <div className="gen-banner sq" role="status"><span className="spin sm" aria-hidden="true" /><JobProgressBar job={job} fallback={t('生成中…')} /><Skeleton n={2} lines={2} grid="units" /></div>}
-      {q.loading && !q.data ? <Skeleton n={4} grid="units" /> : q.error ? <ErrorState page onRetry={q.refetch} /> :
+      {(q.loading && !q.data) || (anyGenerating && !days.length && !stream && !q.error) ? <Skeleton n={4} grid="units" /> : q.error ? <ErrorState page onRetry={q.refetch} /> :
         days.length === 0 ? (!stream && !anyGenerating && <Onboard onPrompt={() => setEditPrompt(true)} onRetry={regenerate} failed={job?.status === 'failed'} />) :
         days.map(({ day, editions: eds }) => (
           <section key={day} className="edition" aria-label={dayLabel(day)}>
@@ -194,7 +194,7 @@ const reportSeen = (c: ReturnType<typeof useCore>, id: string) => {
 // 做好的结果同步来的那条（origin=output）卡上要不要打「做好的结果」标签：等用户定，先不显示
 const SHOW_OUTPUT_TAG = false
 
-function Unit({ u, onChange, onRemove }: { u: FeedUnit; onChange: (u: FeedUnit) => void; onRemove: () => void }) {
+export function Unit({ u, onChange, onRemove }: { u: FeedUnit; onChange: (u: FeedUnit) => void; onRemove: () => void }) {
   const c = useCore()
   const ref = useRef<HTMLElement>(null)
   const [detail, setDetail] = useState(false)
@@ -233,8 +233,11 @@ function Unit({ u, onChange, onRemove }: { u: FeedUnit; onChange: (u: FeedUnit) 
     setDetail(false)
     transition(() => go('chat', { s: r.session_id }))
   })
-  const summary = displayTitle(unitSummary(u))
-  const title = displayTitle(stripCites(u.title)) || summary || t('动态')
+  const lead = displayTitle(unitSummary(u))
+  const title = displayTitle(stripCites(u.title)) || lead || t('动态')
+  const [summary = ''] = detailPoints(title, '', [lead])
+  const points = detailPoints(title, lead, u.points ?? []).filter((point) => phrase(point) !== phrase(summary))
+  const source = (u.source_names ?? []).map(displaySource).filter(Boolean).join(' · ')
   const tags: CardTag[] = [
     ...(u.act_by ? [{ label: t('{0} 前', actByText(u.act_by)), tone: 'warn' as const, icon: 'clock' }] : []),
     ...(SHOW_OUTPUT_TAG && u.origin === 'output' ? [{ label: t('做好的结果'), tone: 'neutral' as const }] : []),
@@ -258,16 +261,17 @@ function Unit({ u, onChange, onRemove }: { u: FeedUnit; onChange: (u: FeedUnit) 
   const discussBtn = <button className="btn sm" aria-label={t('讨论')} disabled={busy === 'd'} onClick={discuss}>{busy === 'd' ? <span className="spin sm" /> : <Icon name="discuss" size={14} />}{t('讨论')}</button>
   return (
     <>
-      <FeedCard cardRef={ref} id={'ut-' + u.unit_id} title={title} summary={summary} tags={tags} unread={!u.seen}
+      <FeedCard cardRef={ref} id={'ut-' + u.unit_id} title={title} summary={summary} tags={tags} unread={!u.seen} source={source}
         media={u.attachment && <FeedMedia a={u.attachment} title={title} url={u.sources?.[0]?.url} />}
         onOpen={() => setDetail(true)}
         footer={<>{reactBtns}<FeedOutputActions u={u} /><span className="fcard-end">{discussBtn}{moreMenu}</span></>}>
+        {points.length > 0 && <ul className="feed-points">{points.map((point) => <li key={point}>{point}</li>)}</ul>}
         {receipt && <div className="react-receipt" role="status"><span>{cur} {receipt}</span><button className="link-btn xs" onClick={() => { setReceipt(null); if (cur) react(cur) }}>{t('撤销')}</button></div>}
         {picker?.kind === 'quick' && <Floating at={picker.at} side="top" align="start" onClose={() => setPicker(null)} className="pill">
           <QuickReactions current={cur} onPick={react} onMore={(r) => setPicker({ kind: 'full', at: rectOf(r) })} /></Floating>}
         {picker?.kind === 'full' && <Floating at={picker.at} side="top" align="start" onClose={() => setPicker(null)} className="pop"><FullPicker current={cur} onPick={react} /></Floating>}
       </FeedCard>
-      {detail && <UnitDetail u={u} title={title} tags={tags} onClose={() => setDetail(false)} footer={<>{reactBtns}<FeedOutputActions u={u} /><span className="fcard-end">{discussBtn}{moreMenu}</span></>} />}
+      {detail && <UnitDetail u={u} title={title} summary={summary} points={points} tags={tags} onClose={() => setDetail(false)} footer={<>{reactBtns}<FeedOutputActions u={u} /><span className="fcard-end">{discussBtn}{moreMenu}</span></>} />}
       {asking && <DeleteUnit output={!!u.card} busy={busy === 'del'} onClose={() => setAsking(false)} onConfirm={remove} />}
     </>
   )
@@ -287,27 +291,50 @@ function DeleteUnit({ output, busy, onClose, onConfirm }: { output: boolean; bus
   )
 }
 
-// 点开卡片：有「给用户看的那层」时只排一句结论和几条要点，再跟来源和一句为什么；全文、核对提示留给 Familiar 讨论时读。
-// 旧帖没有这层：照旧显示全文和核对提示。两种都用同一个版式：类目 → 结论 → 要点 / 全文 → 来源 → 为什么 → 操作
-function UnitDetail({ u, title, tags, footer, onClose }: { u: FeedUnit; title: string; tags: CardTag[]; footer: ReactNode; onClose: () => void }) {
+const phrase = (s: string) => s.replace(/[。.;；、]+$/, '').trimEnd()
+
+/** 要点以完整标题或结论起头时，只略去分隔符前的原句，留下后面的新信息。 */
+export function detailPoints(title: string, summary: string, points: string[]) {
+  const headings = [title, summary].map(phrase).filter(Boolean).sort((a, b) => b.length - a.length)
+  const seen = new Set(headings)
+  const out: string[] = []
+  for (const raw of points) {
+    let point = displayTitle(stripCites(raw))
+    if (seen.has(phrase(point))) continue
+    for (const heading of headings) {
+      if (!point.startsWith(heading)) continue
+      const tail = point.slice(heading.length)
+      if (!/^(?:[，：；。]|[,:;.]\s)/.test(tail)) continue
+      point = tail.slice(1).trim()
+      break
+    }
+    const key = phrase(point)
+    if (!key || seen.has(key)) continue
+    seen.add(key)
+    out.push(point)
+  }
+  return out
+}
+
+// 搜集卡的正文由摘要和要点拼成，不重复排一遍。期刊有独立正文，旧帖直接读全文。
+export function UnitDetail({ u, title, summary, points, tags, footer, onClose }: { u: FeedUnit; title: string; summary: string; points: string[]; tags: CardTag[]; footer: ReactNode; onClose: () => void }) {
   const host = (url: string) => { try { return new URL(url, location.href).hostname.replace(/^www\./, '') } catch { return url } }
   const layered = hasCardLayer(u)
-  const hint = layered ? '' : feedHint(stripCites(u.verify_hint)) // 「无 / N/A」这类占位词不画提醒框（0.3.8 B1）
+  const body = stripCites(u.body)
   const why = displaySource(stripCites(u.why_did_i_see_this))
-  const summary = displayTitle(unitSummary(u))
-  const points = [...new Set((u.points ?? []).map((p) => displayTitle(stripCites(p))).filter((p) => p && p !== summary && p !== title))]
   const sources = (u.sources ?? []).map((s) => ({ ...s, title: displaySource(stripCites(s.title)) })).filter((s) => s.title || s.url)
   return (
     <Dialog title={title} onClose={onClose} variant="unit-detail">
       {tags.length > 0 && <div className="fcard-tags wrap">{tags.map((g, i) => <span key={i} className={`chip ${g.tone ?? 'neutral'}`}>{g.icon && <Icon name={g.icon} size={12} />}<span className="chip-t">{g.title ?? g.label}</span></span>)}</div>}
       {u.attachment && <FeedMedia a={u.attachment} title={title} url={u.sources?.[0]?.url} />}
-      {layered ? <>
-        {summary && summary !== title && <p className="ud-lead">{summary}</p>}
+      {layered && <>
+        {summary && <p className="ud-lead">{summary}</p>}
         {points.length > 0 && <ul className="ud-points">{points.map((x, i) => <li key={i}>{x}</li>)}</ul>}
-      </> : <div className="ud-body md" dangerouslySetInnerHTML={{ __html: md(stripCites(u.body)) }} />}
-      {hint && <div className="verify"><Icon name="warn" /><span>{hint}</span></div>}
+      </>}
+      {body && (!layered || (u.origin !== 'harvest' && ![title, summary, u.summary].some((text) => phrase(body) === phrase(text || '')))) &&
+        <div className="ud-body md" dangerouslySetInnerHTML={{ __html: md(body) }} />}
       {(sources.length > 0 || why) && (
-        <details className="ud-sec">
+        <details className="ud-sec" open>
           <summary>{sources.length ? t('来源') : t('详情')}</summary>
           {sources.length > 0 && <ul className="ud-src">
             {sources.map((s, i) => <li key={i}>{s.url

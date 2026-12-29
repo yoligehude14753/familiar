@@ -66,6 +66,8 @@ test('D10：空手低配机有引导——两样都没有时去哪儿弄算力�
   // unsupported：填 Key 就是最靠前的那条路（整行，不是折叠里的小按钮）
   assert.match(s, /phase === 'unsupported'\n\s+\? \(\n\s+<button className="set-row dev-row" onClick=\{openKey\}>/, '直达 API Key')
   assert.match(s, /const why = plan \? unavailableLine\(plan\) : ''/, '装不了的原因走去重后的那一句')
-  assert.match(s, /: plan \? why : t\('先看看这台电脑能不能直接装一个本机模型…'\)/, '还没问完时不打结论')
+  assert.match(s, /phase === 'checking' && !found && !foundErr \? searchingLine\(false\) : ''/, '等待本机发现时不先推荐安装')
+  assert.match(s, /offerInstall = installing \|\| \(!connect && !!found\)/)
+  assert.match(s, /offerInstall && <EngineInstall/)
 })
 

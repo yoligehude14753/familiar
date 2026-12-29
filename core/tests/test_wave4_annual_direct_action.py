@@ -68,29 +68,37 @@ async def test_direct_action_run_metadata_and_edit_strips_it(app, monkeypatch):
     onboarding.complete(app)
     item = app.first_screen.ideas()[0]
     client = rpc(app)
-    monkeypatch.setattr(app.agent, "busy", lambda sid: True)
-    monkeypatch.setattr(app.agent.queue, "steer_target", lambda sid: "current-turn")
-    ack = await client.call("chat.stream", {"text": item["prompt"], "first_screen_id": item["id"], "mode": "steer"})
-    assert ack["delivery"] == "queue"
-    mid = ack["message_id"]
-    row = app.agent.queue.queued_row(mid)
-    run = json.loads(row["run"])
-    assert run["direct_action"]["owner"] == "annual_report" and run["direct_action"]["action"] == "generate"
-    assert run["annual_report_trigger"] is True and isinstance(run["annual_report_trigger_year"], int)
-    meta = json.loads(row["meta"])
-    assert meta["direct_action"]["owner"] == "annual_report"
-    assert user_input.own_turn(meta) is True
-    refused = await client.call("chat.queue.steer_now", {"message_id": mid})
-    assert refused["delivery"] == "queue"
+    from conftest import hold_turn
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)
+    holder = hold_turn(app.agent, "main", visible=True, run={"origin": "chat", "turn_id": "current-turn"})
+    try:
+        assert app.agent.turns.active_count("main") == app.agent.turns.limit("main") == 1
+        ack = await client.call("chat.stream", {"text": item["prompt"], "first_screen_id": item["id"], "mode": "steer"})
+        assert ack["delivery"] == "queue"
+        mid = ack["message_id"]
+        row = app.agent.queue.queued_row(mid)
+        run = json.loads(row["run"])
+        assert run["direct_action"]["owner"] == "annual_report" and run["direct_action"]["action"] == "generate"
+        assert run["annual_report_trigger"] is True and isinstance(run["annual_report_trigger_year"], int)
+        meta = json.loads(row["meta"])
+        assert meta["direct_action"]["owner"] == "annual_report"
+        assert user_input.own_turn(meta) is True
+        refused = await client.call("chat.queue.steer_now", {"message_id": mid})
+        assert refused["delivery"] == "queue" and refused["steer"] == {"state": "rejected"}
 
-    await client.call("chat.queue.edit", {"message_id": mid, "text": "帮我看看日程"})
-    edited_run = json.loads(app.agent.queue.queued_row(mid)["run"])
-    edited_meta = json.loads(app.db.one("SELECT meta FROM messages WHERE message_id=?", (mid,))["meta"])
-    assert "direct_action" not in edited_run and "annual_report_trigger" not in edited_run
-    assert "annual_report_trigger_year" not in edited_run
-    assert "direct_action" not in edited_meta
-    accepted = await client.call("chat.queue.steer_now", {"message_id": mid})
-    assert accepted["delivery"] == "steer"
+        await client.call("chat.queue.edit", {"message_id": mid, "text": "帮我看看日程"})
+        edited_run = json.loads(app.agent.queue.queued_row(mid)["run"])
+        edited_meta = json.loads(app.db.one("SELECT meta FROM messages WHERE message_id=?", (mid,))["meta"])
+        assert "direct_action" not in edited_run and "annual_report_trigger" not in edited_run
+        assert "annual_report_trigger_year" not in edited_run
+        assert "direct_action" not in edited_meta
+        accepted = await client.call("chat.queue.steer_now", {"message_id": mid})
+        assert accepted["delivery"] == "queue" and accepted["queued"] is True
+        assert accepted["admission"] == "preempt" and accepted["preempted"] == holder.turn_id
+        assert accepted["steer"] == {"state": "queued", "target": {"kind": "turn", "id": holder.turn_id}}
+    finally:
+        app.agent.turns.finish(holder, "cancelled")
 
 
 def test_legacy_projected_run_resolves_and_strips_generically():

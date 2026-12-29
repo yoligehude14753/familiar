@@ -340,7 +340,7 @@ test('兑换与撤权收口：成功后不留 invite token，撤权清空本地�
     'setInvite(null)',
   ]) assert.ok(revoke.includes(line), `撤权必须清空旧状态：${line}`)
   assert.ok(
-    src.includes('if (!credential) {\n    if (!invite) return <PageState kind="info" graceMs={0} title="需要会话邀请"'),
+    src.includes('if (!credential) {\n    if (!invite) return <PageState kind="info" graceMs={0} title={t(\'需要会话邀请\')}'),
     '凭据与邀请都清空后只能显示需要邀请提示，不能回落到旧邀请加入表单',
   )
 })
@@ -757,7 +757,7 @@ test('revoke 页面收口：清除本地凭据/会话、停止展示，token 不
   assert.ok(revoke.includes('setCredential(null)'))
   assert.ok(revoke.includes('setSession(null)'))
   assert.ok(revoke.includes("setDraft('')"))
-  assert.ok(revoke.includes("setError('你已无法访问这个会话。')"))
+  assert.ok(revoke.includes("setError(t('你已无法访问这个会话。'))"))
   const load = src.slice(src.indexOf('const loadSession = async'), src.indexOf('const redeem = async'))
   assert.ok(load.includes('if (participantRevoked(e)) revokeLocalAccess()'))
   const poll = src.slice(src.indexOf('const poll = async'), src.indexOf('const redeem = async'))

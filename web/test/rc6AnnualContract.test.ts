@@ -173,6 +173,23 @@ test('查看器运行时：先清 fragment 再建 Noise 连接，Core 对撤销/
     const html = '<!doctype html><html lang="en"><head><title>Annual</title></head><body><p>SECRET-ONE</p></body></html>'
     c.reply({ type: 'annual_view', html })
     await waitUntil(() => statusMark.dataset.state === 'ready')
+    const nav = downloadApp.children[0]
+    const [prev, count, next] = nav.children
+    const messages: unknown[] = []
+    frame.contentWindow.postMessage = (m: unknown) => messages.push(m)
+    h.dispatchMessage({ pam: 'annual-report-page', screen: 1, total: 6 }, {})
+    assert.equal(nav.style.display, 'none')
+    h.dispatchMessage({ pam: 'annual-report-page', screen: 1, total: 6 }, frame.contentWindow)
+    assert.equal(nav.style.display, 'inline-flex')
+    assert.equal(count.textContent, '1 / 6')
+    assert.equal(prev.disabled, true)
+    assert.equal(next.disabled, false)
+    next.click()
+    h.dispatchMessage({ pam: 'annual-report-page', screen: 6, total: 6 }, frame.contentWindow)
+    assert.equal(next.disabled, true)
+    assert.equal(prev.disabled, false)
+    prev.click()
+    assert.deepEqual(messages, [{ pam: 'annual-report-screen', screen: 2 }, { pam: 'annual-report-screen', screen: 5 }])
     assert.equal(statusTitle.textContent, '报告已安全载入')
     assert.equal(statusDetail.textContent, '报告内容在隔离视图中显示。')
     assert.equal(frame.hidden, false)

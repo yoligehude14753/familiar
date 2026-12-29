@@ -106,7 +106,7 @@ def test_cut_point_lands_on_visible_user_and_keeps_tool_exchange():
     cut = find_cut_point(rows, keep_recent_tokens=500, last_allowed_index=7)
     assert cut == 7 and rows[cut]["message_id"] == "u2"
     # 累加停在 u1 之前：切在 u1，工具调用和结果整组留在保留区
-    cut = find_cut_point(rows, keep_recent_tokens=1500, last_allowed_index=7)
+    cut = find_cut_point(rows, keep_recent_tokens=900, last_allowed_index=7)
     assert rows[cut]["message_id"] == "u1"
 
 
@@ -187,7 +187,9 @@ async def test_hard_limit_still_compacts_synchronously(app, fake_llm, monkeypatc
 
 
 async def test_failed_compaction_retries_next_time_without_cooldown(app, fake_llm, monkeypatch):
-    """失败后不冷却：下一次触发照样再试；不再写 compaction_failed_at kv；成功后照常写库。"""
+    """失败后退避/熔断：连续失败不再每轮死磕，退避窗口过后或手动强制成功后照常写库。"""
+    from pam.turn import turn_compaction
+
     _fill(app, 8, 120)
     set_budget(monkeypatch, trigger=_tokens(app) - 100, keep_recent=300)
     slow = Slow(fake_llm, delay=0.01, fail=True)
@@ -195,7 +197,10 @@ async def test_failed_compaction_retries_next_time_without_cooldown(app, fake_ll
     assert first["failed"] and first["compacted"] == 0
     assert app.db.kv_get("compaction_failed_at:main") is None
     second = await app.agent.maybe_compact("main", background=True)
-    assert second["failed"] and slow.count() == 2  # 紧接着再触发：照样调了摘要模型
+    assert second is None and slow.count() == 1  # 退避窗口内：不再每轮调摘要模型
+    monkeypatch.setattr(turn_compaction, "FAILURE_BACKOFF_BASE_S", 0.0)
+    monkeypatch.setattr(turn_compaction, "FAILURE_CIRCUIT_OPEN_S", 0.0)
+    app.agent.compaction._failures.clear()
     slow.fail = False
     info = await app.agent.maybe_compact("main", background=True)
     assert info["compacted"] > 0 and app.db.one("SELECT COUNT(*) AS n FROM compactions")["n"] == 1

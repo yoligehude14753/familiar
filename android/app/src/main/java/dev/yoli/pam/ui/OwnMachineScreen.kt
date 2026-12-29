@@ -1,4 +1,4 @@
-// 设置 › 用我自己的机器 = 「运行主机（Agent Computer）」页（Android）。默认走「手机代装」（ui/OwnMachineSsh.kt：填「服务器」一格
+// 设置 › Agent Computer（Android）。默认走「手机代装」（ui/OwnMachineSsh.kt：填「服务器」一格
 // （ssh user@host 这类写法）和密码，手机经 SSH 跑安装脚本，同 Mac；表单下方有扫服务器终端二维码的入口）；
 // 本文件是已登记入口的管理页 + 两条不靠官方中继的路（D4 + D11）：
 //   1) 粘贴已装好主机的加入链接（服务器上跑完安装命令打出来的 familiar://join#… 或电脑「添加设备」给的一次性链接）→ Graph.join 直接去连；
@@ -11,7 +11,7 @@
 // 中继端点（relay/worker.js）：POST /join（X-Platform-Token）→ {code, expires_in}；GET /wait?code= 最长挂 25 s →
 //   {status:'ready', host_id, core_pub?} | {status:'pending'} | 404 {status:'not_found'}。
 // 安装命令（proto/CONTRACT.md「一键安装」）：bash -c "$(curl -fsSL <INSTALL_URL>)" -- --join <code>
-// 入口 Overlay.SettingsPage("own-machine")：D7 起不再占设置根页的一行，「设置 › 设备」顶部「运行主机（Agent Computer）」卡片的「切换主机 ›」进来。
+// 入口 Overlay.SettingsPage("own-machine")：D7 起不再占设置根页的一行，「设置 › 设备」顶部「Agent Computer」卡片的「切换主机 ›」进来。
 package dev.yoli.pam.ui
 
 import android.content.ClipData
@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
@@ -110,7 +109,7 @@ private sealed interface OmPhase {
     }
     data object Expired : OmPhase
     data class Error(val msg: String) : OmPhase
-    data class InstallError(val reason: String) : OmPhase
+    data object InstallError : OmPhase
     data class Done(val url: String, val hostId: String) : OmPhase
 }
 
@@ -239,7 +238,7 @@ private suspend fun startJoin(g: Graph, setPhase: (OmPhase) -> Unit) {
                     return
                 }
                 OmWait.NotFound -> { setPhase(OmPhase.Expired); return }
-                is OmWait.InstallError -> { setPhase(OmPhase.InstallError(w.reason)); return }
+                is OmWait.InstallError -> { setPhase(OmPhase.InstallError); return }
                 OmWait.Pending -> Unit // 立刻再挂一次
             }
         } catch (_: Exception) { delay(3000) } // 网络断了隔 3 秒再来
@@ -248,7 +247,7 @@ private suspend fun startJoin(g: Graph, setPhase: (OmPhase) -> Unit) {
 
 // ---- UI ----
 
-/** 设置 › 用我自己的机器。入口 Overlay.SettingsPage("own-machine") 和首次打开分流页「接上我的服务器」。
+/** 设置 › Agent Computer。入口 Overlay.SettingsPage("own-machine") 和首次打开分流页「接上我的服务器」。
  * 没登记过入口、或代装正在跑 / 刚装完：手机代装（SshInstallFlow）；已登记入口：管理页（就绪清单、换一台、不再使用），也可点链接自己跑命令。
  * [onAdopted]：从首次打开分流页进入时传入，装好后「开始使用」回调；设置里调用时传 null。[onModelSetup]：就绪页没有模型时打开 设置 › 模型 › 添加来源。 */
 @Composable
@@ -300,15 +299,15 @@ private fun ManualOwnMachinePage(onBack: () -> Unit, onAdopted: (() -> Unit)?, o
         PasteHostCard(onSwitched = { phase = OmPhase.Idle; ready = null })
 
         when (val p = phase) {
-            is OmPhase.Idle, is OmPhase.Expired, is OmPhase.Error, is OmPhase.InstallError -> {
+            is OmPhase.Idle, is OmPhase.Expired, is OmPhase.Error, OmPhase.InstallError -> {
                 if (p is OmPhase.Expired)
                     Text(tr(R.string.om_expired), style = MuseType.caption, color = Muse.textSecondary,
                         modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
                 if (p is OmPhase.Error)
                     Text(p.msg, style = MuseType.caption, color = Muse.destructive,
                         modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
-                if (p is OmPhase.InstallError)
-                    Text(tr(R.string.om_install_failed) + ": " + p.reason, style = MuseType.caption, color = Muse.destructive,
+                if (p == OmPhase.InstallError)
+                    Text(tr(R.string.om_install_failed), style = MuseType.caption, color = Muse.destructive,
                         modifier = Modifier.padding(top = 16.dp, bottom = 10.dp))
                 // ③ 折叠的高级路径：交给别的 AI / 自己在服务器上跑一行命令（D11：主推之外收起来，默认只露上面两条）
                 Spacer(Modifier.size(16.dp))
@@ -343,9 +342,9 @@ private fun ManualOwnMachinePage(onBack: () -> Unit, onAdopted: (() -> Unit)?, o
                             done()
                             r.onSuccess { o ->
                                 val relay = o.str("relay").orEmpty()
-                                snack.show(if (relay == "released" || relay == "none" || relay.isEmpty()) tr(R.string.om_uninstall_done) else tr(R.string.om_uninstall_done_but_fmt, relay))
+                                snack.show(if (relay == "released" || relay == "none" || relay.isEmpty()) tr(R.string.om_uninstall_done) else tr(R.string.om_uninstall_pending))
                                 g.clearOwnMachine(); phase = OmPhase.Idle; ready = null
-                            }.onFailure { e -> snack.show(tr(R.string.om_uninstall_failed_fmt, e.message ?: e.javaClass.simpleName)) }
+                            }.onFailure { snack.show(tr(R.string.om_uninstall_failed)) }
                         }
                     },
                     onAdopted = onAdopted)
@@ -363,24 +362,15 @@ private fun WaitingView(p: OmPhase.Waiting, nowMono: Long, onCopy: (String) -> U
         modifier = Modifier.padding(bottom = 12.dp))
     OmGroup {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            SelectionContainer(modifier = Modifier.weight(1f)) {
-                Text(cmd, style = MuseType.caption.copy(fontFamily = FontFamily.Monospace),
-                    modifier = Modifier.widthIn(max = 240.dp))
-            }
+            Text(tr(R.string.om_valid_fmt, leftMin), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.weight(1f))
             Spacer(Modifier.size(8.dp))
             Button(onClick = { onCopy(cmd) },
                 colors = ButtonDefaults.buttonColors(containerColor = Muse.fill, contentColor = Muse.text)) {
                 Text(tr(R.string.om_copy))
             }
         }
-        HorizontalDivider(color = Muse.divider, thickness = 1.dp)
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(tr(R.string.om_code_fmt, p.code), style = MuseType.body, modifier = Modifier.weight(1f))
-            Text(tr(R.string.om_valid_fmt, leftMin), style = MuseType.caption, color = Muse.textSecondary)
-        }
     }
     Spacer(Modifier.size(16.dp))
-    Text(tr(R.string.om_wait_section), style = MuseType.section, modifier = Modifier.padding(bottom = 8.dp))
     OmGroup {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(tr(R.string.om_waiting), style = MuseType.body, modifier = Modifier.weight(1f))
@@ -421,13 +411,12 @@ private fun DoneView(p: OmPhase.Done, ready: Readiness?, onChange: () -> Unit, o
             Text(tr(R.string.om_entry_label), style = MuseType.caption, color = Muse.textSecondary)
             Spacer(Modifier.size(12.dp))
             SelectionContainer(modifier = Modifier.weight(1f)) {
-                Text(p.url, style = MuseType.caption.copy(fontFamily = FontFamily.Monospace),
+                Text(routeAddress(p.url), style = MuseType.caption.copy(fontFamily = FontFamily.Monospace),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         val rows = listOf(
             R.string.om_ready_online to (ready?.online ?: OmMark.RUN),
-            R.string.om_ready_connected to (ready?.connected ?: OmMark.RUN),
             R.string.om_ready_models to (ready?.models ?: OmMark.RUN),
             R.string.om_ready_computer to (ready?.computer ?: OmMark.RUN),
         )
@@ -805,7 +794,6 @@ private fun UninstallDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) 
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(tr(R.string.om_uninstall_body), style = MuseType.body, color = Muse.textSecondary)
-                Text(tr(R.string.om_uninstall_new_machine), style = MuseType.body, color = Muse.textSecondary)
                 Text(tr(R.string.om_uninstall_confirm_fmt, name), style = MuseType.body, color = Muse.text)
                 OutlinedTextField(v, { v = it }, singleLine = true, textStyle = MuseType.body,
                     placeholder = { Text(name, style = MuseType.body, color = Muse.textTertiary) },

@@ -14,7 +14,7 @@ from .. import prompts
 from . import memory_commit as mc
 from . import memory_infer as infer
 from . import memory_source
-from ..store.db import new_id, now
+from ..store.db import new_id, now, write_off_loop
 from ..store.events import MEMORY_UPDATED
 from ..jobs.pipeline import S, StepError, Workflow, obj
 
@@ -321,8 +321,9 @@ class MemoryReview:
         s = getattr(app, "ingest_summarizer", None)
         if s is not None and s.user_busy():
             return wf.end("deferred", "用户在用，让路")
-        reread = self.requeue_images() if getattr(app, "ingest", None) is not None and app.ingest.on() and await self._vision() else 0
-        batch, covered = self.pick()
+        reread = (await write_off_loop(self.requeue_images)
+                  if getattr(app, "ingest", None) is not None and app.ingest.on() and await self._vision() else 0)
+        batch, covered = await write_off_loop(self.pick)
         wf.code("pick", {"reread": reread, "claims": len(batch), "related": sum(len(r) for _, r in batch)})
         if not batch:
             if note := await self._portrait_if_due():
@@ -340,7 +341,7 @@ class MemoryReview:
             if type(e).__name__ != "Deferred":
                 raise
             return wf.end("deferred", str(e)[:200])
-        done = self.apply(batch, res.get("verdicts") or [], covered)
+        done = await write_off_loop(self.apply, batch, res.get("verdicts") or [], covered)
         wf.code("apply", done)
         moved = any(done[k] for k in ("promoted", "demoted", "stale", "merged"))
         if moved:

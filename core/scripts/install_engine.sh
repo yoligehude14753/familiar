@@ -29,7 +29,7 @@
 #   model 段每 ENGINE_PROGRESS_S（默认 4，3–5 秒一次）一行，带 total_gb（plan 的估算）、percent、eta_min；
 #   两段的「已下多少」都走 watch_kb：Strata 数据目录 / 状态目录、HF_HOME、Hugging Face / ModelScope / Strata 三处默认缓存，
 #     存在才算、同一个目录和嵌在别的目录里的子目录都不重复算（du 一个父目录已经把子目录算进去了）。
-#   strata 自己的输出（含 Terminal 安装脚本的输出）写进 ${STATE_DIR}/logs/install.log，失败时取最后一条报错进 STEP:fail。
+#   strata 自己的输出（含 Terminal 安装脚本的输出）写进 ${STATE_DIR}/logs/install.log，只用来分类失败原因，不把命令或原始日志写入 STEP:fail。
 # 卸载标记：装完（以及装 Terminal 之后就先写一份）在 ${DATA_DIR}/familiar-install.json 记下「这是 Familiar 装的」：是不是 Familiar 全新装的 Terminal、启动项种类和名字、端口、profile。
 #   npx @yoliyoli/familiar uninstall 只按这份标记清启动项、以及（仅当 Terminal 是 Familiar 全新装的）Strata 目录和权重；用户原来就有的 Strata 和模型不动。
 # 环境变量：STRATA_FEED（装 Terminal 的发布目录，默认官方 GitHub Releases；不做镜像）、ENGINE_UNIT（默认 strata.service）、ENGINE_PORT、ENGINE_WAIT_S（默认 1800）、
@@ -181,16 +181,16 @@ classify() {
 }
 next_for() {  # class → 下一步（不含时间估计）
   case "$1" in
-    network) echo "检查这台机器能不能访问 github.com（Strata 的安装包只从 GitHub 下）和 huggingface.co / modelscope.cn；通了再点重试，会接着已下好的部分继续" ;;
-    disk) echo "清出磁盘空间后重试（安装位置 ${DATA_DIR} 所在的盘要留足计划里写的容量）；也可以把 STRATA_DATA_DIR 指到更大的盘" ;;
-    permission) echo "安装只写你自己的用户目录（~/.local、~/.config，Mac 还有 ~/Library）；检查这些目录的所有者和写权限，不要用 sudo 重试" ;;
+    network) echo "请检查网络连接后重试。" ;;
+    disk) echo "请清出安装所需的磁盘空间后重试。" ;;
+    permission) echo "请检查安装目录的写入权限后重试。" ;;
     gpu_unsupported) echo "改用云 API 的模型来源，或让朋友共享的机器给你算力链接" ;;
     os_version) echo "升级系统后重试（Mac 要 macOS 15 或更新：系统设置 → 通用 → 软件更新）" ;;
     memory) echo "换个小一点的模型，或改用云 API 的模型来源；也可以让朋友共享的机器给你算力链接" ;;
     memory_untested) echo "官方没在这么小的内存上实测过，装了可能很慢甚至起不来。想自己试可以点「仍然安装」（命令行：install_engine.sh --allow-untested）；日常用建议走云 API 或朋友共享的算力链接" ;;
     manual_model) echo "Intel Arc 要先自己准备好 GGUF 权重文件夹，再在终端运行 strata launch --model-path <文件夹>；不想折腾就走云 API 或朋友共享的算力链接" ;;
     startup) echo "看 ${STATE_DIR}/logs/serve.log 找引擎为什么没起来；常见是显存或内存被别的程序占着，关掉再重试" ;;
-    *) echo "完整日志在 ${STATE_DIR}/logs/install.log；到这台机器上手动运行 strata install（Mac 是 strata launch）看具体报错" ;;
+    *) echo "请重新检查安装条件后重试。" ;;
   esac
 }
 
@@ -203,23 +203,6 @@ die_c() {  # class 说明
   echo "STEP:fail:${STEP_CUR:-detect}:$*"; echo "错误：$*" >&2; exit 1
 }
 die() { die_c "$(classify "$*")" "$*"; }
-# terminal 段专用：curl 被 RST / 超时 / 握手失败时，把「哪里被挡、接下来怎么办」写成人话（P11 的第一段就是这里卡 7 分钟）
-die_net_curl() {  # 说明
-  local msg="$*" low why
-  low="$(printf '%s' "$msg" | tr '[:upper:]' '[:lower:]')"
-  case "$low" in
-    *"curl: (56)"*|*"curl: (28)"*|*"curl: (7)"*|*"curl: (35)"*|*"recv failure"*|*"connection reset"*|*"connection was reset"*|*"gnutls"*|*"openssl ssl"*|*"ssl connect"*|*"timed out"*|*"timeout"*)
-      case "$FEED" in
-        *github*) why="访问 GitHub Releases（objects.githubusercontent.com）被网络重置，请检查这台机器的代理，或把 STRATA_FEED 配成国内镜像后点重试" ;;
-        *) why="连不上下载源 ${FEED}（连接被重置或超时），检查这台机器的网络 / 代理，或换一个 STRATA_FEED 镜像后点重试" ;;
-      esac
-      echo "FAILURE:{\"step\":$(json_str "${STEP_CUR:-terminal}"),\"class\":\"network\",\"next\":$(json_str "$why")}"
-      echo "STEP:fail:${STEP_CUR:-terminal}:${msg}。${why}"
-      echo "错误：${msg}（${why}）" >&2
-      exit 1 ;;
-  esac
-  die_c "$(classify "$msg")" "$msg"
-}
 warn() { say "  警告：$*"; }
 run() { if [ "$DRY_RUN" = 1 ]; then say "  [dry-run] $*"; else "$@"; fi; }
 step() { STEP_CUR="$1"; say "STEP:start:$1"; say "==> [$1] $2"; }
@@ -297,7 +280,7 @@ watch_kb() {  # 上面这些目录的字节合计（KB）；下载中文件被�
 # 卡死阈值：terminal 段默认 120 s（install.sh 才 1 KB，连不上 2 分钟就是真连不上），model 段默认 300 s（HF 校验、排队可能慢）。
 watch_dl() {
   local pid="$1" stage="$2" tick="$3" total="${4:-}" extra="${5:-0}"
-  local idx base kb now_s last_s="" dt done_gb mbps left eta pct text what stall_s last_kb last_change last_text="" last_emit=0
+  local idx base kb now_s last_s="" dt done_gb mbps left eta pct text stall_s last_kb last_change last_text="" last_emit=0
   local ts; ts=(); local ks; ks=()
   idx="$(step_index "$STEP_CUR")"
   base="$(watch_kb)"; ts=("$(date +%s)"); ks=("$base")
@@ -314,7 +297,7 @@ watch_dl() {
     if [ "$kb" = "$last_kb" ]; then
       if [ $(( now_s - last_change )) -ge "$stall_s" ]; then
         progress "$stage" step_index "$idx" step_total "$STEPS_TOTAL" done_gb "$(awk -v k="$kb" -v b="$base" 'BEGIN{x = (k - b) * 1024 / 1e9; printf "%.1f", (x > 0 ? x : 0)}')" \
-          text "$(( now_s - last_change )) 秒没有任何字节增长，下载卡住了（不是慢：换网络 / 检查代理或 STRATA_FEED 镜像后再点重试）"
+          text "已连续 $(( now_s - last_change )) 秒没有下载进度"
         return 1
       fi
     else
@@ -326,12 +309,11 @@ watch_dl() {
     done_gb="$(awk -v k="$kb" -v b="$base" 'BEGIN{x = (k - b) * 1024 / 1e9; printf "%.1f", (x > 0 ? x : 0)}')"
     mbps="$(awk -v k="$kb" -v o="${ks[0]}" -v t="$dt" 'BEGIN{x = (k - o) * 1024 / 1e6 / t; printf "%.1f", (x > 0 ? x : 0)}')"
     if [ -z "$total" ]; then
-      what=""; [ "$stage" = download ] && what=" Strata Terminal 和引擎包"
-      text="正在下载${what}，已下 ${done_gb} GB，当前 ${mbps} MB/s（这一段上游没给总大小，先不报还要多久）"
+      text="正在获取引擎版本清单和安装包"
       # 同一个 done_gb + 同一个速度不重复刷（原来是每秒一行，94 KB 的 0.0 GB / 0.0 MB/s 垃圾就是这么来的）：
       # 内容没变就只在每 60 秒补一行心跳，证明还活着
-      if [ "$text" = "$last_text" ] && [ $(( now_s - last_emit )) -lt 60 ]; then continue; fi
-      last_text="$text"; last_emit="$now_s"
+      if [ "$done_gb/$mbps" = "$last_text" ] && [ $(( now_s - last_emit )) -lt 60 ]; then continue; fi
+      last_text="$done_gb/$mbps"; last_emit="$now_s"
       progress "$stage" step_index "$idx" step_total "$STEPS_TOTAL" done_gb "$done_gb" mbps "$mbps" text "$text"
       continue
     fi
@@ -384,18 +366,19 @@ fi
 case "$OS_NAME" in Darwin) PLAT_OS=macos ;; Linux) PLAT_OS=linux ;; *) PLAT_OS="$(printf '%s' "$OS_NAME" | tr '[:upper:]' '[:lower:]')" ;; esac
 PLATFORM="${PLAT_OS}-${ARCH}"
 
-GPU_NAME=""; VRAM_MB=0; GPU_COUNT=0; VENDOR=""; BACKEND=""; UNIFIED=0; BAD_GPU=""
+GPU_NAME=""; GPU_ROW=0; VRAM_MB=0; GPU_COUNT=0; VENDOR=""; BACKEND=""; UNIFIED=0; BAD_GPU=""
 VRAM_USED_MB=0; VRAM_FREE_MB=0; HAVE_VRAM_USAGE=0
 take_gpus() {  # 每行「名称, 显存MB」→ 累加到 GPU_NAME / VRAM_MB / GPU_COUNT；显存不是数字且名称含 GB10（DGX Spark，统一内存）也算一张卡
-  local l n m
+  local l n m row=0
   while IFS= read -r l; do
+    row=$((row + 1))
     [ -n "${l// /}" ] || continue
     n="${l%,*}"; m="${l##*,}"; n="${n#"${n%%[![:space:]]*}"}"; n="${n%"${n##*[![:space:]]}"}"; m="${m// /}"
     if ! [[ "$m" =~ ^[0-9]+$ ]]; then
       case "$n" in *GB10*) m=0; UNIFIED=1 ;; *) continue ;; esac
     fi
     GPU_COUNT=$((GPU_COUNT + 1))
-    if [ "$m" -gt "$VRAM_MB" ] || [ -z "$GPU_NAME" ]; then VRAM_MB="$m"; GPU_NAME="$n"; fi
+    if [ "$m" -gt "$VRAM_MB" ] || [ -z "$GPU_NAME" ]; then VRAM_MB="$m"; GPU_NAME="$n"; GPU_ROW="$row"; fi
   done <<< "$1"
 }
 drm_scan() {  # $1 = PCI 厂商号（1002 AMD / 8086 Intel）→ 每行「名称, 显存MB」
@@ -437,12 +420,16 @@ else
     usage_out="$(nvidia-smi --query-gpu=memory.used,memory.free --format=csv,noheader,nounits 2>/dev/null || true)"
   fi
   if [ -n "$usage_out" ]; then
+    # 选型按最大单卡，空闲量也只看同一张卡。
+    usage_row=0
     while IFS=',' read -r usage_u usage_f; do
+      usage_row=$((usage_row + 1))
+      [ "$usage_row" = "$GPU_ROW" ] || continue
       usage_u="${usage_u// /}"; usage_f="${usage_f// /}"
       [[ "$usage_u" =~ ^[0-9]+$ ]] || continue
       [[ "$usage_f" =~ ^[0-9]+$ ]] || continue
-      VRAM_USED_MB=$((VRAM_USED_MB + usage_u))
-      VRAM_FREE_MB=$((VRAM_FREE_MB + usage_f))
+      VRAM_USED_MB="$usage_u"
+      VRAM_FREE_MB="$usage_f"
       HAVE_VRAM_USAGE=1
     done <<< "$usage_out"
   fi
@@ -471,7 +458,7 @@ else
   fi
 fi
 VRAM_GB=$(( (VRAM_MB + 512) / 1024 ))
-VRAM_USED_GB=""; VRAM_FREE_GB=""; VRAM_BUSY=false; VRAM_WARNING=""
+VRAM_NEED_GB=null; VRAM_USED_GB=""; VRAM_FREE_GB=""; VRAM_BUSY=false; VRAM_WARNING=""
 if [ "$HAVE_VRAM_USAGE" = 1 ]; then
   VRAM_USED_GB="$(awk -v mb="$VRAM_USED_MB" 'BEGIN{printf "%.1f", mb / 1024}')"
   VRAM_FREE_GB="$(awk -v mb="$VRAM_FREE_MB" 'BEGIN{printf "%.1f", mb / 1024}')"
@@ -571,22 +558,31 @@ if [ -n "$MODEL_ID" ]; then
   else
     TEXT="装 Strata 和 ${LABEL}：要下载约 $(ceil "$TOTAL_GB") GB，按每分钟约 ${per_min} GB 算要 ${DL_MIN} 分钟；装依赖、准备模型和首次加载再约 ${PREP_MIN} 分钟，合计约 ${MINUTES} 分钟。磁盘要留 ${DISK_NEED} GB。"
     [ "$LOW_RAM" = 1 ] && TEXT="${TEXT}内存 ${MEM_GB} GB 比这个模型要的 ${NEED_GB} GB 少，Strata 会从硬盘读一部分专家，回答会慢一些。"
-    [ "$VRAM_GB" -lt 12 ] && [ "$UNIFIED" = 0 ] && TEXT="${TEXT}显存不到 12 GB：能跑，但大部分专家在 CPU 上算，比较慢。"
+    [ "$VRAM_GB" -lt 12 ] && [ "$UNIFIED" = 0 ] && TEXT="${TEXT}显存不到 12 GB，回答可能较慢。"
     [ "$VENDOR" = amd ] && TEXT="${TEXT}AMD 显卡走 HIP 引擎。"
   fi
-  # 实机显存占用：显卡已经被别的服务（例如已在跑的 vLLM）占满时，计划不能只说「能装」，要把现状和下一步说清楚
-  if [ "$HAVE_VRAM_USAGE" = 1 ] && [ "$IS_MAC" = 0 ] && [ "$VRAM_MB" -gt 0 ]; then
-    vram_total_mb=$((VRAM_USED_MB + VRAM_FREE_MB))
-    if [ "$vram_total_mb" -gt 0 ]; then
-      vram_total_gb="$(awk -v mb="$vram_total_mb" 'BEGIN{printf "%.1f", mb / 1024}')"
-      vram_pct="$(awk -v u="$VRAM_USED_MB" -v t="$vram_total_mb" 'BEGIN{printf "%d", (t > 0 ? u * 100 / t : 0)}')"
-      vram_plan_need="$(awk -v dl="$DL_GB" -v v="$VRAM_GB" 'BEGIN{printf "%.1f", (dl < v ? dl : v)}')"
-      if [ "$vram_pct" -gt 70 ] || [ "$(calc "$VRAM_FREE_GB < $vram_plan_need * 0.5")" = 1 ]; then
-        VRAM_BUSY=true
-        VRAM_WARNING="当前 GPU 显存已被占用 ${VRAM_USED_GB} / ${vram_total_gb} GB（${vram_pct}%），只剩 ${VRAM_FREE_GB} GB；要装的 ${LABEL} 约需 $(ceil "$TOTAL_GB") GB 显存。建议直接连接正在运行的引擎，或先停掉占用显存的引擎再安装这个 $(ceil "$TOTAL_GB") GB 的模型。"
-        TEXT="${TEXT}${VRAM_WARNING}"
-      fi
+  if [ "$UNIFIED" = 0 ]; then
+    # Strata setup.py: low_ram_gpu_gb / low_ram_fits / kv_streaming_wanted / parallel_slot_gb。
+    # 骨干、缓冲和 32K 缓存约 5 GB，草稿层 1 GB。专家优先放内存，长上下文和并行另算。
+    VRAM_NEED_GB="$(awk -v vram="$VRAM_MB" -v ram="$MEM_GB" -v need="$NEED_GB" -v arena="$ARENA_GB" -v ctx="$CONTEXT" -v n="$PARALLEL" '
+      BEGIN {
+        kv = 13 * 1056 / 1e9
+        resident = (ctx >= 65536 && ram >= need + ctx * kv + 1) ? 32768 : ctx
+        experts = arena - (ram > 6 ? ram - 6 : 0)
+        extra_kv = (resident > 32768 ? resident - 32768 : 0) * kv
+        slots = (n > 1 ? (n > 8 ? 8 : n) : 0) * (resident * 12 * 1056 / 1e9 + 0.17)
+        # Strata 默认在 24 GB 档及以上使用 GPU 图片编码器，预留 700 MiB。
+        vision = (vram >= 23.5 * 1024 ? 700 / 1024 : 0)
+        tenths = (6 + vision + extra_kv + slots + (experts > 0 ? experts : 0)) * 10
+        printf "%.1f", (int(tenths) + (tenths > int(tenths))) / 10
+      }')"
+    if [ "$VRAM_MB" -gt 0 ] && [ "$(calc "$VRAM_MB < $VRAM_NEED_GB * 1024")" = 1 ]; then
+      VRAM_WARNING="预计需显存 ${VRAM_NEED_GB} GB，这张显卡只有 ${VRAM_GB} GB。请改用更小的模型。"
+    elif [ "$HAVE_VRAM_USAGE" = 1 ] && [ "$(calc "$VRAM_FREE_MB < $VRAM_NEED_GB * 1024")" = 1 ]; then
+      VRAM_BUSY=true
+      VRAM_WARNING="显存已被占用 ${VRAM_USED_GB} GB，只剩 ${VRAM_FREE_GB} GB，预计需 ${VRAM_NEED_GB} GB。请先释放显存再安装。"
     fi
+    TEXT="${TEXT}${VRAM_WARNING:-预计需显存 ${VRAM_NEED_GB} GB。}"
   fi
   if [ "$DISK_GB" -lt "$DISK_NEED" ]; then plan_fail "磁盘只剩 ${DISK_GB} GB，装 ${LABEL} 要约 ${DISK_NEED} GB" disk; fi
 fi
@@ -601,8 +597,8 @@ if [ "$PLAN_ONLY" = 1 ]; then
     "$([ "$ALREADY" = 1 ] && echo true || echo false)" "$(json_str "$TEXT")" "$(json_str "$REASON")" \
     "$(json_str "$PLATFORM")" "$(json_str "$BACKEND")" "$(json_str "$VENDOR")" "$([ "$UNIFIED" = 1 ] && echo true || echo false)" "$CONTEXT" "$(json_str "$SERVICE")" \
     "$(json_str "$CLASS")" "$(json_str "$NEXT")"
-  printf ',"vram_used_gb":%s,"vram_free_gb":%s,"vram_busy":%s,"vram_warning":%s}\n' \
-    "${VRAM_USED_GB:-null}" "${VRAM_FREE_GB:-null}" "$VRAM_BUSY" "$(json_str "$VRAM_WARNING")"
+  printf ',"vram_need_gb":%s,"vram_used_gb":%s,"vram_free_gb":%s,"vram_busy":%s,"vram_warning":%s}\n' \
+    "$VRAM_NEED_GB" "${VRAM_USED_GB:-null}" "${VRAM_FREE_GB:-null}" "$VRAM_BUSY" "$(json_str "$VRAM_WARNING")"
   exit 0
 fi
 if [ -z "$MODEL_ID" ]; then
@@ -634,6 +630,75 @@ write_marker() {  # $1 服务种类 $2 服务名 $3 服务文件
     "$(json_str "$PRESET")" "$(json_str "$SMODEL")" "$PORT" "$(json_str "$1")" "$(json_str "$2")" "$(json_str "$3")" "$(json_str "$(date '+%F %T')")" > "$MARKER"
 }
 
+# 下载单独成组，安装器仍留在 Core 取消的原进程组里。macOS 的 Bash 3.2 也支持
+# set -m；只在起子任务时打开，监视循环及它的 sleep 不得进入下载组。
+DOWNLOAD_PID=""
+INSTALL_FILE=""
+stop_download() {
+  local pgid="$DOWNLOAD_PID" i=0
+  if [ -n "$pgid" ]; then
+    if kill -TERM -- "-$pgid" 2>/dev/null; then
+      while kill -0 -- "-$pgid" 2>/dev/null && [ "$i" -lt 10 ]; do
+        sleep 0.1
+        i=$((i + 1))
+      done
+      if kill -0 -- "-$pgid" 2>/dev/null; then kill -KILL -- "-$pgid" 2>/dev/null || true; fi
+    fi
+    wait "$pgid" 2>/dev/null || true
+    # 组长可能已先退出。等本组最后一个仍能运行的后代消失后再发布 FAILURE。
+    while kill -0 -- "-$pgid" 2>/dev/null &&
+      ps -axo pgid=,stat= | awk -v g="$pgid" '$1 == g && $2 !~ /^Z/ {live=1} END {exit !live}'; do
+      sleep 0.05
+    done
+    DOWNLOAD_PID=""
+  fi
+  if [ -n "$INSTALL_FILE" ]; then rm -f "$INSTALL_FILE"; INSTALL_FILE=""; fi
+}
+trap stop_download EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
+
+fetch_terminal() {
+  curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 "$FEED/install.sh" -o "$INSTALL_FILE" || return $?
+  STRATA_FEED="$FEED" STRATA_DATA_DIR="$DATA_DIR" STRATA_BIN_DIR="$BIN_DIR" TMPDIR="$STATE_DIR" sh "$INSTALL_FILE"
+}
+
+run_download() {
+  local stage="$1" tick="$2" total="$3" extra="$4" rc=0 why cls subject
+  local offset
+  offset="$(wc -c <"$LOG")"
+  shift 4
+  set -m
+  (set +m; "$@") >>"$LOG" 2>&1 &
+  DOWNLOAD_PID=$!
+  set +m
+  if ! watch_dl "$DOWNLOAD_PID" "$stage" "$tick" "$total" "$extra"; then
+    subject="下载模型"
+    if [ "$stage" = download ]; then
+      # 目录增长只能说明下载停滞；仅当本组正在请求清单时才具体归因。
+      subject="获取引擎版本清单或下载安装包"
+      if ps -ww -axo pgid=,command= | awk -v g="$DOWNLOAD_PID" '$1 == g && /\/install-manifest[.]txt/ {hit=1} END {exit !hit}'; then
+        subject="获取引擎版本清单"
+      elif [ ! -s "$INSTALL_FILE" ]; then subject="获取引擎安装程序"; fi
+    fi
+    stop_download
+    die_c network "${subject}超时。"
+  fi
+  wait "$DOWNLOAD_PID" || rc=$?
+  if [ "$rc" != 0 ]; then
+    stop_download
+    why="$(tail -c "+$((offset + 1))" "$LOG" | tail -n 12)"
+    cls="$(classify "$why")"
+    if [ "$stage" = download ]; then
+      [ "$cls" != network ] || die_c network "未能获取引擎版本清单或安装包。"
+      die_c "$cls" "引擎安装包未能安装。"
+    fi
+    die_c "$cls" "模型文件未能安装。"
+  fi
+  DOWNLOAD_PID=""
+}
+
 # ---- terminal：装 Strata Terminal（官方一行安装，不要 root，只写 ~/.local；包只从 GitHub 拿）----
 step terminal "安装 Strata Terminal 到 ${DATA_DIR}"
 if [ "${ENGINE_FAKE_INSTALL:-0}" = 1 ]; then
@@ -642,27 +707,15 @@ elif [ -x "$STRATA" ]; then
   say "  已有 $("$STRATA" --version 2>/dev/null || echo strata)，跳过"
 else
   for c in curl tar; do command -v "$c" >/dev/null || die_c unknown "缺少 ${c}"; done
-  # 一次 install.sh 要下 Terminal 包、解压、把 strata 放进 ${BIN_DIR}；原来这一段在前台跑、输出直丢 stdout，
-  # 几分钟里前端只能看到一句 STEP:start:terminal。改成后台跑 + watch_dl 盯落盘：
-  # 输出进 ${LOG}（和 model 段同一份，失败时取最后一条报错），stdout 只留 STEP / PROGRESS 协议行。
-  # curl 必须带连接 / 总时限：原来只有一个裸 curl，被 GFW 对 objects.githubusercontent.com 的 RST / 黑洞卡了 7 分钟，
-  # 前端一直显示「安装中」，用户什么都看不到。--connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2
-  # 让它在 40 秒内要么拿到 1 KB 的 install.sh，要么带着 curl (56) 的原文失败。
-  INSTALL_CMD="curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 '${FEED}/install.sh' -o /tmp/strata-install.sh && STRATA_FEED='${FEED}' STRATA_DATA_DIR='${DATA_DIR}' STRATA_BIN_DIR='${BIN_DIR}' sh /tmp/strata-install.sh"
   if [ "$DRY_RUN" = 1 ]; then
-    say "  [dry-run] sh -c \"${INSTALL_CMD}\" >>${LOG}"
-    say "  [dry-run] 每 ${DL_PROGRESS_S}s 一行 PROGRESS（stage=download，只报已下和速度：这一段上游没给总大小）"
+    say "  [dry-run] curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 --retry-delay 2 $FEED/install.sh"
+    say "  [dry-run] 每 ${DL_PROGRESS_S}s 一行 PROGRESS（stage=download）"
   else
     mkdir -p "$STATE_DIR/logs"
-    echo "==> $(date '+%F %T') sh -c \"${INSTALL_CMD}\"" >>"$LOG"
-    sh -c "$INSTALL_CMD" >>"$LOG" 2>&1 &
-    pid=$!
-    if ! watch_dl "$pid" "$(stage_of terminal)" "$DL_PROGRESS_S" ""; then
-      kill -TERM "$pid" 2>/dev/null || true
-      die_c network "下载 Strata 安装脚本卡住了：连续 ${ENGINE_STALL_S:-120} 秒没有任何字节增长。换网络、检查代理，或把 STRATA_FEED 指到国内镜像（默认从 ${FEED} 下）后再点重试"
-    fi
-    rc=0; wait "$pid" || rc=$?
-    [ "$rc" = 0 ] || die_net_curl "装 Strata Terminal 没成功（从 ${FEED} 下载或解压失败，退出码 ${rc}）：$(tail -1 "$LOG" 2>/dev/null | cut -c1-260)"
+    INSTALL_FILE="$(mktemp "$STATE_DIR/strata-install.XXXXXX")"
+    echo "==> $(date '+%F %T') 安装 Strata Terminal" >>"$LOG"
+    run_download download "$DL_PROGRESS_S" "" 0 fetch_terminal
+    rm -f "$INSTALL_FILE"; INSTALL_FILE=""
   fi
 fi
 export PATH="$BIN_DIR:$PATH"
@@ -694,19 +747,7 @@ if [ "$DRY_RUN" = 1 ]; then
 else
   mkdir -p "$STATE_DIR/logs"
   echo "==> $(date '+%F %T') $STRATA $INSTALL_VERB ${INSTALL_ARGS[*]}" >>"$LOG"
-  "$STRATA" "$INSTALL_VERB" "${INSTALL_ARGS[@]}" >>"$LOG" 2>&1 &
-  pid=$!
-  # 权重下到哪由 Strata 决定（数据目录 / HF_HOME / 三处默认缓存都可能），watch_dl 里用 watch_kb 把这些目录一起盯
-  if ! watch_dl "$pid" "$(stage_of model)" "$PROGRESS_S" "$TOTAL_GB" "$PREP_MIN"; then
-    kill -TERM "$pid" 2>/dev/null || true
-    die_c network "下载模型卡住了：连续 ${ENGINE_STALL_S:-300} 秒没有任何字节增长（不是慢）。检查网络 / 代理，或换个下载源（SOURCE=huggingface/modelscope）后点重试，已经下好的部分会接着下"
-  fi
-  rc=0; wait "$pid" || rc=$?
-  if [ "$rc" != 0 ]; then
-    why="$(grep -iE 'error|fail|not enough|refus|denied|cannot|needs|unsupported|no space' "$LOG" 2>/dev/null | tail -1 | cut -c1-240 || true)"
-    [ -n "$why" ] || why="$(tail -1 "$LOG" 2>/dev/null | cut -c1-240 || true)"
-    die_c "$(classify "$why")" "strata ${INSTALL_VERB} 没成功（退出码 ${rc}）：${why:-没有输出}；完整日志在 ${LOG}。重试会接着已经下好的部分继续"
-  fi
+  run_download model "$PROGRESS_S" "$TOTAL_GB" "$PREP_MIN" "$STRATA" "$INSTALL_VERB" "${INSTALL_ARGS[@]}"
 fi
 
 # 引擎：Linux 的 strata install 自己会拉；上游按显卡挑包（CUDA12/13、HIP 的 rx6000/7900/9070/halo、SYCL），装完用 update --check 确认，没有才补一次 strata update（先试起一遍才切换）
@@ -718,7 +759,7 @@ if [ "$FLOW" = install ] && [ "$DRY_RUN" = 0 ]; then
     say "  strata install 没带上引擎，补一次 strata update"
     echo "==> $(date '+%F %T') $STRATA update --yes --no-control" >>"$LOG"
     "$STRATA" update --yes --no-control >>"$LOG" 2>&1 \
-      || die_c "$(classify "$(grep -iE 'error|fail|no engine|not supported|problem' "$LOG" | tail -1 | cut -c1-240)")" "引擎没装上（strata update 失败）：$(tail -1 "$LOG" | cut -c1-200)；完整日志在 ${LOG}"
+      || die_c "$(classify "$(grep -iE 'error|fail|no engine|not supported|problem' "$LOG" | tail -1 | cut -c1-240)")" "引擎更新失败。"
   fi
 elif [ "$FLOW" = install ]; then
   say "  [dry-run] $STRATA update --check --json；引擎没装就再跑 $STRATA update --yes --no-control"

@@ -174,8 +174,10 @@ function OptionCard({ p, busy, onOption, onOptionText }: { p: Presentation; busy
   const free = optionFreeInput(d)
   const [draft, setDraft] = useState('')
   const [sent, setSent] = useState<string | null>(null) // 已经打出去的那句：先本地置灰防连点，失败再清掉
+  const [failedPick, setFailedPick] = useState<string | null>(null) // 上一次点选失败留下的服务端乐观态：不拿它永久锁死卡片
   if (!rows.length && !free) return null // 没有可点的选项、也不收自由输入，就不画（不出空卡片 / 占位）
-  const picked = st?.selectedText ?? (st?.selectedIndex ? optText(d.options?.[st.selectedIndex - 1]) : undefined)
+  const rawPicked = st?.selectedText ?? (st?.selectedIndex ? optText(d.options?.[st.selectedIndex - 1]) : undefined)
+  const picked = rawPicked && (rawPicked !== failedPick || !!st?.selectedAt) ? rawPicked : undefined
   const pending = !!picked && !st?.selectedAt
   const answered = picked ?? sent ?? ''
   // 已答（点了 / 打了）或正在回复：按钮和输入框都停；自由输入刚打出去、Core 还没回话时按钮只转圈
@@ -194,7 +196,11 @@ function OptionCard({ p, busy, onOption, onOptionText }: { p: Presentation; busy
       {rows.map(({ i, text, optionId }) => {
         const sel = st?.selectedIndex ? st.selectedIndex === i + 1 : picked === text
         return <button key={i} type="button" className={`opt sq ${sel ? 'sel' : ''}`} aria-pressed={sel} aria-busy={sel && pending} disabled={locked}
-          onClick={() => { if (answered || busy || !p.presentation_id) return; onOption(p.presentation_id, i + 1, text, optionId).catch(fail) }}>
+          onClick={() => {
+            if (answered || busy || !p.presentation_id) return
+            setFailedPick(null)
+            onOption(p.presentation_id, i + 1, text, optionId).catch((err) => { setFailedPick(text); fail(err) })
+          }}>
           <span className="grow">{text}</span>
           {sel && <span className="opt-mark">{pending ? <span className="spin xs" aria-label={tr('正在发送')} /> : <Icon name="check" size={16} />}</span>}
         </button>
@@ -219,7 +225,9 @@ function OptionCard({ p, busy, onOption, onOptionText }: { p: Presentation; busy
 function ListCard({ p, busy, onList }: { p: Presentation; busy: boolean; onList: CardActions['onList'] }) {
   const d = p.data || {}
   const st = p.state
-  const picked: number | undefined = st?.selectedIndex
+  const [failedPick, setFailedPick] = useState<number | null>(null)
+  const rawPicked: number | undefined = st?.selectedIndex
+  const picked: number | undefined = rawPicked && (rawPicked !== failedPick || !!st?.selectedAt) ? rawPicked : undefined
   const items: any[] = Array.isArray(d.items) ? d.items : []
   const cap = typeof d.items_shown === 'number' && isFinite(d.items_shown) ? Math.max(0, d.items_shown) : items.length
   const more = typeof d.items_more === 'number' && isFinite(d.items_more) ? Math.max(0, d.items_more) : Math.max(0, items.length - cap)
@@ -238,7 +246,11 @@ function ListCard({ p, busy, onList }: { p: Presentation; busy: boolean; onList:
             const sel = picked === i + 1
             const off = (picked != null && !sel) || (picked == null && busy)
             return <li key={i}><button type="button" className={`pc-item ${sel ? 'sel' : ''}`} disabled={off} aria-pressed={sel}
-              onClick={() => { if (picked != null || busy || !p.presentation_id) return; onList(p.presentation_id, i + 1, send).catch(fail) }}>
+              onClick={() => {
+                if (picked != null || busy || !p.presentation_id) return
+                setFailedPick(null)
+                onList(p.presentation_id, i + 1, send).catch((err) => { setFailedPick(i + 1); fail(err) })
+              }}>
               {body}{sel ? (st?.selectedAt ? <Icon name="check" size={16} /> : <span className="spin xs" />) : <Icon name="chev" size={16} />}</button></li>
           }
           return <li key={i}><div className="pc-item static">{body}</div></li>
@@ -355,9 +367,12 @@ function IdeaChatCard({ d }: { d: any }) {
   const bs = d.build_status
   useEffect(() => { setDoing(false) }, [bs, d.session_id]) // Core 推来新状态（delta.presentation update）后按钮按新状态出，不再卡在转圈
   const start = async () => {
+    if (doing) return
     setDoing(true)
     try {
       const r = await c.request<{ session_id: string }>('ideas.execute', { idea_id: d.idea_id })
+      if (!r?.session_id) throw new Error('bad_shape')
+      setDoing(false)
       go('chat', { s: r.session_id })
     } catch (e) {
       setDoing(false)

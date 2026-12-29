@@ -24,6 +24,7 @@ from urllib.parse import unquote, urlsplit
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ..base import locale
 from ..compute_share import codes as _codes
 from . import share_relay
 
@@ -51,7 +52,7 @@ CONNECT_S = 6.0
 # 通道允许签名时间差 300 秒（relay/share/worker.js SKEW）；比它小一截（留给网络来回）才算「这台电脑的时间真不准」
 CLOCK_SKEW_S = 240.0
 UNREACHABLE = "连不上通道，请检查网络后重试"
-CLOCK_OFF = "这台电脑的日期和时间不准，请在系统设置里把日期和时间改成自动，再重试"
+CLOCK_OFF = "Agent Computer 的日期和时间不准，请在系统设置里开启自动校时后重试。"
 SLOW = "通道 {0} 秒没回应"  # 怎么办由端上按 code（timeout）接着说
 
 
@@ -204,10 +205,10 @@ def parse_error(status: int, text: str) -> tuple[str, str, str | None]:
     return f"http_{status}", f"通道返回 HTTP {status}", None
 
 
-RELAY_DOWN = "通道暂时用不了（不是对方离线），稍后自动再试"
+RELAY_DOWN = "共享通道暂时不可用，请稍后再试。"
 # 一次性算力链接已经被别人兑换过（默认人数 1）。中继本地先拦时说「这个共享的人数满了」，分享方 Core 也会回自己的原话；
 # 两种都不如直接说清该怎么办：这条链接不要再试了，找分享的人再生成一条。
-ONE_SHOT_TAKEN = "这个算力链接已经不能再兑换了：一条链接只给一台设备，已经有别的设备兑换过（默认 30 天到期）。要用就请分享的人再生成一条新链接"
+ONE_SHOT_TAKEN = "一条链接只给一台设备。此链接已被使用，请对方再生成一条新链接。"
 # 分享方 Core 自己判的额度类原因（429 → 中继 owner_limit + reason）：只读这个码，不读 message 里的话（规矩《共享额度兑换》漏洞 1；老版本分享方 / 通道不给码就是通用 owner_limit，不去猜）
 OWNER_REASONS = ("daily_limit", "total_limit", "owner_quota_short", "no_model")
 
@@ -218,17 +219,43 @@ def state_code(state: str | None, reason: str | None = None) -> str | None:
     return "owner_quota_short" if state == "owner_limit" and reason == "owner_quota_short" else state
 
 
-def refine(status: int, code: str, msg: str, reason: str | None = None) -> tuple[str, str]:
-    """中继错误码再细分：owner_limit 带 daily_limit / total_limit 原因码就归到该码；不是中继错误格式的 429 / 5xx = 中继整体用不了（relay_down）。message 原样给用户，不改写。
-    唯一的改写：redeemers_full（一次性链接已经有设备兑过）换成说清「一条链接只给一台设备、要请对方再生成一条」的话——
-    中继那句「这个共享的人数满了」和分享方 Core 的「一次性…已经有人兑换过了」都对，但对用户都得补上下一步。"""
+def share_error_text(code: str, lang: str, reason: str | None = None) -> str:
+    """只展示本地按错误码生成的说明。中继返回的原文可能包含调试信息。"""
+    from .model_errors import SHARE_CODES, message
+
+    if code == "owner_limit" and reason in OWNER_REASONS:
+        code = reason
+    texts = {
+        "wrong_code": ("口令不对", "Check the compute code and try again."),
+        "bad_code": ("口令格式不对", "Enter a valid compute link or code."),
+        "no_relay": ("请在 设置 › 模型 › 共享算力 中设置通道。", "Set up a channel in Settings › Models › Shared compute."),
+        "clock": (CLOCK_OFF, "The clock on the Agent Computer is off. Turn on automatic date and time and try again."),
+        "unreachable": (UNREACHABLE, "Could not reach the sharing service. Check the Agent Computer’s connection and try again."),
+        "relay_down": (RELAY_DOWN, "The sharing service is unavailable. Try again later."),
+        "redeemers_full": (ONE_SHOT_TAKEN, "Another device has used this single-device link. Ask for a new link."),
+        "pending": ("已发给对方确认，同意后自动生效", "Waiting for approval. The share will start once approved."),
+        "bad_response": ("无法读取共享信息，请稍后再试。", "Could not read the share information. Try again later."),
+        "owner_offline": ("分享方现在不在线", "The person sharing is offline."),
+        "owner_quota_short": ("剩余额度不够这次请求", "The remaining allowance is too small for this request."),
+        "kicked": ("分享方已把你移出这个共享", "You were removed from this share."),
+        "revoked": ("分享方已停止这个共享", "The owner stopped sharing."),
+        "daily_limit": ("今天的额度已用完", "Today’s allowance has been used up."),
+        "no_model": ("分享方暂无可用模型。", "The person sharing has no available model."),
+    }
+    if code in texts:
+        return texts[code][lang == "en"]
+    return message(SHARE_CODES.get(code, "share_error"), lang)
+
+
+def refine(status: int, code: str, msg: str, reason: str | None = None, *, lang: str = "zh") -> tuple[str, str]:
+    """只按中继的稳定码细分原因。超时时长由本地计时生成。"""
     if code == "owner_limit" and reason in ("daily_limit", "total_limit"):
-        return reason, msg
-    if code == "redeemers_full":
-        return code, ONE_SHOT_TAKEN
+        code = reason
     if code.startswith("http_") and (status == 429 or status >= 500):
-        return "relay_down", RELAY_DOWN
-    return code, msg
+        code = "relay_down"
+    if code == "timeout" and status == 0:
+        return code, msg
+    return code, share_error_text(code, lang, reason)
 
 
 def until_tomorrow(now: float | None = None) -> float:
@@ -320,7 +347,7 @@ class ShareRelay:
                     deadline: float | None = None) -> dict:
         """deadline：loop.time() 的截止点（用户在等的调用用 INTERACTIVE_S 算），到点不再重试，回 timeout / unreachable 和能照着做的话。"""
         if not relay:
-            raise ShareError("no_relay", "还没设置通道：到 设置 › 模型 › 共享算力 填通道地址，或清空回到默认通道")
+            raise ShareError("no_relay", share_error_text("no_relay", locale.effective(self.app)))
         raw = json.dumps(body, ensure_ascii=False).encode() if body is not None else b""
         sign_path = urlsplit(relay).path.rstrip("/") + path
         loop = asyncio.get_running_loop()
@@ -350,33 +377,34 @@ class ShareRelay:
                     await asyncio.sleep(RETRY_S[attempt])
                     continue
                 if isinstance(e, httpx.TimeoutException) and not isinstance(e, httpx.ConnectTimeout):  # 连上了但一直不回
-                    raise ShareError("timeout", SLOW.format(round(loop.time() - t0))) from e
+                    slow = "No response from the sharing service after {0} seconds." if locale.effective(self.app) == "en" else SLOW
+                    raise ShareError("timeout", slow.format(round(loop.time() - t0))) from e
                 log.info("共享算力：连不上分享通道（%s）", type(e).__name__)  # 异常类名只进日志，不给用户看（ConnectTimeout 之类对用户没意义）
-                raise ShareError("unreachable", UNREACHABLE) from e
+                raise ShareError("unreachable", share_error_text("unreachable", locale.effective(self.app))) from e
             if r.status_code >= 400:
-                code, msg, reason = parse_error(r.status_code, self._text(r))
+                code, _, reason = parse_error(r.status_code, self._text(r))
                 if code == "bad_signature":
                     # 通道对「时间差超过 300 秒 / nonce 重复 / 签名不对」都回 bad_signature，不能一律说成「时间不准」（11-15 sunny：Mac 与它只差 2 秒也被这么说）。
                     # 只有响应头 Date 和本机差得多才说时钟；否则当一次网络抖动：新 nonce 重签再试，试完还不行说「连不上，再试一次」
                     skew = clock_skew(r.headers)
                     if skew is not None and abs(skew) > CLOCK_SKEW_S:
-                        raise ShareError("clock", CLOCK_OFF, r.status_code)
+                        raise ShareError("clock", share_error_text("clock", locale.effective(self.app)), r.status_code)
                     log.info("共享算力：分享通道回 bad_signature，本机与通道时间差 %s 秒，不是时钟问题", "未知" if skew is None else round(skew))
                     if more and left() > RETRY_S[attempt] + 2:
                         await asyncio.sleep(RETRY_S[attempt])
                         continue
-                    raise ShareError("unreachable", UNREACHABLE, r.status_code)
+                    raise ShareError("unreachable", share_error_text("unreachable", locale.effective(self.app)), r.status_code)
                 if r.status_code in (502, 503, 504) and code not in DEAD and code != "owner_offline" and more and left() > RETRY_S[attempt] + 2:
                     await asyncio.sleep(RETRY_S[attempt])
                     continue
-                err = ShareError(code, msg, r.status_code)
+                err = ShareError(code, share_error_text(code, locale.effective(self.app), reason), r.status_code)
                 err.reason = reason
                 raise err
             break
         try:
             return json.loads(self._text(r))
         except ValueError as e:
-            raise ShareError("bad_response", "通道返回的不是 JSON") from e
+            raise ShareError("bad_response", share_error_text("bad_response", locale.effective(self.app))) from e
 
     async def redeem(self, code: str, name: str | None = None, relay: str | None = None, user: str | None = None,
                      deadline: float | None = None) -> dict:
@@ -388,7 +416,7 @@ class ShareRelay:
         认不出直接 bad_code（端上按码提示「口令格式不对」），一个网络请求都不发。"""
         code = find_code(code)
         if not code:
-            raise ShareError("bad_code", "口令格式不对")
+            raise ShareError("bad_code", share_error_text("bad_code", locale.effective(self.app)))
         body: dict = {"code": code}
         if name:
             body["name"] = name[:40]
@@ -397,12 +425,12 @@ class ShareRelay:
         relay = (relay or self.relay_url()).rstrip("/")
         res = await self._call("POST", relay, "/share/redeem", body, deadline=deadline)
         if isinstance(res.get("error"), dict) and res["error"].get("code") == "pending":  # 202：分享方开了「要我同意」
-            e = ShareError("pending", str(res["error"].get("message") or "已发给对方确认，同意后自动生效"), 202)
+            e = ShareError("pending", share_error_text("pending", locale.effective(self.app)), 202)
             exp = res.get("expires_at")
             e.expires_at = float(exp) / (1000 if float(exp) > 1e11 else 1) if isinstance(exp, (int, float)) else None
             raise e
         if not res.get("token"):
-            raise ShareError("bad_response", "通道没有返回会话凭据")
+            raise ShareError("bad_response", share_error_text("bad_response", locale.effective(self.app)))
         return {**res, "relay": relay}
 
     async def peek(self, code: str, relay: str | None = None, deadline: float | None = None) -> dict:
@@ -412,7 +440,7 @@ class ShareRelay:
         也同 redeem：只认 find_code 认出来的，认不出直接 bad_code，不把原文往下送（见 redeem 的说明）。"""
         code = find_code(code)
         if not code:
-            raise ShareError("bad_code", "口令格式不对")
+            raise ShareError("bad_code", share_error_text("bad_code", locale.effective(self.app)))
         relay = (relay or self.relay_url()).rstrip("/")
         try:
             res = await self._call("POST", relay, "/share/peek", {"code": code}, deadline=deadline)
@@ -421,7 +449,7 @@ class ShareRelay:
                 raise ShareError("no_peek", str(e), e.status) from e
             raise
         if not res.get("share_id"):
-            raise ShareError("bad_response", "通道没有返回分享信息")
+            raise ShareError("bad_response", share_error_text("bad_response", locale.effective(self.app)))
         return {**res, "relay": relay}
 
     async def quota(self, relay: str, token: str) -> dict:

@@ -304,7 +304,7 @@ function ArtifactList({ s, setS, kind, setKind }: { s: string; setS: (value: str
           <div key={a.artifact_id} role="listitem" className={`art-card${fading === a.artifact_id ? ' fading' : ''}`} onContextMenu={ctx(a)}>
             <button className="art-open" title={a.title} onClick={() => openArtifact(a.artifact_id, seedOf(a))}>
               <Canvas a={a}>{pinMark(a)}</Canvas>
-              <span className="art-text"><span className="t-card-title art-title2"><Hl text={a.title} ts={ts} /></span><span className="t-caption ell">{sub(a)}</span></span>
+              <span className="art-text"><span className="t-card-title"><Hl text={a.title} ts={ts} /></span><span className="t-caption">{sub(a)}</span></span>
             </button>
             {menu(a)}
           </div>
@@ -319,8 +319,8 @@ function ArtifactList({ s, setS, kind, setKind }: { s: string; setS: (value: str
             <button className="art-open" title={a.title} onClick={() => openArtifact(a.artifact_id, seedOf(a))}>
               <FileBadge ext={a.ext ?? ''} type={typeOf(a)} size={36} />
               <span className="art-text">
-                <span className="art-line"><span className="t-card-title ell"><Hl text={a.title} ts={ts} /></span>{pinMark(a)}</span>
-                <span className="t-caption ell">{sub(a)}</span>
+                <span className="art-line"><span className="t-card-title"><Hl text={a.title} ts={ts} /></span>{pinMark(a)}</span>
+                <span className="t-caption">{sub(a)}</span>
               </span>
             </button>
             {menu(a)}

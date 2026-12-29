@@ -1,4 +1,4 @@
-// 设置 › 用我自己的机器 › 手机代装（同 web pages/AddServer.tsx、Mac InstallProgressView / ReadyView）：
+// 设置 › Agent Computer › 手机代装（同 web pages/AddServer.tsx、Mac InstallProgressView / ReadyView）：
 // 表单（「服务器」一格 + 密码：`ssh user@host -p 2222` / `user@host:2222` / `host` 都认，没写用户按 root、没写端口按 22，解析在 ownmachine/SshTarget.kt）
 // → 进度（固定 6 步，每步预计用时，当前步假进度条，完成打勾、自动前进；失败给原因 + 重试）→ 就绪页。表单下方另有「已经在服务器上装好了？扫终端里的二维码」（复用 JoinScan）和「复制给 AI 助手，让它帮我装好」（AgentPrompt.kt）。
 // 不出现终端命令；除服务器这一格外不要求填地址 / 模型名 / 协议 / 端口。密码只在这一页的内存里（不进 saved state、不存盘），重试回表单时还在。
@@ -194,14 +194,9 @@ private fun SshProgress(p: InstallProgress?, failed: Boolean, onRetry: () -> Uni
         }
     }
     if (failed) {
-        val msg = InstallSteps.errorTextRes(p?.code)?.let { tr(it) } ?: p?.error.orEmpty()
+        val msg = p?.error ?: tr(InstallSteps.errorTextRes(p?.code) ?: R.string.oms_msg_failed)
         Text(msg, style = MuseType.body, color = Muse.destructive, modifier = Modifier.padding(top = 14.dp))
-        // 短说明之外，脚本 / 安装器给的具体原因也列出来（比如 commandFailed 时就是脚本的中文原因，上面已经是它，不重复）
-        val detail = p?.error?.takeIf { it.isNotBlank() && it != msg }
-        if (detail != null) Text(detail, style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(top = 6.dp))
         if (onTrustNewKey != null) {
-            // 指纹变了：说清两种可能，用户确认是自己重装的才继续（原则 10：交给用户，确认后从原地接着做）
-            Text(tr(R.string.oms_fp_explain), style = MuseType.caption, color = Muse.textSecondary, modifier = Modifier.padding(top = 6.dp))
             Button(onClick = onTrustNewKey, modifier = Modifier.padding(top = 12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Muse.accent, contentColor = Muse.surface)) { Text(tr(R.string.oms_fp_continue)) }
             TextButton(onClick = onRetry) { Text(tr(R.string.oms_fp_back)) }
@@ -283,8 +278,9 @@ private fun SshReady(onStart: () -> Unit, onModelSetup: (() -> Unit)?) {
             val r = runCatching {
                 g.client.request("models.adopt", buildJsonObject { put("base_url", c.baseUrl); c.model?.let { put("model", it) } }, timeoutMs = 120_000)
             }
-            val err = r.fold({ ReadyChecks.adoptError(it) }, { userMessage(it) })
-            if (err == null) { auto = null; timedOut = false; readModels() } else adoptErr = err.ifBlank { tr(R.string.oms_adopt_failed) }
+            if (r.isSuccess && ReadyChecks.adoptError(r.getOrThrow()) == null) {
+                auto = null; timedOut = false; readModels()
+            } else adoptErr = tr(R.string.oms_adopt_failed)
         } finally { adopting = null }
     }
 
@@ -314,7 +310,6 @@ private fun SshReady(onStart: () -> Unit, onModelSetup: (() -> Unit)?) {
             null -> if (checked) RowVal(OmMark.UNKNOWN, tr(R.string.oms_val_unverified_fmt, tr(R.string.oms_reason_offline))) else RowVal(OmMark.RUN, tr(R.string.oms_val_checking))
         },
     )
-    Text(tr(R.string.oms_ready_desc), style = MuseType.body, color = Muse.textSecondary, modifier = Modifier.padding(bottom = 12.dp))
     OmGroup {
         rows.forEachIndexed { i, (label, v) ->
             if (i > 0) HorizontalDivider(color = Muse.divider, thickness = 1.dp)
@@ -341,10 +336,12 @@ private fun SshReady(onStart: () -> Unit, onModelSetup: (() -> Unit)?) {
     }
     val m = model
     if (m != null && !m.first && !linking) {
-        // 一句话：接候选失败的原因 / autosetup 给的原因 / 等超时；都没有时是原来的说明
-        val why = adoptErr ?: auto?.reason?.takeIf { it.isNotBlank() } ?: if (timedOut) tr(R.string.oms_model_timeout) else null
-        Text(why ?: tr(if (m.second) R.string.oms_no_model_share else R.string.oms_no_model), style = MuseType.body,
-            color = if (adoptErr != null) Muse.destructive else Muse.textSecondary, modifier = Modifier.padding(top = 14.dp))
+        val why = adoptErr ?: when {
+            timedOut -> tr(R.string.oms_model_timeout)
+            auto?.status == "failed" -> tr(R.string.oms_adopt_failed)
+            else -> null
+        }
+        if (why != null) Text(why, style = MuseType.body, color = Muse.destructive, modifier = Modifier.padding(top = 14.dp))
         val fill = ButtonDefaults.buttonColors(containerColor = Muse.fill, contentColor = Muse.text)
         if (onModelSetup != null) Button(onClick = onModelSetup, modifier = Modifier.padding(top = 8.dp), colors = fill) {
             Text(tr(if (m.second) R.string.oms_setup_share else R.string.oms_setup))
@@ -368,5 +365,5 @@ private suspend fun browserCheck(g: dev.yoli.pam.Graph): ReadyLine = withContext
         g.http.newBuilder().callTimeout(10, TimeUnit.SECONDS).build().newCall(req).execute().use { r ->
             ReadyChecks.browser(r.code, r.body?.string().orEmpty(), tr(R.string.oms_reason_unparsed), tr(R.string.oms_reason_failed))
         }
-    }.getOrElse { ReadyLine.Unverified(it.message ?: tr(R.string.oms_reason_unparsed)) }
+    }.getOrElse { ReadyLine.Unverified(tr(R.string.oms_reason_unparsed)) }
 }

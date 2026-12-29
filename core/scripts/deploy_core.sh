@@ -109,7 +109,7 @@ fi
 if [[ -n "${PAM_OTA_DIR:-}" ]]; then
   run "ssh ${HOST} 'mkdir -p ${PAM_REMOTE_HOME}/dist'"
   # 对每个安装包：查远端文件的 SHA256，一致就跳过
-  for f in "${PAM_OTA_DIR}"/*.apk "${PAM_OTA_DIR}"/*.zip "${PAM_OTA_DIR}"/*.exe; do
+  for f in "${PAM_OTA_DIR}"/*.apk "${PAM_OTA_DIR}"/*.zip "${PAM_OTA_DIR}"/*.exe "${PAM_OTA_DIR}"/*.deb "${PAM_OTA_DIR}"/*.AppImage; do
     [[ -f "${f}" ]] || continue
     name="${f##*/}"
     local_sha="$(shasum -a 256 "${f}" | awk '{print $1}')"

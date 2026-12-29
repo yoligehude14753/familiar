@@ -81,3 +81,36 @@ def test_scan_workers_bounded(monkeypatch):
     monkeypatch.setattr(os, "cpu_count", lambda: 128)
     assert 1 <= hw.scan_workers() <= 8
 
+
+def test_forget_plan_dense_observations_bound_worker_result(app, monkeypatch):
+    """足够多的 64 位行号使原来的单次回包越过 256 KiB。只读预览必须拒绝整份宽计划。"""
+    import pickle
+
+    from pam.mem import heavy_workers as hw
+
+    n = 35000
+    base = 1 << 55
+    with app.agent_db.write() as c:
+        c.executemany("INSERT INTO agent_observations(id,source,kind,observed_at,entities,content_hash,created_at)"
+                      " VALUES(?,'agent.codex','agent.transcript',1,'[]',?,1)", ((str(i), f"key{i}") for i in range(n)))
+        c.executemany("INSERT INTO agent_observation_bodies(rowid,obs_id,text) VALUES(?,?,'会议纪要')",
+                      ((base + i, str(i)) for i in range(n)))
+    sizes = []
+    submit = hw.heavy_sync
+
+    def measure(app, kind, key, fn, *args, label=""):
+        result = submit(app, kind, key, fn, *args, label=label)
+        sizes.append(len(pickle.dumps(result, protocol=pickle.HIGHEST_PROTOCOL)))
+        return result
+
+    monkeypatch.setattr(hw, "heavy_sync", measure)
+    assert len(pickle.dumps(list(range(base, base + n)), protocol=pickle.HIGHEST_PROTOCOL)) > 262144
+    plan = app.forget.plan(["会议纪要"], None)
+    assert plan["too_broad"] and sizes and max(sizes) < 262144
+    assert "error" in app.forget.confirm(plan["plan_id"], None)
+    assert app.agent_db.one("SELECT count(*) AS n FROM agent_observation_bodies")["n"] == n
+    assert not app.forget.blocked()["terms"]
+    ids = forget._obs_rids(app, app.agent_db, "agent_observation_bodies", ("text",), "", (["会议纪要"], (), [], 0.0))
+    assert list(ids) == list(range(base, base + n))
+    assert max(sizes) < 262144
+

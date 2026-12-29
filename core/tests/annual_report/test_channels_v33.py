@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
-from pam.annual_report import channels
+from pam.annual_report import census, channels, hardware_v3, persona_v3
 from pam.annual_report.types import Session, Usage
 
 
@@ -126,6 +129,190 @@ def test_loopback_on_local_inference_port_is_local(home):
     write_json(home, ".claude/settings.json", {"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:11434"}})
     channels.clear_config_cache()
     assert channels.classify(session("claude-sonnet-4-6")) == "local"
+
+
+@pytest.mark.parametrize("path", ["substrate", "strata-proxy", "sglang-proxy", "strata/v1", "sglang/v1"])
+def test_loopback_path_is_not_engine_evidence(monkeypatch, path):
+    from pam.model import compute_kind
+
+    monkeypatch.setattr(compute_kind, "_managed_local_marker", lambda _: False)
+    env = {"ANTHROPIC_BASE_URL": f"http://127.0.0.1:8080/{path}"}
+    assert channels.classify(session("", env=env)) == channels.UNDETERMINED
+
+
+def test_managed_local_marker_only_confirms_loopback(monkeypatch):
+    from pam.model import compute_kind
+
+    def classify(url):
+        return channels.classify(session("", env={"ANTHROPIC_BASE_URL": url}))
+
+    url = "http://localhost/v1"
+    monkeypatch.setattr(compute_kind, "_managed_local_marker", lambda _: False)
+    assert classify(url) == channels.UNDETERMINED
+    monkeypatch.setattr(compute_kind, "_managed_local_marker", lambda _: True)
+    assert classify(url) == "local"
+    assert classify("http://remote-lan.local/v1") == channels.UNDETERMINED
+    assert classify("https://relay.example.com/v1") == "relay"
+
+
+def _five_codex_sessions(home, models, *, remote):
+    rows = []
+    for day in range(1, 6):
+        start = datetime(2026, 3, day, 2, tzinfo=timezone.utc).timestamp()
+        path = f"/sessions/{day}.jsonl"
+        row = Session(source="codex", agent="codex", session_id=str(day), model=models[-1],
+                      path=f"node:otherpc:{path}" if remote else path, started_at=start, ended_at=start + 60)
+        for model in models:
+            row.push_slice(Usage(input=500, output=50), model=model)
+        rows.append(row)
+    return _aggregate_codex(home, rows)
+
+
+def _aggregate_codex(home, rows):
+    return census._aggregate(
+        rows, year=2026, zone=timezone.utc, tz_name="UTC", language="zh", home=home,
+        generated_at="2026-12-31T00:00:00+00:00", files=len(rows), bytes_=0, elapsed_ms=0, empty_note="",
+    )
+
+
+def test_remote_sessions_never_use_host_config_or_managed_marker(home, monkeypatch):
+    from pam.model import compute_kind
+
+    url = "http://127.0.0.1:18099/v1"
+    write_toml(home, ".codex/config.toml",
+               f'model_provider = "engine"\n[model_providers.engine]\nbase_url = "{url}"\n')
+    load = Mock(wraps=channels.load_agent_configs)
+    marker = Mock(return_value=True)
+    monkeypatch.setattr(channels, "load_agent_configs", load)
+    monkeypatch.setattr(compute_kind, "_managed_local_marker", marker)
+
+    data = _five_codex_sessions(home, ["gpt-5.4"], remote=True)
+    assert data["persona_signals"]["local_model_sessions_all"] == 0
+    assert data["persona_signals"]["local_model_sessions"] == 0
+    assert hardware_v3.build_hardware(data)["facts"][0] == ["显存", "32 GB"]
+    remote = {"model": "gpt-5.4", "source_path": "node:otherpc:/sessions/1.jsonl"}
+    assert channels.classify(remote, env={"OPENAI_BASE_URL": url}) == channels.UNDETERMINED
+    assert channels.classify({"is_remote": True, "base_url": url}) == channels.UNDETERMINED
+    assert channels.classify({**remote, "base_url": "http://localhost:11434/v1"}) == "local"
+    assert channels.classify({**remote, "base_url": "https://relay.example.com/v1"}) == "relay"
+    load.assert_not_called()
+    marker.assert_not_called()
+    assert channels.classify(session("gpt-5.4", source="codex", agent="codex")) == "local"
+    marker.assert_called_once_with(url)
+
+
+def test_aggregate_device_survives_reconstruction_without_host_inference(home, monkeypatch):
+    from pam.agent_ingest import aggregate
+    from pam.model import compute_kind
+
+    from .test_usage_ingest_aggregate import _agg_payload, _agg_session, _agg_slice, _aggregate_db, _session_key
+
+    url = "http://127.0.0.1:18099/v1"
+    write_toml(home, ".codex/config.toml",
+               f'model_provider = "engine"\n[model_providers.engine]\nbase_url = "{url}"\n')
+    load, marker = Mock(wraps=channels.load_agent_configs), Mock(return_value=True)
+    monkeypatch.setattr(channels, "load_agent_configs", load)
+    monkeypatch.setattr(compute_kind, "_managed_local_marker", marker)
+    model = "gpt-5.4"
+    rows = []
+    for day in range(1, 6):
+        key = _session_key(str(day))
+        start = datetime(2026, 3, day, 2, tzinfo=timezone.utc).timestamp()
+        row = _agg_session(key, source="codex", model=model, slices=[_agg_slice(key, model=model)])
+        rows.append(row | {"started_at": start, "ended_at": start + 60})
+    with closing(_aggregate_db(home)) as db:
+        # apply 通过 aggregate._session 校验，active_sessions 从设备作用域补回 device_id。
+        payload = _agg_payload("otherpc", generation="otherpc-1", sessions=rows, sources=("codex",))
+        payload["coverage"]["sessions"] = len(rows)
+        aggregate.apply(db, payload, expected_device="otherpc")
+        records, complete, _, failed = census._usage_aggregate_snapshot_full(db, 2026)
+    assert complete and not failed and len(records) == 5
+    assert all(r["device_id"] == "otherpc" for r in records)
+    sessions = census._usage_sessions_from_records(records)
+    assert len(sessions) == 5 and all(census._remote_device(s) == "otherpc" for s in sessions)
+    assert all(channels.classify(s) == channels.UNDETERMINED for s in sessions)
+    data = _aggregate_codex(home, sessions)
+    assert data["persona_signals"]["local_model_sessions_all"] == data["persona_signals"]["local_model_sessions"] == 0
+    assert hardware_v3.build_hardware(data)["facts"][0] == ["显存", "32 GB"]
+    load.assert_not_called()
+    marker.assert_not_called()
+
+
+def _codex_night_rows(home, model, days, tail_year=None):
+    from pam.agent_ingest.sources import BY_ID
+    from pam.annual_report.parsers import codex
+
+    from .test_token_qa import snapshot
+
+    rows = []
+    for day in range(1, days + 1):
+        start = f"2026-03-{day:02d}T02:00:00Z"
+        events = [
+            {"timestamp": start, "type": "session_meta", "payload": {"id": f"{model}-{day}", "source": "cli"}},
+            {"timestamp": start, "type": "turn_context", "payload": {"model": model}},
+            snapshot(500, 500, timestamp=start),
+        ]
+        if tail_year:
+            events.append({"timestamp": f"{tail_year}-03-{day:02d}T02:01:00Z", "type": "turn_context",
+                           "payload": {"model": "ollama/example:8b"}})
+        path = write(home, f"sessions/{day}.jsonl", "".join(json.dumps(e) + "\n" for e in events))
+        row, = codex.parse(BY_ID["codex"], path, year=2026, tz=timezone.utc)
+        assert [piece.model for piece in row.slices] == [model]
+        rows.append(row)
+    return rows
+
+
+@pytest.mark.parametrize("tail_year", [2026, 2027])
+def test_codex_usage_less_local_context_does_not_override_real_gpt_slices(home, tail_year):
+    rows = _codex_night_rows(home, "gpt-5.4", 5, tail_year)
+    data = _aggregate_codex(home, rows)
+    assert data["sessions"]["total"] == 5
+    assert data["persona_signals"]["local_model_sessions_all"] == data["persona_signals"]["local_model_sessions"] == 0
+    assert hardware_v3.build_hardware(data)["facts"][0] == ["显存", "32 GB"]
+
+
+@pytest.mark.parametrize("endpoint", ["config", "session", "env", None])
+def test_real_night_slices_use_their_endpoint_and_ignore_unmetered_model_changes(home, endpoint):
+    url = "http://127.0.0.1:11434/v1"
+    if endpoint == "config":
+        write_toml(home, ".codex/config.toml",
+                   f'model_provider = "engine"\n[model_providers.engine]\nbase_url = "{url}"\n')
+    rows = _codex_night_rows(home, "qwen3" if endpoint else "gpt-5.4", 9, None if endpoint else 2026)
+    for row in rows:
+        if endpoint == "session":
+            row.base_url = url
+        elif endpoint == "env":
+            row.env = {"OPENAI_BASE_URL": url}
+    data = _aggregate_codex(home, rows)
+    signals = data["persona_signals"]
+    assert data["sessions"]["total"] == 9
+    counts = (signals["local_model_sessions_all"], signals["local_model_sessions"], signals["local_model_nights"])
+    assert counts == ((9, 9, 9) if endpoint else (0, 0, 0))
+    assert (persona_v3.build_persona(data)["id"] == "NIGHT_DEPLOY") is bool(endpoint)
+    assert hardware_v3.build_hardware(data)["facts"][0] == ["显存", "96 GB" if endpoint else "32 GB"]
+
+
+@pytest.mark.parametrize("remote", [False, True])
+@pytest.mark.parametrize(("models", "night_count"), [
+    (["ollama/example:8b", "gpt-5.4"], 0),
+    (["gpt-5.4", "ollama/example:8b"], 5),
+    (["ollama/example:8b", "ollama/second:7b", "gpt-5.4"], 0),
+])
+def test_any_local_slice_counts_once_without_changing_night_persona(home, remote, models, night_count):
+    data = _five_codex_sessions(home, models, remote=remote)
+    signals = data["persona_signals"]
+    assert signals["local_model_sessions_all"] == 5
+    assert signals["local_model_sessions"] == signals["local_model_nights"] == night_count
+    assert hardware_v3.build_hardware(data)["facts"][0] == ["显存", "96 GB"]
+
+
+def test_relay_model_size_is_not_evidence_of_a_local_slice(home):
+    relay = "openrouter/meta-llama/llama-3.1-70b-instruct"
+    assert channels.classify(session(relay)) == "relay"
+    for models in ([relay, "gpt-5.4"], ["gpt-5.4", relay]):
+        data = _five_codex_sessions(home, models, remote=True)
+        assert data["persona_signals"]["local_model_sessions_all"] == 0
+        assert hardware_v3.build_hardware(data)["facts"][0] == ["显存", "32 GB"]
 
 
 def test_codex_only_uses_the_active_provider(home):

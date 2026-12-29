@@ -20,7 +20,7 @@ struct OwnMachineProgress: Equatable {
     var label: String
     var state: String = "running"    // running / done / error
     var detectResult: String? = nil  // DETECT_RESULT 的 JSON 原文（已校验是对象）
-    var error: String? = nil         // 给用户看的中文说明
+    var error: String? = nil         // 给用户看的说明
     var code: String? = nil          // hostUnreachable / authFailed / hostFingerprintMismatch / permissionDenied / commandFailed / …
     var online: OwnMachinePairing? = nil  // 中继配对好了：页面拿它做 claim 登录
     var reconnecting = false         // 和服务器的连接断了、正在重连；安装还在服务器上跑
@@ -98,7 +98,7 @@ struct HTTPOwnMachineRelay: OwnMachineRelay {
         let (d, status) = try await http(req)
         guard status == 200, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let code = o["code"] as? String, OwnMachineInstaller.validCode(code) else {
-            throw InstallFailure.relay(status == 429 ? L("申请加入码太频繁，过一分钟再试") : L("申请加入码失败（%d）", status))
+            throw InstallFailure.relay(status == 429 ? L("申请加入码太频繁，过一分钟再试") : L("没能获取加入码，请稍后重试"))
         }
         return code
     }
@@ -116,7 +116,9 @@ struct HTTPOwnMachineRelay: OwnMachineRelay {
         case "expired": return .expired
         case "not_found": return .notFound
         case "pending": return .pending
-        default: throw InstallFailure.relay(L("等待机器上线失败（%d）", status))
+        default:
+            NSLog("Familiar relay wait: HTTP %d", status)
+            throw InstallFailure.relay(L("暂时无法确认服务器是否在线"))
         }
     }
 }
@@ -253,7 +255,7 @@ actor OwnMachineInstaller {
         let out = Locked2<[String]>([])
         _ = try await remote.exec(c, command: "bash \(Self.engineRemotePath) --plan", stdinLines: [],
                                   onOutput: { s in out.mutate { $0.append(s) } }, onError: { _ in })
-        guard let p = EnginePlan.parse(out.value) else { throw InstallFailure.engine(L("装引擎脚本没给出计划（输出看不懂）")) }
+        guard let p = EnginePlan.parse(out.value) else { throw InstallFailure.engine(L("没能获取模型安装计划，请重试")) }
         return p
     }
 
@@ -263,13 +265,14 @@ actor OwnMachineInstaller {
         guard let c = conn else { throw InstallFailure.engine(L("和服务器的连接已经断开，重新添加这台服务器再试")) }
         scheduleRelease()  // 下载要十几分钟，连接从现在起再留一轮
         try await remote.upload(c, data: try await engineScript(), remotePath: Self.engineRemotePath)
-        let failMsg = Locked2<String?>(nil)
+        let failureClass = Locked2<String?>(nil)
         let tail = TailBuffer()
         engineCancelled = false
         let t = Task { [remote] in
             try await remote.exec(c, command: Self.engineInstallCommand, stdinLines: [],
                                   onOutput: { s in
-                                      if let m = Self.stepFailure(s) { failMsg.mutate { $0 = m } }
+                                      if let kind = EnginePlan.failureClass(s) { failureClass.mutate { $0 = kind } }
+                                      if let reason = Self.stepFailure(s) { tail.add(reason) }
                                       onLine(s)
                                   },
                                   onError: { s in tail.add(s); onLine(s) })
@@ -278,15 +281,18 @@ actor OwnMachineInstaller {
         defer { engineTask = nil }
         do { _ = try await t.value }
         catch {
-            if engineCancelled { throw InstallFailure.engine(Self.engineCancelledText) }
-            if case SSHError.commandFailed(let n) = error { throw InstallFailure.engine(failMsg.value ?? tail.last ?? L("装引擎脚本失败（退出码 %d）", n)) }
+            if engineCancelled { throw CancellationError() }
+            if case SSHError.commandFailed(let n) = error {
+                NSLog("Familiar engine install: exit %d, class %@", n, failureClass.value ?? "unknown")
+                throw InstallFailure.engine(EnginePlan.failureText(failureClass.value, detail: tail.last))
+            }
             throw error
         }
-        if engineCancelled { throw InstallFailure.engine(Self.engineCancelledText) }
+        if engineCancelled { throw CancellationError() }
         let out = Locked2<[String]>([])
         _ = try? await remote.exec(c, command: Self.modelsProbeCommand(Self.engineBaseURL), stdinLines: [],
                                    onOutput: { s in out.mutate { $0.append(s) } }, onError: { _ in })
-        guard let models = Self.parseProbe(out.value) else { throw InstallFailure.engine(L("脚本说装好了，但 %@/models 还没响应，稍等再重新检测", Self.engineBaseURL)) }
+        guard let models = Self.parseProbe(out.value) else { throw InstallFailure.engine(L("推理引擎已安装，暂时没有响应，请稍后重新检测")) }
         return models
     }
 
@@ -298,7 +304,6 @@ actor OwnMachineInstaller {
         if let c = conn { _ = try? await remote.exec(c, command: Self.engineCancelCommand, stdinLines: [], onOutput: { _ in }, onError: { _ in }) }
     }
 
-    static var engineCancelledText: String { L("已取消安装。已经下好的部分留着，点重试会接着下") }
     static let enginePidPath = "/tmp/pam_install_engine.pid"
     /// sshd 给每条命令起新会话，这个 shell 就是进程组长；记下 pid 再 exec 成脚本，取消时按组停（脚本起的下载一起停）
     static var engineInstallCommand: String { "echo $$ > \(enginePidPath); exec bash \(engineRemotePath) --yes" }
@@ -319,7 +324,7 @@ actor OwnMachineInstaller {
     @Sendable static func bundledEngineScript() async throws -> Data {
         if let u = Bundle.main.url(forResource: "install_engine", withExtension: "sh"), let d = try? Data(contentsOf: u) { return d }
         if let p = ProcessInfo.processInfo.environment["PAM_INSTALL_ENGINE_SCRIPT"], let d = FileManager.default.contents(atPath: p) { return d }
-        throw InstallFailure.engine(L("找不到装引擎脚本（install_engine.sh 没打进 App）"))
+        throw InstallFailure.engine(L("缺少模型安装文件，请重新安装 Familiar"))
     }
 
     /// 用户走完流程：ssh 连接不再要了，留着的 claim 也清掉
@@ -340,7 +345,7 @@ actor OwnMachineInstaller {
         guard !ControlCharGuard.hasCRorLFOrNul(password) else { throw InstallFailure.badInput(L("密码里不能有换行")) }
         let c = SSHConnection(host: hostName, port: port, user: userName, password: password)
 
-        // 0. 连接服务器：试连（密钥不通又没填密码 / 密码错 / 不通 / 指纹变了在这里就报）、claim、接入码、上传脚本，都好了推 done
+        // 0. 连接服务器：试连（密钥不通又没填密码 / 密码错 / 不通 / 身份变化在这里就报）、claim、接入码、上传脚本，都好了推 done
         await push(0)
         _ = try await remote.exec(c, command: "true", stdinLines: [], onOutput: { _ in }, onError: { _ in })
         let target = "\(userName ?? "")@\(hostName):\(port.map(String.init) ?? "")"
@@ -370,14 +375,14 @@ actor OwnMachineInstaller {
             }
         }
         guard started.contains(where: { $0.hasPrefix("BG:started") || $0 == "BG:attached" }) else {
-            throw InstallFailure.script(L("没能在服务器上把安装放到后台跑，点重试"))
+            throw InstallFailure.script(L("服务器未能开始安装，请重试"))
         }
         let parser = InstallProgressParser()
         var seen = 0
         let pollStart = Date()
         poll: while true {
             if Date().timeIntervalSince(pollStart) > Self.pollDeadline {
-                throw InstallFailure.script(L("服务器上的安装停了（进程没了，也没留下结果，可能是服务器重启过）。点重试会接着装，已经装好的部分不会重装"))
+                throw InstallFailure.script(L("暂时无法确认安装结果，请重试"))
             }
             let out = try await reconnecting { [remote] in
                 let o = Locked2<[String]>([])
@@ -395,7 +400,7 @@ actor OwnMachineInstaller {
             case .exit(0): break poll
             case .exit(let n): throw ScriptFailed(exit: n, detail: scriptError ?? tail.last)
             case .running: try await Task.sleep(nanoseconds: pollNs)
-            case .dead, .none: throw InstallFailure.script(L("服务器上的安装停了（进程没了，也没留下结果，可能是服务器重启过）。点重试会接着装，已经装好的部分不会重装"))
+            case .dead, .none: throw InstallFailure.script(L("服务器上的安装已中断，请重试"))
             }
         }
 
@@ -409,7 +414,7 @@ actor OwnMachineInstaller {
         paired = pairing
 
         // 5. 检测模型引擎：health 和 DETECT_RESULT 都到了才算完成，带 detectResult 和 online 推 done
-        guard let d = detectResult else { throw InstallFailure.script(L("安装脚本没给出模型引擎检测结果")) }
+        guard let d = detectResult else { throw InstallFailure.script(L("未能检测到推理引擎，请重试")) }
         inFlight = nil
         conn = c
         scheduleRelease()
@@ -439,7 +444,7 @@ actor OwnMachineInstaller {
     }
 
     /// 在服务器上跑一段；连接断了（connectionLost）就隔 pollNs 再试，推 reconnecting，reconnectDeadline 内连不回来报 hostUnreachable。
-    /// 密码错、指纹变了照常抛（每次 exec 都是新的 ssh 进程，重试就是重连）
+    /// 密码错、身份变化照常抛（每次 exec 都是新的 ssh 进程，重试就是重连）
     private func reconnecting<T>(_ body: () async throws -> T) async throws -> T {
         var lostAt: Date?
         while true {
@@ -494,7 +499,8 @@ actor OwnMachineInstaller {
             port = Self.probedPort(err.value) ?? port
             if i < Self.healthTries - 1 { try await Task.sleep(nanoseconds: enginePollNs) }
         }
-        throw InstallFailure.script(L("装完了，但服务器上的 Familiar 没起来（127.0.0.1:%d 不通）：到服务器上看 ~/.pam-own 里的日志", port))
+        NSLog("Familiar server health check failed on port %d", port)
+        throw InstallFailure.script(L("服务器上的 Familiar 未能启动，请查看运行日志后重试"))
     }
 
     // MARK: 启动引擎
@@ -507,11 +513,11 @@ actor OwnMachineInstaller {
             throw InstallFailure.engine(L("检测结果里没有这个引擎"))
         }
         guard let cmd = e["start_cmd"] as? String, !cmd.trimmingCharacters(in: .whitespaces).isEmpty else {
-            throw InstallFailure.engine(L("这个引擎没有启动命令，请到服务器上手动启动"))
+            throw InstallFailure.engine(L("请在服务器上手动启动这个引擎"))
         }
         let baseURL = e["base_url"] as? String ?? ""
         guard let url = URL(string: baseURL), ["http", "https"].contains(url.scheme ?? ""), url.host != nil else {
-            throw InstallFailure.engine(L("这个引擎没有可检查的地址，启动后没法确认它起来了"))
+            throw InstallFailure.engine(L("缺少引擎地址，无法确认启动状态"))
         }
 
         _ = try await remote.exec(c, command: Self.engineStartCommand(cmd), stdinLines: [], onOutput: { _ in }, onError: { _ in })
@@ -576,7 +582,7 @@ actor OwnMachineInstaller {
     static let corePort = 18820
     static let healthTries = 10
     /// 在那台机器上探 Core：端口从 ~/.pam-own/config.toml 的 [gateway] port 读（同 install_core.sh config_port），读不到用 corePort；
-    /// 端口写到 stderr「port=N」（报错时说真实端口），输出格式同 modelsProbeCommand（最后一行状态码）
+    /// 端口写到 stderr「port=N」（用于诊断），输出格式同 modelsProbeCommand（最后一行状态码）
     static var coreHealthCommand: String {
         #"p=$(awk '/^\[gateway\]/{g=1;next} /^\[/{g=0} g&&/^port *=/{gsub(/[^0-9]/,"");print;exit}' ~/.pam-own/config.toml 2>/dev/null); p=${p:-"# + String(corePort) + #"}; echo "port=$p" >&2; curl -s --max-time 5 -w '\n%{http_code}' "http://127.0.0.1:$p/v1/health" || true"#
     }
@@ -649,7 +655,7 @@ actor OwnMachineInstaller {
     /// 32 字节随机数，base64url 无填充（43 字符）
     @Sendable static func makeClaim() throws -> String {
         var b = [UInt8](repeating: 0, count: 32)
-        guard SecRandomCopyBytes(kSecRandomDefault, b.count, &b) == errSecSuccess else { throw InstallFailure.badInput(L("生成随机数失败")) }
+        guard SecRandomCopyBytes(kSecRandomDefault, b.count, &b) == errSecSuccess else { throw InstallFailure.badInput(L("未能准备好这次连接，请重试")) }
         return Data(b).base64EncodedString()
             .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
     }
@@ -658,13 +664,13 @@ actor OwnMachineInstaller {
     @Sendable static func bundledScript() async throws -> Data {
         if let u = Bundle.main.url(forResource: "install_core", withExtension: "sh"), let d = try? Data(contentsOf: u) { return d }
         let s = Endpoints.siteURL("/install")
-        guard let u = URL(string: s), u.scheme == "https" else { throw InstallFailure.script(L("找不到安装脚本")) }
+        guard let u = URL(string: s), u.scheme == "https" else { throw InstallFailure.script(L("无法打开 Familiar 安装地址")) }
         let (d, r) = try await URLSession.shared.data(from: u)
-        guard (r as? HTTPURLResponse)?.statusCode == 200, d.starts(with: Data("#!".utf8)) else { throw InstallFailure.script(L("下载安装脚本失败")) }
+        guard (r as? HTTPURLResponse)?.statusCode == 200, d.starts(with: Data("#!".utf8)) else { throw InstallFailure.script(L("未能下载 Familiar 安装文件，请重试")) }
         return d
     }
 
-    /// 错误码（OwnMachineError.code）：hostUnreachable / authFailed / needPassword / hostFingerprintMismatch（ssh 指纹变了）/ hostIdMismatch（中继报的身份对不上）/ permissionDenied / commandFailed /
+    /// 错误码（OwnMachineError.code）：hostUnreachable / authFailed / needPassword / hostFingerprintMismatch（ssh 身份变化）/ hostIdMismatch（中继报的身份对不上）/ permissionDenied / commandFailed /
     /// engineStartFailed / pairingExpired；另有表单校验 badInput、重复点 busy
     static func code(_ e: Error) -> String {
         switch e {
@@ -683,23 +689,22 @@ actor OwnMachineInstaller {
         }
     }
 
-    /// 错误翻成给用户看的中文
+    /// 面向用户的本地化错误
     static func message(_ e: Error) -> String {
         switch e {
         case SSHError.hostUnreachable: return L("连不上服务器：检查地址、端口，以及这台 Mac 能不能访问它")
         case SSHError.authFailed: return L("用户名或密码不对")
         case SSHError.needPassword: return L("这台 Mac 没有能登录它的密钥，请填密码")
-        case SSHError.hostFingerprintMismatch: return L("服务器的身份指纹和上次不一样：可能重装过系统，也可能有人在中间冒充。确认是你自己的机器再继续")
-        case SSHError.permissionDenied: return L("sudo 没通过：密码不对，或这个用户没有 sudo 权限")
-        case SSHError.commandFailed(let c): return L("服务器上的命令失败了（退出码 %d）", c)
-        case let f as ScriptFailed:
-            return f.detail.map { L("安装脚本失败（退出码 %d）：%@", f.exit, $0) } ?? L("安装脚本失败（退出码 %d）", f.exit)
-        case is HostIdMismatch: return L("连上来的机器和刚装的那台对不上，可能不是你的机器。重新开始安装")
+        case SSHError.hostFingerprintMismatch: return L("服务器身份已变化。请核对服务器后再继续。")
+        case SSHError.permissionDenied: return L("请检查密码和服务器管理员权限")
+        case SSHError.commandFailed: return L("服务器未能完成操作，请重试")
+        case is ScriptFailed: return L("服务器未能完成安装，请重试")
+        case is HostIdMismatch: return L("连接的服务器与安装时不符，请核对地址后重新安装")
         case InstallFailure.busy: return L("已经在进行了，等这次完成再试")
         case InstallFailure.badInput(let m), InstallFailure.relay(let m), InstallFailure.script(let m), InstallFailure.engine(let m): return m
         case InstallFailure.timeout: return L("机器装好了，但一直没连上 Familiar 通道：看看服务器能不能访问外网")
         case is CancellationError: return L("已取消")
-        default: return L("安装失败：%@", e.localizedDescription)
+        default: return L("安装失败，请重试")
         }
     }
 }

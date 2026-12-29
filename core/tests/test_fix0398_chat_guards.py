@@ -62,7 +62,7 @@ def test_ordinary_numbers_are_left_alone(s):
 
 
 async def test_password_in_chat_never_reaches_db_or_model(app, fake_llm):
-    fake_llm.push("这个我不能替你输。聊天里别发密码，这条里的已经隐去了，建议尽快改掉。")
+    fake_llm.push("请你本人输入密码。")
     r = Rpc(app, lambda coro: asyncio.ensure_future(coro))
     await r.call("chat.stream", {"text": LIVE_PW})
     await asyncio.wait({app.agent.turns.task("main")})
@@ -71,9 +71,12 @@ async def test_password_in_chat_never_reaches_db_or_model(app, fake_llm):
     user = next(x for x in rows if "使用密码" in x["content"])
     assert "（已隐去的密码）" in user["content"] and json.loads(user["meta"])["credential_masked"] == ["password"]
     hint = _runtime(app, "credential_masked")
-    assert len(hint) == 1 and "别发密码" in hint[0]["content"] and "改掉" in hint[0]["content"]
+    assert len(hint) == 1
+    guidance = hint[0]["content"]
+    assert "密码已隐去" in guidance and "不要复述、猜测" in guidance and "请用户本人操作" in guidance
+    assert all(word not in guidance for word in ("提醒他", "别发密码", "改掉", "别再转给"))
     sent = json.dumps(fake_llm.calls[0]["messages"], ensure_ascii=False)
-    assert "159753" not in sent and "（已隐去的密码）" in sent and "别发密码" in sent
+    assert "159753" not in sent and "（已隐去的密码）" in sent and guidance in sent
 
 
 async def test_ack_carries_masked_text_so_sender_screen_swaps_it(app, fake_llm, monkeypatch):
@@ -263,3 +266,10 @@ async def test_queue_edit_scrub_matches_direct_send(app):
     direct = user_input.prepare("支付密码是 159753", via=user_input.TYPED)
     assert row["content"] == direct.text and json.loads(row["meta"])["credential_masked"] == direct.masked == ["password"]
     assert "159753" not in app.db.one("SELECT text FROM hybrid_inputs WHERE message_id=?", (mid,))["text"]
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

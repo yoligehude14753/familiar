@@ -52,6 +52,12 @@ import kotlinx.serialization.json.JsonObject
 internal const val TEAM_PROJECTS_PAGE = "team-projects"
 private const val PAGE_SIZE = 20
 
+private fun teamTitle(label: String?, id: String): String =
+    label?.takeIf { it.isNotBlank() && it != id } ?: tr(R.string.sr_untitled)
+
+private fun fileLabel(path: String?): String =
+    path.orEmpty().substringAfterLast('/').substringAfterLast('\\').ifBlank { tr(R.string.sr_untitled) }
+
 @Composable
 internal fun TeamProjectsPage(onBack: () -> Unit, onOpen: (String) -> Unit) {
     val snack = LocalSnack.current
@@ -211,7 +217,7 @@ private fun ProjectPages(pid: String?, offset: Int, page: (Int) -> Unit, open: (
                 items.forEachIndexed { i, item ->
                     if (i > 0) HorizontalDivider(color = Muse.divider)
                     val id = item.str(if (pid == null) "project_id" else "it_id").orEmpty()
-                    val title = item.str(if (pid == null) "name" else "version").orEmpty().ifBlank { id }
+                    val title = teamTitle(item.str(if (pid == null) "name" else "version"), id)
                     val caption = if (pid == null) fmtTime(item.str("updated_at"))
                     else listOf(item.str("summary").orEmpty(), fmtTime(item.str("at"))).filter { it.isNotBlank() }.joinToString(" · ")
                     TeamRow(title, caption) { open(id) }
@@ -236,7 +242,7 @@ private fun TeamProject(pid: String, offset: Int, page: (Int) -> Unit, open: (St
     ReloadOn(loader, "project.updated", "iteration.recorded")
     if (loader.error != null) return ErrorState(loader.error.orEmpty(), loader::reload)
     LoaderBox(loader, tr(R.string.tp_empty), { false }) { project ->
-        Text(project.str("name") ?: pid, style = MuseType.groupTitle)
+        Text(teamTitle(project.str("name"), pid), style = MuseType.groupTitle)
         Text(tr(R.string.tp_shared), style = MuseType.body, color = Muse.textSecondary)
         Text(tr(R.string.tp_files), style = MuseType.section)
         val files = project.objs("deliverables")
@@ -247,7 +253,7 @@ private fun TeamProject(pid: String, offset: Int, page: (Int) -> Unit, open: (St
                 val id = file.str("it_id").orEmpty()
                 val detail = listOfNotNull(file.str("version"), file.str("summary"), fmtTime(file.str("updated_at")))
                     .filter { it.isNotBlank() }.joinToString(" · ")
-                TeamRow(file.str("path").orEmpty(), detail, if (id.isBlank() || mods.isOff("iteration")) null else ({ open(id) }))
+                TeamRow(fileLabel(file.str("path")), detail, if (id.isBlank() || mods.isOff("iteration")) null else ({ open(id) }))
             }
         }
         Text(tr(R.string.tp_versions), style = MuseType.section)
@@ -264,7 +270,7 @@ private fun TeamVersion(pid: String, iid: String, onOpen: (String) -> Unit) {
     if (loader.error != null) return ErrorState(loader.error.orEmpty(), loader::reload)
     LoaderBox(loader, tr(R.string.tp_missing), { it.obj("iteration") == null }) { data ->
         val version = data.obj("iteration") ?: return@LoaderBox
-        Text(version.str("version") ?: iid, style = MuseType.groupTitle)
+        Text(teamTitle(version.str("version"), iid), style = MuseType.groupTitle)
         Text(fmtTime(version.str("at")), style = MuseType.caption)
         version.str("summary")?.takeIf { it.isNotBlank() }?.let { Text(it, style = MuseType.body) }
         Text(tr(R.string.tp_review), style = MuseType.section)
@@ -273,7 +279,7 @@ private fun TeamVersion(pid: String, iid: String, onOpen: (String) -> Unit) {
         if (changes.isNotEmpty()) {
             Text(tr(R.string.tp_changes), style = MuseType.section)
             MuseCard(padding = PaddingValues(0.dp)) {
-                changes.forEach { change -> TeamRow(change.str("path").orEmpty(), change.str("summary").orEmpty()) }
+                changes.forEach { change -> TeamRow(fileLabel(change.str("path")), change.str("summary").orEmpty()) }
             }
         }
     }

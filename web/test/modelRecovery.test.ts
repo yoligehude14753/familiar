@@ -8,10 +8,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createElement as h } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { RecoveryPanel } from '../src/components/ModelRecovery'
+import { RecoveryPanel, recoveryToast, SourceRowActions } from '../src/components/ModelRecovery'
+import { EngineList } from '../src/components/NoModelEntry'
+import { clearAllToasts, currentToasts, toast } from '../src/components/ui'
 import { CoreCtx } from '../src/lib/core'
 import {
-  RECOVER_MS, adoptAndUse, appendErrorDetail, availabilityOf, availabilityText, chatStateMark, chatStateOf, hasPreciseRecovery, hasRecoveryContract,
+  RECOVER_MS, adoptAndUse, appendErrorDetail, availabilityOf, availabilityText, chatStateMark, chatStateOf, choiceLabel, displayReason, hasPreciseRecovery, hasRecoveryContract,
   healthRetryDelay, inspectRecovery, inspectRequest, installAndUse, installRequest,
   isLocalSource, isLoopbackUrl, isToolsCapabilityFailure, localSourceIds, nextHealthRetryAt, pendingFromResponse, pendingRecoveryOutcome, reasonText,
   recoverModels, recoveryErrorText, recoveryRecommended, recoveryRunning, recoveryStageText, recoverySummary, recoveryVersion,
@@ -71,7 +73,8 @@ test('来源动作按 Core actions 与状态给出：切回本机 / 设为首选
   assert.equal(isLocalSource(view.sources[1], localIds), false)
   assert.equal(isLocalSource({ id: 'spoof', kind: 'user', enabled: true, local: true, base_url: 'http://localhost:pass@example.org/v1' } as any), false)
   assert.deepEqual(sourceRowActions(view, view.sources[0], localIds).map((a) => a.label), ['重新验证'])
-  const readyNew = { ...view, active_id: 'other', preferred_id: 'other' }
+  const readyNew = { ...view, active_id: 'other', preferred_id: 'other',
+    sources: [...view.sources, { id: 'other', where: 'cloud', availability: 'ready' }] }
   assert.equal(sourceRowActions(readyNew, { ...view.sources[0], id: 'local1' }, localIds)[0]?.label, '切回本机')
   assert.equal(sourceRowActions(readyNew, { ...view.sources[0], id: 'notlocal' }, localIds)[0]?.label, '设为首选')
   assert.equal(sourceRowActions(view, view.sources[2])[0]?.label, '验证并使用')
@@ -409,6 +412,47 @@ test('完成回调与页面返回只由最终成功触发：running/failed/旧�
 const core: any = { info: { state: 'connected' }, request: async () => ({}) }
 const inCore = (el: any) => renderToStaticMarkup(h(CoreCtx.Provider, { value: core }, el))
 
+test('来源、发现行和恢复面板共用当前来源的位置，只有外部转本机才显示切回本机', () => {
+  const target = { id: 'llama', where: 'local', kind: 'user', enabled: true, availability: 'ready', actions: ['verify_and_use'] }
+  const engine = { kind: 'llamacpp', name: 'llama.cpp', source_id: target.id, engine_id: 'llama-1', registered: true,
+    where: 'local' as const, host: '127.0.0.1', base_url: 'http://127.0.0.1:18099/v1', state: 'running' as const,
+    models: ['m'], model: 'm', chat_capable: true, actions: target.actions, note: '', n_ctx: null }
+  for (const [where, label] of [['local', '切换使用'], ['lan', '切回本机'], ['cloud', '切回本机']] as const) {
+    const active = { ...target, id: 'vllm', where, local: where !== 'cloud' }
+    const view = { active_id: active.id, preferred_id: target.id, sources: [active, target], chat_state: 'unknown',
+      order_rev: 7, recovery: { version: 2, state: 'idle', recommended_action: 'verify_current' } }
+    for (const html of [
+      inCore(h(EngineList, { view, engines: [engine] })),
+      inCore(h(RecoveryPanel, { view })),
+      inCore(h(SourceRowActions, { view, source: target })),
+      inCore(h(SourceRowActions, { view: { ...view, preferred_id: active.id }, source: target })),
+    ]) {
+      assert.ok(html.includes('>' + label + '</button>'), html)
+      if (where === 'local') assert.doesNotMatch(html, /切回本机/)
+    }
+    const unverified = { ...target, availability: 'unverified' }
+    assert.equal(sourceRowActions(view, unverified)[0]?.label, '验证并使用')
+    assert.match(inCore(h(RecoveryPanel, { view: { ...view, sources: [active, unverified] } })), />验证并使用<\/button>/)
+  }
+})
+
+test('当前来源缺失时不猜是外部模型，发现结果和回环地址都能辨认本机', () => {
+  const target = { id: 'llama', where: 'local', availability: 'ready', actions: ['verify_and_use'] }
+  const view = { active_id: 'vllm', preferred_id: 'vllm', chat_state: 'ready', sources: [target], order_rev: 7,
+    recovery: { version: 2, state: 'ready', recommended_action: 'none' } }
+  assert.equal(sourceRowActions(view, target)[0]?.label, '设为首选')
+  assert.equal(sourceRowActions({ ...view, active_id: null }, target)[0]?.label, '设为首选')
+  const active = { id: 'vllm', availability: 'ready' }
+  assert.equal(sourceRowActions({ ...view, sources: [target, active] }, target)[0]?.label, '切换使用')
+  const platform = { id: 'platform', kind: 'platform', availability: 'ready' }
+  assert.equal(sourceRowActions({ ...view, active_id: platform.id, sources: [target, platform] }, target)[0]?.label, '切换使用')
+  assert.equal(sourceRowActions({ ...view, sources: [target, active] }, target, new Set(['vllm']))[0]?.label, '切换使用')
+  assert.equal(sourceRowActions({ ...view, sources: [target, { ...active, base_url: 'http://[::1]:8000/v1' }] }, target)[0]?.label, '切换使用')
+  const pending = { ...view, active_id: null, preferred_id: target.id, chat_state: 'unknown', sources: [{ ...target, availability: 'unverified' }],
+    recovery: { version: 2, state: 'idle', recommended_action: 'verify_current' } }
+  assert.match(inCore(h(RecoveryPanel, { view: pending })), />验证并使用<\/button>/)
+})
+
 test('模型可正常使用时，设置页顶部 RecoveryPanel（含 compact）整块不渲染', () => {
   const ready: any = {
     usable: true, chat_state: 'ready', active_id: 's1', preferred_id: 's1', order_rev: 5,
@@ -461,27 +505,61 @@ test('LAN 来源带 local:true + where:lan 不误判本机（显示设为首选�
   assert.equal(backActs[0]?.primary, true)
 })
 
+test('连续换来源时进度和结果互相替换，保留其他通知和撤销按钮', () => {
+  try {
+    const saved = toast('已保存', { tone: 'ok' })
+    const undo = toast('已删除', { action: { label: '撤销', run: () => {} } })
+    for (const [message, tone] of [['正在处理…'], ['模型已可使用。', 'ok'], ['正在验证模型'], ['验证失败', 'bad']] as const) {
+      const latest = recoveryToast(message, tone)
+      assert.deepEqual(currentToasts().map((item) => item.id), [saved, undo, latest])
+      assert.equal(currentToasts().at(-1)?.text, message)
+    }
+  } finally { clearAllToasts() }
+})
+
+test('已选中的平台备用模型可直接切回默认模型，不能把切换写成重新验证', () => {
+  const platform = { id: 'platform', kind: 'platform', enabled: true, availability: 'ready',
+    actions: ['verify_and_use'], model: 'qwen-chat', default_model: 'deepseek-chat' }
+  const render = (active: string, source = platform) => inCore(h(SourceRowActions, { source,
+    view: { chat_state: 'ready', active_id: active, preferred_id: active, sources: [source], recovery: { state: 'ready', version: 2 } } }))
+  assert.match(render('platform'), />切回默认模型<\/button>/)
+  assert.match(render('platform', { ...platform, model: 'deepseek-chat' }), />重新验证<\/button>/)
+  assert.match(render('other'), />设为首选<\/button>/)
+})
+
+test('模型来源主状态互斥：首选来源不再同时显示“首选”和“已就绪”', () => {
+  const models = readFileSync('src/pages/Models.tsx', 'utf8')
+  const start = models.indexOf('const av = availabilityOf(s)')
+  const end = models.indexOf('<SourceRowActions', start)
+  assert.ok(start >= 0 && end > start)
+  const row = models.slice(start, end)
+  assert.match(row, /active && <span className="chip ok">\{t\('正在使用'\)\}<\/span>/)
+  assert.match(row, /preferred && !active && s\.enabled !== false && <span className="chip">\{t\('首选'\)\}<\/span>/)
+  assert.doesNotMatch(row, /t\('已就绪'\)/)
+})
+
 test('error_detail 端到端：无 detail 保持原输出；有 detail 时 models.list.recovery 与 models.recover 都显示真实原因', async () => {
   assert.equal(appendErrorDetail('验证没有通过', ''), '验证没有通过', '没有 detail 时原样返回 base')
   assert.equal(appendErrorDetail('验证没有通过', undefined as unknown as string), '验证没有通过')
-  assert.equal(appendErrorDetail('', 'HTTP 400 bad'), 'HTTP 400 bad')
-  assert.equal(appendErrorDetail('验证没有通过', 'HTTP 400 bad'), '验证没有通过（HTTP 400 bad）')
-  assert.equal(appendErrorDetail('验证没有通过：HTTP 400 bad', 'HTTP 400 bad'), '验证没有通过：HTTP 400 bad', '已包含的 detail 不重复追加')
+  assert.equal(appendErrorDetail('', 'HTTP 400 bad'), '', '原始 HTTP 错误体不单独当主文案')
+  assert.equal(appendErrorDetail('验证没有通过', 'HTTP 400 bad'), '验证没有通过', '原始 HTTP 错误体不拼进主文案')
+  assert.equal(appendErrorDetail('验证没有通过：HTTP 400 bad', 'HTTP 400 bad'), '验证没有通过：HTTP 400 bad')
 
   // models.list.recovery：没有 error_detail 时保持原有精确输出
   assert.equal(recoveryErrorText({ state: 'failed', error: '验证没有通过' }), '验证没有通过')
   assert.equal(recoveryErrorText({ state: 'failed', reason_code: 'verify_failed' }), '验证没有通过，原配置已保留')
-  // models.list.recovery：带 error_detail 时附在主原因后面
+  // models.list.recovery：带 error_detail 时主文案仍只保留可执行原因，不拼原始 HTTP 体
   const detail = 'HTTP 400 {"error":"tool_choice is not supported"}'
-  assert.equal(recoveryErrorText({ state: 'failed', error: '验证没有通过', error_detail: detail }), `验证没有通过（${detail}）`)
-  assert.equal(recoveryErrorText({ state: 'failed', reason_code: 'verify_failed', error_detail: 'HTTP 400 bad' }), '验证没有通过，原配置已保留（HTTP 400 bad）')
+  assert.equal(recoveryErrorText({ state: 'failed', error: '验证没有通过', error_detail: detail }), '验证没有通过')
+  assert.equal(recoveryErrorText({ state: 'failed', reason_code: 'verify_failed', error_detail: 'HTTP 400 bad' }), '验证没有通过，原配置已保留')
   const listOutcome = pendingRecoveryOutcome(
     { chat_state: 'blocked', recovery: { version: 2, state: 'failed', operation_id: 'op1', reason_code: 'verify_failed', error: '验证没有通过', error_detail: 'HTTP 400 upstream reason' } },
     { operationId: 'op1', action: 'verify_and_use' },
   )!
-  assert.equal(listOutcome.message, '验证没有通过（HTTP 400 upstream reason）')
+  assert.equal(listOutcome.message, '验证没有通过')
   const summary = recoverySummary({ chat_state: 'blocked', recovery: { version: 2, state: 'failed', error: '验证没有通过', error_detail: 'HTTP 502 bad gateway' } } as any)!
-  assert.match(summary.detail, /HTTP 502 bad gateway/)
+  assert.equal(summary.detail, '验证没有通过')
+  assert.doesNotMatch(summary.detail, /HTTP|502|bad gateway/)
 
   // models.recover：没有 error_detail 时保持原有精确输出
   const reply = (r: unknown) => ({ request: async () => r }) as any
@@ -489,20 +567,21 @@ test('error_detail 端到端：无 detail 保持原输出；有 detail 时 model
   assert.equal(plain.message, '工具调用未通过')
   const plainRc = await recoverModels(reply({ ok: false, state: 'failed', reason_code: 'verify_failed' }), verifyRequest('s1'))
   assert.equal(plainRc.message, '验证没有通过，原配置已保留')
-  // models.recover：顶层 / recovery / test / 首个失败检查项的 error_detail 都能浮现
+  // models.recover：error_detail 只用于能力判断，不拼进主文案
   const top = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过', error_detail: 'HTTP 400 {"error":"bad model"}' }), verifyRequest('s1'))
-  assert.equal(top.message, '验证没有通过（HTTP 400 {"error":"bad model"}）')
+  assert.equal(top.message, '验证没有通过')
   const rec = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过', recovery: { state: 'failed', error_detail: 'HTTP 401 unauthorized' } }), verifyRequest('s1'))
-  assert.equal(rec.message, '验证没有通过（HTTP 401 unauthorized）')
+  assert.equal(rec.message, '验证没有通过')
   const testDetail = await recoverModels(reply({ ok: false, state: 'failed', test: { ok: false, error: '验证没有通过', error_detail: 'HTTP 403 forbidden' } }), verifyRequest('s1'))
-  assert.equal(testDetail.message, '验证没有通过（HTTP 403 forbidden）')
+  assert.equal(testDetail.message, '验证没有通过')
   const checkDetail = await recoverModels(reply({
     ok: false, state: 'failed',
     test: { ok: false, error: '验证没有通过', checks: [{ id: 'reply', ok: true }, { id: 'json_schema', ok: false, error_detail: 'HTTP 400 upstream check' }] },
   }), verifyRequest('s1'))
-  assert.equal(checkDetail.message, '验证没有通过（HTTP 400 upstream check）')
+  assert.equal(checkDetail.message, '验证没有通过')
   const dup = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过 HTTP 400 bad', error_detail: 'HTTP 400 bad' }), verifyRequest('s1'))
-  assert.equal(dup.message, '验证没有通过 HTTP 400 bad', '主文案已包含 detail 时不重复追加')
+  assert.equal(dup.message, '验证没有通过 HTTP 400 bad')
+  for (const out of [top, rec, testDetail, checkDetail]) assert.doesNotMatch(out.message, /HTTP \d{3}/)
 })
 
 test('isToolsCapabilityFailure 识别 error_detail 中的工具调用失败，并沿用换模型提示', async () => {
@@ -513,7 +592,8 @@ test('isToolsCapabilityFailure 识别 error_detail 中的工具调用失败，�
   const reply = (r: unknown) => ({ request: async () => r }) as any
   const out = await recoverModels(reply({ ok: false, state: 'failed', error: '验证没有通过', error_detail: '模型不支持工具调用' }), verifyRequest('s1'))
   assert.equal(out.kind, 'failed')
-  assert.match(out.message, /验证没有通过（模型不支持工具调用）/)
+  assert.match(out.message, /验证没有通过/)
+  assert.doesNotMatch(out.message, /HTTP \d{3}/)
   assert.match(out.message, /换一个支持工具调用的模型或引擎/)
   const rec = await recoverModels(reply({
     ok: false, state: 'failed', error: '验证没有通过',
@@ -540,7 +620,7 @@ test('RECOVER_MS 与 Core 预算对齐：大于 300s 且小于 models.recover �
   assert.equal(RECOVER_MS, 330_000)
 })
 
-test('EngineList 等待操作有 2.5s 兜底轮询；恢复请求用 RECOVER_MS；ErrRow 显示 error_detail', () => {
+test('EngineList 等待操作有 2.5s 兜底轮询；恢复请求用 RECOVER_MS；ErrRow 只显示可读错误', () => {
   const noModel = readFileSync('src/components/NoModelEntry.tsx', 'utf8')
   const list = noModel.slice(noModel.indexOf('export function EngineList('), noModel.indexOf('export function EngineInstall('))
   assert.match(list, /usePoll\(refreshModelsList, 2500, !!pendingState\.pending\)/)
@@ -551,6 +631,116 @@ test('EngineList 等待操作有 2.5s 兜底轮询；恢复请求用 RECOVER_MS�
   assert.doesNotMatch(list, /recoverModels\(c, req, ENGINE_MS\)|installAndUse\(c, e\.model \|\| undefined, recoveryRevision\(view\), ENGINE_MS\)|startAndUse\(c, e\.engine_id, recoveryRevision\(view\), ENGINE_MS\)/)
   const models = readFileSync('src/pages/Models.tsx', 'utf8')
   const errRow = models.slice(models.indexOf('function ErrRow('), models.indexOf('function CheckMark('))
-  assert.match(errRow, /error_detail/)
-  assert.match(errRow, /mdl-err-body/)
+  assert.doesNotMatch(errRow, /error_detail|mdl-err-body/)
+  assert.match(errRow, /batchFailText\(result\)/)
+})
+
+test('Core 本地引擎新 reason_code 都有用户文案，不把内部码直接显示；startup 不再用安装措辞', () => {
+  const codes = [
+    'marker_missing_or_invalid', 'marker_preset_mismatch', 'marker_model_mismatch', 'marker_port_mismatch',
+    'install_target_missing', 'sync_failed', 'external_in_progress', 'install_replaced', 'install_failed',
+    'engine_mismatch', 'no_model', 'timeout', 'connection',
+  ]
+  for (const code of codes) {
+    const text = reasonText(code)
+    assert.ok(text.length > 0, `${code} 应该有可读文案`)
+    assert.notEqual(text, code, `${code} 不能原样显示内部码`)
+  }
+  assert.equal(reasonText('startup'), '引擎启动失败')
+  assert.notEqual(reasonText('startup'), '引擎装好了，但没能启动')
+  assert.match(displayReason('找到了 Ollama，但没通过检查：no_chat_model'), /没有可聊天的模型/)
+  assert.doesNotMatch(displayReason('找到了 Ollama，但没通过检查：no_chat_model'), /no_chat_model/)
+  assert.equal(displayReason('这个模型不支持工具调用'), '这个模型不支持工具调用')
+})
+
+test('启动/安装失败保留 Core 的具体说明：auto_start_reason、plan reason/fail_text 不丢，cancelled 用通用取消句', async () => {
+  const reply = (r: unknown) => ({ request: async () => r }) as any
+  const startRefused = await recoverModels(reply({
+    ok: false, state: 'failed', stage: 'starting', reason_code: 'start_failed',
+    auto_start_reason: '认不出这个引擎怎么启动，到这台机器上手动起',
+  }), startRequest('e1'))
+  assert.equal(startRefused.kind, 'failed')
+  assert.match(startRefused.message, /认不出这个引擎怎么启动/)
+  assert.doesNotMatch(startRefused.message, /start_failed/)
+
+  const busyDetail = await recoverModels(reply({
+    ok: false, state: 'failed', stage: 'starting', reason_code: 'busy',
+    auto_start_reason: '已经有 Ollama 在运行，同一台机器上先停掉它再启动 llama.cpp',
+  }), startRequest('e1'))
+  assert.match(busyDetail.message, /已经有别的引擎在运行/)
+  assert.match(busyDetail.message, /已经有 Ollama 在运行/)
+
+  const planBlocked = await recoverModels(reply({
+    ok: false, state: 'blocked', stage: 'planning', reason_code: 'unknown',
+    plan: { ok: false, fail_code: 'unknown', reason: '这台 Familiar 不带引擎安装脚本', fail_text: '重新安装或升级 Familiar 后再试' },
+  }), installRequest('qwen3'))
+  assert.equal(planBlocked.kind, 'blocked')
+  assert.match(planBlocked.message, /不带引擎安装脚本/)
+  assert.match(planBlocked.message, /重新安装或升级/)
+  assert.doesNotMatch(planBlocked.message, /暂时无法确认状态/)
+
+  const cancelled = await recoverModels(reply({ ok: false, state: 'cancelled', stage: 'verifying', reason_code: 'cancelled' }), verifyRequest('s1'))
+  assert.equal(cancelled.kind, 'failed')
+  assert.equal(cancelled.message, '操作已取消，没有改动模型配置。')
+})
+
+test('external_in_progress 不再变成假确认或假运行；顶层被进度 state 覆盖时以 recovery 契约状态为准', async () => {
+  const reply = (r: unknown) => ({ request: async () => r }) as any
+  const ext = await recoverModels(reply({
+    ok: false, state: 'awaiting_confirmation', stage: 'installing', reason_code: 'external_in_progress',
+    recovery: { version: 2, state: 'awaiting_confirmation', reason_code: 'external_in_progress' },
+  }), installRequest('qwen3'))
+  assert.equal(ext.kind, 'awaiting')
+  assert.match(ext.message, /服务器正在处理/)
+  assert.doesNotMatch(ext.message, /检查完成，需要你确认下一步/)
+
+  const overwritten = await recoverModels(reply({
+    ok: false, state: 'running', stage: 'installing', operation_id: 'op_other',
+    recovery: { version: 2, state: 'awaiting_confirmation', reason_code: 'external_in_progress' },
+  }), installRequest('qwen3'))
+  assert.equal(overwritten.kind, 'awaiting', '外部安装进行中不能被当成当前 running 操作')
+  assert.match(overwritten.message, /服务器正在处理/)
+})
+
+test('多模型 ambiguous_target：失败响应的 choices 保留，按钮带上模型名', async () => {
+  const reply = (r: unknown) => ({ request: async () => r }) as any
+  const out = await recoverModels(reply({
+    ok: false, state: 'failed', stage: 'verifying', reason_code: 'ambiguous_target', order_rev: 9,
+    choices: [
+      { action: 'verify_and_use', engine_id: 'e1', model: 'qwen2.5:7b' },
+      { action: 'verify_and_use', engine_id: 'e1', model: 'qwen3:8b' },
+    ],
+    recovery: { version: 2, state: 'failed', stage: 'verifying', reason_code: 'ambiguous_target' },
+  }), targetVerifyRequest({ engineId: 'e1', rev: 8 }))
+  assert.equal(out.kind, 'failed')
+  assert.equal(out.response?.choices?.length, 2)
+  assert.match(choiceLabel(out.response!.choices![0]), /qwen2\.5:7b/)
+  assert.match(choiceLabel(out.response!.choices![1]), /qwen3:8b/)
+  const comp = readFileSync('src/components/ModelRecovery.tsx', 'utf8')
+  assert.match(comp, /res\.kind === 'awaiting' \|\| res\.kind === 'failed' \|\| res\.kind === 'blocked'/, '失败 / 阻塞响应的 choices 必须保留可点')
+
+  const view: any = {
+    chat_state: 'blocked', order_rev: 9, sources: [],
+    recovery: {
+      version: 2, state: 'failed', stage: 'verifying', operation_id: 'opAmb', reason_code: 'ambiguous_target', revision: 9,
+      choices: [
+        { action: 'verify_and_use', engine_id: 'e1', model: 'qwen2.5:7b' },
+        { action: 'verify_and_use', engine_id: 'e1', model: 'qwen3:8b' },
+      ],
+    },
+  }
+  const html = inCore(h(RecoveryPanel, { view }))
+  assert.ok(html.includes('这个引擎里有多个模型'), html)
+  assert.ok(html.includes('qwen2.5:7b'), html)
+  assert.ok(html.includes('qwen3:8b'), html)
+  assert.ok((html.match(/验证并使用 · qwen/g) ?? []).length >= 2, '每个模型都渲染成独立选项')
+})
+
+test('EngineList 探活不再把正常加载说明写成红色错误；引擎消失或停回去时清掉 starting 等待态', () => {
+  const noModel = readFileSync('src/components/NoModelEntry.tsx', 'utf8')
+  const list = noModel.slice(noModel.indexOf('export function EngineList('), noModel.indexOf('export function EngineInstall('))
+  assert.doesNotMatch(list, /const why = e\?\.note \|\| e\?\.auto_start_reason/)
+  assert.match(list, /if \(!e\) \{[\s\S]{0,220}?setStarting\(null\)/)
+  assert.match(list, /if \(e\.state === 'starting' \|\| e\.state === 'installing'\) \{[\s\S]{0,120}?return/)
+  assert.match(list, /setStarting\(null\)[\s\S]{0,220}?e\.state === 'stopped'/)
 })

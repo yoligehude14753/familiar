@@ -445,3 +445,10 @@ async def test_stale_annual_starter_with_side_does_not_create_side_session(app, 
     assert app.db.one("SELECT COUNT(*) AS n FROM sessions WHERE kind='side'")["n"] == 0
     assert not app.db.one("SELECT 1 FROM messages WHERE message_id='stale-side-annual-01'")
     assert annual_tool_count(app) == 0
+
+
+@pytest.fixture(autouse=True)
+def _single_slot_dynamic_limit(monkeypatch):
+    """这些用例覆盖单槽下的排队 / 顺序语义：把动态并发上限固定为 1（多槽并发由 test_v0642_d1_main_concurrency 覆盖）。"""
+    from pam.model import concurrency
+    monkeypatch.setattr(concurrency, "model_capacity", lambda a=None: 1)

@@ -2,25 +2,59 @@
 // 怎么跑（web/ 下）：npx rolldown test/widgetCards.test.ts --file /tmp/widgetCards.test.mjs --platform node --module-types .css=empty && node --test --test-force-exit /tmp/widgetCards.test.mjs
 // 需要：web/node_modules；不连 Core。
 import './env-stub'
+import './purify-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import vm from 'node:vm'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { AnnualReader } from '../src/components/AnnualReader'
+import { HtmlWidgetCard } from '../src/components/WidgetCards'
 import { ANNUAL_REPORT_SHARE_TEXT } from '../src/lib/annualReportShare'
 import { CoreError } from '../src/lib/client'
 
-test('年报只渲染一张海报和六个章节，分享与全屏入口保留', () => {
+test('按需年报保留纸张与章节栏高度，普通卡沿用固定高度，旧内联优先', () => {
+  const card = (data: object) => renderToStaticMarkup(createElement(HtmlWidgetCard, { p: {
+    kind: 'html_widget', presentation_id: 'wgt_1', data: { widget_html_url: '/v1/presentations/wgt_1/html', ...data },
+  } }))
+  const annual = card({ annual_report: true, title: '2026' })
+  assert.match(annual, /annual-reader.*annual-paper.*aria-busy="true".*annual-strip/)
+  assert.doesNotMatch(annual, /iframe|<button|\/v1\/|重试/)
+  assert.match(card({ height: 410 }), /pc-widget-frame.*height:410px/)
+  const inline = card({ html: '<b>旧版</b>', height: 410 })
+  assert.match(inline, /iframe.*sandbox="allow-scripts".*旧版/)
+  assert.doesNotMatch(inline, /aria-busy|\/v1\//)
+})
+
+test('年报只渲染一张海报、两个翻页按钮和一个页码，分享与全屏入口保留', () => {
   const html = '<head></head><div id="deck">annual-report-screen</div>'
   const card = renderToStaticMarkup(createElement(AnnualReader, { title: '2026', html, share() {} }))
   assert.match(card, /annual-reader-host/)
+  assert.match(card, /html, body, #stage \{ overscroll-behavior: auto; \}/)
+  assert.doesNotMatch(card, /--s:\s*1;|#deck \.card > \.top/)
   assert.equal(card.match(/<iframe/g)?.length, 1)
-  assert.equal(card.match(/class="annual-stop"/g)?.length, 6)
-  assert.equal(card.match(/aria-current="page"/g)?.length, 1)
-  for (const label of ['上一页', '下一页', '分享年报', '全屏查看', '年报章节', '1/6 · 年度账单',
-    '年度账单', '年度搭档', '时间节律', '年度人格', '年度硬件', '岁末来信']) assert.ok(card.includes(label), label)
-  assert.ok(card.includes('aria-label="6 · 岁末来信"'))
+  assert.match(card, /sandbox="allow-scripts"/)
+  assert.equal(card.match(/class="annual-turn"/g)?.length, 2)
+  assert.doesNotMatch(card, /annual-stop|aria-current="page"/)
+  assert.equal(card.match(/role="status"/g)?.length, 1)
+  assert.match(card, /class="annual-count".*aria-hidden="true"><b>1<\/b><span>\/<\/span>6<\/span>/)
+  assert.match(card, /class="annual-live">1\/6 · 年度账单<\/span>/)
+  for (const label of ['上一页', '下一页', '分享年报', '全屏查看', '年报章节']) assert.ok(card.includes(label), label)
   assert.doesNotMatch(card + ANNUAL_REPORT_SHARE_TEXT, /书桌|书签|估算|示例|仅供参考|不完整账单|estimated|example|pam\.annualReport\.edition/i)
+})
+
+test('v0.6.3 五页年报只接收跳页，仍保留翻页和全屏入口，页码止于五页', () => {
+  const slides = [1, 2, 3, 4, 5].map(n => `<section class="slide" id="p${n}" data-screen="${n}"></section>`).join('')
+  const html = `<head></head><div id="deck">${slides}</div>
+    <script id="pam-wrapped-render">window.addEventListener('message', e => {
+      if (e.data.pam === 'annual-report-screen') displayCard(e.data.screen)
+    })</script>`
+  const card = renderToStaticMarkup(createElement(AnnualReader, { title: '2026', html, share() {} }))
+  assert.match(card, /data-turnable="true"/)
+  assert.match(card, /class="annual-expand"/)
+  assert.equal(card.match(/class="annual-turn"/g)?.length, 2)
+  assert.match(card, /class="annual-live">1\/5 · 年度账单<\/span>/)
+  assert.doesNotMatch(card, /annual-report-page|visibility:hidden/)
 })
 
 test('无翻页协议的旧年报和空报告保留原文档，不添加无效翻页按钮', () => {
@@ -29,6 +63,113 @@ test('无翻页协议的旧年报和空报告保留原文档，不添加无效�
     assert.match(card, /sandbox="allow-scripts"/)
     assert.match(card, /data-turnable="false"/)
     assert.doesNotMatch(card, /annual-strip|annual-turn/)
+  }
+})
+
+// ---- 旧版年报第 6 页「读完整封信」：旧模板 #letter-body 只有 <b>FAMILIAR / 日期</b>，没有内层 <time> ----
+
+/** 从真实渲染出来的 iframe srcDoc 里取出注入的 letterBridge 脚本（不解源码，跑的就是产物） */
+function letterBridgeScript() {
+  const rendered = renderToStaticMarkup(createElement(AnnualReader, {
+    title: '2026', html: '<head></head><div id="deck">annual-report-screen</div>', share() {},
+  }))
+  const attr = rendered.match(/\bsrcdoc="([^"]*)"/i)?.[1]
+  assert.ok(attr, 'iframe 有 srcdoc')
+  const doc = attr
+    .replace(/&quot;/g, '"').replace(/&#x27;|&#39;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  const script = doc.match(/<script>([\s\S]*?)<\/script>/)?.[1]
+  assert.ok(script, '注入了 letterBridge 脚本')
+  return script
+}
+
+function runLetterClick(version: 'legacy' | 'modern', inline: boolean) {
+  const timeEl = version === 'modern' ? { textContent: '2026年12月' } : null
+  const headerEl = { textContent: 'FAMILIAR / 2026年12月' }
+  const paragraph = {
+    childNodes: [
+      { nodeName: '#text', textContent: '今年辛苦了' },
+      { nodeName: 'BR', textContent: '' },
+      { nodeName: '#text', textContent: '明年见' },
+    ],
+    classList: { contains: (name: string) => name === 'by' },
+  }
+  const letterBody = {
+    querySelector: (selector: string) => {
+      if (selector === ':scope > p') return paragraph
+      if (selector === ':scope > b > time') return timeEl
+      if (selector === ':scope > b') return headerEl
+      return null
+    },
+    querySelectorAll: (selector: string) => selector === ':scope > p' ? [paragraph] : [],
+  }
+  const opener = { hidden: false, getAttribute: (key: string) => key === 'aria-label' ? '读完整封信' : null,
+    getClientRects: () => [{}], focus() {} }
+  const elements: Record<string, any> = {
+    'letter-open': opener,
+    'p6-title': { textContent: '写给你的一封信' },
+    'letter-body': letterBody,
+  }
+  const listeners: Record<string, (event: any) => void> = {}
+  let active = false
+  const document = {
+    getElementById: (id: string) => elements[id] ?? null,
+    querySelector: (selector: string) => selector === '#p6.active' && active ? {} : null,
+    addEventListener: (type: string, fn: (event: any) => void) => { listeners[type] = fn },
+  }
+  const parent = {}
+  const window = {
+    addEventListener: (type: string, fn: (event: any) => void) => { listeners['window:' + type] = fn },
+  }
+  vm.runInNewContext(letterBridgeScript(), {
+    window, document, parent, requestAnimationFrame: (fn: () => void) => fn(),
+  })
+  const posted: any[] = []
+  const port = {
+    posted,
+    close() {},
+    postMessage(message: any) { posted.push(message) },
+    onmessage: null as ((event: any) => void) | null,
+  }
+  listeners['window:message']({
+    source: parent, data: { pam: 'annual-report-letter-bind' }, ports: [port],
+  })
+  assert.equal(posted[0]?.canRead, true)
+  assert.equal(posted[0].label, '读完整封信')
+  if (inline) {
+    const open = () => port.onmessage!({ data: 'read-letter' })
+    open()
+    assert.equal(posted.length, 1, '不在第六页时不能开信')
+    active = true
+    opener.hidden = true
+    open()
+    assert.equal(posted.length, 1, '没有完整来信时不能开信')
+    opener.hidden = false
+    open()
+    return JSON.parse(JSON.stringify(posted[1]))
+  }
+  let prevented = false
+  let stopped = false
+  // 旧版没有 <time>：这里曾经直接 .textContent 抛 TypeError，点击事件整个中断、对话框打不开
+  listeners.click({
+    isTrusted: true,
+    target: { closest: (selector: string) => selector === '#p6.active #letter-open' ? opener : null },
+    preventDefault() { prevented = true },
+    stopPropagation() { stopped = true },
+  })
+  assert.ok(prevented && stopped)
+  return JSON.parse(JSON.stringify(posted[1]))
+}
+
+test('旧版与新版年报第 6 页点「读完整封信」都回传 title/date/paragraphs，不抛 TypeError', () => {
+  const expected = {
+    title: '写给你的一封信',
+    date: '2026年12月',
+    paragraphs: [{ text: '今年辛苦了\n明年见', by: true }],
+  }
+  for (const inline of [true, false]) {
+    assert.deepEqual(runLetterClick('legacy', inline), expected, '旧版没有 <time>，从 <b> 去掉 FAMILIAR / 前缀')
+    assert.deepEqual(runLetterClick('modern', inline), expected, '新版有 <time> 照旧读 <time>')
   }
 })
 import { WIDGET_AUTO_MAX, WIDGET_SANDBOX, WIDGET_START, pickCap, pickError, pickedOf, readHeightMsg, togglePick, widgetDoc, widgetHeight, letterTable, optionRows } from '../src/lib/widgetCards'

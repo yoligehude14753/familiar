@@ -405,20 +405,25 @@ async def test_group_delivery_dedup(app, rpc, fake_llm):
 
 
 @pytest.mark.cfg(modules=ON)
-async def test_only_main_bot_writes_user_md(app, rpc, monkeypatch):
+@pytest.mark.parametrize("lang,notice", [
+    ("zh", "只有主助理能修改你的资料，其他助理可以在各自的记忆里记录。"),
+    ("en", "Only the main assistant can edit your profile. Other assistants can use their own memory."),
+])
+async def test_only_main_bot_writes_user_md(app, rpc, monkeypatch, lang, notice):
     from pam.tools.file.local import edit_local as _edit, write_local as _write
     from pam.base.tool_api import ToolContext
 
     monkeypatch.setattr(app.tool_executor, "was_read", lambda sid, rel: True)
     b = (await call(rpc, "bots.create", {"name": "小助手"}))["bot"]
+    app.cfg.language = lang
     before = app.ws.read("USER.md")
     bot_ctx = ToolContext(session_id=b["session_id"], audience="chat", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    with pytest.raises(PermissionError, match="只有主 Bot"):
+    with pytest.raises(PermissionError, match=f"^{re.escape(notice)}$"):
         await _write(app, bot_ctx, {"path": "USER.md", "content": "改掉"}, app.tool_executor)
-    with pytest.raises(PermissionError, match="只有主 Bot"):
+    with pytest.raises(PermissionError, match=f"^{re.escape(notice)}$"):
         await _edit(app, bot_ctx, {"path": "./USER.md", "old_string": "x", "new_string": "y"}, app.tool_executor)
     w = app.groups.worker(app.groups._row((await call(rpc, "groups.create", {"member_bot_ids": [b["bot_id"]]}))["group"]["group_id"]), b["bot_id"])
-    with pytest.raises(PermissionError, match="只有主 Bot"):
+    with pytest.raises(PermissionError, match=f"^{re.escape(notice)}$"):
         await _write(app, ToolContext(session_id=w, audience="side", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL), {"path": "USER.md", "content": "改掉"}, app.tool_executor)
     assert app.ws.read("USER.md") == before
     # 自己的 MEMORY.md 能写；主 Bot 不受这条限制（主聊天的 USER.md 仍按 memory 的唯一写手规则走）

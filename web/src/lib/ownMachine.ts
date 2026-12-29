@@ -11,11 +11,13 @@ import { BUILT_RELAY_URL, relayJoinToken, relayUrl, siteUrl } from './endpoints'
 import { EDGE_CORE_URL, PUBLIC_CORE_URL, urlKind, deviceFamily, displayName, platform } from './client'
 import { helloTimeoutFor } from './net'
 import { installFailure } from './installFail'
+import { isLoopbackUrl } from './modelRecovery'
 import { t } from './i18n'
 import { NoiseSocket, PIN_MISMATCH, b64u } from './noise'
 import type { LoginResult } from './types'
 import { base32 } from './bytes'
 import { httpFetch } from './http'
+import { markDataOp } from './dataOps'
 
 export interface OnlineInfo { host_id: string; core_pub: string; relay_url: string; claim: string }
 
@@ -79,14 +81,16 @@ export async function verifyHostId(hostId: string, corePub: string): Promise<voi
 export function setupErrorText(e: unknown): string {
   if (e instanceof SessionSaveError) return e.message
   if (e instanceof ClaimError) {
-    if (e.code === 'unauthorized') return t('机器已经上线，但一次性登录凭据不对或已用过。重新生成安装命令，在那台机器上再运行一次。')
+    if (e.code === 'unauthorized') return t('Agent Computer 已上线，但一次性登录凭据不对或已用过。请重新生成并运行安装命令。')
     if (e.code === 'node_taken') return t('这台电脑的旧登录还占着这台 Familiar，点「换一个设备标识重试」')
     if (e.code === 'device_removed') return t('这台设备已经被那台 Familiar 移除了，换不回原来的登录。请在已登录的设备上重新添加这台设备。')
     if (e.code === 'client_too_old') return t('这个 App 版本太旧，连不上现在的 Familiar。先把 App 升级到最新版，再重新生成安装命令。')
     if (e.code === 'wrong_core') return t('这台设备已经加入了另一台 Familiar。先在那一台上把它移除，再重新生成安装命令。')
-    if (e.code === 'host_mismatch' || e.code === 'pin_mismatch') return t('连上的机器和刚装好的那台对不上，没有登录。重新生成安装命令再试。')
+    if (e.code === 'host_mismatch' || e.code === 'pin_mismatch') return t('连接的 Agent Computer 和刚装好的那台对不上，未登录。请重新生成安装命令再试。')
     if (e.code === 'bad_input') return t('丢了这次安装的一次性登录凭据（可能换了浏览器或标签页）。重新生成安装命令再试。')
-    return t('机器已经上线，但登录它没有成功（{0}）。检查那台机器能不能访问外网，再点重试。', e.code)
+    if (e.code === 'timeout') return t('Agent Computer 已上线，但登录超时。请检查网络后重试。')
+    if (e.code === 'closed') return t('登录时连接中断，请重新连接 Agent Computer。')
+    return t('Agent Computer 已上线，但登录失败。请检查 Agent Computer 的网络后重试。')
   }
   const m = (e as Error)?.message ?? ''
   if (m === 'rate_limited') return t('请求太频繁，过一分钟再试')
@@ -185,6 +189,8 @@ const JOIN_KEY = 'pam.ownmachine.join'
 type SavedJoin = { code: string; claim: string; until: number }
 const store = (): Storage | null => { try { return globalThis.sessionStorage ?? null } catch { return null } }
 function forgetJoin() { try { store()?.removeItem(JOIN_KEY) } catch {} }
+/** 用户另选电脑才放弃原命令。普通卸载页面仍可凭原码继续等待。 */
+export function cancelJoin() { claims.clear(); pending.clear(); forgetJoin() }
 
 /** 刷新后接着等：还没过期就恢复加入码和 claim，返回 {code, until}；没有或过期返回 null */
 export function resumeJoin(now = Date.now()): { j: Join; until: number } | null {
@@ -201,11 +207,12 @@ export function installCommand(code: string): string {
   return `PAM_CLAIM='${claim}' bash -c "$(curl -fsSL ${INSTALL_URL})" -- --join ${code}`
 }
 
-export async function join(relay = relayUrl()): Promise<Join> {
-  const r = await fetch(relay.replace(/\/+$/, '') + '/join', { method: 'POST', headers: { 'X-Platform-Token': relayJoinToken() } })
+export async function join(relay = relayUrl(), signal?: AbortSignal): Promise<Join> {
+  const r = await fetch(relay.replace(/\/+$/, '') + '/join', { method: 'POST', signal, headers: { 'X-Platform-Token': relayJoinToken() } })
   if (r.status === 429) throw new Error('rate_limited')
   if (!r.ok) throw new Error('join ' + r.status)
   const j = await r.json()
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   if (typeof j?.code !== 'string' || !validCode(j.code) || !Number.isFinite(j.expires_in) || j.expires_in <= 0) throw new Error('join_bad_reply')
   claims.clear(); pending.clear()
   const claim = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join('')
@@ -232,6 +239,7 @@ export async function waitReady(code: string, until: number, relay = relayUrl(),
   try {
     while (!ac.signal.aborted) {
       const r = await fetch(relay.replace(/\/+$/, '') + '/wait?code=' + encodeURIComponent(code), { signal: ac.signal, cache: 'no-store' })
+      if (ac.signal.aborted) throw new DOMException('Aborted', 'AbortError')
       if (r.status === 410) { forgetJoin(); return { status: 'expired' } }
       if (r.status === 404) { forgetJoin(); return { status: 'not_found' } }
       if (!r.ok) throw new Error('wait ' + r.status)
@@ -239,6 +247,7 @@ export async function waitReady(code: string, until: number, relay = relayUrl(),
       if (w.status === 'error' && typeof w.reason === 'string') return { status: 'error', reason: w.reason }
       if (w.status === 'ready') {
         await verifyHostId(w.host_id, w.core_pub)
+        if (ac.signal.aborted || !claims.has(code)) throw new DOMException('Aborted', 'AbortError')
         pending.set(w.host_id, { host_id: w.host_id, core_pub: w.core_pub, relay_url: relay, claim: claims.get(code)! })
         return { status: 'ready', host_id: w.host_id, pubkey: w.core_pub }
       } else if (w.status !== 'pending') throw new Error('wait_bad_reply')
@@ -305,8 +314,8 @@ export const deviceIdOwnedByShell = () => !!(window as any).__PAM_NATIVE__?.node
 
 /** machine.uninstall 回来后的一句话：中继登记解除了没有（relay：released / none / Core 给的原因） */
 export function uninstallDone(relay: string): string {
-  if (relay === 'released' || relay === 'none') return t('已从那台机器上卸载 Familiar，数据删掉了，服务停了。')
-  return t('已从那台机器上卸载 Familiar，数据删掉了，服务停了。只是{0}', relay)
+  const done = t('已从这台 Agent Computer 卸载 Familiar，数据已删除，服务已停止。')
+  return relay === 'released' || relay === 'none' ? done : `${done} ${relay}`
 }
 
 /** 卸载确认框：输入和服务器名称完全一致（区分大小写、不去空格，同重置）才能点「卸载」；名称还没读到时不能点 */
@@ -342,7 +351,7 @@ export async function readiness(p: ReadinessProbe): Promise<Readiness> {
   return { online, connected, models: 'unknown', computer: b?.status === 'ok' ? 'ok' : b?.status === 'failed' ? 'bad' : 'unknown' }
 }
 
-// ---- 运行主机（Agent Computer）：这台电脑自己当主机，还是连着一台外部主机（设备页状态卡、本页区 1 共用这一份判断）----
+// ---- Agent Computer：这台电脑自己当主机，还是连着一台外部 Agent Computer（设备页状态卡、本页区 1 共用这一份判断）----
 /** online 连接已握上；offline 那台电脑自己不在（合盖 / 关机）；neterr 这台设备自己的网络断了，问不到它 */
 export type Runner = { k: 'here' } | { k: 'external'; url: string; name?: string; state: 'online' | 'offline' | 'neterr' }
 /** 自选入口可能为空，回环地址也可能是隧道。只有壳明确登记的本机核才称「这台电脑」。 */
@@ -369,16 +378,17 @@ export function useRunner(c: CoreClient, conn: ConnInfo, entry: CustomEntry | nu
   const solo = c.session?.roster?.some((r) => r.core_id === 'mac-solo' && r.kind === 'local' && r.url === url)
   return runnerOf(entry, conn, navigator.onLine !== false, { url, solo, name: machine?.id === id ? machine.name : undefined })
 }
-/** 外部主机在状态卡上怎么称呼：<relay>/h/<host_id> 只说域名，别的入口说 host:port（不露路径和令牌） */
+/** 回环地址可能是转发入口，不能用来标识 Agent Computer。只展示可辨认的 host[:port]。 */
 export function runnerHost(url: string): string {
   let u: URL
-  try { u = new URL(url) } catch { return url }
-  return u.port ? `${u.hostname}:${u.port}` : u.hostname
+  try { u = new URL(url) } catch { return '' }
+  if (isLoopbackUrl(u) || u.hostname === '0.0.0.0' || u.hostname === '[::]') return ''
+  return u.host
 }
 export function runnerTitle(r: Runner): string {
   if (r.k === 'here') return t('这台电脑')
   // 无法从回环地址区分本机和隧道，直接列出机器名与在线状态。
-  return !r.url || urlKind(r.url) === 'local' ? t('当前运行主机') : t('外部 Agent Computer')
+  return !r.url || urlKind(r.url) === 'local' ? t('当前 Agent Computer') : t('外部 Agent Computer')
 }
 export function runnerSub(r: Runner): string {
   if (r.k === 'here') return t('合盖或关机时手机暂停')
@@ -394,25 +404,46 @@ export function runnerSub(r: Runner): string {
 export type MoveStep = 'export' | 'download' | 'switch' | 'status' | 'upload' | 'import'
 /** 暂存的临时包：切离前从旧主机拉下来的那份。switched 之前一个字节都不进新主机；
  *  uploadId / fileId 留在里面，重试接着断点传，不重头再来一遍。 */
-export type MoveStaged = { name: string; zip: File; switched: boolean; uploadId?: string; fileId?: string }
+type MoveIdentity = { moveId: string; sourceHostId: string; targetHostId: string }
+export type MoveStaged = MoveIdentity & { name: string; zip: File; switched: boolean; uploadId?: string; fileId?: string }
+type StoredMove = MoveIdentity & { zip?: Blob; importsTried: number; importClaimed: boolean; result?: 'done' | 'not_empty' }
+function sameMove(a: MoveIdentity | null | undefined, b: MoveIdentity | null | undefined): boolean {
+  return !!a?.moveId && !!a.sourceHostId && !!a.targetHostId && a.moveId === b?.moveId
+    && a.sourceHostId === b.sourceHostId && a.targetHostId === b.targetHostId
+}
 let stagedMove: MoveStaged | null = null
 /** 手上还留着的临时包（有它才值得给「重试」；没有就是从导出那一步从头再来） */
 export const staged = (): MoveStaged | null => stagedMove
-export function dropStaged() { stagedMove = null; forgetStaged() }
+export async function dropStaged() {
+  const s = stagedMove
+  stagedMove = null
+  if (!s) return
+  if (readStore<{ moveId: string }>(STAGE_KEY)?.moveId === s.moveId) clearStore(STAGE_KEY)
+  const tried = carryRun.importsTried
+  const removed = await updateMove(s, (row, store) => {
+    if (row.result || row.importClaimed || row.importsTried !== tried) return false
+    store.delete(s.moveId)
+    return true
+  })
+  if (removed === null) console.warn('[pam] carry package removal failed')
+}
 
 export type MoveResult = { k: 'done' } | { k: 'not_empty' } | { k: 'failed'; step: MoveStep; err: unknown }
 
 // ---- 搬家的运行状态：跨挂载（P0 FIX-WEB-HANDOFF）----
 // 切主机 = 换 Core = 新会话：这一页会被整段重挂（换会话 / 连接状态门 / 设置行重画都能把它换掉），
 // 组件里的阶段和结果一个都活不下来。于是「导出完成 → 等新连接 → 上传 → 导入 → 报结果」这条链在新挂载的组件里没有恢复点：
-// 既不继续也不报错（用户只看到「已连上新主机」，新主机却是空的）。阶段和结果放在这里——和 finishMove 同源、模块级，
+// 既不继续也不报错（用户只看到「已连上新主机」，新主机却是空的）。阶段和结果放在模块里，
 // 页面每次挂载都从这里读，也从这里接着走（resumeCarry）。表在 carryState()，订阅 subscribeCarry。
 export type CarryTarget =
   /** 首次加入：一次性 claim 还在这份内存里，同一次页面里还能重来一遍 */
   { k: 'adopt'; host_id: string; core_pub: string }
+  /** 加入链接只预存目标身份，实际连接地址由名册探路决定。 */
+  | { k: 'join'; host_id: string }
   /** 已经有会话（贴加入链接 / 地址直连接过一次）：按 base 认目标，重建的是「拿已存的会话当场用上」 */
-  | { k: 'session'; url: string; host_id?: string }
+  | { k: 'session'; url: string; host_id: string }
 export interface CarryState {
+  move: MoveIdentity | null
   /** 正在做哪一步（null = 没在跑） */
   step: MoveStep | null
   /** 有一轮正在跑（重挂载后不能并着再起一轮） */
@@ -432,27 +463,50 @@ const CARRY_LOST = 'carry_switch_lost'
 const CARRY_UNCONFIRMED = 'carry_import_unconfirmed'
 /** 「页面在搬家途中被整页刷新，手上的包没留下来」的标记（IndexedDB 存不上 / 字节没了） */
 const CARRY_PACK_LOST = 'carry_pack_lost'
-let carryRun: CarryState = { step: null, running: false, result: null, detail: null, importsTried: 0, target: null }
+/** 「导出的包没能暂存到这台设备」的标记：写不进 IndexedDB 就不许切主机，留在当前可用设备 */
+const CARRY_PACK_UNSAVED = 'carry_pack_unsaved'
+const CARRY_PROGRESS_UNSAVED = 'carry_progress_unsaved'
+const CARRY_READ_FAILED = 'carry_read_failed'
+export const carryReadFailed = (e: unknown): boolean => (e as Error | null)?.message === CARRY_READ_FAILED
+const idleCarry: CarryState = { move: null, step: null, running: false, result: null, detail: null, importsTried: 0, target: null }
+let carryRun = idleCarry
+let generation = 0
 const carrySubs = new Set<() => void>()
 /** 当前这一轮的快照（引用稳定：只在真的变了才换对象，useSyncExternalStore 才不会转圈） */
 export const carryState = (): CarryState => carryRun
 export function subscribeCarry(fn: () => void): () => void { carrySubs.add(fn); return () => { carrySubs.delete(fn) } }
-function setCarry(p: Partial<CarryState>) { carryRun = { ...carryRun, ...p }; persistRun(); for (const f of [...carrySubs]) f() }
-/** 这次要切到哪台：由真正的那一段 switchTo 写（知道落地地址 / claim 的只有它），重挂载后重建靠它 */
-export function setCarryTarget(t: CarryTarget | null) { setCarry({ target: t }) }
-/** 只切主机（没勾「自动把当前记忆与聊天带到新主机」）那一小段也要一行「正在切到新主机…」：借同一份 store，界面只有一个显示处 */
-export function setCarryStep(s: MoveStep | null) { setCarry({ step: s }) }
-/** 换一台主机从头开始：上一轮的结果 / 阶段都不再算数（暂存包由调用方 dropStaged 决定） */
-export function resetCarry() { interruptedStep = null; setCarry({ step: null, running: false, result: null, detail: null, importsTried: 0, target: null }) }
+function publishCarry(next: CarryState) { carryRun = next; for (const f of [...carrySubs]) f() }
+function setCarry(p: Partial<CarryState>) {
+  const next = { ...carryRun, ...p }
+  const saved = persistRun(next)
+  publishCarry(next)
+  return saved
+}
+/** 只切主机也要取消旧选择，避免重挂载后恢复上一轮。 */
+export function setCarryStep(s: 'switch' | null) {
+  if (s) resetCarry()
+  publishCarry({ ...idleCarry, step: s, running: !!s })
+}
+export function resetCarry() {
+  generation++
+  hydrated = null
+  interruptedStep = null
+  stagedMove = null
+  clearStore(STAGE_KEY)
+  clearStore(RUN_KEY)
+  publishCarry(idleCarry)
+}
 /** 测试注入：把这一轮摆成「页面在搬家半路被换掉、旧挂载的 promise 再也不会回来」的样子。
  *  产品代码不用它——真实的重挂载由 resumeCarry 按 running / result 判断。 */
-export function interruptCarry() { interruptedStep = carryRun.step; setCarry({ running: false, step: null }) }
+export function interruptCarry() { interruptedStep = carryRun.step; setCarry({ running: false, step: null, result: null }) }
 /** 这一轮的失败是不是「页面被换掉、半路断了」（文案另说一句，不能当成 Core 的失败原因） */
 export const carryLost = (e: unknown): boolean => (e as Error | null)?.message === CARRY_LOST
 /** 这一轮的失败是不是「包交给新主机了、没等到结果」 */
 export const importUnconfirmed = (e: unknown): boolean => (e as Error | null)?.message === CARRY_UNCONFIRMED
 /** 这一轮的失败是不是「整页刷新把暂存包弄丢了」（数据还在旧主机上，什么都没写进新主机） */
 export const packLost = (e: unknown): boolean => (e as Error | null)?.message === CARRY_PACK_LOST
+/** 这一轮的失败是不是「导出包没能暂存到这台设备」（还没切主机） */
+export const packUnsaved = (e: unknown): boolean => (e as Error | null)?.message === CARRY_PACK_UNSAVED
 /** data.import 被「先验证身份」拒掉 = 新主机不是空白库（契约 3 只给空白库免这一步）：这不是失败，是「不覆盖」 */
 export const verifyRequired = (e: unknown): boolean => (e as { code?: string } | null)?.code === 'verify_required'
 
@@ -467,7 +521,6 @@ const RUN_KEY = 'pam.carry.run'
 const STAGE_KEY = 'pam.carry.staged'
 const STAGE_DB = 'pam-carry'
 const STAGE_STORE = 'staged'
-const STAGE_ID = 'current'
 /** 上次一轮是不是在跑（页面被整页刷新打断的样子）：只有 resumeCarry 用，界面上不显示 */
 let interruptedStep: MoveStep | null = null
 
@@ -484,100 +537,148 @@ const packResult = (r: MoveResult | null): PackedResult | null =>
 const unpackResult = (r: PackedResult | null | undefined): MoveResult | null =>
   !r ? null : r.k === 'failed' ? { k: 'failed', step: r.step, err: r.err } : { k: r.k }
 
-/** 写 sessionStorage：存不上（隐私模式 / 配额）不算错，只是这次刷新接不上，别把搬家本身弄失败 */
-function writeStore(k: string, v: unknown) {
-  try { sessionStorage.setItem(k, JSON.stringify(v)) } catch { /* 存不上就算了 */ }
+/** 切机和导入都会跨文档，只有同步读回同一份记录才算写入成功。 */
+function writeStore(k: string, v: unknown): boolean {
+  try {
+    const raw = JSON.stringify(v)
+    sessionStorage.setItem(k, raw)
+    return sessionStorage.getItem(k) === raw
+  } catch (err) {
+    console.warn('[pam] carry storage write failed', k, err)
+    return false
+  }
 }
 function readStore<T>(k: string): T | null {
-  try { const raw = sessionStorage.getItem(k); return raw ? (JSON.parse(raw) as T) : null } catch { return null }
+  try { const raw = sessionStorage.getItem(k); return raw ? (JSON.parse(raw) as T) : null }
+  catch (err) { console.warn('[pam] carry storage read failed', k, err); return null }
 }
-function clearStore(k: string) { try { sessionStorage.removeItem(k) } catch { /* 忽略 */ } }
+function clearStore(k: string) {
+  try { sessionStorage.removeItem(k) }
+  catch (err) { console.warn('[pam] carry storage removal failed', k, err) }
+}
 
 /** 这一轮的状态落盘：running 一律存 false —— 刷新以后没有「正在跑」的那一轮了，它的 promise 跟着文档一起没了 */
-function persistRun() {
-  writeStore(RUN_KEY, {
-    step: carryRun.running ? carryRun.step : carryRun.result ? null : interruptedStep,
-    result: packResult(carryRun.result),
-    detail: carryRun.detail,
-    importsTried: carryRun.importsTried,
-    target: carryRun.target,
+function persistRun(run: CarryState, step = run.running ? run.step : run.result ? null : interruptedStep): boolean {
+  return writeStore(RUN_KEY, {
+    ...run.move,
+    step,
+    result: packResult(run.result),
+    detail: run.detail,
+    importsTried: run.importsTried,
+    target: run.target,
   })
 }
-function persistStaged() {
-  if (!stagedMove) return clearStore(STAGE_KEY)
-  writeStore(STAGE_KEY, { name: stagedMove.name, switched: stagedMove.switched, ...(stagedMove.uploadId ? { uploadId: stagedMove.uploadId } : {}), ...(stagedMove.fileId ? { fileId: stagedMove.fileId } : {}) })
-}
-/** 暂存包作废：元数据和 IndexedDB 里的字节一起清（不留「重试」的假希望） */
-function forgetStaged() {
-  clearStore(STAGE_KEY)
-  void idbOpen().then((db) => db && idbTx(db, 'readwrite', (s) => s.delete(STAGE_ID))).catch(() => {})
+function persistStaged({ moveId, sourceHostId, targetHostId, name, switched, uploadId, fileId }: MoveStaged): boolean {
+  return writeStore(STAGE_KEY, { moveId, sourceHostId, targetHostId, name, switched, uploadId, fileId })
 }
 
-/** IndexedDB 的最小用法：一个库一个 store 一条记录。没有 IDB（老浏览器 / 单测的 node）就当存不上 */
-function idbOpen(): Promise<IDBDatabase | null> {
-  return new Promise((res) => {
-    try {
-      const g = globalThis as { indexedDB?: IDBFactory }
-      if (!g.indexedDB) return res(null)
-      const req = g.indexedDB.open(STAGE_DB, 1)
-      req.onupgradeneeded = () => { try { req.result.createObjectStore(STAGE_STORE) } catch { /* 已经建过 */ } }
-      req.onsuccess = () => res(req.result)
-      req.onerror = () => res(null)
-      req.onblocked = () => res(null)
-    } catch { res(null) }
-  })
-}
-function idbTx(db: IDBDatabase, mode: IDBTransactionMode, f: (s: IDBObjectStore) => void): Promise<boolean> {
-  return new Promise((res) => {
-    try {
-      const tx = db.transaction(STAGE_STORE, mode)
-      f(tx.objectStore(STAGE_STORE))
-      tx.oncomplete = () => res(true)
-      tx.onerror = () => res(false)
-      tx.onabort = () => res(false)
-    } catch { res(false) }
-  })
-}
-/** 把包和它的元数据一起存下来（切主机之前就存，刷新以后还拿得回来） */
-async function saveStaged(): Promise<void> {
-  if (!stagedMove) return
-  persistStaged()
-  const db = await idbOpen()
-  if (!db) return
-  await idbTx(db, 'readwrite', (s) => s.put(stagedMove!.zip, STAGE_ID))
-}
-/** 页面挂载时先把上一轮的现场捞回来（幂等：刷新后只跑一次） */
-let hydrated: Promise<void> | null = null
-export function hydrateCarry(): Promise<void> {
-  if (hydrated) return hydrated
-  hydrated = (async () => {
-    const run = readStore<{ step: MoveStep | null; result: PackedResult | null; detail: string | null; importsTried?: number; target: CarryTarget | null }>(RUN_KEY)
-    if (run) {
-      interruptedStep = run.result ? null : (run.step ?? null)
-      carryRun = {
-        step: null, running: false, result: unpackResult(run.result), detail: run.detail ?? null,
-        importsTried: run.importsTried ?? 0, target: run.target ?? null,
-      }
-      for (const f of [...carrySubs]) f()
+/** 先按现有版本打开。只有写入需要补建 staged，升级时保留旧库的其他 store。 */
+function idbOpen(mode: IDBTransactionMode, version?: number): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    const req = version === undefined ? indexedDB.open(STAGE_DB) : indexedDB.open(STAGE_DB, version)
+    let blocked = false
+    req.onupgradeneeded = () => {
+      if (blocked || mode === 'readonly') { req.transaction!.abort(); return }
+      if (!req.result.objectStoreNames.contains(STAGE_STORE)) req.result.createObjectStore(STAGE_STORE)
     }
-    const meta = readStore<{ name: string; switched: boolean; uploadId?: string; fileId?: string }>(STAGE_KEY)
-    if (!meta) return
-    const db = await idbOpen()
-    let blob: Blob | null = null
-    if (db) blob = await new Promise<Blob | null>((res) => {
-      try {
-        const req = db.transaction(STAGE_STORE, 'readonly').objectStore(STAGE_STORE).get(STAGE_ID)
-        req.onsuccess = () => res((req.result as Blob) ?? null)
-        req.onerror = () => res(null)
-      } catch { res(null) }
+    req.onsuccess = () => {
+      const db = req.result
+      if (blocked) { db.close(); return }
+      db.onversionchange = () => db.close()
+      resolve(db)
+    }
+    req.onerror = () => resolve(null)
+    req.onblocked = () => { blocked = true; resolve(null) }
+  })
+}
+async function idbTx<T>(mode: IDBTransactionMode, f: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
+  let db: IDBDatabase | null = null
+  try {
+    db = await idbOpen(mode)
+    if (!db) return null
+    if (!db.objectStoreNames.contains(STAGE_STORE)) {
+      if (mode === 'readonly') return null
+      const version = db.version
+      db.close()
+      db = await idbOpen(mode, version + 1)
+      if (!db) return null
+    }
+    const tx = db.transaction(STAGE_STORE, mode)
+    const req = f(tx.objectStore(STAGE_STORE))
+    return await new Promise<T | null>((resolve) => {
+      tx.oncomplete = () => resolve(req.result)
+      tx.onerror = tx.onabort = () => resolve(null)
     })
-    if (blob) stagedMove = { name: meta.name, zip: new File([blob], meta.name, { type: 'application/zip' }), switched: meta.switched, ...(meta.uploadId ? { uploadId: meta.uploadId } : {}), ...(meta.fileId ? { fileId: meta.fileId } : {}) }
-    else interruptedStep = interruptedStep ?? 'export' // 元数据在、字节没了：包丢了，下面的 resumeCarry 会说清楚
+  } catch (err) {
+    console.warn('[pam] carry database access failed', err)
+    return null
+  } finally { db?.close() }
+}
+/** 在同一个读写事务内读、比较并提交。回调不能 await，否则事务会在写回前关闭。 */
+async function updateMove(move: MoveIdentity, update: (row: StoredMove, store: IDBObjectStore) => boolean) {
+  let changed = false
+  const result = await idbTx<StoredMove | undefined>('readwrite', (store) => {
+    const req = store.get(move.moveId)
+    req.onsuccess = () => {
+      const row: StoredMove | undefined = req.result
+      if (row && sameMove(row, move)) changed = update(row, store)
+    }
+    return req
+  })
+  return result === null ? null : changed
+}
+
+type StoredRun = Partial<MoveIdentity> & {
+  step: MoveStep | null; result: PackedResult | null; detail: string | null; importsTried?: number; target: CarryTarget | null
+}
+let hydrated: Promise<boolean> | null = null
+export function hydrateCarry(): Promise<boolean> {
+  if (hydrated) return hydrated
+  const epoch = generation
+  hydrated = (async () => {
+    const run = readStore<StoredRun>(RUN_KEY)
+    if (!run) return true
+    const meta = readStore<Omit<MoveStaged, 'zip'>>(STAGE_KEY)
+    const { moveId, sourceHostId, targetHostId } = run
+    const move = moveId && sourceHostId && targetHostId ? { moveId, sourceHostId, targetHostId } : null
+    const terminal = run.result?.k === 'done' || run.result?.k === 'not_empty'
+    const row = !terminal && moveId && meta?.moveId === moveId
+      ? await idbTx<StoredMove | undefined>('readonly', (store) => store.get(moveId)) : undefined
+    if (epoch !== generation) return false
+    const restored = { ...idleCarry, move, target: run.target ?? null, importsTried: run.importsTried ?? 0 }
+    // 只有成功提交的 get 返回 undefined 才表示不存在。读取异常时绝不改写恢复索引。
+    if (row === null) {
+      hydrated = null
+      publishCarry({ ...restored, result: { k: 'failed', step: run.step ?? 'status', err: new Error(CARRY_READ_FAILED) },
+        detail: restored.importsTried ? moveDoneText({ k: 'failed', step: 'import', err: new Error(CARRY_UNCONFIRMED) }) : null })
+      return false
+    }
+    const match = move && move.targetHostId === run.target?.host_id && sameMove(meta, move) && sameMove(row, move)
+    if (match && row?.result) {
+      publishCarry({ ...restored, result: { k: row.result } })
+      return true
+    }
+    stagedMove = match && meta && row?.zip
+      ? { ...meta, zip: new File([row.zip], meta.name, { type: 'application/zip' }) } : null
+    const lost = !terminal && !stagedMove && (meta || moveId)
+    const result = lost ? null : unpackResult(run.result)
+    interruptedStep = result ? null : run.step ?? null
+    if (lost) interruptedStep ??= run.result?.k === 'failed' ? run.result.step : 'export'
+    if (match && row && row.importsTried > restored.importsTried) {
+      restored.importsTried = row.importsTried
+      publishCarry({ ...restored, result: { k: 'failed', step: 'import', err: new Error(CARRY_UNCONFIRMED) } })
+    } else {
+      publishCarry({ ...restored, result, detail: lost ? null : run.detail ?? null })
+    }
+    return true
   })()
   return hydrated
 }
 
 export interface MoveDeps {
+  currentHostId: () => string | undefined
+  target: CarryTarget | null
+  reload?: () => void
   /** 旧主机的 data.export（只读）：url = /v1/exports/<id>，name = Familiar-<日期>.zip */
   exportOld: () => Promise<{ url: string; name?: string }>
   download: (url: string, name: string) => Promise<File>
@@ -591,14 +692,10 @@ export interface MoveDeps {
   importZip: (fileId: string) => Promise<unknown>
 }
 
-/** 唯一入口（首次 + 一键重试都走它）：手上没有暂存包就从旧主机导出开始，有就从断点接着来。
- *  onPhase 只是给界面显示「现在在做哪一步」，不参与判断。 */
-export function moveData(d: MoveDeps, o: { onPhase?: (s: MoveStep) => void } = {}): Promise<MoveResult> {
-  return stagedMove ? finishMove(d, o) : collectMove(d, o)
-}
-
 /** 搬数据这一刻在哪一步 / 结束语另外那两个本地标记：界面文案的唯一处 */
 export interface CarryOpts {
+  /** 只有明确重试同一轮才能复用包。 */
+  retryMoveId?: string
   /** 现在做到哪一步（页面画「正在…」；store 里也有一份，重挂载后照样有） */
   onStep?: (s: MoveStep) => void
   /** 失败那一步的原因翻成人话（页面知道 JoinError / ClaimError 各自的说法） */
@@ -610,12 +707,22 @@ export interface CarryOpts {
 export async function runCarry(d: MoveDeps, o: CarryOpts = {}): Promise<MoveResult> {
   // 已经有一轮在跑：不并跑（两次上传 / 两次导入都是写操作），把现在的处境照实说回去
   if (carryRun.running) return { k: 'failed', step: carryRun.step ?? 'export', err: new Error('carry_busy') }
+  if (o.retryMoveId !== undefined) {
+    if (o.retryMoveId !== carryRun.move?.moveId || !sameMove(stagedMove, carryRun.move)
+      || d.target?.host_id !== carryRun.move.targetHostId) {
+      return { k: 'failed', step: 'switch', err: new Error('carry_no_target') }
+    }
+    generation++
+  } else {
+    resetCarry()
+  }
+  hydrated = Promise.resolve(true)
   interruptedStep = null
-  setCarry({ running: true, step: staged() ? 'status' : 'export', result: null, detail: null, importsTried: 0 })
+  publishCarry({ ...carryRun, target: d.target, running: true, step: staged() ? 'status' : 'export', result: null, detail: null })
   return drive(d, o)
 }
 
-/** 页面被换掉（重挂载���整页刷新）以后从 store 接着走，而不是从零开始：
+/** 页面被换掉（重挂载或整页刷新）以后从 store 接着走，而不是从零开始：
  *  - 有一轮在跑（同一份文档里）：不并跑，界面接着显示那一步，结果会照常落进 store；
  *  - 已经有结果：什么都不用做（成功 / 非空 / 失败 + 重试入口界面读 store 就有）；
  *  - 有暂存包又没有结果：从断掉的那一步接着走。切主机那一步会再叫一次 switchTo——页面那边的 switchFromStore
@@ -627,7 +734,7 @@ export async function runCarry(d: MoveDeps, o: CarryOpts = {}): Promise<MoveResu
 export async function resumeCarry(d: MoveDeps, o: CarryOpts = {}): Promise<MoveResult | null> {
   if (carryRun.running || carryRun.result) return null
   const s = staged()
-  if (carryRun.importsTried > 0 && s) {
+  if (carryRun.importsTried > 0) {
     const r: MoveResult = { k: 'failed', step: 'import', err: new Error(CARRY_UNCONFIRMED) }
     setCarry({ result: r, detail: failDetail(r, o) })
     return r
@@ -641,112 +748,227 @@ export async function resumeCarry(d: MoveDeps, o: CarryOpts = {}): Promise<MoveR
     return r
   }
   interruptedStep = null
-  setCarry({ running: true, step: s.switched ? 'status' : 'switch', result: null, detail: null })
+  publishCarry({ ...carryRun, running: true, step: s.switched ? 'status' : 'switch', result: null, detail: null })
   return drive(d, o)
 }
 
-/** 跑一轮并把结果落到 store：moveData 本身不抛（各步都在自己的 try 里），真抛了也要落成一句能看的话，不许静默 */
-async function drive(d: MoveDeps, o: CarryOpts): Promise<MoveResult> {
-  let r: MoveResult
-  try {
-    r = await moveData(d, { onPhase: (s) => { setCarry({ step: s }); o.onStep?.(s) } })
-  } catch (err) {
-    r = { k: 'failed', step: carryRun.step ?? 'export', err }
+/** 本标签先记终态。共享记录只留结果，让已复制的标签也能辨认完成的轮次。 */
+async function settleMove(r: MoveResult, o: CarryOpts, mine = false): Promise<MoveResult> {
+  const next = { ...carryRun, step: null, running: false, result: r, detail: failDetail(r, o) }
+  const saved = persistRun(next)
+  if (r.k !== 'failed' && next.move) {
+    const move = next.move
+    const recorded = await updateMove(move, (row, store) => {
+      if (row.result) return true
+      if (row.importClaimed !== mine || row.importsTried !== next.importsTried) return false
+      store.put({ ...move, importsTried: row.importsTried, importClaimed: false, result: r.k }, move.moveId)
+      return true
+    })
+    stagedMove = null
+    if (saved) clearStore(STAGE_KEY)
+    if (!saved && !recorded) next.detail = t('这台设备没能保存搬家结果。')
+    if (recorded === null) console.warn('[pam] carry package removal failed')
+  } else if (!saved && r.k === 'failed' && !packUnsaved(r.err)) {
+    next.detail = t('这台设备没能保存搬家结果。')
   }
-  setCarry({ step: null, running: false, result: r, detail: failDetail(r, o) })
+  publishCarry(next)
   return r
+}
+
+/** Web Locks 随文档释放，只有人工重试才可接管已退出文档的认领。导入资格始终由 IDB 事务决定。 */
+async function drive(d: MoveDeps, o: CarryOpts): Promise<MoveResult> {
+  const phase = (step: MoveStep) => {
+    if (step === 'switch' || step === 'import') publishCarry({ ...carryRun, step })
+    else if (!setCarry({ step })) throw new Error(stagedMove?.switched ? CARRY_PROGRESS_UNSAVED : CARRY_PACK_UNSAVED)
+    o.onStep?.(step)
+  }
+  let mine = false
+  const send = async (exclusive: boolean) => {
+    const r = await importMove(d, !!o.retryMoveId && exclusive, () => { mine = true; markDataOp(true) })
+    return settleMove(r, o, mine)
+  }
+  try {
+    if (!stagedMove) await collectMove(d, phase)
+    if (!await prepareMove(d, phase)) return await settleMove({ k: 'not_empty' }, o)
+    phase('import')
+    // 没有 Web Locks 的环境仍可按已确认的失败重试，但不能接管进行中的认领。
+    const r = navigator.locks
+      ? await navigator.locks.request('pam.carry.' + stagedMove!.moveId, { ifAvailable: true }, lock => {
+          if (!lock) throw new Error(CARRY_UNCONFIRMED)
+          return send(true)
+        })
+      : await send(false)
+    if (mine && r.k === 'done' && !carryRun.detail) d.reload?.()
+    return r
+  } catch (err) {
+    return await settleMove({ k: 'failed', step: carryRun.step ?? 'export', err }, o)
+  } finally {
+    if (mine) markDataOp(false)
+  }
 }
 
 /** 失败那句「为什么」：本地标记各说一句（数据在哪 / 下一步做什么），其余交给调用方按真实错误翻译 */
 function failDetail(r: MoveResult, o: CarryOpts): string | null {
   if (r.k !== 'failed') return null
-  if (carryLost(r.err)) return t('上一轮切主机时这一页被换掉了，没走完：重新贴一次新主机的加入链接再切，数据包还在这台设备上。')
-  if (packLost(r.err)) return t('搬家途中页面被刷新了，手上的包没能留下来：旧主机上的记忆和聊天都还在，重新接回去再搬一次。')
-  if (importUnconfirmed(r.err)) return t('上一次已经把包交给新主机，没等到结果。先去新主机上看看有没有这些聊天，再决定要不要重试。')
-  if (verifyRequired(r.err)) return t('新主机上已经有数据（不是空白库），这次没有覆盖它。')
+  if (carryLost(r.err)) return t('上次切换设备时这一页被换掉了，没走完：重新贴一次新电脑的加入链接再切，数据包还在这台设备上。')
+  if (packLost(r.err)) return t('搬家途中页面被刷新了，手上的包没能留下来：原来电脑上的记忆和聊天都还在，重新接回去再搬一次。')
+  if (packUnsaved(r.err) || (r.err as Error | null)?.message === CARRY_PROGRESS_UNSAVED) return null
+  if (importUnconfirmed(r.err)) return t('上一次已经把包交给新电脑，没等到结果。先去新电脑上看看有没有这些聊天，再决定要不要重试。')
+  if (verifyRequired(r.err)) return t('新电脑已有数据，未覆盖。')
   return o.reasonOf ? o.reasonOf(r.err) : null
 }
 
-/** 切离前的准备：先在旧主机上导出并把包拿到手上。这一步失败等于什么都没发生，旧主机照常用 */
-async function collectMove(d: MoveDeps, o: { onPhase?: (s: MoveStep) => void }): Promise<MoveResult> {
-  o.onPhase?.('export')
-  let name: string, url: string
-  try {
-    const e = await d.exportOld()
-    url = e.url
-    name = e.name || 'Familiar.zip'
-  } catch (err) { return { k: 'failed', step: 'export', err } }
-  // 包必须在切主机之前拿到：切走以后旧主机就不在这条连接上了
-  let zip: File
-  o.onPhase?.('download')
-  try { zip = await d.download(url, name) } catch (err) { return { k: 'failed', step: 'download', err } }
-  stagedMove = { name, zip, switched: false }
-  await saveStaged() // 切主机之前先落盘：切过去那一下客户端可能整页刷新（hello_ok.reset），刷新以后包还得拿得回来
-  return finishMove(d, o)
+/** 导出和下载期间必须一直连着同一台旧电脑。 */
+async function collectMove(d: MoveDeps, phase: (step: MoveStep) => void) {
+  phase('export')
+  const sourceHostId = d.currentHostId(), targetHostId = d.target?.host_id
+  if (!sourceHostId || !targetHostId) throw new Error('carry_no_target')
+  const e = await d.exportOld()
+  const name = e.name || 'Familiar.zip'
+  phase('download')
+  if (d.currentHostId() !== sourceHostId) throw new Error('carry_no_target')
+  const zip = await d.download(e.url, name)
+  if (d.currentHostId() !== sourceHostId) throw new Error('carry_no_target')
+  const moveId = base32(crypto.getRandomValues(new Uint8Array(16)))
+  const move = { moveId, sourceHostId, targetHostId }
+  const row: StoredMove = { ...move, zip, importsTried: 0, importClaimed: false }
+  const key = await idbTx('readwrite', (store) => store.add(row, moveId))
+  if (key !== moveId) throw new Error(CARRY_PACK_UNSAVED)
+  stagedMove = { ...move, name, zip, switched: false }
+  publishCarry({ ...carryRun, move })
 }
 
-/** 从暂存接着走：切主机 → 只为空白库写入 → 清暂存 */
-async function finishMove(d: MoveDeps, o: { onPhase?: (s: MoveStep) => void }): Promise<MoveResult> {
+function boundToTarget(d: MoveDeps, s: MoveStaged) {
+  return sameMove(s, carryRun.move) && d.target?.host_id === s.targetHostId
+    && carryRun.target?.host_id === s.targetHostId && d.currentHostId() === s.targetHostId
+}
+
+async function prepareMove(d: MoveDeps, phase: (step: MoveStep) => void): Promise<boolean> {
   const s = stagedMove!
+  const atTarget = () => boundToTarget(d, s)
   if (!s.switched) {
-    o.onPhase?.('switch')
-    try { await d.switchTo() } catch (err) { return { k: 'failed', step: 'switch', err } }
-    s.switched = true // 从这里起才算真的换了主机
-    persistStaged()
+    // 刷新可能落在会话已提交、switched 尚未写回的间隙。
+    if (!sameMove(s, carryRun.move) || d.target?.host_id !== s.targetHostId
+      || (d.currentHostId() !== s.sourceHostId && !atTarget())) throw new Error('carry_no_target')
+    if (!persistStaged(s) || !persistRun(carryRun, 'switch')) {
+      if (carryRun.step === 'download') {
+        await dropStaged()
+        publishCarry({ ...carryRun, move: null })
+      }
+      throw new Error(CARRY_PACK_UNSAVED)
+    }
+    phase('switch')
+    await d.switchTo()
+    if (!atTarget()) throw new Error('carry_no_target')
+    s.switched = true
   }
-  o.onPhase?.('status')
-  let empty: boolean
-  try { empty = await d.isEmpty() } catch (err) { return { k: 'failed', step: 'status', err } }
-  if (!empty) { dropStaged(); return { k: 'not_empty' } } // 新主机上已经有东西：留它自己的，不覆写
+  phase('status')
+  if (!atTarget()) throw new Error('carry_no_target')
+  if (!persistStaged(s)) throw new Error(CARRY_PROGRESS_UNSAVED)
+  const empty = await d.isEmpty()
+  if (!atTarget()) throw new Error('carry_no_target')
+  if (!empty) return false
   if (!s.fileId) {
-    o.onPhase?.('upload')
+    phase('upload')
+    if (!atTarget()) throw new Error('carry_no_target')
+    // uploadResumable 会把回调抛错转成 failed，先留住本地保存失败的原始原因。
+    let storageError: Error | undefined
     try {
-      s.fileId = await d.upload(s.zip, { ...(s.uploadId ? { uploadId: s.uploadId } : {}), onUploadId: (u) => { if (u) { s.uploadId = u; persistStaged() } } })
-      persistStaged()
-    } catch (err) { return { k: 'failed', step: 'upload', err } }
+      s.fileId = await d.upload(s.zip, { uploadId: s.uploadId, onUploadId: (u) => {
+        if (!u) return
+        s.uploadId = u
+        if (!persistStaged(s)) {
+          storageError = new Error(CARRY_PROGRESS_UNSAVED)
+          throw storageError
+        }
+      } })
+    } catch (err) { throw storageError ?? err }
+    if (storageError) throw storageError
+    if (!persistStaged(s)) throw new Error(CARRY_PROGRESS_UNSAVED)
   }
-  o.onPhase?.('import')
-  setCarry({ importsTried: carryRun.importsTried + 1 }) // 写操作记一笔：跨挂载恢复时靠它决定「不再自动导一次」
-  try { await d.importZip(s.fileId) } catch (err) {
-    // 新主机不是空白库（契约 3 只给空白库免「先验证身份」）：这是「不覆写」，不是失败——
-    // 留着它自己的数据，包也不再留（再去导一次只会被同一句拒掉）。
-    if (verifyRequired(err)) { dropStaged(); return { k: 'not_empty' } }
-    return { k: 'failed', step: 'import', err }
+  return true
+}
+
+async function importMove(d: MoveDeps, canReclaim: boolean, beginImport: () => void): Promise<MoveResult> {
+  const s = stagedMove!
+  if (!boundToTarget(d, s)) throw new Error('carry_no_target')
+  const prior = carryRun.importsTried
+  const attempt = { ...carryRun, importsTried: prior + 1 }
+  let completed: StoredMove['result']
+  let markerSaved = true
+  // 复制标签有同一份 sessionStorage。失败也保留递增的次数，迟到的旧文档不能抢下一次。
+  const claimed = await updateMove(s, (row, store) => {
+    if (row.result) { completed = row.result; return false }
+    if (row.importClaimed && !canReclaim) return false
+    // 存好本标签标记、共享事务尚未提交时刷新，已确认的尝试数会少一次。
+    if (row.importsTried !== prior && !(prior > 0 && !row.importClaimed && row.importsTried === prior - 1)) return false
+    markerSaved = persistRun(attempt, 'import')
+    if (!markerSaved) return false
+    store.put({ ...row, importsTried: prior + 1, importClaimed: true }, s.moveId)
+    return true
+  })
+  if (claimed === null || !markerSaved) throw new Error(CARRY_PROGRESS_UNSAVED)
+  if (completed) return { k: completed }
+  if (!claimed) throw new Error(CARRY_UNCONFIRMED)
+  publishCarry(attempt)
+  try {
+    if (!boundToTarget(d, s)) throw new Error('carry_no_target')
+    beginImport()
+    await d.importZip(s.fileId!)
+    return { k: 'done' }
+  } catch (err) {
+    if (verifyRequired(err)) return { k: 'not_empty' }
+    const code = (err as { code?: string } | null)?.code ?? (err as Error | null)?.message
+    // 空间和忙碌检查在服务端接管文件前后都可能发生，收到这些拒绝后不能继续依赖旧 ID。
+    const consumed = !!code && ['not_found', 'disk_full', 'unsupported_archive', 'backup_failed', 'busy'].includes(code)
+    if (consumed) {
+      delete s.fileId
+      delete s.uploadId
+    }
+    const saved = !consumed || persistStaged(s)
+    const released = await updateMove(s, (row, store) => {
+      if (row.importsTried !== attempt.importsTried || !row.importClaimed) return false
+      store.put({ ...row, importClaimed: false }, s.moveId)
+      return true
+    })
+    if (!saved || !released) throw new Error(CARRY_PROGRESS_UNSAVED)
+    throw err
   }
-  dropStaged()
-  return { k: 'done' }
 }
 
 /** 搬数据这一刻在做什么（区 3 那一行状态文案） */
 export function moveStepText(s: MoveStep): string {
-  if (s === 'export') return t('正在导出这台主机的记忆与聊天…')
+  if (s === 'export') return t('正在导出这台电脑的记忆与聊天…')
   if (s === 'download') return t('正在把导出的包拿到手上…')
-  if (s === 'switch') return t('正在切到新主机…')
-  if (s === 'status') return t('正在看新主机是不是空白库…')
-  if (s === 'upload') return t('正在把记忆与聊天传到新主机…')
-  return t('正在恢复到新主机…')
+  if (s === 'switch') return t('正在切换到新的 Agent Computer…')
+  if (s === 'status') return t('正在检查新电脑是否为空…')
+  if (s === 'upload') return t('正在把记忆与聊天传到新电脑…')
+  return t('正在恢复到新电脑…')
 }
 /** 结束语 / 失败原因：说清「现在数据在哪、旧主机还在不在」，不笼统说「失败」 */
 export function moveDoneText(r: MoveResult): string {
-  if (r.k === 'done') return t('记忆与聊天已经搬到新主机。手机上停在设备页的话，重新扫一次码。')
-  if (r.k === 'not_empty') return t('新主机上已经有数据，这次没有覆盖它，先留着它自己的。')
-  if (carryLost(r.err)) return t('上一轮切主机时这一页被换掉了，这次没有走完：重新贴一次新主机的加入链接再切，数据包还在这台设备上。')
-  if (packLost(r.err)) return t('搬家途中页面被刷新了，手上的包没能留下来：旧主机上的记忆和聊天都还在，重新接回去再搬一次。')
-  if (importUnconfirmed(r.err)) return t('上一次已经把包交给新主机了，这次没有等到结果。到新主机上确认一下，再决定要不要重试搬数据。')
-  if (verifyRequired(r.err)) return t('新主机上已经有数据，这次没有覆盖它，先留着它自己的。')
-  if (r.step === 'export' || r.step === 'download') return t('没能拿到这台主机的数据包，这次没有切换，什么都没动。')
-  if (r.step === 'switch') return t('没能切到新主机，旧的运行主机和数据都还在。')
-  if (r.step === 'status') return t('已经切过去了，但没确认新主机是不是空白库，先没往里写。')
+  if (r.k === 'done') return t('记忆与聊天已经搬到新电脑。手机上停在设备页的话，重新扫一次码。')
+  if (r.k === 'not_empty') return t('新电脑上已经有数据，这次没有覆盖它，先留着它自己的。')
+  if (carryReadFailed(r.err)) return t('暂时读不到搬家进度，请重试。')
+  if (carryLost(r.err)) return t('上次切换设备时这一页被换掉了，这次没有走完：重新贴一次新电脑的加入链接再切，数据包还在这台设备上。')
+  if (packLost(r.err)) return t('搬家途中页面被刷新了，手上的包没能留下来：原来电脑上的记忆和聊天都还在，重新接回去再搬一次。')
+  if (packUnsaved(r.err)) return t('这台设备没能保存数据包，仍连接原电脑。')
+  if ((r.err as Error | null)?.message === CARRY_PROGRESS_UNSAVED) return t('这台设备没能保存搬家进度，尚未导入数据。')
+  if (importUnconfirmed(r.err)) return t('上一次已经把包交给新电脑了，这次没有等到结果。到新电脑上确认一下，再决定要不要重试搬数据。')
+  if (verifyRequired(r.err)) return t('新电脑上已经有数据，这次没有覆盖它，先留着它自己的。')
+  if (r.step === 'export' || r.step === 'download') return t('没能拿到这台电脑的数据包，这次没有切换，什么都没动。')
+  if (r.step === 'switch') return t('没能切换到新的 Agent Computer，原来的电脑和数据都还在。')
+  if (r.step === 'status') return t('已切换到新的 Agent Computer，但无法确认它是否为空，未写入数据。')
   return t('数据还在手上，点「重试」接着传。')
 }
 /** 区 2 ① 「在聊天里让 Familiar 帮我配」写进主聊天草稿的那段话（填好不发送）：
  *  当前正在跑的这台 Familiar 自己就能 ssh 到新主机把服务端装好，用户只需要点一下。 */
 export function configPrompt(): string {
   return [
-    t('帮我把运行主机换到另一台电脑：用 SSH 在那台机器上装好 Familiar，让它加入这台 Familiar。'),
-    t('一、问我要新主机的地址、SSH 端口和用户名（密码不要写在聊天里）。'),
-    t('二、在那台机器上装好 Familiar 并启动，等它上线。'),
-    t('三、装好后告诉我，我在 设置 › 运行主机（Agent Computer）里点「切换主机」，记忆和聊天会自动搬过去。'),
-    t('换过去以后，手机和其他设备都连新主机；旧的这台先不动，等我确认。'),
+    t('帮我切换 Agent Computer。请用 SSH 在新电脑上安装 Familiar 并接入。'),
+    t('一、问我要新电脑的地址、SSH 端口和用户名（密码不要写在聊天里）。'),
+    t('二、安装并启动 Familiar，等新的 Agent Computer 上线。'),
+    t('三、装好后告诉我，我在 设置 › 设备 › 切换设备 里连接新的 Agent Computer，记忆和聊天会自动搬过去。'),
+    t('换过去以后，手机和其他设备都连新的 Agent Computer；旧的这台先不动，等我确认。'),
   ].join('\n')
 }

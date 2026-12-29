@@ -1,9 +1,11 @@
-// 从备份恢复的完成页（T-091）和失败提示（T-089）：解析 data.import 回的 restored；rolled_back 用 Core 的原话；新文案两个渠道都有。
+// 从备份恢复的完成页（T-091）和失败提示（T-089）：解析 data.import 回的 restored；按结果显示对应提示；新文案两个渠道都有。
 package dev.yoli.pam
 
 import dev.yoli.pam.net.RpcException
 import dev.yoli.pam.ui.RestoredSummary
-import dev.yoli.pam.ui.dataOpErrorText
+import dev.yoli.pam.ui.dataOpError
+import dev.yoli.pam.ui.storageSummary
+import dev.yoli.pam.ui.Txt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -23,12 +25,21 @@ class RestoredSummaryTest {
         assertEquals(RestoredSummary(emptyList(), emptyList(), 0), RestoredSummary.from(null))
     }
 
-    @Test fun rolledBackShowsCoreText() {
-        val text = "刚才的恢复没有做完（OSError），数据已经回到恢复之前的样子。"
-        assertEquals(text, dataOpErrorText(RpcException("rolled_back", text, shown = "x"), "失败", "不支持"))
-        assertEquals("不支持", dataOpErrorText(RpcException("unsupported_archive", shown = "x"), "失败", "不支持"))
-        assertEquals("失败", dataOpErrorText(RpcException("busy", "内部原文", shown = "x"), "失败", "不支持"))
-        assertEquals("失败", dataOpErrorText(IllegalStateException("x"), "失败", "不支持"))
+    @Test fun rolledBackUsesLocalizedCopy() {
+        val fallback = R.string.dc_import_failed
+        val e = RpcException("rolled_back", "OSError", shown = "x")
+        assertEquals(R.string.dc_rolled_back, dataOpError(e, fallback))
+        assertEquals(R.string.dc_unsupported, dataOpError(RpcException("unsupported_archive", shown = "x"), fallback))
+        assertEquals(fallback, dataOpError(RpcException("busy", "内部原文", shown = "x"), fallback))
+        assertEquals(fallback, dataOpError(IllegalStateException("x"), fallback))
+    }
+
+    @Test fun storageUsesAvailableMeasurementsOnly() {
+        fun line(raw: String) = storageSummary(Json.parseToJsonElement(raw).jsonObject)
+        assertEquals(Txt(R.string.dc_storage_fmt, listOf("0 B", "0 B")), line("""{"used":0,"free":0}"""))
+        assertEquals(Txt(R.string.dc_storage_used_fmt, listOf("7 B")), line("""{"parts":[{"bytes":3},{"bytes":4}]}"""))
+        assertEquals(Txt(R.string.dc_storage_free_fmt, listOf("8 B")), line("""{"parts":[{"bytes":3},{}],"free":8}"""))
+        assertEquals(Txt(R.string.dc_storage_unavailable), line("""{"parts":[]}"""))
     }
 
     @Test fun newStringsInBothChannels() {

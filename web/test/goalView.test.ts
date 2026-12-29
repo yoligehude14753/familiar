@@ -3,6 +3,10 @@
 // 怎么跑：web/node_modules/.bin/rolldown web/test/goalView.test.ts --file /tmp/pam-goalView.test.cjs --platform node --format cjs && node --test /tmp/pam-goalView.test.cjs
 // 需要：web/node_modules；纯函数，不连 Core。从仓库根跑（读 proto/ 下的样例）。
 import './env-stub'
+import { createElement as h } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { Blurb, GoalStateLine } from '../src/components/GoalParts'
+import { goalText, handoffLine } from '../src/lib/goalLoop'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -16,6 +20,37 @@ type Summary = {
   desc: { inline: string; folded: boolean }; cards: { key: string; icon: string; title: string; status: string; tone: string }[]
 }
 const fixture = JSON.parse(readFileSync(resolve('proto/fixtures/goal_view/goals.json'), 'utf8')) as { cases: Case[] }
+
+test('目标摘要、来源和历史尝试保留具体事实，不露工具调用和对话编号', () => {
+  const raw = 'DSH 会话 session-d7e3b115 的评审意见'
+  const g = { title: 'Puse设备接入', summary: raw, momentum: 'memory.search 未命中' } as Goal
+  assert.equal(goalTitle(g), 'Familiar设备接入')
+  assert.deepEqual(blurb(g), { text: 'DSH 对话的评审意见', more: '搜索记忆 未命中' })
+  assert.equal(handoffLine({ tool: 'DSH', project: '会话 session-d7e3b115' }), '从 DSH 发现 · 对话')
+  for (const meta of [undefined, raw]) {
+    const html = renderToStaticMarkup(h(GoalStateLine, { g, meta, subs: true }))
+    assert.match(html, /DSH 对话的评审意见/)
+    assert.doesNotMatch(html, /session-|memory\.search/)
+  }
+  assert.equal(goalText('context.agent_sessions 查了近 300 小时，未找到记录'), '查询历史对话 查了近 300 小时，未找到记录')
+  assert.equal(goalText('exec.run（device_id=mac-c060d1e0）被守卫拦下，没执行'), '执行命令因权限限制未执行')
+  assert.equal(goalText('device||fs.read README.md 找不到文件'), '读取文件 README.md 找不到文件')
+  assert.equal(goalText('device.invoke describe(mac-c060d1e0) 被守卫拦'), '查看设备信息 因权限限制未执行')
+  assert.equal(goalText('session-storage 与 Puseless'), 'session-storage 与 Puseless')
+  assert.equal(goalText('Puse147 和 PuseStrataTunnel 的 goal.history'), 'Familiar147 和 FamiliarStrataTunnel 的 目标历史')
+  const steps = stepCards({ state: 'waiting', step: 'exec.run', effect: raw, did: '', where: '' })
+  assert.deepEqual(steps.map(s => [s.title, s.detail]), [['执行命令', '执行命令'], ['DSH 对话的评审意见', 'DSH 对话的评审意见']])
+  assert.equal(blurb({ description: raw }).text, 'DSH 对话的评审意见')
+  assert.equal(g.summary, raw)
+})
+
+test('长标题、摘要、进展和说明合用一个全文按钮，短摘要无按钮', () => {
+  const html = renderToStaticMarkup(h(Blurb, { text: '摘要', more: '最近进展', title: '完整标题', description: '完整描述' }))
+  assert.equal(html.match(/<button/g)?.length, 1)
+  assert.match(html, /aria-expanded="false">查看全文/)
+  assert.doesNotMatch(html, /最近进展|完整标题|完整描述|>展开</)
+  assert.doesNotMatch(renderToStaticMarkup(h(Blurb, { text: '短摘要', more: '', description: '' })), /<button/)
+})
 
 test('目标标题区分导入的目录前缀、真实名称与内部编号', () => {
   const title = 'Users-guest-Documents-my-project：录制演示'

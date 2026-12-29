@@ -18,9 +18,11 @@ export function autostartDir(env: Record<string, string | undefined> = process.e
   return path.posix.join(config, 'autostart')
 }
 
-/** 两个 .desktop 的文件名：本体 `<appId>.desktop`、看护 `<appId>.core.desktop`（看护名形如 com.yoliyoli.familiar.core） */
-export const appEntryFile = (keeperName: string): string => `${keeperName.replace(/\.core$/, '')}.desktop`
+/** 两个 .desktop 的文件名：本体 `familiar.desktop`、看护 `<appId>.core.desktop`（看护名形如 com.yoliyoli.familiar.core） */
+export const appEntryFile = (_keeperName?: string): string => 'familiar.desktop'
 export const keeperEntryFile = (keeperName: string): string => `${keeperName}.desktop`
+export const linuxExecPath = (execPath: string, env: Record<string, string | undefined> = process.env): string =>
+  env.APPIMAGE?.trim() || execPath
 
 /** .desktop 的 Exec 值：带空格 / 引号 / 反斜杠的参数按 freedesktop 的规则用双引号包起来并转义（否则桌面环境启动时会切错参数） */
 export const execValue = (exec: string, args: string[]): string =>
@@ -79,10 +81,12 @@ export interface LoginApi {
   set(o: { openAtLogin: boolean; name?: string; path?: string; args?: string[] }): void
 }
 
-/** LoginItem 在 Linux 上要的东西（platform / autostart 目录 / 文件操作可替，测试用） */
+/** LoginItem 在 Linux 上要的东西（platform / autostart 目录 / env 可替，测试用） */
 export interface LoginItemOptions {
+  locale?: string
   platform?: NodeJS.Platform
   dir?: string
+  env?: Record<string, string | undefined>
 }
 
 const samePath = (a?: string, b?: string) => !!a && !!b && path.win32.normalize(a).toLowerCase() === path.win32.normalize(b).toLowerCase()
@@ -102,6 +106,34 @@ export function appLoginOn(items: LaunchItem[], execPath: string, keeperName?: s
     const args = i.args ?? []
     return args.length === 0 || hasArg(i, APP_LOGIN_ARGS[0])
   })
+}
+
+export function writeLinuxAutostart(opts: {
+  locale?: string
+  keeperName: string
+  execPath: string
+  app?: boolean
+  keeper?: boolean
+  dir?: string
+  env?: Record<string, string | undefined>
+}): void {
+  const env = opts.env ?? process.env
+  const dir = opts.dir ?? autostartDir(env)
+  mkdirSync(dir, { recursive: true })
+  const exec = linuxExecPath(opts.execPath, env)
+  const name = path.posix.basename(exec)
+  const en = /^en/i.test(opts.locale ?? '')
+  if (opts.app) {
+    writeFileSync(path.posix.join(dir, appEntryFile(opts.keeperName)), desktopEntry({
+      name, exec, args: APP_LOGIN_ARGS, comment: en ? 'Start Familiar in the system tray' : '登录时在托盘启动 Familiar',
+    }))
+  }
+  if (opts.keeper) {
+    writeFileSync(path.posix.join(dir, keeperEntryFile(opts.keeperName)), desktopEntry({
+      name: `${name} Agent Computer`, exec, args: KEEPER_LOGIN_ARGS,
+      comment: en ? 'Run the Familiar Agent Computer in the background' : '在后台运行 Familiar Agent Computer',
+    }))
+  }
 }
 
 export class LoginItem {
@@ -140,7 +172,8 @@ export class LoginItem {
   }
 
   private get linux(): boolean { return (this.opt.platform ?? process.platform) === 'linux' }
-  private get dir(): string { return this.opt.dir ?? autostartDir() }
+  private get env(): Record<string, string | undefined> { return this.opt.env ?? process.env }
+  private get dir(): string { return this.opt.dir ?? autostartDir(this.env) }
 
   /** Linux：本体和看护两个条目都在才算开（同一个开关管两条，同 Windows 的 Run 值） */
   private linuxOn(): boolean {
@@ -157,9 +190,6 @@ export class LoginItem {
       rmSync(keeper, { force: true })
       return
     }
-    mkdirSync(dir, { recursive: true })
-    const name = path.posix.basename(this.execPath)
-    writeFileSync(app, desktopEntry({ name, exec: this.execPath, args: APP_LOGIN_ARGS, comment: '在这台电脑上运行 Familiar（只进托盘）' }))
-    writeFileSync(keeper, desktopEntry({ name: `${name} 常开主机`, exec: this.execPath, args: KEEPER_LOGIN_ARGS, comment: '常开主机（Agent Computer）的看护' }))
+    writeLinuxAutostart({ keeperName: this.keeperName, execPath: this.execPath, app: true, keeper: true, dir, env: this.env, locale: this.opt.locale })
   }
 }

@@ -1,4 +1,4 @@
-"""W4-T2: CENSUS_VERSION 20 与旧口径待交付记录无损保留。"""
+"""W4-T2: CENSUS_VERSION 24 与旧口径待交付记录无损保留。"""
 from __future__ import annotations
 
 import json
@@ -86,20 +86,25 @@ def _seed_pending(app, *, version: int):
     return sid, job_id, aid, sha, pending_key, accepted_key
 
 
-def test_census_version_bumped_and_v19_rejected(app):
-    assert census_mod.CENSUS_VERSION == 20
+def test_census_version_bumped_and_v19_through_v23_rejected(app):
+    assert census_mod.CENSUS_VERSION == 24
     assert census_mod.SCHEMA == "pam.annual_report.census/1"
     assert rpc.STATE_SCHEMA == "pam.annual_report.state/2"
     v19 = {"censused_with": 19, "projects": {"identity_schema": census_mod.PROJECT_IDENTITY_SCHEMA}}
     v20 = {"censused_with": 20, "projects": {"identity_schema": census_mod.PROJECT_IDENTITY_SCHEMA}}
     assert census_mod.census_is_current(v19) is False
-    assert census_mod.census_is_current(v20) is True
+    assert census_mod.census_is_current(v20) is False
+    assert census_mod.census_is_current({**v20, "censused_with": 21}) is False
+    assert census_mod.census_is_current({**v20, "censused_with": 22}) is False
+    assert census_mod.census_is_current({**v20, "censused_with": 23}) is False
+    assert census_mod.census_is_current({**v20, "censused_with": 24}) is True
     assert census_mod.census_is_current(v19, version=20) is False
     assert census_mod.census_is_current(v20, version=20) is True
 
 
-def test_old_v19_pending_is_preserved_with_needs_regeneration_marker(app):
-    sid, job_id, aid, sha, pending_key, accepted_key = _seed_pending(app, version=19)
+@pytest.mark.parametrize("version", [19, 20, 21, 22, 23])
+def test_old_pending_is_preserved_with_needs_regeneration_marker(app, version):
+    sid, job_id, aid, sha, pending_key, accepted_key = _seed_pending(app, version=version)
     state_before = rpc.state_path(app).read_bytes()
     runner.recover_pending(app)
 
@@ -134,7 +139,7 @@ def test_old_v19_pending_recovery_is_idempotent(app):
 
 
 def test_revoked_or_artifact_changed_pending_still_discarded(app):
-    sid, job_id, aid, _sha, pending_key, _accepted = _seed_pending(app, version=20)
+    sid, job_id, aid, _sha, pending_key, _accepted = _seed_pending(app, version=census_mod.CENSUS_VERSION)
     # 产物内容变了（sha 不再匹配）→ 仍按既有行为丢弃旧待交付，不保留陈旧交付。
     row = app.db.one("SELECT path FROM artifacts WHERE artifact_id=?", (aid,))
     app.ws.write(row["path"], HTML.replace("合成年报", "改版年报"))

@@ -5,6 +5,7 @@ import './env-stub'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ChatStore } from '../src/lib/chat'
+import { en } from '../src/i18n/en'
 import { collapsedLine, fmtSpan, itemsOf, publicTarget, spanMs, statusText, stepAction, stepOutcome, toolsOf, traceByShown, type TraceItem } from '../src/lib/trace'
 import type { Message } from '../src/lib/types'
 import { thinkingRow, visionRow } from '../src/lib/modelPrefs'
@@ -42,7 +43,7 @@ test('turn.status 驱动状态行，回合结束清掉；agent.status 带 turn �
   assert.equal(store.turnStatus('main'), null)
   ev('turn.status', { phase: 'tool', text: '正在读：周报.docx', since: 1, tool_call_id: 't1' })
   assert.equal(store.turnStatus('main')!.text, '正在读：周报.docx')
-  assert.equal(statusText(store.turnStatus('main')), '正在处理…')
+  assert.equal(statusText(store.turnStatus('main')), '正在执行操作…')
   ev('turn.status', { phase: 'idle', text: '' })
   assert.equal(store.turnStatus('main'), null)
   ev('agent.status', { activity: 'working', turn: { phase: 'thinking', text: '正在思考', since: 2 } })
@@ -52,10 +53,60 @@ test('turn.status 驱动状态行，回合结束清掉；agent.status 带 turn �
   assert.equal(store.turnStatus('main'), null)
 })
 
-test('没有 turn.status 时：正在跑的那一步的可见动作，再没有就「正在思考…」', () => {
-  assert.equal(statusText(null), '正在思考…')
-  assert.equal(statusText(null, { tool_call_id: 't', name: 'pam.read', status: 'running', label: '正在读：a.md', args: { path: 'notes/a.md' } }), '读取文件：a.md')
-  assert.equal(statusText({ phase: 'idle', text: '' }, undefined), '正在思考…')
+test('分析与生成只看阶段，确认优先于工具，工具优先于分析和生成', () => {
+  const exec = { tool_call_id: 't', name: 'pam.exec', status: 'running', args: { command: 'private' } }
+  assert.equal(statusText(null), '正在分析需求…')
+  assert.equal(statusText({ phase: 'idle', text: '' }), '正在分析需求…')
+  assert.equal(statusText({ phase: 'thinking', text: '正在思考' }), '正在分析需求…')
+  assert.equal(statusText({ phase: 'writing', text: '正在写回复' }), '正在生成回复…')
+  assert.equal(statusText({ phase: 'approval', text: 'private' }, exec), '等你确认')
+  assert.equal(en[statusText(null)], 'Analyzing request…')
+  assert.equal(en[statusText({ phase: 'writing', text: '' })], 'Writing reply…')
+  assert.equal(en[statusText({ phase: 'approval', text: '' })], 'Waiting for your confirmation')
+  assert.equal(en[statusText({ phase: 'tool', text: '' })], 'Running action…')
+  for (const phase of ['thinking', 'writing', 'tool']) {
+    assert.equal(statusText({ phase, text: '正在跑命令：private' }, exec, () => '正在处理…'), '正在执行命令…')
+  }
+})
+
+test('工具进行时按动作显示，不带参数、标签、文件名或搜索词', () => {
+  const cases = [
+    ['exec.run', '', '正在执行命令…'], ['calendar.use', 'search', '正在查看日历…'],
+    ['calendar.use', 'create', '正在更新日历…'], ['date.now', '', '正在核对日期…'],
+    ['artifact.create_file', '', '正在生成文件…'], ['pam.read', '', '正在读取文件…'],
+    ['file.use', 'read', '正在读取文件…'], ['file.edit', '', '正在修改文件…'],
+    ['browser.search', '', '正在搜索…'], ['web_search', '', '正在搜索…'],
+    ['browser.browse', '', '正在浏览网页…'], ['web_fetch.open', '', '正在打开网页…'],
+    ['pam__memory_search', '', '正在查询记忆…'], ['memory.get', '', '正在查询记忆…'],
+    ['annual_report.generate', '', '正在生成年度总结…'], ['annual_report', 'usage', '正在统计年度用量…'],
+    ['annual_report.latest', '', '正在读取年度总结…'], ['annual_report', 'restyle', '正在切换年报视角…'],
+    ['cron.use', 'view', '正在查看定时任务…'], ['tasks.add', '', '正在设置定时任务…'],
+    ['mail.use', 'draft', '正在写邮件…'], ['mail.use', 'send', '正在发送邮件…'],
+    ['contacts.use', 'search', '正在查看联系人…'], ['message.use', 'send', '正在发送消息…'],
+    ['unknown_tool', '', '正在执行操作…'],
+  ]
+  for (const [name, action, expected] of cases) {
+    const args = { ...(action && { action }), path: '/private/a.md', query: '私密搜索词', command: 'private' }
+    assert.equal(statusText(null, { tool_call_id: 't', name, status: 'running', args, label: 'private', doing: 'private' }), expected, name)
+    assert.ok(en[expected]?.endsWith('…'), name)
+  }
+  assert.equal(statusText(null, { tool_call_id: 't', name: 'widget.create_image', status: 'running' }, () => '正在准备图片…'), '正在准备图片…')
+})
+
+test('只有完整的公开动作可从工具阶段恢复，旧工具、参数和内部标识不进入状态行', () => {
+  const tool = (text: string) => statusText({ phase: 'tool', text })
+  assert.equal(tool('正在搜索…'), '正在搜索…')
+  assert.equal(tool('正在核对日期'), '正在核对日期…')
+  assert.equal(tool('正在跑命令'), '正在执行命令…')
+  assert.equal(tool('正在生成年度总结...'), '正在生成年度总结…')
+  assert.equal(tool('读取文件'), '正在读取文件…')
+  assert.equal(tool('生成文件'), '正在生成文件…')
+  for (const text of ['', '正在处理', '正在搜索：张三', '正在跑命令：cat /tmp/file', '正在执行命令 token=secret',
+    '正在读：a.md', '正在做文件：私密标题', 'exec.run', 'job_123', '{"prompt":"内部文本"}']) {
+    assert.equal(tool(text), '正在执行操作…', text)
+  }
+  assert.equal(statusText({ phase: 'tool', text: '正在搜索…', tool_call_id: 'old' },
+    { name: 'unknown', tool_call_id: 'new', status: 'running' }), '正在执行操作…')
 })
 
 test('回合结束时没等到 reasoning_done 的思考段也收尾', async () => {
@@ -115,6 +166,8 @@ test('工具回包、内部动作、任务号和 prompt 不作时间线文案，
   const t = { tool_call_id: 't', name: 'cron.use', status: 'error', args: { action: 'view', job_id: 'job_123' },
     label: '定时任务没安排上：view · 没有这个定时任务（cron.list 查 job_id）', summary: '{"tasks":[{"prompt":"私有内容"}]}' }
   assert.equal(stepAction(t), '查看定时任务')
+  assert.equal(stepAction({ name: 'pam.exec' }), '执行命令')
+  assert.equal(stepAction({ name: 'opaque_unknown_tool' }), '操作')
   assert.equal(stepOutcome(t), '没有找到这个定时任务')
   assert.equal(stepOutcome({ ...t, status: 'cancelled' }), '已停止')
   assert.equal(stepOutcome({ ...t, status: 'denied' }), '已拒绝')
@@ -124,7 +177,7 @@ test('工具回包、内部动作、任务号和 prompt 不作时间线文案，
   assert.equal(stepAction({ ...t, name: 'annual_report.usage', args: {} }), '统计年度用量')
   assert.equal(stepAction({ ...t, name: 'annual_report.latest', args: {} }), '读取年度总结')
   assert.equal(stepAction({ ...t, name: 'annual_report', args: { action: 'reangle' } }), '切换年报视角')
-  assert.equal(statusText({ phase: 'tool', text: '正在安排定时任务：list' }, { ...t, status: 'running' }), '查看定时任务')
+  assert.equal(statusText({ phase: 'tool', text: '正在安排定时任务：list' }, { ...t, status: 'running' }), '正在查看定时任务…')
   assert.equal(statusText({ phase: 'approval', text: 'job_123' }), '等你确认')
   assert.equal(publicTarget(t.summary), '')
   assert.equal(publicTarget('staged sip_1d3ac883de8d'), '')

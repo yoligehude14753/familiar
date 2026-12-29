@@ -447,6 +447,22 @@ def _assign(job, pid: int | None) -> int:
         k.CloseHandle(h)
 
 
+def limit_core_malloc_arenas() -> None:
+    """多核 Linux 上让网关的工作线程复用堆，避免各自长期保留读库和拼提示词的峰值。"""
+    if sys.platform != "linux" or "MALLOC_ARENA_MAX" in os.environ or "glibc.malloc.arena_max=" in os.environ.get("GLIBC_TUNABLES", ""):
+        return
+    import ctypes
+
+    libc = ctypes.CDLL(None)
+    if not hasattr(libc, "gnu_get_libc_version"):
+        return
+    # glibc malloc.h 的 M_ARENA_MAX。主堆和工作线程共用的第二个堆，不限制线程数或可分配字节数。
+    if libc.mallopt(-8, 2) != 1:
+        import logging
+
+        logging.getLogger("pam.oscompat").warning("glibc 未接受 Core 的内存分配区上限")
+
+
 def core_job_init() -> bool:
     """Core（serve / daemon）启动时调一次：建总作业并把自己放进去。成功返回 True；非 Windows、已建过返回 False / True 不重复建。
     失败（外层作业不允许嵌套、接口报错）不抛：记 warning 写明错误码，返回 False，之后停进程退回 taskkill。"""

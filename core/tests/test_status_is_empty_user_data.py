@@ -261,6 +261,11 @@ async def test_import_on_non_empty_target_says_what_would_be_overwritten(client,
     assert err["code"] == "verify_required"  # 认这个码的端（ownMachine 的 verifyRequired）仍走「不覆盖」那一路
     assert err["reason"] == "target_not_empty" and err["op"] == "import" and err["what"] == "作品"
     assert "作品" in err["message"] and "覆盖" in err["message"]
+    assert "Agent Computer" in err["message"]
+    app.cfg.language = "en"
+    err = (await w.req("data.import", {"file_id": fid, "confirm": True}))["error"]
+    assert err["reason"] == "target_not_empty" and err["what"] == "files"
+    assert "overwrite all data on the Agent Computer" in err["message"] and "files" in err["message"]
     assert app.db.one("SELECT 1 AS x FROM artifacts WHERE artifact_id='art_keep'")  # 一点数据都没动
 
 

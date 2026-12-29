@@ -203,15 +203,15 @@ export function flagLabel(flag: string): string {
   const n = /^external_search:(\d+)$/.exec(flag)
   if (n) return t('⚠️ 外部检索 {0} 次', Number(n[1]) || 0)
   switch (flag) {
-    case 'unsourced_number': return t('⚠️ 存在无源数字')
+    case 'unsourced_number': return t('有数字未注明来源')
     // 账本里真实写的是这两个键（core/src/pam/iteration/renderer.py 的 _FLAG_TEXT 同一批）：
     // 只映射 unsourced_number 时它们会原样吐英文键名 —— 访客看到的是 `external_unverified`。
-    case 'external_unverified': return t('⚠️ 存在无源数字')
-    case 'context_gap': return t('⚠️ 检查点上下文不足')
-    case 'no_inputs': return t('⚠️ 当时没有任何底稿')
+    case 'external_unverified': return t('有数字未注明来源')
+    case 'context_gap': return t('缺少核对所需的上下文')
+    case 'no_inputs': return t('缺少原始资料')
     case 'backfilled': return t('历史补记')
     case 'redacted': return t('已隐去敏感内容')
-    default: return flag
+    default: return t('需要核对')
   }
 }
 
@@ -246,7 +246,7 @@ export function groupErrorText(code: string | null | undefined): string {
     case 'bundle_blocked_sensitive': return t('这次要发出去的内容里有像密钥的东西，先拦下了。去那几条会话里处理后再发。')
     case 'bundle_too_large': return t('内容太大了，超过单次上限，先删掉一些大文件再发。')
     case 'sync_partial': return t('只传过去一部分，网络恢复后会接着传完。')
-    case 'disk_full': return t('Familiar 那台机器空间不够了，在 设置 › 数据 里看看哪些占地方。')
+    case 'disk_full': return t('Agent Computer 空间不足，请到设置 › 备份与重置 › 自动备份查看占用。')
     case 'review_timeout': return t('这次检视等太久了，已经拿到的部分结论还在，可以再发起一次。')
     case 'review_budget_exceeded': return t('今天的检视额度用完了，明天再发起，或先只跑规则检查。')
     case 'module_disabled': return t('这个功能现在是关着的，打开后再试。')

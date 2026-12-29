@@ -53,11 +53,43 @@ async def test_list_and_stop_one_command_while_chat_cancel_leaves_it(quiet):
     assert [f["type"] for f in frames] == ["invoke", "invoke.cancel"]
     stopping_items = (await rpc(app).call("chat.delegated", {"session_id": "main"}, None))["items"]
     assert [(x["key"], x["state"]) for x in stopping_items] == [(r["proc_id"], "stopping")]
+    assert (await rpc(app).call("chat.delegated", {}, None))["items"] == stopping_items
+    assert app.agent.background_count("main") == 1
     invoke_id = next(f["id"] for f in frames if f["type"] == "invoke")
     assert app.nodes.resolve(invoke_id, True, {"exit_code": -15}, owner={MAC})
     await app.procs.items[r["proc_id"]]["task"]
     assert app.procs.items[r["proc_id"]]["status"] == "cancelled"
     assert (await rpc(app).call("chat.delegated", {"session_id": "main"}, None))["items"] == []
+
+
+async def test_subagent_is_queued_until_it_takes_a_session_slot(quiet, fake_llm, monkeypatch):
+    from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolContext
+
+    app = quiet
+    monkeypatch.setattr(app.subagents, "_per_session", lambda pol: 1)
+    ctx = ToolContext("main", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
+    running, finish = asyncio.Event(), asyncio.Event()
+
+    async def hold(messages):
+        running.set()
+        await finish.wait()
+
+    fake_llm.hook = hold
+    a = await app.subagents.spawn(ctx, "整理会议纪要", target_node_id=None)
+    # 同步登记，尚未取位，即使 position 为零也还没有开工。
+    assert app.subagents.position(a["agent_id"], "main") == 0
+    assert delegated.items(app, "main")[0]["state"] == "queued"
+    await asyncio.wait_for(running.wait(), 5)
+    b = await app.subagents.spawn(ctx, "核对时间", target_node_id=None)
+    tasks = [app.subagents.tasks[x["agent_id"]] for x in (a, b)]
+    try:
+        rows = (await rpc(app).call("chat.delegated", {"session_id": "main"}))["items"]
+        assert [(x["key"], x["state"]) for x in rows] == [(a["agent_id"], "running"), (b["agent_id"], "queued")]
+        assert rows[1]["position"] == 1
+    finally:
+        finish.set()
+        await asyncio.gather(*tasks)
+    assert delegated.items(app, "main") == []
 
 
 async def test_workflow_row_and_stop(app):

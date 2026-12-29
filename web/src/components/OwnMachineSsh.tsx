@@ -10,7 +10,7 @@ import { FailDetails, toast } from './ui'
 import {
   candidateTitle, emptySshForm, emptySshStatus, engineDisplayName, engineModelLabel,
   enginePlanButtonText, engineStateText, formFromPending, formReady, friendlySshError, isHostFingerprintMismatch,
-  isNeedPassword, mergeSshEvent, modelLinkText, normalizeSshErrorCode, sshCancel, sshEngineCancel,
+  isNeedPassword, mergeSshEvent, modelLinkText, normalizeSshErrorCode, sshCancel, sshContinueWithoutModel, sshEngineCancel,
   sshEngineInstall, sshEnginePlan, sshEngineSkip, sshEngineStart, sshFinish, sshForgetPending, sshModelLink,
   sshModelTest, sshRetry, sshStart, sshStatus, sshSubmitPassword, sshTrustHostKey, sshStepEstimates, sshStepLabels,
   subscribeOwnMachineSsh, type SshCandidate, type SshForm, type SshFriendlyError,
@@ -63,7 +63,7 @@ function PasswordPrompt({ busy, error, onSubmit }: { busy: boolean; error: SshFr
         <label className="t-caption" htmlFor="om-ssh-progress-password">{t('登录密码')}</label>
         <input id="om-ssh-progress-password" className="form-input" type="password" value={pw} disabled={busy}
           autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
-          aria-label={t('登录密码')} placeholder={t('密码只用于这次安装，不会被保存。')}
+          aria-label={t('登录密码')} placeholder={t('登录密码')}
           onChange={(e) => setPw(e.target.value)} />
         <span className="t-caption om-ssh-hint">{t('密码只用于这次安装，不会被保存。')}</span>
       </div>
@@ -101,7 +101,7 @@ function ManualModelForm({ busy, defaultUrl, defaultModel, result, onSubmit }: {
       {result && !result.ok ? (
         <div className="om-ssh-alert" role="alert">
           {result.error ? <p className="t-caption om-bad">{result.error}</p> : null}
-          {result.checks.filter((c) => !c.ok).map((c, i) => (
+          {result.checks.filter((c) => !c.ok && (!result.error || c.detail !== result.error)).map((c, i) => (
             <p key={`${c.name}-${i}`} className="t-caption om-bad">{t('{0}：{1}', c.name || t('检查'), c.detail || t('没通过'))}</p>
           ))}
         </div>
@@ -141,7 +141,7 @@ function ModelLinkBlock({ link, busy, blocked, onLink }: { link: SshModelLink; b
   if (link.state === 'failed') {
     return (
       <div className="om-ssh-alert" role="alert">
-        <p className="t-caption om-bad">{t('模型还没接上：{0}', link.reason || t('模型还没接上'))}</p>
+        <p className="t-caption om-bad">{link.reason && link.reason !== t('模型还没接上') ? t('模型还没接上：{0}', link.reason) : t('模型还没接上')}</p>
         <div className="om-ssh-actions">
           <button type="button" className="btn sm" disabled={!!busy || blocked} onClick={() => onLink()}>{t('再试一次')}</button>
         </div>
@@ -193,7 +193,7 @@ function EngineInstallBlock({ status, busy, onPlan, onInstall, onCancel }: {
     )
   }
   if (!plan.ok) {
-    return <p className="t-caption om-ssh-hint">{t('这台机器暂时装不了推理引擎：{0}', plan.unavailable_text || plan.reason || t('原因未知'))}</p>
+    return <p className="t-caption om-ssh-hint">{plan.unavailable_text || t('这台机器现在不能安装推理引擎')}</p>
   }
   const detail = plan.text
     ? t('{0}，显存 {1} GB。{2}装好开机自动启动。', plan.gpu, plan.vram_gb, plan.text)
@@ -287,43 +287,33 @@ function EnginesBody({ status, busy, actionError, modelTestResult, onEngineStart
   )
 }
 
-function ReadyBody({ status, busy, actionError, modelTestResult, onModelLink, onModelTest, onOpenModelSettings, onFinish, onClose, loading, loadError, onRetryLoad }: SharedProps & {
-  onModelLink: (candidate?: SshCandidate | null) => void; onModelTest: (key: string, model: string) => void;
+function ReadyBody({ status, busy, actionError, onModelLink, onOpenModelSettings, onFinish, onClose, loading, loadError, onRetryLoad }: SharedProps & {
+  onModelLink: (candidate?: SshCandidate | null) => void
   onOpenModelSettings: () => void; onFinish: () => void
 }) {
   const linked = status.modelLink
-  const browserText = !status.browser ? t('未验证')
-    : status.browser.status === 'ok' ? t('正常')
-      : status.browser.status === 'failed' ? status.browser.reason || t('不可用')
-        : t('未验证：{0}', status.browser.reason || t('未给出原因'))
-  const modelText = status.modelReady === true ? t('正常') : status.modelReady === false ? t('还没有') : t('未验证')
-  const rows: [string, string][] = [
-    [t('模型'), modelText],
-    [t('对话'), t('正常')],
-    [t('云电脑'), browserText],
-    [t('数据单独存放'), t('正常')],
-    [t('主动产出'), t('正常')],
-  ]
-  const linkLine = linked.state === 'linking'
-    ? (linked.name ? t('正在接上 {0}…', linked.name) : t('正在找这台机器和它局域网里的推理引擎，可能要一分钟…'))
-    : ''
+  const linking = linked.state === 'linking'
+  const rows: [string, string][] = []
+  if (status.modelReady == null && !loading && !linking) rows.push([t('模型'), t('未验证')])
+  const browser = status.browser
+  if (browser?.status === 'failed') rows.push([t('云电脑'), browser.reason || t('不可用')])
+  if (browser?.status === 'unverified') rows.push([t('云电脑'), browser.reason ? t('未验证：{0}', browser.reason) : t('未验证')])
   return (
     <div className="om-ssh">
       {loading ? <p className="t-caption" role="status">{t('正在读取安装状态…')}</p> : null}
       <ErrorBlock err={loadError} />
       {loadError && onRetryLoad ? <div className="om-ssh-actions"><button type="button" className="btn sm" onClick={onRetryLoad}>{t('重试@@加载')}</button></div> : null}
       <div className="om-ssh-ready-head">
-        <h3 className="t-card-title">{t('已就绪')}</h3>
-        <p className="t-caption om-ssh-hint">{t('你服务器上的 Familiar 已经能用了')}</p>
+        <h3 className="t-card-title">{status.modelReady === true ? t('已就绪') : t('已连接')}</h3>
       </div>
-      <div className="om-ssh-checks">
+      {rows.length > 0 ? <div className="om-ssh-checks">
         {rows.map(([label, value]) => (
           <div key={label} className="om-ssh-check">
             <span className="t-body">{label}</span>
             <span className="t-caption om-ssh-check-val">{value}</span>
           </div>
         ))}
-      </div>
+      </div> : null}
       {status.modelReady === false ? (
         <div className="om-ssh-prompt">
           <p className="t-caption om-ssh-hint">
@@ -335,14 +325,14 @@ function ReadyBody({ status, busy, actionError, modelTestResult, onModelLink, on
             <button type="button" className="btn primary" disabled={!!busy} onClick={onOpenModelSettings}>
               {status.shareAvailable ? t('填 API key 或输入共享算力链接') : t('填 API key')}
             </button>
-            {status.canAutoSetup && linked.state !== 'linking' ? (
+            {status.canAutoSetup === true && linked.state === 'idle' ? (
               <button type="button" className="btn" disabled={!!busy} onClick={() => onModelLink()}>{t('让 Familiar 帮我配')}</button>
             ) : null}
           </div>
-          {linkLine ? <p className="t-caption" role="status">{linkLine}</p> : null}
         </div>
       ) : null}
-      <ModelLinkBlock link={linked} busy={!!busy} onLink={onModelLink} />
+      {status.modelReady !== true && (status.canAutoSetup || linked.state === 'failed')
+        ? <ModelLinkBlock link={linked} busy={!!busy} onLink={onModelLink} /> : null}
       <ErrorBlock err={actionError} />
       <div className="om-ssh-actions">
         <button type="button" className="btn primary" disabled={!!busy} onClick={onFinish}>{t('开始使用')}</button>
@@ -414,7 +404,7 @@ export function OwnMachineSshView(p: OwnMachineSshViewProps) {
             {err.detail ? <FailDetails detail={err.detail} /> : null}
             {fp ? (
               <>
-                <p className="t-caption om-ssh-hint">{t('如果你最近重装过这台服务器的系统，指纹变了是正常的；如果没有，可能有人在你和服务器之间冒充它，这时不要继续，先找服务器商核对。')}</p>
+                <p className="t-caption om-ssh-hint">{t('如果没有重装系统，请先向服务商核对服务器身份。')}</p>
                 <div className="om-ssh-actions">
                   <button type="button" className="btn primary" disabled={!!busy} onClick={p.onTrustHostKey ?? noop}>{t('这是我重装的，继续')}</button>
                   <button type="button" className="btn" disabled={!!busy} onClick={p.onBackToForm ?? noop}>{t('不是，回去改')}</button>
@@ -436,16 +426,20 @@ export function OwnMachineSshView(p: OwnMachineSshViewProps) {
       </div>
     )
   }
+  // 旧壳的测试失败只在动作回复中，后续浏览器自检推送不会携带它。
+  const modelProps = actionError?.code === 'model_test_failed' || actionError?.code === 'model_link_failed'
+    ? { ...p, actionError: null, status: { ...status, modelLink: { state: 'failed' as const, reason: actionError.line } } }
+    : p
   if (status.phase === 'engines') {
-    return <EnginesBody {...p} onClose={p.onClose}
+    return <EnginesBody {...modelProps} onClose={p.onClose}
       onEngineStart={p.onEngineStart ?? noop} onEngineSkip={p.onEngineSkip ?? noop}
       onEnginePlan={p.onEnginePlan ?? noop} onEngineInstall={p.onEngineInstall ?? noop}
       onEngineCancel={p.onEngineCancel ?? noop} onModelLink={p.onModelLink ?? noop}
       onModelTest={p.onModelTest ?? noop} onOpenModelSettings={p.onOpenModelSettings ?? noop} />
   }
   if (status.phase === 'ready') {
-    return <ReadyBody {...p} onClose={p.onClose}
-      onModelLink={p.onModelLink ?? noop} onModelTest={p.onModelTest ?? noop}
+    return <ReadyBody {...modelProps} onClose={p.onClose}
+      onModelLink={p.onModelLink ?? noop}
       onOpenModelSettings={p.onOpenModelSettings ?? noop} onFinish={p.onFinish ?? noop} />
   }
   const displayError = needPassword ? (passwordError ?? formError ?? friendlySshError(status.error ?? 'need_password')) : formError
@@ -505,7 +499,7 @@ export function OwnMachineSshView(p: OwnMachineSshViewProps) {
             <label className="t-caption" htmlFor="om-ssh-password">{t('登录密码')}</label>
             <input id="om-ssh-password" className="form-input" type="password" value={form.password} disabled={!!busy}
               autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-label={t('登录密码')}
-              placeholder={t('密码只用于这次安装，不会被保存。')} onChange={(e) => p.onFormChange({ password: e.target.value })} />
+              placeholder={t('登录密码')} onChange={(e) => p.onFormChange({ password: e.target.value })} />
             <span className="t-caption om-ssh-hint">{t('密码只用于这次安装，不会被保存。')}</span>
           </div>
         ) : (
@@ -530,7 +524,7 @@ function findFallbackEngine(status: SshStatus): SshCandidate | null {
   if (!running) return null
   return {
     name: engineDisplayName(running.kind),
-    host: (() => { try { return new URL(running.base_url).host } catch (e) { console.warn('[pam] 忽略无效的引擎地址:', running.base_url, e); return running.base_url } })(),
+    host: (() => { try { return new URL(running.base_url).host } catch (e) { console.warn('[pam] Invalid engine URL:', running.base_url, e); return running.base_url } })(),
     base_url: running.base_url,
     model: engineModelLabel(running),
   }
@@ -829,10 +823,9 @@ export function OwnMachineSsh({ onClose }: { onClose?: () => void }) {
       const fallback = candidate ?? findFallbackEngine(statusRef.current)
       const r = await sshModelLink(candidate ?? null, fallback)
       if (!mounted.current) return
-      if (!r.ok) { if (r.status) applyStatus(r.status); setActionError(friendlySshError(r.error)); return }
       if (r.status) applyStatus(r.status)
+      if (!r.ok) { setActionError(friendlySshError(r.error)); return }
       if (r.result) setModelTestResult(r.result)
-      if (r.fallback && !r.result) toast(t('请到 设置 › 模型 里添加模型来源'), { tone: 'ok' })
     } catch (e) {
       fail(e)
     } finally {
@@ -842,9 +835,10 @@ export function OwnMachineSsh({ onClose }: { onClose?: () => void }) {
 
   const modelTest = async (key: string, model: string) => {
     if (busy) return
+    if (!key.trim() || !model.trim()) { setActionError(friendlySshError('bad_input')); return }
     setBusy('model-test'); setActionError(null); setModelTestResult(null)
     try {
-      const r = await sshModelTest(key, model)
+      const r = await sshModelTest(key.trim(), model.trim())
       if (!mounted.current) return
       if (!r.ok) {
         if (r.status) applyStatus(r.status)
@@ -880,6 +874,15 @@ export function OwnMachineSsh({ onClose }: { onClose?: () => void }) {
     if (busy) return
     setBusy('model-settings'); setActionError(null)
     try {
+      if (statusRef.current.phase === 'engines') {
+        const next = await sshContinueWithoutModel()
+        if (!mounted.current) return
+        if (next) {
+          if (next.ok) applyStatus(next.status)
+          else setActionError(friendlySshError(next.error))
+          return
+        }
+      }
       const r = await sshFinish()
       if (!mounted.current) return
       if (!r.ok) { setActionError(friendlySshError(r.error)); return }

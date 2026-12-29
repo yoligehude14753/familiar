@@ -7,6 +7,7 @@ import { replaceRoute } from '../lib/core'
 import { Icon } from '../components/Icon'
 import { Empty } from '../components/ui'
 import { t } from '../lib/i18n'
+import { stepAction } from '../lib/trace'
 import { fmtWhen, groupLink, groupRpc, scrub, useGroupQuery, type SessionMessage, type SessionRead } from '../lib/group'
 import { isNoPermission } from '../lib/groupI18n'
 import { GroupError, GroupForbidden, GroupShell, LoadingCards, SectionTitle } from './ProjectHome'
@@ -58,7 +59,7 @@ function MessageRow({ m, first }: { m: SessionMessage; first: boolean }) {
   const shown = open || !long ? text : text.slice(0, CLAMP) + '…'
 
   if (m.role === 'tool') {
-    const name = m.tool?.name || t('工具调用')
+    const name = m.tool?.name ? stepAction({ name: m.tool.name }) : t('工具调用')
     return (
       <div className="card sq flat">
         <button

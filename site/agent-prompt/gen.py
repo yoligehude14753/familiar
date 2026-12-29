@@ -139,7 +139,7 @@ def official_residue(files: dict, site: str) -> list[str]:
 URL_RE = re.compile(r"(?:https?://|familiar://)[^\s\u3000-\u303f\u2026\uff00-\uffef()\[\]<>\"'`]+")
 QUOTED_RE = re.compile(r"'([^'\n]*)'")
 STEP_RE = re.compile(r"^(\d+)\.\s")
-INDENTED_CMDS = ("ssh ", "curl ", "shasum ", "ditto ", "open ", "printf ", "nohup ", "grep ", "cat ", "ls ", "bash ",
+INDENTED_CMDS = ("ssh ", "free ", "curl ", "shasum ", "ditto ", "open ", "printf ", "nohup ", "grep ", "cat ", "ls ", "bash ",
                  "set-clipboard", "start-process", "invoke-", "if (", "$m =", "$f =", "$familiar", "m=$", "url=", "sha=")
 DOC_STEP_HEAD = re.compile(r"^##\s+(?:第\s*(\d+)\s*步|Step\s*(\d+))\b", re.M)
 SHELL_MARKS = set("/\\=$|;<>~")
@@ -184,6 +184,26 @@ def doc_sections(text: str) -> dict[int, str]:
     return {n: norm("\n".join(body)) for n, body in out.items()}
 
 
+def manual_commands(kind: str, lang: str) -> dict[int, tuple[str, ...]]:
+    """只在完整版中展示的命令仍须逐字核对，按步骤检查，不计入精简版的 MIN_TOKENS。"""
+    if kind == "join":
+        return {3: (
+            'curl -fL -o ~/Downloads/Familiar.zip "$URL" && shasum -a 256 ~/Downloads/Familiar.zip | grep -q "$SHA" && echo sha-ok',
+            'ditto -x -k ~/Downloads/Familiar.zip /Applications/ && ls -d /Applications/Familiar*.app',
+            r'$f = "$env:USERPROFILE\Downloads\Familiar-Setup.exe"',
+            r"""$familiar = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Familiar' | Select-Object -First 1).DisplayIcon -replace ',\d+$',''; $familiar""",
+        )}
+    cli = "~/pam-own/core/.venv/bin/pam --data-dir ~/.pam-own"
+    address = "<地址>:<端口>" if lang == "zh" else "<address>:<port>"
+    return {
+        3: ("SSH 'bash -s' <<'EOF'", f'nohup bash -c "$(curl -fsSL {DEFAULT_SITE}/install)" > ~/familiar-install.log 2>&1 < /dev/null &'),
+        4: (f"{cli} setup status",),
+        5: (f"{cli} setup autosetup", f"{cli} setup discover --lan", f"{cli} setup adopt http://{address}"),
+        6: ("cat ~/.pam-own/browser-install.status",),
+        7: (f"{cli} pair",),
+    }
+
+
 def doc_problems(kind: str, lang: str) -> list[str]:
     """一对（kind, lang）：精简版第二、三段里的步骤与命令，完整版里少了或改了字就报出来。"""
     src = HERE / f"{kind}.{lang}.md"
@@ -216,6 +236,10 @@ def doc_problems(kind: str, lang: str) -> list[str]:
     for no, n in steps:
         if n not in sections:
             problems.append(f"{src.name}:{no}: 精简版有第 {n} 步，完整版没有「第 {n} 步 / Step {n}」小节")
+    for n, commands in manual_commands(kind, lang).items():
+        for cmd in commands:
+            if norm(cmd) not in sections.get(n, ""):
+                problems.append(f"{src.name} 对应的 {doc.name} 第 {n} 步缺少完整命令「{cmd}」")
     missing = [(no, tok) for no, tok in tokens if tok not in body]
     for no, tok in missing:
         problems.append(f"{src.name}:{no}: 「{tok}」没有逐字出现在 {doc.name} 里（改了一边没改另一边，或步骤被删了）")

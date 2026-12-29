@@ -6,19 +6,21 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import itertools
 import json
 import logging
 import re
+import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Iterator
 
 from ..base import design, jsonx, locale as i18n
-from ..base.outcome import best_effort
 from . import forget_block, forget_run
 from ..store import tables as tb
 from ..store.db import dumps, new_id, now
-from ..store.events import MEMORY_UPDATED
+from ..store.events import DELETE_EVENTS, MEMORY_UPDATED
 from .forget_run import REDACTED_QUERY  # noqa: F401  旧调用方从这里取
 from ..base.textsim import overlap
 from ..store.workspace import write_atomic
@@ -44,6 +46,7 @@ LABELS = {
     "promises": {"zh": "答应过你的事的记录", "en": "Record of things I promised you"},
     "todos": {"zh": "待办清单", "en": "To-do lists"},
     "followups": {"zh": "目标、提醒和点子", "en": "Goals, reminders and ideas"},
+    "observations": {"zh": "原始材料", "en": "Source material"},
     "background": {"zh": "后台留下的记录（步骤、主动消息、手机任务、动态）", "en": "Background records (steps, proactive messages, phone tasks, feed)"},
     "skills": {"zh": "你的技能里记着的", "en": "What your skills noted down"},
     "projects": {"zh": "「跟上你在做的事」里理出的项目", "en": "Projects from “Keep up with what you're doing”"},
@@ -107,7 +110,7 @@ from .forget_block import _term_re, term_hit  # noqa: E402,F401  匹配规则只
 
 # 观察一行拿去 term_hit 的文字（正文在冷表 b，原始引用 / 实体在热表 o），和 f"{text} {raw_ref or ''} {entities or ''}" 逐字相同（text、entities 不会是 NULL）
 OBS_TEXT = "b.text || ' ' || COALESCE(o.raw_ref,'') || ' ' || COALESCE(o.entities,'')"
-OBS_HOT_TEXT = "COALESCE(raw_ref,'') || ' ' || COALESCE(entities,'')"  # 子进程单表扫热表时用（不带表名）
+OBS_HOT_TEXT = "COALESCE(entities,'') || ' ' || COALESCE(event,'') || ' ' || COALESCE(raw_ref,'')"
 _ODD_FOLD = ("\u0130", "\u212a")  # lower() 之后变出 ASCII 字母的非 ASCII 字母（İ、开尔文符号）：SQLite 的 lower() 不认，含它们的行一律留下
 
 
@@ -150,23 +153,52 @@ def _has_table(db, name: str) -> bool:
         return False
 
 
-def _obs_rids(app, db, table: str, cols: tuple[str, ...], where: str, spec):
-    """大表命中行号：主库走 heavy_workers.scan_rids（保持原入口），agent 库按同一阈值在它的文件上扫。"""
+def _scan_page(path, table, cols, where, spec, limit):
+    """子进程按行号顺序流式匹配。预览统计只回数字，取行号时多看一行判断是否有下一页。"""
     from . import heavy_workers
 
-    if db is getattr(app, "db", None) and table in ("observations", "observation_bodies"):
-        return heavy_workers.scan_rids(app, table, cols, where, spec)
-    top = None
-    with best_effort("大表命中行号探查失败（表不存在 / 测试替身）时退回本线程分批读，不挡遗忘", log):
-        top = db.one(f'SELECT MAX(rowid) AS n FROM "{table}"')
-    if not top or (top["n"] or 0) < heavy_workers.SCAN_MIN_ROWS:
-        return None
-    path = getattr(db, "path", None)
-    if not path:
-        return None
-    key = f"{table}:" + hashlib.sha1(json.dumps([cols, where, spec], ensure_ascii=False, default=str).encode()).hexdigest()[:12]
-    return heavy_workers.heavy_sync(app, "forget_scan", key, heavy_workers.scan_hits, str(path), table, cols, where, spec,
-                                    heavy_workers.scan_workers(), label=f"遗忘扫描 {table}")
+    hit = forget_run.make_hit(*spec)
+    sql = heavy_workers._sql(table, cols, where, False) + " ORDER BY rowid"
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as conn:
+        rows = conn.execute(sql)
+        hits = (r[0] for r in rows if hit(" ".join(str(x or "") for x in r[1:])))
+        if not limit:
+            return sum(1 for _ in hits), []
+        page = list(itertools.islice(hits, limit + 1))
+        return len(page), page[:limit]
+
+
+def _scan_table(app, db, table, cols, where, spec, limit):
+    from . import heavy_workers
+
+    workers = heavy_workers.scan_workers()
+    if workers > 1 and heavy_workers.off_loop(app) is not None and not where:
+        # scan_hits 会在 Core 已有的进程池分段。每个进程最多交回一页的一部分，
+        # 任一进程可能到顶时仍用下方有序分页取全集，不能把截断的行号当成完整预览。
+        cap = 16384 // workers
+        args = (str(db.path), table, tuple(cols), where, (*spec, cap), workers)
+        key = f"{table}:" + hashlib.sha1(json.dumps(args, ensure_ascii=False).encode()).hexdigest()[:12]
+        ids = heavy_workers.heavy_sync(app, "forget_scan", key, heavy_workers.scan_hits, *args, label=f"遗忘扫描 {table}")
+        if len(ids) < cap:
+            return len(ids), ids[:limit]
+    key = f"{table}:" + hashlib.sha1(json.dumps([cols, where, spec, limit], ensure_ascii=False).encode()).hexdigest()[:12]
+    return heavy_workers.heavy_sync(app, "forget_scan", key, _scan_page, str(db.path), table, cols, where, spec,
+                                    limit, label=f"遗忘扫描 {table}")
+
+
+def _obs_rids(app, db, table, cols, where, spec):
+    """主库和 agent 库共用分页。按最后一个命中行号续扫，不丢后面的材料。"""
+    after = None
+    while True:
+        cond = where
+        if after is not None:
+            cond = (f"({where}) AND " if where else "") + f"rowid > {after}"
+        # 即使全是 64 位行号，16,384 个的 pickle 也小于 256 KiB。
+        scanned, page = _scan_table(app, db, table, cols, cond, spec, 16384)
+        yield from page
+        if len(page) == scanned:
+            return
+        after = page[-1]
 
 
 def _obs_source_hits(db, obs_table: str, body_table: str, cols: str, terms: list[str], app=None, exclude: tuple | list = ()) -> Iterator[dict]:
@@ -174,24 +206,22 @@ def _obs_source_hits(db, obs_table: str, body_table: str, cols: str, terms: list
         return
     sel = _obs_select(cols)
     join = f"{obs_table} o JOIN {body_table} b ON b.obs_id=o.id"
-    if app is not None:
+    from . import heavy_workers
+
+    top = db.one(f'SELECT MAX(rowid) AS n FROM "{body_table}"') if app is not None and getattr(db, "path", None) else None
+    if top and (top["n"] or 0) >= heavy_workers.SCAN_MIN_ROWS:
         spec = (list(terms), tuple(exclude), [], 0.0)
-        body_rids = _obs_rids(app, db, body_table, ("text",), terms_where(terms, "text"), spec)
-        if body_rids is not None:  # 两张表一样多行：冷表够大，热表也够大
-            hot_rids = _obs_rids(app, db, obs_table, ("raw_ref", "entities"), terms_where(terms, OBS_HOT_TEXT), spec)
-            seen: set[str] = set()
-            parts: list[tuple[str, list[int]]] = [("b.rowid", body_rids)]
-            if hot_rids is not None:
-                parts.append(("o.rowid", hot_rids))
-            for where, rids in parts:
-                for i in range(0, len(rids), 500):
-                    part = rids[i:i + 500]
-                    for r in db.all(f"SELECT o.id AS _obs, {sel} FROM {join} WHERE {where} IN ({','.join('?' * len(part))})", part):
-                        if r["_obs"] not in seen:
-                            seen.add(r["_obs"])
-                            yield {k: v for k, v in r.items() if k != "_obs"}
-            return
-    where, args = maybe_hit_sql(terms)
+        seen: set[str] = set()
+        for table, key, fields in ((body_table, "b.rowid", ("text",)),
+                                   (obs_table, "o.rowid", ("entities", "event", "raw_ref"))):
+            rids = _obs_rids(app, db, table, fields, "", spec)
+            while part := list(itertools.islice(rids, 500)):
+                for r in db.all(f"SELECT o.id AS _obs, {sel} FROM {join} WHERE {key} IN ({','.join('?' * len(part))})", part):
+                    if r["_obs"] not in seen:
+                        seen.add(r["_obs"])
+                        yield {k: v for k, v in r.items() if k != "_obs"}
+        return
+    where, args = maybe_hit_sql(terms, "b.text || ' ' || " + OBS_HOT_TEXT)
     cond = " AND " + where[len(" WHERE "):] if where else ""
     span = db.one(f"SELECT MIN(rowid) AS lo, MAX(rowid) AS hi FROM {obs_table}") or {}
     if span.get("lo") is None:
@@ -204,7 +234,7 @@ def _obs_source_hits(db, obs_table: str, body_table: str, cols: str, terms: list
 def obs_hits(db, cols: str, terms: list[str], app=None, exclude: tuple | list = (), agent_db=None) -> Iterator[dict]:
     """观察里命中这些说法的行（调用方再逐行 term_hit 也无妨）。正文在冷表 observation_bodies，原始引用和实体在热表：各比各的，按观察 id 合起来取回。
     搜索两处：pam.db 的 observations / observation_bodies，以及 agent_sessions.db 的 agent_observations / agent_observation_bodies（T1 拆库后）。
-    给了 app（遗忘计划、预览、整主题遗忘都在记忆线程里调）：比对交给重活入口 forget_scan 在子进程里做（说法在库里 instr 预筛 + term_hit，大表再分段并行），
+    给了 app（遗忘计划、预览、整主题遗忘都在记忆线程里调）：比对交给重活入口 forget_scan 在子进程里做（大表分段并行，候选按 term_hit 复判），
     这里只按命中的行号取回——不再在本线程里分批读库、和事件循环抢库锁（实测一次计划卡事件循环 3 s）。表不大 / 没有重活入口时原样在本线程里分批读。"""
     if db is None and app is not None:
         db = getattr(app, "db", None)
@@ -250,14 +280,15 @@ class Forget:
     # ---------- 找副本（只读） ----------
     @staticmethod
     def _terms(queries: list[str]) -> list[str]:
-        """一个 query 里写了几个说法（「求职 面试、简历」）就拆开逐个匹配：按逗号顿号分号拆；含中文的再按空格拆（英文词组「open to work」保持整句）。"""
+        """手动整主题的关键词列表支持「求职 面试、简历」；单独的短语保留空格。聊天计划始终逐条保留原说法。"""
         out: list[str] = []
         for q in queries:
             if not isinstance(q, str):
                 continue
-            for part in _SPLIT.split(q):
+            parts = _SPLIT.split(q)
+            for part in parts:
                 part = part.strip()
-                out += [s.lower() for s in (part.split() if _CJK.search(part) else [part]) if len(s.strip()) >= 2]
+                out += [s.lower() for s in (part.split() if len(parts) > 1 and _CJK.search(part) else [part]) if len(s) >= 2]
         return list(dict.fromkeys(out))
 
     def _hit(self, text: str, terms: list[str]) -> bool:
@@ -292,7 +323,39 @@ class Forget:
                     out.append((s.user_category, rel))
         return out
 
-    def _matches(self, terms: list[str]) -> dict:
+    def _derived(self, terms: list[str], gone: set[str]) -> tuple[list[str], list[str]]:
+        """同一份观察、条目和结论链用于预览和执行，包括改写后只剩来源关联的副本。"""
+        items = [r["item_id"] for r in self.db.all("SELECT item_id, text, source_ref FROM memory_items")
+                 if self._hit(r["text"], terms) or any(x[4:] in gone for x in (r["source_ref"] or "").split(",") if x.startswith("obs:"))]
+        dead_items = set(items)
+        claims = []
+        for r in self.db.all("SELECT claim_id, text, quote, source_ref, evidence FROM memory_claims WHERE status!='forgotten' OR text!=''"):
+            src = {x[4:] for x in (r["source_ref"] or "").split(",") if x.startswith("obs:")}
+            try:
+                ev = json.loads(r["evidence"] or "[]") or []
+            except ValueError:
+                ev = []
+            ev_items = {e.get("item") for e in ev if isinstance(e, dict)}
+            if self._hit(f"{r['text']} {r['quote'] or ''}", terms) or src & gone or ev_items & dead_items:
+                claims.append(r["claim_id"])
+        return items, sorted(self._claim_chain(set(claims)))
+
+    def _message_candidates(self, terms: list[str]) -> Iterator[dict]:
+        """三个字段各自判词边界和遮名，再按消息合并。大库不把所有聊天正文一次搬进记忆线程。"""
+        from . import heavy_workers
+
+        sql = "SELECT message_id, role, name, reply_to, content, tool_calls, meta FROM messages"
+        top = self.db.one("SELECT MAX(rowid) AS n FROM messages")
+        if not getattr(self.db, "path", None) or (top["n"] or 0) < heavy_workers.SCAN_MIN_ROWS:
+            yield from self.db.all(sql)
+            return
+        spec = (terms, tuple(self._exclude), [], 0.0)
+        ids = {rid for col in ("content", "tool_calls", "meta")
+               for rid in _obs_rids(self.app, self.db, "messages", (col,), "", spec)}
+        for part in forget_run.chunks(sorted(ids)):
+            yield from self.db.all(f"{sql} WHERE rowid IN ({','.join('?' * len(part))}) ORDER BY rowid", part)
+
+    def _matches(self, terms: list[str], *, planning: bool = False) -> dict:
         self._exclude = sorted(set(self._people_exclude(terms)) | set(getattr(self, "_extra_exclude", ())), key=len, reverse=True)
         lines: list[dict] = []
         for cat, rel in self._files():
@@ -304,49 +367,72 @@ class Forget:
                 if (i <= skip and not fm_ok) or ln.startswith("#") or not ln.strip() or not self._hit(ln, terms):
                     continue
                 lines.append({"cat": cat, "file": rel, "line": i})
-        claims = [r["claim_id"] for r in self.db.all("SELECT claim_id, text, quote FROM memory_claims WHERE status!='forgotten'")
-                  if self._hit(f"{r['text']} {r['quote'] or ''}", terms)]
-        items = [r["item_id"] for r in self.db.all("SELECT item_id, text FROM memory_items") if self._hit(r["text"], terms)]
-        summaries = [r["message_id"] for r in self.db.all("SELECT message_id, content FROM messages WHERE meta LIKE '%\"compaction\": true%'")
-                     if self._hit(r["content"], terms)]
-        msgs = [r["message_id"] for r in self.db.all("SELECT m.message_id, m.content FROM messages m JOIN sessions s ON s.session_id=m.session_id"
-                                                     " WHERE s.kind IN ('main','side','feed','idea','goal') AND m.role IN ('user','assistant')")
-                if self._hit(r["content"], terms)]
+        # 观察的热列和正文各自匹配，同 ingest.forget；一个观察只算一次。
+        hits = (r["id"] for r in obs_hits(self.db, "id, text, entities, event, raw_ref", terms, self.app, self._exclude)
+                if self._hit(r["text"], terms) or self._hit(forget_run.row_text(r, ("entities", "event", "raw_ref")), terms))
+        obs = list(itertools.islice(hits, pol("forget.max_lines", 12) + 1) if planning else hits)
+        items, claims = self._derived(terms, set(obs))
+        summaries, msgs, tool_msgs = [], [], []
+        # 消息按 ID 点名一次。工具结果、参数和推理里的回显也要清理和核验，不另算一条原话。
+        echoed, duplicate_fields = set(), 0
+        for r in self._message_candidates(terms):
+            body = self._hit(r["content"], terms)
+            fields = self._hit(r["tool_calls"], terms) + self._hit(r["meta"], terms)
+            if not body and not fields:
+                continue
+            mid = r["message_id"]
+            duplicate_fields += body + fields - 1
+            if body and '"compaction": true' in (r["meta"] or ""):
+                summaries.append(mid)
+            elif body and r["role"] != "tool":
+                msgs.append(mid)
+            else:
+                tool_msgs.append(mid)
+                if (r["role"] == "tool" and r["name"] in ("memory.search", "memory.note", "forget.plan")
+                        or r["role"] == "assistant" and r["reply_to"]):
+                    echoed.add(mid)
         goals = [r["goal_id"] for r in self.db.all("SELECT goal_id, title, summary, description FROM goals")
                  if self._hit(f"{r['title']} {r['summary']} {r['description']}", terms)]
         tasks = [r["job_id"] for r in self.db.all("SELECT job_id, title, prompt FROM tasks") if self._hit(f"{r['title']} {r['prompt']}", terms)]
         ideas = [r["idea_id"] for r in self.db.all("SELECT idea_id, title, summary, rationale, action FROM ideas")
                  if self._hit(f"{r['title']} {r['summary']} {r['rationale']} {r['action']}", terms)]
-        # 工具结果、工具调用参数里的原话（如以前 pam.memory_search 的命中、pam.memory_note 的 text/quote）：进围栏，进模型上下文前遮掉
-        tool_msgs = [r["message_id"] for r in self.db.all("SELECT m.message_id, m.role, m.content, m.tool_calls FROM messages m JOIN sessions s ON s.session_id=m.session_id"
-                                                          " WHERE s.kind IN ('main','side','feed','idea','goal') AND (m.role='tool' OR m.tool_calls IS NOT NULL)")
-                     if self._hit(f"{r['content'] or ''} {r['tool_calls'] or ''}", terms)]
-        portrait = self._hit(self.app.portrait.get()["text"], terms) if getattr(self.app, "portrait", None) else False
+        from .memory_portrait import REL as portrait_path
+
+        # 与 drop_lines 一样按原文匹配，不能用记忆页换过品牌名的展示文本。
+        portrait = self._hit(self.ws.read(portrait_path), terms) if getattr(self.app, "portrait", None) else False
         promises = [i for i, ln in enumerate(self._promise_lines()) if self._hit(ln, terms)]
         todos = [(r["session_id"], i) for r in self.db.all("SELECT session_id, items FROM todos")
                  for i, it in enumerate(json.loads(r["items"] or "[]")) if self._hit(it.get("text", ""), terms)]
         # 会话标题 / 摘要也是他的东西被召回的一张脸（聊天列表、侧栏）：清册里 sessions 是 hook，plan 的数也要算上
         sessions = [r["session_id"] for r in self.db.all("SELECT session_id, title, summary FROM sessions")
                     if self._hit(f"{r['title'] or ''} {r['summary'] or ''}", terms)]
-        # 原始观察（pam.db + agent_sessions.db 两处）：整主题遗忘按它删；普通遗忘也把命中的观察列进快照，核验 / 执行同一份
-        obs = [r["id"] for r in obs_hits(self.db, "id, text, raw_ref, entities", terms, self.app, self._exclude)
-               if self._hit(f"{r['text']} {r['raw_ref'] or ''} {r['entities'] or ''}", terms)]
         return {"lines": lines, "claims": claims, "items": items, "summaries": summaries, "messages": msgs, "tool_msgs": tool_msgs, "goals": goals,
                 "tasks": tasks, "ideas": ideas, "portrait": portrait, "promises": promises, "todos": todos, "sessions": sessions,
-                "observations": obs}
+                "observations": obs, "_echoed": echoed, "_duplicate_fields": duplicate_fields}
 
     # ---------- 命中快照（plan / confirm / verified_clean 的同一份） ----------
-    def snapshot(self, terms: list[str]) -> dict:
+    def snapshot(self, terms: list[str], *, planning: bool = False,
+                 request_id: str | None = None) -> dict:  # default-ok: 非聊天快照没有请求消息，任何原话都不排除
         """一次扫描出来的「这件事现在在哪儿」：plan 报的条数、confirm 删的行、最后核验的面都读它。
         plan 时算一份存进计划里（用户同意删什么 === 实际删什么），执行时没有计划才现算一份。"""
-        m = self._matches(terms)
+        m = self._matches(terms, planning=planning)
+        if request_id in m["messages"]:
+            m["_echoed"].add(request_id)
+        if planning and not self.too_broad(m):
+            m["other_counts"] = self._other_counts(terms, m)
         snap = {"terms": list(terms), "lines": [{"cat": x["cat"], "file": x["file"], "line": x["line"]} for x in m["lines"]],
                 "claims": list(m["claims"]), "items": list(m["items"]), "summaries": list(m["summaries"]),
                 "messages": list(m["messages"]), "tool_msgs": list(m["tool_msgs"]), "sessions": list(m["sessions"]),
                 "goals": list(m["goals"]), "tasks": list(m["tasks"]), "ideas": list(m["ideas"]),
                 "todos": [[sid, i] for sid, i in m["todos"]], "promises": list(m["promises"]), "portrait": bool(m["portrait"]),
                 "observations": list(m.get("observations") or []),
+                "other_counts": m.get("other_counts", {}),
                 "inventory": tb.inventory_digest(), "created_at": now()}
+        if planning:
+            files: dict[str, set[int]] = {}
+            for x in m["lines"]:
+                files.setdefault(x["file"], set()).add(x["line"])
+            snap["file_digests"] = {rel: _line_payload(self, rel, nums)["digest"] for rel, nums in files.items()}
         snap["terms_key"] = _terms_key(terms)
         snap["digest"] = _snap_digest(snap)
         snap["_m"] = m
@@ -357,7 +443,8 @@ class Forget:
         """存回来的快照（JSON 里没有扫描结果对象）→ 执行代码要的形状。"""
         return {**{k: snap.get(k) or [] for k in ("lines", "claims", "items", "summaries", "messages", "tool_msgs", "sessions",
                                                   "goals", "tasks", "ideas", "promises", "observations")},
-                "portrait": bool(snap.get("portrait")), "todos": [tuple(x) for x in snap.get("todos") or []]}
+                "portrait": bool(snap.get("portrait")), "todos": [tuple(x) for x in snap.get("todos") or []],
+                "other_counts": snap.get("other_counts", {})}
 
     def snapshot_of(self, terms: list[str]) -> dict:
         """计划那一次的命中快照：同一批说法有存着还没用过的那份就用它（用户同意删什么 === 实际删什么 === 核验什么）。"""
@@ -385,56 +472,161 @@ class Forget:
         p = self._promise_path()
         return p.read_text(encoding="utf-8").splitlines() if p.exists() else []
 
-    def _counts(self, m: dict) -> dict[str, int]:
-        """按类别计数；长期记忆 = MEMORY.md 匹配行 + 记下的条目 + 待整理的条目，有内容才出现（不会报“0 条”）。
-        类别词一律来自清册（tables.FILE_SURFACES / FACE），和实际删的、核验的是同一个词。"""
-        counts: dict[str, int] = {}
-        for x in m["lines"]:
-            counts[x["cat"]] = counts.get(x["cat"], 0) + 1
-        mem = counts.pop("memory", 0) + len(m["claims"]) + len(m["items"])
-        if mem:
-            counts["memory"] = mem
-        if m["portrait"]:
-            counts["profile"] = counts.get("profile", 0) + 1
-        for key in ("summaries", "promises", "todos"):
-            if m[key]:
-                counts[key] = len(m[key])
-        if m["sessions"]:  # 会话标题 / 摘要里写到的：清册里和聊天记录同一类
-            counts[tb.category("sessions")] = counts.get(tb.category("sessions"), 0) + len(m["sessions"])
-        return counts
+    def _message_log_counts(self, scope, d, name, cols, cond, large) -> tuple[int, int]:
+        """返回命中行数和其中已有来源消息的副本数。大表沿用行号分页，避免一次回传全部命中。"""
+        extra = ("type",) if name == "events" else ("turn_ref",)
+        if large:
+            ids = _obs_rids(self.app, self.db, name, cols, cond, scope.spec_fn())
+            fields = "type, payload" if name == "events" else "turn_ref"
+            rows = (r for part in itertools.batched(ids, 500)
+                    for r in d.all(f"SELECT {fields} FROM {name} WHERE rowid IN ({','.join('?' * len(part))})", part))
+        else:
+            rows = scope.hit_rows(d, name, cols, extra=extra)
+        n = copies = 0
+        for r in rows:
+            n += 1
+            if name == "events":
+                if r["type"] not in DELETE_EVENTS:
+                    continue
+                mid = jsonx.loads_obj(r["payload"], {}).get("message_id")
+            else:
+                mid = r["turn_ref"]
+            if isinstance(mid, str) and mid in scope.fence:
+                copies += 1
+        return n, copies
 
-    def plan(self, queries: list[str], sid: str | None) -> dict:
-        """M-FGT-2：只读。内部定位只存在服务端的 plan 里，返回给模型的只有类别和条数。"""
-        terms = self._terms(queries)
-        if not terms:
-            return {"error": "queries 至少给一个两字以上的说法"}
-        snap = self.snapshot(terms)
-        m = snap["_m"]
-        counts = self._counts(m)
+    def _other_counts(self, terms: list[str], m: dict) -> dict[str, int]:
+        """按执行清册统计其余表。大表只回传条数，按来源连带清理的记录与文字命中取并集。"""
+        from . import heavy_workers
+
+        chain = set(m["claims"])
+        fence = set(m["messages"]) | set(m["tool_msgs"]) | self._sources(chain)
+        scope = forget_run.make_scope(self.app, terms, chain=chain, fence=fence)
+        d = scope.conn(self.app)
+        counts: dict[str, int] = {}
+        covered_tables = {"messages", "sessions", "compactions", "todos", "memory_claims", "memory_items", "memory_fts",
+                          "observations", "observation_bodies", "agent_observations", "agent_observation_bodies"}
+        for name, t in tb.all_tables().items():
+            if name in covered_tables or t.on_hit in ("none", "keep") or not d.has(name):
+                continue
+            cols = tuple(c for c in t.text_cols if c in d.cols(name))
+            if not cols and name != "memory_evidence":
+                continue
+            db = d._db_for_table(name)
+            top = db.one(f'SELECT MAX(rowid) AS n FROM "{name}"')
+            large = (top["n"] or 0) >= heavy_workers.SCAN_MIN_ROWS and getattr(db, "path", None)
+            cond = "" if large else forget_run.prefilter(scope, cols)
+            links = {}
+            if t.message_col and fence:
+                links[t.message_col] = fence
+            if name in ("memory_changes", "memory_corrections", "memory_evidence") and chain:
+                links["claim_id"] = chain
+                if name == "memory_changes":
+                    links["other_claim_id"] = chain
+            if name in ("events", "memory_recall_log") and fence:
+                # 推送按 message_id、召回日志按输入消息 turn_ref 关联。原始行数仍进快照，新增命中必须重新确认。
+                n, copies = self._message_log_counts(scope, d, name, cols, cond, large)
+                m["_background_copies"] = m.get("_background_copies", 0) + copies
+            elif name == "proactive_triggers":
+                keys = tuple(c for c in ("title", "detail", "refs", "claim_hints", "payload") if c in d.cols(name))
+                obs_refs = {f"obs:{oid}" for oid in m["observations"]}
+                claim_refs = {f"claim:{cid}" for cid in chain}
+                n = 0
+                for r in d.scan(", ".join(("kind", "origin", *keys)), name):
+                    if scope.hit(scope.row_text(r, keys)) or any(mid in (r.get("refs") or "") for mid in fence):
+                        refs = jsonx.loads_obj(r.get("refs"), [])
+                        # _collect_claims 可能在预览后才生成这份投影。只认全部来源都在本计划里的记录。
+                        if (r["kind"] == "background" and r["origin"] == "claims" and refs
+                                and all(isinstance(ref, str) and ref in claim_refs for ref in refs)):
+                            m["_claim_copies"] = m.get("_claim_copies", 0) + 1
+                            continue
+                        n += 1
+                        if any(ref in obs_refs for ref in refs if isinstance(ref, str)):
+                            m["_background_copies"] = m.get("_background_copies", 0) + 1
+            elif name == "memory_evidence":
+                n = sum(r["claim_id"] in chain or (r["source_ref"] or "").split(":", 1)[-1] in fence
+                        for r in d.scan("claim_id, source_ref", name))
+            elif not links and large:
+                n, _ = _scan_table(self.app, db, name, cols, cond, scope.spec_fn(), 0)
+            else:
+                sel = ", ".join(dict.fromkeys((*cols, *links)))
+                rows = d.scan_where(sel, name, cond) if cond and not links else d.scan(sel, name)
+                n = 0
+                for r in rows:
+                    linked = any(r[k] in ids for k, ids in links.items())
+                    if linked or scope.hit(scope.row_text(r, cols)):
+                        n += 1
+                    if linked and name == "hybrid_inputs":
+                        m["_background_copies"] = m.get("_background_copies", 0) + 1
+            if n:
+                cat = tb.category(name)
+                counts[cat] = counts.get(cat, 0) + n
+        store = getattr(getattr(self.app, "diary", None), "store", None)
+        if store is not None:
+            from .diary import OWNER
+
+            cursor = None
+            while True:
+                entries, cursor, more, _ = store.list(OWNER, limit=90, cursor=cursor)
+                n = sum(scope.hit(x.title) or scope.hit(x.diary) for x in entries)
+                if n:
+                    counts["diary"] = counts.get("diary", 0) + n
+                if not more:
+                    break
         al = getattr(self.app, "alignment", None)  # 修复线索（REPAIR_THREADS）里的匹配条（B:self-improvement）
         n_al = al.drop_threads(terms, dry=True) if al else 0
         if n_al:
             counts["alignment"] = counts.get("alignment", 0) + n_al
-        from .forget_run import matcher
         from ..tools.skills.skills import skill_hits
 
-        skills = [h["title"] or h["name"] for h in skill_hits(self.app, matcher(self.app, terms))]
+        skills = [h["title"] or h["name"] for h in skill_hits(self.app, scope.hit)]
         if skills:
             counts["skills"] = len(skills)
+            m["_skills"] = skills
+        return counts
+
+    def _counts(self, m: dict) -> dict[str, int]:
+        """按类别计数；长期记忆 = MEMORY.md 匹配行 + 记下的条目 + 待整理的条目，有内容才出现（不会报“0 条”）。
+        类别词一律来自清册（tables.FILE_SURFACES / FACE），和实际删的、核验的是同一个词。"""
+        counts = dict(m.get("other_counts") or {})
+        for x in m["lines"]:
+            counts[x["cat"]] = counts.get(x["cat"], 0) + 1
+        for key, cat in (("claims", "memory"), ("items", "memory"),
+                         ("sessions", "chats"), ("summaries", "summaries"), ("promises", "promises"), ("todos", "todos"),
+                         ("observations", "observations"), ("background", "background")):
+            if m.get(key):
+                counts[cat] = counts.get(cat, 0) + len(m[key])
+        if m.get("portrait"):
+            counts["profile"] = counts.get("profile", 0) + 1
+        ids = set(m["messages"]) | set(m["tool_msgs"])
+        counts["chats"] = counts.get("chats", 0) + len(ids - m.get("_echoed", set()))
+        counts["background"] = counts.get("background", 0) - m.get("_background_copies", 0)
+        return {k: n for k, n in counts.items() if n}
+
+    def plan(self, queries: list[str], sid: str | None, *,
+             request_id: str | None = None) -> dict:  # default-ok: 只有聊天工具传入已核实的触发消息，其他调用要统计所有消息
+        """M-FGT-2：只读。内部定位只存在服务端的 plan 里，返回给模型的只有类别和条数。"""
+        terms = [t for t in forget_block.phrases(queries) if len(t) >= 2]
+        if not terms:
+            return {"error": "queries 至少给一个两字以上的说法"}
+        snap = self.snapshot(terms, planning=True, request_id=request_id)
+        m = snap["_m"]
+        counts = self._counts(m)
+        skills = m.get("_skills", [])
         cats = [{"category": self.label(c), "count": n, **({"names": skills} if c == "skills" else {})} for c, n in counts.items()]
         follow = len(m["goals"]) + len(m["tasks"]) + len(m["ideas"])
         pid = new_id("fgp")
         plan_rec = {"terms": terms, "sid": sid, "created_at": now(), "snapshot": {k: v for k, v in snap.items() if not k.startswith("_")},
-                    "digest": snap["digest"],
+                    "digest": snap["digest"], "request_id": request_id, "counts": counts,
                     "inventory": snap["inventory"]}
+        if self.too_broad(m):
+            # 超限只保存拒绝凭据。没有可执行快照，也不把截断的候选行数当作完整预览。
+            self.db.kv_set(PLAN_KV + pid, dumps({"sid": sid, "created_at": plan_rec["created_at"], "too_broad": True}))
+            return {"plan_id": pid, "too_broad": True, "categories": [],
+                    "note": "这几个说法太宽，会连带删掉不相干的内容。换成更具体、只指那件事的说法重新调 forget.plan。"}
         self.db.kv_set(PLAN_KV + pid, dumps(plan_rec))
-        self.db.kv_set(SNAP_KV + snap["terms_key"], _stored(snap))  # 用户同意删什么 === 实际删什么：执行和核验读这同一份
-        nothing = not counts and not m["messages"] and not m["tool_msgs"] and not follow
-        broad = self.too_broad(m)
-        if broad:  # 说法太宽（“咖啡”“工作”）：会连带删掉无关的行，confirm 会拒绝，先让模型换更具体的说法
-            self.db.kv_set(PLAN_KV + pid, dumps({**plan_rec, "too_broad": True}))
-            return {"plan_id": pid, "too_broad": True, "categories": cats,
-                    "note": "这几个说法太宽，会连带删掉不相干的内容（包括我自己的规则文件）。换成更具体、只指那件事的说法重新调 forget.plan；拿不准范围就先问他具体指哪件事。"}
+        self.db.kv_set(SNAP_KV + snap["terms_key"], _stored(snap))
+        nothing = not counts and not follow
         return {"plan_id": pid, "categories": cats, "found": not nothing,
                 "followups": [{"category": self.label("followups"), "count": follow, "note": FOLLOWUP_NOTE[self.lang()]}] if follow else [],
                 "irreversible": True, "limits": [LIMIT_HISTORY[self.lang()], CHAT_KEPT[self.lang()]],
@@ -474,11 +666,62 @@ class Forget:
         return done
 
     def too_broad(self, m: dict) -> bool:
-        """遗忘按行删：匹配行太多（forget.max_lines），或碰到 AGENTS.md / TOOLS.md 里的规则行（forget.protect_rule_files），算太宽。"""
-        if len(m["lines"]) > pol("forget.max_lines", 12):
+        """原文（含文件、聊天、记忆和材料）合计受限；后台派生记录另按同一上限检查。"""
+        counts = self._counts(m)
+        copies = counts.get("background", 0)
+        if max(sum(counts.values()) - copies, copies) > pol("forget.max_lines", 12):
             return True
         protect = set(pol("forget.protect_rule_files", ["AGENTS.md", "TOOLS.md"]))
         return any(x["file"] in protect for x in m["lines"])
+
+    def _check_scope(self, plan: dict) -> dict | None:
+        """确认不能扩张到预览以外。预览卡及它自己的推送也会被清理，但不是用户要忘掉的旧记录。"""
+        terms, approved = plan["terms"], plan.get("snapshot")
+        if not approved or "other_counts" not in approved:
+            return {"reason": "stale_plan", "error": "请重新预览要忘掉的内容，再确认。"}
+        current = self.snapshot(terms, planning=True, request_id=plan.get("request_id"))
+        m = current["_m"]
+        copies = {}
+        if card := plan.get("card"):
+            row = self.db.one("SELECT data, state, message_id FROM presentations WHERE presentation_id=?", (card,))
+            fence = set(m["messages"]) | set(m["tool_msgs"]) | self._sources(set(m["claims"]))
+            if row and (row["message_id"] in fence or self._hit(f"{row['data']} {row['state']}", terms)):
+                copies["chats"] = 1
+            # 仅排除本卡宿主和确认本计划那一步的推理回显。新正文、工具参数和检索结果仍改变范围。
+            echoes = (m["_echoed"] & set(current["tool_msgs"])) - set(approved["tool_msgs"])
+            if row and echoes:
+                pid = jsonx.loads_obj(row["data"], {}).get("plan_id")
+                for r in self.db.all("SELECT message_id, reply_to, tool_calls FROM messages WHERE session_id=?"
+                                     " AND role='assistant' AND created_at>=?", (plan["sid"], plan["created_at"])):
+                    mid = r["message_id"]
+                    if mid not in echoes or self._hit(r["tool_calls"], terms):
+                        continue
+                    if mid == row["message_id"] and r["reply_to"] == plan.get("request_id") and not r["tool_calls"]:
+                        current["tool_msgs"].remove(mid)
+                        continue
+                    calls = jsonx.loads_obj(r["tool_calls"], [])
+                    if len(calls) == 1 and isinstance(calls[0], dict):
+                        fn = jsonx.loads_obj(calls[0].get("function"), {})
+                        args = jsonx.loads_obj(fn.get("arguments"), {})
+                        name = fn.get("name")
+                        if pid and args.get("plan_id") == pid and (name in ("forget.confirm", "forget__confirm")
+                                                                  or name == "forget" and args.get("action") == "confirm"):
+                            current["tool_msgs"].remove(mid)
+            events = self.db.all("SELECT payload FROM events WHERE session_id=? AND type='delta.presentation' AND ts>=?",
+                                 (plan["sid"], plan["created_at"]))
+            copies["background"] = sum(jsonx.loads_obj(r["payload"], {}).get("presentation_id") == card and self._hit(r["payload"], terms) for r in events)
+        for cat, n in copies.items():
+            other = current["other_counts"]
+            if n and cat in other:
+                other[cat] -= n
+                if not other[cat]:
+                    del other[cat]
+        if self.too_broad(m) or self._counts(m) != plan.get("counts") or _snap_digest(current) != approved["digest"]:
+            return {"reason": "scope_changed", "error": "要忘掉的内容已变化，请重新预览后再确认。"}
+        approved["_preview_copies"] = copies
+        approved["_message_copies"] = {"chats": len(m["_echoed"]) + m["_duplicate_fields"],
+                                       "background": m.get("_background_copies", 0) + m.get("_claim_copies", 0)}
+        return None
 
     def confirm(self, plan_id: str, sid: str | None) -> dict:
         """M-FGT-5：plan 存在、没过期，且在 plan 之后用户又发过一条消息，才执行。那句话是不是同意由模型判断（forget.confirm 只在他同意时才调）。"""
@@ -486,6 +729,8 @@ class Forget:
         if err:
             return err
         p = json.loads(self.db.kv_get(PLAN_KV + plan_id))
+        if err := self._check_scope(p):
+            return err
         # 先写禁用表、提交，再删现有数据：和摄取并发时，摄取要么先提交（随后删得到），要么在自己的事务里查表看到（解除走 memory.topics.unblock）
         self.block(p["terms"], label=p.get("topic"))
         out = self.execute(p["terms"], session_id=p.get("sid") or sid, since=p["created_at"], snap=p.get("snapshot"))
@@ -498,13 +743,13 @@ class Forget:
         """confirm 前的判断（计划在、没过期、不太宽、同一对话、plan 之后他又发过话）：不行返回 {error}，行返回 None"""
         raw = self.db.kv_get(PLAN_KV + (plan_id or ""))
         if not raw:
-            return {"error": "没有这份遗忘计划：先调 forget.plan"}
+            return {"reason": "stale_plan", "error": "没有这份遗忘计划：先调 forget.plan"}
         p = json.loads(raw)
         if now() - p["created_at"] > pol("forget.plan_ttl_min", 30) * 60:
             self.db.kv_set(PLAN_KV + plan_id, None)
-            return {"error": "这份计划已过期：重新调 forget.plan，再问一次用户"}
+            return {"reason": "stale_plan", "error": "这份计划已过期：重新调 forget.plan，再问一次用户"}
         if p.get("too_broad"):
-            return {"error": "这份计划的说法太宽，不能执行：换更具体的说法重新调 forget.plan"}
+            return {"reason": "too_broad", "error": "这份计划的说法太宽，不能执行：换更具体的说法重新调 forget.plan"}
         if p.get("sid") and p["sid"] != sid:
             return {"error": "这份遗忘计划属于另一个对话，请回到原对话确认"}
         psid = p.get("sid") or sid
@@ -514,7 +759,7 @@ class Forget:
                                f" AND COALESCE({jsonx.sql_meta('meta', '$.origin')},'chat') IN ('chat','voice') AND {jsonx.sql_meta('meta', '$.comm')} IS NULL"
                                " ORDER BY created_at DESC, rowid DESC LIMIT 1", (psid, p["created_at"]))
             if not last:
-                return {"error": "还没有用户明确同意：先把计划告诉用户、等他回复同意再调"}
+                return {"reason": "needs_confirmation", "error": "还没有用户明确同意：先把计划告诉用户、等他回复同意再调"}
         return None
 
     # ---------- 执行 ----------
@@ -562,7 +807,7 @@ class Forget:
             by_file.setdefault(x["file"], []).append(x)
         for rel, xs in by_file.items():
             nums = {x["line"] for x in xs}
-            n, ok = self._scrub_file(rel, nums)
+            n, ok = self._scrub_file(rel, nums, expect=snap.get("file_digests", {}).get(rel))
             if ok and n:
                 cat = xs[0]["cat"]
                 cleared[cat] = cleared.get(cat, 0) + n
@@ -572,20 +817,36 @@ class Forget:
                 residues.append(rel)
         claim_files = self._scrub_claim_lines(chain)
         fence = set(m["messages"]) | set(m["tool_msgs"]) | self._sources(chain)
-        if session_id and since:  # M-FGT-11：只围这次遗忘的请求那一条，和 plan 之后的确认对话、工具调用；更早的无关对话不动
-            req = self.db.one("SELECT message_id FROM messages WHERE session_id=? AND role='user' AND created_at<=? AND (meta NOT LIKE '%\"hidden\": true%' AND meta NOT LIKE '%\"hidden\":true%')"
-                              " ORDER BY created_at DESC, rowid DESC LIMIT 1", (session_id, since))
-            fence |= {req["message_id"]} if req else set()
-            fence |= {r["message_id"] for r in self.db.all("SELECT message_id FROM messages WHERE session_id=? AND created_at>=?", (session_id, since))}
         # 3) 数据库里的副本各归各的属主钩子清（清册 tables.py）；这里只点名范围、汇总数。条目按快照点名的删，围栏记下这次的来源消息
         obs_keys = tuple(snap.get("observations") or [])
-        scope = forget_run.make_scope(self.app, terms, chain=chain, fence=fence, people=tuple(people), request_session=session_id,
+        # 按匹配的消息清工具参数。传整段会话会把历史上无关的遗忘计划也改掉。
+        scope = forget_run.make_scope(self.app, terms, chain=chain, fence=fence, people=tuple(people),
                                       keys={"memory_items": tuple(snap.get("items") or []), "observations": obs_keys,
                                             "agent_observations": obs_keys, "observation_bodies": obs_keys,
                                             "agent_observation_bodies": obs_keys},
                                       exclude=tuple(self._exclude))
         self._last_scope = scope
+        from .studying import TOPICS_KV
+
+        invalidate_topics = chain and self.db.kv_get(TOPICS_KV)
         self._run(cleared, scope)
+        # 撤回结论时 studying 会失效整份主题缓存，这一次失效不代表额外删了一条用户记录。
+        if invalidate_topics and self._last_tables.get("pam.mem.studying:forget"):
+            cleared["background"] -= 1
+            if not cleared["background"]:
+                del cleared["background"]
+        for cat, n in snap.get("_preview_copies", {}).items():
+            table = "presentations" if cat == "chats" else "events"
+            if n and self._last_tables.get(table, 0) >= n:
+                cleared[cat] -= n
+                if not cleared[cat]:
+                    del cleared[cat]
+        # 消息钩子按字段报告写入次数，日志和推送按物理行报告。只扣除本次复查已定位的副本。
+        for cat, n in snap.get("_message_copies", {}).items():
+            if n and cleared.get(cat, 0) >= n:
+                cleared[cat] -= n
+                if not cleared[cat]:
+                    del cleared[cat]
         self._last_labels = scope.result.get("labels", 0)
         mem = cleared.pop("memory", 0) + scope.result.get("claims", 0) + scope.result.get("items", 0)
         if mem:
@@ -869,7 +1130,8 @@ class Forget:
         从这些观察摘出的条目、由这些条目 / 观察推出的 claim（整条链）、后台流水（workflow_steps 输出、触发、补推事件）里的原文。
         exclude：含这些说法的地方不算命中（「腾讯招聘」页脚之类）。block=True 时把说法记进屏蔽表：以后采集到同主题的材料不入库、不摘要；
         这一次记成「不再记的话题」里的一条，label 是给他看的话题（没给就用头两个说法拼一句）。"""
-        terms = self._terms(queries)
+        # 卡片传入的是已经预览过的说法，不能再按关键词拆一遍。
+        terms = list(queries) if since is not None else self._terms(queries)
         if not terms:
             return {"error": "queries 至少给一个两字以上的说法"}
         self._extra_exclude = [str(x).strip().lower() for x in exclude or [] if str(x).strip()]
@@ -884,58 +1146,34 @@ class Forget:
             return self._topic_locked(terms, block, session_id, since, label)
 
     def _topic_locked(self, terms: list[str], block: bool, session_id: str | None, since: float | None = None, label: str | None = None) -> dict:
-        if block:  # 先写禁用表再删（同 confirm）
+        if since is not None:
+            # 卡片接口传入计划的创建时间和会话；不能误用另一个同词计划的快照。
+            plan = next((p for _, raw in self.db.kv_scan(PLAN_KV) if (p := json.loads(raw)).get("created_at") == since
+                         and p.get("sid") == session_id and p.get("terms") == terms), None)
+            if not plan:
+                return {"reason": "stale_plan", "error": "没有这份遗忘计划，请重新预览。"}
+            if err := self._check_scope(plan):
+                return err
+            snap = plan["snapshot"]
+        else:
+            snap = self.snapshot(terms)
+        if block:
             self.block(terms, self._extra_exclude, label=label)
-        self._exclude = self._extra_exclude
-        obs, refs, hashes = [], set(), []
-        for r in obs_hits(self.db, "id, text, raw_ref, entities, content_hash", terms, self.app, self._exclude):
-            if self._hit(f"{r['text']} {r['raw_ref'] or ''} {r['entities'] or ''}", terms):
-                obs.append(r["id"])
-                hashes.append(r["content_hash"])
-                if (r["raw_ref"] or "").startswith("raw:"):
-                    refs.add(r["raw_ref"].split("#", 1)[0])
-        gone = set(obs)
-        items = [r["item_id"] for r in self.db.all("SELECT item_id, text, source_ref FROM memory_items")
-                 if self._hit(r["text"], terms) or any(x[4:] in gone for x in (r["source_ref"] or "").split(",") if x.startswith("obs:"))]
-        dead_items = set(items)
-        claims = []
-        for r in self.db.all("SELECT claim_id, text, quote, source_ref, evidence FROM memory_claims WHERE status!='forgotten' OR text!=''"):
-            src = {x[4:] for x in (r["source_ref"] or "").split(",") if x.startswith("obs:")}
-            try:
-                ev = json.loads(r["evidence"] or "[]") or []
-            except ValueError:
-                ev = []
-            ev_items = {e.get("item") for e in ev if isinstance(e, dict)}
-            if self._hit(f"{r['text']} {r['quote'] or ''}", terms) or src & gone or ev_items & dead_items:
-                claims.append(r["claim_id"])
-        ing_scope = forget_run.make_scope(self.app, (), keys={"observations": tuple(obs), "agent_observations": tuple(obs),
-                                                               "observation_bodies": tuple(obs), "agent_observation_bodies": tuple(obs),
-                                                               "memory_items": tuple(items)}, exclude=tuple(self._extra_exclude))
-        ing_reports = forget_run.run(self.app, ing_scope)  # 命中的观察（含指纹围栏、只被它们用的原始文件、按人计数重数）由 ingest.forget 删；条目由 memory_source.forget 删
-        ing_errors = list(forget_run.failed(ing_reports))
-        raw_files = ing_scope.result.get("raw_files", 0)
-        res = self.execute(terms, session_id=session_id, since=since, claim_ids=claims)  # 步骤记录、主动触发、事件表原文等由 execute 里的清理清单清
-        clean = bool(res.get("verified_clean"))
-        if obs or items:
-            self.app.memory.reindex()
+        res = self.execute(terms, session_id=session_id, since=since, snap=snap)
+        scope = self._last_scope
         tbl = getattr(self, "_last_tables", {}) or {}
 
         def _of(*names: str) -> int:  # 按表点名（钩子的报告名是钩子路径）：层名只是汇总用的
             return sum(tbl.get(n, 0) for n in names)
 
-        layers = {"observations": len(obs), "raw_files": raw_files, "derived_items": len(items), "claims": len(set(self._claim_chain(set(claims)))),
+        layers = {"observations": self._last_sweep.get("observations", 0), "raw_files": scope.result.get("raw_files", 0),
+                  "derived_items": scope.result.get("items", 0), "claims": scope.result.get("claims", 0),
                   "workflow_steps": _of("workflow_steps", "workflow_runs"),
                   "triggers": _of("proactive_triggers", "proactive_work", "proactive_log", "proactive_plans",
                                   "pam.initiative.proactive_triggers:forget", "pam.initiative.proactive_exits:forget"),
                   "events": _of("events"), "claim_labels": getattr(self, "_last_labels", 0)}
-        # 核验口径和 execute 是同一份（同一份命中快照 + 墓碑回放 + 补偿队列）；这里只再加一条：原始观察里也没有了
-        clean = clean and not ing_errors and not any(
-            self._hit(f"{r['text']} {r['raw_ref'] or ''} {r['entities'] or ''}", terms) for r in obs_hits(self.db, "text, raw_ref, entities", terms, self.app, self._exclude))
-        errors = list(dict.fromkeys([*ing_errors, *(res.get("errors") or [])]))
-        residue = set(res.get("residue") or []) | {f"error:{e}" for e in ing_errors}
-        return {**res, "deleted": res.get("deleted", 0) + sum(layers.values()), "layers": layers, "verified_clean": clean,
-                "errors": errors, "residue": sorted(residue),
-                "blocked": self.blocked()["terms"] if block else []}
+        # layers 是同一次清理的明细，不能再次加到 deleted 上。
+        return {**res, "layers": layers, "blocked": self.blocked()["terms"] if block else []}
 
     def _migrate_kv(self) -> None:
         """老版本把屏蔽的说法存在 kv forget.blocked_topics：搬进禁用表 forget_block 后删掉这个键。启动时做一次；
@@ -980,7 +1218,7 @@ class Forget:
         """说法写进禁用表，这一次说的记成一条话题：label 是他要忘掉的那类事（没给就用头两个说法拼一句）；at（毫秒）不给就是现在。
         遗忘要先调它、提交以后再删现有数据：之后开始的写入在自己的事务里查表必然看到（见 forget_block 文件头）。"""
         self._migrate_kv()
-        new = list(dict.fromkeys(t.lower() for t in terms if t and len(t.strip()) >= 2))  # 单字不收：禁用表写入即拒（forget_block.add）
+        new = [t for t in forget_block.phrases(terms) if len(t) >= 2]
         if new:
             at_s = None if at is _KEEP_AT else (float(at) / 1000 if at else 0.0)
             with self.db.write() as c:
@@ -1039,20 +1277,28 @@ class Forget:
         thr = pol("forget.claim_overlap", 0.5)
         msgs = self._chat_like(target, pol("forget.chat_overlap", 0.5))
         claims = self.db.all("SELECT claim_id, text, quote, source_message_id FROM memory_claims WHERE status!='forgotten'")
-        hit = [r for r in claims if (r["text"] and overlap(r["text"], target) >= thr) or (r["quote"] and overlap(r["quote"], target) >= thr)
-               or (r["source_message_id"] and r["source_message_id"] in msgs)]
+        pre_c = forget_run.make_prefilter([], (), [target], thr)
+        hit = [r for r in claims if (r["source_message_id"] and r["source_message_id"] in msgs)
+               or (r["text"] and (pre_c is None or pre_c(r["text"])) and overlap(r["text"], target) >= thr)
+               or (r["quote"] and (pre_c is None or pre_c(r["quote"])) and overlap(r["quote"], target) >= thr)]
         chain = self._claim_chain({r["claim_id"] for r in hit})
         d = self.ws.root / "memory"
         removed_diary = 0
+        touched_diary: set[str] = set()
         claim_files: set[str] = set()
         with mc.batch(self.app) as ver:  # 条目行 + 日记好几天的行：一段攒完记一版，段外不再读盘
             claim_files = self._scrub_claim_lines(chain)
-            texts = [r["text"] for r in hit if r["text"]] + [target]
+            # 整页保存会同时生成同文的 claim。只合并重复的比对文本，编号和来源仍取完整链。
+            texts = list(dict.fromkeys([r["text"] for r in hit if r["text"]] + [target]))
             for p in sorted(d.glob("????-??-??.md")) if d.exists() else []:
                 rd = f"memory/{p.name}"
                 nums = {i for i, ln in enumerate(self.ws.read(rd).splitlines(), 1)
                         if ln.startswith("- ") and any(t in ln or overlap(ln[2:], t) >= thr for t in texts)}
-                removed_diary += self._scrub_file(rd, nums)[0] if nums else 0
+                if nums:
+                    n_rm = self._scrub_file(rd, nums)[0]
+                    if n_rm:
+                        removed_diary += n_rm
+                        touched_diary.add(rd)
             self._scrub_chat_lines(msgs, target, pol("forget.chat_overlap", 0.5))
             fence = self._sources(chain) | msgs
             scope = forget_run.make_scope(self.app, (), texts=texts, chain=chain, fence=fence, fence_reason="memory_page")  # 没有说法，按这一行和撤回的条目原文比；条目置遗忘、围栏也由钩子写
@@ -1062,7 +1308,14 @@ class Forget:
             if chain or removed_diary or fence or swept:
                 ver.record("memory: forget")
         if chain or removed_diary or fence or swept:
-            self.app.memory.reindex()
+            # memory.py:forget 钩子已在 _run 中同步清掉 memory_fts 里所有命中行、死 claim 与死 item；
+            # 无钩子报错时只需增量重算被改动 Markdown 文件的分块（毫秒级），不必全表重扫 9 万条索引。
+            if getattr(self, "_last_errors", None):
+                self.app.memory.reindex()
+            else:
+                touched_md = set(claim_files) | touched_diary | ({rel} if rel == "MEMORY.md" else set())
+                if touched_md:
+                    self.app.memory.reindex_files(touched_md)
             if claim_files:
                 from .memory_files import files_changed
 
@@ -1123,13 +1376,13 @@ async def _plan(app: "App", ctx, a):
     queries = as_list(a.get("queries"))
     if not all(isinstance(q, str) for q in queries):
         return {"error": "queries 必须是字符串数组"}
-    return await memory_ops.run(app, _plan_now, app, logical_sid(ctx), queries, str(a.get("topic") or ""))
+    return await memory_ops.run(app, _plan_now, app, logical_sid(ctx), queries, str(a.get("topic") or ""), ctx.turn.get("input_id"))
 
 
-def _plan_now(app: "App", sid: str | None, queries: list, topic: str) -> dict:
+def _plan_now(app: "App", sid: str | None, queries: list, topic: str, request_id: str | None) -> dict:
     from ..tasking import forget_card
 
-    return forget_card.attach(app, sid, app.forget.plan(queries, sid), queries, topic)  # 聊天里出三类预览卡（T-097）
+    return forget_card.attach(app, sid, app.forget.plan(queries, sid, request_id=request_id), queries, topic)
 
 
 async def _confirm(app: "App", ctx, a):
@@ -1154,8 +1407,12 @@ def _confirm_now(app: "App", sid: str | None, plan_id: str) -> dict:
     out: dict = {}
     try:
         st = forget_card.decide(app, pid, "forget", via="chat", report=out)
-    except ValueError:
+    except ValueError as e:
+        if str(e) != "not_pending":
+            raise
         return {"error": "这张遗忘卡已经处理过了（卡上点过「忘掉」或「不忘了」）：照卡上的结果说，不要再调"}
+    if st.get("reason"):
+        return {**st, "verified_clean": False}
     keep = ("cleared", "deleted", "remaining")
     return {**{k: out[k] for k in keep if k in out}, "status": st["status"], "verified_clean": st["status"] == "forgotten",
             "note": {"forgotten": "已经清掉并核对干净，以后同主题也不再记；卡上已写结果。可以说忘掉了，不要复述那件事。",

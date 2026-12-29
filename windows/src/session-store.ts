@@ -4,7 +4,7 @@ import { entryUrl } from './entry'
 import { rmSync } from 'node:fs'
 import { readPrivateJson, writePrivateJson } from './private-json'
 import { isRelayUrl } from './entry'
-import { sameOrigin } from './navigation'
+import { sameLoopbackOrigin } from './transport/route'
 import { validCoreUrl } from './custom-entry'
 
 /** 页面 session.save 发来的整份会话（web lib/bridge.ts StoredSession），壳不挑字段原样存 */
@@ -35,10 +35,10 @@ export function isStoredSession(x: unknown, local?: LocalInstallation): x is Sto
   const nativeSession = x.transport_protocol === 1
   if (!nativeSession && !nonempty(x.refresh_token)) return false
   if (nativeSession && x.refresh_token !== undefined && x.refresh_token !== '' && !nonempty(x.refresh_token)) return false
-  if (local && sameOrigin(x.base, local.url)) {
+  if (local && sameLoopbackOrigin(x.base, local.url)) {
     if (!local.installed) return false
     // 同端口不代表还是同一台主机。已知身份的绑定不能拿去唤起被替换或残缺的本机数据目录。
-    if (nonempty(x.host_id) && local.hostId.toLowerCase() !== x.host_id.toLowerCase()) return false
+    if (nonempty(x.host_id) && (local.hostId ?? '').toLowerCase() !== x.host_id.toLowerCase()) return false
   }
   if (isRelayUrl(x.base) && (!nonempty(x.core_pub) || !nonempty(x.host_id) || new URL(x.base).pathname.split('/')[2] !== x.host_id)) return false
   if (x.roster != null && (!Array.isArray(x.roster) || x.roster.some((r) => !validCoreUrl(r?.url)))) return false

@@ -230,7 +230,7 @@ def test_workbuddy_inconsistent_raw_cannot_displace_summary(tmp_path):
     assert row.measured_usage().total == 20
 
 
-def test_proxy_unknown_and_estimates_never_become_charges():
+def test_proxy_model_is_priced_and_unknown_stays_unpriced_no_dash_note():
     book = PriceBook.load(with_override=False)
     row = Session('claude', 'claude', 'one', '', 1, 2)
     row.push_slice(Usage(input=900000, evidence=UsageEvidence(parser='qa', estimated=True)), model=MODEL)
@@ -238,9 +238,12 @@ def test_proxy_unknown_and_estimates_never_become_charges():
     row.push_slice(Usage(input=700000), model='qa-unknown')
     tokens, cost = billing.build_billing([row], book)
     assert tokens['total'] == tokens['measured_tokens'] == tokens['dimensions']['total']['known_sum'] == 1500000
-    assert cost['proxy_tokens'] == 800000 and cost['unpriced_tokens'] == tokens['total']
-    assert not cost['priced_tokens'] and not cost['usd'] and not cost['by_model']
-    assert cost['price_basis'] == 'unpriced' and cost['priced_subtotal'] is None
+    # proxy 参考价（4 维齐全）直接算钱，不再整项归零；只剩真正查不到族的未收录模型记 unpriced。
+    assert cost['proxy_tokens'] == 0
+    assert cost['priced_tokens'] == 800000 and cost['unpriced_tokens'] == 700000
+    assert cost['usd'] == 4.0 and cost['by_model'][0]['name'] == 'Claude Opus 5.5'
+    assert cost['price_basis'] == 'family-proxy' and cost['priced_subtotal'] == 4.0
     view = billing.present(tokens, cost)['cost']
-    assert not view['available'] and view['amount'] is view['known_subtotal'] is None
-    assert view['display'] == view['known_subtotal_display'] == '—'
+    assert view['available'] is True and view['amount'] == 4.0 and view['display'] == '$4.00'
+    assert view['known_subtotal'] == 4.0 and view['known_subtotal_display'] == '$4.00'
+    assert view['note'] == '' and '未计价' not in view['note']
