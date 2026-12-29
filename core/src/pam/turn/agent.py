@@ -520,11 +520,6 @@ class Agent:
                 return True
         return False
 
-    def working_on(self, sid: str, mid: str | None) -> bool:
-        """这条消息所在的那一轮此刻正在跑，而且是亮着工作状态的回合（隐藏的续跑 / 交回 / 投递回合不算）：任务理解条只在这时显示（brief.shown）。"""
-        inp, st = self.turns.input_of(sid) or (None, None)
-        return bool(mid and st and self.busy(sid) and self._turn_visible(sid) and (mid == inp or mid in st["all_ids"]))
-
     def cancel(self, sid: str, how: str = "user") -> bool:
         """停止本会话这一轮，how = 谁、因为什么停的（STOP_HOWS），收尾按来源决定作废待批卡、写停止汇报、给输入打「被停止」（见 run_turn 收尾）：
         user 停止键 / chat.cancel / /stop / 删对话；follow_up 立即发送；interrupt 理解条改后重来；host 清空对话、关功能、循环收工、删目标、定时任务被停；

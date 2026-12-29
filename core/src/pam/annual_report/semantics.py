@@ -169,8 +169,8 @@ def _as_int(value: Any) -> int:
 
 
 # 只替换独立品牌词，保留路径、域名和内部标识；千位分隔符和英文逗号不动。
-_LEGACY_PRODUCT_NAMES = tuple(json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
-_PRODUCT_ALIAS = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + "|".join(re.escape(n) for n in _LEGACY_PRODUCT_NAMES) + r")(?=\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$)", re.I)
+_PRIOR_PRODUCT_NAMES = tuple(json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
+_PRODUCT_ALIAS = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + "|".join(re.escape(n) for n in _PRIOR_PRODUCT_NAMES) + r")(?=\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$)", re.I)
 _COPY_CJK = r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]"
 _CJK_COMMA = re.compile(rf"(?<={_COPY_CJK})[ \t]*,[ \t]*|[ \t]*,[ \t]*(?={_COPY_CJK})")
 BROKEN_PATH = re.compile(r"(?:[）)]|\.{3,}|…)\s*[/\\]")

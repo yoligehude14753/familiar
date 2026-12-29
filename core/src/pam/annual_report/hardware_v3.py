@@ -135,11 +135,6 @@ def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, 
     return [(start, end) for start, end in merged]
 
 
-def dedup_hours(tasks: Any) -> tuple[float, list[tuple[float, float]]]:
-    """从任务区间计算合并去重后的实际占用小时数（绝不重复计时）。"""
-    return _interval_hours([span for task in _opt_list(tasks) if (span := _task_interval(task)) is not None])
-
-
 def _interval_hours(intervals: list[tuple[float, float]]) -> tuple[float, list[tuple[float, float]]]:
     merged = _merge_intervals(intervals)
     seconds = sum(end - start for start, end in merged)

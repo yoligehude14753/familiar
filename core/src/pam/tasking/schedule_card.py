@@ -19,11 +19,11 @@ _ZH_WD = "一二三四五六日"
 _EN_WD = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _UNIT_ZH = {"s": "秒", "m": "分钟", "h": "小时", "d": "天"}
 _UNIT_EN = {"s": "second", "m": "minute", "h": "hour", "d": "day"}
-_LEGACY_BRAND_NAMES = tuple(json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
-_LEGACY_BRAND_ALT = "|".join(re.escape(n) for n in _LEGACY_BRAND_NAMES)
-_LEGACY_BRAND = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + _LEGACY_BRAND_ALT + r")(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
+_PRIOR_BRAND_NAMES = tuple(json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
+_PRIOR_BRAND_ALT = "|".join(re.escape(n) for n in _PRIOR_BRAND_NAMES)
+_PRIOR_BRAND_RE = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + _PRIOR_BRAND_ALT + r")(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
 _CHECK_ONLY_PREFIX = re.compile(
-    r"^\s*这是\s+(?:" + _LEGACY_BRAND_ALT + r"|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。[ \t]*(?:\r?\n[ \t]*)*",
+    r"^\s*这是\s+(?:" + _PRIOR_BRAND_ALT + r"|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。[ \t]*(?:\r?\n[ \t]*)*",
     re.I | re.S,
 )
 _NOTHING_TO_DO = re.compile(r"\bnothing_to_do\b", re.I)
@@ -40,11 +40,11 @@ def _clip(s: object, n: int) -> str:
 
 
 def _display_text(s: object, n: int) -> str:
-    return _clip(_LEGACY_BRAND.sub("Familiar", str(s or "")), n)
+    return _clip(_PRIOR_BRAND_RE.sub("Familiar", str(s or "")), n)
 
 
 def _prompt_summary(s: object, n: int) -> str:
-    text = _LEGACY_BRAND.sub("Familiar", str(s or ""))
+    text = _PRIOR_BRAND_RE.sub("Familiar", str(s or ""))
     text = _CHECK_ONLY_PREFIX.sub("", text, count=1)
     shown = []
     for part in re.split(r"(?<=[。！？!?;；])|(?<=\.)\s+|\r?\n+", text):
@@ -187,7 +187,7 @@ def build(name: str, a: dict, lang: str, tz: tzinfo | None = None, *, goal_title
     elif upd and a.get("enabled") is True:
         add("这次改动", "The change", "Turn it back on." if en else "重新打开。")
     if goal_title:
-        goal = _LEGACY_BRAND.sub("Familiar", str(goal_title)) if en else _display_text(goal_title, 40)
+        goal = _PRIOR_BRAND_RE.sub("Familiar", str(goal_title)) if en else _display_text(goal_title, 40)
         add("为什么设", "Why", f"To keep an eye on your goal “{goal}”." if en else f"为了帮你盯着目标「{goal}」。")
     elif not upd:
         add("为什么设", "Why", "You brought this up in this chat, so I'd like to follow it up for you." if en else "你在这段对话里提到了这件事，我想替你跟进。")

@@ -14,7 +14,7 @@ from ..base.goal_kind import is_user_goal
 
 # ---------- 长期工程 / 研发 / 常青目标护栏 ----------
 # 命中任意工程或长期习惯信号时，绝不按「一次性行程/订票/待支付」自动归档或过期。
-_LEGACY_BRAND_ALT = "|".join(
+_PRIOR_BRAND_ALT = "|".join(
     re.escape(n.lower())
     for n in json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"]
 )
@@ -24,7 +24,7 @@ _ENG_EN_RE = re.compile(
     r"web|core|bug|fix|feat|refactor|pytest|unittest|test|tests|build|deploy|release|commit|branch|"
     r"worktree|merge|push|pull|rebase|sha|port|log|logs|daemon|gateway|worker|agent|skill|skills|"
     r"codex|claude|cursor|figma|playwright|electron|swift|kotlin|typescript|python|rust|docker|"
-    r"crossdive|pam|" + _LEGACY_BRAND_ALT + r"|familiar|acos|runcenter|relay|ota|smoke|eval|benchmark|harness|lean|version\.json"
+    r"crossdive|pam|" + _PRIOR_BRAND_ALT + r"|familiar|acos|runcenter|relay|ota|smoke|eval|benchmark|harness|lean|version\.json"
     r")(?![A-Za-z0-9_])"
 )
 _ENG_ZH_RE = re.compile(

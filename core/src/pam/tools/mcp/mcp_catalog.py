@@ -49,13 +49,13 @@ DANGEROUS_FLAGS = frozenset({"-c", "--call", "--node-options", "--shell", "--she
                              "--cache", "--registry", "--index", "--index-url", "--default-index", "--extra-index-url", "--find-links", "--from", "--with",
                              "--with-requirements", "--with-editable", "--constraint", "--override", "--directory", "--project", "--config-file", "--env-file"})
 _SHORT_CLUSTER = re.compile(r"-[A-Za-z]*c[A-Za-z]*")  # -yc 这种合并写法里带 -c
-_LEGACY_BRAND_NAMES = tuple(json.loads((Path(__file__).resolve().parents[2] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
-_LEGACY_BRAND = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + "|".join(re.escape(n) for n in _LEGACY_BRAND_NAMES) + r")(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
+_PRIOR_BRAND_NAMES = tuple(json.loads((Path(__file__).resolve().parents[2] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
+_PRIOR_BRAND_RE = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + "|".join(re.escape(n) for n in _PRIOR_BRAND_NAMES) + r")(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
 
 
 def visible_text(value: str) -> str:
-    """迁移旧版持久化的用户可见品牌名；不改带连字符的内部标识。"""
-    return _LEGACY_BRAND.sub("Familiar", value)
+    """规范化已持久化的用户可见品牌名；不改带连字符的内部标识。"""
+    return _PRIOR_BRAND_RE.sub("Familiar", value)
 
 
 def dangerous_arg(a: str) -> bool:
