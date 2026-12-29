@@ -43,7 +43,7 @@ if worktree == "1":
             members.append((name, path, os.access(path, os.X_OK)))
 else:
     tar = tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", "HEAD", "--", "core", "diary", "VERSION", "LICENSE")))
-    members = [(m.name, None, bool(m.mode & 0o111), tar.extractfile(m).read()) for m in tar.getmembers() if m.isfile()]
+    members = [(m.name, None, bool(m.mode & 0o111), tar.extractfile(m).read()) for m in tar.getmembers() if m.isfile() and not m.name.startswith(skip)]
 with zipfile.ZipFile(out + ".part", "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for entry in sorted(members, key=lambda e: e[0]):
         # 目录、符号链接不进包；工作区模式读磁盘，提交模式读 git 对象

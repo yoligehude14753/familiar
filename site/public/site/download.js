@@ -6,7 +6,7 @@ function mountDownloads(){
  const linux=!ios&&primary!==2&&/Linux/.test(navigator.platform)
  const current=ios?-1:linux?3:primary
  const titles=['Mac','Windows','Android','Linux']
- const sizes=['ZIP · 58.2 MB','EXE · 249 MB',tr('APK · 55.1 MB','APK · 55.2 MB'),tr('暂无桌面安装包','No desktop installer')]
+ const sizes=[tr('ZIP · 59.1 MB','ZIP · 59.2 MB'),'EXE · 249 MB','APK · 52.3 MB',tr('暂无桌面安装包','No desktop installer')]
  const hosting=tr('#hosting','#hosting-en')
  const requirements=[tr('Apple 芯片 · macOS 14+','Apple silicon · macOS 14+'),tr('Windows 10 / 11 · 64 位','Windows 10 / 11 · 64-bit'),'Android 10+ · ARM64',tr('常驻主机 · x64','Always-on host · x64')]
  const os=(i)=>i===3?icon('SquareTerminal'):`<svg aria-hidden="true" viewBox="0 0 24 24">${platforms[i][3]}</svg>`
