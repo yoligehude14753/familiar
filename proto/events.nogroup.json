@@ -62,7 +62,7 @@
   {"name": "job.progress", "const": "JOB_PROGRESS", "files": ["core/src/pam/jobs/progress.py", "core/src/pam/workflows/__init__.py"], "push": true},
   {"name": "memory.files.updated", "const": null, "files": ["core/src/pam/mem/memory_files.py"], "push": true},
   {"name": "memory.updated", "const": "MEMORY_UPDATED", "files": ["core/src/pam/chat/intro.py", "core/src/pam/datalife/cascade.py", "core/src/pam/mem/about_you.py", "core/src/pam/mem/forget.py", "core/src/pam/mem/memory.py", "core/src/pam/mem/memory_commit.py", "core/src/pam/mem/memory_files.py", "core/src/pam/mem/memory_portrait.py", "core/src/pam/mem/memory_review.py", "core/src/pam/mem/memory_source.py", "core/src/pam/tasking/task_done.py"], "push": true},
-  {"name": "message.deleted", "const": "MESSAGE_DELETED", "files": ["core/src/pam/chat/sessions.py", "core/src/pam/initiative/proactive_exits.py", "core/src/pam/turn/agent.py", "core/src/pam/turn/turn_guards.py"], "push": true},
+  {"name": "message.deleted", "const": "MESSAGE_DELETED", "files": ["core/src/pam/chat/sessions.py", "core/src/pam/initiative/proactive_exits.py", "core/src/pam/store/stream_v2.py", "core/src/pam/turn/agent.py", "core/src/pam/turn/turn_guards.py"], "push": true},
   {"name": "message.reaction", "const": "MESSAGE_REACTION", "files": ["core/src/pam/turn/reactions.py"], "push": true},
   {"name": "models.updated", "const": null, "files": ["core/src/pam/model/engines.py", "core/src/pam/model/model_sources.py", "core/src/pam/model/recovery.py", "core/src/pam/model/share_relay.py", "core/src/pam/tasking/bg_paid.py"], "push": true},
   {"name": "modules.updated", "const": null, "files": ["core/src/pam/modules/__init__.py"], "push": true},
