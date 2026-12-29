@@ -4,6 +4,7 @@
 // 卡上带 card.rule 的是「规则确认卡」（Core 的 permissions.grant 只出卡、点了才记下授权）：走 RuleApprovalCard，不按渠道拼「发送给…」。
 // 触屏：主按钮两列等宽、放权按钮整行；鼠标设备（styles.css「审批卡 · 桌面」）：卡宽同气泡，主按钮靠右并排，放权按钮缩成一行小按钮，仍然一次点击。
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { HISTORIC_PREFIXES } from '../lib/codes.generated'
 import { Icon } from './Icon'
 import { ImageViewer } from './ChatMedia'
 import { Menu, toast } from './ui'
@@ -37,11 +38,14 @@ export const money = (minor: number | null | undefined, cur: string, amount?: nu
 }
 
 const isSchedule = (c: ApprovalCardData) => c.category === '定时任务' || c.category === 'Scheduled task'
+const LEGACY_BRAND_ALT = HISTORIC_PREFIXES.map(p => p[0] + p.slice(1).toLowerCase()).join('|')
+const LEGACY_BRAND_RE = new RegExp(`(?<![A-Za-z0-9_./@+\\\\-])(?:${LEGACY_BRAND_ALT})(?=\\.(?:\\s|$)|[^A-Za-z0-9_./@+\\\\-]|$)`, 'g')
+const FOLLOWUP_PREFIX_RE = new RegExp(`^\\s*这是\\s+(?:${LEGACY_BRAND_ALT}|Familiar)\\s+自己建的跟进：.*?不写提醒、问候、汇总。\\s*`, 'is')
 
 // 历史审批读的是建卡时的快照。对齐 schedule_card.py 的品牌边界和跟进指令，只处理展示文字。
 function scheduleText(value: string): string {
-  const text = value.replace(/(?<![A-Za-z0-9_./@+\\-])Puse(?=\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$)/g, 'Familiar')
-    .replace(/^\s*这是\s+(?:Puse|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。\s*/is, '')
+  const text = value.replace(LEGACY_BRAND_RE, 'Familiar')
+    .replace(FOLLOWUP_PREFIX_RE, '')
     .replace(/日志出现\s*\[(\d+)\/\1\]\s*全部跑完/g, '全部 $1 项跑完')
     .replace(/读到某项\s*rc\s*非\s*0\s*并已告诉他/gi, '有一项执行失败且已通知你')
   if (!/nothing_to_do|device_id\s*=|\btail\s|\.log\b/i.test(text)) return text

@@ -13,12 +13,14 @@ from pam.annual_report.types import Session
 from tests.annual_report.test_angles_letter import board
 
 ZONE = ZoneInfo("Asia/Shanghai")
+_OLD = __import__("json").loads((__import__("pathlib").Path(__file__).resolve().parents[2] / "src/pam/data/pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"][0]
+_OLD_LOW = _OLD.lower()
 
 
 def _session(when, *, human=True):
     stamp = datetime.fromisoformat("2026-" + when).replace(tzinfo=ZONE).timestamp()
-    return Session("claude", "claude", when, "", stamp, stamp + 20, cwd="/work/Puse",
-                   turns=1, human=human, user_texts=["帮我检查 puse 的渲染,确认结果"], user_times=(stamp,))
+    return Session("claude", "claude", when, "", stamp, stamp + 20, cwd=f"/work/{_OLD}",
+                   turns=1, human=human, user_texts=[f"帮我检查 {_OLD_LOW} 的渲染,确认结果"], user_times=(stamp,))
 
 
 def _report(tmp_path, sessions):
@@ -55,26 +57,26 @@ def test_years_latest_clock_then_latest_date(tmp_path, reverse):
 
 
 def test_report_copy_before_prompts_and_after_generation():
-    data = board(pool=["帮我核对 puse 的账单,对照昨天的记录"], projects_top=[{"name": "Puse"}])
-    data["activity"]["latest_night"]["text"] = "核对 Puse 的页面,再试一遍"
-    themes = {"themes": [{"title": "Puse 的迭代", "summary": "修正展示,检查结果"}]}
+    data = board(pool=[f"帮我核对 {_OLD_LOW} 的账单,对照昨天的记录"], projects_top=[{"name": _OLD}])
+    data["activity"]["latest_night"]["text"] = f"核对 {_OLD} 的页面,再试一遍"
+    themes = {"themes": [{"title": f"{_OLD} 的迭代", "summary": "修正展示,检查结果"}]}
     seen = []
-    copy = "夜里调试,你把 Puse 的界面和日志并排摆好。遇到问题,你常常把步骤拆开来做，确认每处修改都有用。"
+    copy = f"夜里调试,你把 {_OLD} 的界面和日志并排摆好。遇到问题,你常常把步骤拆开来做，确认每处修改都有用。"
     result = persona_v3.build_persona(data, themes=themes, call=lambda p: seen.append(p) or copy)
     assert result["engine"] == "llm"
-    assert result["copy"] == copy.replace("Puse", "Familiar").replace(",", "，")
+    assert result["copy"] == copy.replace(_OLD, "Familiar").replace(",", "，")
     material = semantics._material(data)
     seen.extend([semantics.prompt(material), semantics._repair_prompt(material),
                  angles.prompt(data, "magazine", themes=themes),
                  angles._repair_prompt(data, "magazine", {}, None, angles._context_signals(None), themes=themes)])
-    assert all("puse" not in s.lower() and "Familiar" in s and "展示," not in s for s in seen)
-    assert semantics.normalize_report_copy("Puse, 改完了,再看 5,054 个。Hello, world. Repuse puse-cli") == (
-        "Familiar，改完了，再看 5,054 个。Hello, world. Repuse puse-cli")
+    assert all(_OLD_LOW not in s.lower() and "Familiar" in s and "展示," not in s for s in seen)
+    assert semantics.normalize_report_copy(f"{_OLD}, 改完了,再看 5,054 个。Hello, world. Re{_OLD_LOW} {_OLD_LOW}-cli") == (
+        f"Familiar，改完了，再看 5,054 个。Hello, world. Re{_OLD_LOW} {_OLD_LOW}-cli")
     letter = angles.build(data, call=lambda p, **kw: {"letter": copy})
     assert letter["engine"] == "llm" and letter["letter"] == result["copy"]
     assert "," not in letter["letter_preview"]
     for doc in (result, letter, angles.build(data)):
-        assert "puse" not in str(doc).lower()
+        assert _OLD_LOW not in str(doc).lower()
 
 
 def test_other_metrics_cannot_supply_the_letter_streak_or_clock():
@@ -125,7 +127,7 @@ def test_quote_pool_excludes_path_remnants_after_scrubbing():
 def test_deck_rescales_when_revealed_and_letter_scrolls_below_close():
     from tests.annual_report.test_fast_paint_v5 import _chromium
 
-    letter = "你把 Puse 的改动写在纸上,又把两份记录放在一起看了看。\n\n" * 24
+    letter = f"你把 {_OLD} 的改动写在纸上,又把两份记录放在一起看了看。\n\n" * 24
     html = render.render_html(board(), {}, angles={"letter": letter})
     with _chromium() as browser:
         page = browser.new_page(viewport={"width": 393, "height": 851})

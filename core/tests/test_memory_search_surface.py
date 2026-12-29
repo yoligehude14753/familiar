@@ -203,12 +203,20 @@ def test_primary_results_reuse_empty_reservations(app):
     assert app.memory.search_many(["每周训练"], top_k=0) == []
 
 
+def _legacy_brand():
+    import json
+    from pathlib import Path
+    b = json.loads((Path(__file__).resolve().parents[1] / "src/pam/data/pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"][0]
+    return b, b.lower(), b.upper()
+
+
 def test_legacy_brand_only_in_prose(app):
     from pam.mem.history_loop import goal_text
 
-    identifiers = (r"pause compose purpose push repuse PuseKit Puse_1 Puse2 puse-desktop /opt/Puse/bin C:\Puse\app "
-                   r"puse.py git@puse.dev `Puse` Puse(42) puse://join#test puse --version")
-    raw = f"再往前是 Puse 的发版和演示，puse app、Puse设备、PUSE. “Puse.” Puse... {identifiers}"
+    b, bl, bu = _legacy_brand()
+    identifiers = (f"pause compose purpose push re{bl} {b}Kit {b}_1 {b}2 {bl}-desktop /opt/{b}/bin C:\\{b}\\app "
+                   f"{bl}.py git@{bl}.dev `{b}` {b}(42) {bl}://join#test {bl} --version")
+    raw = f"再往前是 {b} 的发版和演示，{bl} app、{b}设备、{bu}. “{b}.” {b}... {identifiers}"
     expected = f"再往前是 Familiar 的发版和演示，Familiar app、Familiar设备、Familiar. “Familiar.” Familiar... {identifiers}"
     add_item(app, "mem_brand", raw)
     assert app.memory.get("mem_brand") == expected
@@ -220,14 +228,15 @@ async def test_legacy_brand_recall_and_tools_keep_raw_sources(app):
     from pam.base.tool_api import ALLOW_ALL, NO_TURN, Origin, ToolContext
     from pam.mem import forget_block
 
+    b, bl, _ = _legacy_brand()
     ctx = ToolContext("main", audience="chat", origin=Origin.CHAT, turn_id=NO_TURN, allow=ALLOW_ALL)
-    raw = "Puse 的发版和演示"
-    add_claim(app, "clm_before", "puse app 内测", status="superseded")
+    raw = f"{b} 的发版和演示"
+    add_claim(app, "clm_before", f"{bl} app 内测", status="superseded")
     add_claim(app, "clm_release", raw, status="pending", supersedes="clm_before")
-    add_item(app, "mem_build", "puse app 发版 演示")
-    mid = app.session_store.add_message("main", "user", "整理 Puse app 发版")
+    add_item(app, "mem_build", f"{bl} app 发版 演示")
+    mid = app.session_store.add_message("main", "user", f"整理 {b} app 发版")
     with app.db.write() as c:
-        c.execute("UPDATE memory_claims SET quote='记录 Puse app' WHERE claim_id='clm_release'")
+        c.execute("UPDATE memory_claims SET quote=? WHERE claim_id='clm_release'", (f"记录 {b} app",))
     app.memory.reindex()
     result = await app.tools.get("memory.search").handler(app, ctx, {"queries": ["发版 演示"], "top_k": 10})
     hits = {h["ref"]: h["text"] for h in result["hits"]}
@@ -243,7 +252,7 @@ async def test_legacy_brand_recall_and_tools_keep_raw_sources(app):
     assert app.db.one("SELECT text FROM memory_claims WHERE claim_id='clm_release'")["text"] == raw
     assert app.db.one("SELECT text FROM memory_fts WHERE ref='clm_release'")["text"] == raw
     with app.db.write() as c:
-        forget_block.add(c, ["Puse"], label="旧项目")
+        forget_block.add(c, [b], label="旧项目")
     assert app.memory.search_many(["发版 演示"]) == []
     assert app.memory.read("clm_release") is None
 
@@ -252,17 +261,18 @@ def test_legacy_brand_file_and_portrait_keep_source_links(app):
     import json
     from pam.mem.memory_files import display_text, page_portrait
 
-    raw = "你在做 Puse 的发版。"
+    b, bl, _ = _legacy_brand()
+    raw = f"你在做 {b} 的发版。"
     shown = "你在做 Familiar 的发版。"
     add_claim(app, "clm_portrait", raw)
-    app.ws.write("MEMORY.md", "# MEMORY\n- Puse app 项目周报\n")
+    app.ws.write("MEMORY.md", f"# MEMORY\n- {b} app 项目周报\n")
     app.memory.reindex()
     hit = next(h for h in app.memory.search("项目周报") if h["kind"] == "file")
     assert "Familiar app" in hit["text"] == app.memory.get(hit["ref"])
     assert "Familiar app" in app.memory.get("MEMORY.md#L2")
-    assert "Puse app" in app.ws.read("MEMORY.md")
-    assert display_text("Puse 的发版") == "Familiar 的发版"
-    app.ws.write("MEMORY.md", "# MEMORY\n## 偏好\n- 常用 Puse app\n## 边界\n- 不提 Puse 的发版\n")
+    assert f"{b} app" in app.ws.read("MEMORY.md")
+    assert display_text(f"{b} 的发版") == "Familiar 的发版"
+    app.ws.write("MEMORY.md", f"# MEMORY\n## 偏好\n- 常用 {b} app\n## 边界\n- 不提 {b} 的发版\n")
     digest = app.agent.prompt.memory_digest()
     assert "常用 Familiar app" in digest and "不提 Familiar 的发版" in digest
     app.ws.write("memory/portrait.md", raw)
@@ -271,7 +281,7 @@ def test_legacy_brand_file_and_portrait_keep_source_links(app):
     app.ws.write("memory/portrait.json", json.dumps([sent]))
     assert shown in app.agent.prompt.memory_digest()
     assert app.portrait.get()["text"] == shown
-    assert app.forget.snapshot(["puse"])["portrait"]
+    assert app.forget.snapshot([bl])["portrait"]
     page = page_portrait(app)
     assert page["text"] == page["sentences"][0]["text"] == shown
     assert page["themes"][0]["sentences"] == [{"text": shown, "claims": ["clm_portrait"]}]

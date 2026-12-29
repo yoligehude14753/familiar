@@ -241,7 +241,7 @@ def test_ephemeral_task_creation_bounds_and_sweep_expiry(app):
         created_by="assistant",
     )
     eng_pipeline = app.tasks.create(
-        "跟进 Puse 画像链路落地状态",
+        "跟进 Familiar 画像链路落地状态",
         "检查画像链路就绪状态与 pytest 结果",
         "daily@20:00",
         done_when="验证通过",
@@ -315,7 +315,7 @@ async def test_bookkeeping_run_sweeps_expired_without_llm_when_nothing_else_due(
 
 def test_date_parser_rejects_versions_and_parses_ranges():
     anchor = datetime(2026, 11, 20, tzinfo=TZ).date()
-    assert extract_dates("发布 Puse v0.4.0.1 和 CARD-01/02/03 修复", anchor) == []
+    assert extract_dates("发布 Familiar v0.4.0.1 和 CARD-01/02/03 修复", anchor) == []
     assert extract_dates("11 月 21–22 日天津往返", anchor) == [
         datetime(2026, 11, 21, tzinfo=TZ).date(),
         datetime(2026, 11, 22, tzinfo=TZ).date(),

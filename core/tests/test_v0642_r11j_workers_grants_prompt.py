@@ -170,9 +170,13 @@ async def test_permission_page_related_reads_leave_event_loop(app, monkeypatch):
 
 @pytest.mark.parametrize("mode", ["portrait", "full"])
 def test_runtime_files_clean_only_brand_prose_and_keep_source_bytes(app, monkeypatch, mode):
+    import json
+    from pathlib import Path
+    b = json.loads((Path(__file__).resolve().parents[1] / "src/pam/data/pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"][0]
+    bl = b.lower()
     monkeypatch.setitem(design.policy("memory").data["inject"], "memory_mode", mode)
-    ids = "puse-worker ~/puse /opt/Puse/bin puse://open `puse`"
-    files = {"USER.md": f"我常用 Puse。{ids}\n", "MEMORY.md": f"## 近况\n- 用Puse整理笔记。{ids}\n"}
+    ids = f"{bl}-worker ~/{bl} /opt/{b}/bin {bl}://open `{bl}`"
+    files = {"USER.md": f"我常用 {b}。{ids}\n", "MEMORY.md": f"## 近况\n- 用{b}整理笔记。{ids}\n"}
     for name, raw in files.items():
         app.ws.write(name, raw)
     prompt = app.agent.prompt.runtime_files()

@@ -13,6 +13,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { CoreCtx } from '../src/lib/core'
 import { cacheKey, queryCache } from '../src/lib/jobs'
 import { memberName, openThreads, peopleText, personMarkdown, PeopleHits, PersonPage } from '../src/pages/People'
+import { HISTORIC_PREFIXES } from '../src/lib/codes.generated'
+
+const OLD_BRAND = HISTORIC_PREFIXES[0][0] + HISTORIC_PREFIXES[0].slice(1).toLowerCase()
+const OLD_BRAND_RE = new RegExp(OLD_BRAND)
 
 test('人物资料将文件名换成可读名称，两个主目录路径不会跨句生成删除线', () => {
   const input = '名字（USER.md「名字」栏为空）。~/WorkBuddy 存会议纪要；~/WorkBuddy/投研总纲 有 19 个文件。'
@@ -48,7 +52,7 @@ test('圈子成员保留括号内的角色，未了事项保留旁白前后的�
 })
 
 test('内测圈的日期、也和都不留取证旁白，保留同一行的候选角色和待定名单', () => {
-  const summary = '用户为 Puse 定的小范围内测池子：先让熟人装在自己设备上试一周、问题直接发他，不公开到 Product Hunter 之类平台；截至 2026-11-12 没有证据显示邀请已发出。截至 2026-12-13 也没有证据显示邀请发出过。'
+  const summary = `用户为 ${OLD_BRAND} 定的小范围内测池子：先让熟人装在自己设备上试一周、问题直接发他，不公开到 Product Hunter 之类平台；截至 2026-11-12 没有证据显示邀请已发出。截至 2026-12-13 也没有证据显示邀请发出过。`
   assert.equal(peopleText(summary), '用户为 Familiar 定的小范围内测池子：先让熟人装在自己设备上试一周、问题直接发他，不公开到 Product Hunter 之类平台。')
   assert.equal(memberName('权思宇：候选，截至 2026-11-13 没有证据显示邀请已发给他'), '权思宇：候选')
   const list = '名单（李玖隆、郭浩宇、陈智鹏、权思宇）仍待你定要不要发。'
@@ -69,24 +73,24 @@ test('怎么相处只删取证旁白，保留前后事实和原有分号', () =>
 })
 
 test('记忆列表和详情的标题、昵称、摘要、成员及正文都显示 Familiar', () => {
-  const meta = { display_name: 'Puse 内测熟人圈', nickname: 'Puse 内测', summary: 'Puse 内测池子' }
+  const meta = { display_name: `${OLD_BRAND} 内测熟人圈`, nickname: `${OLD_BRAND} 内测`, summary: `${OLD_BRAND} 内测池子` }
   const html = renderToStaticMarkup(h(PeopleHits, { q: '', rows: [
     { ...meta, kind: 'group', slug: 'team', first_name: '' },
-    { ...meta, kind: 'person', slug: 'member', display_name: 'Puse 项目联系人', first_name: '' },
+    { ...meta, kind: 'person', slug: 'member', display_name: `${OLD_BRAND} 项目联系人`, first_name: '' },
   ] }))
   assert.match(html, /Familiar 内测熟人圈.*Familiar 内测池子.*Familiar 项目联系人/s)
-  assert.doesNotMatch(html, /Puse/)
-  const purpose = '用户给 Puse 定的定向、私密的小范围内测。'
+  assert.doesNotMatch(html, OLD_BRAND_RE)
+  const purpose = `用户给 ${OLD_BRAND} 定的定向、私密的小范围内测。`
   assert.equal(marked.parse(personMarkdown(purpose), { async: false }), '<p>用户给 Familiar 定的定向、私密的小范围内测。</p>\n')
   const key = cacheKey('people.get', '{"kind":"group","slug":"team"}')
   try {
     queryCache.set(key, { page: { kind: 'group', slug: 'team', meta, sections: {},
-      member_rows: [{ name: 'Puse 项目联系人', slug: 'member', sub: 'Puse 内测候选' }] } })
+      member_rows: [{ name: `${OLD_BRAND} 项目联系人`, slug: 'member', sub: `${OLD_BRAND} 内测候选` }] } })
     const detail = renderToStaticMarkup(h(CoreCtx.Provider, { value: { info: { state: 'connected' } } as never },
       h(PersonPage, { kind: 'group', slug: 'team', head: title => title })))
     assert.match(detail, /Familiar 内测熟人圈.*>Familiar 内测<.*Familiar 内测池子.*Familiar 项目联系人.*Familiar 内测候选/s)
-    assert.doesNotMatch(detail, /Puse/)
-    assert.equal(meta.display_name, 'Puse 内测熟人圈')
+    assert.doesNotMatch(detail, OLD_BRAND_RE)
+    assert.equal(meta.display_name, `${OLD_BRAND} 内测熟人圈`)
   } finally { queryCache.delete(key) }
 })
 

@@ -192,9 +192,12 @@ async def test_cache_overrides_adds_and_retires(app):
 
 
 def test_legacy_brand_is_migrated_from_cached_localized_text(app):
-    legacy = {**QA, "id": "fetch", "name": {"zh": "Puse 网页抓取", "en": "Puse web fetch"},
-              "summary": {"zh": "让 Puse 读取一个网址的内容。", "en": "Let Puse read a web address."},
-              "aliases": ["Puse helper"]}
+    from pathlib import Path
+    old = json.loads((Path(__file__).resolve().parents[1] / "src/pam/data/pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"][0]
+    old_low = old.lower()
+    legacy = {**QA, "id": "fetch", "name": {"zh": f"{old} 网页抓取", "en": f"{old} web fetch"},
+              "summary": {"zh": f"让 {old} 读取一个网址的内容。", "en": f"Let {old} read a web address."},
+              "aliases": [f"{old} helper"]}
     put_cache(app, legacy)
 
     entry = mcp_catalog.get(app.cfg.data_dir, "fetch")
@@ -202,10 +205,10 @@ def test_legacy_brand_is_migrated_from_cached_localized_text(app):
     assert entry["name"] == {"zh": "Familiar 网页抓取", "en": "Familiar web fetch"}
     assert entry["summary"] == {"zh": "让 Familiar 读取一个网址的内容。", "en": "Let Familiar read a web address."}
     assert entry["aliases"] == ["Familiar helper"]
-    assert "Puse" not in json.dumps(mcp_catalog.publish_doc(app.cfg.data_dir), ensure_ascii=False)
-    assert mcp_catalog.visible_text("puse-desktop Puse-desktop Puse@example.com Puse+tag@example.com Puse.example Puse147 Puse. Puse") == \
-        "puse-desktop Puse-desktop Puse@example.com Puse+tag@example.com Puse.example Puse147 Familiar. Familiar"
-    assert mcp_catalog.clean({**QA, "name": {"zh": "Puse " * 10}}) is None
+    assert old not in json.dumps(mcp_catalog.publish_doc(app.cfg.data_dir), ensure_ascii=False)
+    assert mcp_catalog.visible_text(f"{old_low}-desktop {old}-desktop {old}@example.com {old}+tag@example.com {old}.example {old}147 {old}. {old}") == \
+        f"{old_low}-desktop {old}-desktop {old}@example.com {old}+tag@example.com {old}.example {old}147 Familiar. Familiar"
+    assert mcp_catalog.clean({**QA, "name": {"zh": f"{old} " * 10}}) is None
 
 
 async def test_broken_cache_falls_back_to_bundled(app):

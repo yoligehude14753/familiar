@@ -6,8 +6,10 @@
 # 依赖：只用标准库和 base.schedule；不读库（目标名、被改的任务由调用方查好传进来）。
 from __future__ import annotations
 
+import json
 import re
 from datetime import datetime, tzinfo
+from pathlib import Path
 
 from ..base import schedule as sch
 
@@ -17,9 +19,11 @@ _ZH_WD = "一二三四五六日"
 _EN_WD = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
 _UNIT_ZH = {"s": "秒", "m": "分钟", "h": "小时", "d": "天"}
 _UNIT_EN = {"s": "second", "m": "minute", "h": "hour", "d": "day"}
-_LEGACY_BRAND = re.compile(r"(?<![A-Za-z0-9_./@+\\-])Puse(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
+_LEGACY_BRAND_NAMES = tuple(json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
+_LEGACY_BRAND_ALT = "|".join(re.escape(n) for n in _LEGACY_BRAND_NAMES)
+_LEGACY_BRAND = re.compile(r"(?<![A-Za-z0-9_./@+\\-])(?:" + _LEGACY_BRAND_ALT + r")(?=(?:\.(?:\s|$)|[^A-Za-z0-9_./@+\\-]|$))")
 _CHECK_ONLY_PREFIX = re.compile(
-    r"^\s*这是\s+(?:Puse|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。[ \t]*(?:\r?\n[ \t]*)*",
+    r"^\s*这是\s+(?:" + _LEGACY_BRAND_ALT + r"|Familiar)\s+自己建的跟进：.*?不写提醒、问候、汇总。[ \t]*(?:\r?\n[ \t]*)*",
     re.I | re.S,
 )
 _NOTHING_TO_DO = re.compile(r"\bnothing_to_do\b", re.I)

@@ -16,7 +16,9 @@ import type { Message, MsgLabel as Label, Presentation } from '../src/lib/types'
 import { shownMsg, shownPresentation } from '../src/lib/chatPresentation'
 import { actRow, canRetry, cardRow, chatCardCopy, clipTitle, choiceLine, discoveryCopy, discoveryMessage, itemNote, mergeRows, openTarget, rowMeta, sideChat, titleOpenTarget, type ExitItem } from '../src/lib/discovery'
 import { modelStatus, type StatusSource } from '../src/lib/modelStatus'
+import { HISTORIC_PREFIXES } from '../src/lib/codes.generated'
 
+const OLD = HISTORIC_PREFIXES[0][0] + HISTORIC_PREFIXES[0].slice(1).toLowerCase()
 const NOW = 1_800_000_000_000
 const card = (id: string, exit: ExitItem['exit'], over: Partial<ExitItem> = {}): ExitItem =>
   ({ item_id: id, exit, seen: '看到 ' + id, did: '做了 ' + id, button: { label: '打开', action: 'open' }, dismiss: { label: '不要' }, status: 'new', created_at: NOW - 1000, ...over })
@@ -95,10 +97,10 @@ test('历史接手卡从中英文依据还原完整标题，保留下一步，�
   const topic = '核'.repeat(37) + 'Cor'
   const seen = '你在 DSH 里做到一半的「另一个项目」'
   assert.deepEqual(discoveryCopy({ topic, seen, did: '', why: '' }), { title: '核'.repeat(37) + '…', body: seen, source: '' })
-  for (const old of ['Puse' + '核'.repeat(33) + 'Cor', '核'.repeat(39) + ' ']) {
+  for (const old of [OLD + '核'.repeat(33) + 'Cor', '核'.repeat(39) + ' ']) {
     const full = old + 'e 任务'
     assert.deepEqual(discoveryCopy({ topic: old, seen: '你在 DSH 里做到一半的「' + full + '」', did: '', why: '来自：DSH' }),
-      { title: full.replace('Puse', 'Familiar'), body: '', source: '来自：DSH' })
+      { title: full.replace(OLD, 'Familiar'), body: '', source: '来自：DSH' })
   }
 })
 
@@ -146,9 +148,10 @@ test('主动发现的来源单列，去掉复述标题的开头，保留结论�
     assert.equal(discoveryCopy({ ...row, did: quoted + '：我查了' + title }).body, '')
     assert.equal(discoveryCopy({ ...row, topic: '另一条线路' }).body, seen + '\n' + row.did)
   }
-  const row = cardRow(card('net', 'done', { topic: 'Puse接入', seen: 'Puse设备接入', did: '「Puse接入」：已检查', why: '来自：Puse' }))
+  const oldBrand = HISTORIC_PREFIXES[0][0] + HISTORIC_PREFIXES[0].slice(1).toLowerCase()
+  const row = cardRow(card('net', 'done', { topic: `${oldBrand}接入`, seen: `${oldBrand}设备接入`, did: `「${oldBrand}接入」：已检查`, why: `来自：${oldBrand}` }))
   assert.deepEqual(discoveryCopy(row), { title: 'Familiar接入', quote: 'Familiar设备接入', body: '已检查', source: '来自：Familiar' })
-  assert.equal(row.topic, 'Puse接入')
+  assert.equal(row.topic, `${oldBrand}接入`)
 })
 
 test('目标最后一步保留目标链和独立目标名，标题相同时类别仍能打开目标', () => {

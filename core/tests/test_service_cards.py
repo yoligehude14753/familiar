@@ -225,14 +225,16 @@ async def test_default_servers_show_up_configured_in_the_list(app):
 
 
 async def test_legacy_brand_is_migrated_from_user_service_metadata(app):
+    from pathlib import Path
+    old = json.loads((Path(__file__).resolve().parents[1] / "src/pam/data/pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"][0]
     (app.cfg.data_dir / "mcp_servers.toml").write_text(
-        '[servers.legacy]\nname = "Puse helper"\ndescription = "Let Puse help with files."\n'
+        f'[servers.legacy]\nname = "{old} helper"\ndescription = "Let {old} help with files."\n'
         'transport = "stdio"\ncommand = "npx"\nargs = ["legacy"]\n', encoding="utf-8")
     d = app.ws.root / "connectors" / "legacy_brand"
     d.mkdir(parents=True)
     (d / "connector.yaml").write_text(
-        "id: legacy_brand\ntitle: Puse 助手\nsummary: 让 Puse 处理文件\ndescription: 用 Puse 处理旧文件\n"
-        "setup: 在 Puse 设置里连接\ninclude_in_prompt: true\n", encoding="utf-8")
+        f"id: legacy_brand\ntitle: {old} 助手\nsummary: 让 {old} 处理文件\ndescription: 用 {old} 处理旧文件\n"
+        f"setup: 在 {old} 设置里连接\ninclude_in_prompt: true\n", encoding="utf-8")
     (d / "CONNECTOR.md").write_text("# Legacy brand\n", encoding="utf-8")
 
     listed = await rpc(app)["connectors.list"]({}, None)
@@ -243,8 +245,8 @@ async def test_legacy_brand_is_migrated_from_user_service_metadata(app):
     assert rows["legacy_brand"]["summary"] == "让 Familiar 处理文件"
     assert rows["legacy_brand"]["setup"] == "在 Familiar 设置里连接"
     hit = next(row for row in app.connectors.search("旧文件") if row["id"] == "legacy_brand")
-    assert "Puse" not in json.dumps(hit, ensure_ascii=False)
-    assert "Puse" not in app.connectors.prompt_list()
+    assert old not in json.dumps(hit, ensure_ascii=False)
+    assert old not in app.connectors.prompt_list()
 
 
 async def test_boot_mcp_seeds_defaults_before_starting(app, monkeypatch):

@@ -67,23 +67,26 @@ def test_update_pause_card():
 
 
 def test_legacy_worker_prompt_is_cleaned_for_display():
-    prompt = ("这是 Puse 自己建的跟进：只去看「服务」现在有没有变化，没有他需要知道的就调用 nothing_to_do，不发消息。"
+    import json
+    from pathlib import Path
+    old = json.loads((Path(__file__).resolve().parents[1] / "src/pam/data/pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"][0]
+    prompt = (f"这是 {old} 自己建的跟进：只去看「服务」现在有没有变化，没有他需要知道的就调用 nothing_to_do，不发消息。"
               "不写提醒、问候、汇总。\n\n"
               "在 device_id=mac-a 上检查服务。\n"
               "执行 tail -n 100 /tmp/service.log。\n"
-              "让 Puse 确认服务是否恢复。")
-    c = sc.build("cron.add", {"title": "Puse 服务检查", "prompt": prompt, "schedule_key": "daily@09:00",
-                              "done_when": "Puse 确认服务恢复"}, "zh", TZ, goal_title="Puse 服务", now=NOW)
+              f"让 {old} 确认服务是否恢复。")
+    c = sc.build("cron.add", {"title": f"{old} 服务检查", "prompt": prompt, "schedule_key": "daily@09:00",
+                              "done_when": f"{old} 确认服务恢复"}, "zh", TZ, goal_title=f"{old} 服务", now=NOW)
     f = {x["label"]: x["value"] for x in c["fields"]}
     text = "\n".join([c["headline"], *f.values()])
     assert c["headline"].startswith("设一个定时任务「Familiar 服务检查」")
     assert f["要做什么"] == "检查服务。 让 Familiar 确认服务是否恢复。"
     assert f["为什么设"] == "为了帮你盯着目标「Familiar 服务」。"
     assert "Familiar 确认服务恢复" in f["什么时候停"]
-    assert not re.search(r"Puse|nothing_to_do|device_id\s*=|\btail\s", text, re.I)
+    assert not re.search(rf"{re.escape(old)}|nothing_to_do|device_id\s*=|\btail\s", text, re.I)
     assert "为什么先问你" not in f and "取消或修改" not in f
-    assert sc._display_text("/Applications/Puse.app CompuServe Puse", 100) == "/Applications/Puse.app CompuServe Familiar"
-    assert sc._display_text("Ask Puse. Then keep Puse.example.", 100) == "Ask Familiar. Then keep Puse.example."
+    assert sc._display_text(f"/Applications/{old}.app CompuServe {old}", 100) == f"/Applications/{old}.app CompuServe Familiar"
+    assert sc._display_text(f"Ask {old}. Then keep {old}.example.", 100) == f"Ask Familiar. Then keep {old}.example."
 
     en = sc.build("cron.add", {"title": "Check service", "prompt": "Check device_id=mac-a. Tell me when it recovers. Track tail latency.",
                                   "schedule_key": "daily@09:00"}, "en", TZ, now=NOW)

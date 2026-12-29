@@ -15,6 +15,7 @@ import contextlib
 import contextvars
 import functools
 import hashlib
+import json
 import logging
 import math
 import os
@@ -52,12 +53,17 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("pam.memory")
 LINE_REF = re.compile(r"^(?P<path>[^#]+\.md)#L(?P<first>\d+)(?:-L?(?P<last>\d+))?$")
-_BRAND_WORD = re.compile(r"(?<![\w./@+\\`$=-])puse(?![\w/@+\\`=(-]|\.\w|://|[ \t]+--?\w)", re.ASCII | re.I)
+_LEGACY_BRAND_NAMES = tuple(json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"])
+_LEGACY_BRAND_LOWER = tuple(n.lower() for n in _LEGACY_BRAND_NAMES)
+_BRAND_WORD = re.compile(r"(?<![\w./@+\\`$=-])(?:" + "|".join(re.escape(n) for n in _LEGACY_BRAND_NAMES) + r")(?![\w/@+\\`=(-]|\.\w|://|[ \t]+--?\w)", re.ASCII | re.I)
 
 
 def display_brand(text: str) -> str:
     """只改展示副本中的独立旧名。中文可紧邻品牌，路径、域名和技术标识原样保留。"""
-    return _BRAND_WORD.sub("Familiar", text) if text and "puse" in text.lower() else text
+    if not text:
+        return text
+    low = text.lower()
+    return _BRAND_WORD.sub("Familiar", text) if any(n in low for n in _LEGACY_BRAND_LOWER) else text
 
 
 def _plain_read(kind: str, text: str | None, path: str | None = None) -> dict | None:

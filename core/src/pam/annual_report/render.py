@@ -816,7 +816,8 @@ def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[s
         if placeholder not in localized:
             raise RuntimeError(f"模板里缺少静态资源占位符：{placeholder}")
         localized = localized.replace(placeholder, "" if placeholder in unused else _asset_js_uri(assets[placeholder]))
-    html = localized.replace(PLACEHOLDER, _dumps({**payload, "census": _inline_census(payload)}))
+    former = json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"]
+    html = localized.replace(PLACEHOLDER, _dumps({**payload, "census": _inline_census(payload), "former_brands": former}))
     script = render_script_source(text) if sidecar is True else None
     name = sidecar_name(script) if script is not None else (str(sidecar) if sidecar else "")
     html = html.replace(SIDECAR_PLACEHOLDER, name)
