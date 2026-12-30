@@ -111,7 +111,40 @@ test('updater tries the domestic mirror first and falls back to the entry when i
   const url = `/v1/app/i/${sha.slice(0, 16)}/windows-zh.exe`, mirror = `http://203.0.113.7:28811${url}`
   const man = { version: '0.3.9.4+500', build: 500, url, sha256: sha, size: body.length, mirror }
   assert.equal(newerManifest(man, 499).mirror, mirror)
-  for (const bad of ['ftp://h/v1/app/i/0123456789abcdef/a.exe', 'http://u@h/v1/app/i/0123456789abcdef/a.exe', 'http://h/v1/app/a.exe', 3])
+  const cnRedirect = `https://familiar.yoliyoli.uk/v1/app/cn/${sha.slice(0, 16)}/windows-zh.exe`
+  const msDirect = 'https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fwindows-zh.exe'
+  assert.equal(newerManifest({ ...man, mirror: cnRedirect }, 499).mirror, cnRedirect)
+  assert.equal(newerManifest({ ...man, mirror: msDirect }, 499).mirror, msDirect)
+  for (const bad of [
+    'ftp://h/v1/app/i/0123456789abcdef/a.exe',
+    'http://u@h/v1/app/i/0123456789abcdef/a.exe',
+    'http://h/v1/app/a.exe',
+    'http://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn:443/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn:/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn:8443/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn/API/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-en.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2FWINDOWS-ZH.EXE',
+    'https://www.modelscope.cn/api/v1/datasets/a/b\\repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=中文/windows-zh.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe\x00',
+    'https://www.modelscope.cn/api/v1/datasets/a/./repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn/x/../api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://@www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https:///www.modelscope.cn:443/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn./api/v1/datasets/a/b/file/master/windows-zh.exe',
+    `https://familiar.yoliyoli.uk/v1/app/cn/${sha.slice(0, 16)}/windows-en.exe`,
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe&FilePath=stable%2Fwindows-zh.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe&auth_key=1',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=..%2Fwindows-zh.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%5Cwindows-zh.exe',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe#frag',
+    'https://www.modelscope.cn/api/v1/datasets/a/b/file/master/windows-zh.exe',
+    'https://evil.example/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+    3,
+  ])
     assert.equal(newerManifest({ ...man, mirror: bad }, 499).mirror, undefined, String(bad))
   const run = async (mirrorReply) => {
     const asked = []

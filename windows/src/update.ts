@@ -112,16 +112,40 @@ export function downloadable(url: unknown, platform: UpdatePlatform = 'win32', b
   return /^https?:\/\//i.test(url) && transportAllowed(url) && fileOk(url, platform)
 }
 
-/** mirror 的合法形状：国内下载口的内容寻址地址（http(s)://<源站>/v1/app/i/<sha16>/<file>），
- *  或同一份文件的 https 直链（对象存储）。不带用户信息、不是内容寻址的 http 地址一律不收 —— 它绕过了清单的来源校验。 */
-export function mirrorLink(url: unknown, platform: UpdatePlatform = 'win32'): boolean {
-  if (typeof url !== 'string' || !url) return false
+const MODELSCOPE_RAW_PREFIX_RE = /^https:\/\/(?:www\.)?modelscope\.cn\/api\/v1\/datasets\/(?!\.\.?(?:\/|$))[\w.-]+\/(?!\.\.?(?:\/|$))[\w.-]+\/repo\?/
+const MODELSCOPE_DATASET_RE = /^https:\/\/(?:www\.)?modelscope\.cn\/api\/v1\/datasets\/(?!\.\.?(?:\/|$))[\w.-]+\/(?!\.\.?(?:\/|$))[\w.-]+\/repo$/
+const RAW_EXPLICIT_PORT_RE = /^https:\/\/[^/?#]+:\d*(?:[/?#]|$)/i
+const CN_FILE_ALIASES: Record<string, readonly string[]> = {
+  'windows-zh.exe': ['windows-zh.exe', 'familiar-windows-zh.exe'],
+}
+
+/** mirror 的合法形状：国内下载口的内容寻址地址（http(s)://<源站>/v1/app/i/<sha16>/<file>）、
+ *  HTTPS 302 跳转/对象存储直链（路径以安装包后缀结尾），或魔搭数据集 API HTTPS 直链（FilePath 以安装包后缀结尾、不含 auth_key 与 ..）。
+ *  不带用户信息、非内容寻址的明文 http 地址一律不收 —— 它绕过了清单的来源校验。 */
+export function mirrorLink(url: unknown, platform: UpdatePlatform = 'win32', expectedFile?: string): boolean {
+  if (typeof url !== 'string' || !url || !/^[\x21-\x7e]+$/.test(url) || url.includes('\\')) return false
   let u: URL
   try { u = new URL(url) } catch { return false }
   if (u.username || u.password) return false
-  if (u.protocol === 'https:') return fileOk(u.pathname, platform)
+  if (u.protocol === 'https:') {
+    const host = u.hostname.toLowerCase().replace(/\.+$/, '')
+    if (host === 'modelscope.cn' || host === 'www.modelscope.cn') {
+      if (RAW_EXPLICIT_PORT_RE.test(url) || u.port || u.hash || url.includes('/file/master/') || !MODELSCOPE_RAW_PREFIX_RE.test(url)) return false
+      if (!MODELSCOPE_DATASET_RE.test(`${u.origin}${u.pathname}`)) return false
+      for (const k of u.searchParams.keys()) if (k.toLowerCase() === 'auth_key') return false
+      const fps = u.searchParams.getAll('FilePath')
+      if (fps.length !== 1 || !fps[0] || fps[0].includes('..') || fps[0].includes('\\')) return false
+      const fname = fps[0].split('/').pop() || ''
+      if (!expectedFile) return fileOk(`/${fps[0]}`, platform)
+      const allowed = CN_FILE_ALIASES[expectedFile] ?? [expectedFile]
+      return allowed.includes(fname)
+    }
+    const baseName = u.pathname.split('/').pop() || ''
+    return fileOk(u.pathname, platform) && (!expectedFile || baseName === expectedFile)
+  }
   if (u.protocol !== 'http:') return false
-  return /^\/v1\/app\/i\/[0-9a-f]{16}\/[A-Za-z0-9._-]+$/.test(u.pathname) && fileOk(u.pathname, platform)
+  const baseName = u.pathname.split('/').pop() || ''
+  return /^\/v1\/app\/i\/[0-9a-f]{16}\/[A-Za-z0-9._-]+$/.test(u.pathname) && fileOk(u.pathname, platform) && (!expectedFile || baseName === expectedFile)
 }
 
 /** 依次查更新的地方：当前入口（本机核不发安装包，跳过），再是公开下载站 */
@@ -162,7 +186,8 @@ export function newerManifest(raw: unknown, currentBuild: number, platform: Upda
   if (typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(m.sha256)) return null
   if (!Number.isInteger(size) || size <= 0) return null
   const out: Manifest = { version: String(m.version ?? '').split('+')[0], build, url, sha256: m.sha256.toLowerCase(), size, notes: typeof m.notes === 'string' ? m.notes : '' }
-  if (mirrorLink(m.mirror, platform)) out.mirror = String(m.mirror)
+  const expectedFile = pathOf(url).split('/').pop() || undefined
+  if (mirrorLink(m.mirror, platform, expectedFile)) out.mirror = String(m.mirror)
   return out
 }
 

@@ -11,6 +11,7 @@ import re
 import shlex
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 from aiohttp import web
 
@@ -46,7 +47,98 @@ OTA_CTYPE = {"apk": "application/vnd.android.package-archive", "exe": "applicati
 # 地址和内容一一对应，Cloudflare 和浏览器可以长期缓存（不再每次经隧道回源）；文件换了，旧地址回 404，不会把别的内容记在旧地址下。
 OTA_SHA_LEN = 16
 OTA_IMMUTABLE_CACHE = "public, max-age=31536000, immutable"
+_OTA_IMMUTABLE_PATH_RE = re.compile(
+    r"^/v1/app/i/(?P<digest_prefix>[0-9a-f]{16})/(?P<name>[A-Za-z0-9._-]+\.(?:apk|zip|exe|ipa|deb|AppImage))$"
+)
+_MODELSCOPE_RAW_PREFIX_RE = re.compile(
+    r"^https://(?:www\.)?modelscope\.cn/api/v1/datasets/(?!\.\.?(?:/|$))[\w.-]+/(?!\.\.?(?:/|$))[\w.-]+/repo\?"
+)
+_MODELSCOPE_MIRROR_PATH_RE = re.compile(
+    r"^/api/v1/datasets/(?!\.\.?(?:/|$))[\w.-]+/(?!\.\.?(?:/|$))[\w.-]+/repo$"
+)
+_CN_FILE_ALIASES: dict[str, tuple[str, ...]] = {
+    "android-cn.apk": ("android-cn.apk", "familiar-android.apk"),
+    "macos-zh.zip": ("macos-zh.zip", "familiar-mac.zip"),
+    "windows-zh.exe": ("windows-zh.exe", "familiar-windows-zh.exe"),
+}
 _ota_sha: dict[tuple[int, int, int, int], str] = {}
+
+
+def ota_modelscope_url(raw: Any, expected_name: str) -> str:
+    """严格校验魔搭数据集 API HTTPS 直链（与 Worker / Windows 同口径）：
+    只收 https://(www.)modelscope.cn/api/v1/datasets/<owner>/<repo>/repo?...FilePath=<...>/<expected_name>，
+    拒收显式端口（含 :443）、userinfo、#fragment、/file/master/、auth_key、重复 FilePath、路径穿越、非 ASCII 与反斜杠。"""
+    if (not isinstance(raw, str) or not raw
+            or not all(0x21 <= ord(ch) <= 0x7e for ch in raw)
+            or "\\" in raw or "/file/master/" in raw
+            or not _MODELSCOPE_RAW_PREFIX_RE.match(raw)):
+        return ""
+    if not expected_name or not OTA_FILE_RE.match(expected_name):
+        return ""
+    try:
+        p = urlsplit(raw)
+        _ = p.port
+    except ValueError:
+        return ""
+    if p.scheme != "https" or not p.hostname or p.username is not None or p.password is not None or p.fragment:
+        return ""
+    if ":" in p.netloc or p.hostname.lower() not in ("www.modelscope.cn", "modelscope.cn"):
+        return ""
+    if not _MODELSCOPE_MIRROR_PATH_RE.fullmatch(p.path):
+        return ""
+    qs = parse_qs(p.query, keep_blank_values=True)
+    if any(k.lower() == "auth_key" for k in qs):
+        return ""
+    fps = qs.get("FilePath") or []
+    if len(fps) != 1:
+        return ""
+    fp = fps[0]
+    if not fp or ".." in fp or "\\" in fp:
+        return ""
+    allowed = _CN_FILE_ALIASES.get(expected_name, (expected_name,))
+    return raw if fp.rsplit("/", 1)[-1] in allowed else ""
+
+
+def ota_mirror_url(raw_mirror: Any, url: str, sha: str) -> str:
+    """校验 manifest 里的国内镜像 mirror（端上仍强制校验 64 位 sha256）：
+    1) 旧式内容寻址镜像：http(s)://<host[:port]>/v1/app/i/<sha16>/<name>（精确匹配 url）；
+    2) HTTPS 内容寻址 302 镜像：https://<host[:port]>/v1/app/cn/<sha16>/<name>（兼容 v0.6.3–v0.6.4.3 Windows 端）；
+    3) 魔搭数据集 API HTTPS 直链（ota_modelscope_url，要求 FilePath 文件名精确等于 <name>）。
+    畸形地址（非法端口 / 坏 IPv6 等）一律返回空串，绝不抛 ValueError 影响主清单。"""
+    if (not isinstance(raw_mirror, str) or not raw_mirror
+            or not all(0x21 <= ord(ch) <= 0x7e for ch in raw_mirror)
+            or "\\" in raw_mirror):
+        return ""
+    sha_l = (sha or "").lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", sha_l):
+        return ""
+    try:
+        url_path = urlsplit(url).path if "://" in url else url
+    except ValueError:
+        return ""
+    um = _OTA_IMMUTABLE_PATH_RE.fullmatch(url_path)
+    if not um or not sha_l.startswith(um["digest_prefix"]):
+        return ""
+    name = um["name"]
+    # 1) 旧式精确内容寻址镜像（含原 http://<IP>:<port>/v1/app/i/<sha16>/<name>）
+    if url.startswith("/") and re.fullmatch(r"https?://[A-Za-z0-9.:\[\]-]+", raw_mirror.removesuffix(url)) and raw_mirror.endswith(url):
+        try:
+            _ = urlsplit(raw_mirror).port
+            return raw_mirror
+        except ValueError:
+            return ""
+    try:
+        p = urlsplit(raw_mirror)
+        _ = p.port
+    except ValueError:
+        return ""
+    if p.scheme != "https" or not p.hostname or p.username is not None or p.password is not None or p.fragment:
+        return ""
+    # 2) HTTPS 内容寻址 302 跳转镜像（/v1/app/cn/<sha16>/<name>）
+    if not p.query and p.path == f"/v1/app/cn/{sha_l[:OTA_SHA_LEN]}/{name}":
+        return raw_mirror
+    # 3) 魔搭数据集 API HTTPS 直链
+    return ota_modelscope_url(raw_mirror, name)
 
 
 def manifest_int(v: Any) -> int:
@@ -250,7 +342,10 @@ class ReleaseHttp:
             pub = None if selfupdate.why_off(self.app) else await selfupdate.fetch(self.app, req.query.get("platform", ""), req.query.get("channel", ""))
             if not pub:
                 return err(404, "not_found", f"没有 {key} 的安装包")
-            return web.json_response({k: pub[k] for k in ("version", "build", "url", "sha256", "size", "notes")}, headers={"Cache-Control": "no-cache"})
+            body = {k: pub[k] for k in ("version", "build", "url", "sha256", "size", "notes")}
+            if pub.get("mirror"):
+                body["mirror"] = pub["mirror"]
+            return web.json_response(body, headers={"Cache-Control": "no-cache"})
         raw, sha = str(entry["file"]), str(entry.get("sha256", "")).lower()
         url, mirror, addressed = ("" if "://" in raw else f"/v1/app/{raw}"), "", False
         if ota_direct(raw, sha):
@@ -261,10 +356,7 @@ class ReleaseHttp:
         if not url:  # 写了绝对地址又对不上（不是 https / 前 16 位与 sha256 不符 / 扩展名不认）：不给这个地址
             return err(404, "not_found", f"{key} 的安装包地址不对：{raw}")
         if addressed:
-            # 国内镜像只能是同一份内容寻址文件：镜像缺这一版或内容不对时，客户端按 sha256 校验后退回 url
-            m = entry.get("mirror")
-            if isinstance(m, str) and re.fullmatch(r"https?://[A-Za-z0-9.:\[\]-]+", m.removesuffix(url)) and m.endswith(url):
-                mirror = m
+            mirror = ota_mirror_url(entry.get("mirror"), url, sha)
         body = {"version": entry.get("version", ""), "build": manifest_int(entry.get("build")),
                 "url": url, "sha256": entry.get("sha256", ""),
                 "size": manifest_int(entry.get("size")), "notes": entry.get("notes", "")}
@@ -341,6 +433,42 @@ class ReleaseHttp:
         ctype = OTA_CTYPE.get(name.rsplit(".", 1)[-1], "application/zip")
         # 文件名每版不变（android-cn.apk 等）：不让 Cloudflare / 浏览器缓存，换版后不会拿到上一版
         return web.FileResponse(f, headers={"Content-Type": ctype, "Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+    async def h_app_cn_redirect(self, req: web.Request) -> web.Response:
+        """GET /v1/app/cn/<sha16>/<file>：同主机走 Noise 隧道或直连 Core 时，核对清单 sha16 与文件名一致后 302 跳魔搭。"""
+        if (bad := self._dist_guard(req)) is not None:
+            return bad
+        want, name = req.match_info["sha"], req.match_info["file"]
+        no_store = {"Cache-Control": "no-store"}
+        if not re.fullmatch(rf"[0-9a-f]{{{OTA_SHA_LEN}}}", want) or not OTA_FILE_RE.match(name):
+            return web.Response(status=404, text="not found", headers=no_store)
+        dist = self.cfg.data_dir / "dist"
+        merged: dict[str, Any] = {}
+        for mname in (OTA_MANIFEST, OTA_MANIFEST_OFFICIAL):
+            merged.update(_read_manifest(dist / mname))
+        for entry in merged.values():
+            if not isinstance(entry, dict):
+                continue
+            raw, sha = str(entry.get("file", "")), str(entry.get("sha256", "")).lower()
+            if not re.fullmatch(r"[0-9a-f]{64}", sha) or not sha.startswith(want):
+                continue
+            try:
+                fname = urlsplit(raw).path.rsplit("/", 1)[-1] if "://" in raw else raw
+            except ValueError:
+                continue
+            if fname != name:
+                continue
+            if not (ota_direct(raw, sha) or (OTA_FILE_RE.match(raw) and await asyncio.to_thread(ota_sha256_of, dist / raw) == sha)):
+                continue
+            target = ota_modelscope_url(entry.get("cn_url"), name) or ota_modelscope_url(entry.get("mirror"), name)
+            if target:
+                return web.Response(status=302, headers={
+                    "Location": target,
+                    "Cache-Control": "no-store",
+                    "Referrer-Policy": "no-referrer",
+                    "X-Content-Type-Options": "nosniff",
+                })
+        return web.Response(status=404, text="not found", headers=no_store)
 
     async def h_app_file_immutable(self, req: web.Request) -> web.StreamResponse:
         """GET /v1/app/i/<sha16>/<file>：dist 里这个文件的 sha256 以 sha16 开头才给，长期缓存；对不上（已换版）回 404 且不许缓存。
@@ -424,5 +552,6 @@ def add_routes(router, app: "App") -> None:
     router.add_get("/v1/app/ios-control.plist", h.h_ios_control_plist)
     router.add_get("/v1/app/asr-models/{name}", h.h_asr_model)  # voice_input：端上识别模型（Range 续传）
     router.add_get("/v1/ddi/{build}/{file}", h.h_ddi_file)  # iPhone 操控版：开发者磁盘镜像备用源（Range 续传）
+    router.add_get("/v1/app/cn/{sha}/{file}", h.h_app_cn_redirect)  # 国内镜像 302（同主机隧道 / 直连兜底）
     router.add_get("/v1/app/i/{sha}/{file}", h.h_app_file_immutable)  # 内容寻址：可长期缓存
     router.add_get("/v1/app/{file}", h.h_app_file)

@@ -306,6 +306,11 @@ for key, fname in (("linux-zh", "linux-zh.AppImage"), ("linux-en", "linux-en.App
 (d / "ota-manifest.json").write_text(json.dumps(m, ensure_ascii=False, indent=1))
 EOF
 rm -f "${PRIOR_MANIFEST}"
+# 若已核验的 dl.json（或 PAM_DL_JSON）已就位且中文渠道 64 位 SHA-256 与本轮 ota-manifest.json 完全一致，挂接国内魔搭 OTA 镜像（SHA 不同或渠道缺失则自动剥离旧镜像）
+DL_JSON="${PAM_DL_JSON:-${REPO}/site/public/_site/dl.json}"
+if [[ -f "${DL_JSON}" ]]; then
+  python3 "${REPO}/ops/attach_cn_mirrors.py" --manifest "${OTA}/ota-manifest.json" --dl-json "${DL_JSON}" --write
+fi
 echo "# 产物：${OTA}"
 PAM_OTA_DIR="${OTA}" HOST="${HOST}" "${REPO}/ops/deploy_group.sh" "$@"
 # 部署后严格核对一遍主链（R2 要 200 + immutable 缓存头 + Range 0-0 → 206）：包还没推上去就 FAIL。只告警不回滚，Core 已经上去了
@@ -318,6 +323,22 @@ fi
 # 所以分发顺序是：ops/release_ota.sh --apply → ops/publish_dist.py --apply（R2 + 魔搭）→ 再跑本步或 publish_public.sh --site-only。
 # 0.3.7 的教训：站点只有手跑 publish_public.sh 才部署，发版后线上还是旧 site.js + ready=false，下载页显示「即将开放」。失败只告警不回滚（Core 已部署且验证过）。
 if [[ " $* " == *" --apply "* ]]; then
-  PAM_DIST_MANIFEST="${REPO}/build/dist/dist-manifest.json" "${REPO}/ops/publish_public.sh" --site-only \
+  PAM_DIST_MANIFEST="${PAM_DIST_MANIFEST:-${REPO}/build/dist/dist-manifest.json}" "${REPO}/ops/publish_public.sh" --site-only \
     || echo "警告：站点 familiar-site 没部署成功（Core 已部署，不回滚）；手动补：ops/publish_public.sh --site-only" >&2
+  # 站点刷新 dl.json 后再核一次同 SHA 魔搭镜像；若清单内容有变化，按 deploy_group 同口径解析主机与 PAM_REMOTE_HOME 原子同步
+  if [[ -f "${DL_JSON}" ]]; then
+    _before="$(shasum -a 256 "${OTA}/ota-manifest.json" | awk '{print $1}')"
+    python3 "${REPO}/ops/attach_cn_mirrors.py" --manifest "${OTA}/ota-manifest.json" --dl-json "${DL_JSON}" --write
+    _after="$(shasum -a 256 "${OTA}/ota-manifest.json" | awk '{print $1}')"
+    if [[ "${_before}" != "${_after}" ]]; then
+      _sync_host="${HOST:-$(REPO="${REPO}" bash -c 'source "${REPO}/ops/ha_env.sh" >/dev/null; echo "${HA_FIRST_HOST}"' 2>/dev/null || true)}"
+      _remote_home="${PAM_REMOTE_HOME:-~/.pam}"
+      if [[ -n "${_sync_host}" ]]; then
+        ssh -o BatchMode=yes -o ConnectTimeout=15 "${_sync_host}" \
+          "cat > ${_remote_home}/dist/ota-manifest.json.tmp && mv ${_remote_home}/dist/ota-manifest.json.tmp ${_remote_home}/dist/ota-manifest.json" \
+          < "${OTA}/ota-manifest.json" \
+          || echo "警告：同步更新后的 ota-manifest.json（含魔搭镜像）到 ${_sync_host} 失败" >&2
+      fi
+    fi
+  fi
 fi

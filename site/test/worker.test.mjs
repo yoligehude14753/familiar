@@ -4,7 +4,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import worker, { isImmutableInstaller, isInstaller, routeOf } from '../worker.js'
+import worker, { isCnMirrorRedirect, isImmutableInstaller, isInstaller, routeOf } from '../worker.js'
 
 // 站点自己的页面（public/ 下），用来核页面内容：隐私页可达、页脚有入口、术语统一
 const page = (name) => readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8')
@@ -231,4 +231,85 @@ test('站点术语：统一说「加入链接」，没有「接入链接」', ()
     assert.equal(page(name).includes('接入链接'), false, name)
     assert.equal(page(name).includes('加入链接'), true, name)
   }
+})
+
+test('fetch — /v1/app/cn/<sha16>/<file> 按同仓 dl.json 核对 sha16 后 302 跳魔搭，不回源且防错版/开放重定向', async () => {
+  const sha = 'f652f034f43a928501d155cda2692299480394cfec48451b9e070bcc560f97c8'
+  const msUrl = 'https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fwindows-zh.exe'
+  assert.equal(isCnMirrorRedirect(`/v1/app/cn/${sha.slice(0, 16)}/windows-zh.exe`), true)
+  assert.equal(isCnMirrorRedirect(`/v1/app/cn/${sha.slice(0, 15)}/windows-zh.exe`), false)
+  assert.equal(isCnMirrorRedirect(`/v1/app/cn/${sha.slice(0, 16)}/ota-manifest.json`), false)
+
+  const seen = []
+  const orig = globalThis.fetch
+  globalThis.fetch = async (r) => { seen.push(r.url); return new Response('origin') }
+  const dlEnv = (doc) => ({
+    ASSETS: {
+      async fetch(req) {
+        if (new URL(req.url).pathname === '/_site/dl.json') return new Response(JSON.stringify(doc), { status: 200 })
+        return new Response('nope', { status: 404 })
+      },
+    },
+  })
+  const goodDoc = {
+    windows: {
+      zh: {
+        file: 'Familiar-windows-zh-v0.6.4.3.exe',
+        sha256: sha,
+        url: `https://familiar.yoliyoli.uk/v1/app/i/${sha.slice(0, 16)}/windows-zh.exe`,
+        cn_url: msUrl,
+      },
+    },
+  }
+  try {
+    for (const method of ['GET', 'HEAD']) {
+      const r = await worker.fetch(new Request(`https://site.example/v1/app/cn/${sha.slice(0, 16)}/windows-zh.exe`, { method }), dlEnv(goodDoc))
+      assert.equal(r.status, 302, method)
+      assert.equal(r.headers.get('Location'), msUrl)
+      assert.equal(r.headers.get('Cache-Control'), 'no-store')
+    }
+    const post = await worker.fetch(new Request(`https://site.example/v1/app/cn/${sha.slice(0, 16)}/windows-zh.exe`, { method: 'POST' }), dlEnv(goodDoc))
+    assert.equal(post.status, 405)
+    assert.equal(post.headers.get('Allow'), 'GET, HEAD')
+
+    // 旧 sha16 / 错文件名 → 404（绝不把旧版跳去新版魔搭白下 261MB）
+    for (const p of [`/v1/app/cn/${'0'.repeat(16)}/windows-zh.exe`, `/v1/app/cn/${sha.slice(0, 16)}/windows-en.exe`]) {
+      const r = await worker.fetch(new Request(`https://site.example${p}`), dlEnv(goodDoc))
+      assert.equal(r.status, 404, p)
+      assert.equal(r.headers.get('Cache-Control'), 'no-store')
+    }
+
+    // 恶意/畸形 cn_url → 404（拒绝开放重定向）
+    for (const badCn of [
+      'https://evil.example/api/v1/datasets/a/b/repo?FilePath=windows-zh.exe',
+      'http://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=windows-zh.exe',
+      'https://www.modelscope.cn:443/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn:/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn:8443/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn/API/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/file/master/windows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=windows-zh.exe&auth_key=123',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe&FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-en.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=..%2Fwindows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%5Cwindows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b\\repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=中文/windows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe&note=中文',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe\x00',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe\r\nX-Inject: 1',
+      'https://www.modelscope.cn/api/v1/datasets/a/./repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn/x/../api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://@www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https:///www.modelscope.cn:443/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe',
+      'https://www.modelscope.cn./api/v1/datasets/a/b/file/master/windows-zh.exe',
+      'https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe#frag',
+    ]) {
+      const badDoc = { windows: { zh: { ...goodDoc.windows.zh, cn_url: badCn } } }
+      const r = await worker.fetch(new Request(`https://site.example/v1/app/cn/${sha.slice(0, 16)}/windows-zh.exe`), dlEnv(badDoc))
+      assert.equal(r.status, 404, badCn)
+    }
+    assert.deepEqual(seen, [])
+  } finally { globalThis.fetch = orig }
 })

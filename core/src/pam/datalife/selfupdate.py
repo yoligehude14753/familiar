@@ -39,6 +39,8 @@ FILE_RE = re.compile(r"/v1/app/(?:i/(?P<digest_prefix>[0-9a-f]{16})/)?[A-Za-z0-9
 PART_RE = re.compile(r"(?=.{1,32}\Z)[a-z][a-z0-9]{0,15}(?:-[a-z0-9]{1,16})*")
 CACHE_MAX = 64  # 同上：这些名字来自无需鉴权的接口，缓存必须有容量上限，超了丢最久没被用到的
 _cache: dict[tuple[str, str], tuple[float, dict | None]] = {}
+# 仅记录当前有在途并发 fetch 的键：[并发引用计数, 本波并发中已落盘的最高 build 条目]；最后一条协程退出时立刻删除，内存严格随在途协程数有界，且不受 LRU 淘汰影响
+_inflight: dict[tuple[str, str], list] = {}
 
 
 def pol(key: str, default):
@@ -173,7 +175,11 @@ def _package_url(base: str, url: str, sha: str) -> str:
     绝对 https 直链（R2 公网域名）原样用：端上直接从那边下，不再要求文件摆在本机 dist/、也不经本机回源（NEW-08）；
     相对路径照旧按查到清单的站点补全。两种都强验：/v1/app[/i/<sha256 前 16 位>]/<file>、扩展名合法，且地址里的
     前 16 位要与清单的 sha256 一致——内容寻址，这个地址不会把别的包发出去。"""
-    parts = urlsplit(url if "://" in url else base)
+    try:
+        parts = urlsplit(url if "://" in url else base)
+        _ = parts.port
+    except ValueError:
+        return ""
     if "://" in url:
         if parts.scheme != "https" or not parts.netloc:
             return ""
@@ -195,28 +201,51 @@ async def fetch(app: "App", platform: str, channel: str, *, fresh: bool = False)
     if hit and not fresh and t - hit[0] < pol("cache_s", 3600):
         _remember(key, hit[0], hit[1])  # 命中也算用过：淘汰时先丢最久没用到的
         return hit[1]
-    got = None
-    for base in bases(app):
-        try:
-            m = await _get(f"{base}/manifest?platform={platform}&channel={channel}", float(pol("timeout_s", 10)))
-        except Exception as e:  # noqa: BLE001  一个站点不通换下一个
-            log.info("public manifest %s: %s", base, e)
-            continue
-        if not m or not SHA_RE.fullmatch(str(m.get("sha256", ""))):
-            continue
-        package_url = _package_url(base, str(m.get("url", "")), str(m["sha256"]))
-        if not package_url:
-            continue
-        try:
-            build, size = int(m.get("build", 0)), int(m.get("size", 0))
-        except (TypeError, ValueError):
-            continue
-        got = {"version": str(m.get("version", "")), "build": build, "url": package_url,
-               "sha256": m["sha256"], "size": size, "notes": str(m.get("notes", "")), "site": base}
-        break
-    ttl = pol("cache_s", 3600) if got else min(60, pol("cache_s", 3600))  # 没取到的只记一分钟：一次连不上不能让各端一小时都拿不到清单
-    _remember(key, t - pol("cache_s", 3600) + ttl, got)
-    return got
+    slot = _inflight.get(key)
+    if slot is None:
+        slot = [0, None]
+        _inflight[key] = slot
+    slot[0] += 1
+    try:
+        got = None
+        for base in bases(app):
+            try:
+                m = await _get(f"{base}/manifest?platform={platform}&channel={channel}", float(pol("timeout_s", 10)))
+            except Exception as e:  # noqa: BLE001  一个站点不通换下一个
+                log.info("public manifest %s: %s", base, e)
+                continue
+            if not m or not SHA_RE.fullmatch(str(m.get("sha256", ""))):
+                continue
+            package_url = _package_url(base, str(m.get("url", "")), str(m["sha256"]))
+            if not package_url:
+                continue
+            try:
+                build, size = int(m.get("build", 0)), int(m.get("size", 0))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            from ..entry.release_http import ota_mirror_url
+
+            mirror = ota_mirror_url(m.get("mirror"), str(m.get("url", "")), str(m["sha256"]))
+            got = {"version": str(m.get("version", "")), "build": build, "url": package_url,
+                   "sha256": m["sha256"], "size": size, "notes": str(m.get("notes", "")), "site": base}
+            if mirror:
+                got["mirror"] = mirror
+            break
+        now = time.monotonic()
+        ttl = pol("cache_s", 3600) if got else min(60, pol("cache_s", 3600))  # 没取到的只记一分钟：一次连不上不能让各端一小时都拿不到清单
+        expires = now - pol("cache_s", 3600) + ttl
+        best = slot[1]
+        # 若本波并发在途期间已有另一协程先拿到更高/同版有效清单（即便期间该键又被 LRU 淘汰），绝不用迟到的旧 build 或 None 覆盖
+        if best is not None and (got is None or int(best.get("build") or 0) >= int(got.get("build") or 0)):
+            return best
+        if got is not None and (best is None or int(got.get("build") or 0) > int(best.get("build") or 0)):
+            slot[1] = got
+        _remember(key, expires, got)
+        return got
+    finally:
+        slot[0] -= 1
+        if slot[0] <= 0 and _inflight.get(key) is slot:
+            _inflight.pop(key, None)
 
 
 async def check(app: "App", trigger: str = "schedule") -> dict:

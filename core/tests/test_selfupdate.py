@@ -230,17 +230,188 @@ async def test_apply_under_systemd_uses_transient_unit(app, own, monkeypatch):
 async def test_app_manifest_relays_public_site(client, app, own):  # noqa: F811
     site, _ = own
     assert (await client.get("/v1/app/manifest?platform=android&channel=cn")).status == 404
-    site["platform=android&channel=cn"] = entry(170, file="android-cn-b{}.apk")
+    ms_url = "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fandroid-cn.apk"
+    site["platform=android&channel=cn"] = entry(170, url=f"/v1/app/i/{SHA[:16]}/android-cn.apk", mirror=ms_url)
     selfupdate._cache.clear()
     r = await client.get("/v1/app/manifest?platform=android&channel=cn")
     body = await r.json()
-    assert r.status == 200 and body["url"] == "https://pub.example:8443/v1/app/android-cn-b170.apk" and body["build"] == 170
+    assert r.status == 200 and body["url"] == f"https://pub.example:8443/v1/app/i/{SHA[:16]}/android-cn.apk" and body["build"] == 170
+    assert body["mirror"] == ms_url
+    # 非法 mirror 在转发时被过滤，不透传给客户端
+    site["platform=windows&channel=zh"] = entry(170, url=f"/v1/app/i/{SHA[:16]}/windows-zh.exe", mirror="https://evil.example/windows-zh.exe")
+    r_win = await client.get("/v1/app/manifest?platform=windows&channel=zh")
+    body_win = await r_win.json()
+    assert r_win.status == 200 and "mirror" not in body_win
+    # 合法 HTTPS 302 镜像在转发时保留
+    cn_win = f"https://familiar.yoliyoli.uk/v1/app/cn/{SHA[:16]}/windows-zh.exe"
+    site["platform=windows&channel=zh"] = entry(171, url=f"/v1/app/i/{SHA[:16]}/windows-zh.exe", mirror=cn_win)
+    selfupdate._cache.clear()
+    body_win2 = await (await client.get("/v1/app/manifest?platform=windows&channel=zh")).json()
+    assert body_win2["mirror"] == cn_win
+    # 畸形 mirror（坏端口 / 坏 IPv6）不抛 ValueError/500，正常回 200 并丢弃 mirror
+    for broken_mirror in (
+        "https://www.modelscope.cn:bad/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe",
+        "https://[::1/v1/app/cn/" + SHA[:16] + "/windows-zh.exe",
+    ):
+        site["platform=windows&channel=zh"] = entry(172, url=f"/v1/app/i/{SHA[:16]}/windows-zh.exe", mirror=broken_mirror)
+        selfupdate._cache.clear()
+        r_bad = await client.get("/v1/app/manifest?platform=windows&channel=zh")
+        assert r_bad.status == 200 and "mirror" not in await r_bad.json(), broken_mirror
     d = app.cfg.data_dir / "dist"
     d.mkdir()
     (d / "ota-manifest.json").write_text(json.dumps({"android-cn": {"version": "1+5", "build": 5, "file": "a.apk", "sha256": SHA, "size": 1}}))
     body = await (await client.get("/v1/app/manifest?platform=android&channel=cn")).json()
     assert body["url"] == "/v1/app/a.apk"  # 本机有清单：照旧用本机的
     assert (await client.get("/v1/app/manifest?platform=macos&channel=zh")).status == 404  # 发布方的服务器不转
+
+
+async def test_fetch_concurrent_stale_response_does_not_downgrade_cache(app, own, monkeypatch):
+    """并发查公开清单时，慢回来的旧 build 或失败结果不会覆盖已经落盘的更高 build 缓存。"""
+    import asyncio
+
+    gate = asyncio.Event()
+    calls = 0
+
+    async def raced_get(url, timeout):
+        nonlocal calls
+        if "bad.example" in url:
+            raise OSError("down")
+        calls += 1
+        if calls == 1:
+            await gate.wait()
+            return entry(170, url=f"/v1/app/i/{SHA[:16]}/windows-zh.exe")
+        if calls == 2:
+            return entry(175, url=f"/v1/app/i/{SHA[:16]}/windows-zh.exe")
+        await gate.wait()
+        return None
+
+    monkeypatch.setattr(selfupdate, "_get", raced_get)
+    t_old = asyncio.create_task(selfupdate.fetch(app, "windows", "zh"))
+    await asyncio.sleep(0)
+    r_new = await selfupdate.fetch(app, "windows", "zh")
+    assert r_new and r_new["build"] == 175
+    gate.set()
+    r_old = await t_old
+    assert r_old and r_old["build"] == 175
+    assert selfupdate._cache[("windows", "zh")][1]["build"] == 175
+    # 同样：并发拿到 None 也不覆盖未过期的新缓存
+    selfupdate._cache.clear()
+    gate2 = asyncio.Event()
+    step = 0
+
+    async def raced_none(url, timeout):
+        nonlocal step
+        if "bad.example" in url:
+            raise OSError("down")
+        step += 1
+        if step == 1:
+            await gate2.wait()
+            return None
+        return entry(180, url=f"/v1/app/i/{SHA[:16]}/windows-zh.exe")
+
+    monkeypatch.setattr(selfupdate, "_get", raced_none)
+    t_fail = asyncio.create_task(selfupdate.fetch(app, "windows", "zh"))
+    await asyncio.sleep(0)
+    r_ok = await selfupdate.fetch(app, "windows", "zh")
+    assert r_ok and r_ok["build"] == 180
+    gate2.set()
+    r_after = await t_fail
+    assert r_after and r_after["build"] == 180
+    assert selfupdate._cache[("windows", "zh")][1]["build"] == 180
+    # 强制刷新（fresh=True，例如手动 check 与定时 check 并发）：后回来的旧 build 或 None 也不得覆盖刚落盘的新版与 KV_AVAILABLE
+    selfupdate._cache.clear()
+    monkeypatch.setattr(selfupdate, "current", lambda: ("0.3.9.35", 172))
+    gate3 = asyncio.Event()
+    step3 = 0
+
+    async def raced_check(url, timeout):
+        nonlocal step3
+        if "bad.example" in url:
+            raise OSError("down")
+        step3 += 1
+        if step3 == 1:
+            await gate3.wait()
+            return entry(170, url=f"/v1/app/i/{SHA[:16]}/core-src.zip")
+        return entry(175, url=f"/v1/app/i/{SHA[:16]}/core-src.zip")
+
+    monkeypatch.setattr(selfupdate, "_get", raced_check)
+    t_slow_check = asyncio.create_task(selfupdate.check(app, "schedule"))
+    await asyncio.sleep(0)
+    r_fast = await selfupdate.check(app, "manual")
+    assert r_fast["build"] == 175
+    gate3.set()
+    r_slow = await t_slow_check
+    assert r_slow["build"] == 175
+    assert selfupdate._cache[("core", "src")][1]["build"] == 175
+    assert json.loads(app.db.kv_get(selfupdate.KV_AVAILABLE))["build"] == 175
+    # LRU 淘汰风暴：慢请求在途期间被 65 个其他键挤出缓存再由快请求写回 175，代次绝不碰撞回绕
+    gate4 = asyncio.Event()
+    step4 = 0
+
+    async def raced_evict(url, timeout):
+        nonlocal step4
+        if "bad.example" in url:
+            raise OSError("down")
+        step4 += 1
+        if step4 == 1:
+            await gate4.wait()
+            return entry(170, url=f"/v1/app/i/{SHA[:16]}/core-src.zip")
+        return entry(176, url=f"/v1/app/i/{SHA[:16]}/core-src.zip")
+
+    monkeypatch.setattr(selfupdate, "_get", raced_evict)
+    t_evict_slow = asyncio.create_task(selfupdate.check(app, "schedule"))
+    await asyncio.sleep(0)
+    for i in range(selfupdate.CACHE_MAX + 2):
+        selfupdate._remember((f"p{i}", "c"), 9e12, None)
+    assert ("core", "src") not in selfupdate._cache
+    r_evict_fast = await selfupdate.check(app, "manual")
+    assert r_evict_fast["build"] == 176
+    gate4.set()
+    r_evict_after = await t_evict_slow
+    assert r_evict_after["build"] == 176
+    assert selfupdate._cache[("core", "src")][1]["build"] == 176
+    assert json.loads(app.db.kv_get(selfupdate.KV_AVAILABLE))["build"] == 176
+    # 反向 LRU 淘汰时序：快请求先写 177 → 65 个其他键把 177 彻底挤出缓存 → 慢请求带 170 回来，仍绝不降级也不清空 KV_AVAILABLE
+    gate5 = asyncio.Event()
+    step5 = 0
+
+    async def raced_write_then_evict(url, timeout):
+        nonlocal step5
+        if "bad.example" in url:
+            raise OSError("down")
+        step5 += 1
+        if step5 == 1:
+            await gate5.wait()
+            return entry(170, url=f"/v1/app/i/{SHA[:16]}/core-src.zip")
+        return entry(177, url=f"/v1/app/i/{SHA[:16]}/core-src.zip")
+
+    monkeypatch.setattr(selfupdate, "_get", raced_write_then_evict)
+    t_slow2 = asyncio.create_task(selfupdate.check(app, "schedule"))
+    await asyncio.sleep(0)
+    r_fast2 = await selfupdate.check(app, "manual")
+    assert r_fast2["build"] == 177
+    for i in range(selfupdate.CACHE_MAX + 2):
+        selfupdate._remember((f"q{i}", "c"), 9e12, None)
+    assert ("core", "src") not in selfupdate._cache
+    gate5.set()
+    r_slow2 = await t_slow2
+    assert r_slow2["build"] == 177
+    assert json.loads(app.db.kv_get(selfupdate.KV_AVAILABLE))["build"] == 177
+    assert selfupdate.status(app)["state"] == "available"
+    assert selfupdate._inflight == {}  # 最后一条协程退出后立即清理，无内存泄漏
+    # 极端非法 size=inf / 主地址坏端口不抛 OverflowError / ValueError
+    site, _ = own
+    monkeypatch.setattr(selfupdate, "_get", lambda url, timeout: _async_val(None if "bad.example" in url else site.get(url.split("?", 1)[1])))
+    site["platform=core&channel=src"] = entry(190, size=float("inf"))
+    assert await selfupdate.fetch(app, "core", "src", fresh=True) is None
+    site["platform=core&channel=src"] = entry(190, url=f"https://pub.example:bad/v1/app/i/{SHA[:16]}/core-src.zip")
+    assert await selfupdate.fetch(app, "core", "src", fresh=True) is None
+
+
+async def _async_val(v):
+    if v is None:
+        raise OSError("down")
+    return v
 
 
 @pytest.mark.parametrize('channel,build,deb_file', [

@@ -41,11 +41,83 @@ export function routeOf(pathname) {
   return 'none'
 }
 
-/** 安装包：回源不进 Cloudflare 缓存 */
+/** 不带版本号的安装包：回源不进 Cloudflare 缓存 */
 export const isInstaller = (pathname) => /^\/v1\/app\/[^/]+$/.test(pathname) && pathname !== '/v1/app/manifest'
 /** 内容寻址的安装包：进边缘缓存。后缀白名单 = 真在发的离线首装包格式（zip 是 macOS 的 .app、exe 是 Windows、
  *  apk 是 Android、ipa 是 iPhone 操控版，deb / AppImage 是 Linux 的两种）。不在名单里的（如 ota-manifest.json）不进缓存。 */
 export const isImmutableInstaller = (pathname) => /^\/v1\/app\/i\/[0-9a-f]{16}\/[A-Za-z0-9._-]+\.(apk|zip|exe|ipa|deb|AppImage)$/.test(pathname)
+/** 国内镜像 302 跳转地址：/v1/app/cn/<sha16>/<安装包>。
+ *  v0.6.3–v0.6.4.3 Windows 端 mirrorLink 只认 https 且路径以 .exe 结尾，不认带 ?FilePath= 的魔搭直链；
+ *  Worker 按同仓 _site/dl.json 核对 sha16 与文件名一致后回 302 指向魔搭 API 直链，不经源站隧道也不走 CF 传大文件。 */
+const CN_MIRROR_RE = /^\/v1\/app\/cn\/([0-9a-f]{16})\/([A-Za-z0-9._-]+\.(?:apk|zip|exe|ipa|deb|AppImage))$/
+const MODELSCOPE_RAW_PREFIX_RE = /^https:\/\/(?:www\.)?modelscope\.cn\/api\/v1\/datasets\/(?!\.\.?(?:\/|$))[\w.-]+\/(?!\.\.?(?:\/|$))[\w.-]+\/repo\?/
+const MODELSCOPE_CN_ORIGIN_PATH_RE = /^https:\/\/(?:www\.)?modelscope\.cn\/api\/v1\/datasets\/(?!\.\.?(?:\/|$))[\w.-]+\/(?!\.\.?(?:\/|$))[\w.-]+\/repo$/
+const RAW_EXPLICIT_PORT_RE = /^https:\/\/[^/?#]+:\d*(?:[/?#]|$)/i
+const CN_FILE_ALIASES = {
+  'android-cn.apk': ['android-cn.apk', 'familiar-android.apk'],
+  'macos-zh.zip': ['macos-zh.zip', 'familiar-mac.zip'],
+  'windows-zh.exe': ['windows-zh.exe', 'familiar-windows-zh.exe'],
+}
+export const isCnMirrorRedirect = (pathname) => CN_MIRROR_RE.test(pathname)
+
+function urlFileName(raw) {
+  try { return new URL(raw).pathname.split('/').pop() || '' } catch { return '' }
+}
+
+function validModelscopeUrl(raw, expectedFile) {
+  if (typeof raw !== 'string' || !raw || !/^[\x21-\x7e]+$/.test(raw) || raw.includes('\\') || raw.includes('/file/master/') || RAW_EXPLICIT_PORT_RE.test(raw)) return false
+  if (!MODELSCOPE_RAW_PREFIX_RE.test(raw)) return false
+  let u
+  try { u = new URL(raw) } catch { return false }
+  if (u.protocol !== 'https:' || u.username || u.password || u.port || u.hash) return false
+  if (!MODELSCOPE_CN_ORIGIN_PATH_RE.test(`${u.origin}${u.pathname}`)) return false
+  for (const k of u.searchParams.keys()) if (k.toLowerCase() === 'auth_key') return false
+  const fps = u.searchParams.getAll('FilePath')
+  if (fps.length !== 1) return false
+  const fp = fps[0]
+  if (!fp || fp.includes('..') || fp.includes('\\')) return false
+  const allowed = CN_FILE_ALIASES[expectedFile] || [expectedFile]
+  return allowed.includes(fp.split('/').pop())
+}
+
+async function cnMirrorRedirect(request, env, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response('method not allowed', { status: 405, headers: { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' } })
+  }
+  const m = CN_MIRROR_RE.exec(url.pathname)
+  if (!m) return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  const [, sha16, file] = m
+  let doc
+  try {
+    const r = await env.ASSETS.fetch(new Request(new URL('/_site/dl.json', url)))
+    if (!r.ok) return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+    doc = await r.json()
+  } catch {
+    return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+  }
+  for (const group of Object.values(doc || {})) {
+    if (!group || typeof group !== 'object') continue
+    for (const entry of Object.values(group)) {
+      if (!entry || typeof entry !== 'object') continue
+      const sha = typeof entry.sha256 === 'string' ? entry.sha256.toLowerCase() : ''
+      if (!/^[0-9a-f]{64}$/.test(sha) || !sha.startsWith(sha16)) continue
+      const aliases = CN_FILE_ALIASES[file] || [file]
+      const matchedName = (typeof entry.url === 'string' && aliases.includes(urlFileName(entry.url))) || aliases.includes(entry.file)
+      if (!matchedName) continue
+      if (!validModelscopeUrl(entry.cn_url, file)) continue
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: entry.cn_url,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      })
+    }
+  }
+  return new Response('not found', { status: 404, headers: { 'Cache-Control': 'no-store' } })
+}
 
 /** 不带版本号的安装包：原样转发、不给 cf 选项（给了 cacheTtl，Cloudflare 会按域的浏览器缓存时长把 Core 的 no-store 改成 max-age=14400），
  *  并把 Core 回的 Cache-Control 原样写回；Core 没给就按 no-store（文件名每版不变，客户端不能缓存） */
@@ -75,6 +147,8 @@ export default {
     const url = new URL(request.url)
     switch (routeOf(url.pathname)) {
       case 'core':
+        // 国内镜像内容寻址 302：直接按同仓 _site/dl.json 核对 sha16 后跳魔搭，不经源站隧道
+        if (isCnMirrorRedirect(url.pathname)) return cnMirrorRedirect(request, env, url)
         // 路由命中本 Worker 的同主机子请求直接到源站，不会再进 Worker
         if (isImmutableInstaller(url.pathname)) return fetch(request, { cf: { cacheEverything: true } })
         if (url.pathname === ANNUAL_VIEWER_PATH) return secureAnnualViewer(await fetch(request))

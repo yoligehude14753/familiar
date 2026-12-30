@@ -376,10 +376,103 @@ async def test_app_manifest_mirror(client, app):
 
     m = await got(f"http://59.110.42.197:28811{path}")
     assert m["url"] == path and m["mirror"] == f"http://59.110.42.197:28811{path}"
+    cn_redirect = f"https://familiar.yoliyoli.uk/v1/app/cn/{sha[:16]}/android-cn.apk"
+    assert (await got(cn_redirect))["mirror"] == cn_redirect
+    ms_direct = "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fandroid-cn.apk"
+    assert (await got(ms_direct))["mirror"] == ms_direct
+    ms_seed_alias = "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Ffamiliar-android.apk"
+    assert (await got(ms_seed_alias))["mirror"] == ms_seed_alias
     for bad in (f"http://h:1/v1/app/i/{'0' * 16}/android-cn.apk", f"http://h:1/x{path}", f"ftp://h{path}",
-                f"http://a@h{path}", "", None, 3, path):
+                f"http://a@h{path}", "", None, 3, path,
+                f"http://familiar.yoliyoli.uk/v1/app/cn/{sha[:16]}/android-cn.apk",
+                f"https://familiar.yoliyoli.uk/v1/app/cn/{'0' * 16}/android-cn.apk",
+                f"https://familiar.yoliyoli.uk/v1/app/cn/{sha[:16]}/windows-zh.exe",
+                f"https://familiar.yoliyoli.uk/v1/app/cn/{sha[:16]}/android-cn.apk?x=1",
+                "http://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn:bad/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://[::1/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                f"http://h:bad{path}",
+                "https://www.modelscope.cn:443/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn/API/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://evil.example/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-global.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk&FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk&auth_key=1",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/file/master/android-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=..%2Fandroid-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%5Candroid-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b\\repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=中文/android-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk\x00",
+                "https://www.modelscope.cn/api/v1/datasets/a/./repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn/x/../api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://@www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https:///www.modelscope.cn:443/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk",
+                "https://www.modelscope.cn./api/v1/datasets/a/b/file/master/android-cn.apk",
+                "https://www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk#frag",
+                "https://u@www.modelscope.cn/api/v1/datasets/a/b/repo?FilePath=stable%2Fandroid-cn.apk"):
         assert "mirror" not in await got(bad), bad
     assert "mirror" not in await got(f"http://h:1{path}", s="0" * 64)  # 文件和 manifest 对不上：连 url 都退回旧地址
+    assert "mirror" not in await got(ms_direct, s="0" * 64)
+
+
+async def test_app_cn_redirect(client, app):
+    """Core 本地/Noise 隧道兜底路由 GET/HEAD /v1/app/cn/{sha}/{file}：核对本地包 sha256 与清单一致后 302 跳魔搭，否则 404 + no-store。"""
+    import hashlib
+    import json
+
+    d = app.cfg.data_dir / "dist"
+    d.mkdir()
+    body = b"MZ" + bytes(range(256)) * 20
+    sha = hashlib.sha256(body).hexdigest()
+    (d / "windows-zh.exe").write_bytes(body)
+    ms_url = "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fwindows-zh.exe"
+    (d / "ota-manifest.json").write_text(json.dumps({
+        "broken": {"version": "0.1.0+1", "build": 1, "file": "https://[::1/bad.exe", "sha256": sha, "size": 1, "cn_url": ms_url},
+        "windows-zh": {
+            "version": "0.6.4.3+522640", "build": 522640, "file": "windows-zh.exe",
+            "sha256": sha, "size": len(body),
+            "mirror": f"https://familiar.yoliyoli.uk/v1/app/cn/{sha[:16]}/windows-zh.exe",
+            "cn_url": ms_url,
+        },
+    }))
+    for method in ("GET", "HEAD"):
+        r = await client.request(method, f"/v1/app/cn/{sha[:16]}/windows-zh.exe", allow_redirects=False)
+        assert r.status == 302, method
+        assert r.headers["Location"] == ms_url
+        assert r.headers["Cache-Control"] == "no-store"
+        assert r.headers["Referrer-Policy"] == "no-referrer"
+        assert r.headers["X-Content-Type-Options"] == "nosniff"
+    # 错 sha16 / 错文件名 / 非法扩展名 → 404 + no-store
+    for bad in (
+        f"/v1/app/cn/{'0' * 16}/windows-zh.exe",
+        f"/v1/app/cn/{sha[:16]}/windows-en.exe",
+        f"/v1/app/cn/{sha[:15]}/windows-zh.exe",
+        f"/v1/app/cn/{sha[:16]}/ota-manifest.json",
+    ):
+        r = await client.get(bad, allow_redirects=False)
+        assert r.status == 404 and r.headers["Cache-Control"] == "no-store", bad
+    # 只配 mirror（无 cn_url）且是合法魔搭直链时也可 302
+    (d / "ota-manifest.json").write_text(json.dumps({
+        "windows-zh": {"version": "0.6.4.3+522640", "build": 522640, "file": "windows-zh.exe",
+                       "sha256": sha, "size": len(body), "mirror": ms_url},
+    }))
+    r = await client.get(f"/v1/app/cn/{sha[:16]}/windows-zh.exe", allow_redirects=False)
+    assert r.status == 302 and r.headers["Location"] == ms_url
+    # 非魔搭 cn_url → 404（拒绝开放重定向）
+    (d / "ota-manifest.json").write_text(json.dumps({
+        "windows-zh": {"version": "0.6.4.3+522640", "build": 522640, "file": "windows-zh.exe",
+                       "sha256": sha, "size": len(body), "cn_url": "https://evil.example/api/v1/datasets/a/b/repo?FilePath=stable%2Fwindows-zh.exe"},
+    }))
+    assert (await client.get(f"/v1/app/cn/{sha[:16]}/windows-zh.exe", allow_redirects=False)).status == 404
+    # 本地文件已被换成新版（磁盘 sha256 对不上清单）→ 404
+    (d / "ota-manifest.json").write_text(json.dumps({
+        "windows-zh": {"version": "0.6.4.3+522640", "build": 522640, "file": "windows-zh.exe",
+                       "sha256": sha, "size": len(body), "cn_url": ms_url},
+    }))
+    (d / "windows-zh.exe").write_bytes(body + b"changed")
+    assert (await client.get(f"/v1/app/cn/{sha[:16]}/windows-zh.exe", allow_redirects=False)).status == 404
 
 
 async def test_app_manifest_ios(client, app):

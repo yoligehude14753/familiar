@@ -261,6 +261,10 @@ for k, v in old.items():
 json.dump(out, open(out_p, "w"), ensure_ascii=False, indent=1)
 print("manifest:", {k: ("沿用线上" if (k.startswith("linux") and k not in new) else ("新" if (sa if k.startswith("android") else sm if k.startswith("macos") else sw if k.startswith("windows") else True) else "沿用线上")) + f" {v['build']}" for k, v in out.items()})
 PY
+  DL_JSON="${PAM_DL_JSON:-$WT/site/public/_site/dl.json}"
+  if [[ -f "$DL_JSON" && -f "$WT/ops/attach_cn_mirrors.py" ]]; then
+    python3 "$WT/ops/attach_cn_mirrors.py" --manifest "$OTA_SEND/ota-manifest.json" --dl-json "$DL_JSON" --write
+  fi
 else
   echo "manifest 跳过（无大包，保留线上原 manifest；F117）"
 fi
@@ -301,15 +305,28 @@ MIRROR_WARM_PID=""
 # 国内下载口的本地静态目录（11-16）：隧道和 daheng 出口不稳，让阿里云经隧道回源 111MB 的包会黑洞并占满限连名额（503），所以发版时把包直接放进阿里云静态目录（ops/cn_dl_sync.py）。
 # manifest 里有 mirror 且 MIRROR_STATIC≠0 时：这里先把「本机已有」的包（build/ota、ota-send）后台放进去（--no-fetch，不拉远端），不再起回源预热（预热就是触发回源）；
 # 部署主机上打好的包（Windows / Android）和主链接兜底的部分，等部署完由下面的后台核对步骤（mirror_check_bg.sh 先跑 --cert 再跑 --sync-static）补齐。
+# 仅当 manifest 里存在旧国内下载口镜像（URL path 以 /v1/app/i/ 开头）时才启用旧阿里云静态目录同步 / nginx 预热；魔搭直链与 /v1/app/cn/ 绝不触发
+HAS_LEGACY_MIRROR=0
+if [[ -f "$OTA_SEND/ota-manifest.json" ]] \
+   && python3 -c '
+import json, sys
+from urllib.parse import urlsplit
+def is_legacy(v):
+    if not isinstance(v, dict) or not isinstance(v.get("mirror"), str): return False
+    try: return urlsplit(v["mirror"]).path.startswith("/v1/app/i/")
+    except ValueError: return False
+sys.exit(0 if any(is_legacy(v) for v in json.load(open(sys.argv[1])).values()) else 1)
+' "$OTA_SEND/ota-manifest.json"; then
+  HAS_LEGACY_MIRROR=1
+fi
 MIRROR_STATIC_ON=0
-if [[ "${MIRROR_STATIC:-1}" != 0 && -f ops/cn_dl_sync.py && -x ops/public_cn_dl.sh && -f "$OTA_SEND/ota-manifest.json" ]] \
-   && python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); sys.exit(0 if any(isinstance(v,dict) and v.get("mirror") for v in m.values()) else 1)' "$OTA_SEND/ota-manifest.json"; then
+if [[ "$HAS_LEGACY_MIRROR" == 1 && "${MIRROR_STATIC:-1}" != 0 && -f ops/cn_dl_sync.py && -x ops/public_cn_dl.sh ]]; then
   MIRROR_STATIC_ON=1
   ( bash ops/public_cn_dl.sh --sync-static "$OTA_SEND/ota-manifest.json" --src "$OTA_SEND" --src "$WT/build/ota" --no-fetch > /tmp/pam-mirror-static-pre.log 2>&1 \
       && echo "MIRROR_STATIC_PRE_OK" || echo "MIRROR_STATIC_PRE_PARTIAL（没放全的等部署后后台补）" ) > /dev/null 2>&1 &
   echo "MIRROR_STATIC_START 后台把本机已有的包放进国内静态目录（日志 /tmp/pam-mirror-static-pre.log），不起回源预热"
 fi
-if [[ "${MIRROR_WARM:-1}" == 1 && "$MIRROR_STATIC_ON" != 1 && -f ops/mirror_probe.py && -f "$OTA_SEND/ota-manifest.json" ]]; then
+if [[ "$HAS_LEGACY_MIRROR" == 1 && "${MIRROR_WARM:-1}" == 1 && "$MIRROR_STATIC_ON" != 1 && -f ops/mirror_probe.py && -f "$OTA_SEND/ota-manifest.json" ]]; then
   ( for _w in $(seq 1 "${MIRROR_WARM_TRIES:-160}"); do
       python3 ops/mirror_probe.py check "$OTA_SEND/ota-manifest.json" > /tmp/pam-mirror-warm.log 2>&1 && { echo "MIRROR_WARM_OK 第 ${_w} 次"; exit 0; }
       sleep "${MIRROR_WARM_SLEEP:-15}"
@@ -396,6 +413,19 @@ if [[ -x ops/publish_public.sh ]] && grep -q -- '--site-only' ops/publish_public
     [[ $rc == 0 ]] && break; echo "site-deploy 第 ${_st} 次没过（rc=${rc}）"; sleep 20
   done
   [[ $rc == 0 ]] && echo "SITE_OK" || { echo "SITE_WARN 站点 familiar-site 没部署成功 rc=${rc}（Core 已部署，未回滚；手动补：ops/publish_public.sh --site-only）"; ev site_warn "main@${HEAD_SHA:0:8}" rc="$rc"; RELEASE_WARNS="${RELEASE_WARNS:+$RELEASE_WARNS }site-deploy"; }
+  # 站点刷新 dl.json 后再核一次同 SHA 魔搭镜像；若清单有更新，原子同步到目标机 ~/.pam/dist（同本脚本 244 / 426 行；不触发旧阿里云静态分发）
+  _dl_after="${PAM_DL_JSON:-$WT/site/public/_site/dl.json}"
+  if [[ -f "$OTA_SEND/ota-manifest.json" && -f "$WT/ops/attach_cn_mirrors.py" && -f "$_dl_after" ]]; then
+    _b_sha="$(shasum -a 256 "$OTA_SEND/ota-manifest.json" | awk '{print $1}')"
+    python3 "$WT/ops/attach_cn_mirrors.py" --manifest "$OTA_SEND/ota-manifest.json" --dl-json "$_dl_after" --write
+    _a_sha="$(shasum -a 256 "$OTA_SEND/ota-manifest.json" | awk '{print $1}')"
+    if [[ "$_b_sha" != "$_a_sha" ]]; then
+      ssh -o BatchMode=yes -o ConnectTimeout=15 "$HEYI_HOST" \
+        'cat > ~/.pam/dist/ota-manifest.json.tmp && mv ~/.pam/dist/ota-manifest.json.tmp ~/.pam/dist/ota-manifest.json' \
+        < "$OTA_SEND/ota-manifest.json" \
+        || { echo "SITE_WARN 同步魔搭 OTA 镜像清单到 $HEYI_HOST 失败"; RELEASE_WARNS="${RELEASE_WARNS:+$RELEASE_WARNS }cn-mirror-sync"; }
+    fi
+  fi
 fi
 # 给 AI 助手看的安装文档（/download/ai-*.md）和复制按钮文案（/_site/agent-prompt.js）要外部真能读到、且是本轮这一版：
 # 200、Content-Type 对、和本轮 SHA 逐字节一致。只告警不回滚（Core 已验证），写进最后 RELEASED 那行。main 上有 ops/check_public_docs.sh 才跑
@@ -408,7 +438,7 @@ fi
 # 这里只把 manifest 和探测脚本拷到 ~/.cache，并用 screen 起 mirror_check_bg.sh（窗口默认 40 分钟，重试），
 # 最终结果由它写进 progress 与 /tmp/pam-mirror-final-<版本>.txt；失败只报警并给一行补救命令。预热任务不再被杀，后台检查会接着用缓存。
 # MIRROR_BG=0 恢复同步检查（调试用）。
-if [[ -f ops/mirror_probe.py && -f "$OTA_SEND/ota-manifest.json" ]]; then
+if [[ "$HAS_LEGACY_MIRROR" == 1 && -f ops/mirror_probe.py && -f "$OTA_SEND/ota-manifest.json" ]]; then
   _mv="${DISPLAY_VERSION:-$(tr -d '[:space:]' < VERSION)}"
   mkdir -p "$HOME/.cache/mirror-bg"
   cp "$OTA_SEND/ota-manifest.json" "$HOME/.cache/mirror-bg/manifest-${_mv}.json"; cp ops/mirror_probe.py "$HOME/.cache/mirror-bg/mirror_probe.py"
