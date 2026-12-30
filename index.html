@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Familiar · 拥有统一记忆中心的个人助手</title>
+<link rel="canonical" href="https://yoligehude14753.github.io/familiar/">
+  <meta name="description" content="Familiar 是一款拥有统一记忆中心的个人助手。它汇集分散在不同设备、对话和工具中的记忆，帮你理清信息、协调安排、用好手边的工具，让生活和工作更顺畅。">
+<link rel="icon" href="media/icon.png"><link rel="stylesheet" href="style.css?v=27">
+</head>
+<body>
+<canvas class="light" aria-hidden="true"></canvas>
+<header><div class="wrap nav">
+<a href="#home" aria-label="Familiar 首页"><img class="docIcon" alt="" src="media/icon.png"><img src="media/wordmark.svg" class="brand" alt="Familiar"></a>
+<a class="docHome" href="#home">返回首页</a>
+<div class="header-right"><a class="switchLang" href="?lang=en" hreflang="en" lang="en">EN</a><a class="repo" href="https://github.com/yoligehude14753/familiar" target="_blank" rel="noopener" aria-label="GitHub 仓库" title="GitHub"><svg viewBox="0 0 24 24" width="22" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.79 23.39c.6.11.82-.26.82-.58v-2.23c-3.34.73-4.04-1.42-4.04-1.42-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.21.09 1.84 1.24 1.84 1.24 1.07 1.84 2.81 1.31 3.5 1 .1-.78.42-1.31.76-1.61-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.51 11.51 0 0 1 6 0c2.29-1.55 3.29-1.23 3.29-1.23.66 1.66.25 2.88.12 3.18a4.65 4.65 0 0 1 1.24 3.22c0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22v3.3c0 .32.22.7.83.58A12 12 0 0 0 12 .5Z"/></svg></a><a class="dark primary" href="#download" data-download>下载 Familiar</a></div>
+</div></header>
+<main>
+<section class="hero" id="home">
+<div class="sky"><div class="veil"></div></div>
+<div class="intro">
+<h1><span class="identity"><img class="hero-word" alt="Familiar" src="media/wordmark.svg"><button class="chick" type="button" aria-label="和 mili 打招呼"><img src="media/idle.webp" alt=""></button></span></h1>
+<p class="about"><strong class="tag">Familiar 是一款拥有<span class="phrase">统一记忆中心</span>的个人助手</strong><span>它汇集分散在不同设备、对话和工具中的记忆，<span class="phrase">帮你理清信息、</span>协调安排、<span class="phrase">用好手边的工具，</span>让生活和工作更顺畅。</span></p>
+<div class="platforms" aria-label="选择下载平台"></div>
+<button class="quick" data-start><i data-i="BookOpen"></i>Quick Start</button>
+</div>
+<a class="explore" href="#agents" aria-label="查看功能"><i data-i="ChevronDown"></i></a>
+</section>
+<div class="wrap" id="features"></div>
+<section id="faq" class="wrap faq"><div><h2>常见问题</h2><button data-start class="quick"><i data-i="BookOpen"></i>快速上手指南</button></div><div class="questions"></div></section>
+<section class="end" id="mili">
+<button type="button" class="bye" aria-label="给 Mili 换装" aria-describedby="mili-look" title="给 Mili 换装">
+  <span class="costume"><img src="media/miliLooks.webp" width="840" height="1712" loading="lazy" decoding="async" alt="" draggable="false"></span>
+</button>
+<span id="mili-look" role="status" aria-atomic="true">第 1 套，共 8 套。原味白壳，抬脚欢呼</span>
+<h2>带 Mili 回家</h2>
+<a class="dark primary" href="#download" data-download><i data-i="Download"></i>现在下载</a>
+</section>
+</main>
+<article id="download" tabindex="-1" hidden></article>
+<article class="guide" hidden tabindex="-1" lang="zh-CN" id="privacy">
+<div class="guideBar"><span>隐私说明</span><a class="lang" href="#privacy-en">English</a></div>
+<h1>Familiar 隐私政策</h1>
+<p class="body">生效日期：2026-12-10</p>
+<p class="body">Familiar 是一个连接<b>你自己的 Familiar 服务器</b>的客户端。你的聊天、记忆，以及你发给它的资料，都存在你自己的服务器上，不在我们的服务器上。下面按数据实际怎么流动，说明 iPhone 上（浏览器里的网页版）会用到什么、发到哪里、我们存什么、怎么删除。</p>
+<h2>一、先说清楚几个角色</h2>
+<ul>
+<li><b>你的服务器</b>：运行在你自己的电脑上，或者你租的云主机上的 Familiar 服务器。网页版和客户端拿到的数据都发给它，也存在它上面。它由你管理，我们登录不了。</li>
+<li><b>模型服务</b>：你在「设置 › 模型」里配置的 AI 模型。可以是你填了 API 密钥的模型来源，也可以是你电脑或服务器上的本机模型，或者朋友通过算力链接分享给你的算力。你的服务器会把对话和完成任务需要的资料发给它，用来生成回答。</li>
+<li><b>我们</b>：Familiar 的开发者。我们运营下载站（familiar.yoliyoli.uk）、连接通道和共享算力通道（都部署在 Cloudflare 上）。我们不运营你的服务器，也不替你提供模型服务。</li>
+</ul>
+<h2>二、iPhone 上怎么用</h2>
+<p class="body">iPhone 上用<b>浏览器里的网页版</b>：用 Safari 打开你服务器的地址（或者 familiar.yoliyoli.uk），登录后就在浏览器里聊。网页版由你自己的服务器提供，我们不代管页面里的内容，也没有「设置 › Familiar」那一栏可以开关权限。</p>
+<p class="body">之前装过 TestFlight 旧包的，那个 App 用到的系统权限（通知、相机、麦克风、相册、通讯录等）写在安装文档里，以安装文档「iPhone」一节的权限说明为准；这一页只写网页版。</p>
+<h2>三、网页版会向浏览器要什么</h2>
+<ul>
+<li><b>通知</b>：只有你在页面里主动点「允许通知」时才申请。允许后，页面开着时可以把审批和提醒以浏览器通知的形式弹出来。我们不读你设备上的其它通知，也拿不到推送令牌。</li>
+<li><b>相机</b>：只有你点「扫码加入」时才申请，用来扫你服务器上显示的二维码完成连接。不扫码不开相机，也不录像。</li>
+<li><b>麦克风</b>：只有你点语音输入时才申请。语音在这台设备上或你的服务器上转成文字；录音不保存，不发给模型服务，也不发给我们。</li>
+<li><b>剪贴板</b>：只有你点「复制」，或者自己粘贴算力链接、加入链接时才读写，浏览器会给出提示。</li>
+<li><b>文件</b>：你在对话里挑一张图或一个文件发送时，才读你选的那一个。不清点、不上传你设备上别的照片和文件。</li>
+<li><b>浏览器的本地存储</b>：页面用浏览器自己的本地存储记住界面设置（比如深浅色）、你服务器的地址、算力链接的已查看和已拒绝记录，以及一个随机生成的设备编号。清掉这个站点的数据或卸载浏览器就没了。</li>
+</ul>
+<h2>四、网页版不读取什么</h2>
+<p class="body">下面这些在 iPhone 网页版里<b>不读取、不采集</b>：它只是浏览器里的一个页面，拿不到这些系统权限。</p>
+<ul>
+<li>系统<b>通讯录</b>、<b>日历</b>、<b>提醒事项</b>：不读，也不写。</li>
+<li><b>相册</b>：只有你在文件选择里挑出来的那一张图片会被发送；相册里其它照片不读、不清点。</li>
+<li><b>位置</b>：不申请定位权限，不采集前台位置，更没有后台位置；页面关掉就不再运行。</li>
+<li><b>健康数据</b>、<b>屏幕内容</b>、别的 App 里的内容：不读取。网页版不能截屏，也不能替你操作别的 App。</li>
+<li><b>面容 ID</b>、系统钥匙串：网页版不用。</li>
+</ul>
+<p class="body">Mac 版、Windows 版、Android 版装上以后，用到什么权限由系统在需要时问你；本节只写 iPhone 网页版这一种。</p>
+<h2>五、数据发到哪里</h2>
+<ul>
+<li><b>你的服务器</b>：上面这些内容都发到这里、存在这里。网页版身就是你服务器上的页面，浏览器直接和你的服务器通信；从 familiar.yoliyoli.uk 打开时，页面和请求由我们的连接通道转到你的服务器，通道只转发、不存内容，经通道时两边是端到端加密的（Noise 协议），通道看到的是密文。</li>
+<li><b>你配置的模型服务</b>：你的服务器会把对话、需要用到的记忆和资料、你放进去的图片，发给你配置的模型服务。它们怎么处理这些数据，按它们各自的隐私政策。</li>
+<li><b>朋友分享的算力</b>：你用朋友给的算力链接时，请求会经我们的共享算力通道转到朋友的服务器，再由朋友的服务器发给他的模型服务。这段不是端到端加密的：通道转发时在内存里经手请求和回答的内容，但不保存；朋友的服务器技术上能看到内容。请只使用你信任的人分享的算力。</li>
+<li><b>推送</b>：iPhone 网页版靠浏览器通知，页面关着就收不到，也不经 Apple 推送服务（APNs）。其它设备上的通知由你的服务器经系统推送服务发出。</li>
+<li><b>下载站和更新检查</b>：你打开下载站、下载安装包时，我们和 Cloudflare 会收到 IP 地址、浏览器类型等普通访问日志。你的服务器每天会到下载站查一次有没有新版本，这个请求不带你的数据。iPhone 网页版没有安装包，也没有更新检查：刷新页面拿到的就是你服务器上的最新版本。</li>
+</ul>
+<h2>六、我们存什么、不存什么</h2>
+<ul>
+<li><b>不存</b>：你的聊天、记忆、照片、文件、位置、健康数据、屏幕内容。Familiar 没有账号系统，我们也拿不到你服务器的登录凭证。</li>
+<li><b>存</b>：连接通道存你的服务器的编号、认领时间，以及有效期 1 天的加入链接。共享算力通道存分享设置、算力链接的哈希、使用者的设备编号和用量（额度），用来执行额度限制。下载站有 Cloudflare 的访问日志。</li>
+<li>网页版里的「报告问题」只存在你自己的服务器上，不会发给我们。</li>
+<li>我们不出售数据，不做广告，页面里没有第三方统计或广告脚本。</li>
+</ul>
+<h2>七、怎么删除</h2>
+<ul>
+<li><b>你服务器上的数据</b>：在 设置 › 数据控制 里可以导出全部数据或重置；在数据源页可以删除某一个来源的数据；移除一台设备时，会一并删除它的推送令牌。不再使用时，删除服务器的数据目录，或者在云主机提供方那边释放云主机。</li>
+<li><b>浏览器里的数据</b>：在 Safari 里清掉这个站点的数据（设置 › Safari › 高级 › 网站数据），页面记下的设置、服务器地址和那个设备编号就没了。</li>
+<li><b>撤回授权</b>：在 Safari 的网站设置里随时关掉相机、麦克风、通知；关掉后页面不再申请。</li>
+<li><b>我们通道上的记录</b>：写信给我们（见下文），我们会删除与你有关的通道记录。共享算力通道的用量记录只留执行额度限制所需的最短时间，之后删除。</li>
+<li><b>模型服务那边</b>：已经发给模型服务的内容，按它们各自的政策删除。</li>
+</ul>
+<h2>八、未成年人</h2>
+<p class="body">Familiar 不面向 14 岁以下的儿童。如果你认为有儿童在使用 Familiar，请联系我们。</p>
+<h2>九、政策更新</h2>
+<p class="body">本政策更新时，我们会修改本页的生效日期；有重大变化时，也会在页面里告诉你。</p>
+<h2>十、联系我们</h2>
+<p class="body"><a href="mailto:anyutianmin@gmail.com">anyutianmin@gmail.com</a></p>
+<p class="body">Familiar 由个人开发者维护；上面的邮箱是唯一联系方式。</p>
+<div class="foot">Familiar · <a href="#download">下载</a></div>
+</article>
+<article class="guide" hidden tabindex="-1" lang="en" id="privacy-en">
+<div class="guideBar"><span>Privacy</span><a class="lang" href="#privacy">中文</a></div>
+<h1>Familiar Privacy Policy</h1>
+<p class="body">Effective date: 2026-12-10</p>
+<p class="body">Familiar is a client that connects to <b>your own Familiar server</b>. Your chats, memory, and the material you send it are stored on your own server, not on ours. This page follows how the data actually moves: what it uses in your browser on an iPhone, where it goes, what we keep, and how to delete it.</p>
+<h2>1. Who is who</h2>
+<ul>
+<li><b>Your server</b>: the Familiar server running on your own computer or on a cloud server you rent. Everything this page and the apps get is sent to it and stored there. You manage it; we can’t log in to it.</li>
+<li><b>Model service</b>: the AI model you set up in Settings › Models. It can be a provider you gave an API key to, a local model on your computer or server, or compute a friend shared with you through a compute link. Your server sends it your conversation and the material it needs to answer.</li>
+<li><b>We</b>: the developer of Familiar. We run the download site (familiar.yoliyoli.uk), the connection channel, and the compute-sharing channel, all on Cloudflare. We don’t run your server and don’t provide your model service.</li>
+</ul>
+<h2>2. How you use it on an iPhone</h2>
+<p class="body">On an iPhone you use <b>Familiar in your browser</b>: open your server’s address (or familiar.yoliyoli.uk) in Safari, sign in, and chat there. The page is served by your own server; we don’t host what is on it, and there is no Settings › Familiar row to switch permissions on or off.</p>
+<p class="body">If you are still on an older TestFlight build, the system permissions that app uses (notifications, camera, microphone, photos, contacts and so on) are documented in the install document, section “iPhone”; this page describes only what the page in your browser does.</p>
+<h2>3. What this page asks the browser for</h2>
+<ul>
+<li><b>Notifications</b>: only when you tap “Allow notifications” on the page. Once allowed, the page can show approvals and reminders as browser notifications while it is open. We don’t read other notifications on your device, and we don’t get a push identifier.</li>
+<li><b>Camera</b>: only when you tap “Scan to join”, to scan the QR code your server shows and connect. No scan, no camera, and nothing is recorded.</li>
+<li><b>Microphone</b>: only when you tap voice input. Speech is turned into text on the device or on your server; recordings aren’t saved, and aren’t sent to the model service or to us.</li>
+<li><b>Clipboard</b>: read or written only when you tap “Copy” or paste a compute link or join link yourself; the browser tells you when it happens.</li>
+<li><b>Files</b>: when you pick an image or a file in a chat, only the one you picked is read. Other photos and files on your device are not listed or uploaded.</li>
+<li><b>Browser local storage</b>: the page uses the browser’s own storage to remember interface settings (such as light or dark), your server’s address, which compute links you have seen or declined, and a randomly generated device ID. Clearing this site’s data or uninstalling the browser removes them.</li>
+</ul>
+<h2>4. What this page does not read</h2>
+<p class="body">None of the following is <b>read or collected</b> by the page on an iPhone: it is only a page in a browser and has no such system permission.</p>
+<ul>
+<li>System <b>Contacts</b>, <b>Calendar</b> and <b>Reminders</b>: not read, not written.</li>
+<li><b>Photo library</b>: only the one image you pick in the file picker is sent; other photos are not read or listed.</li>
+<li><b>Location</b>: no location permission is requested, no foreground location is collected, and there is no background location; the page stops running when you close it.</li>
+<li><b>Health data</b>, <b>screen content</b>, content in other apps: not read. This page cannot capture the screen and cannot act inside other apps for you.</li>
+<li><b>Face ID</b> and the system keychain: not used by the page.</li>
+</ul>
+<p class="body">Once the Mac, Windows or Android app is installed, the system asks you for whatever it needs at the time it is needed; this section covers only the page you open on an iPhone.</p>
+<h2>5. Where the data goes</h2>
+<ul>
+<li><b>Your server</b>: everything above goes here and is stored here. The page is served by your server, so the browser talks to your server directly; when you open it from familiar.yoliyoli.uk, the page and requests are forwarded to your server by our connection channel, which only forwards and stores nothing, and over the channel the two sides use end-to-end encryption (the Noise protocol), so the channel sees ciphertext.</li>
+<li><b>The model service you set up</b>: your server sends it the conversation, the memory and material needed, and the images you put in. What they do with it is governed by their own privacy policies.</li>
+<li><b>Compute shared by a friend</b>: when you use a compute link a friend gave you, requests go through our compute-sharing channel to your friend’s server, which sends them to their model service. This path is not end-to-end encrypted: the channel handles the request and reply in memory while forwarding them but doesn’t store them, and your friend’s server can technically see the content. Only use compute shared by people you trust.</li>
+<li><b>Notifications</b>: on an iPhone, notifications come from the browser and stop once the page is closed; nothing goes through the Apple Push Notification service (APNs). Notifications on other devices are sent by your server through the system push service.</li>
+<li><b>Download site and update checks</b>: when you visit the download site or download an installer, we and Cloudflare receive ordinary access logs such as your IP address and browser type. Your server checks the download site once a day for a new version; that request carries none of your data. There is no iPhone installer and no update check: reloading the page gives you the current version on your server.</li>
+</ul>
+<h2>6. What we keep and what we don’t</h2>
+<ul>
+<li><b>We don’t keep</b> your chats, memory, photos, files, location, health data or screen content. Familiar has no accounts, and we don’t have your server’s login credentials.</li>
+<li><b>We keep</b>: on the connection channel, your server’s ID, when it was claimed, and join links that expire after 1 day. On the compute-sharing channel, the share settings, a hash of each compute link, and the device IDs and credit usage of people using a share, to enforce limits. On the download site, Cloudflare access logs.</li>
+<li>“Report an issue” in this page is stored only on your own server and is not sent to us.</li>
+<li>We don’t sell data, don’t advertise, and the page contains no third-party analytics or advertising scripts.</li>
+</ul>
+<h2>7. Deleting your data</h2>
+<ul>
+<li><b>On your server</b>: in Settings › Data controls you can export everything or reset. On the Sources page you can delete data from a single source. Removing a device also deletes its push identifier. When you stop using Familiar, delete the server’s data directory or release the cloud server at your provider.</li>
+<li><b>In the browser</b>: clear this site’s data in Safari (Settings › Safari › Advanced › Website Data) and the settings, server address and device ID the page kept are gone.</li>
+<li><b>Withdrawing permission</b>: turn camera, microphone or notifications off any time in Safari’s website settings; the page then stops asking.</li>
+<li><b>Our channel records</b>: email us (below) and we’ll delete channel records about you. Compute-sharing usage records are kept only as long as needed to enforce limits, then deleted.</li>
+<li><b>At the model service</b>: content already sent to a model service is deleted under its own policy.</li>
+</ul>
+<h2>8. Children</h2>
+<p class="body">Familiar is not intended for children under 14. If you believe a child is using Familiar, please contact us.</p>
+<h2>9. Changes</h2>
+<p class="body">When this policy changes, we update the effective date on this page. For significant changes, we’ll also tell you on the page.</p>
+<h2>10. Contact</h2>
+<p class="body"><a href="mailto:anyutianmin@gmail.com">anyutianmin@gmail.com</a></p>
+<p class="body">Familiar is maintained by an individual developer; the email address above is the only contact.</p>
+<div class="foot">Familiar · <a href="#download">Download</a></div>
+</article>
+<article class="guide" hidden tabindex="-1" lang="zh-CN" id="hosting">
+<div class="guideBar"><span>主机部署</span><a class="lang" href="#hosting-en">English</a></div>
+<h1>买一台云主机给 Familiar 用</h1>
+<p>Familiar 要在一台一直开着的机器上运行：你的聊天、记忆和要它替你做的事都在那台机器上。没有自己的服务器时，买一台云主机就行，不需要懂运维。</p><h2>要什么样的</h2><dl><dt>系统</dt><dd>64 位 Linux，Ubuntu 22.04 / 24.04 或 Debian 12 最省事。</dd><dt>配置</dt><dd>最少 2 核、4 GB 内存、20 GB 硬盘；要用云电脑浏览器办事的话，内存再给多一点更稳。</dd><dt>显卡</dt><dd>没有也行：模型可以用你填的 API，或朋友分享的算力链接。有 NVIDIA 显卡的话，Familiar 会帮你在上面装本机模型。</dd><dt>网络</dt><dd>能访问外网就行，不用开放任何端口、不用买域名：App 经 Familiar 通道连它。</dd><dt>登录方式</dt><dd>记下它的公网 IP、ssh 用户名（常见是 root 或 ubuntu）和密码；有 sudo 权限的账号最好。</dd></dl><h2>买好之后</h2><p>回到 Familiar，选「接上我的服务器」，填上 ssh 地址（例如 <b>root@203.0.113.10</b>）和密码，Familiar 会把自己装上去并连好，大约几分钟。</p><p>也可以让电脑上的 AI 助手帮你装：<a href="#download-ai">复制安装说明</a>。</p><h2>注意</h2><p>云主机按月或按量收费，费用由你和云主机提供方结算，Familiar 不经手。不用了记得在云主机提供方那边释放或退订。</p>
+<div class="foot">Familiar · <a href="#download">下载</a> · <a href="https://familiar.yoliyoli.uk/s">收到算力链接？</a></div>
+</article>
+<article class="guide" hidden tabindex="-1" lang="en" id="hosting-en">
+<div class="guideBar"><span>Hosting</span><a class="lang" href="#hosting">中文</a></div>
+<h1>Get a cloud server for Familiar</h1>
+<p>Familiar needs a machine that stays on to run on: your chats, memory and the things you ask it to do live on that machine. If you don’t have a server, rent a cloud server. No ops experience needed.</p><h2>What to get</h2><dl><dt>System</dt><dd>64-bit Linux. Ubuntu 22.04 / 24.04 or Debian 12 is easiest.</dd><dt>Size</dt><dd>At least 2 CPU cores, 4 GB RAM, 20 GB disk; add more RAM if you use the cloud browser.</dd><dt>GPU</dt><dd>Optional: models can come from an API you add or a compute link a friend shares. With an NVIDIA GPU, Familiar can install a local model on it.</dd><dt>Network</dt><dd>It just needs internet access. No open ports or domain needed: the app reaches it through the Familiar channel.</dd><dt>Login</dt><dd>Note its public IP, ssh user (often root or ubuntu) and password. An account with sudo is best.</dd></dl><h2>After you buy it</h2><p>Go back to Familiar, choose “Connect my server”, enter the ssh address (for example <b>root@203.0.113.10</b>) and password. Familiar installs itself there and connects in a few minutes.</p><p>Or let an AI assistant on your computer do it: <a href="#download-ai">copy the setup instructions</a>.</p><h2>Note</h2><p>Cloud servers are billed monthly or by usage, between you and the provider; Familiar doesn’t handle payment. When you stop using it, release it at your provider.</p>
+<div class="foot">Familiar · <a href="#download">Download</a> · <a href="https://familiar.yoliyoli.uk/s">Got a compute link?</a></div>
+</article>
+<footer class="wrap"><a href="#home" aria-label="回到顶部"><img class="brand" src="media/wordmark.svg" alt="Familiar"></a>
+<div><a href="https://github.com/yoligehude14753/familiar">GitHub</a><a href="#privacy">隐私说明</a><a href="#hosting">主机部署</a><a href="https://www.gnu.org/licenses/gpl-3.0.html">开源许可</a></div>
+</footer>
+<dialog aria-labelledby="modal-title"><button class="close" data-i="X" aria-label="关闭"></button><div id="modal"></div></dialog>
+<script src="language.js?v=3"></script><script src="wardrobe.js?v=2"></script>
+<script src="icons.js?v=18"></script><script src="download.js?v=1"></script><script src="app.js?v=26"></script><script src="light.js?v=8"></script>
+</body></html>
