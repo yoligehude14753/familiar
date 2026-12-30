@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://yoligehude14753.github.io/familiar/sitemap.xml
+Sitemap: https://yoligehude14753.github.io/familiar/sitemap-familiar.xml
