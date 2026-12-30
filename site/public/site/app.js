@@ -1,6 +1,6 @@
 const $=(s,p=document)=>p.querySelector(s),all=(s,p=document)=>[...p.querySelectorAll(s)]
 const icon=n=>'<i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+icons[n]+'</svg></i>'
-const repo='https://github.com/yoligehude14753/familiar',version='v0.6.4.2',release=repo+'/releases/download/'+version+'/', readme=repo+(en?'/blob/HEAD/README.md':'/blob/HEAD/README.zh-CN.md')
+const repo='https://github.com/yoligehude14753/familiar',version='v0.6.4.3',release=repo+'/releases/download/'+version+'/', readme=repo+(en?'/blob/HEAD/README.md':'/blob/HEAD/README.zh-CN.md')
 const platforms=[
 ['macOS',tr('zh-','en-')+version+'.app.zip',tr('Apple 芯片 · macOS 14+','Apple silicon · macOS 14+'),'<path d="M17.9 12.7c0-2.8 2.3-4.2 2.4-4.3a5.2 5.2 0 0 0-4.1-2.2c-1.7-.2-3.4 1-4.3 1s-2.3-1-3.8-1c-2 0-3.9 1.2-4.9 3-2.1 3.7-.5 9 1.5 12 .9 1.3 2 2.7 3.5 2.5 1.4-.1 1.9-.9 3.7-.9s2.3.9 3.8.9c1.6-.1 2.6-1.4 3.5-2.8 1.1-1.5 1.6-3 1.6-3.1-.1 0-2.9-1.1-2.9-5.1ZM15.1 4.3A5.6 5.6 0 0 0 16.4.2a5.7 5.7 0 0 0-3.7 1.9 5.3 5.3 0 0 0-1.3 3.9 4.6 4.6 0 0 0 3.7-1.7Z"/>'],
 ['Windows',tr('windows-zh-','windows-en-')+version+'.exe','Windows 10 / 11 · x64','<path d="M1 2h10v10H1zm11.5 0h10v10h-10zM1 13.5h10v10H1zm11.5 0h10v10h-10z" transform="translate(0 -1) scale(.98)"/>'],

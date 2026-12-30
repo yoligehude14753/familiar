@@ -1,72 +1,72 @@
 {
  "ready": true,
- "updated": "2026-12-30T06:49:15+0800",
- "version": "0.6.4.2",
- "build": 522639,
+ "updated": "2026-12-30T09:46:30+0800",
+ "version": "0.6.4.3",
+ "build": 522640,
  "mac": {
   "zh": {
-   "file": "Familiar-zh-v0.6.4.2.app.zip",
-   "version": "0.6.4.2",
-   "build": 522639,
-   "size": 62019937,
-   "sha256": "87a4a5a531604baae79a82af8905968044975e0a97c566f13c72c95cecdefb61",
-   "url": "https://familiar.yoliyoli.uk/v1/app/i/87a4a5a531604baa/macos-zh.zip",
+   "file": "Familiar-zh-v0.6.4.3.app.zip",
+   "version": "0.6.4.3",
+   "build": 522640,
+   "size": 62059534,
+   "sha256": "979f56f4cf7f1cb6005a5fafe0b4c607945f9c0525d496fe93dcd6a16e1971f2",
+   "url": "https://familiar.yoliyoli.uk/v1/app/i/979f56f4cf7f1cb6/macos-zh.zip",
    "cn_url": "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fmacos-zh.zip",
-   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.2/Familiar-zh-v0.6.4.2.app.zip"
+   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.3/Familiar-zh-v0.6.4.3.app.zip"
   },
   "en": {
-   "file": "Familiar-en-v0.6.4.2.app.zip",
-   "version": "0.6.4.2",
-   "build": 522639,
-   "size": 62045017,
-   "sha256": "73df1be4ff58e0d903dcc483f0e2b66df455820327c3e65d06adde57011427c7",
-   "url": "https://familiar.yoliyoli.uk/v1/app/i/73df1be4ff58e0d9/macos-en.zip",
+   "file": "Familiar-en-v0.6.4.3.app.zip",
+   "version": "0.6.4.3",
+   "build": 522640,
+   "size": 62084728,
+   "sha256": "d98a4d89c0cf3dcb0333beba9414b1981fac41ca834cd12b7cf0b7cfe70d45f7",
+   "url": "https://familiar.yoliyoli.uk/v1/app/i/d98a4d89c0cf3dcb/macos-en.zip",
    "cn_url": "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fmacos-en.zip",
-   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.2/Familiar-en-v0.6.4.2.app.zip"
+   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.3/Familiar-en-v0.6.4.3.app.zip"
   }
  },
  "windows": {
   "zh": {
-   "file": "Familiar-windows-zh-v0.6.4.2.exe",
-   "version": "0.6.4.2",
-   "build": 522639,
-   "size": 261482886,
-   "sha256": "922e732e0318e0e7c591c778f6b2d01b82bb6570adace79e6cc2ba2a9de90d18",
-   "url": "https://familiar.yoliyoli.uk/v1/app/i/922e732e0318e0e7/windows-zh.exe",
+   "file": "Familiar-windows-zh-v0.6.4.3.exe",
+   "version": "0.6.4.3",
+   "build": 522640,
+   "size": 261507070,
+   "sha256": "f652f034f43a928501d155cda2692299480394cfec48451b9e070bcc560f97c8",
+   "url": "https://familiar.yoliyoli.uk/v1/app/i/f652f034f43a9285/windows-zh.exe",
    "cn_url": "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fwindows-zh.exe",
-   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.2/Familiar-windows-zh-v0.6.4.2.exe"
+   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.3/Familiar-windows-zh-v0.6.4.3.exe"
   },
   "en": {
-   "file": "Familiar-windows-en-v0.6.4.2.exe",
-   "version": "0.6.4.2",
-   "build": 522639,
-   "size": 261473600,
-   "sha256": "b1da8c36ad77b77f87bca2fe5a84b72a355e9bd81acd1182803335ac9be60ef2",
-   "url": "https://familiar.yoliyoli.uk/v1/app/i/b1da8c36ad77b77f/windows-en.exe",
+   "file": "Familiar-windows-en-v0.6.4.3.exe",
+   "version": "0.6.4.3",
+   "build": 522640,
+   "size": 261497326,
+   "sha256": "a55413b5b931611406f9ce0dc58844c4bd48ae89929581f68df41627284b8526",
+   "url": "https://familiar.yoliyoli.uk/v1/app/i/a55413b5b9316114/windows-en.exe",
    "cn_url": "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fwindows-en.exe",
-   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.2/Familiar-windows-en-v0.6.4.2.exe"
+   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.3/Familiar-windows-en-v0.6.4.3.exe"
   }
  },
  "android": {
   "cn": {
-   "file": "Familiar-android-cn-v0.6.4.2.apk",
-   "version": "0.6.4.2",
-   "build": 522639,
-   "size": 54857669,
-   "sha256": "85806ae52f469292b5451fd267208abaade282da9010ba5a1c0a2574efd84d94",
-   "url": "https://familiar.yoliyoli.uk/v1/app/i/85806ae52f469292/android-cn.apk",
+   "file": "Familiar-android-cn-v0.6.4.3.apk",
+   "version": "0.6.4.3",
+   "build": 522640,
+   "size": 54857756,
+   "sha256": "7427de4db38e92261ac5500ab6a71d91d4bac97304ca39e6774522379c754e06",
+   "url": "https://familiar.yoliyoli.uk/v1/app/i/7427de4db38e9226/android-cn.apk",
    "cn_url": "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fandroid-cn.apk",
-   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.2/Familiar-android-cn-v0.6.4.2.apk"
+   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.3/Familiar-android-cn-v0.6.4.3.apk"
   },
   "global": {
-   "file": "Familiar-android-en-v0.6.4.2.apk",
-   "version": "0.6.4.2",
-   "build": 522639,
-   "size": 54841285,
-   "sha256": "b8dac8ff8eba6e9f77b75c01d34a6140abcdc31b1885005d2b026ac66a915cb1",
-   "url": "https://familiar.yoliyoli.uk/v1/app/i/b8dac8ff8eba6e9f/android-global.apk",
+   "file": "Familiar-android-en-v0.6.4.3.apk",
+   "version": "0.6.4.3",
+   "build": 522640,
+   "size": 54841372,
+   "sha256": "a1e0b09d32470d0ae0576be5b9f2dff82927b02b5efc6ce3377dc8998124da02",
+   "url": "https://familiar.yoliyoli.uk/v1/app/i/a1e0b09d32470d0a/android-global.apk",
    "cn_url": "https://www.modelscope.cn/api/v1/datasets/yoligehude/familiar-releases/repo?Revision=master&FilePath=stable%2Fandroid-global.apk",
-   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.2/Familiar-android-en-v0.6.4.2.apk"
+   "github_url": "https://github.com/yoligehude14753/familiar/releases/download/v0.6.4.3/Familiar-android-en-v0.6.4.3.apk"
   }
  }
 }
