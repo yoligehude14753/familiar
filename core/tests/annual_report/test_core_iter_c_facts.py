@@ -687,6 +687,102 @@ def test_p3_shows_the_timed_message_above_the_skyline(lang, date, marks):
           q.scrollWidth <= q.clientWidth && q.scrollHeight <= q.clientHeight""", shown)
 
 
+@pytest.mark.parametrize(
+    ("lang", "marks", "short_msg", "long_msg"),
+    [
+        (
+            "zh",
+            "「」",
+            "现在把1做完吧",
+            "Familiar 把年报第三页凌晨五点这条超长的排查记录完整留在天际线上方不要塌缩成省略号" * 2,
+        ),
+        (
+            "en",
+            "“”",
+            "Check the layout again",
+            ("Familiar keeps the late-night prompt visible above the skyline on Android narrow screens without collapsing. " * 2).strip(),
+        ),
+    ],
+)
+def test_p3_night_quote_survives_android_noto_zoom_tall_fonts_and_no_pageerror(
+    lang: str, marks: str, short_msg: str, long_msg: str,
+) -> None:
+    data = _complete_census(lang)
+    night = data["activity"]["latest_night"] = {
+        "date": "2026-11-26", "local_time": "05:00", "agent": "DSH",
+        "project": "零散记录/未归到具名项目",
+    }
+    profiles = (
+        ("android_noto_cjk", "116%", "28.8%", False),
+        ("extreme_175em", "135%", "40%", False),
+        ("extreme_overflow_fallback", "110%", "220%", True),
+    )
+    with _chromium() as browser:
+        page = browser.new_page(viewport={"width": 263, "height": 468}, offline=True, reduced_motion="reduce")
+        errors: list[str] = []
+        page.on("pageerror", lambda err: errors.append(str(err)))
+
+        for name, ascent, descent, expect_css_fallback in profiles:
+            style = (
+                "<style>"
+                "@font-face{"
+                'font-family:"SimAndroidFont";'
+                'src:local("PingFang SC"),local("Hiragino Sans GB"),local("Noto Sans CJK SC"),'
+                'local("Microsoft YaHei"),local("Arial"),local("DejaVu Sans"),local("Liberation Sans"),local("Helvetica");'
+                f"ascent-override:{ascent};descent-override:{descent};line-gap-override:0%;"
+                "}"
+                "html{zoom:2.75}"
+                "html body #deck{width:100%;height:100%;transform:none}"
+                "#deck .slide:not(.active){display:none}"
+                '#p3-quote{font-family:"SimAndroidFont",sans-serif}'
+                "</style>"
+            )
+            for is_long, msg in ((False, short_msg), (True, long_msg)):
+                night["text"] = msg
+                errors.clear()
+                doc = render.render_html(data, {}, lang=lang).replace("</head>", style + "</head>")
+                page.set_content(doc)
+                assert errors == [], (name, errors)
+                assert page.locator("#p1.active").is_visible()
+                assert page.locator("#p3-quote").evaluate("q => q.clientWidth") == 0
+                page.evaluate("() => window.postMessage({pam: 'annual-report-screen', screen: 3}, '*')")
+                page.locator("#p3.active").wait_for()
+                page.evaluate("() => document.fonts ? document.fonts.ready : Promise.resolve()")
+                assert errors == [], (name, errors)
+
+                card = page.locator("#p3.active .card")
+                shown = card.locator("#p3-quote").text_content() or ""
+                assert shown not in ("", "「…」", "“…”"), (name, shown)
+                assert len(shown) > 3, (name, shown)
+                if expect_css_fallback:
+                    assert shown == marks[0] + msg + marks[1], (name, shown)
+                elif is_long:
+                    assert shown.startswith(marks[0] + msg[:8]) and shown.endswith("…" + marks[1]), (name, shown)
+                    assert msg.startswith(shown[1:-2]), (name, shown)
+                else:
+                    assert shown == marks[0] + msg + marks[1], (name, shown)
+
+                geom = card.evaluate("""card => {
+                  const rect = s => card.querySelector(s).getBoundingClientRect();
+                  const q = card.querySelector('#p3-quote');
+                  const top = rect('.top'), brand = rect('.brand');
+                  const cs = getComputedStyle(q);
+                  const lh = parseFloat(cs.lineHeight);
+                  const qRect = q.getBoundingClientRect();
+                  return {
+                    lh,
+                    ch: q.clientHeight,
+                    twoLineOk: q.clientHeight <= 2 * lh + 1,
+                    belowBrand: brand.bottom < top.top,
+                    aboveSkyline: ['.moon', '.city', '.mili'].every(s => top.bottom < rect(s).top),
+                    visible: cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0 && qRect.width > 0 && qRect.height > 0,
+                  };
+                }""")
+                assert geom["twoLineOk"] and geom["belowBrand"] and geom["aboveSkyline"] and geom["visible"], (name, is_long, geom)
+                box = card.locator("#p3-quote").bounding_box()
+                assert box is not None and box["width"] > 0 and box["height"] > 0, (name, is_long, box)
+
+
 def test_partial_bill_rendered_p3_and_p2_do_not_show_raw_tokens_or_shares() -> None:
     census = _partial_census("zh")
     story = nar.build(census, lang="zh")

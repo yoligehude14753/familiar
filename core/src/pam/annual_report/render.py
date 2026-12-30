@@ -800,7 +800,8 @@ def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[s
     if text.count(COPY_PLACEHOLDER) != 1:
         raise RuntimeError(f"模板里的文案注入点必须恰好出现一次：{COPY_PLACEHOLDER}")
     language = payload.get("lang")
-    copy_js = _js_literal(localization.template_copy(language))
+    former = json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"]
+    copy_js = _js_literal({**localization.template_copy(language), "former_brands": former})
     localized = text.replace(COPY_PLACEHOLDER, copy_js, 1)
     if language == "en":
         localized = localized.replace('<html lang="zh"', '<html lang="en"', 1)
@@ -816,8 +817,7 @@ def _render_document(payload: Mapping[str, Any], sidecar: bool | str) -> tuple[s
         if placeholder not in localized:
             raise RuntimeError(f"模板里缺少静态资源占位符：{placeholder}")
         localized = localized.replace(placeholder, "" if placeholder in unused else _asset_js_uri(assets[placeholder]))
-    former = json.loads((Path(__file__).resolve().parents[1] / "data" / "pre_rename_identity.json").read_text(encoding="utf-8"))["product_names"]
-    html = localized.replace(PLACEHOLDER, _dumps({**payload, "census": _inline_census(payload), "former_brands": former}))
+    html = localized.replace(PLACEHOLDER, _dumps({**payload, "census": _inline_census(payload)}))
     script = render_script_source(text) if sidecar is True else None
     name = sidecar_name(script) if script is not None else (str(sidecar) if sidecar else "")
     html = html.replace(SIDECAR_PLACEHOLDER, name)

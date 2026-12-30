@@ -970,35 +970,618 @@ CLAIM=""
 step_done register
 
 # ---- start ----
+# 严格校验 pid 命令行确为本数据目录的 Familiar Core pam serve 进程（兼容 Linux /proc/<pid>/cmdline 与 macOS ps），防止 PID 复用或误杀另一数据目录实例。
+is_pam_serve_pid() {
+  python3 -c '
+import os, shlex, subprocess, sys
+from pathlib import Path
+
+pid = int(sys.argv[1])
+want_dir = sys.argv[2] if len(sys.argv) > 2 else ""
+
+def norm_dir(p):
+    if not p:
+        return ""
+    try:
+        return os.path.realpath(os.path.expanduser(p))
+    except OSError:
+        return p.rstrip("/")
+
+tokens = []
+try:
+    raw = Path("/proc/%d/cmdline" % pid).read_bytes()
+    if raw:
+        tokens = [p.decode("utf-8", "replace") for p in raw.split(b"\x00") if p]
+except OSError:
+    pass
+if not tokens:
+    for col in ("args=", "command="):
+        try:
+            out = subprocess.check_output(["ps", "-o", col, "-p", str(pid)], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if out:
+            try:
+                tokens = shlex.split(out)
+            except ValueError:
+                tokens = out.split()
+            break
+if not tokens:
+    sys.exit(1)
+
+first = os.path.basename(tokens[0]).lower()
+rest = None
+if first in ("pam", "run-core", "run_core.sh"):
+    rest = tokens[1:]
+elif first in ("sh", "bash") and len(tokens) >= 2 and os.path.basename(tokens[1]) in ("run-core", "run_core.sh"):
+    rest = tokens[2:]
+elif "python" in first:
+    idx = 1
+    while idx < len(tokens):
+        t = tokens[idx]
+        if t in ("-X", "-W") and idx + 1 < len(tokens):
+            idx += 2
+            continue
+        if t.startswith("-") and t != "-m" and t != "-c" and len(t) >= 2:
+            idx += 1
+            continue
+        break
+    if idx < len(tokens):
+        if tokens[idx] == "-m" and idx + 1 < len(tokens) and tokens[idx + 1] in ("pam", "pam.cli"):
+            rest = tokens[idx + 2:]
+        elif os.path.basename(tokens[idx]) == "pam":
+            rest = tokens[idx + 1:]
+
+if not rest:
+    sys.exit(1)
+
+subcmd = ""
+explicit_dir = ""
+i = 0
+while i < len(rest):
+    t = rest[i]
+    if t == "--data-dir" and i + 1 < len(rest):
+        explicit_dir = rest[i + 1]
+        i += 2
+        continue
+    if t.startswith("--data-dir="):
+        explicit_dir = t.split("=", 1)[1]
+        i += 1
+        continue
+    if not subcmd:
+        if t.startswith("-"):
+            i += 1
+            continue
+        subcmd = t
+    i += 1
+
+if subcmd != "serve":
+    sys.exit(1)
+if not explicit_dir and want_dir:
+    try:
+        raw_env = open(f"/proc/{pid}/environ", "rb").read()
+        for entry in raw_env.split(b"\x00"):
+            if entry.startswith(b"PAM_HOME="):
+                explicit_dir = entry.split(b"=", 1)[1].decode("utf-8", "ignore")
+                break
+    except OSError:
+        pass
+if explicit_dir and want_dir and norm_dir(explicit_dir) != norm_dir(want_dir):
+    sys.exit(1)
+sys.exit(0)
+' "$1" "${2:-$PAM_HOME_DIR}" 2>/dev/null
+}
+
+# 以 <data-dir>/core.lock（O_RDWR 不带 O_CREAT + LOCK_EX|LOCK_NB）+ <data-dir>/core.json 探测当前数据目录持有者。
+# 输出固定 4 行（kind / field1 / field2 / field3），避免空白字段被 IFS 吞掉。
+probe_core_lock() {
+  python3 - "$PAM_HOME_DIR" "$$" "${1:-initial}" <<'PY'
+import errno, fcntl, json, os, shlex, subprocess, sys, time
+from pathlib import Path
+
+data_dir = Path(sys.argv[1])
+self_pid = int(sys.argv[2])
+mode = sys.argv[3] if len(sys.argv) > 3 else "initial"
+lock_path = data_dir / "core.lock"
+info_path = data_dir / "core.json"
+
+def norm_dir(p):
+    if not p:
+        return ""
+    try:
+        return os.path.realpath(os.path.expanduser(p))
+    except OSError:
+        return p.rstrip("/")
+
+want_dir = norm_dir(str(data_dir))
+
+def emit(kind, a="", b="", c=""):
+    clean = lambda s: str(s).replace("\r", " ").replace("\n", " ")
+    print(clean(kind))
+    print(clean(a))
+    print(clean(b))
+    print(clean(c))
+
+def check_lock():
+    try:
+        fd = os.open(lock_path, os.O_RDWR)
+    except FileNotFoundError:
+        return "free", ""
+    except OSError as e:
+        return "error", str(e)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            if e.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                return "held", ""
+            return "error", str(e)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
+        return "free", ""
+    finally:
+        os.close(fd)
+
+def read_info():
+    try:
+        v = json.loads(info_path.read_text(encoding="utf-8"))
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def pid_exists(pid):
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+def is_pam_serve_pid(pid):
+    tokens = []
+    try:
+        raw = Path("/proc/%d/cmdline" % pid).read_bytes()
+        if raw:
+            tokens = [p.decode("utf-8", "replace") for p in raw.split(b"\x00") if p]
+    except OSError:
+        pass
+    if not tokens:
+        for col in ("args=", "command="):
+            try:
+                out = subprocess.check_output(["ps", "-o", col, "-p", str(pid)], stderr=subprocess.DEVNULL, text=True, timeout=2).strip()
+            except (OSError, subprocess.SubprocessError):
+                continue
+            if out:
+                try:
+                    tokens = shlex.split(out)
+                except ValueError:
+                    tokens = out.split()
+                break
+    if not tokens:
+        return False
+    first = os.path.basename(tokens[0]).lower()
+    rest = None
+    if first in ("pam", "run-core", "run_core.sh"):
+        rest = tokens[1:]
+    elif first in ("sh", "bash") and len(tokens) >= 2 and os.path.basename(tokens[1]) in ("run-core", "run_core.sh"):
+        rest = tokens[2:]
+    elif "python" in first:
+        idx = 1
+        while idx < len(tokens):
+            t = tokens[idx]
+            if t in ("-X", "-W") and idx + 1 < len(tokens):
+                idx += 2
+                continue
+            if t.startswith("-") and t != "-m" and t != "-c" and len(t) >= 2:
+                idx += 1
+                continue
+            break
+        if idx < len(tokens):
+            if tokens[idx] == "-m" and idx + 1 < len(tokens) and tokens[idx + 1] in ("pam", "pam.cli"):
+                rest = tokens[idx + 2:]
+            elif os.path.basename(tokens[idx]) == "pam":
+                rest = tokens[idx + 1:]
+    if not rest:
+        return False
+    subcmd = ""
+    explicit_dir = ""
+    i = 0
+    while i < len(rest):
+        t = rest[i]
+        if t == "--data-dir" and i + 1 < len(rest):
+            explicit_dir = rest[i + 1]
+            i += 2
+            continue
+        if t.startswith("--data-dir="):
+            explicit_dir = t.split("=", 1)[1]
+            i += 1
+            continue
+        if not subcmd:
+            if t.startswith("-"):
+                i += 1
+                continue
+            subcmd = t
+        i += 1
+    if subcmd != "serve":
+        return False
+    if not explicit_dir and want_dir:
+        try:
+            raw_env = open(f"/proc/{pid}/environ", "rb").read()
+            for entry in raw_env.split(b"\x00"):
+                if entry.startswith(b"PAM_HOME="):
+                    explicit_dir = entry.split(b"=", 1)[1].decode("utf-8", "ignore")
+                    break
+        except OSError:
+            pass
+    if explicit_dir and want_dir and norm_dir(explicit_dir) != want_dir:
+        return False
+    return True
+
+start = time.monotonic()
+brief_deadline = start + 2.0
+cli_deadline = start + 5.0
+
+while True:
+    st, err = check_lock()
+    if st == "free":
+        emit("free")
+        sys.exit(0)
+    if st == "error":
+        emit("error", err)
+        sys.exit(0)
+
+    info = read_info()
+    role = info.get("role") if isinstance(info.get("role"), str) else ""
+    pid = info.get("pid")
+    pid_ok = isinstance(pid, int) and not isinstance(pid, bool) and pid > 0 and pid != self_pid and pid != os.getpid()
+    cmd = str(info.get("cmd") or "")
+    now = time.monotonic()
+
+    if mode == "recheck":
+        if (not info or role == "probe" or (pid_ok and not pid_exists(pid))) and now < brief_deadline:
+            time.sleep(0.05)
+            continue
+        emit("held", role, pid if pid_ok else 0, cmd)
+        sys.exit(0)
+
+    if role == "serve":
+        if pid_ok and pid_exists(pid) and is_pam_serve_pid(pid):
+            emit("serve", pid)
+            sys.exit(0)
+        if now < brief_deadline:
+            time.sleep(0.05)
+            continue
+        if pid_ok and pid_exists(pid):
+            emit("mismatch", "serve", pid)
+        else:
+            emit("unknown", "serve", pid if pid_ok else 0)
+        sys.exit(0)
+
+    if role == "cli":
+        if now < cli_deadline:
+            time.sleep(0.05)
+            continue
+        emit("cli", pid if pid_ok else 0, cmd)
+        sys.exit(0)
+
+    if not info or role == "probe":
+        if now < brief_deadline:
+            time.sleep(0.05)
+            continue
+        emit("unknown", role, pid if pid_ok else 0)
+        sys.exit(0)
+
+    if pid_ok and not pid_exists(pid) and now < brief_deadline:
+        time.sleep(0.05)
+        continue
+    emit("other", role, pid if pid_ok else 0, cmd)
+    sys.exit(0)
+PY
+}
+
+# --no-systemd 停旧前检查是否有同数据目录 / 同 MainPID 的 systemd pam-core 服务正在运行，避免杀完被 Restart=always 再次拉起撞锁。
+check_systemd_conflict() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  python3 - "$PAM_HOME_DIR" "$UNIT" "${1:-}" <<'PY'
+import os, shlex, subprocess, sys
+from pathlib import Path
+
+def norm_dir(p):
+    if not p:
+        return ""
+    try:
+        return os.path.realpath(os.path.expanduser(p))
+    except OSError:
+        return p.rstrip("/")
+
+want_dir = norm_dir(sys.argv[1])
+unit_arg = sys.argv[2]
+old_pid = sys.argv[3] if len(sys.argv) > 3 else ""
+
+units = []
+for u in (unit_arg, "pam-core.service"):
+    if u and u not in units:
+        units.append(u)
+
+def run_ctl(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
+        return r.returncode, r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+def unit_matches(show_out):
+    main_pid = ""
+    env_text = ""
+    exec_text = ""
+    frag_path = ""
+    for line in show_out.splitlines():
+        k, sep, v = line.partition("=")
+        if not sep:
+            continue
+        if k == "MainPID":
+            main_pid = v.strip()
+        elif k == "Environment":
+            env_text += " " + v.strip()
+        elif k == "ExecStart":
+            exec_text += " " + v.strip()
+        elif k == "FragmentPath":
+            frag_path = v.strip()
+    if old_pid and main_pid == old_pid:
+        return True
+    try:
+        env_tokens = shlex.split(env_text)
+    except ValueError:
+        env_tokens = env_text.split()
+    for tok in env_tokens:
+        if tok.startswith("PAM_HOME=") and norm_dir(tok.split("=", 1)[1]) == want_dir:
+            return True
+    try:
+        exec_tokens = shlex.split(exec_text)
+    except ValueError:
+        exec_tokens = exec_text.split()
+    for i, tok in enumerate(exec_tokens):
+        if tok == "--data-dir" and i + 1 < len(exec_tokens):
+            if norm_dir(exec_tokens[i + 1]) == want_dir:
+                return True
+        elif tok.startswith("--data-dir="):
+            if norm_dir(tok.split("=", 1)[1]) == want_dir:
+                return True
+    if frag_path:
+        try:
+            for raw in Path(frag_path).read_text(encoding="utf-8", errors="replace").splitlines():
+                s = raw.strip()
+                if s.startswith("Environment="):
+                    v = s.split("=", 1)[1].strip().strip('"').strip("'")
+                    if v.startswith("PAM_HOME=") and norm_dir(v.split("=", 1)[1]) == want_dir:
+                        return True
+        except OSError:
+            pass
+    return False
+
+for scope, prefix in (("user", ["systemctl", "--user"]), ("system", ["systemctl"])):
+    for u in units:
+        _, state = run_ctl([*prefix, "is-active", u])
+        if state not in ("active", "activating", "reloading"):
+            continue
+        _, show_out = run_ctl([*prefix, "show", "-p", "MainPID", "-p", "Environment", "-p", "ExecStart", "-p", "FragmentPath", u])
+        if unit_matches(show_out):
+            print(scope)
+            print(u)
+            print(state)
+            sys.exit(0)
+PY
+}
+
+pid_alive() {
+  kill -0 "$1" 2>/dev/null || return 1
+  local st=""
+  if [ -r "/proc/$1/stat" ]; then
+    st="$(cat "/proc/$1/stat" 2>/dev/null || true)"
+    if [ -z "$st" ]; then kill -0 "$1" 2>/dev/null || return 1; else
+      st="${st##*) }"
+      case "$st" in Z*) return 1 ;; esac
+    fi
+  elif command -v ps >/dev/null 2>&1; then
+    st="$(ps -o stat= -p "$1" 2>/dev/null | tr -d '[:space:]' || true)"
+    if [ -z "$st" ]; then kill -0 "$1" 2>/dev/null || return 1; else
+      case "$st" in Z*) return 1 ;; esac
+    fi
+  fi
+  return 0
+}
+
+check_core_json_for_pid() {
+  python3 -c '
+import json, sys
+from pathlib import Path
+
+p = Path(sys.argv[1])
+want_pid = int(sys.argv[2])
+try:
+    raw = p.read_text(encoding="utf-8")
+except FileNotFoundError:
+    sys.exit(0)
+except OSError as e:
+    print("读取 core.json 失败：%s" % (e,))
+    sys.exit(1)
+try:
+    v = json.loads(raw)
+except ValueError:
+    print("core.json 尚未写入完整")
+    sys.exit(1)
+if not isinstance(v, dict):
+    print("core.json 格式无效")
+    sys.exit(1)
+pid = v.get("pid")
+if not (isinstance(pid, int) and not isinstance(pid, bool) and pid > 0):
+    print("core.json 缺少有效 pid")
+    sys.exit(1)
+if pid != want_pid:
+    print("core.json 当前 pid（%d）不是新进程（%d）" % (pid, want_pid))
+    sys.exit(1)
+if (v.get("role") == "serve" or "ready" in v) and v.get("ready") is not True:
+    print("core.json 显示新进程（%d）尚未 ready" % (want_pid,))
+    sys.exit(1)
+sys.exit(0)
+' "$1" "$2"
+}
+
+check_health_json() {
+  python3 -c '
+import json, sys
+
+expect_ver, expect_sha, has_bi = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+start_ms = int(sys.argv[4]) if len(sys.argv) > 4 and sys.argv[4].isdigit() else 0
+raw = sys.stdin.read()
+try:
+    body = json.loads(raw)
+except ValueError:
+    print("health 返回不是合法 JSON")
+    sys.exit(1)
+if not isinstance(body, dict) or body.get("ok") is not True:
+    val = body.get("ok") if isinstance(body, dict) else type(body).__name__
+    print("health ok 不是 true（收到 %r）" % (val,))
+    sys.exit(1)
+if has_bi and (expect_ver or expect_sha):
+    cv = body.get("core_version")
+    if not isinstance(cv, dict):
+        print("health 缺少 core_version 字段")
+        sys.exit(1)
+    got_ver = str(cv.get("version") or "")
+    got_sha = str(cv.get("sha") or "")
+    if expect_ver and got_ver != expect_ver:
+        print("运行中版本不一致（收到 %s，期望 %s）" % (got_ver or "空", expect_ver))
+        sys.exit(1)
+    if expect_sha and got_sha != expect_sha:
+        print("运行中提交不一致（收到 %s，期望 %s）" % (got_sha or "空", expect_sha))
+        sys.exit(1)
+if start_ms > 0 and "started_at" in body and body["started_at"] is not None:
+    sa = body["started_at"]
+    if isinstance(sa, bool) or not isinstance(sa, (int, float)):
+        print("health started_at 格式无效（收到 %r）" % (sa,))
+        sys.exit(1)
+    if int(sa) < start_ms:
+        print("端口上响应的是更早启动的旧实例（started_at=%d，本次启动=%d）" % (int(sa), start_ms))
+        sys.exit(1)
+sys.exit(0)
+' "$1" "$2" "$3" "${4:-0}"
+}
+
 UNIT_DIR="$HOME/.config/systemd/user"
 PID_FILE="$PAM_HOME_DIR/pam-serve.pid"
 SERVE_LOG="$PAM_HOME_DIR/logs/serve.out"
+NEW_PID=""
+START_MS=0
 if [ "$NO_SYSTEMD" = 1 ]; then
   echo "STEP:start:start"; STEP_CUR=start; echo "==> [start] 后台起 pam serve（pid ${PID_FILE}，日志 ${SERVE_LOG}）"
   if [ "$DRY_RUN" = 1 ]; then
     echo "  [dry-run] 有旧 pid 先停；nohup pam serve ${HOST_FLAGS} --port ${PAM_PORT} &"
   else
-    if [ -s "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+    OLD_PID=""
+    lock_kind="" lock_a="" lock_b="" lock_c=""
+    {
+      IFS= read -r lock_kind || lock_kind=""
+      IFS= read -r lock_a || lock_a=""
+      IFS= read -r lock_b || lock_b=""
+      IFS= read -r lock_c || lock_c=""
+    } < <(probe_core_lock initial)
+    case "$lock_kind" in
+      serve)
+        OLD_PID="$lock_a"
+        ;;
+      free)
+        # 锁未被持有时绝不采信残余 core.json（防 PID 复用误杀），仅回落到 PID_FILE 且校验确为 pam serve 进程
+        if [ -s "$PID_FILE" ]; then
+          pid_cand="$(tr -d '[:space:]' < "$PID_FILE" 2>/dev/null || true)"
+          if [[ "$pid_cand" =~ ^[1-9][0-9]*$ ]] && [ "$pid_cand" != "$$" ] && pid_alive "$pid_cand"; then
+            if is_pam_serve_pid "$pid_cand"; then
+              OLD_PID="$pid_cand"
+            else
+              warn "忽略 ${PID_FILE} 中的非 pam serve 进程 ${pid_cand}（疑似 PID 复用）"
+            fi
+          fi
+        fi
+        ;;
+      cli)
+        die "另一条 pam 命令（${lock_b:+pam ${lock_b}，}pid ${lock_a:-?}）仍在占用数据目录，请等它结束后再试"
+        ;;
+      other)
+        die "数据目录正被非 pam serve 进程占用（role=${lock_a:-未知}，pid=${lock_b:-?}），请先停掉原进程再试"
+        ;;
+      mismatch)
+        die "数据目录锁（${PAM_HOME_DIR}/core.lock）正被占用，但 core.json 中的 pid（${lock_b:-?}）不是运行中的 pam serve 进程，为防误杀已中止，请先手动停掉占用进程"
+        ;;
+      unknown)
+        die "数据目录锁（${PAM_HOME_DIR}/core.lock）正被占用，但无法从 core.json 识别运行中的 pam serve（role=${lock_a:-未知}，pid=${lock_b:-?}），请先停掉占用进程再试"
+        ;;
+      error)
+        die "探测数据目录锁（${PAM_HOME_DIR}/core.lock）失败：${lock_a:-未知错误}"
+        ;;
+      *)
+        die "探测数据目录锁（${PAM_HOME_DIR}/core.lock）返回异常结果"
+        ;;
+    esac
+    sd_scope="" sd_unit="" sd_state=""
+    {
+      IFS= read -r sd_scope || sd_scope=""
+      IFS= read -r sd_unit || sd_unit=""
+      IFS= read -r sd_state || sd_state=""
+    } < <(check_systemd_conflict "$OLD_PID")
+    if [ -n "$sd_unit" ]; then
+      if [ "$sd_scope" = user ]; then
+        die "检测到 systemd 用户服务 ${sd_unit} 正在运行（状态 ${sd_state}），直接用 --no-systemd 停旧进程会被 Restart=always 再次拉起导致锁冲突；请先运行 systemctl --user stop ${sd_unit} && systemctl --user disable ${sd_unit}，或去掉 --no-systemd 更新"
+      else
+        die "检测到 systemd 系统服务 ${sd_unit} 正在运行（状态 ${sd_state}），直接用 --no-systemd 停旧进程会被 Restart=always 再次拉起导致锁冲突；请先运行 sudo systemctl stop ${sd_unit} && sudo systemctl disable ${sd_unit}，或去掉 --no-systemd 更新"
+      fi
+    fi
+    if [ -n "$OLD_PID" ]; then
+      is_pam_serve_pid "$OLD_PID" || die "进程 ${OLD_PID} 不是运行中的 pam serve，为防误杀已中止"
       # 等旧 pid 真退了再起：旧写法只等 5 s 就起新进程，旧的还占着端口时新进程绑不上、实际还是旧进程在服务，脚本却报已启动。
       # Core 自己的关停上限是 15 s（pam/runtime/shutdown.py），这里等 20 s，还在就 KILL；KILL 也结束不了就停下，不起新进程。
-      OLD_PID="$(cat "$PID_FILE")"
       echo "  停掉旧进程 ${OLD_PID}"
-      kill "$OLD_PID"
-      for _ in $(seq 40); do kill -0 "$OLD_PID" 2>/dev/null || break; sleep 0.5; done
-      if kill -0 "$OLD_PID" 2>/dev/null; then
+      kill "$OLD_PID" 2>/dev/null || true
+      for _ in $(seq 40); do pid_alive "$OLD_PID" || break; sleep 0.5; done
+      if pid_alive "$OLD_PID"; then
         echo "  旧进程 ${OLD_PID} 20 s 没退，强制结束"
         kill -9 "$OLD_PID" 2>/dev/null || true
-        for _ in 1 2 3 4 5 6; do kill -0 "$OLD_PID" 2>/dev/null || break; sleep 0.5; done
+        for _ in 1 2 3 4 5 6; do pid_alive "$OLD_PID" || break; sleep 0.5; done
       fi
-      kill -0 "$OLD_PID" 2>/dev/null && die "旧进程 ${OLD_PID} 结束不了，没有起新进程"
+      pid_alive "$OLD_PID" && die "旧进程 ${OLD_PID} 结束不了，没有起新进程"
+      # 停完复探 core.lock：若立刻又被外部看护重启占用，明确报错让用户先停原服务
+      lock_kind="" lock_a="" lock_b="" lock_c=""
+      {
+        IFS= read -r lock_kind || lock_kind=""
+        IFS= read -r lock_a || lock_a=""
+        IFS= read -r lock_b || lock_b=""
+        IFS= read -r lock_c || lock_c=""
+      } < <(probe_core_lock recheck)
+      case "$lock_kind" in
+        free) ;;
+        held)
+          die "旧进程 ${OLD_PID} 停掉后数据目录立刻又被占用（role=${lock_a:-未知}，pid=${lock_b:-?}），可能有外部服务或看护在自动重启，请先停掉原服务再更新"
+          ;;
+        error)
+          die "停旧进程后复探数据目录锁失败：${lock_a:-未知错误}"
+          ;;
+        *)
+          die "停旧进程后复探数据目录锁返回异常结果"
+          ;;
+      esac
     fi
     mkdir -p "$(dirname "$SERVE_LOG")"
+    START_MS="$(python3 -c 'import time; print(int(time.time() * 1000))')"
     # & 只作用在 nohup 这一条上：$! 是 pam 本身，也不会留一个占着本脚本 stdout 的子 shell
     # pycache_env：字节码缓存写到数据目录下、不进安装目录（FIX-PYCACHE-SEAL）
     (cd "$REPO_DIR/core" || exit 1
      env PAM_HOME="$PAM_HOME_DIR" "$(pycache_env)" nohup .venv/bin/pam serve $HOST_FLAGS --port "$PAM_PORT" >>"$SERVE_LOG" 2>&1 </dev/null &
      echo $! >"$PID_FILE")
-    echo "  pid $(cat "$PID_FILE")（记在 ${PID_FILE}）"
+    NEW_PID="$(tr -d '[:space:]' < "$PID_FILE" 2>/dev/null || true)"
+    [[ "$NEW_PID" =~ ^[1-9][0-9]*$ ]] || die "启动 pam serve 失败，未拿到有效 pid"
+    echo "  pid ${NEW_PID}（记在 ${PID_FILE}）"
   fi
 else
   echo "STEP:start:start"; STEP_CUR=start; echo "==> [start] 写并启动 ${UNIT_DIR}/${UNIT}"
@@ -1026,6 +1609,7 @@ WantedBy=default.target
   fi
   run systemctl --user daemon-reload
   run systemctl --user enable "$UNIT"
+  [ "$DRY_RUN" = 1 ] || START_MS="$(python3 -c 'import time; print(int(time.time() * 1000))')"
   run systemctl --user restart "$UNIT"
   # 不开 linger，user 级 systemd 跟着登录会话走：ssh 一断 Core 就停。开不了就算这一步失败、照实说，不留一个会悄悄停的 Core
   linger_on() { [ "$(loginctl show-user "$USER" -p Linger --value 2>/dev/null)" = yes ]; }
@@ -1044,15 +1628,74 @@ echo "  waiting for health"; echo "==> [start] 等 http://127.0.0.1:${PAM_PORT}/
 if [ "$DRY_RUN" = 1 ]; then
   echo "  [dry-run] 每 3 秒 curl 一次"
 else
+  expect_ver="" expect_sha="" has_build_info=0
+  if [ -f "$REPO_DIR/core/BUILD_INFO.json" ]; then
+    has_build_info=1
+    {
+      IFS= read -r expect_ver || expect_ver=""
+      IFS= read -r expect_sha || expect_sha=""
+    } < <(python3 -c '
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    d = {}
+if not isinstance(d, dict):
+    d = {}
+print(str(d.get("version") or ""))
+print(str(d.get("sha") or ""))
+' "$REPO_DIR/core/BUILD_INFO.json" 2>/dev/null)
+  fi
   ok=0
+  health_why=""
   for _ in $(seq 1 $(( HEALTH_TIMEOUT_S / 3 ))); do
-    if curl -fsS --max-time 2 "http://127.0.0.1:$PAM_PORT/v1/health" >/dev/null 2>&1; then ok=1; break; fi
+    if [ "$NO_SYSTEMD" = 1 ]; then
+      if ! pid_alive "$NEW_PID"; then
+        last=$(tail -5 "$SERVE_LOG" 2>/dev/null | tr '\n' ' ' | cut -c1-240 || true)
+        die "新启动的 Core（pid ${NEW_PID}）提前退出了。最后的日志：${last:-（没有）}"
+      fi
+      core_json_err=""
+      if ! core_json_err="$(check_core_json_for_pid "$PAM_HOME_DIR/core.json" "$NEW_PID")"; then
+        health_why="${core_json_err:-core.json 校验未通过}"
+        sleep 3
+        continue
+      fi
+    fi
+    health_rc=0
+    health_body="$(curl -fsS --max-time 2 --noproxy '*' "http://127.0.0.1:$PAM_PORT/v1/health" 2>/dev/null)" || health_rc=$?
+    if [ "$health_rc" = 0 ]; then
+      check_err=""
+      if check_err="$(printf '%s' "$health_body" | check_health_json "$expect_ver" "$expect_sha" "$has_build_info" "$START_MS")"; then
+        if [ "$NO_SYSTEMD" = 1 ]; then
+          if ! pid_alive "$NEW_PID"; then
+            last=$(tail -5 "$SERVE_LOG" 2>/dev/null | tr '\n' ' ' | cut -c1-240 || true)
+            die "新启动的 Core（pid ${NEW_PID}）提前退出了。最后的日志：${last:-（没有）}"
+          fi
+          core_json_err=""
+          if ! core_json_err="$(check_core_json_for_pid "$PAM_HOME_DIR/core.json" "$NEW_PID")"; then
+            health_why="${core_json_err:-core.json 校验未通过}"
+            sleep 3
+            continue
+          fi
+        fi
+        ok=1
+        break
+      else
+        health_why="${check_err:-health 校验未通过}"
+      fi
+    else
+      health_why="health 请求失败（$(curl_why "$health_rc")）"
+    fi
     sleep 3
   done
   if [ "$ok" != 1 ]; then
+    if [ "$NO_SYSTEMD" = 1 ] && ! pid_alive "$NEW_PID"; then
+      last=$(tail -5 "$SERVE_LOG" 2>/dev/null | tr '\n' ' ' | cut -c1-240 || true)
+      die "新启动的 Core（pid ${NEW_PID}）提前退出了。最后的日志：${last:-（没有）}"
+    fi
     if [ "$NO_SYSTEMD" = 1 ]; then last=$(tail -3 "$SERVE_LOG" 2>/dev/null | tr '\n' ' ' | cut -c1-240 || true)
     else last=$(journalctl --user -u "$UNIT" -n 3 --no-pager -o cat 2>/dev/null | tr '\n' ' ' | cut -c1-240 || true); fi
-    die "${HEALTH_TIMEOUT_S}s 内 Core 没起来（端口 ${PAM_PORT}）。最后的日志：${last:-（没有）}"
+    die "${HEALTH_TIMEOUT_S}s 内 Core 没起来（端口 ${PAM_PORT}${health_why:+，${health_why}}）。最后的日志：${last:-（没有）}"
   fi
 fi
 step_done start

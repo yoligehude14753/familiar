@@ -68,6 +68,8 @@ final class ShellBindingTests: XCTestCase {
         XCTAssertEqual(SecretSession.load(bundleID: suite).secret, "test-device")
         XCTAssertFalse(ShellBinding.current.ownsLocalCore)
         XCTAssertTrue(SecretSession.clearToken(bundleID: suite))
+        XCTAssertEqual(restore(), .remote)
+        XCTAssertTrue(SecretSession.clearSession(bundleID: suite))
         XCTAssertEqual(restore(), .unconfigured)
         XCTAssertEqual(legacyReads, 0)
     }

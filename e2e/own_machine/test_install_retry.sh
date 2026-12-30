@@ -154,6 +154,7 @@ elif name == 'curl':
         log('health')
         if failing('health'):
             sys.exit(7)
+        print(json.dumps({'ok': True}))
     elif '/report-error?' in url:
         log('report')
     elif '/manifest?platform=core' in url:

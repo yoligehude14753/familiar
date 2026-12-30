@@ -719,7 +719,12 @@ def _quiet_captured_stderr() -> None:
 
 
 async def cmd_serve(app: App, a) -> None:
+    from .conf.config import core_version
     from .entry.gateway import resolve_web_dir, serve
+
+    # 启动瞬间把当前进程的 BUILD_INFO.json 锁进 lru_cache，避免后续原地替换 $REPO_DIR 时
+    # 此前从未调用过 core_version() 的旧进程首次读盘漂移成盘上新版本。
+    core_version()
 
     explicit_hosts = list(a.host or [])
     hosts = explicit_hosts or list(app.cfg.gw_hosts)

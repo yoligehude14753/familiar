@@ -231,6 +231,28 @@ Var pid
     !insertmacro familiar_log "acl: data dir icacls rc=$0 on $PROFILE\${FAMILIAR_DATA_DIR}（当前用户完全控制，只补权限不动数据）"
   ${EndIf}
   WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" "DisplayVersion" "${FAMILIAR_DISPLAY_VERSION}"
+  ; 清除自有安装目录内可执行文件与核心二进制的 Zone.Identifier（MotW）备用数据流（不动外部 .lnk）：
+  ; 首次浏览器下载的文件带 ZoneId=3，后续覆盖安装时 NTFS CREATE_ALWAYS 会保留旧文件的 ADS，
+  ; 导致未签名可执行文件经 ShellExecute 启动时弹 #32770 安全警告。
+  ; 必须调 Win32 DeleteFile 删 ":Zone.Identifier" 流（NSIS 内置 Delete 不认 ADS 语法）；流不存在时返回 0 无副作用、零子进程。
+  StrCpy $R7 0
+  System::Call 'kernel32::DeleteFile(t "$INSTDIR\${APP_EXECUTABLE_FILENAME}:Zone.Identifier") i .r0'
+  ${If} $0 != 0
+    IntOp $R7 $R7 + 1
+  ${EndIf}
+  System::Call 'kernel32::DeleteFile(t "$INSTDIR\${UNINSTALL_FILENAME}:Zone.Identifier") i .r0'
+  ${If} $0 != 0
+    IntOp $R7 $R7 + 1
+  ${EndIf}
+  System::Call 'kernel32::DeleteFile(t "$INSTDIR\ffmpeg.dll:Zone.Identifier") i .r0'
+  ${If} $0 != 0
+    IntOp $R7 $R7 + 1
+  ${EndIf}
+  System::Call 'kernel32::DeleteFile(t "$INSTDIR\resources\Core\bin\uv.exe:Zone.Identifier") i .r0'
+  ${If} $0 != 0
+    IntOp $R7 $R7 + 1
+  ${EndIf}
+  !insertmacro familiar_log "motw: Zone.Identifier removed=$R7/4"
   ; 装完自证：卸载项写完（=文件/快捷方式/注册表都已完成）后落一行 `install-ok.txt` 到 $INSTDIR，
   ; 验收脚本和 App 内自动更新看这个文件判断"装完了"，不用靠"进程有没有退出 / 退出码是多少"去猜。
   ; 先写它再拉看护：万一后面拉起外部程序又被卡住，至少"装完了"这件事已经落盘。
@@ -254,6 +276,47 @@ Var pid
   ${If} ${FileExists} "$APPDATA\${PRODUCT_NAME}\core_keeper_login_set"
     SetOutPath $INSTDIR
     Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" --core-keeper'
+  ${EndIf}
+  ; 静默更新 / 强制自启（--updated /S --force-run 或 /S --force-run）：
+  ; 模板 installSection.nsh 在 customInstall 之后调 doStartApp → StdUtils.ExecShellAsUser 打开 .lnk，经 COM/ShellExecute 走附件区域检查，
+  ; 遇到未签名且残留 Zone.Identifier 的主程序在 /S + HideWindow 下弹出不可见 #32770 安全警告而永久挂起。
+  ; 普通非提权安装直接用 Exec（CreateProcessW）拉起主程序并检查 Errors；若用户手动「以管理员身份运行」（UAC_IsAdmin），
+  ; 在上面已清除主程序 Zone.Identifier 后改走 StdUtils.ExecShellAsUser 直接传 exe 路径降权拉起，避免继承管理员令牌把 .pam-solo 属主写成 Administrators。
+  ; 最终按成功/失败设退出码（0 / 1）并 Quit（清理 $PLUGINSDIR，跳过后面的 StdUtils.ExecShellAsUser）；不带 --force-run 的纯 /S 静默安装不进此分支。
+  ${If} ${Silent}
+  ${AndIf} ${isForceRun}
+    HideWindow
+    SetOutPath $INSTDIR
+    ${If} ${isUpdated}
+      StrCpy $1 "--updated"
+    ${Else}
+      StrCpy $1 ""
+    ${EndIf}
+    ${If} ${UAC_IsAdmin}
+      ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$1"
+      ${If} $0 == "ok"
+        !insertmacro familiar_log "launch(silent): ExecShellAsUser($0) $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+        SetErrorLevel 0
+      ${Else}
+        !insertmacro familiar_log "launch(silent): ExecShellAsUser failed($0) $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+        SetErrorLevel 1
+      ${EndIf}
+    ${Else}
+      ClearErrors
+      ${If} $1 != ""
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $1'
+      ${Else}
+        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+      ${EndIf}
+      ${If} ${Errors}
+        !insertmacro familiar_log "launch(silent): Exec failed $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+        SetErrorLevel 1
+      ${Else}
+        !insertmacro familiar_log "launch(silent): Exec $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+        SetErrorLevel 0
+      ${EndIf}
+    ${EndIf}
+    Quit
   ${EndIf}
 !macroend
 
@@ -343,3 +406,46 @@ Var pid
     RMDir "$INSTDIR"
   ${endIf}
 !macroend
+
+; GUI 安装完成页（assistedInstaller.nsh）：
+; 模板默认在完成页勾选运行后用 StdUtils.ExecShellAsUser 打开 .lnk，同样走 ShellExecute 附件区域检查。
+; 接管 customFinishPage：非提权直接用 Exec（CreateProcessW）拉起主程序，管理员态用 StdUtils.ExecShellAsUser 直接传已清 ADS 的 exe 路径降权拉起；
+; 保持 HIDE_RUN_AFTER_FINISH 语义与 MUI_PAGE_FINISH 顺序，并把 FamiliarStartApp 放在 !ifndef HIDE_RUN_AFTER_FINISH 内，确保 makensis -WX 零告警。
+!ifndef BUILD_UNINSTALLER
+  !macro customFinishPage
+    !ifndef HIDE_RUN_AFTER_FINISH
+      Function FamiliarStartApp
+        SetOutPath $INSTDIR
+        ${If} ${isUpdated}
+          StrCpy $1 "--updated"
+        ${Else}
+          StrCpy $1 ""
+        ${EndIf}
+        ${If} ${UAC_IsAdmin}
+          ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" "$1"
+          ${If} $0 == "ok"
+            !insertmacro familiar_log "launch(gui): ExecShellAsUser($0) $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+          ${Else}
+            !insertmacro familiar_log "launch(gui): ExecShellAsUser failed($0) $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+          ${EndIf}
+        ${Else}
+          ClearErrors
+          ${If} $1 != ""
+            Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" $1'
+          ${Else}
+            Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+          ${EndIf}
+          ${If} ${Errors}
+            !insertmacro familiar_log "launch(gui): Exec failed $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+          ${Else}
+            !insertmacro familiar_log "launch(gui): Exec $INSTDIR\${APP_EXECUTABLE_FILENAME} $1"
+          ${EndIf}
+        ${EndIf}
+      FunctionEnd
+
+      !define MUI_FINISHPAGE_RUN
+      !define MUI_FINISHPAGE_RUN_FUNCTION "FamiliarStartApp"
+    !endif
+    !insertmacro MUI_PAGE_FINISH
+  !macroend
+!endif

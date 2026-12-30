@@ -126,6 +126,34 @@ async function checkPage(root, n, start) {
   if (n === 3) {
     assert.equal(await active.locator('.grid i').count(), 371)
     assert.equal(await active.locator('.months span').count(), 12)
+    const quoteNode = active.locator('#p3-quote')
+    assert.equal(await quoteNode.count(), 1)
+    const quote = await quoteNode.evaluate(q => {
+      const cs = getComputedStyle(q)
+      const r = q.getBoundingClientRect()
+      let expectQuote = false
+      try {
+        const boot = JSON.parse(document.getElementById('pam-wrapped-data')?.textContent || '{}')
+        const raw = boot?.census?.activity?.latest_night || {}
+        const clock = String(raw.local_time || boot?.semantics?.latest_night?.local_time || '')
+        const h = Number(clock.slice(0, 2))
+        expectQuote = /^\d{2}:\d{2}$/.test(clock) && h >= 0 && h < 6 && String(raw.text || '').trim().length > 0
+      } catch {}
+      return {
+        expectQuote,
+        text: (q.textContent || '').trim(),
+        height: q.clientHeight,
+        visible: cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0,
+        boxW: r.width,
+        boxH: r.height,
+      }
+    })
+    if (quote.expectQuote || quote.text) {
+      assert.ok(
+        quote.text.length > 0 && quote.text !== '「…」' && quote.text !== '“…”' && quote.visible && quote.height > 0 && quote.boxW > 0 && quote.boxH > 0,
+        JSON.stringify(quote),
+      )
+    }
   }
   return box
 }

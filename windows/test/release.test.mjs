@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import * as path from 'node:path'
 import { test } from 'node:test'
@@ -417,4 +418,209 @@ test('build_win.mjs: --platform linux switches electron-builder off NSIS and ont
   assert.deepEqual(lin.linux.target.map((t) => t.target), ['AppImage', 'deb'])
   assert.equal(lin.linux.icon, 'resources/icon.png')
   assert.equal(lin.appId, v.app_id, '身份字段两边一样')
+})
+
+// ---- Windows 静默 OTA 自启卡死 + Zone.Identifier 清理（根治 StdUtils.ExecShellAsUser 触发 #32770 安全警告）----
+test('installer.nsh: customInstall clears Zone.Identifier ADS only on own $INSTDIR binaries via kernel32::DeleteFile and logs actual count', () => {
+  const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8')
+  const start = nsh.indexOf('!macro customInstall\n')
+  const end = nsh.indexOf('\n!macroend', start)
+  assert.ok(start >= 0 && end > start)
+  const install = nsh.slice(start, end)
+  const displayVer = install.indexOf('DisplayVersion')
+  const installOk = install.indexOf('$INSTDIR\\install-ok.txt')
+  assert.ok(displayVer >= 0 && installOk > displayVer)
+  const targets = [
+    '$INSTDIR\\${APP_EXECUTABLE_FILENAME}:Zone.Identifier',
+    '$INSTDIR\\${UNINSTALL_FILENAME}:Zone.Identifier',
+    '$INSTDIR\\ffmpeg.dll:Zone.Identifier',
+    '$INSTDIR\\resources\\Core\\bin\\uv.exe:Zone.Identifier',
+  ]
+  for (const target of targets) {
+    const call = `System::Call 'kernel32::DeleteFile(t "${target}") i .r0'`
+    const idx = install.indexOf(call)
+    assert.ok(idx > displayVer && idx < installOk, `missing or misplaced DeleteFile with return value capture for ${target}`)
+  }
+  assert.ok(!install.includes('$newStartMenuLink:Zone.Identifier') && !install.includes('$newDesktopLink:Zone.Identifier'), 'must not touch external .lnk Zone.Identifier streams')
+  assert.ok(install.includes('motw: Zone.Identifier removed=$R7/4'), 'log records actual removed count rather than unconditionally claiming cleared')
+  assert.doesNotMatch(install, /^\s*Delete\s+.*:Zone\.Identifier/m, 'NSIS built-in Delete cannot remove NTFS ADS; must use kernel32::DeleteFile')
+})
+
+test('installer.nsh: silent --force-run uses Exec with error checking for standard users and de-escalates via ExecShellAsUser on exe when UAC_IsAdmin', () => {
+  const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8')
+  const start = nsh.indexOf('!macro customInstall\n')
+  const end = nsh.indexOf('\n!macroend', start)
+  const install = nsh.slice(start, end)
+  const keeper = install.indexOf('--core-keeper')
+  const guard = install.indexOf('${If} ${Silent}\n  ${AndIf} ${isForceRun}')
+  assert.ok(keeper >= 0 && guard > keeper, 'silent --force-run takeover sits after --core-keeper')
+  const block = install.slice(guard)
+  const hide = block.indexOf('HideWindow')
+  const cwd = block.indexOf('SetOutPath $INSTDIR')
+  const updatedBranch = block.indexOf('${If} ${isUpdated}')
+  const adminGuard = block.indexOf('    ${If} ${UAC_IsAdmin}\n')
+  const adminElse = block.indexOf('\n    ${Else}\n', adminGuard)
+  assert.ok(hide >= 0 && cwd > hide && updatedBranch > cwd && adminGuard > updatedBranch && adminElse > adminGuard)
+  const adminBranch = block.slice(adminGuard, adminElse)
+  assert.ok(adminBranch.includes('${StdUtils.ExecShellAsUser} $0 "$INSTDIR\\${APP_EXECUTABLE_FILENAME}" "open" "$1"'), 'admin path de-escalates directly on exe, never .lnk')
+  assert.ok(!adminBranch.includes('$launchLink'))
+  assert.ok(adminBranch.includes('${If} $0 == "ok"') && !adminBranch.includes('"fallback"'), 'only "ok" counts as de-escalated launch; "fallback" stays elevated and must be treated as failure')
+  assert.ok(adminBranch.includes('SetErrorLevel 0') && adminBranch.includes('SetErrorLevel 1'))
+  const userBranch = block.slice(adminElse)
+  const clearErr = userBranch.indexOf('ClearErrors')
+  const execWithArg = userBranch.indexOf('Exec \'"$INSTDIR\\${APP_EXECUTABLE_FILENAME}" $1\'')
+  const execPlain = userBranch.indexOf('Exec \'"$INSTDIR\\${APP_EXECUTABLE_FILENAME}"\'')
+  const errCheck = userBranch.indexOf('${If} ${Errors}', execPlain)
+  const errLog = userBranch.indexOf('launch(silent): Exec failed', errCheck)
+  const errRc1 = userBranch.indexOf('SetErrorLevel 1', errLog)
+  const okLog = userBranch.indexOf('launch(silent): Exec $INSTDIR\\${APP_EXECUTABLE_FILENAME}', errRc1)
+  const okRc0 = userBranch.indexOf('SetErrorLevel 0', okLog)
+  const quit = userBranch.indexOf('Quit', okRc0)
+  assert.ok(clearErr >= 0 && execWithArg > clearErr && execPlain > execWithArg && errCheck > execPlain)
+  assert.ok(errLog > errCheck && errRc1 > errLog && okLog > errRc1 && okRc0 > okLog && quit > okRc0)
+  assert.ok(!userBranch.includes('ExecShell') && !userBranch.includes('StdUtils.ExecShellAsUser') && !userBranch.includes('$launchLink'))
+})
+
+test('installer.nsh: GUI customFinishPage launches FamiliarStartApp via Exec (non-admin) or ExecShellAsUser on exe (admin), respecting HIDE_RUN_AFTER_FINISH and BUILD_UNINSTALLER', () => {
+  const nsh = readFileSync(new URL('../build/installer.nsh', import.meta.url), 'utf8')
+  const unInstallStart = nsh.indexOf('!macro customUnInstall')
+  const unInstallEnd = nsh.indexOf('\n!macroend', unInstallStart)
+  const tail = nsh.slice(unInstallEnd)
+  const guard = tail.indexOf('!ifndef BUILD_UNINSTALLER')
+  const macroStart = tail.indexOf('!macro customFinishPage')
+  const hideGuard = tail.indexOf('!ifndef HIDE_RUN_AFTER_FINISH', macroStart)
+  const fnStart = tail.indexOf('Function FamiliarStartApp', hideGuard)
+  const fnEnd = tail.indexOf('FunctionEnd', fnStart)
+  const runDef = tail.indexOf('!define MUI_FINISHPAGE_RUN\n', fnEnd)
+  const runFnDef = tail.indexOf('!define MUI_FINISHPAGE_RUN_FUNCTION "FamiliarStartApp"', runDef)
+  const hideEnd = tail.indexOf('!endif', runFnDef)
+  const pageFinish = tail.indexOf('!insertmacro MUI_PAGE_FINISH', hideEnd)
+  const macroEnd = tail.indexOf('!macroend', pageFinish)
+  assert.ok(guard >= 0 && macroStart > guard && hideGuard > macroStart && fnStart > hideGuard && fnEnd > fnStart)
+  assert.ok(runDef > fnEnd && runFnDef > runDef && hideEnd > runFnDef && pageFinish > hideEnd && macroEnd > pageFinish)
+  const fnBody = tail.slice(fnStart, fnEnd)
+  assert.ok(fnBody.includes('SetOutPath $INSTDIR'))
+  assert.ok(fnBody.includes('${If} ${isUpdated}'))
+  const adminGuard = fnBody.indexOf('        ${If} ${UAC_IsAdmin}\n')
+  const adminElse = fnBody.indexOf('\n        ${Else}\n', adminGuard)
+  assert.ok(adminGuard >= 0 && adminElse > adminGuard)
+  const adminBranch = fnBody.slice(adminGuard, adminElse)
+  assert.ok(adminBranch.includes('${StdUtils.ExecShellAsUser} $0 "$INSTDIR\\${APP_EXECUTABLE_FILENAME}" "open" "$1"'))
+  assert.ok(adminBranch.includes('${If} $0 == "ok"') && !adminBranch.includes('"fallback"'))
+  assert.ok(!adminBranch.includes('$launchLink'))
+  const userBranch = fnBody.slice(adminElse)
+  assert.ok(userBranch.includes('ClearErrors'))
+  assert.ok(userBranch.includes('Exec \'"$INSTDIR\\${APP_EXECUTABLE_FILENAME}" $1\''))
+  assert.ok(userBranch.includes('Exec \'"$INSTDIR\\${APP_EXECUTABLE_FILENAME}"\''))
+  assert.ok(userBranch.includes('${If} ${Errors}') && userBranch.includes('launch(gui): Exec failed'))
+  assert.ok(!userBranch.includes('ExecShell') && !userBranch.includes('StdUtils.ExecShellAsUser') && !userBranch.includes('$launchLink'))
+  assert.ok(!fnBody.includes('Quit'), 'GUI finish callback must return normally without Quit')
+})
+
+const hasMakensis = spawnSync('makensis', ['-VERSION'], { encoding: 'utf8' }).status === 0
+test('installer.nsh: compiles with makensis -WX with zero warnings (installer, HIDE_RUN_AFTER_FINISH, and BUILD_UNINSTALLER)', { skip: !hasMakensis && 'makensis not installed' }, () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'familiar-nsis-wx-'))
+  try {
+    copyFileSync(fileURLToPath(new URL('../build/installer.nsh', import.meta.url)), path.join(dir, 'installer.nsh'))
+    writeFileSync(path.join(dir, 'display-version.nsh'), '!define FAMILIAR_DISPLAY_VERSION "0.6.4.3"\n')
+    writeFileSync(path.join(dir, 'variant.nsh'), '!define FAMILIAR_DATA_DIR ".pam-solo"\n!define FAMILIAR_PORT "18820"\n!define FAMILIAR_PROTOCOL "familiar"\n!define FAMILIAR_UPDATER_DIR "familiar-windows-updater"\n')
+    writeFileSync(path.join(dir, 'getProcessInfo.nsh'), '!define GetProcessInfo "!insertmacro GetProcessInfo"\n!macro GetProcessInfo pid out1 out2 out3 out4 out5\n  StrCpy ${out1} "1234"\n  StrCpy ${out2} ""\n  StrCpy ${out3} ""\n  StrCpy ${out4} ""\n  StrCpy ${out5} ""\n!macroend\n')
+    const commonHeader = `Unicode true
+!addincludedir "${dir}"
+!macro _isUpdated _a _b _t _f
+  StrCpy $R9 "false"
+  StrCmp "$R9" "true" \`\${_t}\` \`\${_f}\`
+!macroend
+!define isUpdated \`"" isUpdated ""\`
+!macro _isForceRun _a _b _t _f
+  StrCpy $R9 "false"
+  StrCmp "$R9" "true" \`\${_t}\` \`\${_f}\`
+!macroend
+!define isForceRun \`"" isForceRun ""\`
+!macro _UAC_IsAdmin _a _b _t _f
+  StrCpy $R9 "0"
+  StrCmp "$R9" "0" \`\${_f}\` \`\${_t}\`
+!macroend
+!define UAC_IsAdmin \`"" UAC_IsAdmin ""\`
+!macro _StdU_ExecShlUser out file verb args
+  DetailPrint "\${file} \${verb} \${args}"
+  StrCpy \${out} "ok"
+!macroend
+!define StdUtils.ExecShellAsUser '!insertmacro _StdU_ExecShlUser'
+!define VERSION "0.6.4"
+!define APP_GUID "dc5d7196-f2ac-551f-bc6f-40d72c4e3154"
+!define APP_ID "com.yoliyoli.familiar"
+!define PRODUCT_NAME "Familiar"
+!define PRODUCT_FILENAME "Familiar"
+!define APP_FILENAME "Familiar"
+!define APP_EXECUTABLE_FILENAME "Familiar.exe"
+!define UNINSTALL_FILENAME "Uninstall Familiar.exe"
+!define INSTALL_REGISTRY_KEY "Software\\Familiar"
+!define UNINSTALL_REGISTRY_KEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Familiar"
+!define SHELL_CONTEXT HKCU
+!include "installer.nsh"
+!include "MUI2.nsh"
+!include "LogicLib.nsh"
+!include "FileFunc.nsh"
+Name "Familiar"
+InstallDir "$LOCALAPPDATA\\Programs\\Familiar"
+`
+    const installerNsi = path.join(dir, 'installer.nsi')
+    writeFileSync(installerNsi, `${commonHeader}
+Var launchLink
+Var isForceCurrentInstall
+OutFile "${path.join(dir, 'inst.exe')}"
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro customFinishPage
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro customHeader
+Function .onInit
+  !insertmacro preInit
+  !insertmacro customInstallMode
+FunctionEnd
+Section "Install"
+  StrCpy $launchLink "$SMPROGRAMS\\Familiar.lnk"
+  StrCpy $R0 0
+  !insertmacro customUnInstallCheck
+  !insertmacro customUnInstallCheckCurrentUser
+  !insertmacro customCheckAppRunning
+  !insertmacro customInstall
+  \${If} \${isForceRun}
+  \${AndIf} \${Silent}
+    DetailPrint "$launchLink"
+  \${EndIf}
+SectionEnd
+`)
+    const uninstallerNsi = path.join(dir, 'uninstaller.nsi')
+    writeFileSync(uninstallerNsi, `${commonHeader}
+OutFile "${path.join(dir, 'uninst-gen.exe')}"
+!insertmacro customUnWelcomePage
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_UNPAGE_FINISH
+!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro customHeader
+Function .onInit
+  WriteUninstaller "${path.join(dir, 'uninst.exe')}"
+  SetErrorLevel 0
+  Quit
+FunctionEnd
+Section "Install"
+SectionEnd
+Section "un.install"
+  !insertmacro customCheckAppRunning
+  !insertmacro customUnInstall
+SectionEnd
+`)
+    for (const [label, extra, file] of [
+      ['installer', [], installerNsi],
+      ['installer (HIDE_RUN_AFTER_FINISH)', ['-DHIDE_RUN_AFTER_FINISH'], installerNsi],
+      ['uninstaller (BUILD_UNINSTALLER)', ['-DBUILD_UNINSTALLER'], uninstallerNsi],
+    ]) {
+      const r = spawnSync('makensis', ['-WX', '-INPUTCHARSET', 'UTF8', '-V2', ...extra, file], { cwd: dir, encoding: 'utf8' })
+      assert.equal(r.status, 0, `${label}:\n${r.stdout}\n${r.stderr}`)
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })

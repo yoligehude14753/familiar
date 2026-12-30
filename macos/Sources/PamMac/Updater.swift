@@ -20,10 +20,56 @@ import Foundation
 
 @MainActor
 final class Updater: ObservableObject {
+    /// 外部依赖注入（默认接真运行态；单测可传入隔离环境，不碰网络与全局单例）
+    @MainActor
+    struct Env {
+        var isAppBundle: @MainActor () -> Bool = { Bundle.main.bundleURL.pathExtension == "app" }
+        var currentBuild: @MainActor () -> Int = { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
+        var channel: @MainActor () -> String = { AppVariant.current.otaChannel }
+        var uptime: @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+        var now: @MainActor () -> Date = Date.init
+        var isActive: @MainActor () -> Bool = { NSApp?.isActive ?? false }
+        var idleSeconds: @MainActor () -> TimeInterval = {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
+        }
+        var installBlocked: @MainActor () -> Bool = {
+            let bundle = Bundle.main.bundleURL
+            return Updater.installBlock(appPath: bundle.path, folderWritable: FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)) != nil
+        }
+        var firstRun: @MainActor () -> Bool = { AppState.shared.firstRun }
+        var accessToken: @MainActor () -> String? = { AppState.shared.accessToken }
+        var conn: @MainActor () -> AppState.Conn = { AppState.shared.conn }
+        var activeURL: @MainActor () -> String? = { AppState.shared.activeURL }
+        var boundLocal: @MainActor () -> Bool = { Store.boundLocal }
+        var localURL: @MainActor () -> String = { Store.localURL }
+        var lastGood: @MainActor () -> String? = { ShellBinding.current.lastGood }
+        var roster: @MainActor () -> [RosterEntry] = { Store.roster }
+        var bootstrap: @MainActor () -> [String] = { Store.bootstrap }
+        var publicOnly: @MainActor () -> Bool = { Store.publicOnly }
+        var pinEntry: @MainActor () -> String? = { Store.pinEntry }
+        var defaultCoreURL: @MainActor () -> String = { Store.defaultCoreURL }
+        var fetch: (URLRequest) async -> (Data, Int)? = { req in
+            guard let (d, r) = try? await URLSession.shared.data(for: req),
+                  let code = (r as? HTTPURLResponse)?.statusCode else { return nil }
+            return (d, code)
+        }
+        var stage: (_ src: String, _ sha256: String, _ token: String?, _ build: Int) async throws -> URL = { src, sha256, token, build in
+            try await Updater.stage(src, sha256: sha256, token: token, build: build)
+        }
+        var onPrompt: (@MainActor (Release) async -> Void)? = nil
+    }
+
     static let shared = Updater()
+    private let env: Env
+    private let wireSystem: Bool
     private var bag = Set<AnyCancellable>()
     private var timers: [Timer] = []
-    private init() {
+    private convenience init() { self.init(env: Env(), wireSystem: true) }
+
+    init(env: Env, wireSystem: Bool = false) {
+        self.env = env
+        self.wireSystem = wireSystem
+        guard wireSystem else { return }
         // 连上 Core（含重连）查一次；离开前台记下来（「稍后」的再提醒、装不进去时发通知）
         AppState.shared.$conn.removeDuplicates().sink { [weak self] c in
             if case .connected = c { Task { @MainActor in await self?.check(auto: true) } }
@@ -61,6 +107,7 @@ final class Updater: ObservableObject {
     private var leftSinceSnooze = false
     private var readySince: Date?  // 这一版什么时候下好的（自动装要等够 UpdatePolicy.autoInstallAfter）
     private var lastAuto: TimeInterval = -.infinity
+    private var lastAutoCoreID: String?
     private var autoInstalling = false
     private static let notifiedKey = "ota_notified_build"  // 发过「新版本准备好了」的 build，重启 App 也不重发
 
@@ -99,8 +146,8 @@ final class Updater: ObservableObject {
     /// 撤掉手上下好的包（清单撤回、或已是新版）：解压的 .app 和 work 临时目录一起删
     private func dropReady() {
         if ready != nil || staged != nil {
-            try? FileManager.default.removeItem(at: Self.work)
-            if let s = staged { try? FileManager.default.removeItem(at: s) }
+            if wireSystem { try? FileManager.default.removeItem(at: Self.work) }
+            if let s = staged, s.path.hasPrefix(Self.work.path + "/") { try? FileManager.default.removeItem(at: s) }
         }
         ready = nil; staged = nil; readySince = nil
     }
@@ -114,130 +161,353 @@ final class Updater: ObservableObject {
         return s
     }
 
-    private var base: String {
-        if Store.boundLocal { return Store.localURL }
-        if let u = AppState.shared.activeURL { return Self.relayRoot(u) }
-        // activeURL 为 nil（断线中）：按名册优先级试云端 → 本地核；名册空时用第一条公网入口
-        let roster = Store.roster.sorted { $0.priority < $1.priority }
-        if let cloud = roster.first(where: { !$0.isLocal }) { return Self.relayRoot(cloud.url) }
-        return Self.relayRoot(RosterEntry.publicDirect().first ?? Store.defaultCoreURL)
+    /// 有序去重的 manifest 候选列表（返回原始地址，不提前剥离 `/h/<id>`）：
+    /// - `boundLocal == true` → `[localURL]`
+    /// - `pinEntry` 非空 → `[pinEntry]`
+    /// - `connected == true` 且 `activeURL` 非空 → `[activeURL]` 排第一，再追加去重的 `publicDirect` 兜底
+    /// - `connected == false` → 过滤 `isLocal` 与纯中继（无 Noise 隧道时中继 HTTP 404），遵循 `publicOnly`，
+    ///   按「公网直连优先 → `lastGood`（非中继/回环）→ 其余非本机名册条目（LAN/tailscale）」排序；全空时再回退 `defaultCoreURL`。
+    nonisolated static func manifestBases(
+        boundLocal: Bool,
+        localURL: String,
+        connected: Bool,
+        activeURL: String?,
+        lastGood: String?,
+        roster: [RosterEntry],
+        publicOnly: Bool,
+        pinEntry: String?,
+        defaultCoreURL: String
+    ) -> [String] {
+        func clean(_ raw: String?) -> String? {
+            guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
+            while s.hasSuffix("/") { s.removeLast() }
+            return s.isEmpty ? nil : s
+        }
+        let cleanedLocal = clean(localURL)
+        if boundLocal { return cleanedLocal.map { [$0] } ?? [] }
+        if let pin = clean(pinEntry) { return [pin] }
+
+        var out: [String] = []
+        var seen = Set<String>()
+        func add(_ raw: String?) {
+            guard let s = clean(raw), seen.insert(s).inserted else { return }
+            out.append(s)
+        }
+
+        let sorted = roster.enumerated()
+            .sorted { $0.element.priority != $1.element.priority ? $0.element.priority < $1.element.priority : $0.offset < $1.offset }
+            .map(\.element)
+        func isLocalEntry(_ e: RosterEntry) -> Bool {
+            e.isLocal || e.kind == "local" || RosterEntry.isLoopback(e.url) || (cleanedLocal != nil && clean(e.url) == cleanedLocal)
+        }
+        func isRelayEntry(_ e: RosterEntry) -> Bool {
+            RosterEntry.isRelay(e.url) || e.kind == "relay" || RosterEntry.kindOf(e.url) == "relay"
+        }
+        func isPublicDirect(_ e: RosterEntry) -> Bool {
+            !isLocalEntry(e) && !isRelayEntry(e) && (e.kind ?? RosterEntry.kindOf(e.url)) == "public"
+        }
+
+        if connected, let active = clean(activeURL) {
+            add(active)
+            for e in sorted where isPublicDirect(e) { add(e.url) }
+            return out
+        }
+
+        // 过滤本机/回环与中继，并遵循 publicOnly（含 Core 显式标注的 kind）
+        let eligible = sorted.filter { e in
+            guard !isLocalEntry(e), !isRelayEntry(e) else { return false }
+            if publicOnly { return isPublicDirect(e) }
+            return true
+        }
+
+        // 未连上：忽略过期 activeURL，仅在当前已过滤名册内排序：
+        // 公网直连优先 → lastGood（仅提升仍在 eligible 中的条目，不向已删除历史地址发令牌）→ 其余非本机非中继条目
+        for e in eligible where isPublicDirect(e) { add(e.url) }
+        if let good = clean(lastGood), eligible.contains(where: { clean($0.url) == good }) {
+            add(good)
+        }
+        for e in eligible { add(e.url) }
+
+        // 仅当原始 roster 为空时才用 defaultCoreURL 兜底；roster 非空但全被 publicOnly 等过滤时绝不绕过
+        if roster.isEmpty, out.isEmpty, let fallback = clean(defaultCoreURL),
+           !RosterEntry.isRelay(fallback), RosterEntry.kindOf(fallback) != "relay",
+           !RosterEntry.isLoopback(fallback), fallback != cleanedLocal, RosterEntry.kindOf(fallback) != "local",
+           (!publicOnly || RosterEntry.kindOf(fallback) == "public") {
+            add(fallback)
+        }
+        return out
     }
-    private var channel: String { AppVariant.current.otaChannel }
-    private var current: Int { Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0 }
+
+    /// 相对路径下载的入口解析：保留原始 `rawBase`（未剥离 `/h/<id>`）交给 `RosterEntry.httpBases` 识别中继并优先切到公网直连；
+    /// 若无公网直连（纯中继），再剥离 `/h/<id>` 走 Noise 隧道根路径。
+    nonisolated static func relativeDownloadBase(rawBase: String, known: [String]? = nil) -> String {
+        let picked = RosterEntry.httpBases(rawBase, known: known).first ?? Self.relayRoot(rawBase)
+        return Self.relayRoot(picked)
+    }
+
+    private var channel: String { env.channel() }
+    private var current: Int { env.currentBuild() }
+    private var isConnected: Bool {
+        if case .connected = env.conn() { return true }
+        return false
+    }
+    private var currentCoreID: String {
+        if case .connected(let id) = env.conn() { return id }
+        return ""
+    }
+    private func currentCandidates() -> [String] {
+        Self.manifestBases(
+            boundLocal: env.boundLocal(),
+            localURL: env.localURL(),
+            connected: isConnected,
+            activeURL: env.activeURL(),
+            lastGood: env.lastGood(),
+            roster: env.roster(),
+            publicOnly: env.publicOnly(),
+            pinEntry: env.pinEntry(),
+            defaultCoreURL: env.defaultCoreURL()
+        )
+    }
     nonisolated private static let work = FileManager.default.temporaryDirectory.appendingPathComponent("pam-ota" + AppVariant.current.tmpSuffix)
 
-    /// 查一次清单：没有本渠道清单（404）、连不上或返回不对都不能确认已是最新版。
+    /// 查一次清单：逐条探测候选入口（LAN/http 3s，https 8s），遇网络错/超时/非 200 且未取消时立即回退下一条。
     /// off = Core 说这个安装没有更新服务（不是失败，别让关于页说「检查失败」）
     private enum Fetched { case ok(Release), off(String), failed }
-    private func fetchManifest() async -> Fetched {
-        guard let u = URL(string: "\(base)/v1/app/manifest?platform=macos&channel=\(channel)") else { return .failed }
-        var req = URLRequest(url: u); req.cachePolicy = .reloadIgnoringLocalCacheData; req.timeoutInterval = 15
-        // 本机核要带 core.json 里的本机回环口令（B1 Mac / 跨路契约第 1 条）；公网 / 中继入口不带
-        LocalAuth.apply(&req, base: base)
-        if let token = AppState.shared.accessToken { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }  // 公网入口要访问令牌（局域网免登录时 Core 不看）
-        guard let (d, r) = try? await URLSession.shared.data(for: req), let code = (r as? HTTPURLResponse)?.statusCode else { return .failed }
-        if let why = UpdatePolicy.noServiceReason(code: code, body: d) { return .off(why) }
-        guard code == 200, let rel = try? JSONDecoder().decode(Release.self, from: d) else { return .failed }
-        return .ok(rel)
+    private func fetchManifest(candidates: [String]) async -> (Fetched, String?) {
+        let ch = channel
+        let token = env.accessToken()
+        for rawBase in candidates {
+            guard !Task.isCancelled else { return (.failed, nil) }
+            let httpBase = Self.relayRoot(rawBase)
+            guard let u = URL(string: "\(httpBase)/v1/app/manifest?platform=macos&channel=\(ch)") else { continue }
+            var req = URLRequest(url: u)
+            req.cachePolicy = .reloadIgnoringLocalCacheData
+            req.timeoutInterval = RouteStats.probeTimeout(httpBase)
+            // 本机核要带 core.json 里的本机回环口令（B1 Mac / 跨路契约第 1 条）；公网 / 中继入口不带
+            LocalAuth.apply(&req, base: httpBase)
+            if let token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }  // 公网入口要访问令牌（局域网免登录时 Core 不看）
+            guard let (d, code) = await env.fetch(req) else {
+                if Task.isCancelled { return (.failed, nil) }
+                continue
+            }
+            if let why = UpdatePolicy.noServiceReason(code: code, body: d) { return (.off(why), rawBase) }
+            if code == 200, let rel = try? JSONDecoder().decode(Release.self, from: d) { return (.ok(rel), rawBase) }
+            if Task.isCancelled { return (.failed, nil) }
+        }
+        return (.failed, nil)
     }
+
+    private struct CheckFlight {
+        let id: UUID
+        let base: String
+        let auto: Bool
+        var downloading: Bool
+        let task: Task<Void, Never>
+    }
+    private var flight: CheckFlight?
+    private var settleTask: Task<Void, Never>?
 
     /// retry = 用户点的（帮助 › 检查更新、关于页）：没装上的那一版也重新来；
-    /// auto = 连上 Core / 定时触发的：1 分钟内只查一次，不显示「正在检查」，连不上不改状态
+    /// auto = 连上 Core / 定时触发的：1 分钟内同一 coreID 只查一次，不显示「正在检查」，连不上不改状态
     func check(retry: Bool = false, auto: Bool = false) async {
+        await performCheck(retry: retry, auto: auto, ignoreThrottle: false)
+    }
+
+    private func performCheck(retry: Bool, auto: Bool, ignoreThrottle: Bool) async {
+        if auto && env.firstRun() { return }
         if retry { failed = nil }
-        // 单飞：正在查（含后台下载）就等同一次，不另起；占位在第一个 await 之前（同 Windows update.ts 的 running ??=）
-        if let running = inflight {
-            if !auto, let r = ready { await prompt(r) }  // 正在后台下更新的一版：手上那份照问
-            await running.value
+        let coreID = currentCoreID
+        if auto, !ignoreThrottle, let lastID = lastAutoCoreID, lastID == coreID,
+           UpdatePolicy.autoThrottled(now: env.uptime(), last: lastAuto) {
             return
         }
-        let run = Task { await self.runCheck(auto: auto) }
-        inflight = run
-        await run.value
-        inflight = nil
+        let candidates = currentCandidates()
+        let primary = candidates.first ?? ""
+        var effectiveAuto = auto
+        if let running = flight {
+            if running.downloading {
+                // 下载中绝不取消；手动触发立即返回（不阻塞 checkByUser() 命中 .downloading）
+                if !auto, let r = ready { await triggerPrompt(r) }
+                return
+            }
+            if running.base != primary || (running.auto && !auto) {
+                // 若正在跑的是手动检查（running.auto == false），新 flight 必须继承手动语义（effectiveAuto = false），
+                // 避免 .checking 状态在顶替任务失败时被 auto 吞掉而永久卡死在「正在检查…」
+                effectiveAuto = running.auto && auto
+                running.task.cancel()
+            } else {
+                if !auto, let r = ready { await triggerPrompt(r) }
+                await running.task.value
+                await waitSupersedingFlights(after: running.id, auto: auto)
+                return
+            }
+        }
+        let id = UUID()
+        let task = Task<Void, Never> { @MainActor [weak self] in
+            await self?.runCheck(id: id, candidates: candidates, coreID: coreID, auto: effectiveAuto, ignoreThrottle: ignoreThrottle)
+        }
+        flight = CheckFlight(id: id, base: primary, auto: effectiveAuto, downloading: false, task: task)
+        await task.value
+        if flight?.id == id { flight = nil }
+        await waitSupersedingFlights(after: id, auto: auto)
     }
-    private var inflight: Task<Void, Never>?
 
-    private func runCheck(auto: Bool) async {
+    /// 若手动检查（!auto）等待的任务被更新路由的 flight 顶替，继续等待顶替 flight 收尾（非下载中），确保调用方拿到终态而非中间 .checking
+    private func waitSupersedingFlights(after initialID: UUID, auto: Bool) async {
+        var curID = initialID
+        while !auto, let next = flight, next.id != curID, !next.downloading {
+            curID = next.id
+            await next.task.value
+        }
+    }
+
+    private func triggerPrompt(_ rel: Release) async {
+        if let hook = env.onPrompt {
+            await hook(rel)
+            return
+        }
+        guard wireSystem else { return }
+        await prompt(rel)
+    }
+
+    private func runCheck(id: UUID, candidates: [String], coreID: String, auto: Bool, ignoreThrottle: Bool) async {
+        defer { if flight?.id == id { flight = nil } }
+        guard !Task.isCancelled else { return }
         // 裸二进制运行（swift run）时没有可替换的包：这不是「已是最新版本」，是这个安装没有更新服务（同 no_update_service，关于页说 off、不给重试）
-        guard Bundle.main.bundleURL.pathExtension == "app" else { status = .noService("dev_build"); return }
-        if auto {
-            let now = ProcessInfo.processInfo.systemUptime
-            if UpdatePolicy.autoThrottled(now: now, last: lastAuto) { return }
-            // lastAuto 只在**拿到确定答案**时更新（见下）：连不上 Core 的那次不算，
-            // 否则首启时（还没连上）的那次失败会把「连上后立刻再查」节流掉一分钟，关于页就挂着「检查失败」。
+        guard env.isAppBundle() else { status = .noService("dev_build"); return }
+        if auto, !ignoreThrottle, let lastID = lastAutoCoreID, lastID == coreID,
+           UpdatePolicy.autoThrottled(now: env.uptime(), last: lastAuto) {
+            return
         }
         // 本机 build 读不到（noVersion）同样不升级：按「没有可用的更新服务」说，不冒充「已是最新版本」
         if UpdatePolicy.decide(manifest: nil, current: current, ready: nil).next == .noVersion { status = .noService("dev_build"); return }
-        takeSwapResult()
+        if wireSystem { takeSwapResult() }
         if ready == nil, failed == nil, !auto { status = .checking }
-        let token = AppState.shared.accessToken
+        let token = env.accessToken()
+        let (fetched, matchedBase) = await fetchManifest(candidates: candidates)
+        guard !Task.isCancelled else { return }
         let rel: Release
-        switch await fetchManifest() {
-        case .failed: if ready == nil, !auto { status = .failed }; return  // 连不上：已就绪的保持原状
+        let rawBase: String
+        switch fetched {
+        case .failed:
+            // 连不上：已就绪的保持原状；手动检查时仍弹出已有就绪包提示（避免 checkByUser() 见 .ready 静默返回）
+            if let r = ready {
+                if !auto { await triggerPrompt(r) }
+            } else if !auto {
+                status = .failed
+            }
+            return
         case .off(let why):
             // 没有更新服务：这是确定答案（不是连不上），自动检查也照说，关于页才不会一直挂着「检查更新」等一次注定失败的检查
-            lastAuto = ProcessInfo.processInfo.systemUptime
-            if ready == nil { status = .noService(why) }
+            lastAuto = env.uptime()
+            lastAutoCoreID = coreID
+            if let r = ready {
+                if !auto { await triggerPrompt(r) }
+            } else {
+                status = .noService(why)
+            }
             return
         case .ok(let r):
-            lastAuto = ProcessInfo.processInfo.systemUptime
+            guard let matchedBase else { return }
+            lastAuto = env.uptime()
+            lastAutoCoreID = coreID
             rel = r
+            rawBase = matchedBase
         }
         // 清单没写 sha256 / 没有包地址 / 下载地址是公网明文 http：当作清单就是本机这一版（CONTRACT「必须校验」+ E7）。
-        // 相对地址（"/v1/app/…"）跟着 manifest 自己的入口走，入口的传输方式上面已经过了一遍。
+        // 相对地址（"/v1/app/…"）跟着 manifest 自己的入口走，复用本次命中的 rawBase 消除 TOCTOU。
+        let httpBase = Self.relayRoot(rawBase)
         let absolute = Self.directURL(rel.url)
-        let transportOK = absolute != nil || UpdatePolicy.transportAllowed(base)
+        let transportOK = absolute != nil || UpdatePolicy.transportAllowed(httpBase)
         let usable = !rel.url.isEmpty && Self.verifiable(rel.sha256) && transportOK
         let d = UpdatePolicy.decide(manifest: usable ? rel.build : current, current: current, ready: ready?.build)
         if !d.keepReady { dropReady() }
         if d.next == .latest {
             failed = nil; status = .latest
-            Notifier.shared.remove(Self.noteID)
+            if wireSystem { Notifier.shared.remove(Self.noteID) }
             return
         }
         if let f = failed, f.build == rel.build { status = .installFailed(f.reason); return }
-        if d.next == .ready, ready == rel { status = .ready(Self.short(rel.version)); await prompt(rel); settle(); return }
+        if d.next == .ready, ready == rel {
+            status = .ready(Self.short(rel.version))
+            await triggerPrompt(rel)
+            if wireSystem { settle() }
+            return
+        }
+        if flight?.id == id { flight?.downloading = true }
         // 手上已有下好的旧一版：它照样能装（小标记、弹窗、关于页都还在），新的下好、核过才替换
         if ready == nil { status = .downloading(Self.short(rel.version)) }
-        let bulk = RosterEntry.httpBases(base).first ?? base  // 连着中继时安装包走公网入口（中继不转 HTTP；Noise 连着时本来就走隧道）
+        let known = env.roster().map(\.url) + env.bootstrap()
+        let bulk = Self.relativeDownloadBase(rawBase: rawBase, known: known)  // 连着中继时安装包走公网入口（中继不转 HTTP；无公网直连时剥离 /h/<id> 走 Noise 隧道）
         // 绝对地址（R2 直链 / 公开站点包 / 国内下载口）直接下、不带本机 Core 的令牌；相对地址拼当前入口
         let direct = Self.directURL(rel.url)
         let src = direct ?? bulk + rel.url
         let srcToken: String? = direct == nil ? token : nil
         var app: URL?
-        if let m = Self.directURL(rel.mirror) { app = try? await Self.stage(m, sha256: rel.sha256, token: nil, build: rel.build) }
-        if app == nil { app = try? await Self.stage(src, sha256: rel.sha256, token: srcToken, build: rel.build) }
-        guard let app else { status = ready.map { .ready(Self.short($0.version)) } ?? .failed; return }
-        if let old = staged, old != app { try? FileManager.default.removeItem(at: old.deletingLastPathComponent()) }  // 旧一版的解压目录
-        ready = rel; staged = app; readySince = Date(); status = .ready(Self.short(rel.version))
-        await prompt(rel)
-        settle()
+        if let m = Self.directURL(rel.mirror) { app = try? await env.stage(m, rel.sha256, nil, rel.build) }
+        if app == nil { app = try? await env.stage(src, rel.sha256, srcToken, rel.build) }
+        guard let app else {
+            if let r = ready {
+                status = .ready(Self.short(r.version))
+                if !auto { await triggerPrompt(r) }
+            } else {
+                status = .failed
+            }
+            return
+        }
+        if let old = staged, old != app, old.path.hasPrefix(Self.work.path + "/") {
+            try? FileManager.default.removeItem(at: old.deletingLastPathComponent())  // 旧一版的解压目录
+        }
+        ready = rel; staged = app; readySince = env.now(); status = .ready(Self.short(rel.version))
+        await triggerPrompt(rel)
+        if wireSystem { settle() }
     }
 
     /// 你不在时：能自动装就先再查一次清单、还是这一版才装；装不进去或你一直在用别的程序，发一条「新版本准备好了」。
     /// 定时器每 5 分钟、离开前台、下好时各看一次
     func settle() {
         guard let rel = ready, let since = readySince, !autoInstalling, current > 0 else { return }
-        let bundle = Bundle.main.bundleURL
-        let blocked = Self.installBlock(appPath: bundle.path, folderWritable: FileManager.default.isWritableFile(atPath: bundle.deletingLastPathComponent().path)) != nil
-        let readyFor = Date().timeIntervalSince(since)
-        let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        if UpdatePolicy.autoInstall(active: NSApp.isActive, idle: idle, readyFor: readyFor, blocked: blocked) {
+        let active = env.isActive()
+        let blocked = env.installBlocked()
+        let readyFor = env.now().timeIntervalSince(since)
+        let idle = env.idleSeconds()
+        if UpdatePolicy.autoInstall(active: active, idle: idle, readyFor: readyFor, blocked: blocked) {
             autoInstalling = true
-            Task { @MainActor in
-                defer { autoInstalling = false }
-                // 装之前再问一次：这一版被撤回（线上回滚）或又出了更新的，就不装这份
-                guard case .ok(let now) = await fetchManifest(), now == rel, ready == rel, !NSApp.isActive else { await check(); return }
-                install()
+            settleTask = Task<Void, Never> { @MainActor [weak self] in
+                await self?.reconcileBeforeAutoInstall(rel)
             }
             return
         }
+        guard wireSystem else { return }
         let d = UserDefaults.standard
-        guard UpdatePolicy.notify(active: NSApp.isActive, readyFor: readyFor, blocked: blocked, build: rel.build, notifiedBuild: d.integer(forKey: Self.notifiedKey)),
+        guard UpdatePolicy.notify(active: active, readyFor: readyFor, blocked: blocked, build: rel.build, notifiedBuild: d.integer(forKey: Self.notifiedKey)),
               Store.notifyAllowed(nil), PushGate.pushes("blocked") else { return }
         d.set(rel.build, forKey: Self.notifiedKey)
         Notifier.shared.post(id: Self.noteID, thread: "update", title: L("新版本准备好了"), body: L("我已经把 %@ 下好了，点一下就能安装。", Self.short(rel.version)), route: Self.noteRoute)
+    }
+
+    /// 安装前复核：仍在清单且未回到前台才安装；若已撤回/变更则立刻清理旧就绪包并绕过 60s lastAuto 节流重新核对（CONTRACT 撤回契约）
+    private func reconcileBeforeAutoInstall(_ rel: Release) async {
+        defer { autoInstalling = false; settleTask = nil }
+        let (fetched, _) = await fetchManifest(candidates: currentCandidates())
+        if case .ok(let now) = fetched {
+            if now == rel, ready == rel, !env.isActive() {
+                install()
+                return
+            }
+            if now != rel, ready == rel {
+                dropReady()
+                if case .ready = status {
+                    status = UpdatePolicy.isUpgrade(remote: now.build, local: current) ? .idle : .latest
+                }
+            }
+        }
+        await performCheck(retry: false, auto: true, ignoreThrottle: true)
+    }
+
+    /// 单测等待 settle() 异步安装前复核收尾
+    func waitForSettle() async {
+        await settleTask?.value
     }
     nonisolated static let noteID = "update.ready"
     /// 通知的落点：Notifier.didReceive 认这个值，打开主窗口并 install()
@@ -273,7 +543,7 @@ final class Updater: ObservableObject {
     /// 选 NSAlert 而不是主窗口横幅：主窗口内容是 web 页，横幅要么另造一套原生样式、要么等页面实现，都不如系统弹窗明显；
     /// 走 AppLock.present：挂在主窗口上当 sheet，锁着先等解锁。没有主窗口（窗口已关、App 在 Dock）时先不弹，下次回前台 check() 再弹。
     private func prompt(_ rel: Release) async {
-        guard asking != rel.build, Shell.mainWindow != nil, NSApp.isActive else { return }
+        guard asking != rel.build, Shell.mainWindow != nil, NSApp?.isActive == true else { return }
         if let s = snoozed, !UpdatePolicy.ask(build: rel.build, snoozedBuild: s.build, snoozedFor: Date().timeIntervalSince(s.at), leftSince: leftSinceSnooze) { return }
         asking = rel.build
         defer { asking = 0 }

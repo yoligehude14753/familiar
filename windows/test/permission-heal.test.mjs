@@ -409,9 +409,30 @@ test('④ installer.nsh compiles with makensis (customInstall + ACL block has va
 !define APP_ID "com.yoliyoli.familiar"
 !define PRODUCT_NAME "Familiar"
 !define APP_EXECUTABLE_FILENAME "Familiar.exe"
+!define UNINSTALL_FILENAME "Uninstall Familiar.exe"
 !define INSTALL_REGISTRY_KEY "Software\\Familiar"
 !define UNINSTALL_REGISTRY_KEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Familiar"
 !define SHELL_CONTEXT HKCU
+!macro _isUpdated _a _b _t _f
+  StrCpy $R9 "false"
+  StrCmp "$R9" "true" \`\${_t}\` \`\${_f}\`
+!macroend
+!define isUpdated \`"" isUpdated ""\`
+!macro _isForceRun _a _b _t _f
+  StrCpy $R9 "false"
+  StrCmp "$R9" "true" \`\${_t}\` \`\${_f}\`
+!macroend
+!define isForceRun \`"" isForceRun ""\`
+!macro _UAC_IsAdmin _a _b _t _f
+  StrCpy $R9 "0"
+  StrCmp "$R9" "0" \`\${_f}\` \`\${_t}\`
+!macroend
+!define UAC_IsAdmin \`"" UAC_IsAdmin ""\`
+!macro _StdU_ExecShlUser out file verb args
+  DetailPrint "\${file} \${verb} \${args}"
+  StrCpy \${out} "ok"
+!macroend
+!define StdUtils.ExecShellAsUser '!insertmacro _StdU_ExecShlUser'
 Var isForceCurrentInstall
 !include "installer.nsh"
 Name "Familiar"

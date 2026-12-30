@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 :root{--stage:#efece4;--stage-ink:#241b32;--tone:#241439;--card-h:min(calc(100dvh - 148px),88vw);--card-w:calc(var(--card-h)*.5625);--side:36%;--surface:#00000010;--f:"Helvetica Neue","PingFang SC","Microsoft YaHei",sans-serif;--num:"Helvetica Neue",Arial,sans-serif;--ser:"Songti SC","STSong","SimSun",serif;--s:1}
 :root.dark{--stage:#0c0b11;--stage-ink:#f9f5ff;--surface:#ffffff12}
-html,body{margin:0;height:100%;overflow:hidden;background:var(--stage);color:var(--stage-ink);font:500 14px/1.3 var(--f);-webkit-font-smoothing:antialiased}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--stage);color:var(--stage-ink);font:500 14px/1.3 var(--f);-webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html:not(.dark) #stage{background:radial-gradient(ellipse 57% 78% at 50% 47%,color-mix(in srgb,var(--tone) 18%,var(--stage)),transparent 92%),var(--stage)}
 html:not(.dark) #stage::before{background:#00000014}
 html:not(.dark) #empty-guide{color:#4a3b5c}html:not(.dark) #empty-guide h1{color:#241b32}
@@ -149,7 +149,7 @@ img{user-select:none;-webkit-user-drag:none}
 .p3 h1.no-record{font-size:44px;letter-spacing:-1px}
 .p3 .lead{font-size:14px}
 .p3 .lead:has(+ #p3-quote:not(:empty)){margin-top:0;font-size:13px;line-height:16px;opacity:.86;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#p3-quote{margin-top:4px;font-size:15px;line-height:20px;text-wrap:balance;overflow-wrap:anywhere;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+#p3-quote{margin-top:4px;font-size:15px;line-height:1.5;text-wrap:balance;overflow-wrap:anywhere;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 #p3-quote:empty{display:none}
 .moon{position:absolute;width:40px;height:40px;box-shadow:-10px 6px 0 #fff2c5;top:254px;left:296px;transform:rotate(-23deg);border-radius:50%;filter:drop-shadow(0 0 13px #fffbde69);z-index:1}
 .city{position:absolute;top:278px;left:0;right:0;bottom:0;overflow:hidden;z-index:0}
@@ -476,8 +476,8 @@ html[lang=en] .read{width:208px}
       return billContext.test(sentence) && disclaimer.test(sentence);
     });
   }
-  var FORMER_RE = (Array.isArray(DATA.former_brands) && DATA.former_brands.length)
-    ? new RegExp("(^|[^a-z0-9_./@+\\\\-])(?:" + DATA.former_brands.map(function (n) { return String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")(?=\\.(?:\\s|$)|[^a-z0-9_./@+\\\\-]|$)", "gi")
+  var FORMER_RE = (Array.isArray(T.former_brands) && T.former_brands.length)
+    ? new RegExp("(^|[^a-z0-9_./@+\\\\-])(?:" + T.former_brands.map(function (n) { return String(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }).join("|") + ")(?=\\.(?:\\s|$)|[^a-z0-9_./@+\\\\-]|$)", "gi")
     : null;
   function reportCopy(v) {
     var raw = String(v == null ? "" : v);
@@ -834,9 +834,15 @@ html[lang=en] .read{width:208px}
   var nightPairs = { "「": "」", "『": "』", "“": "”", '"': '"' };
   function nightQuote(line, source) {
     function write(s) { line.textContent = fmt(T.p3quote, { message: s }); }
-    function fits() { return line.scrollHeight <= line.clientHeight && line.scrollWidth <= line.clientWidth; }
-    write(source);
+    if (!line.textContent) write(source);
     if (!line.clientWidth) return;
+    write(source);
+    var lh = parseFloat(getComputedStyle(line).lineHeight) || 22;
+    function fits() {
+      return line.clientHeight <= lh * 2.5 &&
+        line.scrollHeight - line.clientHeight < lh * 0.5 &&
+        line.scrollWidth <= line.clientWidth + 1;
+    }
     // 采集截断可能退到 120 字之前，两行截断时也不要重复补左引号。
     if (nightPairs[source[0]] && !source.includes(nightPairs[source[0]], 1) &&
         (Array.from(source).length >= 120 || !fits())) {
@@ -857,9 +863,12 @@ html[lang=en] .read{width:208px}
     }
     // Array.from 按码点分割，切在连接符、修饰符旁时退回到整个表情之前。
     while (lo && (chars[lo - 1] === "\u200d" || /^[\u200d\p{M}\p{Emoji_Modifier}]/u.test(chars[lo]))) lo--;
+    if (!lo) { write(source); return; }
     var prefix = chars.slice(0, lo).join("");
     if (/[a-z]/i.test(chars[lo])) prefix = prefix.replace(/\s+[a-z]+$/i, "");
-    write(prefix.trimEnd() + "…");
+    var trimmed = prefix.trimEnd();
+    if (!trimmed) { write(source); return; }
+    write(trimmed + "…");
   }
   function paint3() {
     var a = CEN.activity || {};
@@ -1221,6 +1230,11 @@ html[lang=en] .read{width:208px}
     bind();
     openFragment();
     layoutScale();
+    if (document.fonts) {
+      var refitNightQuote = function () { if (STATE.i === 3 && fitNightQuote) fitNightQuote(); };
+      if (document.fonts.ready) document.fonts.ready.then(refitNightQuote);
+      if (typeof document.fonts.addEventListener === "function") document.fonts.addEventListener("loadingdone", refitNightQuote);
+    }
   }
   }
   // 引导（探测 / 回落，10 行）：先探同源外置渲染脚本并跑它；file:// / 404 / 抛错一律回落本文件内联的 paint()。

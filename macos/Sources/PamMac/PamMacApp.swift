@@ -34,11 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { @MainActor in await Notifier.shared.requestOnLaunch() }  // 首次 / 升级后首次打开申请一次通知授权（NotifyAuth）
         MainActor.assumeIsolated {
             _ = AppState.shared  // 恢复绑定后才决定是否维护本机服务
+            _ = Updater.shared   // 在 start() 前注册 $conn 订阅与定时检查（含登录项静默启动），不抢跑离线检查
             if Store.boundLocal { Store.syncBlockedFolders() }
         }
         Task { @MainActor in
             AppState.shared.start()
-            await Updater.shared.check(auto: true)  // OTA：启动时后台查一次（auto：连不上不改状态，关于页不会挂着「检查失败」）
         }
         // 更新后第一次打开：本机核换成这一版的代码；曾绑定本机核（boundLocal / mac-solo）但 plist 丢了时，先确定性自愈登录项再换代码
         Task { @MainActor in await SoloCore.renewIfStale() }
